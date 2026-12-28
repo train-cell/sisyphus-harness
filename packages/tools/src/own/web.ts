@@ -4,9 +4,10 @@
  * text of strangers, in the same frame.
  */
 import { ToolError } from "../errors.ts";
+import { written } from "../text.ts";
 import type { Outcome, Tool } from "../tool.ts";
 import { type BrowserDesk, framed, type ReadPage, readText, requestFor } from "./browser.ts";
-import { HARNESS } from "./memory.ts";
+import { HARNESS, numbered } from "./memory.ts";
 
 const MOST_RESULTS = 10;
 const MOST_TITLE = 200;
@@ -83,8 +84,10 @@ export function webTool(desk: WebDesk): Tool {
       const targets = asks.flatMap(({ target }) => target ?? []);
       if (values.do === "search") {
         const words = String(values.words);
+        // A sign that nobody sees is taken out of a question without a word, and it would be sent all the same. So each of them is written out.
+        const shown = written(JSON.stringify(words), numbered);
         return {
-          summary: `let this run send words to your search service at ${targets.join(", ")} until the run ends. It sends ${JSON.stringify(words)}`,
+          summary: `let this run send words to your search service at ${targets.join(", ")} until the run ends. It sends ${shown}`,
           effects: [],
           async run({ signal }) {
             desk.allow(targets);

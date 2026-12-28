@@ -81,20 +81,38 @@ export const requestFor = (target: string): ActionRequest => ({
 });
 
 /**
- * Asks about a host once in a run. The kernel is asked every time, so its no counts at once, and a hook that wants a person gets one.
+ * Asks about a host once in a run. The kernel is asked every time, so its no counts at once, and a hook that wants a person gets one. Two calls of
+ * one step ask before either of them has run: the second one waits for the word about the first.
  */
 export const oncePerHost = (
   approver: Approver,
   { isAllowed }: Pick<BrowserDesk, "isAllowed">,
-): Approver => ({
-  ask(question, signal) {
-    const { request, answeredBy, ring, byHook } = question;
-    const isOurs = request?.permission === "network_connect" && request.tool_class === "browser";
-    const isPlain = answeredBy === "review" && ring === null && byHook !== true;
-    if (isOurs && isPlain && isAllowed(request.target ?? "")) return Promise.resolve({ yes: true });
-    return approver.ask(question, signal);
-  },
-});
+): Approver => {
+  const last = new Map<string, Promise<boolean>>();
+  return {
+    async ask(question, signal) {
+      const { request, answeredBy, ring, byHook } = question;
+      const isOurs = request?.permission === "network_connect" && request.tool_class === "browser";
+      const isPlain = answeredBy === "review" && ring === null && byHook !== true;
+      if (!isOurs || !isPlain || request.target === undefined)
+        return approver.ask(question, signal);
+      const { target } = request;
+      if (isAllowed(target)) return { yes: true };
+      const before = last.get(target) ?? Promise.resolve(false);
+      const mine = before.then((isYes) =>
+        isYes ? { yes: true as const } : approver.ask(question, signal),
+      );
+      last.set(
+        target,
+        mine.then(
+          ({ yes }) => yes,
+          () => false, // intentionally ignored: `mine` reports it to its caller
+        ),
+      );
+      return mine;
+    },
+  };
+};
 
 export function browserTool(desk: BrowserDesk): Tool {
   return {

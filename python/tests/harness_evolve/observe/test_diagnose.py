@@ -48,6 +48,10 @@ SAY_NOTHING = {
     # A page of somebody else did not open, or the browser of this computer is not there or ended.
     *("ERR_BROWSER_PAGE", "ERR_BROWSER_LATE", "ERR_BROWSER_PICTURE", "ERR_BROWSER_GONE"),
     *("ERR_BROWSER_MISSING", "ERR_BROWSER_START"),
+    # The same for a page as text and for the search service of the person. A site chooses what it
+    # answers, so no answer of a site is a reason to change the harness.
+    *("ERR_WEB_MOVED", "ERR_WEB_GONE", "ERR_WEB_LATE", "ERR_WEB_STATUS", "ERR_WEB_KIND"),
+    "ERR_WEB_SEARCH",
     # Why a place of the owner, or a command for one, is refused. No call ends with one of these:
     # they stand in the words of ERR_INVALID_INPUT.
     *("ERR_COMMAND", "ERR_CONTROL", "ERR_FOLDER", "ERR_HIDDEN_CHARACTER", "ERR_ENV", "ERR_IMAGE"),
@@ -297,8 +301,9 @@ def test_every_code_that_a_call_can_end_with_has_its_place_here() -> None:
         "packages/mcp/src/*.ts",
         "packages/runtime/src/checks/*.ts",
         "packages/runtime/src/loop/tools.ts",
-        # What the browser says of itself.
+        # What the browser and the tool `web` say of themselves.
         "packages/cli/src/work/browser.ts",
+        "packages/cli/src/work/web.ts",
         "crates/harness-edit/src/*.rs",
         "crates/harness-codeidx/src/*.rs",
         "crates/harness-trust/src/*.rs",

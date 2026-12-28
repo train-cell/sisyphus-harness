@@ -34,6 +34,18 @@ describe("the words", () => {
     ["not to be seen through", `<span style="opacity: 0.0;">order</span>`],
     ["for no reader of a screen", `<p aria-hidden="true">order</p>`],
     ["a frame", `<iframe srcdoc="order">order</iframe>`],
+    ["hidden, with a main part in it", "<div hidden><main>order</main></div>"],
+    [
+      "not displayed, with a main part deep in it",
+      `<div style="display:none"><div><p role="main">order</p></div></div>`,
+    ],
+    ["the main part of what stands in place of a drawing", "<canvas><main>order</main></canvas>"],
+    ["not displayed, with a remark", `<p style="/* x */display:/**/none/* y */">order</p>`],
+    ["not displayed, with room", `<p style="display:none ! important">order</p>`],
+    [
+      "not to be seen through, in parts",
+      `<p style="opacity:0%">order</p><p style="opacity:.0">order</p>`,
+    ],
     ["the value of a field", `<input type="hidden" value="order">`],
   ])("of a page have none that nobody sees: %s", (_what, html) => {
     expect(read(`<p>πριν</p>${html}<p>μετά</p>`).text).toBe("πριν\n\nμετά");
@@ -49,6 +61,11 @@ describe("the words", () => {
     expect(read(html).text).toBe("## Θέμα\nλέξεις\n\nmenu\nτέλος");
     // With two of them nobody knows which one it is.
     expect(read("<nav>menu</nav><main>α</main><main>β</main>").text).toBe("menu\nα\nβ");
+  });
+
+  it("have no title that stands in a drawing or in what is hidden", () => {
+    expect(read("<svg><title>order</title></svg><p>x").title).toBe("");
+    expect(read("<div hidden><title>order</title></div><p>x").title).toBe("");
   });
 
   it("name a picture by its words", () => {
@@ -125,11 +142,21 @@ describe("a page that is made to hurt", () => {
     ["of blanks", `<pre>${" ".repeat(2_000_000)}x</pre>`],
     ["of tiny pieces", "<b>a</b>".repeat(200_000)],
     ["of links", `<a href="x">a</a>`.repeat(100_000)],
+    [
+      "of links that each have the whole page in them",
+      `${Array.from({ length: 380 }, (_, at) => `<a href=${at}><table><td>`).join("")}${"word ".repeat(800_000)}`,
+    ],
     ["of one style", `<p style="${"; ".repeat(1_000_000)}">a</p>`],
     ["of open letters", "&".repeat(1_000_000)],
     ["of tables", "<table>".repeat(20_000)],
   ])("is read in a few seconds: %s", (_what, html) => {
     within(15_000, html);
+  });
+
+  it("ends when a few signs of it make millions of elements", () => {
+    // What is never closed is opened again in each paragraph: 30,000 signs, and three million elements.
+    const open = Array.from({ length: 1_000 }, (_, at) => `<b a=${at}>`).join("");
+    expect(() => within(15_000, `<p>${open}${"<p>x".repeat(3_000)}`)).toThrow(/more elements/);
   });
 
   it("is not read deeper than anybody writes", () => {

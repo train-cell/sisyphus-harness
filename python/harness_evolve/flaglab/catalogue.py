@@ -54,6 +54,10 @@ LEFT_OUT: Final[Mapping[str, Say]] = {
         "the model has it only while you sit at the terminal, and nobody sits there in the lab",
         "το μοντέλο τον έχει μόνο όσο κάθεσαι στο τερματικό, και στο εργαστήριο δεν κάθεται κανείς",
     ),
+    "tools.web": (
+        "the model has it only while you sit at the terminal, and nobody sits there in the lab",
+        "το μοντέλο το έχει μόνο όσο κάθεσαι στο τερματικό, και στο εργαστήριο δεν κάθεται κανείς",
+    ),
     **dict.fromkeys(("tools.note", "tools.past", "tools.recall"), _YOUR_MEMORY),
     **dict.fromkeys(
         ("acp", "backend", "evolve", "gateway", "hooks", "learning", "record", "trust", "voice"),

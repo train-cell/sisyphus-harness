@@ -2,7 +2,7 @@
  * The words of a page as a person would see them, out of its HTML, and where its links go. Nothing of a page runs here. What a page hides from
  * the eye stays out: words that only a machine reads are the usual place for an order to it.
  */
-import { parse, type DefaultTreeAdapterTypes as Tree } from "parse5";
+import { defaultTreeAdapter, parse, type DefaultTreeAdapterTypes as Tree } from "parse5";
 import { type Fetched, ReaderError } from "./reader.ts";
 import type { Link, PageText } from "./run.ts";
 
@@ -11,6 +11,11 @@ const MOST_LINK_WORDS = 200;
 const MOST_ADDRESS = 2_000;
 /** Deeper than this a page is made to hurt its reader. */
 const DEEPEST = 2_000;
+/**
+ * More than anybody writes. The standard opens again in each paragraph what a page has never closed, so a small page can make elements until there
+ * is no memory left, and the whole program would end with it.
+ */
+const MOST_ELEMENTS = 500_000;
 
 /** Nobody reads what stands in these. */
 const SILENT = new Set(
@@ -32,13 +37,19 @@ export function wordsOf(page: Fetched): PageText {
   const { url, mime, isCut } = page;
   const isNamed = mime !== "" && mime !== "application/octet-stream";
   if (isNamed && !HTML.has(mime) && !TEXT.test(mime))
-    throw new ReaderError("kind", `it is no text (${mime.slice(0, 80)})`);
+    throw new ReaderError("kind", `it is no text (${kindOf(mime)})`);
   if (!isNamed && page.body.includes(0)) throw new ReaderError("kind", "it is no text");
   const text = lettersOf(page);
   const isHtml = isNamed ? HTML.has(mime) : /^\s*(?:<!doctype html|<html)\b/i.test(text);
   if (!isHtml) return { url, title: "", text: text.trim(), links: [], isCut };
   return { ...fromHtml(text, url), isCut };
 }
+
+/** The kind as the server names it when it is a short name. Whatever else stands there is the word of a stranger, and it would stand here as ours. */
+const kindOf = (mime: string): string =>
+  /^(?:application|audio|font|image|model|video)\/[a-z0-9.+-]{1,15}$/.test(mime)
+    ? mime
+    : "another kind";
 
 /** In this order: the mark at the beginning, the word of the server, the word of the page. Without one it is UTF-8 when it can be read so. */
 function lettersOf({ body, charset }: Fetched): string {
@@ -67,7 +78,7 @@ type Step =
   | { readonly leaves: string; readonly link?: { readonly url: string; readonly from: number } };
 
 function fromHtml(html: string, address: string): Omit<PageText, "isCut"> {
-  const document = parse(html, { scriptingEnabled: false });
+  const document = treeOf(html);
   const { title, base, main } = headOf(document, address);
   const links: Link[] = [];
   // What the page itself calls its main part comes first, and then the rest: nothing is lost, and nobody reads three menus before it.
@@ -75,6 +86,18 @@ function fromHtml(html: string, address: string): Omit<PageText, "isCut"> {
   const rest = textIn(document.childNodes, base, links, main);
   const text = [first, rest].filter((part) => part !== "").join("\n\n");
   return { url: address, title, text, links };
+}
+
+function treeOf(html: string): Tree.Document {
+  let left = MOST_ELEMENTS;
+  const createElement: typeof defaultTreeAdapter.createElement = (...of) => {
+    left -= 1;
+    if (left < 0) throw new ReaderError("kind", "it has more elements than any page has");
+    return defaultTreeAdapter.createElement(...of);
+  };
+  return parse(html, {
+    ...{ scriptingEnabled: false, treeAdapter: { ...defaultTreeAdapter, createElement } },
+  });
 }
 
 function headOf(document: Tree.Document, address: string) {
@@ -88,6 +111,8 @@ function headOf(document: Tree.Document, address: string) {
   for (let one = left.pop(); one !== undefined; one = left.pop()) {
     const { node, depth } = one;
     if (!("tagName" in node) || depth > DEEPEST) continue;
+    // What nobody sees has no main part and no title. Only the head is no part of the page and speaks of it all the same.
+    if (node.tagName !== "head" && isUnseen(node)) continue;
     if (node.tagName === "title" && title === "") {
       title = plain(node.childNodes.map((child) => ("value" in child ? child.value : "")).join(""));
       continue;
@@ -95,7 +120,7 @@ function headOf(document: Tree.Document, address: string) {
     const href = node.tagName === "base" ? said(node, "href") : null;
     if (href !== null && base === address && URL.canParse(href, address))
       base = new URL(href, address).href;
-    if ((node.tagName === "main" || said(node, "role") === "main") && !isHidden(node)) {
+    if (node.tagName === "main" || said(node, "role") === "main") {
       mains += 1;
       main ??= node;
       continue;
@@ -120,8 +145,11 @@ function textIn(
     if ("leaves" in step) {
       if (step.link !== undefined) {
         const { url, from } = step.link;
-        const words = plain(out.since(from)).slice(0, MOST_LINK_WORDS);
-        if (!known.has(url) && links.length < MOST_LINKS) links.push({ text: words, url });
+        if (!known.has(url) && links.length < MOST_LINKS) {
+          // More than are kept, because blanks go away.
+          const words = plain(out.beginningAt(from, 10 * MOST_LINK_WORDS));
+          links.push({ text: words.slice(0, MOST_LINK_WORDS), url });
+        }
         known.add(url);
       }
       if (BLOCKS.has(step.leaves)) out.line();
@@ -134,7 +162,7 @@ function textIn(
     }
     if (!("tagName" in node) || node === but || depth > DEEPEST) continue;
     const { tagName } = node;
-    if (SILENT.has(tagName) || isHidden(node)) continue;
+    if (isUnseen(node)) continue;
     if (tagName === "br") out.newLine();
     if (tagName === "img") {
       const picture = plain(said(node, "alt") ?? "");
@@ -166,13 +194,18 @@ const said = (node: Tree.Element, name: string): string | null =>
   node.attrs.find((one) => one.name === name)?.value ?? null;
 
 const UNSEEN =
-  /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)|opacity\s*:\s*0(?:\.0*)?|font-size\s*:\s*0(?:\.0*)?[a-z%]*)\s*(?:!important\s*)?(?:;|$)/i;
+  /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)|opacity\s*:\s*(?:0+(?:\.0*)?|\.0+)%?|font-size\s*:\s*(?:0+(?:\.0*)?|\.0+)[a-z%]*)\s*(?:!\s*important\s*)?(?:;|$)/i;
+const REMARKS = /\/\*[\s\S]*?(?:\*\/|$)/g;
 
-/** What the page says of itself. A style that stands elsewhere is not looked at, so a page can still hide words from a person and not from us. */
-const isHidden = (node: Tree.Element): boolean =>
+/**
+ * What the page says plainly of itself. A style that stands elsewhere, a place outside of the window and the colour of the ground are not looked
+ * at, so a page can still hide words from a person and not from us.
+ */
+const isUnseen = (node: Tree.Element): boolean =>
+  SILENT.has(node.tagName) ||
   said(node, "hidden") !== null ||
   said(node, "aria-hidden")?.toLowerCase() === "true" ||
-  UNSEEN.test(said(node, "style") ?? "");
+  UNSEEN.test((said(node, "style") ?? "").replace(REMARKS, " "));
 
 const plain = (text: string): string => text.replace(/\s+/g, " ").trim();
 
@@ -182,7 +215,7 @@ class Lines {
   /** The last two signs. Everything that is asked about the text is asked about its end. */
   #end = "";
 
-  /** Where the text is now, for `since`. */
+  /** Where the text is now, for `beginningAt`. */
   get place(): number {
     return this.#pieces.length;
   }
@@ -193,15 +226,20 @@ class Lines {
 
   get text(): string {
     // Line by line: one expression for the end of all lines would look at a long row of blanks again and again.
-    return this.since(0)
+    return this.#pieces
+      .join("")
       .split("\n")
       .map((line) => line.trimEnd())
       .join("\n")
       .trim();
   }
 
-  since(place: number): string {
-    return this.#pieces.slice(place).join("");
+  /** The first letters after that place. A link can have the whole page in it, and hundreds of them the same one. */
+  beginningAt(place: number, most: number): string {
+    let letters = "";
+    for (let at = place; at < this.#pieces.length && letters.length < most; at += 1)
+      letters += this.#pieces[at]?.slice(0, most - letters.length);
+    return letters;
   }
 
   say(text: string, isPre: boolean): void {

@@ -5,11 +5,12 @@
  */
 import { type IncomingMessage, request as overHttp, type RequestOptions } from "node:http";
 import { request as overHttps } from "node:https";
+import { isIP } from "node:net";
 import type { Duplex, Readable } from "node:stream";
 import { connect as overTls } from "node:tls";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 import { Door, type DoorOptions, MARK, placeOf, type Refusal } from "./door.ts";
-import { type Allowed, decide } from "./policy.ts";
+import { type Allowed, decide, hostOf } from "./policy.ts";
 
 const MOST_BYTES = 4 << 20;
 const MOST_HOPS = 5;
@@ -50,7 +51,7 @@ export interface ReaderOptions {
   readonly name: string;
   readonly resolve?: DoorOptions["resolve"];
   readonly limits?: DoorOptions["limits"];
-  /** The certificates that count beside those of the system, for a server of the person. */
+  /** The certificates that count in the place of those of the program, for a server of the person. */
   readonly ca?: string;
   readonly longestMs?: number;
   readonly mostBytes?: number;
@@ -92,7 +93,8 @@ export class PageReader {
     try {
       for (let hop = 0; hop <= MOST_HOPS; hop += 1) {
         const answer = decide(url, allowed);
-        if (!answer.allowed) throw new ReaderError("refused", answer.reason);
+        if (!answer.allowed)
+          throw new ReaderError("refused", hop === 0 ? answer.reason : ofMoved(url, answer.reason));
         const at = new URL(url);
         const target = placeOf(at)?.target;
         if (target === undefined) throw new ReaderError("refused", "the address names no host");
@@ -157,14 +159,16 @@ export class PageReader {
     if (url.protocol === "http:") {
       const asked = { ...place, method, path: url.href, headers: { ...about, ...forDoor } };
       const response = await answered(overHttp, asked, body);
-      this.#mustBeOfTheSite(response, response.headers[MARK] !== undefined, url);
+      // The name of the mark is known to every site, and its word to nobody but the door.
+      this.#mustBeOfTheSite(response, response.headers[MARK] === door.mark, url);
       return response;
     }
     const target = placeOf(url)?.target ?? "";
     const socket = await this.#tunnel(target, { ...place, headers: forDoor }, url);
     const { ca } = this.#options;
     const secure = overTls({
-      socket,
+      // The certificate has to be for this host. Without a word about it Node takes the other end of `socket`, and that is the door.
+      ...{ socket, host: hostOf(url) },
       ...(/^[\d.]+$|:/.test(url.hostname) ? {} : { servername: url.hostname.replace(/\.$/, "") }),
       ...(ca === undefined ? {} : { ca }),
       ALPNProtocols: ["http/1.1"],
@@ -207,8 +211,12 @@ export class PageReader {
   #mustBeOfTheSite(response: IncomingMessage, isFromDoor: boolean, url: URL): void {
     if (!isFromDoor) return;
     response.resume();
-    if (response.statusCode === 403)
-      throw new ReaderError("refused", this.#refused.at(-1)?.reason ?? "the door has refused it");
+    if (response.statusCode === 403) {
+      // Two pages can be asked for at once, and each has a reason of its own.
+      const target = placeOf(url)?.target;
+      const why = this.#refused.findLast((refusal) => refusal.target === target)?.reason;
+      throw new ReaderError("refused", why ?? "the door has refused it");
+    }
     throw new ReaderError("gone", `nobody answers at ${url.host}`);
   }
 
@@ -244,6 +252,18 @@ export class PageReader {
   }
 }
 
+/**
+ * Why nobody follows a page there. The site has written that address itself, and a name in it would stand in our reason as a word of ours, outside
+ * of the frame of foreign text. So the reason is given only when it has none.
+ */
+function ofMoved(address: string, reason: string): string {
+  const url = new URL(address);
+  const isPage = url.protocol === "http:" || url.protocol === "https:";
+  return url.protocol === "file:" || (isPage && isIP(hostOf(url)) !== 0)
+    ? `the page has moved, and ${reason}`
+    : "the page has moved to an address that no page may reach";
+}
+
 function answered(
   ask: typeof overHttp,
   options: RequestOptions,
@@ -253,6 +273,8 @@ function answered(
     const asking = ask(options);
     asking.once("response", done);
     asking.on("error", fail);
+    // A change to another protocol that nobody asked for ends the request without an error and without an answer.
+    asking.once("close", () => fail(new Error("no answer came")));
     asking.end(body ?? undefined);
   });
 }
@@ -263,7 +285,10 @@ function unpacked(response: IncomingMessage): Readable {
   if (how === undefined || how === "" || how === "identity") return response;
   const by = { gzip: createGunzip, "x-gzip": createGunzip, br: createBrotliDecompress };
   const make = how === "deflate" ? createInflate : by[how as keyof typeof by];
-  if (make === undefined) throw new ReaderError("kind", `it is packed as ${how.slice(0, 40)}`);
+  if (make === undefined) {
+    const known = /^[a-z0-9-]{1,10}$/.test(how) ? `as ${how}` : "in a way that nobody knows";
+    throw new ReaderError("kind", `it is packed ${known}`);
+  }
   const out = make();
   response.on("error", (error) => out.destroy(error));
   return response.pipe(out);
