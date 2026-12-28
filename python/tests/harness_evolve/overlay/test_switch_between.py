@@ -11,8 +11,9 @@ from pathlib import Path
 import pytest
 from harness_evolve.overlay.journal import Move, Ref
 from harness_evolve.overlay.names import BRANCH, TIP
+from harness_evolve.overlay.paths import FOLDER
 from harness_evolve.overlay.standing import look
-from harness_evolve.overlay.switch import Switch
+from harness_evolve.overlay.switch import TAKEN_BACK, Switch
 from tests.harness_evolve.overlay.overlay_support import (
     Repo,
     What,
@@ -124,3 +125,36 @@ def test_edits_that_became_the_first_commit_come_back_with_the_next_command(
         assert own.git.commit(TIP) == new, step
         assert own.on_disk() == tree(first, seen.commit)
     assert step > 3
+
+
+def test_a_file_that_somebody_saves_between_the_three_steps_stays(
+    standing: tuple[Repo, str, str, str], tmp_path: Path
+) -> None:
+    """A disk that cannot exchange two names has no file under the first one for a moment. A kill in
+    that moment, and somebody saves the file: every later command would end with an error."""
+    repo, _, old, new = standing
+    own, state = copied(repo, tmp_path / "own"), folder(tmp_path / "state")
+    seen: list[Path] = []
+
+    def tells(now: str) -> None:
+        if now == "laid out":
+            [spare] = [
+                one
+                for one in (own.root / FOLDER).iterdir()
+                if one.is_file() and one.read_bytes() == str(BOTH["a.txt"]).encode()
+            ]
+            seen.append(spare)
+            (own.root / "a.txt").rename(spare.with_name(spare.name + "-aside"))
+            raise KeyboardInterrupt
+
+    # stands in: a kill between the first and the second of the three steps
+    with pytest.raises(KeyboardInterrupt):
+        Switch(own.root, state, tells).go(an_update(old, new))
+    assert seen
+    own.put({"a.txt": "γραμμένο μετά\n"})
+    ended = Switch(own.root, state).recover()
+    assert ended is not None
+    assert (ended.how, ended.kept) == (TAKEN_BACK, ("a.txt",))
+    assert (own.root / "a.txt").read_text(encoding="utf-8") == "γραμμένο μετά\n"
+    own.git.ask("checkout", "--", "a.txt")
+    own.is_whole(old, BRANCH, state)

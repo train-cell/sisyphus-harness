@@ -378,14 +378,14 @@ class Switch:
             return False
         return True
 
-    def _beside(self, one: File) -> None:
+    def _beside(self, one: File, given: Path | None = None) -> None:
         """Somebody has written two versions of it, and none of them is lost."""
         for number in count(1):
             more = "" if number == 1 else f"-{number}"
             place = self.checkout / f"{one.path}.{SECOND}{more}"
             place.parent.mkdir(parents=True, exist_ok=True)
             try:
-                move(one.spare, place)
+                move(given or one.spare, place)
             except FileExistsError:
                 # intentionally ignored: that name is taken, and the next number is tried
                 continue
@@ -537,10 +537,17 @@ class Switch:
             aside = one.spare.with_name(one.spare.name + ASIDE)
             if not os.path.lexists(aside):
                 continue
-            if os.path.lexists(one.spare):
-                move(aside, self.checkout / one.path)
-            else:
+            if not os.path.lexists(one.spare):
                 aside.rename(one.spare)
+                continue
+            try:
+                move(aside, self.checkout / one.path)
+            except (FileExistsError, FileNotFoundError, NotADirectoryError):
+                # Somebody has written there meanwhile, and theirs stays. What git has goes.
+                if _of(aside, one.some) in (one.old, one.new):
+                    aside.unlink()
+                else:
+                    self._beside(one, aside)
 
     # ---------- small things ----------
 
