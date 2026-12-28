@@ -28,6 +28,8 @@ export interface Kind {
   readonly prefix: readonly string[];
   /** Whether other words may follow. Without it the prefix is the whole command. */
   readonly isOpen: boolean;
+  /** With one of these options an open kind is another one. */
+  readonly unless: readonly string[];
 }
 
 /** Programs whose second word is a job that the project has named. More words would be more jobs, so none may follow. */
@@ -35,26 +37,58 @@ const JOBS = ["make", "gmake", "just", "task", "rake"];
 /** `run NAME` is a script that the project has named. */
 const MANAGERS = ["npm", "pnpm", "yarn", "bun"];
 /** Of these only the parts that build, test, look or tidy in the project. Everything else of them is asked about each time. */
-const PARTS: Readonly<Record<string, readonly string[]>> = {
-  cargo: ["bench", "build", "check", "clippy", "doc", "fmt", "nextest", "run", "test"],
-  dotnet: ["build", "format", "test"],
-  git: ["add", "commit"],
-  go: ["build", "fmt", "test", "vet"],
-  mix: ["compile", "format", "test"],
-  ruff: ["check", "format"],
-  swift: ["build", "test"],
-};
+const PARTS: ReadonlyMap<string, readonly string[]> = new Map([
+  ["cargo", ["bench", "build", "check", "clippy", "doc", "fmt", "nextest", "run", "test"]],
+  ["dotnet", ["build", "format", "test"]],
+  ["git", ["add", "commit"]],
+  ["go", ["build", "fmt", "test", "vet"]],
+  ["mix", ["compile", "format", "test"]],
+  ["ruff", ["check", "format"]],
+  ["swift", ["build", "test"]],
+]);
+/**
+ * Only behind these may other words follow, except with the options that stand here. They are few enough that all of them are known: the ones that take
+ * other settings, write elsewhere, take in what git leaves out, or change more than one new commit. Every other program has some that load code or
+ * start a program (`eslint -c`, `go test -exec`, `pytest -p`), each in a spelling of its own, so there the kind is exactly the command.
+ */
+const OPEN: ReadonlyMap<string, readonly string[]> = new Map([
+  ["black", ["--config"]],
+  ["cargo fmt", ["--config", "--config-path", "--manifest-path", "--print-config"]],
+  [
+    "git add",
+    [
+      "-f",
+      "--force",
+      "-e",
+      "--edit",
+      "-i",
+      "--interactive",
+      "-p",
+      "--patch",
+      "--pathspec-from-file",
+    ],
+  ],
+  [
+    "git commit",
+    [
+      ...["--amend", "--author", "-n", "--no-verify", "-c", "--reedit-message", "-C"],
+      ...["--reuse-message", "-t", "--template", "-S", "--gpg-sign", "--pathspec-from-file"],
+    ],
+  ],
+  ["ruff check", ["--config", "-o", "--output-file", "--cache-dir"]],
+  ["ruff format", ["--config", "--cache-dir"]],
+]);
 /** Programs that only build, test, look or tidy. */
 const TOOLS = [
   ...["biome", "black", "ctest", "eslint", "flake8", "isort", "jest", "mocha", "mypy", "prettier"],
   ...["pylint", "pyright", "pytest", "shellcheck", "sphinx-build", "stylelint", "tsc", "vitest"],
 ];
-/** The same, as modules of Python. */
+/** The same, as modules of Python. Not `mkdocs`: it also publishes. */
 const MODULES = [
-  ...["black", "build", "flake8", "isort", "mkdocs", "mypy", "pylint", "pyright", "pytest"],
-  ...["ruff", "sphinx", "unittest"],
+  ...["black", "build", "flake8", "isort", "mypy", "pylint", "pyright", "pytest", "ruff"],
+  ...["sphinx", "unittest"],
 ];
-/** With one of these such a program takes other settings, writes elsewhere or starts another program. */
+/** With one of these such a program takes other settings, writes elsewhere or starts another program. Some programs write them with one dash. */
 const NOT_WITH = [
   ...["--config", "--config-file", "--config-path", "--config-setting", "--configuration"],
   ...["--cwd", "--dir", "--exec", "--git-dir", "--manifest-path", "--node-options", "--out-dir"],
@@ -65,28 +99,33 @@ const NOT_WITH = [
 /** The name of a job or of a script: no option, no path and no value for a variable. */
 const NAMED = /^[\p{L}\p{N}][\p{L}\p{N}_.:-]*$/u;
 const PLAIN = /[\p{L}\p{N}_./:=@%+,-]/u;
+const ALL_PLAIN = new RegExp(`^(?:${PLAIN.source})+$`, "u");
 
 /** The kind of a command, or null when no line could say what else such a rule would allow. It never guesses: in doubt there is none. */
 export function kindOf(shell: string): Kind | null {
   const words = wordsOf(shell);
   if (words === null) return null;
   const [program = "", second = "", third = ""] = words;
-  const kind = (length: number, isOpen: boolean): Kind | null => {
-    const prefix = words.slice(0, length);
-    const rest = words.slice(length);
-    const isOther = rest.some((word) => NOT_WITH.includes(word.split("=")[0] ?? ""));
-    if (isOther || (!isOpen && rest.length > 0)) return null;
-    return { id: idOf(prefix, rest.length > 0), prefix, isOpen: rest.length > 0 };
-  };
-  if (JOBS.includes(program))
-    return words.length === 1 || NAMED.test(second)
-      ? kind(words.length === 1 ? 1 : 2, false)
+  const isOther = (word: string) =>
+    NOT_WITH.includes(word.replace(/^-*/, "--").split("=")[0] ?? "");
+  if (words.some((word) => word.startsWith("-") && isOther(word))) return null;
+  /** This command and no other one. Its words stand in the rule, so each has to be one that needs no quotes. */
+  const exactly = (): Kind | null =>
+    words.every((word) => ALL_PLAIN.test(word))
+      ? { id: idOf(words, false), prefix: words, isOpen: false, unless: [] }
       : null;
-  if (MANAGERS.includes(program))
-    return second === "run" && NAMED.test(third) ? kind(3, true) : null;
-  if (PARTS[program]?.includes(second) === true) return kind(2, true);
-  if (program === "python3" && second === "-m" && MODULES.includes(third)) return kind(3, true);
-  return TOOLS.includes(program) ? kind(1, true) : null;
+  if (JOBS.includes(program))
+    return words.length === 1 || (words.length === 2 && NAMED.test(second)) ? exactly() : null;
+  if (MANAGERS.includes(program)) return second === "run" && NAMED.test(third) ? exactly() : null;
+  if (program === "python3") return second === "-m" && MODULES.includes(third) ? exactly() : null;
+  if (PARTS.get(program)?.includes(second) !== true && !TOOLS.includes(program)) return null;
+  for (const length of [2, 1]) {
+    const prefix = words.slice(0, length);
+    const unless = OPEN.get(prefix.join(" "));
+    if (unless !== undefined && words.length > length)
+      return { id: idOf(prefix, true), prefix, isOpen: true, unless };
+  }
+  return exactly();
 }
 
 /** The words of one plain command. Null when a shell would do anything else with the text than to start one program with these words. */
@@ -137,7 +176,7 @@ const said = ({ prefix, isOpen }: Kind): string => `${prefix.join(" ")}${isOpen 
 export const kindText = (kind: Kind): string => `"${said(kind)}"`;
 
 /** The lines of the rule. Its examples are the words of the kind and nothing of the command itself, which can have words that belong nowhere else. */
-export function ruleOf({ id, prefix, isOpen }: Kind, day: string): string {
+export function ruleOf({ id, prefix, isOpen, unless }: Kind, day: string): string {
   const text = (value: unknown) => JSON.stringify(value);
   const whole = prefix.join(" ");
   const list = (values: readonly string[]) => `[${values.map(text).join(", ")}]`;
@@ -146,10 +185,10 @@ export function ruleOf({ id, prefix, isOpen }: Kind, day: string): string {
     `id = ${text(id)}`,
     'decision = "allow"',
     `prefix = ${list(prefix)}`,
-    isOpen ? `unless = ${list(NOT_WITH)}` : `most_words = ${prefix.length}`,
+    isOpen ? `unless = ${list(unless)}` : `most_words = ${prefix.length}`,
     `reason = ${text(`You said on ${day} that this is always allowed.`)}`,
     `match = ${list(isOpen ? [whole, `${whole} x`] : [whole])}`,
-    `not_match = ${list([isOpen ? `${whole} --config x` : `${whole} x`])}`,
+    `not_match = ${list([isOpen ? `${whole} ${unless[0]} x` : `${whole} x`])}`,
     "",
   ].join("\n");
 }
@@ -222,7 +261,12 @@ export async function draftRule(place: RulePlace, shell: string): Promise<Draft>
 }
 
 const rowsOf = (kind: Kind, block: string, words: AlwaysWords): ToDecide["rows"] => [
-  [words.kind, kind.isOpen ? words.andMore(kindText(kind)) : words.exactly(kindText(kind))],
+  [
+    words.kind,
+    kind.isOpen
+      ? words.andMore(kindText(kind), kind.unless.join(", "))
+      : words.exactly(kindText(kind)),
+  ],
   [words.where, words.everywhere],
   [words.how, words.asBefore],
   [words.rule, `${RULES_FILE}\n${block.trimEnd()}`],

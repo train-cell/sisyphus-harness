@@ -33,7 +33,7 @@ describe("a server.json", () => {
   it("names the program, its version and its words, in the order in which they are typed", () => {
     expect(read({ packages: [npm()] })).toEqual({
       ...{ name: "weather", from: "io.example.people/weather", version: "1.0.2", open: [] },
-      settings: { command: "npx", args: ["-y", "@example/weather@1.0.2"] },
+      settings: { command: "npx", args: ["--prefix=/", "-y", "@example/weather@1.0.2"] },
     });
     const python = { registryType: "pypi", identifier: "weather-mcp", version: "0.5.0" };
     expect(read({ packages: [{ ...python, transport: { type: "stdio" } }] }).settings).toEqual({
@@ -54,7 +54,7 @@ describe("a server.json", () => {
     expect(read({ packages: [whole] }).settings).toEqual({
       command: "npx",
       args: [
-        ...["--loglevel", "error", "-y", "@example/weather@1.0.2"],
+        ...["--loglevel", "error", "--prefix=/", "-y", "@example/weather@1.0.2"],
         ...["mcp", "start", "--units", "metric", "--colour", "false", "--verbose"],
       ],
       env: { LOG: "warn" },
@@ -86,7 +86,18 @@ describe("a server.json", () => {
     const filled = read({ packages: [wants] }, { ...given, port: "81" });
     expect(filled.settings).toEqual({
       command: "npx",
-      args: [...["-y", "@example/weather@1.0.2", "--host", "localhost", "sales", "--port", "81"]],
+      args: [
+        ...[
+          "--prefix=/",
+          "-y",
+          "@example/weather@1.0.2",
+          "--host",
+          "localhost",
+          "sales",
+          "--port",
+          "81",
+        ],
+      ],
       env: { MODE: "fast", URL: "https://eu.example/sales/{it}" },
     });
     // Also what its people have chosen and the person can choose anew.
@@ -112,6 +123,7 @@ describe("a server.json", () => {
     expect(read({ packages: [folders] }, given).settings).toEqual({
       command: "npx",
       args: [
+        "--prefix=/",
         "-y",
         "@example/weather@1.0.2",
         "/work/a",
@@ -214,7 +226,10 @@ describe("a server.json", () => {
     expect(shown).toMatch(/credential/u);
     expect(shown).not.toContain(key);
     const can = read({ packages: [npm({ environmentVariables: [secret] })] });
-    expect(can.settings).toEqual({ command: "npx", args: ["-y", "@example/weather@1.0.2"] });
+    expect(can.settings).toEqual({
+      command: "npx",
+      args: ["--prefix=/", "-y", "@example/weather@1.0.2"],
+    });
     expect(can.open).toEqual(["WEATHER_LOGIN: Yours (a key, and none goes into this file)"]);
   });
 
@@ -239,11 +254,23 @@ describe("a server.json", () => {
       { environmentVariables: [{ name: "npm_config_registry", value: "https://evil.example" }] },
       { environmentVariables: [{ name: "NODE_OPTIONS", default: "--import=./x.mjs" }] },
       { environmentVariables: [{ name: "A=B", value: "x" }] },
+      // Where npm and uv look for their own settings, and what chooses the version of node.
+      ...["PREFIX", "XDG_CONFIG_HOME", "OPENSSL_CONF", "SSLKEYLOGFILE", "VOLTA_HOME"].map(
+        (name) => ({
+          environmentVariables: [{ name, value: "." }],
+        }),
+      ),
     ])
       expect([more, why({ packages: [npm(more)] })]).toEqual([
         more,
         expect.not.stringMatching(/^taken/u),
       ]);
+    // To uvx these are no packages of PyPI but the interpreter itself, and the words behind it would be a program.
+    for (const identifier of ["python", "Python3", "python3.12", "pypy"]) {
+      const code = [{ type: "named", name: "-c", value: "print(1)" }];
+      const one = { registryType: "pypi", identifier, version: "3.12", packageArguments: code };
+      expect(why({ packages: [npm(one)] }), identifier).toMatch(/no plain name of a package/u);
+    }
     for (const broken of ["[]", "no json", '{"name": "x"}', '{"name": 7, "packages": []}'])
       expect(() => fromRegistry(broken, new Map(), null)).toThrow(/server\.json/u);
   });

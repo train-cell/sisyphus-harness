@@ -6,7 +6,7 @@ import { chmodSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } 
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
-import { kindOf } from "../src/work/always.ts";
+import { kindOf, ruleOf } from "../src/work/always.ts";
 import { alwaysWordsOf } from "../src/work/always-words.ts";
 import { flat } from "./support/team.ts";
 import type { Reply } from "./support/terminal.ts";
@@ -52,20 +52,63 @@ const ran = () =>
     : [];
 
 describe("the kind of a command", () => {
-  it("is the program and its job, and says whether more may follow", () => {
+  it("is exactly this command, and more may follow only where every option that leads away is known", () => {
     const kinds = {
       make: [["make"], false],
       "make docs": [["make", "docs"], false],
       "npm run build": [["npm", "run", "build"], false],
-      "npm run build -- --fast": [["npm", "run", "build"], true],
+      "npm run build -- --fast": [["npm", "run", "build", "--", "--fast"], false],
+      "eslint src": [["eslint", "src"], false],
+      "go vet ./...": [["go", "vet", "./..."], false],
+      "python3 -m ruff check a.py": [["python3", "-m", "ruff", "check", "a.py"], false],
       "cargo fmt": [["cargo", "fmt"], false],
       "cargo fmt --all": [["cargo", "fmt"], true],
+      "ruff check a.py": [["ruff", "check"], true],
+      "black a.py": [["black"], true],
+      "git add a.py": [["git", "add"], true],
       "git commit -m 'το πρώτο; και άλλα'": [["git", "commit"], true],
-      "python3 -m ruff check a.py": [["python3", "-m", "ruff"], true],
-      "eslint src": [["eslint"], true],
     } as const;
     for (const [shell, [prefix, isOpen]] of Object.entries(kinds))
       expect(kindOf(shell), shell).toMatchObject({ prefix, isOpen });
+  });
+
+  it("lets nothing past that the question has not named: the kernel judges what a model could try next", async () => {
+    const tries: Readonly<Record<string, readonly string[]>> = {
+      "go test ./... -v": ["go test -exec ./x.sh ./...", "go test -toolexec=./x.sh ./... -v"],
+      "go build ./...": ["go build -toolexec ./x.sh ./...", "go build -modfile=x.json ./..."],
+      "go vet ./...": ["go vet -vettool=./x.sh ./..."],
+      "pytest -q tests": ["pytest -c x.json", "pytest -p x -q tests", "pytest -q tests -p x"],
+      "eslint src": ["eslint -c x.js src", "eslint --parser ./x.js src", "eslint -f ./x.js src"],
+      "jest --ci": ["jest --ci --globalSetup ./x.js", "jest -c x.json"],
+      "mocha test": ["mocha test -r ./x.js"],
+      "tsc --noEmit": ["tsc -p x", "tsc --noEmit --outDir x"],
+      "pylint src": ["pylint --init-hook=x src", "pylint src --load-plugins=x"],
+      "ctest --verbose": ["ctest -S x.sh", "ctest --verbose --test-dir x"],
+      "swift build -v": ["swift build -v --disable-sandbox", "swift build --package-path x"],
+      "npm run build -- --x": ["npm run build --userconfig x.json", "npm run build -C x"],
+      "bun run build --x": ["bun run build --preload ./x.js"],
+      "git add a.py": ["git add -f a.py", "git add --forc a.py", "git add -e", "git add -vf a.py"],
+      "git commit -m x": ["git commit --amend", "git commit -nm x", "git commit -m x --no-verify"],
+      "cargo fmt --all": ["cargo fmt --manifest-path=x", "cargo fmt -- --config x=y"],
+      "ruff check a.py": ["ruff check --config x.json a.py", "ruff check -o x a.py", "ruff clean"],
+      "black a.py": ["black --config x.json a.py"],
+    };
+    await project();
+    const kinds = Object.keys(tries).map((shell) => kindOf(shell));
+    const file = shop.inProject("draft.toml");
+    const head = 'version = 1\npolicy_version = "1.0.0"\n';
+    const lines = kinds.map((kind) => (kind === null ? "" : ruleOf(kind, "2026-12-28")));
+    writeFileSync(file, `${head}\n${lines.join("\n")}`, { mode: 0o600 });
+    const judged = async (commands: readonly string[]) => {
+      const words = commands.flatMap((one) => ["--command", one]);
+      const said = await shop.cli([
+        ...["rules", "check", file, "--mode", "accept-edits", ...words, "--json"],
+      ]);
+      const { commands: all } = said.json() as { commands: { command: string; verdict: string }[] };
+      return all.filter(({ verdict }) => verdict === "allow").map(({ command }) => command);
+    };
+    expect(await judged(Object.keys(tries))).toEqual(Object.keys(tries));
+    expect(await judged(Object.values(tries).flat())).toEqual([]);
   });
 
   it("is none where a rule would allow more than one line can say", () => {
@@ -90,7 +133,12 @@ describe("the kind of a command", () => {
       ],
       // Other settings than those of the project.
       ...["eslint --config ../x src", "cargo fmt --config-path=/x", "git commit --template x"],
-      ...["", " ", "δοκιμή"],
+      ...["go test -exec ./x.sh ./...", "go build -toolexec=./x.sh", "black --config x a.py"],
+      // It publishes, whatever its name says.
+      ...["python3 -m mkdocs gh-deploy", "python3 -m mkdocs build"],
+      // Words that a rule would have to write in another way than they were typed.
+      ...["eslint 'a b'", "eslint ''", "pytest '{lines}'"],
+      ...["", " ", "δοκιμή", "constructor x"],
     ];
     for (const shell of none) expect(kindOf(shell), shell).toBeNull();
   });

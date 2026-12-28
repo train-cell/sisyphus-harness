@@ -12,7 +12,7 @@
  */
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { hiddenIn } from "@harness/organ-sdk";
 import { Refused } from "../errors.ts";
@@ -194,24 +194,33 @@ async function writtenOut(
     await git(["cat-file", "--batch"], wanted.map((id) => `${id}\n`).join("")),
   );
   mkdirSync(folder, { mode: 0o700 });
-  // The links last: until all files are there, no way leads through one of them. The look refuses each one that it meets.
-  for (const one of parts.toSorted((a, b) => Number(a.isLink) - Number(b.isLink))) {
-    const place = join(folder, one.path);
+  const put = (path: string, how: (place: string) => void): void => {
     try {
-      mkdirSync(one.kind === "commit" ? place : dirname(place), { recursive: true, mode: 0o700 });
-      if (one.kind === "commit") continue;
-      const bytes = contents.get(one.id);
-      if (bytes === undefined) throw new NotFetched("said_no", "git has not given every file");
-      if (one.isLink) symlinkSync(bytes.toString("utf8"), place);
-      else writeFileSync(place, bytes, { flag: "wx", mode: one.isProgram ? 0o755 : 0o644 });
+      how(join(folder, path));
     } catch (error) {
       const { code } = error as NodeJS.ErrnoException;
       if (code !== "EEXIST" && code !== "ENOTDIR") throw error;
       // What lies here would not be what lies there.
-      throw new NotFetched("wrong_names", `${one.path} has the name of another file on this disk`);
+      throw new NotFetched("wrong_names", `${path} has the name of another file on this disk`);
     }
+  };
+  // All folders first and all links last, so no way leads through a link. On many disks a link `A` and a folder `a` have one name, and a folder that is
+  // made behind the link would be the one that it leads to. The look refuses each link that it meets.
+  for (const { kind, path } of parts)
+    put(path, (place) => {
+      mkdirSync(kind === "commit" ? place : dirname(place), { recursive: true, mode: 0o700 });
+    });
+  for (const { id, path, isLink, isProgram } of blobs.toSorted(linksLast)) {
+    const bytes = contents.get(id);
+    if (bytes === undefined) throw new NotFetched("said_no", "git has not given every file");
+    put(path, (place) => {
+      if (isLink) symlinkSync(bytes.toString("utf8"), place);
+      else writeFileSync(place, bytes, { flag: "wx", mode: isProgram ? 0o755 : 0o644 });
+    });
   }
 }
+
+const linksLast = (a: Part, b: Part): number => Number(a.isLink) - Number(b.isLink);
 
 /** A name that leads out of the folder, or into the store of git. git refuses such ones too (`fsckObjects`), and here nobody relies on it. */
 function mustBeInside(path: string): void {
@@ -257,7 +266,7 @@ const RULES: readonly string[] = [
   "fetch.fsckObjects=true",
   // Everything that comes is one file, so the limit of the system for one file is the limit of it all.
   "fetch.unpackLimit=1",
-  "core.sshCommand=ssh -o BatchMode=yes -o ConnectTimeout=20 -o ClearAllForwardings=yes -o PermitLocalCommand=no",
+  "core.sshCommand=ssh -o BatchMode=yes -o ConnectTimeout=20 -o ClearAllForwardings=yes -o ForwardAgent=no -o ForwardX11=no -o PermitLocalCommand=no",
 ];
 
 function gitOf(
@@ -277,7 +286,8 @@ function gitOf(
   // Nothing else of the environment: a variable of git could name a program or another place.
   const env = {
     PATH: process.env.PATH,
-    HOME: homedir(),
+    // curl would look for a password there (`.netrc`). ssh finds the keys of the person without it.
+    HOME: room,
     TMPDIR: tmpdir(),
     LC_ALL: "C",
     ...(process.env.SSH_AUTH_SOCK === undefined

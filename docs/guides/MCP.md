@@ -32,6 +32,8 @@ like one of `servers add`. Nothing is fetched and nothing starts before a run as
   ([source](../../packages/importers/src/registry.ts)). For another kind you read why not, and what to do.
 - Such a file is the text of a stranger. One that names no exact version, another place for packages, an option or a variable that could bring another
   program, or a place in its address that leads elsewhere, is refused.
+- A server starts in the project, and `npx` would take its registry, its shell and even the program from files there. So the command has `--prefix=/`: a project of
+  somebody else does not decide which program it is. Write it too when you add a server with `npx` yourself.
 - What is missing is named all at once, with the words `--set NAME=` for each. A value that its people have fixed cannot be changed.
 - A server that needs a key is refused, and the key is not repeated.
 
