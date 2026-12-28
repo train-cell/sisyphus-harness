@@ -7,8 +7,11 @@ from __future__ import annotations
 
 import json
 import shutil
+import signal
 import sqlite3
 import stat
+import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -23,6 +26,7 @@ from installed import (
     old_ledger,
     running_kernel,
     steps_of,
+    stopped,
 )
 
 NOW = program_schema(ROOT)
@@ -96,6 +100,32 @@ def test_no_kernel_of_the_new_version_can_start_on_the_old_ledger(life: Life) ->
     new = life.place / "versions" / "0.1.1"
     assert life.rollback("--yes").code == 0
     assert not new.exists()
+
+
+def test_a_kernel_that_has_waited_since_before_does_not_get_the_old_ledger(life: Life) -> None:
+    """It was started with the new version and asks for the lock of the home for five seconds. With
+    the ledger of before in its hands it would migrate it, and the old version could not read it."""
+    other, words = life.copy(), ("--yes", "--place")
+    steps = steps_of(other, LIFECYCLE, "rollback", *words, other.place)
+    removal = next(n for n, step in enumerate(steps) if "_retire" in step)
+    program = life.place / "versions" / "0.1.1" / "bin" / "harness-kernel"
+    with stopped(life, LIFECYCLE, removal, "rollback", *words, life.place) as held:
+        waits = subprocess.Popen(
+            [str(program), *life.kernel("--stop-when-stdin-closes")[1:]],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )  # fmt: skip
+        try:
+            time.sleep(0.5)
+            assert waits.poll() is None, "it does not wait for the lock"
+            held.send_signal(signal.SIGCONT)
+            _out, error = held.communicate(timeout=60)
+            assert held.returncode == 0, error
+            assert waits.wait(timeout=60) != 0, "it has opened the home"
+        finally:
+            if waits.poll() is None:
+                waits.kill()
+                waits.wait()
+    assert newest(life.ledger) == NOW - 1 and life.sessions() == {"before"}
 
 
 def test_a_second_rollback_is_refused_and_takes_nothing(life: Life) -> None:
