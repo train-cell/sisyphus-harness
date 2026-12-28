@@ -44,6 +44,7 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
   ["learn, learn yes, learn on, learn off", () => import("./commands/learn.ts")],
   ["sandbox, sandbox open, sandbox close", () => import("./commands/sandbox.ts")],
   ["places add, places list, places remove", () => import("./commands/places.ts")],
+  ["servers add, servers remove", () => import("./commands/servers.ts")],
   ["models, models find, models tokens, models use", () => import("./commands/models.ts")],
   ["models add", () => import("./commands/models-add.ts")],
   ["models check", () => import("./commands/models-check.ts")],
