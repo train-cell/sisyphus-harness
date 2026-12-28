@@ -266,6 +266,8 @@ export class Screen implements Front {
       this.changed();
       return;
     }
+    // Nobody sees here any more that the microphone is open.
+    this.#desk?.speech?.drop();
     this.#letGo();
     this.#isAsleep = true;
     this.#options.suspend(() => {
@@ -287,6 +289,7 @@ export class Screen implements Front {
       return;
     }
     const draft = this.#editor.getExpandedText();
+    this.#desk?.speech?.drop();
     this.#letGo();
     const stop = new AbortController();
     const over = this.#options.edit(draft, stop.signal).then((end) => {

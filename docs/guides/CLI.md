@@ -1083,7 +1083,7 @@ Words that Ctrl-C clears from the line are not lost: the arrow up brings them ba
 ### Speaking: `/speak` and Ctrl-T
 
 Ctrl-T begins to record what you say, and Ctrl-T again ends it. The voice program of this computer writes it down, and the words land in the line where the cursor stands: you read them, change them
-and send them with Enter. Nothing is sent by itself, and a heard text never begins a command. Esc drops the recording. It ends by itself after 15 seconds of silence and after two minutes
+and send them with Enter. Nothing is sent by itself, and a heard text never begins a command. Esc drops the recording, and so do Ctrl-Z and Ctrl-G, because the screen that shows it goes away. It ends by itself after 15 seconds of silence and after two minutes
 ([source](../../packages/cli/src/work/recording.ts)). While the microphone is open, a line says so with its time.
 
 It is off until you turn it on with `sisyphus flags set voice.hear on`, and it needs two things that you install yourself: a voice program with its model ([VOICE.md](VOICE.md)), and a program
