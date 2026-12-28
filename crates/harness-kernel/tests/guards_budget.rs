@@ -218,6 +218,10 @@ fn of_twenty_clients_that_want_the_last_unit_one_gets_it() {
     assert_eq!(won.load(Ordering::SeqCst), 1);
 }
 
+fn now_ms() -> i64 {
+    i64::try_from(time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000).unwrap()
+}
+
 fn in_seconds(seconds: i64) -> String {
     let now = time::OffsetDateTime::now_utc() + time::Duration::seconds(seconds);
     harness_ledger::clock::utc_text(now.unix_timestamp() * 1000)
@@ -244,6 +248,8 @@ fn away_mode_has_its_own_limit_from_the_moment_it_begins() {
         json!(false)
     );
     ok(&mut system, "guards.reserve", wish(3, 10, Some(0.0)));
+    assert_eq!(on["ended_utc"], json!(null));
+    let before = now_ms();
     let off = ok(
         &mut home.owner(),
         "kernel.away_mode_set",
@@ -253,6 +259,12 @@ fn away_mode_has_its_own_limit_from_the_moment_it_begins() {
         (&off["is_on"], &off["ended"]),
         (&json!(false), &json!("person"))
     );
+    // Whoever hears an older wish of the owner late can tell that it is older.
+    let ended = off["ended_utc"].as_str().map(str::to_owned);
+    let status = ok(&mut system, "kernel.away_mode_status", json!({}));
+    assert_eq!(status["ended_utc"].as_str().map(str::to_owned), ended);
+    let ended = harness_ledger::clock::utc_millis(&ended.unwrap()).unwrap();
+    assert!((before..=now_ms()).contains(&ended), "{ended}");
     ok(&mut system, "guards.reserve", wish(4, 100, Some(0.0)));
 }
 
