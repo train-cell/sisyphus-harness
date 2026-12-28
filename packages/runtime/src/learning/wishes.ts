@@ -154,36 +154,56 @@ function languageIn(given: readonly Word[]): Language | null {
 }
 
 /**
- * `Write the comments in Greek`, «τα σχόλια τα γράφουμε στα ελληνικά», `Greek comments`. It is about all comments of the project, so
- * nothing is heard in a wish for one new comment, for the comments of one file, or for comments that somebody else has written.
+ * `Write the comments in Greek`, «τα σχόλια τα γράφουμε στα ελληνικά», `Greek comments`. It is about all comments of the project, and most
+ * sentences with these two words are not: they tell of the comments of a page, of one file or of somebody else. So the list of words is
+ * closed, and a sentence with any other word is no such wish. Only what comes after a clear order is free: `… and run the tests`.
  */
 export function commentLanguageIn(given: readonly Word[]): Language | null {
-  const words = withoutOtherLanguage(given).filter((word) => !isMark(word));
+  const words = withoutOtherLanguage(given);
   const at = words.findIndex((word) => is(word, lexicon.COMMENTS));
   const spoken = words.findIndex((word) => lexicon.LANGUAGES[word.plain] !== undefined);
-  if (at < 0 || spoken < 0) return null;
-  const others = words.filter((_, index) => index !== spoken);
-  if (others.some((word) => lexicon.LANGUAGES[word.plain] !== undefined)) return null;
-  const isJoined = ["in", "στα"].includes(words[spoken - 1]?.plain ?? "");
-  if (!isJoined && spoken !== at - 1) return null;
+  if (at < 0 || spoken < 0 || !isJoinedAt(words, at, spoken)) return null;
+  const first = words.findIndex((word) => !isMark(word));
   const isRefused = words.some(
     (word, index) =>
+      (index !== spoken && lexicon.LANGUAGES[word.plain] !== undefined) ||
       is(word, lexicon.FORBIDS) ||
-      (index > 0 && is(word, lexicon.NOT)) ||
+      (index > first && is(word, lexicon.NOT)) ||
       is(word, lexicon.DROP) ||
       is(word, lexicon.NEW) ||
       word.kind === "name" ||
       isPath(word),
   );
-  if (isRefused) return null;
-  const between = words.slice(Math.min(at, spoken) + 1, Math.max(at, spoken));
-  if (between.some((word) => /^(?:απαντ|μιλα)/u.test(word.plain) || word.plain === "answer"))
-    return null;
-  // `The comments of our users are in Greek` is no word about the code.
-  const next = words[at + 1];
-  if (!is(next, lexicon.OF)) return lexicon.LANGUAGES[words[spoken]?.plain ?? ""] ?? null;
-  const owner = words.slice(at + 2).find((word) => !is(word, lexicon.ARTICLES));
-  return is(owner, lexicon.CODE) ? (lexicon.LANGUAGES[words[spoken]?.plain ?? ""] ?? null) : null;
+  // «Τα σχόλιά μου» are those of the person.
+  if (isRefused || words[at + 1]?.plain === "μου") return null;
+  const end = words.findIndex(
+    (word, index) =>
+      index > Math.max(at, spoken) && (isMark(word) || ["and", "και"].includes(word.plain)),
+  );
+  const head = end < 0 ? words : words.slice(0, end);
+  const isOrder = head.some((word) => is(word, lexicon.ORDERS));
+  // `Why are the comments in Greek?` asks about the work, and `in this project the comments are in Greek` speaks of it too.
+  const ofTheWork = [lexicon.OURS, lexicon.WHY];
+  const known = [
+    lexicon.ORDERS,
+    lexicon.BESIDE,
+    ...ofTheWork,
+    ...(isOrder ? [lexicon.CONTENT] : []),
+  ];
+  const isIn = (lists: readonly lexicon.WordList[]) => (word: Word) =>
+    lists.some((list) => is(word, list));
+  if (!(isOrder ? head : words).every((word) => isMark(word) || isIn(known)(word))) return null;
+  // `The comments are in Greek` can tell of any comments.
+  const tells = words.some((word) => ["is", "are", "ειναι"].includes(word.plain));
+  if (tells && !isOrder && !words.some(isIn(ofTheWork))) return null;
+  return lexicon.LANGUAGES[words[spoken]?.plain ?? ""] ?? null;
+}
+
+/** `Comments in Greek`, `Greek comments`, `comments must be Greek`, `use Greek for comments`. */
+function isJoinedAt(words: readonly Word[], at: number, spoken: number): boolean {
+  const [before, after] = [words[spoken - 1]?.plain ?? "", words[spoken + 1]?.plain ?? ""];
+  if (spoken === at - 1 || ["in", "στα", "be"].includes(before)) return true;
+  return before === "use" && ["for", "in"].includes(after);
 }
 
 /** `…, not English`, `…, όχι στα αγγλικά` adds nothing to the language that is wanted. */

@@ -214,10 +214,24 @@ export const STANDING: readonly (readonly string[])[] = [
 export const COMMENTS = new WordList("comments docstrings σχολια σχολιων");
 /** These add something new, which then has a language. */
 export const NEW = new WordList("add include insert προσθεσε προσθετε βαλε προσθεστε");
-/** Whose comments they are. */
-export const OF = new WordList("of from by that which των του τησ που απο");
-export const CODE = new WordList(
-  "code project repo repository codebase file* function* κωδικα εργου εργο αρχειων συναρτησεων προγραμματοσ",
+/** These say how the comments have to be, and do not only tell how some are. */
+export const ORDERS = new WordList(
+  `write writing written rewrite keep use make must should need want wanted prefer always only
+   γραφε γραφετε γραφουμε γραφεισ γραφονται γραψε γραψτε γραψεισ ξαναγραψε κρατα κρατησε κανε θελω ηθελα προτιμω
+   να πρεπει επρεπε παντα μονο`,
+);
+/** Words for what belongs to the project: the comments there are those of the code. */
+export const OURS = new WordList(
+  "code codebase project repo repository we our here κωδικα εργου εργο προγραμματοσ εμεισ μασ εδω",
+);
+/** What else stands in a sentence about the comments of a project, and tells nothing. */
+export const BESIDE = new WordList(
+  `comments docstrings greek english σχολια σχολιων ελληνικα αγγλικα files functions αρχεια αρχειων συναρτησεισ συναρτησεων
+   no nope the a all any every your this it they them these i you let let's is are be been have has had to of in for on from
+   now next time future again please can could will would said told asked meant but so and also too fix ok okay
+   οχι ο η το οι τα τον την των του τησ τισ ολα ολων ολεσ καθε αυτο αυτα αυτοι εγω εσυ σου μου ειναι θα σε στο στα στον στη στην στισ στουσ
+   απο δω και περα μπροσ εξησ επομενη φορα τωρα ξανα παλι παρακαλω μπορεισ ειπα ειπαμε ζητησα αλλα μα λοιπον επισησ
+   διορθωσε διορθωστε ρε βρε ενταξει`,
 );
 
 export const LANGUAGES: { readonly [plain: string]: "el" | "en" } = {

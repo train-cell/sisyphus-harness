@@ -43,6 +43,7 @@ export function read(message: string): Reading {
   const signals = new Set<Signal>();
   const wishes: Wish[] = [];
   let when: string | null = null;
+  let isAboutComments = false;
   const text = endsOf(message.normalize("NFC"));
   for (const sentence of isTyped(message) ? ownIn(sentencesOf(text)) : []) {
     if (sentence.words.length > MAX_SENTENCE_WORDS || isAboutText(sentence.words)) continue;
@@ -53,7 +54,12 @@ export function read(message: string): Reading {
     if (kept.some((word) => is(word, lexicon.ELSEWHERE))) continue;
     const scoped = cutWhen(kept, text);
     when ??= asks ? null : scoped.when;
-    const found = wishesIn(scoped.words).filter((wish) => !isSubject(wish, kept));
+    // `The comments are bad. In Greek, please.` is no word about the answers.
+    const isBare = isAboutComments && !kept.some((word) => is(word, lexicon.ANSWER));
+    const found = wishesIn(scoped.words).filter(
+      (wish) => !isSubject(wish, kept) && !(wish.kind === "language" && isBare),
+    );
+    isAboutComments ||= kept.some((word) => is(word, lexicon.COMMENTS));
     if (!asks) wishes.push(...found);
     else if (kept.some((word) => is(word, lexicon.WHY)) && (found.length > 0 || isShort(kept))) {
       signals.add("why");
