@@ -130,6 +130,8 @@ function whyClosed(said: string): string | null {
   const [, count] = TOO_MANY.exec(said) ?? [];
   if (count !== undefined) return `έχει μέσα πάνω από ${count} αρχεία`;
   if (said === "too many archives in each other") return "πολλά συμπιεσμένα το ένα μέσα στο άλλο";
+  if (said === "this Python cannot read a database in memory")
+    return "αυτή η Python δεν μπορεί να διαβάσει βάση δεδομένων από τη μνήμη";
   const what = said.startsWith("it is ") ? CLOSED[said.slice("it is ".length)] : undefined;
   return what === undefined ? null : `είναι ${what}`;
 }

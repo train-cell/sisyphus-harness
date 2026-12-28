@@ -46,7 +46,8 @@ python -m harness_evolve <command> --app-home <folder>
 | `drift --arm FILE` | compares all live versions with the last good state when that is due |
 
 **What runs by itself, and what does not.** While the lasting program runs (`sisyphus daemon start`, [AWAY.md](AWAY.md#nightly-work)), it does `observe`,
-`learned`, `rollout`, the look at the plugins and `radar` once a night, each only when its switch is on. `propose` and `prove` are begun by a person.
+`learned`, `rollout`, the look at the plugins and `radar` once a night, each only when its switch is on. At the end of the night it does `propose` and `prove` for one
+change (below), and a person can begin both at any time.
 
 Every answer is JSON, and `flags --text` writes for a person. A command that was stopped goes on where it was when it is started again.
 
@@ -124,7 +125,7 @@ each attempt. The critic is another model that was measured (`bench model`, leve
 judges, and the night says so. When none was measured, nothing begins.
 
 **A model that costs money** or is not on this computer is never asked at night. For that there is a yes of its own with an amount:
-`sisyphus flags set trust.night_dollars 20` is for 30 days and for all changes together. Only you can set it, and the whole trial has to fit into what is left
+`sisyphus flags set trust.night_dollars 20` is for 30 days ([`night.py`](../../python/harness_evolve/night/night.py)) and for all changes together. Only you can set it, and the whole trial has to fit into what is left
 of it before it begins, together with what showing the weakness has cost and with what its critic may cost. A critic that costs money gets a twentieth
 of the amount for each question, two questions at most for one proof in a night, and counts with all of that, also when the model that works is free.
 `config/limits.json` has to allow it too. When nobody knows what a trial would cost, or what a night of the last month has cost (its record does not
@@ -135,7 +136,7 @@ it stays beside the new one as `<day>.damaged-<number>.json`. A record that some
 release build of the kernel (`docs/guides/ARENA.md`, "The key"). Where it does not, the model is left out with that reason before any attempt.
 
 **What has to be there** is asked first, and what is missing is one sentence: the switch, a model that answers, a measured critic, the
-generator of the unseen tasks (it comes with a checkout), 5 GB on the disk, no pause after a month that did not pay, no brake after changes
+generator of the unseen tasks (it comes with a checkout), 5 GB on the disk ([`night.py`](../../python/harness_evolve/night/night.py)), no pause after a month that did not pay, no brake after changes
 that failed one after the other. In that pause only what you have asked for goes on (`evolve go-on CASE`), and while the brake holds nothing does
 (`evolve release all`). The private and the sealed tasks are made in your own home, new ones for each batch.
 
@@ -175,7 +176,7 @@ sisyphus grow --writer FILE count the lines    # for what you need, in your own 
 (`sisyphus evolve on` sets them). `FILE` says which model writes the tool; `sisyphus grow --help` shows what stands in it. The model must have
 shown before that it can do large changes (`bench model`, level 2). There is no model that is taken by itself yet.
 
-The local API has two routes of this that answer unavailable, and only these two: `POST /api/v1/evolve/grow`, because the kernel has no method for growth, and `GET /api/v1/evolve/candidates/:id/bundle`, whose bundle comes with M5.3 and M5.5. The table in [API.md](API.md) says so for each route.
+The local API has two routes of this that answer unavailable, and only these two: `POST /api/v1/evolve/grow`, because the kernel has no method for growth, and `GET /api/v1/evolve/candidates/:id/bundle`, because no bundle is served by the page yet: `python -m harness_evolve bundle` writes it. The table in [API.md](API.md) says so for each route.
 
 1. **What opens it.** The same tool was missing in two independent tasks of the last 30 days, or you ask for it. When you have done the same
    work three times by hand and no tool is missing, a skill is enough for that, and the command says so.

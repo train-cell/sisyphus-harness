@@ -54,7 +54,7 @@ export interface Job {
   readonly preference?: Preference;
   /** How much the model works on each answer, when the person has said it. */
   readonly effort?: Effort;
-  /** The time of `run --timeout` in milliseconds. A run that ends by this time has the exit code 8. */
+  /** The time of `run --timeout` in milliseconds. A run that ends by it has used up its budget. */
   readonly timeoutMs?: number;
   /** `provider/model` of whoever plans, and looks at a change a second time. Absent when it is the one that does the work. */
   readonly planner?: string;

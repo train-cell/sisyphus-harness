@@ -202,7 +202,7 @@ kernel by hand for it, with `--secret-store vault`. A key never belongs into a f
 the files of the repository before every commit ([source](../../scripts/scan_private.py)).
 
 **Changes of the program itself** are written as a folder with a patch, and nothing of them is used until you merge it. `python -m harness_evolve core`,
-started from a checkout, makes such a folder ([CORE-CHANGES](CORE-CHANGES.md)). What you accept lives in your own clone, on a branch of its own, and a new release comes
+started from a checkout, makes such a folder ([CORE-CHANGES](CORE-CHANGES.md)). What you accept lives in your own clone, on a branch of its own, the overlay branch, and a new release comes
 under it (`sisyphus overlay`, [OVERLAY](OVERLAY.md)). Such a change goes to the public project only when you start it, after an automatic scan has taken out personal paths,
 names and secrets ([plan](../PLAN.md)).
 

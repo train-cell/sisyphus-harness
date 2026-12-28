@@ -67,13 +67,20 @@ function noteOf(error: Error): string[] {
 }
 
 describe("what a failure says on the screen", () => {
-  it("wraps every line at 80 columns, also the last one with the code", () => {
-    // Fifteen words on the last line, which with the code would be 85 columns: the code must wrap too.
-    const long = "word ".repeat(47).trim();
-    const lines = noteOf(new Refused("ERR_BUSY", long));
-    expect(lines.length).toBeGreaterThan(1);
+  it("puts the code on a line of its own when words in lines would get wider than 80 columns by it", () => {
+    const full = `${"word ".repeat(15).trim()}`;
+    const lines = noteOf(new Refused("ERR_BUSY", `Two lines.\n${full}`));
+    expect(lines).toEqual(["Two lines.", full, "(ERR_BUSY)"]);
     for (const line of lines) expect(cells(line)).toBeLessThanOrEqual(80);
-    expect(lines.at(-1)).toMatch(/\(ERR_BUSY\)$/);
+    expect(noteOf(new Refused("ERR_BUSY", "Two lines.\nThe last."))).toEqual([
+      "Two lines.",
+      "The last. (ERR_BUSY)",
+    ]);
+  });
+
+  it("never breaks a sentence, because a command in it is there to be copied", () => {
+    const words = `Take another name: ${"models add openai-responses MODEL --address https://api.example.org/v1 --form responses"}`;
+    expect(noteOf(new Refused("ERR_USAGE", words))).toEqual([`${words} (ERR_USAGE)`]);
   });
 });
 

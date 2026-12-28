@@ -50,8 +50,8 @@ describe("arguments", () => {
 
 describe("exit codes", () => {
   it("are the published ones", () => {
-    expect(Object.keys(EXIT_MEANING).map(Number)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 130]);
-    expect(Object.values(EXIT).sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 130]);
+    expect(Object.keys(EXIT_MEANING).map(Number)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 130]);
+    expect(Object.values(EXIT).sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 130]);
   });
 
   it.each([

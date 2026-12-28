@@ -3,7 +3,7 @@ import { readOwn, readProject } from "@harness/importers";
 import { Cancelled } from "@harness/runtime";
 import { Person } from "../ask.ts";
 import type { Invocation } from "../command.ts";
-import { EXIT, type ExitCode, exitOfRun, exitOfTimeout } from "../exit.ts";
+import { EXIT, type ExitCode, exitOfRun } from "../exit.ts";
 import { hasPerson } from "../io.ts";
 import { readModels } from "../models/settings.ts";
 import type { GoalAround } from "../review/goal.ts";
@@ -284,8 +284,8 @@ async function tell(
   if (seen !== null) output.note(secondLookText(seen, look));
   if (refused !== null) output.note(look.warn(`a hook refused this: ${refused}`));
   if (io.interrupted.aborted) return EXIT.interrupted;
-  const exit = exitOfTimeout(exitOfRun(run), run, timeoutMs);
-  if (exit === EXIT.timedOut && timeoutMs !== undefined)
+  const exit = exitOfRun(run);
+  if (timeoutMs !== undefined && exit === EXIT.budgetExhausted && run.state_reason === "time_limit")
     output.note(look.quiet(`· the time of --timeout is over (${timeoutMs / 60_000} min)`));
   if (unanswered > 0 && exit !== EXIT.reconcile) {
     output.note(

@@ -204,7 +204,7 @@ flowchart LR
 
 - **Off until you say so.** `sisyphus evolve on` lets it watch and propose, and `sisyphus evolve off` ends that. Nothing of it starts by itself until
   you start [the lasting program](docs/guides/AWAY.md) with `sisyphus daemon start`. That one watches at night, and takes a change that you have accepted from
-  step to step. A proposal and its trial are still begun by a person.
+  step to step. At night it also tries one change by itself when a weakness has shown up and a model was measured for it.
 - **One change of one part.** The kernel compares the two versions itself, so a proposal cannot hide a second change or ask for more rights.
 - **Three rings.** Skills, rules and settings (Ring 2A) may one day come into use without a question, if you allow it. New tools and the code
   of the harness (Rings 2B and 1) always wait for a person. The protected core (Ring 0) is never changed this way.
@@ -245,7 +245,7 @@ and [the teaching of a small model by a strong one](docs/guides/DISTILLATION.md)
 looked at it on a screen yet.
 
 <!-- What stands here is compared with the program by docs/guides/check/tests/test_today.py. -->
-**Not there yet:** a public list of plugins, a seal of the protected core, and a night that begins proposals by itself. [The rules for Windows](docs/guides/WINDOWS.md) are written, and nothing of them has run there.
+**Not there yet:** a public list of plugins, and a seal of the protected core. [The rules for Windows](docs/guides/WINDOWS.md) are written, and nothing of them has run there.
 
 ## Numbers, and where they come from
 

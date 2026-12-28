@@ -253,10 +253,9 @@ read, the condition is not met and the task does not succeed, but nobody is sent
 minutes, is kept for the checks: no request begins in it. The checks also run when another limit has ended the work, so the receipt
 says where it stands.
 
-`--timeout MINUTES` sets the time of the run in place of the time of `--budget`. It goes neither with `--max-minutes` (refused, exit 2).
-A run that reaches it ends as the others do, with its receipt written and the checks run, and the exit code is 8. A run that ends by
-`--max-minutes` or by the time of `--budget` keeps 5. The record of a run does not keep `--timeout`, so `watch` and `resume` say 5 for
-such a run, and so does a run started with `--detach`, which ends in its own worker: 8 is only the exit code of the `run` that waits.
+`--timeout MINUTES` sets the time of the run in place of the time of `--budget`. It does not go together with `--max-minutes`. A run that
+reaches it ends as the others do, with its receipt written and the checks run. Its time was its budget, so the exit code is that of a used up
+budget ([the codes](../../packages/cli/src/exit.ts)).
 
 **How much it may cost.** `--prefer economy` takes the cheapest model that is good enough, reads little and repeats little.
 `--prefer balanced` is the usual way: the fastest right result within the limits. `--prefer thorough` checks more widely, within a
@@ -631,7 +630,7 @@ for the newest request; the shares inside the conversation are about right. It a
 
 The harness shortens a conversation by itself when it is nearly full. `/compact` does it before the next request, however full it is: a summary
 takes the place of the oldest messages, and the task, its limits and your decisions stay word for word. Of what you wrote before, the summary
-has the newest messages, each with its first 400 letters. It holds for the task that works or comes next: the record keeps every message, and
+has the newest messages, each with its first 400 letters ([`summary.ts`](../../packages/context/src/compaction/summary.ts)). It holds for the task that works or comes next: the record keeps every message, and
 the task after that begins with all of them again. The page has the same button.
 
 ### Where you are: `/status`, `/name`, `/session`
@@ -774,7 +773,6 @@ in time. The rule for these versions is in [version.ts](../../packages/cli/src/v
 | 5 | the budget is used up |
 | 6 | something that is needed is not available |
 | 7 | a person must look at what happened before it goes on |
-| 8 | the time of --timeout is over: the run ended, and its receipt is written |
 | 130 | interrupted |
 
 A number never gets another meaning. 7 means that nobody knows whether an action has happened. Look with `review`, then `resume`. The meanings are in [`exit.ts`](../../packages/cli/src/exit.ts).
@@ -934,7 +932,7 @@ The same table as `config/router-trial.json` is on trial. It decides nothing, an
 have chosen, so that both can be compared later.
 
 A request that the provider says is too large (HTTP 413, or a 400 about the context window) is sent once more, with every tool result
-cut to its first 1,024 characters; the cut says so. A second refusal ends the run with the reason `request_too_large`.
+cut to its first 1,024 characters ([`shorter.ts`](../../packages/runtime/src/loop/shorter.ts)); the cut says so. A second refusal ends the run with the reason `request_too_large`.
 
 ### What a task costs
 
@@ -1045,7 +1043,7 @@ A profile says how to work with one exact model: the form of its edits, how much
 one a model gets careful settings that take nothing for granted. Every run writes down which profile it used, and the version of
 the model that its server gave.
 
-`parallelism` says how many calls of one answer may run at the same time (1 to 8). Only calls that read anything run side by side; a call
+`parallelism` says how many calls of one answer may run at the same time (1 to 8, [the form of a profile](../../schemas/model-profile.schema.json)). Only calls that read anything run side by side; a call
 that changes something waits for everything before it, and a read after it waits for the change. A call that hangs ends at its own time
 limit, and a cancel or the end of the budget starts none of the calls that have not begun yet.
 `retry` says when a refused request is sent again, and `output_limits.max_tool_output_bytes` how much of a tool result the model reads at once.

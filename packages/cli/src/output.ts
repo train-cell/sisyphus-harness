@@ -10,10 +10,18 @@ import { visible } from "@harness/tools/text";
 import { codeOf, messageOf } from "./cause.ts";
 import { Interrupted, Refused } from "./errors.ts";
 import type { ExitCode } from "./exit.ts";
-import { wrapped } from "./show/look.ts";
+import { cells } from "./show/look.ts";
 
-/** The width of the words that a person reads on stderr. Its lines stay within it, the last one with the code too. */
+/** The width of words that come in lines already, such as a refusal of the export. */
 const NOTE_WIDTH = 80;
+
+/** The words and their code. Words in lines keep their width; a sentence stays whole, because a command in it is there to be copied. */
+function withCode(message: string, code: string): string {
+  const last = message.slice(message.lastIndexOf("\n") + 1);
+  const isInLines = last !== message;
+  const isTooWide = cells(`${last} (${code})`) > NOTE_WIDTH;
+  return `${message}${isInLines && isTooWide ? "\n" : " "}(${code})`;
+}
 
 export type Form = "human" | "json" | "jsonl";
 
@@ -129,8 +137,7 @@ export class Output {
       this.#write(`${JSON.stringify(told, plain)}\n`);
     }
     // Whoever has pressed Ctrl-C knows why it ended, and the words can end with a command to type.
-    const said = error instanceof Interrupted ? message : `${message} (${code})`;
-    this.note(wrapped(said, NOTE_WIDTH));
+    this.note(error instanceof Interrupted ? message : withCode(message, code));
   }
 
   /** Waits until everything is out: a program that ends early cuts what goes through a pipe. */

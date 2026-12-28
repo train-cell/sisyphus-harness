@@ -1,4 +1,4 @@
-/** `run --timeout MINUTES`: a run that reaches its time ends cleanly with its receipt, and its exit code is 8, of its own (plan H12). */
+/** `run --timeout MINUTES`: a run that reaches its time ends cleanly with its receipt. Its time was its budget, so the exit code is 5 (plan H12). */
 
 import { existsSync } from "node:fs";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -38,7 +38,7 @@ describe("run --timeout", () => {
     expect(done.json()).toMatchObject({ terminal_state: "succeeded" });
   });
 
-  it("ends a run that reaches its time with its receipt and exit code 8", async () => {
+  it("ends a run that reaches its time with its receipt and the exit code of a used up budget", async () => {
     await shop.scene([bash("sleep 90; touch late.txt"), says(text("Ποτέ."))]);
     // A person says yes to the command, so that it really runs, and the time of the run is over while it does.
     const yes = [["Allow this once?", "y"] as const];
@@ -46,7 +46,7 @@ describe("run --timeout", () => {
       isTerminal: true,
       replies: yes,
     });
-    expect(done.exit).toBe(8);
+    expect(done.exit).toBe(5);
     expect(done.err).toContain("the time of --timeout is over");
     expect(done.out).toContain("budget exhausted: time limit");
     expect(existsSync(shop.inProject("late.txt"))).toBe(false);

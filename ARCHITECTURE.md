@@ -218,7 +218,6 @@ None of this works yet. The [road](README.md#the-road-to-10) says how far each s
 
 - The harness applies a change of the program's own code by itself, through the same gate. Today it writes that change as a folder with a patch
   (`python -m harness_evolve core`), and nothing of it is used until a person merges it. A new tool it can write already (`sisyphus grow`)
-- A night that also begins proposals and their trials
 - A route that is marked `unavailable` answers 501 `ERR_UNAVAILABLE` with its reason ([API.md](docs/guides/API.md))
 - Not built: a public list of plugins. A release is built from a checkout, and none is published yet ([INSTALL.md](docs/guides/INSTALL.md))
 - Windows: its rules are written ([WINDOWS.md](docs/guides/WINDOWS.md)), and nothing of them has run there

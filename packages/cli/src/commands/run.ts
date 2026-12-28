@@ -114,7 +114,7 @@ ${MODE_HELP}
 ${UNTIL_HELP}
   --scope PATH        only this file or folder may change. Can be given more than once
 ${BUDGET_HELP}
-  --timeout MINUTES   the run ends when this time is over: its receipt is written, and the exit code is 8. Not with --max-minutes
+  --timeout MINUTES   the run ends when this time is over: its receipt is written, and the exit code is 5. Not with --max-minutes
   -c, --continue      go on with the last conversation of the project, within the same limits
   --session ID        go on with this one, by the beginning of its ID or by its name
 ${WORKING_HELP}

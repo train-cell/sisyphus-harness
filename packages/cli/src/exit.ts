@@ -11,7 +11,6 @@ export const EXIT = {
   budgetExhausted: 5,
   unavailable: 6,
   reconcile: 7,
-  timedOut: 8,
   interrupted: 130,
 } as const;
 
@@ -30,25 +29,8 @@ export const EXIT_MEANING: Readonly<Record<Published, string>> = {
   5: "the budget is used up",
   6: "something that is needed is not available",
   7: "a person must look at what happened before it goes on",
-  8: "the time of --timeout is over: the run ended, and its receipt is written",
   130: "interrupted",
 };
-
-/**
- * A run that `run --timeout` has ended by its time: the budget was that time, and the run says so as its time limit. Only the run
- * of a command that asked for --timeout has this exit code. A limit of another kind stays a budget (5).
- */
-export function exitOfTimeout(
-  exit: ExitCode,
-  run: { readonly state: string; readonly state_reason?: string | null | undefined },
-  timeoutMs: number | undefined,
-): ExitCode {
-  const isTimeLimit =
-    timeoutMs !== undefined &&
-    run.state === "budget_exhausted" &&
-    run.state_reason === "time_limit";
-  return isTimeLimit ? EXIT.timedOut : exit;
-}
 
 /** What a run says when somebody asks for its outcome. A run that still works has no outcome, and that is no failure. */
 export function exitOfRun(run: {
