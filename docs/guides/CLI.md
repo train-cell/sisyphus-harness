@@ -63,7 +63,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `cancel RUN` | stops a run |
 | `resume RUN` | goes on with a run that was cut off. No call is made twice |
 | `explain RUN` | why a run went as it did: model, context, limits, what it left out, cost |
-| `inspect RUN` | what a run did, turn by turn, and who has asked for it: you in the terminal, on the page or in WhatsApp, or a job. `--turn N` shows one turn, and `--check NAME` everything that a check has written, because the receipt keeps only the end of it. Below the turns stand the files that the run itself wrote, new or changed, with their size (`files` in `--json`). What a command wrote is not among them |
+| `inspect RUN` | what a run did, turn by turn, and who has asked for it: you in the terminal, on the page or in WhatsApp, or a job. `--turn N` shows one turn, with what the model thought in it as far as its provider tells that, and `--check NAME` everything that a check has written, because the receipt keeps only the end of it. Below the turns stand the files that the run itself wrote, new or changed, with their size (`files` in `--json`). What a command wrote is not among them |
 | `costs` | what the tasks of this month have cost, by kind of task. `--run RUN` says of one task what its requests were for, and names each request that read less from the provider's cache than the one before it, with what changed in front of it. What the record does not know is not guessed, and a pause is shown as a fact, not as the cause |
 | `trace export RUN` | sends the steps of one run to your own collector (OTLP), after it has shown what goes and you have said yes. Off until you set an address. `--dry-run` writes the bytes and sends nothing. [More](TRACES.md#to-your-own-collector) |
 | `fork RUN` | another way from an earlier turn: `--turn N` chooses it. It gets no approval of the first way. With `--files` the files of that turn go into a copy of the project, on a branch of its own, and the new conversation works there |
@@ -1991,5 +1991,6 @@ opens the page and a terminal for them. `Ctrl-C` ends it and removes everything.
 - What a model reads after a cut, with `resume` and in the next task of the conversation: each call has its result right behind it, and a call
   whose result nobody has written down gets one that says so. No call is made again to find out. A conversation that cannot be put in order
   ends the run as `context failed`, and no request goes out.
-- `sisyphus explain RUN` says why a run ended as it did. `sisyphus inspect RUN --turn 3` shows one turn, with what the model had before it.
+- `sisyphus explain RUN` says why a run ended as it did. `sisyphus inspect RUN --turn 3` shows one turn, with what the model
+  thought and what it had before it. Some providers give their thinking as a summary, some closed, and some not at all: the turn says which.
 - How fast the harness itself is on this computer: `scripts/bench_local.sh`, and `docs/SPEED.md`.

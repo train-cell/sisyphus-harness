@@ -7,9 +7,10 @@ import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { findRun, followerOf, NO_MODEL } from "../runs.ts";
 import { checkOutputOf, checkOutputText } from "../show/check-output.ts";
-import { contextText, storyText, turnText } from "../show/story.ts";
+import { contextText, storyText, thoughtText, turnText } from "../show/story.ts";
 import { whyText } from "../show/why.ts";
 import { storyOf } from "../work/story.ts";
+import { thoughtOf } from "../work/thought.ts";
 import { contextOf, type Told } from "../work/turns.ts";
 
 export const inspect: Command = {
@@ -18,7 +19,7 @@ export const inspect: Command = {
   options: { turn: { type: "string" }, check: { type: "string" } },
   summary: "what a run did, turn by turn",
   help: `RUN is an ID, the beginning of one, or "last".
-  --turn N        one turn: its calls and what the model had before it
+  --turn N        one turn: its calls, what the model thought, and what it had before it
   --check NAME    everything that a check of the run has written, for example --check tests`,
   async run(invocation) {
     const { given, output, look } = invocation;
@@ -43,8 +44,13 @@ export const inspect: Command = {
       );
     }
     const context = await contextOf(system, told, number);
-    output.result({ run_id: told.run.run_id, turn, context }, () =>
-      [turnText(turn, look), contextText(context, look)].join("\n\n"),
+    const thought = await thoughtOf(system, told, number);
+    output.result({ run_id: told.run.run_id, turn, thought, context }, () =>
+      [
+        turnText(turn, look),
+        ...(thought === null ? [] : [thoughtText(thought, look)]),
+        contextText(context, look),
+      ].join("\n\n"),
     );
     return EXIT.success;
   },
