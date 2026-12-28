@@ -197,6 +197,9 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `skills list` | the same |
 | `skills lock NAME` | the harness proposes no change of this skill and does not put it away |
 | `skills unlock NAME` | it may propose one again |
+| `agents` | the helpers that you or the project have described in files, and what is wrong with one ([below](#a-helper-of-your-own)) |
+| `agents approve NAME` | shows the whole text of a helper of the project, and lets it work after your yes |
+| `agents withdraw NAME` | lets it work no more |
 | `skills archive NAME` | puts a skill away, with every byte of it. No task gets it until you bring it back |
 | `skills restore NAME` | brings back a skill that you or the harness has put away, as it was |
 | `rules` | your own permission rules in `config/rules.toml`, and whether the kernel takes the file |
@@ -740,6 +743,71 @@ the lowest level.
 is on, it does so when a change touches security, money, data or what others rely on, when there are eight files or more, or when no test
 covers it. It has seen nothing of the work, and may change nothing. You read what it has found, and the result of the checks stays as it is.
 
+### A helper of your own
+
+A helper is a file `NAME.md`: what it is for, with which tools and which model it works, and its instructions in your words.
+
+<!-- check: reason it is a file of yours, and a task needs a model -->
+```md config/agents/reviewer.md
+---
+name: reviewer
+description: Reads a change and looks for mistakes. Use it before a change is ready.
+tools: read, search
+model: local/large
+effort: high
+---
+Read the change that you are told. Name each mistake with its file and line, the worst first.
+Say nothing about style. When there is no mistake, say so in one sentence.
+```
+
+Yours lie in `config/agents/` and work at once. Those of a project lie in `.agents/agents/` or `.claude/agents/`, and a project can come from
+anybody, so each of them waits for your yes: `agents approve NAME` shows its whole text and asks. The yes is for exactly this text in this
+project. When the file changes, it waits again. `agents` lists all of them and says what is wrong with one.
+
+<!-- check: help it asks a model -->
+```bash
+sisyphus agents                                    # who is there
+sisyphus run "@reviewer look at what changed since yesterday"
+```
+
+- **`@NAME WORDS` gives this one the task**, in `run` and in the interface. The name stands at the beginning. The conversation goes on with its own
+  model afterwards. A file of the project with the same name is `@./NAME`.
+- **The tool `helper` can choose one** by its name while `tools.helper` is on. The model reads the description of each, so say in
+  `description` when it fits. Whoever is asked in this way only reads, whatever its file says.
+- **A helper never has more than the run.** `tools` can only take tools away (`read`, `search`, `edit`, `write`, `bash`). The mode, the limits, the
+  rules and the questions are those of the run, and a helper that a model asks is paid from what the run has left.
+- `model` and `effort` count when you type no other ones. When a conversation has stayed on this computer, a helper with a model on another
+  one does not take it there: name that model with `--model` when you want that.
+- `name`, `tools`, `model` and `effort` can be left out. The names of tools of other programs, such as `Read` and `Grep`, are understood. A tool that nobody
+  here knows is named in the list and not given.
+
+### A question to a stronger model
+
+A model of this computer can do the work, and ask a stronger one when it does not know which way to go. Name it once, as `"advisor"` in
+`routing` ([below](#which-model-does-a-task)). Then each run has the tool `advice`: one short question, at most three times in a run
+([source](../../packages/tools/src/own/advice.ts)). Without that line there is no such tool.
+
+The advisor sees the task, the names of the files that the run has changed, and what the model writes about where it stands. It has no
+tools and changes nothing: its answer is words, and the run decides. You read each time that it is asked. What it costs counts in the limits of the run, and it stands
+below the run in `inspect`. An advisor on another computer is asked only when `"local_only"` is `false`, and you are told before the run begins
+that something is sent there.
+
+### One plans, another one does it
+
+<!-- check: help it needs two models; the test packages/cli/test/plan-with.test.ts plays such a task -->
+```bash
+sisyphus run --plan-with cloud/large --mode accept-edits "Split the parser into two files"
+```
+
+The model behind `--plan-with` reads the project and makes a plan. It changes nothing. You see the plan and are asked, and after your yes
+the usual model carries it out, in the same conversation. After a no the plan stays there, and you read the command that carries it out later.
+
+- `--yes` leaves this one question out. What the work may do is still what `--mode` says. Without `--mode` it is the mode that the conversation had, and
+  in a new one every change is asked about.
+- Both together stay within the limits: the work gets what the plan has left. When nothing is left, the exit code is 5 ([the codes](../../packages/cli/src/exit.ts)).
+- `--check`, `--until`, `--schema`, `--answer`, `--scope`, `--model` and `--effort` are for the work, and not for the plan.
+- `--plan-first` is something else: there the strong model also reviews the result, and nobody asks you between the two.
+
 ### A part for a program of somebody else
 
 `claude` (Anthropic) and `codex` (OpenAI) can do a part of a task as one more worker. **Today the real programs cannot get far:** a
@@ -1228,6 +1296,8 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/mcp.json` | your own MCP servers |
 | `config/external.json` | the programs of others that you have switched on. `external on` writes it |
 | `config/hooks.json` | which hooks you have approved. The program writes it |
+| `config/agents/` | your own helpers, one file for each |
+| `config/agents.json` | which helpers of a project you have approved. The program writes it |
 | `config/rules.toml` | your own permission rules |
 | `config/folders.json` | what you have said about the folders of your projects. `folders` writes it |
 | `instructions/`, `skills/`, `commands/`, `hooks/`, `rules/` | what counts in every project |
@@ -1369,7 +1439,8 @@ With one model there is no choice. With more of them, name in `config/models.jso
     "local_only": true,
     "prefer": "balanced",
     "planner": "local/large",
-    "reviewer": "local/large"
+    "reviewer": "local/large",
+    "advisor": "local/large"
   }
 }
 ```
@@ -1382,6 +1453,7 @@ With one model there is no choice. With more of them, name in `config/models.jso
   of its finished ones ([source](../../packages/router/src/ability/exam.ts)). Of the ones that reach it the fastest is taken, with `economy` the cheapest, and with `thorough` the surest. While
   fewer than 20 tasks say anything ([source](../../defaults/router/rules.json)), the default model does it.
 - The choice is made before a task and not in the middle of it. A conversation keeps its model.
+- `advisor` is the model that a run may ask [a short question](#a-question-to-a-stronger-model) while it works. Without it no run asks one.
 - When a model is overloaded or does not answer, it is asked again a few times. Then the next one of the list goes on with the same task,
   and you read who and why. When a model fails three times in the same way, a stronger one takes over with a short handoff. Both stay
   within the limits of the task. A run that you go on with by `resume` keeps its model, and no other one takes it over.
@@ -1706,6 +1778,7 @@ off  orchestration.external …
 | `tools.long_commands` | a command that takes longer than its call waits (120 seconds, or what the model says, up to 600) goes on in the background as a job, for 30 minutes at most, instead of being ended. The model hears its end once. What a command prints and its errors stand together then, in their order |
 | `learning.corrections` | makes a test and a proposal of a correction you make in a conversation, and waits for your yes |
 | `learning.experience` | makes a skill draft of a hard task that worked in the end, after at least two failed attempts. Only while `skills.fitting` is on |
+| `tools.steps` | lets the model keep a list of the steps of a longer task, at most 20 ([source](../../packages/tools/src/own/steps.ts)). You see each change of it in the terminal, in the interface and on the page of the run, and `inspect RUN` shows the list as it stands. It stands in the record of the run, so `resume` finds it. A tick is the word of the model and no proof: that is what the checks are for |
 | `tools.recall` | gives the model a search in the notes of the project. It never sees a private one, one with `ai: no` or one that waits for your yes |
 | `tools.past` | gives the model a search in earlier conversations about the project. What was said to a model on this computer is not shown to one on another computer, unless you go on with that same conversation there |
 | `tools.note` | lets the model keep a note for the project. A fact, a way to do something and a correction wait for your yes, and until then nobody finds them. A note of the day counts at once |

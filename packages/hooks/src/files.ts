@@ -107,7 +107,7 @@ async function openAlone(path: string): Promise<FileHandle> {
     } catch (error) {
       if ((error as { code?: unknown }).code !== "EEXIST") throw error;
       if (Date.now() > until) {
-        const text = `somebody else is changing the hooks. If that is not so, remove ${path}`;
+        const text = `somebody else is changing this file. If that is not so, remove ${path}`;
         throw new HookError("ERR_HOOK_BUSY", text);
       }
       await pause(LOOK_AGAIN_MS);

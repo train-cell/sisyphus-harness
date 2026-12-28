@@ -122,6 +122,7 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
   ["config, config set", () => import("./commands/config.ts")],
   ["config export, config import", () => import("./commands/config-move.ts")],
   ["goal", () => import("./commands/goal.ts")],
+  ["agents, agents approve, agents withdraw", () => import("./commands/agents.ts")],
   ["tell", () => import("./commands/tell.ts")],
   ["report", () => import("./commands/report.ts")],
   ["demo", () => import("./commands/demo.ts")],
