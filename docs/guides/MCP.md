@@ -65,7 +65,7 @@ there within five minutes. For that time the program listens on `127.0.0.1`, on 
   `http://127.0.0.1:N/callback` as the address to which the page comes back. `--scope "WORDS"` asks for other rights than the server names.
   All three can stand in the file of the server too: `"oauth": { "clientId": "ID", "callbackPort": 8123, "scope": "WORDS" }`. A secret cannot.
 - A place that does not protect the answer of the page (PKCE with S256) is refused, and so is one that leads to another address on the way.
-- In the network of a company the messages of a run go through its proxy ([PROVIDERS.md](PROVIDERS.md)). The sign-in itself does not yet.
+- In the network of a company the messages of a run go through its proxy ([PROVIDERS.md](PROVIDERS.md)), and so do the steps of the sign-in.
 - `mcp signout` forgets the token here. The place that gave it still knows it: end it in the settings of your account there too.
 
 ## Give tasks to this program from another agent
