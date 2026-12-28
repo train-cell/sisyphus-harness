@@ -1,7 +1,7 @@
 /** The command line program (plan H12): finds the command, gives it what it needs and answers with a published exit code. */
 import { setImmediate as nextLook } from "node:timers/promises";
 import { BRAND } from "@harness/protocol";
-import { formIn, frontOptionsOf, readArguments } from "./arguments.ts";
+import { FRONT, formIn, frontOptionsOf, readArguments } from "./arguments.ts";
 import { codeOf } from "./cause.ts";
 import type { Command } from "./command.ts";
 import { Interrupted, UsageError } from "./errors.ts";
@@ -21,7 +21,7 @@ const listed = async (): Promise<readonly Command[]> =>
 
 export async function main(typed: readonly string[], io: Io): Promise<ExitCode> {
   // Without a command a person gets the interface, and a program gets the list of commands.
-  const isBare = typed.every((word) => word === "--plain" || word === "--no-banner");
+  const isBare = typed.every((word) => ["--plain", "--reader", "--no-banner"].includes(word));
   const words = isBare && hasTerminal(io) ? [tui.name, ...typed] : typed;
   const output = new Output(formIn(words), io.stdout, io.stderr, io.env.HOME);
   let kernel: KernelDoor | null = null;
@@ -33,7 +33,10 @@ export async function main(typed: readonly string[], io: Io): Promise<ExitCode> 
       const { front, rest } = frontOptionsOf(words);
       const found = await find(rest);
       if (found === null) throw new UsageError(unknown(words, await listed()));
-      const given = readArguments(found.command, [...front, ...found.rest]);
+      const typedOptions = readArguments(found.command, [...front, ...found.rest]);
+      const reader = typedOptions.reader || (await isForReader(io));
+      const given = { ...typedOptions, reader, plain: typedOptions.plain || reader };
+      if (reader) output.speaks = true;
       if (given.help) {
         output.result(helpValue(found.command), () => helpText(found.command));
         exit = EXIT.success;
@@ -44,7 +47,7 @@ export async function main(typed: readonly string[], io: Io): Promise<ExitCode> 
           io,
           output,
           kernel,
-          look: lookOf(io, given.plain),
+          look: lookOf(io, given.plain, reader),
         });
       }
     }
@@ -64,10 +67,15 @@ export async function main(typed: readonly string[], io: Io): Promise<ExitCode> 
   return exit;
 }
 
+/** The person has said it once for good, or the system says that a screen reader is there. What goes into a file or to a program stays as it is. */
+async function isForReader(io: Io): Promise<boolean> {
+  if (io.stdout.isTTY !== true) return false;
+  const { readerOf } = await import("./tui/settings.ts");
+  return readerOf(io.env);
+}
+
 async function beforeCommands(words: readonly string[], output: Output): Promise<ExitCode | null> {
-  const [first] = words.filter(
-    (word) => !["--json", "--jsonl", "--plain", "--no-banner"].includes(word),
-  );
+  const [first] = words.filter((word) => !FRONT.includes(word));
   if (first === "--version" || first === "-V") {
     output.result(output.form === "human" ? null : versions(), () => `${BRAND.command} ${VERSION}`);
     return EXIT.success;
@@ -106,7 +114,7 @@ const helpValue = (command: Command) => ({
 });
 
 const helpText = (command: Command): string =>
-  `${usageOf(command)}\n\n${command.summary}\n\n${command.help}\n\nWith every command: --json, --jsonl, --plain, --no-banner`.replace(
+  `${usageOf(command)}\n\n${command.summary}\n\n${command.help}\n\nWith every command: ${FRONT.join(", ")}`.replace(
     /\n{3,}/g,
     "\n\n",
   );

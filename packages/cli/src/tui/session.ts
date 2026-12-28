@@ -64,8 +64,9 @@ export async function openInterface(invocation: Invocation): Promise<ExitCode> {
   view.details = terminal.details;
   view.vim = terminal.vim;
   view.guesses = terminal.guess;
-  view.links = linksOn(terminal.links, io.env);
   const isPlain = given.plain || io.env.TERM === "dumb";
+  // A link is a sequence of signs, and here nothing but words is written.
+  view.links = !isPlain && linksOn(terminal.links, io.env);
   let own = await readLineCommand(kernel.appHome);
   const front = await (isPlain ? plainOf : screenOf)(invocation, preferences, terminal, view, end);
   const desk = new Desk({
@@ -85,7 +86,7 @@ export async function openInterface(invocation: Invocation): Promise<ExitCode> {
       view.details = now.details;
       view.vim = now.vim;
       view.guesses = now.guess;
-      view.links = linksOn(now.links, io.env);
+      view.links = !isPlain && linksOn(now.links, io.env);
       front.use?.(now, preferencesOf(given, io.env, now));
       const [before, line] = [own, await readLineCommand(kernel.appHome)];
       if (lineText(before) === lineText(line)) return { settings, keys: now.keys };
@@ -182,10 +183,11 @@ type Opens = (
   end: (ending: End) => void,
 ) => Promise<Surface>;
 
-const plainOf: Opens = async ({ io }, _preferences, _own, view, end) => {
+const plainOf: Opens = async ({ io, given }, _preferences, _own, view, end) => {
   const { Plain } = await import("./plain.ts");
   const write = (text: string) => void io.stdout.write(text);
-  return new Plain({ stdin: io.stdin, write, view, onLeave: () => end({ why: "left" }) });
+  const onLeave = () => end({ why: "left" });
+  return new Plain({ stdin: io.stdin, write, view, isReader: given.reader, onLeave });
 };
 
 const screenOf: Opens = async ({ io }, preferences, own, view, end) => {

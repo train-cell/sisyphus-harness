@@ -3,6 +3,7 @@ import type { ApprovalQuestion } from "@harness/protocol";
 import { duration, type Look, localTime, wrapped } from "./look.ts";
 import { linesOfJob, proposedJob } from "./proposed-job.ts";
 import { everySign } from "./signs.ts";
+import { exact } from "./spoken.ts";
 
 type Values = { readonly [name: string]: unknown };
 
@@ -20,7 +21,8 @@ export function questionText(question: ApprovalQuestion, look: Look): string {
     ].join("\n");
   });
   const kind = isJob ? "new job" : approval.kind.replaceAll("_", " ");
-  return [look.strong(`${short_code}  ${kind}`), ...body].join("\n");
+  const whole = [look.strong(`${short_code}  ${kind}`), ...body].join("\n");
+  return look.speaks === true ? exact(whole) : whole;
 }
 
 type Line = readonly [name: string, text: string];
