@@ -112,11 +112,14 @@ def generate(
             write_task(staged / draft["id"], draft)
         tasks = [load_task(staged / task_id) for task_id in ids]
         family = {task.id: task.family for task in tasks}
-        failing = [family[trial.task_id] for trial in self_test(tasks) if not trial.passed]
+        failing = [trial for trial in self_test(tasks) if not trial.passed]
         if failing:
+            # A tool that is missing here fails every task that wants it and says nothing about it.
+            reasons = dict.fromkeys(why for trial in failing for why in trial.could_not_run)
+            why = f" ({'; '.join(list(reasons)[:2])[:200]})" if reasons else ""
             raise GenerateError(
-                f"ERR_GENERATOR_SELF_TEST: {len(failing)} generated task(s) fail their self-test: "
-                + ", ".join(failing)
+                f"ERR_GENERATOR_SELF_TEST: {len(failing)} generated task(s) fail their self-test"
+                f"{why}: " + ", ".join(family[trial.task_id] for trial in failing)
             )
         for directory in (app_home / "evals", split_root, target):
             directory.mkdir(parents=True, exist_ok=True)
