@@ -138,6 +138,23 @@ describe("sessions export", () => {
     expect((await shop.cli(["sessions", "export", first])).exit).toBe(0);
   });
 
+  it("holds no thinking of the model, in the text, in the data or in the clipboard", async () => {
+    await shop.scene([says({ type: "thinking", text: "ΣΚΕΨΗ", delay_ms: 0 }, text("ναι"))]);
+    expect((await shop.cli(["run", "Πες κάτι"])).exit).toBe(0);
+    const id = await newest();
+    for (const form of [[], ["--json"]]) {
+      const { out, exit } = await shop.cli(["sessions", "export", id, ...form]);
+      expect([exit, out]).toEqual([0, expect.stringContaining("ναι")]);
+      expect(out).not.toContain("ΣΚΕΨΗ");
+    }
+    await shop.modelSays([says({ type: "thinking", text: "ΣΚΕΨΗ", delay_ms: 0 }, text("ναι δύο"))]);
+    const one = await screen();
+    await one.desk.submit("Πες κάτι πάλι");
+    await until(() => one.desk.task === null && answers(one) === 1);
+    await one.desk.submit("/copy");
+    expect(one.copies).toEqual(["ναι δύο"]);
+  });
+
   it("holds no key in a name of a call, at the cut of a long one or behind an order to a terminal", async () => {
     const [first, rest] = [STORED.slice(0, 9), STORED.slice(9)];
     await shop.scene([
