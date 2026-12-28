@@ -77,17 +77,18 @@ def test_the_columns_of_the_page_add_up_to_the_attempts(page: str) -> None:
     text = section(page, "Accounting of every attempt")
     tables = text.split("\n### ")[1:]
     assert [table.split(":")[0] for table in tables] == [
-        *("E1", "E2", "E3", "E4", "E5", "E6", "Arena record")
+        *("E1", "E2", "E3", "E4", "E5", "E6", "G1", "Arena record")
     ]
     whole = Counter[str]()
     for table in tables:
         name = table.split(":")[0]
-        start = 2 if name == "E6" else 1
+        start = 2 if name in ("E6", "G1") else 1
         for cells in rows(table):
             count, *ends = (int(cell.replace(",", "")) for cell in cells[start : start + 5])
             assert count == sum(ends), cells
             whole[name] += count
     assert whole["E6"] == 4410 and whole["Arena record"] == 720 and whole["E1"] == 45
+    assert whole["G1"] == 2178 + 888
 
 
 def test_unknown_money_of_the_evaluation_makes_the_whole_cost_unknown() -> None:

@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from harness_eval.arena.cleanup import remove_tree, set_aside
+from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.watch import changed, snapshot
 
 
@@ -46,14 +47,17 @@ def test_files_marked_as_immutable_are_removed(tmp_path: Path) -> None:
     assert not root.exists()
 
 
-def test_folders_deeper_than_any_path_may_be_are_removed(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("name", "deep"), [("a" * 40, 400), ("a", 1_500)])
+def test_folders_deeper_than_any_path_may_be_are_removed(
+    tmp_path: Path, name: str, deep: int
+) -> None:
     root = full(tmp_path)
     before = Path.cwd()
     os.chdir(root / "work")
     try:
-        for _ in range(400):
-            Path("a" * 40).mkdir()
-            os.chdir("a" * 40)
+        for _ in range(deep):
+            Path(name).mkdir()
+            os.chdir(name)
     finally:
         os.chdir(before)
 
@@ -85,6 +89,26 @@ def test_a_name_of_many_bytes_in_a_deep_folder_is_removed(
     remove_tree(root)
 
     assert not root.exists()
+
+
+def test_what_cannot_be_removed_is_told_by_its_name_and_never_taken_for_gone(
+    tmp_path: Path,
+) -> None:
+    """The folder above it belongs to somebody else, so nobody can take a name out of it."""
+    above = tmp_path / "above"
+    above.mkdir()
+    folder, file = full(above), above / "file.txt"
+    file.write_text("x", encoding="utf-8")
+    above.chmod(0o500)
+    try:
+        for place in (folder, file):
+            with pytest.raises(ArenaError, match=f"{place.name} could not be removed") as refused:
+                remove_tree(place)
+            assert refused.value.code == "ERR_CLEANUP_FAILED"
+            # Where it lies is not said: the word goes into a report that others read.
+            assert str(tmp_path) not in str(refused.value)
+    finally:
+        above.chmod(0o700)
 
 
 def test_links_are_removed_and_never_followed(tmp_path: Path) -> None:

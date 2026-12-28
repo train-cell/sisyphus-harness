@@ -169,7 +169,7 @@ export const evolveReject: Command = {
   name: "evolve reject",
   places: ["CHANGE"],
   options: { ...YES, reason: { type: "string" } },
-  summary: "say no to a change of the harness that waits for you, or that nobody has tried yet",
+  summary: "say no to a change of the harness, also before its trial has begun or ended",
   help: `${CHANGE}
   --reason WORDS  why, for the record. The same change does not come again
 ${YES_HELP}`,

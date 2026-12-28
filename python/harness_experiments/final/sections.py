@@ -20,8 +20,9 @@ BY_RESULT, BY_TESTS = "run on replay", "shown by tests"
 def attempts(inputs: Inputs) -> str:
     """Every attempt of every stored result, arm by arm."""
     parts = [accounting.result_table(name, result) for name, result in inputs.experiments()]
-    if (found := inputs.pilots.get(pilots.E6)) is not None:
-        parts.append(pilots.accounting(found))
+    for name in pilots.WITH_TRIALS:
+        if (found := inputs.pilots.get(name)) is not None:
+            parts.append(pilots.accounting(found))
     parts.append(accounting.record_table(inputs.record))
     return "\n\n".join(parts)
 

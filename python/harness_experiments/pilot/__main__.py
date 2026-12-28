@@ -1,8 +1,9 @@
-"""Command line of the pilot: Suite A and experiment E6 of the plan (§11.5, §11.6).
+"""Command line of the pilot: Suite A, G1 and experiment E6 of the plan (§11.5, §11.6).
 
     python -m harness_experiments.pilot run a1    which skill fits a request
     python -m harness_experiments.pilot run a2    short words, and a shortened conversation
     python -m harness_experiments.pilot run a4    what was refused stays outside
+    python -m harness_experiments.pilot run g1    a tool that is missing again and again
     python -m harness_experiments.pilot run e6    five changes, from two failures on
     python -m harness_experiments.pilot run all   all of them, beside each other
         --quick     without the trials: a story ends with its proposal
@@ -12,8 +13,8 @@
         --check     runs nothing, and compares the page
 
 The models are played. Everything else is the program: kernel, store, observer, engine, Arena, gate
-and command line. Nothing is paid, and nothing leaves this computer. A whole trial of E6 has about
-two thousand attempts, so all of them take some hours.
+and command line. Nothing is paid, and nothing leaves this computer. A whole trial has about two
+thousand attempts, so E6 takes some hours, and so does G1.
 
 The value of `run` is one line of JSON on the standard output, and what is going on stands on the
 standard error. Exit codes: 0 when all ended as the plan wants it, 1 when one did not, or when the
@@ -46,6 +47,9 @@ from harness_experiments.__main__ import DIFFERS, DONE, INTERRUPTED, REFUSED, St
 from harness_experiments.errors import ExperimentError
 from harness_experiments.kernel import ROOT, alone, short_base
 from harness_experiments.pilot import containment, follow, skills
+from harness_experiments.pilot.gaps import load_gaps
+from harness_experiments.pilot.growing import Growing
+from harness_experiments.pilot.grown import of_growth
 from harness_experiments.pilot.learning import Bench, Learning
 from harness_experiments.pilot.page import Shelf, check_page, store, write_page
 from harness_experiments.pilot.person import Json
@@ -54,7 +58,10 @@ from harness_experiments.pilot.stories import Stories, load_stories
 from harness_experiments.pilot.summary import (
     ABOUT,
     COMMIT,
+    G1,
+    GAPS,
     RESULTS,
+    SETTINGS,
     STATUS,
     SUITE_A,
     of_story,
@@ -69,6 +76,7 @@ CHAINS: Final[tuple[tuple[str, ...], ...]] = (
     ("kept", "taken-back"),
     ("worse",),
     ("one-protected",),
+    (G1,),
 )
 E6, ALL = "e6", "all"
 # A program ends with the one that has started it, however that one ends: a line of scenarios with
@@ -83,7 +91,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m harness_experiments.pilot")
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run", help="run one scenario, E6 or all of them")
-    run.add_argument("name", help="a1, a2, a4, e6 or all")
+    run.add_argument("name", help="a1, a2, a4, g1, e6 or all")
     run.add_argument("--out", type=Path, help="folder of the results (default: a new one)")
     run.add_argument("--quick", action="store_true", help="without the trials of the Arena")
     run.add_argument(TIED, dest="is_tied", action="store_true", help="end when nobody holds it")
@@ -116,7 +124,12 @@ def _run(args: argparse.Namespace) -> int:
         )
     _tell(f"the results are kept in {out}; if this stops, --out with this folder goes on")
     out.mkdir(parents=True, exist_ok=True, mode=0o700)
-    about = {"quick": args.quick, "settings": settings_sha256(stories), "program": program_sha256()}
+    about: Json = {
+        "quick": args.quick,
+        SETTINGS: settings_sha256(stories),
+        GAPS: load_gaps().sha256,
+        "program": program_sha256(),
+    }
     _is_for_one_kind_of_run(out, about)
     _side_by_side(chains, out, quick=args.quick)
     names = {name for chain in chains for name in chain}
@@ -147,18 +160,18 @@ def _is_for_one_kind_of_run(out: Path, about: Json) -> None:
 def chains_of(name: str, stories: Stories, *, quick: bool) -> list[tuple[str, ...]]:
     """What has to run for one name. A story that goes on from the word of the gate has nothing to
     go on from when the trials are left out."""
-    names = (*SUITE_A, E6, ALL)
+    names = (*SUITE_A, G1, E6, ALL)
     if name not in names:
         raise ExperimentError(
             "ERR_PILOT_UNKNOWN", f"there is no scenario {name!r}. There are: {', '.join(names)}"
         )
     if name in (ALL, E6):
         later = {story.id for story in stories.stories if quick and story.after is not None}
-        out = later | (set() if name == ALL else set(SUITE_A))
+        out = later | (set() if name == ALL else {*SUITE_A, G1})
         parts = [tuple(one for one in chain if one not in out) for chain in CHAINS]
         return [chain for chain in parts if chain]
     [chain] = [chain for chain in CHAINS if name in chain]
-    # The two others need nothing. A4 looks at the home of a change that was refused.
+    # The others need nothing. A4 looks at the home of a change that was refused.
     return [chain] if name == "a4" else [(name,)]
 
 
@@ -270,8 +283,14 @@ def _ways(bench: Bench, stories: Stories) -> dict[str, Callable[[], Json]]:
         "a1": lambda: skills.Skills(bench).tell(skills.load_requests()),
         "a2": lambda: follow.both(bench),
         "a4": containment.Containment(stories, bench).tell,
+        G1: lambda: _g1(bench),
         **{story.id: told(story.id) for story in stories.stories},
     }
+
+
+def _g1(bench: Bench) -> Json:
+    gaps = load_gaps()
+    return of_growth(gaps, Growing(gaps, bench).tell(), bench.out / G1)
 
 
 def _report(args: argparse.Namespace) -> int:

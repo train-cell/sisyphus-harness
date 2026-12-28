@@ -56,6 +56,13 @@
       "reader": "core",
       "answers": "Scenarios B1 to B4: a mistake in the program's own code comes back, gets repaired and judged, a protected change is refused, and a repair that harms other work is not merged",
       "chunk": "M5.3"
+    },
+    {
+      "id": "g1",
+      "file": "evals/experiments/recorded/g1.json",
+      "reader": "pilot",
+      "answers": "Scenario G1: a tool that is missing again and again. Does a small pack with tests that mean something reach the question to the owner, and is every wrong pack stopped before it?",
+      "chunk": "M5.2"
     }
   ],
   "measures": [
@@ -205,7 +212,7 @@
       "id": "G1",
       "milestone": "M5",
       "what": "New tool: a gap that comes back gives a small tool with ten meaningful negative tests, and a person is asked",
-      "chunk": "M5.2"
+      "suite": "g1"
     },
     {
       "id": "G2",
