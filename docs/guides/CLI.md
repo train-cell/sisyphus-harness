@@ -253,7 +253,7 @@ a success.
 **The answer in a file.** `--answer FILE` writes the last answer of the model into the file when the run ends, with a line break at the end, and says
 where it went. A file that is there stays as it is unless you add `--force`, and that is looked at before anything begins. The file comes to its place
 as a whole, so nobody reads half of it. When it cannot be written, because a file came there meanwhile or the folder is gone, you read why, and a run that
-succeeded ends with exit code 6. A run that gave no answer writes no file. The hidden signs of the text are taken out, as they are in the terminal.
+succeeded ends with exit code 6 ([source](../../packages/cli/src/exit.ts)). A run that gave no answer writes no file. The hidden signs of the text are taken out, as they are in the terminal.
 
 **When it is done.** `--until` says it in your own words, in English or in Greek:
 
@@ -732,7 +732,7 @@ questions and receipts as `run`.
 | PageUp, PageDown | read back and forth |
 | y, n, l | at a question: yes, no, look closer. Enter, pasted text and a key from before the question are no answer |
 
-`! COMMAND` runs one command in the project by yourself, in the conversation: with the same sandbox, rules and questions as a command of the model, and no model is asked. It is a run of its own, with a receipt, and it shows what it prints while it works; `--plain` says it line by line. When you open the conversation again, the command is there with the end of its output. It may take 30 minutes, and `jobs` lists it too. With `!` what it printed goes to the model with your next message, as words of the program that are no order; `!!` keeps it from the model, and the screen says so. Esc stops it. A command waits while a task works in the conversation, and it needs a conversation: send a task first. In Studio, on the phone and with `run`, words that begin with `!` go to the model as they are.
+`! COMMAND` runs one command in the project by yourself, in the conversation: with the same sandbox, rules and questions as a command of the model, and no model is asked. It is a run of its own, with a receipt, and it shows what it prints while it works; `--plain` says it line by line. When you open the conversation again, the command is there with the end of its output. It may take 30 minutes ([source](../../packages/tools/src/core/bash-tool.ts)), and `jobs` lists it too. With `!` what it printed goes to the model with your next message, as words of the program that are no order; `!!` keeps it from the model, and the screen says so. Esc stops it. A command waits while a task works in the conversation, and it needs a conversation: send a task first. In Studio, on the phone and with `run`, words that begin with `!` go to the model as they are.
 
 `/reload` reads the settings of the terminal (`config/terminal.json`), the keys and the commands and skills of the project and your own anew, without leaving,
 and says what is another one now. The mouse and the first picture count from the next start. A task that works keeps what it began with, and a file that

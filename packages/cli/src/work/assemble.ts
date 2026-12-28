@@ -491,8 +491,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     onFiles: (paths) => folderRules.saw(paths),
     ...(reader === undefined ? {} : { documents: reader }),
     ...(sees ? { pictures: preparePicture } : {}),
-    // A plan changes nothing, and in a trial nobody says yes.
-    ...(isTrial || contract.mode === "plan" ? {} : { commits: new GitCommits(root) }),
+    // In a trial nobody says yes. In a plan the kernel refuses a commit as every other change.
+    ...(isTrial ? {} : { commits: new GitCommits(root) }),
     ...(filters === null ? {} : { shorten: (stored, room) => filters.shorten(stored, room) }),
     ...(hooks === null ? {} : { hooks: toolHooks(hooks.hooks) }),
   });

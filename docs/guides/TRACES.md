@@ -170,10 +170,25 @@ the file (`chmod 600`):
   every other number counts as another one, also when it leads back here.
 - A private address, for example a computer in your own network, needs `https` too, and a certificate that this computer
   trusts. That is the same rule as for the servers of models.
-- A key is not possible yet. An address with a user name, a key or a question mark is refused, and so is any other name
-  in the file. What stands in a refused file is never repeated in an answer or a log. A collector that wants a key can stand behind
-  one on this computer that adds it.
+- An address with a user name, a key or a question mark is refused, and so is any other name in the file. What stands in a
+  refused file is never repeated in an answer or a log.
 - Take the file away, and it is off again. The page of the privacy settings says whether an address is set, and which host.
+
+**A collector that wants a key.** Store the key first, and write only its name beside the address:
+
+<!-- check: parse -->
+```json
+{"otlp": {"url": "https://otel.example/v1/traces", "key": "my-collector", "header": "x-api-key"}}
+```
+
+- `key` is the name that you gave to `key set`, and never the key itself. A key that is not stored stops the export before the
+  question. So does one that a program prints for you: such a program can wait for you, and an export has little time.
+- `header` is the header in which the key goes, in small letters. Without it the key goes as `authorization: Bearer KEY`, which most
+  collectors want. A header that says where a message goes or where it ends is refused, for example `host`.
+- The look says the name of the key and of the header, never the key. A yes counts for both: with another key or header in the
+  file nothing goes, and you look again.
+- The key goes only to this address, and never after a redirect. The other end can have it although no step was taken: it
+  comes before the steps.
 
 **Look, then send.**
 
@@ -187,7 +202,7 @@ sisyphus trace export last
 output, what the second command shows before its question: the run and when it began, the address and whether it is this
 computer, the number of steps, the names of the attributes that go, and how many steps, attributes and events stay here.
 Only a yes at a terminal sends, so there is no `--yes`. A yes counts for what you have seen: when the run has got more
-steps meanwhile, or the file has another address, nothing goes and you look again. Read the path of the address too: on
+steps meanwhile, or the file has another address or key, nothing goes and you look again. Read the path of the address too: on
 a host that serves many people it says who gets the steps. Some collectors have a key in it, so of a part with 20 signs
 or more only the first six are shown ([source](../../crates/harness-kernel/src/methods/trace.rs)). When the rest matters, look into the file yourself.
 

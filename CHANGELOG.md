@@ -40,7 +40,7 @@ Finished parts, each with its proof in [docs/EVIDENCE-LEDGER.md](docs/EVIDENCE-L
 - **Windows:** the rules for paths, rights and the sandbox are written and tested as plain code. Nothing of it has run on Windows yet.
 - **Report:** `docs/FINAL-REPORT.md`, made from the stored files, says for each target of the plan what is known and what is not.
 - **Traces:** every run keeps its steps with their times, and `trace export` sends the numbers of one run to a collector of your own
-  (OTLP over HTTP), after a yes each time. It is off until you set an address.
+  (OTLP over HTTP), after a yes each time. It is off until you set an address, and it can take a stored key along.
 - **New tools:** `grow` looks for something that answers a wish, and otherwise lets a measured model write a tool that waits for its trial.
 - **Your own version of the harness:** `overlay` keeps your changes of the program on a branch of your checkout, puts a new release under them and
   goes back, and writes a folder for the public project when nothing private is in it.

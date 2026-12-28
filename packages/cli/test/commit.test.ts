@@ -244,12 +244,14 @@ describe("a commit of a task", () => {
     expect(git("log", "-1", "--format=%s")).toBe("first");
     const server = await scene("git commit -am x");
     put("a.txt", "δύο\n");
+    // `-a` is about the files that git knows. What the person has only just written stays out.
+    put("new.txt", "mine\n");
     writeFileSync(shop.inProject(".git/hooks/post-commit"), "#!/bin/sh\ntouch ran\n", {
       mode: 0o755,
     });
     await run();
     expect(heard(server)).toMatch(/committed.*post-commit of this project did not run/su);
-    expect(git("status", "--porcelain")).toBe("");
+    expect(git("status", "--porcelain")).toBe("?? new.txt");
   });
 
   it("is asked about again when the person has taken it back: a yes counts for one commit", async () => {
@@ -357,7 +359,9 @@ describe("a commit of a task", () => {
     expect(git("log", "--all", "--format=%s").split("\n")).toContain("in the copy");
     await scene("git add -A && git commit -m x");
     put("a.txt", "δύο\n");
-    await shop.cli(["run", "--mode", "plan", "Κάνε commit"], sits());
+    // Also when somebody would say yes.
+    const plan = await shop.cli(["run", "--mode", "plan", "Κάνε commit"], sits([ASKS, "y"]));
+    expect(plan.out + plan.err).not.toContain(ASKS);
     expect(git("log", "--format=%s")).toBe("first");
   });
 
