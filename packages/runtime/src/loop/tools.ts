@@ -42,7 +42,7 @@ export interface ToolRunnerOptions extends Looker {
   readonly control: RunControl;
   readonly repeats: Repeats;
   /** Hears the code of each result in the order of the record, and null for a call that has worked. */
-  readonly counts: (code: string | null) => void;
+  readonly counts: (code: string | null, turn: number) => void;
   readonly maxOutputBytes: number;
   readonly width: number;
   readonly inbox?: Inbox;
@@ -150,7 +150,7 @@ export class ToolRunner {
       callKey: key,
       ...(own === null ? {} : { failureKey: failureKey(key, own.code, "") }),
     });
-    this.#options.counts(code);
+    this.#options.counts(code, batch.turn);
     return message;
   }
 
@@ -332,7 +332,7 @@ export class ToolRunner {
     };
     batch.recorded.set(callId, message);
     await journal.result(message, note);
-    counts(outcome.ok ? null : code);
+    counts(outcome.ok ? null : code, batch.turn);
     const { sandboxed, exitCode, outputBytes, handle } = outcome.facts ?? {};
     end?.(
       {
