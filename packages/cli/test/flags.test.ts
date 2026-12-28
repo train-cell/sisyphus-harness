@@ -118,6 +118,10 @@ describe("flags WORDS", () => {
     expect(listed[0]).toMatchObject({ value: false, where: "default" });
   });
 
+  it("does not care about capitals and accents, as the other searches do not", async () => {
+    expect((await found("ÁCP")).map(({ flag_id }) => flag_id)).toEqual(["acp.enabled"]);
+  });
+
   it("keeps a switch only when it has every word", async () => {
     expect(await found("acp", "tools")).toEqual([]);
   });

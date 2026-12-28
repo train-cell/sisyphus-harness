@@ -74,6 +74,8 @@ const PHASES: Readonly<Record<string, Names>> = {
   resumed: ["drop_text"],
   answer: ["refused"],
   retry: ["drop_text", "reason"],
+  // How near, and nothing of how much it is.
+  near_limit: ["limit", "percent"],
   input: ["delivers", "role"],
   prompt_refused: ["delivers", "reason"],
   run_refused: ["reason"],

@@ -21,6 +21,8 @@ import type { Look } from "../show/look.ts";
 import type { Asked } from "../work/approver.ts";
 import type { Afterwards, Stage } from "../work/attend.ts";
 import type { Caps } from "../work/budget.ts";
+import type { Copy } from "../work/copy.ts";
+import { getReady, type Places } from "../work/copy-command.ts";
 import { goOn, patienceOf } from "../work/go-on.ts";
 import { type Bang, bangOf, personCommand } from "../work/person-command.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
@@ -37,8 +39,9 @@ import { whyOf } from "./once-more.ts";
 import { Outlook } from "./outlook.ts";
 import { Paper } from "./paper.ts";
 import { rowsOfAsk, type Shown } from "./question.ts";
-import { type Act, DEFAULTS } from "./settings.ts";
-import { asTyped, type Completion, completionsOf, slashIn } from "./slash.ts";
+import type { Changed, Reloaded } from "./reload.ts";
+import { type Act, DEFAULTS, type Preferences, type TerminalSettings } from "./settings.ts";
+import { asTyped, type Completion, completionsOf, type OwnText, slashIn } from "./slash.ts";
 import type { Place } from "./strip.ts";
 import { type Ask, type Begun, type How, Task } from "./task.ts";
 import type { Tone, View } from "./view.ts";
@@ -59,6 +62,8 @@ export interface Front {
   leave(): void;
   /** Reads what Tab can complete in this project. */
   offer?(root: string): Promise<void>;
+  /** From now on these settings count, as far as the terminal can still change. */
+  use?(own: TerminalSettings, preferences: Preferences): void;
 }
 
 /** What a front reads of the desk, and what its keys do there. */
@@ -86,6 +91,11 @@ export interface DeskOptions {
   readonly pauses?: Pauses | undefined;
   /** The key of each act of the screen. The keys of the file, or the ones that the program has. */
   readonly keys?: Readonly<Record<Act, string>> | undefined;
+  /** Reads the settings of the terminal anew and lets them count. */
+  readonly reload?: () => Promise<{
+    readonly settings: readonly Changed[];
+    readonly keys: Readonly<Record<Act, string>>;
+  }>;
   /** The time in milliseconds. */
   readonly clock?: (() => number) | undefined;
   /** Tells the screen that it is the person's turn, and how long the task has run. The screen decides what is said. */
@@ -105,6 +115,8 @@ export class Desk {
   #sessionId: string | null = null;
   #name: string | null = null;
   #task: Task | null = null;
+  /** The run whose words went back into the line. The next task goes on where that one began. */
+  #takenBack: string | null = null;
   /** A command that takes its time, for example one that asks a server. */
   #command: AbortController | null = null;
   /** The conversation with which the screen begins. Words that come before it is there wait for it. */
@@ -115,7 +127,10 @@ export class Desk {
   #again: Again | null = null;
   readonly #pauses: Pauses;
   readonly #clock: () => number;
-  readonly #keys: Readonly<Record<Act, string>>;
+  #keys: Readonly<Record<Act, string>>;
+  readonly #reload: DeskOptions["reload"];
+  /** The texts of the project and of the person, as Tab has them. Null: nobody has asked for them yet. */
+  #texts: readonly OwnText[] | null = null;
   readonly #notify: ((turn: Turn, elapsedMs: number) => void) | undefined;
   readonly copy: (text: string) => Promise<Copied>;
   /** When the task on the screen began, while one works. */
@@ -127,6 +142,7 @@ export class Desk {
     this.#pauses = options.pauses ?? clockPauses;
     this.#clock = options.clock ?? Date.now;
     this.#keys = options.keys ?? DEFAULTS.keys;
+    this.#reload = options.reload;
     this.#notify = options.notify;
     this.copy = options.copy ?? (async () => "nowhere");
     this.kernel = options.kernel;
@@ -321,6 +337,15 @@ export class Desk {
     this.view.note(done.text, done.ok ? "good" : "bad");
   }
 
+  /** The command of the person for a new copy. Esc stops it like every command. */
+  #getReady(copy: Copy, places: Places, last: Last, signal: AbortSignal): Promise<boolean> {
+    return getReady(copy, places, {
+      ...{ kernel: this.kernel, env: this.#io.env, look: this.front.look(), signal },
+      sitting: { ask: (_text, end, asked) => this.ask(questionOf(asked, last), end) },
+      note: (text) => this.say(asTyped(text)),
+    });
+  }
+
   /** False when the screen closed before the conversation was there. */
   async #isOpen(): Promise<boolean> {
     // intentionally ignored: whoever has opened it gets the error, and the screen ends with it
@@ -407,15 +432,27 @@ export class Desk {
     if (goal.trim() === "-") return this.say("say in your own words what you want");
     const words = [...this.choices.words(this.#sessionId), "--", goal];
     const act = (on: Invocation) => run.run({ ...on, given: readArguments(run, words) });
-    const { until } = this.choices;
+    const { until, aim } = this.choices;
     this.choices.until = null;
-    await this.works(goal, act, () => {
+    this.choices.aim = null;
+    const onNothing = () => {
       // Nothing has begun, so the condition waits with the words.
       this.choices.until = until;
+      this.choices.aim = aim;
       if (isAgain) return;
       this.front.putBack(goal);
       if (goal.startsWith("/")) this.say("/help lists the commands");
-    });
+    };
+    const onTakenBack = (runId: string) => {
+      if (isAgain) return;
+      this.#takenBack = runId;
+      this.choices.until = until;
+      this.front.putBack(goal);
+      this.say(
+        "no answer had come yet: your words stand in the line again, and the next task does not know them",
+      );
+    };
+    await this.works(goal, act, onNothing, onTakenBack);
   }
 
   /** The first task that waits begins, if none works. */
@@ -433,6 +470,7 @@ export class Desk {
       appHome: this.kernel.appHome,
       note: (text) => this.say(asTyped(text)),
       tell: (text) => this.view.note(asTyped(text)),
+      ready: (copy, places) => this.command((stop) => this.#getReady(copy, places, last, stop)),
     });
     if (found === null) return;
     const { messageId, text, runId, job } = found;
@@ -455,6 +493,7 @@ export class Desk {
     goal: string | null,
     act: (on: Invocation) => Promise<ExitCode>,
     onNothing: () => void = () => undefined,
+    onTakenBack: (runId: string) => void = () => undefined,
   ): Promise<void> {
     const how = this.choices.isBackground ? "background" : "here";
     // Whatever begins now goes first: the pause starts again once this task has ended.
@@ -479,6 +518,8 @@ export class Desk {
     this.#notify?.("ended", this.#clock() - since);
     this.#afterAgain(task, isDone, goal !== this.#again?.words, failure?.error);
     if (failure !== null && task.known === null) onNothing();
+    else if (task.known !== null && task.isTakenBack && !this.#isClosed)
+      onTakenBack(task.known.runId);
     if (isDone) await this.safely(() => this.next());
     else if (this.view.waiting.length > 0) this.say(STILL_WAITS);
     // What the person has asked for goes first, so this begins when no task has followed.
@@ -517,7 +558,7 @@ export class Desk {
     };
     const onAfterwards = (work: Afterwards) => this.#aftermath.add(work);
     const onAsks = () => this.#notify?.("waiting", this.#clock() - (this.#taskSince ?? 0));
-    const given = { onBegin, onAfterwards, onAsks };
+    const given = { onBegin, onAfterwards, onAsks, takenBack: this.#takenBack };
     const task = new Task({ how, goal, view, kernel, ask: this.ask, ...given });
     this.#task = task;
     front.changed();
@@ -717,8 +758,28 @@ export class Desk {
 
   /** The commands of the table and the texts of the project and of the person, for whoever types. */
   async completions(): Promise<Completion[]> {
-    const texts = await textsOf(this.facts?.project?.ref.root, this.kernel.appHome);
-    return completionsOf(texts);
+    return completionsOf(await this.#readTexts());
+  }
+
+  async #readTexts(): Promise<readonly OwnText[]> {
+    this.#texts = await textsOf(this.facts?.project?.ref.root, this.kernel.appHome);
+    return this.#texts;
+  }
+
+  /** A file that is wrong changes nothing: the error is told, and what counted before still does. */
+  async reload(): Promise<Reloaded> {
+    const own = await this.#reload?.();
+    if (own !== undefined) this.#keys = own.keys;
+    const [texts, model] = [this.#texts, this.facts?.model?.name ?? null];
+    await this.look();
+    const now = await this.#readTexts();
+    await this.front.offer?.(this.facts?.project?.ref.root ?? this.#io.cwd);
+    return {
+      settings: own?.settings ?? [],
+      texts: { before: texts ?? now, now },
+      model: { before: model, now: this.facts?.model?.name ?? null },
+      isWorking: this.#task !== null,
+    };
   }
 
   /** What was typed before in this project, newest first. */

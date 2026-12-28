@@ -180,10 +180,11 @@ export const MODEL = { model_id: "replay-model", provider_id: "local-replay" };
 /** Both flags of this part, on for every model. */
 export const ON = Object.values(LEARNING_FLAGS).map(({ flag_id }) => switchRow(flag_id, true));
 
-export const memoryProgram = (home: string) =>
+/** `asOwner`: a person has started it, for what only a person decides. */
+export const memoryProgram = (home: string, { asOwner = false } = {}) =>
   new MemoryProgram({
     command: join(ROOT, ".venv/bin/python"),
-    args: ["-m", "harness_memory", "--app-home", home],
+    args: ["-m", "harness_memory", "--app-home", home, ...(asOwner ? ["--as-owner"] : [])],
     cwd: join(ROOT, "python"),
   });
 

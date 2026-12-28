@@ -73,6 +73,7 @@ describe("exit codes", () => {
 
   it.each([
     ["ERR_SCHEMA_TYPE", 2],
+    ["ERR_MCP_SETTINGS", 2],
     ["ERR_NOT_FOUND", 2],
     ["ERR_SCHEMA_TOO_NEW", 6],
     ["ERR_APPROVAL_REQUIRED", 3],

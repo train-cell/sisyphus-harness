@@ -17,6 +17,7 @@ import { NotAvailable } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { eventsOf, hasEnded, isNoTask } from "../runs.ts";
 import { receiptText } from "../show/receipt.ts";
+import { outOfLists } from "../show/standing.ts";
 import { Aftermath } from "../tui/aftermath.ts";
 import { Paper } from "../tui/paper.ts";
 import { whenGone } from "../work/again.ts";
@@ -124,7 +125,8 @@ export class Conversations {
   readonly list: AcpOptions["list"] = async (wanted) => {
     const system = await this.#options.on.kernel.system();
     await mustBeOn(system);
-    return listed(system, this.#options.project, wanted);
+    const out = await outOfLists(this.#options.on.kernel.appHome, async () => system);
+    return listed(system, this.#options.project, wanted, out);
   };
 
   /** Nothing begins any more. The prompts have ended before. */

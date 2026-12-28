@@ -7,11 +7,14 @@ import {
   type WayChoice,
 } from "@harness/orchestrator";
 import type { ContractTypes, JsonValue, KernelClient } from "@harness/protocol";
-import type { TakenEffort } from "@harness/runtime";
+import type { NearLimit, TakenEffort } from "@harness/runtime";
 import { UsageError } from "../errors.ts";
 import type { UsedPart } from "../parts/in-use.ts";
 import { isNoTask } from "../runs.ts";
+import { lastNear, nearIn } from "../show/near.ts";
 import type { Added } from "./adds.ts";
+import type { AnswerSchema } from "./answer-schema.ts";
+import type { SetOnce } from "./set-once.ts";
 
 type RunEvent = ContractTypes["RunEvent"];
 type Usage = ContractTypes["Usage"];
@@ -53,6 +56,10 @@ export interface Setup {
   readonly no_snapshots?: true;
   /** The run read the parts of a folder of a trial (`--parts`). Only that folder can give them again, and no path of it is kept. */
   readonly parts_trial?: true;
+  /** What was set for this run only (`--set`). `resume` keeps that. */
+  readonly set_once?: SetOnce;
+  /** What the last answer has to fit (`--schema`). `resume` keeps that. */
+  readonly answer_schema?: AnswerSchema;
   /** Nothing of the task was to leave this computer (`--local-only`). */
   readonly stays_home?: true;
   /** The parts of the harness itself that the run worked with, each with its version. */
@@ -98,9 +105,11 @@ export interface Story {
   /** Questions to a person, as they were asked. */
   readonly questions: readonly string[];
   /** The entry of the session after which the run went on, and its turn. */
-  readonly follows: { readonly entry: string; readonly turn: number } | null;
+  readonly follows: { readonly entry: string | null; readonly turn: number } | null;
   /** The limit that stopped the run before a request, in the words of the kernel. */
   readonly limit: string | null;
+  /** Limits that came near, each with the last that the run has said about it. */
+  readonly near_limits: readonly NearLimit[];
   /** The run from which this one took the task over, and why. */
   readonly took_over: TookOver | null;
   /** How the task was worked on, when several agents did it, and why. */
@@ -236,6 +245,7 @@ function tell(events: readonly RunEvent[]): Story {
   let setup: Setup | null = null;
   let follows: Story["follows"] = null;
   let limit: string | null = null;
+  const near: NearLimit[] = [];
   let took_over: TookOver | null = null;
   let way: WayChoice | null = null;
   let outside: Outside | null = null;
@@ -310,7 +320,10 @@ function tell(events: readonly RunEvent[]): Story {
       reviews[payload.decision === "allow" ? "allowed" : "refused"] += 1;
       reviews.by.add(wordOf(payload.model));
     } else if (payload.phase === "no_budget") limit = wordOf(payload.limit) || null;
-    else if (payload.phase === "takeover")
+    else if (payload.phase === "near_limit") {
+      const one = nearIn(payload);
+      if (one !== null) near.push(one);
+    } else if (payload.phase === "takeover")
       took_over = {
         run_id: wordOf(payload.run_id),
         kind: wordOf(payload.kind),
@@ -334,6 +347,7 @@ function tell(events: readonly RunEvent[]): Story {
     questions,
     follows,
     limit,
+    near_limits: lastNear(near),
     took_over,
     way,
     agents: agentsOn(board),

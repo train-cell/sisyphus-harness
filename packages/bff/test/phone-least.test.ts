@@ -228,6 +228,7 @@ describe("the events that a phone follows", () => {
     // The model asks the person, and a phone is where the person may be.
     await status({ phase: "asks", question: "Which one?", choices: ["red"], by: "HIDDEN-by" });
     await status({ phase: "retry", reason: "rate_limit", drop_text: true, rule: "HIDDEN-rule" });
+    await status({ phase: "near_limit", limit: "day", percent: 71, spent: 7.25, most: 4_321 });
     await worker.event({
       event_type: "tool_start",
       payload: { turn: 1, call: 0, tool: "read", summary: "read notes.md", more: "HIDDEN-call" },
@@ -260,6 +261,8 @@ describe("the events that a phone follows", () => {
         for (const part of ["the last word", ...calls, ...questions])
           expect(text, part).toContain(part);
         expect(text).toContain('"drop_text":true');
+        // That a limit comes near, and how near, without what it is.
+        expect(text).toMatch(/"limit":"day","percent":71|"percent":71,"limit":"day"/);
         expect(text).toContain('"terminal_state":"cancelled"');
       }
     }

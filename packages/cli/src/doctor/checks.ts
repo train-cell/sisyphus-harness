@@ -18,6 +18,7 @@ import { findModel, type ModelsFile, readModels } from "../models/settings.ts";
 import { tokensOf } from "../models/tokens.ts";
 import { folderShown } from "../output.ts";
 import { count } from "../show/look.ts";
+import { NETWORK_FILE, proxyVariables, readCompany } from "../work/company.ts";
 import { hiddenPrograms, readSandbox } from "../work/sandbox-file.ts";
 import { measuredText, NOT_MEASURED } from "./measured.ts";
 
@@ -302,6 +303,7 @@ const CHECKS: readonly Check[] = [
       );
     },
   },
+  { id: "network", name: "Network", look: networkAnswer },
   { id: "models", name: "Models", look: modelsAnswer },
   { id: "ability", name: "Its changes here", look: abilityAnswer },
   { id: "tokens", name: "Count of tokens", look: tokensAnswer },
@@ -367,6 +369,36 @@ export async function findingsOf(around: Around): Promise<Finding[]> {
     }
   }
   return findings;
+}
+
+/** No line when nobody has said anything about a proxy. The variables are named and their addresses are not: one of them can hold a password. */
+async function networkAnswer({ env, kernel, isReport }: Around): Promise<Answer | null> {
+  let company: Awaited<ReturnType<typeof readCompany>>;
+  try {
+    company = await readCompany(kernel.appHome);
+  } catch (error) {
+    return limited(
+      "network.wrong",
+      `${messageOf(error)}. Until then no provider elsewhere, no page and no search is asked`,
+      `correct ${NETWORK_FILE} in the app folder, or take it away`,
+    );
+  }
+  const { proxy, ca } = company;
+  if (proxy !== undefined) {
+    const at = isReport ? "" : ` ${proxy.host}:${proxy.port}`;
+    const also = ca === undefined ? "" : ", and its certificates count too";
+    return ok("network.proxy", `providers, pages and searches go through your proxy${at}${also}`);
+  }
+  const named = proxyVariables(env);
+  if (named.length > 0)
+    return limited(
+      "network.environment",
+      `${named.join(", ")} stands in the environment and is not used`,
+      `if you need a proxy, write {"proxy": "http://HOST:PORT"} into ${NETWORK_FILE} of the app folder`,
+    );
+  return ca === undefined
+    ? null
+    : ok("network.certificates", "the certificates of your company count beside the others");
 }
 
 async function modelsAnswer({ kernel, asksServers, isReport, signal }: Around): Promise<Answer> {

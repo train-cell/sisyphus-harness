@@ -1,6 +1,6 @@
 /** `run GOAL`: a task from its goal to its receipt (plan H12). The same run can be watched, answered and stopped from any other terminal. */
-import { stat } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { realpath, stat } from "node:fs/promises";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { readOwn, readProject } from "@harness/importers";
 import { BRAND } from "@harness/protocol";
 import { EFFORTS, PREFERENCES, type Preference, TASK_CLASSES } from "@harness/router";
@@ -28,6 +28,10 @@ import { hung } from "../show/look.ts";
 import { castFor } from "../team/cast.ts";
 import { withOutside } from "../team/external-ready.ts";
 import { askedWay, needsParts, WAY_HELP, WAY_OPTIONS, wayText } from "../team/ways.ts";
+import { endOf } from "../work/again.ts";
+import { aimOf, readAim, writeAim } from "../work/aim.ts";
+import { readAnswerSchema } from "../work/answer-schema.ts";
+import { takenBackIn } from "../work/attend.ts";
 import { BATCH_HELP, BATCH_OPTIONS, runBatch } from "../work/batch.ts";
 import {
   type AnswerFile,
@@ -51,7 +55,8 @@ import {
 import { checksFor, testCommandOf } from "../work/checks.ts";
 import { chooseProject } from "../work/choose.ts";
 import { goalIn, kindsOf, MODE_HELP, type Mode, modeOf, TOOLS_HELP } from "../work/contract.ts";
-import { copyFor, dropCopy, leftOut } from "../work/copy.ts";
+import { copyFor, dropCopy, dropFilled, leftOut } from "../work/copy.ts";
+import { aroundIn, getReady } from "../work/copy-command.ts";
 import { WORKER } from "../work/detach.ts";
 import { effortIn, effortNote } from "../work/effort.ts";
 import { type AllOff, flagsFor, isOn } from "../work/flags.ts";
@@ -66,6 +71,7 @@ import { type FoundProject, projectAt } from "../work/project.ts";
 import { chooseModel, keyMissing, meet, mustBeUsable } from "../work/provider.ts";
 import { announced, bytesOf, chooseForRun, routedOf } from "../work/route.ts";
 import { sameModel } from "../work/same-model.ts";
+import { SET_HELP, setIn } from "../work/set-once.ts";
 import { AT_HOME, heldIn, homeEnds, keepsHome, staysHere, storyOf } from "../work/story.ts";
 import { readSearchFile } from "../work/web.ts";
 import { resume } from "./resume.ts";
@@ -87,6 +93,7 @@ export const run: Command = {
     check: { type: "string", multiple: true },
     "no-check": { type: "boolean" },
     until: { type: "string" },
+    goal: { type: "string" },
     timeout: { type: "string" },
     scope: { type: "string", multiple: true },
     continue: { type: "boolean", short: "c" },
@@ -101,6 +108,8 @@ export const run: Command = {
     answer: { type: "string" },
     force: { type: "boolean" },
     web: { type: "boolean" },
+    schema: { type: "string" },
+    set: { type: "string", multiple: true },
     image: { type: "string" },
     ...BATCH_OPTIONS,
     ...WAY_OPTIONS,
@@ -123,9 +132,14 @@ ${MODE_HELP}
   --no-check          nothing is measured at the end, not even the tests of the project. You look yourself what came out
   --answer FILE       when the run ends, the last answer of the model is written into this file. A file that is there stays, unless --force
   --force             lets --answer write over a file that is there
+  --schema FILE       the last answer is one JSON value that fits the JSON Schema in this file, for a program that reads it. When it does not fit,
+                      the model is asked twice more, and then the exit code is 1. One agent does the task
+${SET_HELP}
   --web               the tool web for this run only, when a search service is set up in config/search.json. Its questions about each host stay
   --image FILE        a PNG or JPEG that goes along with the goal, as @FILE does. Not with --no-attachments
 ${UNTIL_HELP}
+  --goal WORDS        a goal that stands beside this task and every later one of the conversation, until you end it with goal --done or
+                      goal --drop. The model says at the end of each task how far it is
   --scope PATH        only this file or folder may change. Can be given more than once
 ${BUDGET_HELP}
   --timeout MINUTES   the run ends when this time is over: its receipt is written, and the exit code is 5. Not with --max-minutes
@@ -134,7 +148,7 @@ ${BUDGET_HELP}
 ${WORKING_HELP}
   --no-servers        without the MCP servers of the project
   --no-snapshots      without the copies of the files before and after each change: rewind cannot bring them back
-  --no-attachments    a word with @ in GOAL names no file: for a text that somebody else has written
+  --no-attachments    a word with @ in GOAL names no for a text that somebody else has written
   --without-server NAME  a server of the project or of yours that does not start for this run. Can be given more than once
   --parts DIR         for a trial: what the harness has learned is read from this folder and not from its store
   --all-off           for a comparison: every switch is off in this run, and nothing counts that the harness has learned. Your hooks are
@@ -142,8 +156,21 @@ ${WORKING_HELP}
 ${TOOLS_HELP}
 ${BATCH_HELP}
 ${WAY_HELP}`,
-  run: start,
+  run: (invocation) => {
+    const { prefer, width } = setIn(setWordsOf(invocation.given));
+    const { given, look } = invocation;
+    if (prefer !== null && given.options.prefer !== undefined)
+      throw new UsageError("--prefer and --set prefer say the same thing. Give one of them");
+    return start({
+      ...invocation,
+      ...(width === null ? {} : { look: { ...look, width } }),
+      ...(prefer === null ? {} : { given: { ...given, options: { ...given.options, prefer } } }),
+    });
+  },
 };
+
+const setWordsOf = ({ options }: Given): readonly string[] =>
+  (options.set ?? []) as readonly string[];
 
 async function start(invocation: Invocation): Promise<ExitCode> {
   const { given, io, output, kernel, look } = invocation;
@@ -153,13 +180,23 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const origin = given.options.origin === "test" ? ("test" as const) : undefined;
   // Only an editor says so, which knows its conversation by this ID before the first run is there.
   const newSessionId = textOf(given, "conversation");
-  const typed = await withImage(await goalOf(invocation), given, io.cwd);
+  const typed = await goalOf(invocation);
+  const image = await imageOf(given, io.cwd);
   const found = await chooseProject(invocation, textOf(given, "project"), typed);
   const isDetached = given.options.detach === true;
   const patienceMs = patienceOf(given, isDetached);
   const parts = await partsFolder(given, io.cwd);
   const answerTo = await answerFileOf(given, io.cwd);
   await webServiceOf(given, kernel.appHome);
+  const { once } = setIn(setWordsOf(given));
+  const wantedForm = textOf(given, "schema");
+  const form = wantedForm === undefined ? null : await readAnswerSchema(io.cwd, wantedForm);
+  if (form !== null && !["single", null].includes(askedWay(given)))
+    throw new UsageError(
+      "--schema goes with one agent: several have no last answer of one of them",
+    );
+  if (form !== null && form.unchecked.length > 0)
+    output.note(look.warn(`! not checked in --schema: ${form.unchecked.join(", ")}`));
   const allOff = allOffIn(given);
   // Everything that can be wrong is looked at before the kernel begins anything.
   const [setup, own] = [await readProject(found.ref.root), await readOwn(kernel.appHome)];
@@ -171,7 +208,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
       `there is no MCP server named ${unknown} here. See: ${BRAND.command} servers`,
     );
   const { goal: words, from } = await spelledOut(
-    typed,
+    image === null ? typed : `${typed} ${nameWithAt(image, found.ref.root)}`,
     { name: "project", root: found.ref.root, setup },
     { name: "own", root: kernel.appHome, setup: own },
   );
@@ -217,6 +254,10 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const scope = wordsOf(given.options.scope);
   const kinds = kindsOf(given);
   const until = untilIn(given, mode);
+  const goalTyped = textOf(given, "goal");
+  const aim = goalTyped === undefined ? null : aimOf(goalTyped);
+  // A goal that cannot be read is said before anything begins. A new one takes its place.
+  if (before !== null && aim === null) await readAim(kernel.appHome, before.tree.sessionId);
   const isUnchecked = given.options["no-check"] === true;
   if (isUnchecked && (until !== null || given.options.check !== undefined))
     throw new UsageError("--no-check goes neither with --check nor with --until");
@@ -289,7 +330,8 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const localOnly = staysByModel || staysHome;
   const places = scope.length > 0 ? scope : (before?.scope ?? ["."]);
   const cast = await castFor({
-    ...{ chosen: one, file, given, localOnly, note, goesOn, goal, cwd: io.cwd },
+    ...{ chosen: one, file, localOnly, note, goesOn, goal, cwd: io.cwd },
+    given: form === null ? given : { ...given, options: { ...given.options, single: true } },
     isCommitted: kept.base !== null && kept.changed.length === 0,
     ...{ caps, signal: io.interrupted },
     ...{ rows, preference, changes: mode !== "plan" },
@@ -343,6 +385,9 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const project = copy?.project ?? kept;
   const left = copy === null ? null : leftOut(kept);
   if (left !== null) output.note(look.warn(left));
+  // Its files are in no commit, so they stay out of the way when the copy has to go again.
+  const isReady =
+    copy !== null && (await getReady(copy, { home, from: kept.ref.root }, aroundIn(invocation)));
   const hasServers = given.options["no-servers"] !== true && kinds === undefined;
   const outside = outsideTools((flag) => isOn(flag, model.info.id, rows));
   // Nobody sits at a trial, and what a test does is no work of a person.
@@ -404,15 +449,17 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     return { grant, ...stood };
   };
   const begun = await beginning().catch(async (error: unknown) => {
-    if (copy !== null) await dropCopy(kept.ref.root, copy);
+    if (copy !== null) await (isReady ? dropFilled : dropCopy)(kept.ref.root, copy);
     throw error;
   });
   const { grant } = begun;
+  // The conversation can be a new one, so its goal is written when it has its ID, and before anybody works.
+  if (aim !== null) await writeAim(kernel.appHome, grant.run.session_id, aim);
   const job: Job = {
     ...begun,
     model: model.name,
     ...(undone.length === 0 ? {} : { undone }),
-    after: tree?.last?.entry.entry_id ?? null,
+    ...(tree === undefined ? { after: null } : endOf(tree, takenBackIn(invocation))),
     hasServers,
     snapshots: given.options["no-snapshots"] !== true,
     attachments: given.options["no-attachments"] !== true,
@@ -427,6 +474,8 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...(reviewer === null ? {} : { reviewer }),
     ...(parts === null ? {} : { parts }),
     ...(answerTo === null ? {} : { answerTo }),
+    ...(form === null ? {} : { answerSchema: form.schema }),
+    ...(Object.keys(once).length === 0 ? {} : { setOnce: once }),
     ...allOff,
     ...(staysHome ? { staysHome } : {}),
     ...(origin === undefined ? {} : { origin }),
@@ -550,20 +599,31 @@ async function answerFileOf(given: Given, cwd: string): Promise<AnswerFile | nul
 
 /**
  * `--image FILE`: the picture goes along with the goal, as `@FILE` does. Only a PNG or JPEG is named, and a file that is not there is refused
- * before anything begins. The file is looked for from the folder you are in.
+ * before anything begins. The file is looked for from the folder you are in, and here is its whole place. Null without the option.
  */
-async function withImage(goal: string, given: Given, cwd: string): Promise<string> {
+async function imageOf(given: Given, cwd: string): Promise<string | null> {
   const typed = textOf(given, "image");
-  if (typed === undefined) return goal;
+  if (typed === undefined) return null;
   if (given.options["no-attachments"] === true)
     throw new UsageError("--image goes with attachments: leave out --no-attachments");
   if (!/\.(png|jpe?g)$/i.test(typed))
     throw new UsageError(`--image takes a PNG or JPEG file, and ${typed} is none`);
+  // The words with `@` end at such a sign, so another file would be meant.
+  if (/["\n]/.test(typed))
+    throw new UsageError("--image takes a name without quotes and line breaks. Rename the file");
+  const place = resolve(cwd, typed);
   // intentionally ignored: whatever the reason, there is no such picture, and that is said below
-  const found = await stat(resolve(cwd, typed)).catch(() => null);
+  const found = await stat(place).catch(() => null);
   if (found?.isFile() !== true) throw new UsageError(`--image: there is no file ${typed}`);
-  const named = /^[\p{L}\p{N}._/-]+$/u.test(typed) ? typed : `"${typed}"`;
-  return `${goal} @${named}`;
+  // The project has the name of its folder without links, so the place in it needs the same.
+  return join(await realpath(dirname(place)), basename(place));
+}
+
+/** What `@` names is looked for where the project begins. A file outside of it has its whole place as a name. */
+function nameWithAt(place: string, root: string): string {
+  const inside = relative(root, place);
+  const name = inside === ".." || inside.startsWith(`..${sep}`) ? place : inside;
+  return /^[\p{L}\p{N}._/-]+$/u.test(name) ? `@${name}` : `@"${name}"`;
 }
 
 /** `--web` searches with the service that the person has written into config/search.json. Without one there is nothing to search with, and that is said before anything begins. */
@@ -582,7 +642,7 @@ function nextOf(given: Given, said: Followed, mode: Mode): Given | null {
   const { goesTo, readOnly, wantsChange } = said;
   if (goesTo === null && wantsChange && isReading && typed === undefined) mustGiveRight();
   if (goesTo === null && (!readOnly || isReading)) return null;
-  const { continue: _, session: __, project: ___, image: ____, ...rest } = given.options;
+  const { continue: _, session: __, project: ___, ...rest } = given.options;
   const kept = goesTo === null ? given.options : { ...rest, project: goesTo };
   return { ...given, options: readOnly ? { ...kept, mode: "plan" } : kept };
 }

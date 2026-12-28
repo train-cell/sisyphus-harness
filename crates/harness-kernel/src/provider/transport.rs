@@ -1,7 +1,8 @@
 //! The way out to a provider: HTTP/1.1 over TLS, to exactly the address that the broker has checked. The certificate of the host is
 //! checked against the roots that the system keeps, no redirect is followed, no proxy or key comes from the environment, and a
-//! request can be stopped at any moment.
+//! request can be stopped at any moment. A proxy is there only when the owner has written it down (`company`).
 
+use super::company::Company;
 use harness_trust::secrets::broker::{Event, Sealed, Transport};
 use harness_trust::{Code, Result, TrustError};
 use std::cell::Cell;
@@ -13,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use ureq::http::{HeaderValue, Request, Response};
 use ureq::tls::{Certificate, PemItem, RootCerts, TlsConfig, parse_pem};
-use ureq::{Agent, SendBody};
+use ureq::{Agent, Proxy, SendBody};
 
 /// Where systems keep the roots that they trust: macOS and Alpine, Debian, Fedora, SUSE.
 const ROOTS: [&str; 4] = [
@@ -90,7 +91,18 @@ impl Http {
         Ok(Self::with_roots(name, &system_roots()?))
     }
 
+    /// To another computer out of the network of a company: through its proxy, and its certificates count beside those of the system.
+    pub fn through(name: &str, company: &Company) -> Result<Self> {
+        let mut roots = system_roots()?;
+        roots.extend(company.roots.iter().cloned());
+        Ok(Self::built(name, &roots, company.proxy.clone()))
+    }
+
     pub fn with_roots(name: &str, roots: &[Certificate<'static>]) -> Self {
+        Self::built(name, roots, None)
+    }
+
+    fn built(name: &str, roots: &[Certificate<'static>], proxy: Option<Proxy>) -> Self {
         // `ring` agrees on no key that also withstands a quantum computer, and that is why `rustls` calls it old. The other choice needs
         // a license that is not on the list of this project.
         #[allow(deprecated)]
@@ -100,7 +112,7 @@ impl Http {
             .unversioned_rustls_crypto_provider(Arc::new(cipher))
             .build();
         let agent = Agent::config_builder()
-            .proxy(None)
+            .proxy(proxy)
             // The head of a redirect is an answer, and the broker refuses it.
             .max_redirects(0)
             .max_redirects_will_error(false)
@@ -185,6 +197,7 @@ impl Http {
             _ if has_begun => Posted::Unknown(status, "broke_off"),
             _ if is_stopped => Posted::NotSent("stopped"),
             _ if is_unproven(error) => Posted::NotSent("certificate"),
+            Error::ConnectProxyFailed(_) => Posted::NotSent("proxy"),
             _ => Posted::NotSent("no_connection"),
         }
     }
@@ -197,6 +210,7 @@ impl Http {
             Error::Timeout(_) => "it took too long",
             Error::HostNotFound => "nobody knows its host",
             _ if is_unproven(error) => UNPROVEN,
+            Error::ConnectProxyFailed(_) => "the proxy of config/network.json opens no way there",
             Error::Http(_) | Error::BadUri(_) => {
                 return TrustError::new(Code::Denied, "the request cannot be written");
             }

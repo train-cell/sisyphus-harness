@@ -9,6 +9,7 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import Any, Final
 
+from harness_memory.curator.shelf import pages
 from harness_protocol.client import KernelClient
 
 from harness_evolve.errors import EvolveFailure
@@ -36,6 +37,13 @@ TRIED: Final[Mapping[str, frozenset[str]]] = {
     "tools.deferral": frozenset(),
     "tools.shortlist": frozenset({"tools.deferral"}),
 }
+
+
+def locked_in(system: KernelClient) -> frozenset[str]:
+    """What its person has locked (`skills lock`, or a pin on the page). Nobody proposes to change
+    it, to merge it or to put it away."""
+    return frozenset(row["organ_id"] for row in pages(system, "ledger.organ_accounts")
+                     if row["pinned"])  # fmt: skip
 
 
 def switches_id(model_id: str) -> str:

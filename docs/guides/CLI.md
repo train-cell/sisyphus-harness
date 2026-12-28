@@ -71,7 +71,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `sessions export SESSION [FILE]` | one conversation as Markdown to read: what you said, the answers, the names of the calls, and how each task ended. `SESSION` is the beginning of an ID, its name, or `last` for the conversation of your last task. It goes to standard output, or into a new file that only you can read; nothing is written over a file, and a write that fails halfway leaves no file behind. Stored secrets and what has the form of a key are taken out, and so is the thinking of the model. Of what the tools answered it has only the last words of a check that failed. With `--json` it is data. With `--html` it is one web page in FILE, which is needed: no script, nothing loaded from outside, a light and a dark look, and the same words |
 | `sessions import FILE` | brings in a conversation of another computer, out of the file that `sessions export SESSION FILE --json` has written there. Only the words come, with an ID of their own: nothing that was allowed there is allowed here, and the files are not in it. `--name NAME` gives it a name, else its first words are one |
 | `sessions name SESSION NAME` | gives a conversation a name. `sessions` shows it, and `--session NAME` finds the conversation by it. `--remove` takes it away |
-| `sessions archive SESSION` | takes a conversation out of `sessions`. Nothing is deleted: it stays in `history`, and `--session` still goes on with it. `--back` puts it into the list again. A conversation that waits for your answer stays in the list until you have answered |
+| `sessions archive SESSION` | takes a conversation out of `sessions`, here and in the terminal, and out of the lists of the page, a phone and an editor. Nothing is deleted: it stays in `history`, and `--session` still goes on with it. `--back` puts it into the lists again, and so does a task that begins in it later. A conversation that waits for your answer stays in the list until you have answered |
 | `sessions find WORDS` | looks for words in the names, goals and messages of all conversations of this computer, newest first, one line each, accents and capitals aside. An `/aside` is in no list, so it is not found. `--limit N` |
 | `sessions stats [--days N]` | runs, time, tokens, money and how they ended in the last N days (30 by default, 366 at most), by project and by model, all from the ledger. What nobody reported stays unknown and is never counted as 0. A model on this computer bills nothing, so its money is 0 for that reason. `--json` gives the numbers |
 | `sessions tree SESSION` | the places where a conversation forked or went back, one line each: the turn, how many ways go on from it, and the command that goes on from there (`fork RUN --turn N`). A way that was left has a summary behind it, and the line says so. A conversation that goes one way says so |
@@ -151,6 +151,14 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `evolve on` | lets the harness look for improvements of itself. It does not until you say so |
 | `evolve off` | ends that. What is in use stays |
 | `evolve auto` | with `on` or `off` behind it: whether harmless changes that passed every test come into use without your yes |
+| `tell SESSION WORDS` | words for a task that works, from another terminal: the model reads them after the call that is at work now, as if you had typed them there. They allow nothing and answer no question of the rules. When nobody works in the conversation nothing is sent, and you read how to go on with it |
+| `goal [WORDS]` | a goal that stands beside every task of a conversation: the last one, or `--session ID`. Without words it shows the goal and what the model has said last about how far it is. `--done` and `--drop` end it. It changes no right and no limit |
+| `memory` | what the harness may look into by itself, and the notes that it keeps of this project, those that wait for your yes first ([MEMORY.md](MEMORY.md#in-the-terminal)) |
+| `memory show NOTE` | one note, whole |
+| `memory find WORDS` | the notes that a run would find for these words |
+| `memory confirm NOTE` | your yes to a note that waits: it is shown, you are asked once, and it counts from then on |
+| `memory refuse NOTE` | your no to a note that waits. No answer uses it |
+| `memory forget NOTE` | takes a note away with its file, after one question |
 | `evolve show CHANGE` | what a change does line by line, why, how it was tested, and how it goes |
 | `evolve approve CHANGE` | your yes to a change that waits for you |
 | `evolve reject CHANGE` | your no, also to a change that nobody has tried yet |
@@ -172,7 +180,16 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `bench hardware` | measures this computer, and how much may work on it at once. No network, less than a minute |
 | `bench model PROVIDER/MODEL` | measures what a model can do here, and which changes of the harness it may propose |
 | `bench lower PROVIDER/MODEL LEVEL` | takes a level away from a model, with your reason. Only a new measurement gives it a level again |
+| `skills` | the skills for this project: where each is from, what its line costs in every request, when it was last used, and which one is locked ([SKILLS.md](SKILLS.md#in-the-terminal)) |
+| `skills list` | the same |
+| `skills lock NAME` | the harness proposes no change of this skill and does not put it away |
+| `skills unlock NAME` | it may propose one again |
+| `rules` | your own permission rules in `config/rules.toml`, and whether the kernel takes the file |
+| `rules check [FILE]` | whether a draft of such a file is right, and with `--command TEXT` which rule a command would meet. The kernel judges, no command is run and nothing is written. 0 when the file is right, 1 when it is not |
+| `config [WORDS]` | every setting: the switches, the model, the limits, the interface and the files, or only the ones with these words. Each with its value, where that is written, and what changes it. A file that can have an address or the name of a key in it is only named |
+| `config set KEY VALUE` | changes a switch or the model of the next runs, as `flags set` and `models use` do. For any other setting it says in which file it stands and writes nothing |
 | `doctor` | checks the setup and changes nothing |
+| `report [RUN]` | one file for a report of a problem: the versions, the system, what `doctor` says, the codes of the last errors and the shape of a run, without a word of yours and without a name of a file or a model. You see all of it first. It is written below `reports/` of the app folder, or to `--to FILE`, and sent nowhere |
 | `demo` | the offline demo. With `--studio`: six tasks and a page, for [a trial with a person](TRIAL.md) |
 | `changelog` | the newest part of the changelog that comes with this program, and nothing older. `--json` gives its title and its text. `/changelog` in the interface shows the same |
 | `completion SHELL` | prints a script that completes the commands and their options in `zsh`, `bash` or `fish`, made from the program's own table of commands. It goes to standard output and nothing is written into your shell files. Put it where your shell reads completions: zsh: a file `_sisyphus` in a folder of `fpath` (for example `~/.zfunc`, which comes before `compinit`); bash: `~/.local/share/bash-completion/completions/sisyphus`; fish: `~/.config/fish/completions/sisyphus.fish`. Hidden commands are not in it |
@@ -195,6 +212,20 @@ sisyphus watch last
 project without a question. `worktree` does the same in a copy of its own, on a branch of its own. In every mode a command that is
 not on the list of known harmless ones is asked about, and key files stay closed. On that list are commands that only look, such as `ls`,
 `cat README*`, `sed -n 1,80p FILE`, `rg`, `git status` and `node --version` ([the whole list](../../defaults/permissions/default.toml)).
+
+**A copy that is ready to work in.** A copy of `--mode worktree` has only what stands in a commit, so installed packages are missing. Name a command for
+your project in `config/worktrees.json` of the app folder, and it runs in every new copy before the run begins, also for `fork --files`:
+
+<!-- check: parse -->
+```json config/worktrees.json
+{ "~/code/shop": "ln -s ~/code/shop/node_modules node_modules" }
+```
+
+Only you write this file: a project cannot name such a command, and a file that others can change is refused. The command runs in the copy, in the sandbox
+and without network, for at most ten minutes, and the rules ask about it as about every command: a rule of yours in `config/rules.toml` allows it for
+good, and where nobody can answer it is not allowed. A link that leads into your home folder is read only after `sandbox open FOLDER`. When the command
+fails, you see what it printed, the copy goes away again and the run does not begin; the exit code is 6, 4 after your no and 3 when nobody was there to
+answer. The harness's own trials of a lesson do not run it.
 
 **Tools.** `--tools read,bash` gives the model only these of `read`, `edit`, `write`, `bash` and `search`, and no MCP server.
 `search` is all that asks about the whole project, such as `code_search`. With `--tools none` it can only answer. That takes away and never adds: a mode that changes no files does not change them with `--tools edit` either.
@@ -233,6 +264,12 @@ The tests of the beginning stay the measure when the conversation goes on with `
 terminal: a test that a model has bent in one task still counts as changed in the next, also after a commit, and you hear it before
 anything begins. What you change yourself between two tasks is yours and counts from then on. After a task that was stopped nobody knows
 whose changes there are, so all of them count until they are back or you open the file.
+
+**A goal for the whole conversation.** `run --goal "all tests green before Friday" TASK`, or `/goal WORDS` in the terminal, stands beside this
+task and every later one of the conversation. The model ends each task with a line that says how far the goal is, and `goal` or `/goal` shows
+it. That line is what the model says and is not measured: `--until` measures. The goal changes no right, no limit and no check, and nothing
+begins because of it. Only you end it: `/goal --done` when it is reached, `/goal --drop` when you let it go. A copy of the conversation begins
+without it.
 
 **The next message.** `--continue` goes on in the same conversation, with its project, its checks and its scope. Short words such as
 "go on" or "συνέχισε" change none of that. With `sisyphus flags set context.follow_up_rules on` the words count too: "switch to shop"
@@ -294,6 +331,12 @@ sisyphus deny 8F3A-01BC
 Only what you type after a question answers it. What was typed before is thrown away.
 
 An approval is for exactly one action: this command, these files, these settings. When anything of it changes, it is asked again.
+
+**Your own rules.** `config/rules.toml` has the form of [the rules of the program](../../defaults/permissions/default.toml): each rule names a
+command or files, says `allow`, `ask` or `deny`, and brings examples, which run each time the file is read. While the file is wrong every
+command is refused, so look at a draft first: `rules check draft.toml --command "make docs"` says whether it is right, which rule the command
+would meet and what it says. The kernel judges it in a folder that goes away: nothing is run and nothing counts yet. In the mode `ask`
+everything that changes something is asked about, whatever a rule allows, and then the answer shows both.
 
 **A model that answers for you.** With this switch another model answers the simple questions of the modes `accept-edits` and `worktree`:
 
@@ -607,7 +650,7 @@ questions and receipts as `run`.
 | Enter | sends. While a task works, it reads the words after its current step |
 | Tab | while a task works: keeps the words for after it. Else: completes a name |
 | Shift-Enter, Ctrl-J | a new line |
-| Esc, Ctrl-C | stops the task. Once more: leaves |
+| Esc, Ctrl-C | stops the task. Once more: leaves. When the model had not said a word yet, your words stand in the line again to be changed, and the next task does not know them |
 | Esc twice, quickly | on an empty line, with no task that works: opens what `/rewind` offers, with its question |
 | Ctrl-Z | back to the shell, when no task works here. `fg` brings the interface back |
 | Ctrl-O | opens or closes what was changed |
@@ -617,6 +660,10 @@ questions and receipts as `run`.
 | y, n, l | at a question: yes, no, look closer. Enter, pasted text and a key from before the question are no answer |
 
 `! COMMAND` runs one command in the project by yourself, in the conversation: with the same sandbox, rules and questions as a command of the model, and no model is asked. It is a run of its own, with a receipt, and it shows what it printed at once. With `!` what it printed goes to the model with your next message, as words of the program that are no order; `!!` keeps it from the model, and the screen says so. Esc stops it. A command waits while a task works in the conversation, and it needs a conversation: send a task first.
+
+`/reload` reads the settings of the terminal (`config/terminal.json`), the keys and the commands and skills of the project and your own anew, without leaving,
+and says what is another one now. The mouse and the first picture count from the next start. A task that works keeps what it began with, and a file that
+is wrong changes nothing.
 
 `/help` lists the commands, for example `/mode plan`, `/budget small`, `/prefer economy`, `/until the tests pass` (for the next task only), `/project FOLDER`, `/review`, `/fork`, `/tree` (where this conversation forked or went back, and the `/fork` that goes on from there) and `/diff`. Typing `/` opens the list of the commands that fit what you have typed so far: eight at a time, the arrow keys go on, and each has its one line of help beside it. Tab or Enter takes one into the line; the list never sends anything, and a second Enter sends. Esc closes the list. A command or a
 skill of the project is sent by `/NAME` too. Each message is planned first while `orchestration.planned` is on; `--part`, `--split` and `--script` belong to `run`. A task that works here ends when you leave. After `/background on` the next ones work on, and
@@ -698,6 +745,15 @@ sisyphus models add cloud big-model --picture 3200
 `run --image FILE` names the picture for one task, as `@FILE` does: the goal goes on with `@FILE` at its end. Only a PNG or JPEG is accepted, a
 file that is not there is refused before anything begins, and the file is looked for from the folder you are in. It goes with attachments, so
 `--no-attachments` refuses it.
+
+`run --schema FILE` is for a program that reads the answer: the last one is a single JSON value that fits the JSON Schema in this file. When it does not
+fit, the model hears which place is wrong and is asked again, twice at most. Then the run has failed with `answer_misfit`, and the exit code is 1.
+The file has at most 16 KiB and describes an object. `pattern`, `format` and a few other words are not measured, and the run names those that stand in
+your file. One agent does the task. With `--json` the answer stands under `answer`, and `--answer FILE` writes it into a file.
+
+`run --set KEY=VALUE` sets one thing for this run only: `width` (columns of what is written), `prefer` (as `--prefer`), `manner` (`economy`, `balanced` or
+`thorough`: only the words that say how to go about the work) and `parallelism` (1 to 8 calls that only read, at the same time). A right, a limit, a
+model or an address is refused, with the place where you say it instead.
 
 `run --web` gives the model the tool `web` for this run only, when a search service is set up in `config/search.json`; without one the command says so before anything begins. No switch is written, so `tools.web` stays as it was for the next task, and each host still has to be allowed as before. The tool is there only with a person at the terminal; without one the run says that nobody is here to allow a host. `--web` goes neither with `--all-off`.
 
@@ -896,6 +952,8 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false; `notice` (none, bell or terminal); `keys`; `line` |
 | `config/sandbox.json` | the folders that commands may use |
 | `config/places.json` | the containers and other computers of `places add` |
+| `config/network.json` | the proxy and the certificates of a company |
+| `config/worktrees.json` | the command of a project that gets each new copy of it ready |
 | `config/mcp.json` | your own MCP servers |
 | `config/external.json` | the programs of others that you have switched on. `external on` writes it |
 | `config/hooks.json` | which hooks you have approved. The program writes it |
@@ -1094,6 +1152,10 @@ stops a request a little early. Nothing is sent without this. When a request end
 the most that it can have used stays counted against your limits. It is no cost: `costs` then calls the cost unknown, and `explain` says
 how much it can be at most. Helpers and repeated requests count with the task that they belong to. When a task is known to have used more
 than three times of what such tasks usually do, you are told, and it is written down to be looked into.
+
+Before a limit ends the work, one line says that it is near: at 70 and at 85 percent of the money or the tokens of the run, of what you
+allow one provider in a day, and of what you allow in a day and in a month. Each step is said once in a run, while it works and again in
+the receipt, in `inspect` and on the page of the run. `run --json` has it as `near_limits`. The model hears nothing of it.
 
 Days and months are counted in UTC. A new one brings a new budget only when it is later than every one before, so a changed clock gives
 nothing twice. When the clock of the computer once stood far in the future, your limits would wait for that day. `costs` and the refused

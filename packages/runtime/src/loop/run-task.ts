@@ -27,11 +27,19 @@ import { callAttributes, languageMix } from "../trace/attributes.ts";
 import { type FrontWritten, frontHash, frontWritten } from "../trace/cache-miss.ts";
 import type { EndSpan, RunTrace } from "../trace/trace.ts";
 import { admit, isFolder, offeredTools } from "./admission.ts";
+import {
+  ANSWER_FORM,
+  ANSWER_MISFIT,
+  type AnswerForm,
+  formAskText,
+  MOST_FORM_ASKS,
+} from "./answer-form.ts";
 import { RunControl } from "./control.ts";
 import { mustBeWhole, saidByProgram } from "./conversation.ts";
 import { allKnown, fateLines, lookAtOpenEffects } from "./effects.ts";
 import { Journal, type Observer, saidIn } from "./journal.ts";
 import { type Attempted, type LimitWait, streamAnswer } from "./model-call.ts";
+import { NEAR_LIMIT, type NearLimit, NearLimits } from "./near-limits.ts";
 import { kept, sentOf, withPictures } from "./pictures.ts";
 import type {
   CheckResult,
@@ -75,6 +83,8 @@ export interface RunDeps {
   readonly gate: ToolGate;
   readonly store: RunStore;
   readonly checks?: CheckRunner;
+  /** What the last answer has to look like. Without it every answer will do. */
+  readonly answerForm?: AnswerForm;
   readonly steering?: Steering;
   /** What people and jobs have for this run while it works. */
   readonly inbox?: Inbox;
@@ -128,6 +138,8 @@ export interface RunResult {
   readonly answer: string;
   /** How often each flag changed what the run did. */
   readonly flagsFired: Readonly<Record<string, number>>;
+  /** Limits that came near while the run worked, each with the last that was said about it. */
+  readonly nearLimits: readonly NearLimit[];
 }
 
 /**
@@ -192,6 +204,8 @@ class TaskRun {
   /** What the runtime itself has to say to the model before the next request. */
   readonly #corrections: string[] = [];
   #repairs = 0;
+  #formAsks = 0;
+  readonly #nearLimits = new NearLimits();
   /** From this moment on no request is sent any more, so that the checks still have time. */
   #checksFrom: ReturnType<typeof endOfTime> = null;
   readonly #stopped: StoppedAnswers;
@@ -282,7 +296,8 @@ class TaskRun {
   }
 
   #resultOf(receipt: ResultReceipt): RunResult {
-    return { receipt, answer: this.#answer, flagsFired: this.#flags.uses() };
+    const flagsFired = this.#flags.uses();
+    return { receipt, answer: this.#answer, flagsFired, nearLimits: this.#nearLimits.said };
   }
 
   /** The time limit of the contract and its deadline, whichever comes first. */
@@ -357,6 +372,8 @@ class TaskRun {
     }
     countAgain(recorded, this.#repeats, this.#refused);
     this.#repairs = recorded.repairs;
+    this.#formAsks = recorded.formAsks;
+    this.#nearLimits.sayAgain(recorded.nearLimits);
     this.#stopped.countAgain(recorded.stops);
     this.#shared = new SharedRetries(this.#settings.sharedRetries - recorded.retries);
     const left = await answerLeftCalls(
@@ -371,6 +388,7 @@ class TaskRun {
     if (refusal !== null) this.#control.end("failed", refusal);
     if (model === null || this.#control.stop !== null) return;
     if (!this.#whole(messages)) return;
+    await this.#sayNearLimits(recorded.turns);
     await this.#loop(model, messages, recorded);
   }
 
@@ -770,12 +788,28 @@ class TaskRun {
     const defect = this.#checked?.defect ?? null;
     this.#answer = saidIn(message);
     this.#answerHandles = await this.#journal.answer(message, turn, this.#use, defect);
+    await this.#sayNearLimits(turn);
     const hasCalls = message.content.some((part) => part.type === "toolCall");
     const refused = defect?.code ?? null;
     const { ends, advice } = this.#refused.count({ turn, refused, hasCalls });
     if (ends !== null) this.#control.end("failed", ends);
     // Without a call there is no result that could say it, so the model hears it as a message.
     if (defect !== null && !hasCalls) this.#corrections.push(`${lineOf(defect)}${advice}`);
+  }
+
+  /** A person hears of a limit before it ends the work. The model hears nothing of it. */
+  async #sayNearLimits(turn: number): Promise<void> {
+    const { store, provider } = this.#deps;
+    const { costsMoney, own } = this.#spent();
+    const now = this.#clock.now();
+    if (!this.#nearLimits.isDue(now, own)) return;
+    const used = await store.limitsUsed(provider.id);
+    const mine = used.filter(({ what }) => what === "tokens" || costsMoney);
+    for (const near of this.#nearLimits.of(mine, now, own))
+      await this.#journal.event({
+        type: "status",
+        payload: { phase: NEAR_LIMIT, turn, ...near },
+      });
   }
 
   /** New words for the model: first what the runtime has to say, then what came for it meanwhile. */
@@ -828,12 +862,19 @@ class TaskRun {
   /** The model has nothing more to do, so the checks decide. The answer is a message when the work goes on. */
   async #afterAnswer(): Promise<AgentMessage[]> {
     if (this.#control.stop !== null) return [];
+    const misfit = this.#deps.answerForm?.problemIn(this.#answer) ?? null;
+    if (misfit !== null && this.#formAsks < MOST_FORM_ASKS) return this.#askForForm(misfit);
     const checks = this.#contract.acceptance_checks;
     await this.#check();
     if (this.#control.stop !== null) return [];
     const problem = verdict(checks, this.#results);
-    if (problem !== "check_failed" || this.#repairs >= this.#flags.number("check_repair"))
-      return this.#afterChecks();
+    if (problem !== "check_failed" || this.#repairs >= this.#flags.number("check_repair")) {
+      const said = await this.#afterChecks();
+      // What failed of the work itself is the first thing to say.
+      if (misfit !== null && problem === null && said.length === 0)
+        this.#control.end("failed", ANSWER_MISFIT);
+      return said;
+    }
     this.#repairs += 1;
     this.#flags.fired("check_repair");
     await this.#journal.event({
@@ -843,6 +884,20 @@ class TaskRun {
     });
     const failed = repairText(checks, this.#results);
     return [await this.#say(failed, "program"), ...(await this.#take())];
+  }
+
+  async #askForForm(problem: string): Promise<AgentMessage[]> {
+    this.#formAsks += 1;
+    await this.#journal.event({
+      type: "status",
+      payload: {
+        phase: ANSWER_FORM,
+        round: this.#formAsks,
+        most: MOST_FORM_ASKS,
+        problem: problem.split("\n", 1)[0] ?? "",
+      },
+    });
+    return [await this.#say(formAskText(problem), "program"), ...(await this.#take())];
   }
 
   /** False when only a person could decide, or when nothing has to pass. */
