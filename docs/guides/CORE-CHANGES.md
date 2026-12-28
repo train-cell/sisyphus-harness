@@ -82,7 +82,7 @@ result. The judge works on copies, behind a wall: no network, no reading of your
 | --- | --- |
 | `base` | The change starts from the last commit of this installation |
 | `has_tests` | It has code, and new tests |
-| `in_place` | No file stands where a tool would load it by its name or its place: in a folder of the tools, with a new name in the top folder or in `python/`, hidden, as a file of settings, or as a program that runs while a Rust package is built. No file belongs to what a change is measured with, and git names every file |
+| `in_place` | No file stands where a tool would load it by its name or its place: in a folder of the tools, with a new name in the top folder, in `python/`, in `scripts/` or in `docs/guides/check/`, hidden, as a file of settings, or as a program that runs while a Rust package is built. No file belongs to what a change is measured with, and git names every file |
 | `asks_no_test` | No new line of the code asks in plain words whether a test is looking: not for `VITEST`, `pytest`, `cfg!(test)` or a name of the judge. And none loads a file from among the tests, because nobody makes a mistake in one, and the old tests run without it. Only the kernel and its stores have such lines, for the faults that a test puts into them, and those files are yours |
 | `format` … `types_typescript` | The steps of `scripts/check.sh` that read the code pass, with the scripts of the base |
 | `prompt_budget` | What the model reads about the tools is not too long. This step starts code of the program, so it runs where the code of the change runs |
@@ -190,7 +190,7 @@ So read each line of the patch that starts a program, writes a file or knows a t
 - A new test that fails now and then, for example because a busy computer needs longer than it waits, is refused too. It is asked on the right code six times,
   and a word is final: a test with `retry` that passes at its second try has failed.
 - A new test that uses the memory that programs share, or a lock with a name such as those of `multiprocessing`, cannot pass behind the wall.
-- A new file in the top folder, a new package in `python/` and a new hidden file belong to a person.
+- A new file in the top folder or right below `docs/guides/check/`, a new package in `python/` and a new hidden file belong to a person.
 - When the code uses a new function already while it is loaded, the version with nothing in its functions cannot be loaded. If the old code has
   nothing that the new tests could ask either, `red_first` says that nobody knows whether they are red. Let one test ask something that the old
   code already does wrongly, or use the function later.

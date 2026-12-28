@@ -18,9 +18,10 @@ from harness_eval.core.steps import GENERATED
 
 # No change of the code has a file in the folders of the tools: no step reads one, and no person.
 _TOOLS: Final = frozenset({".git", ".cache", ".venv", "node_modules", "__pycache__"})
-# Behind the wall Python looks in these two folders before it looks into its own library. One file
-# there works in the place of any module, and `sitecustomize.py` before the first line of a step.
-_FIRST_FOR_PYTHON: Final = ("", "python/")
+# Behind the wall Python looks in these folders before it looks into its own library, for a test and
+# for the types too (`pythonpath` and `mypy_path` in `pyproject.toml`). One file there works in the
+# place of any module, and `sitecustomize.py` before the first line of a step.
+_FIRST_FOR_PYTHON: Final = ("", "python", "scripts", "docs/guides/check")
 # A tool takes the nearest file with such a name for its settings, also far below the top folder.
 _SETTINGS: Final = re.compile(
     r"pyproject\.toml|[jt]sconfig(?:\..*)?\.json|postcss\.config\..*|(?:vite|vitest)\.config\..*"
@@ -51,14 +52,19 @@ def _by_name(change: Change, base: Collection[str]) -> Iterator[str]:
 
 def _for_python(change: Change, base: Collection[str]) -> Iterator[str]:
     for folder in _FIRST_FOR_PYTHON:
-        known = {_first(path, folder) for path in base if path.startswith(folder)}
+        known = {_name_in(folder, path) for path in base}
         for path in sorted(change):
-            if path.startswith(folder) and _first(path, folder) not in known:
-                yield f"{path} is a new name in {folder or 'the top folder'}"
+            if (name := _name_in(folder, path)) is not None and name not in known:
+                yield f"{path} is a new name in {f'{folder}/' if folder else 'the top folder'}"
 
 
-def _first(path: str, folder: str) -> str:
-    return path.removeprefix(folder).split("/", 1)[0]
+def _name_in(folder: str, path: str) -> str | None:
+    """The first name below this folder, as the path writes it, or nothing when it lies elsewhere.
+    `docs/Guides/check` is the same folder for the disk."""
+    parts, above = path.split("/"), folder.split("/") if folder else []
+    is_below = len(parts) > len(above)
+    is_in = is_below and [part.casefold() for part in parts[: len(above)]] == above
+    return parts[len(above)] if is_in else None
 
 
 def _while_building(change: Change) -> Iterator[str]:
