@@ -445,6 +445,8 @@ export const en = {
     codes: {
       ERR_NOT_FOUND: "This is not here, or this page may not see it.",
       ERR_UNAVAILABLE: "This is not available here.",
+      ERR_FILE_CLOSED:
+        "A file of the app folder is closed for the program. `doctor` says which one, and how to open it.",
       ERR_UNREACHABLE: "The server does not answer.",
       ERR_STALE_BASE: "Things have changed in the meantime. Look at them again.",
       ERR_ABILITY_LEVEL:
