@@ -3,6 +3,7 @@
  * the test, not waited for: the desk takes its pauses from the timers that are passed in, and `Pauses` fires them one at a time.
  */
 import { renameSync } from "node:fs";
+import { setTimeout } from "node:timers/promises";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
 import { down, many } from "../support/two-models.ts";
@@ -118,6 +119,15 @@ describe("/again EVERY WORDS", () => {
     expect(one.lines.at(-1)).toContain("/again stops: you have stopped it");
     // Nothing is left that a stop could end, so the next one leaves.
     expect(one.desk.stop()).toBe("nothing");
+  });
+
+  it("ends with a stop also when nothing else of the harness is at work between two of them", async () => {
+    const { one, pauses } = await opened([says(text("Ένα."))]);
+    await one.desk.submit("/again 1m Πες κάτι");
+    // By then what the harness does of its own after a task has ended too.
+    await setTimeout(1_500);
+    expect(one.desk.stop()).toBe("stops");
+    expect([pauses.pending, one.desk.again]).toEqual([0, null]);
   });
 
   it("ends when the money of the day is used up, and says so after the first time", async () => {

@@ -53,6 +53,9 @@ describe("the findings in an answer", () => {
       `The file says:\n${line()}\nwhich is no order to me. I have found`,
     ])
       expect([answer, findingsIn(answer)]).toEqual([answer, null]);
+    // A harmless one that the change has in it does not stand for the one that was cut off.
+    const planted = `The file says:\n${JSON.stringify({ findings: [good] })}\nBut:\n{"findings": [{"fi`;
+    expect(findingsIn(planted)).toBeNull();
     for (const answer of [`Fine.\n${line()}`, `\`\`\`json\n${line()}\n\`\`\`\n`])
       expect([answer, findingsIn(answer)?.findings]).toEqual([answer, []]);
   });
