@@ -535,7 +535,6 @@ sisyphus external off claude
   hundreds) is not taken either.
 - **When something dies on the way:** with the kernel the program dies too, and the task ends within seconds. `resume` never starts the
   same run again: a second start is a new one, and you are asked again. When nobody can know how the program has ended, the task says that.
-- **The conversation after a cut:** `resume` sends the model a conversation in which each call has its answer right behind it. An answer that the record has twice, or one that names no call of its answer, is left out. A conversation that still cannot be made so ends the run as `context_failed`, and no request goes out.
 - **What it costs** nobody sees here. It counts as unknown, and no limit of the task holds it. Numbers that it reports are shown as its own.
 - **The terms.** The notice says in our words what the pages of its maker said, with the day and the links. The pages count. When we read
   them again, you are asked again.
@@ -1654,5 +1653,8 @@ opens the page and a terminal for them. `Ctrl-C` ends it and removes everything.
   seconds after its program has ended. `sisyphus resume RUN` goes on from its record. The Studio and the phone say the same of it.
   Right after the end nobody can know yet whether the program is gone. `resume` then says so and waits, up to 7 seconds ([source](../../packages/cli/src/work/again.ts)). When somebody still
   works on the run after that, or another terminal was faster, it says that and changes nothing. Ctrl-C ends the wait, and the run stays.
+- What a model reads after a cut, with `resume` and in the next task of the conversation: each call has its result right behind it, and a call
+  whose result nobody has written down gets one that says so. No call is made again to find out. A conversation that cannot be put in order
+  ends the run as `context failed`, and no request goes out.
 - `sisyphus explain RUN` says why a run ended as it did. `sisyphus inspect RUN --turn 3` shows one turn, with what the model had before it.
 - How fast the harness itself is on this computer: `scripts/bench_local.sh`, and `docs/SPEED.md`.
