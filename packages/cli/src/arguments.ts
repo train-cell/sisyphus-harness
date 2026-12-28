@@ -84,6 +84,19 @@ function checkPlaces(shape: CommandShape, given: readonly string[]): void {
   }
 }
 
+/** The output options that may stand in front of the command name as well: they mean the same there (`--json run …`). */
+const FRONT: readonly string[] = ["--json", "--jsonl", "--plain", "--no-banner"];
+
+/** The output options at the front of the words, and the words from the command name on. Everything else stays where it is. */
+export function frontOptionsOf(words: readonly string[]): {
+  readonly front: readonly string[];
+  readonly rest: readonly string[];
+} {
+  const found = words.findIndex((word) => !FRONT.includes(word));
+  const at = found < 0 ? words.length : found;
+  return { front: words.slice(0, at), rest: words.slice(at) };
+}
+
 /** The form of the output, also when the arguments are wrong: a program that asked for JSON gets its error as JSON. */
 export function formIn(words: readonly string[]): Form {
   const end = words.indexOf("--");
