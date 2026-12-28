@@ -3,6 +3,8 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
+import type { Round } from "../../src/learning/history.ts";
+import { holds } from "../../src/learning/judge.ts";
 import { digestsBelow, undoneIn } from "../../src/learning/undone.ts";
 import type { ToolSpec } from "../../src/loop/ports.ts";
 import { EDIT, run } from "../support/made-up.ts";
@@ -30,6 +32,25 @@ class EditShop extends Shop {
 }
 
 describe("the rounds of a run", () => {
+  // Seen live on 2026-12-28: an edit that put one lost line back named an old English docstring as its place, and was judged for it.
+  it("keep the old text that an edit names beside the new one, so that a line that only stays is not judged", async () => {
+    const edits = [
+      { old: "// The old one.\nuse(axios);", text: "// The old one.\nuse(axios);\nmore();" },
+    ];
+    const ran = await work(
+      "Πρόσθεσε το more.",
+      [calls(call("c1", "edit"), args({ path: "a.ts", edits })), answers("Έτοιμο.")],
+      { shop: new EditShop() },
+    );
+    const [round] = await roundsOfRun(ran);
+    const done = round as Round;
+    expect(done.acts[0]).toMatchObject({ old: "// The old one.\nuse(axios);" });
+    expect(holds({ kind: "comments_in", language: "el" }, done)).toBe(true);
+    const avoids = { kind: "avoids", term: "axios", places: ["written"], but: null } as const;
+    expect(holds(avoids, done)).toBe(true);
+    expect(holds({ ...avoids, term: "more" }, done)).toBe(false);
+  });
+
   it("have what was written, and not the old text that an edit names or takes away", async () => {
     const edits = [
       { old: 'import axios from "axios";', text: 'import { get } from "./get.ts";' },

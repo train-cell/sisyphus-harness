@@ -45,13 +45,14 @@ export function holds(expects: Expectation, done: Done): boolean {
 }
 
 /** The languages of the comments that were written, one for each comment that has one. */
-export const languagesOfComments = (done: Pick<Done, "acts">): Language[] =>
-  textsWithPaths(done).flatMap(([path, text]) =>
-    commentsIn(path, text).flatMap((comment) => languageOfComment(comment) ?? []),
-  );
-
-const textsWithPaths = ({ acts }: Pick<Done, "acts">): (readonly [string, string])[] =>
-  acts.flatMap((act) => (act.kind === "write" ? [[act.target, act.text] as const] : []));
+export const languagesOfComments = ({ acts }: Pick<Done, "acts">): Language[] =>
+  acts.flatMap((act) => {
+    if (act.kind !== "write") return [];
+    const before = new Set(commentsIn(act.target, act.old ?? ""));
+    return commentsIn(act.target, act.text)
+      .filter((comment) => !before.has(comment))
+      .flatMap((comment) => languageOfComment(comment) ?? []);
+  });
 
 /** Where a name is in what was done. The answer counts only when the name is nowhere else: it tells about the work. */
 export function placesOf(term: string, done: Done, but: string | null = null): Place[] {
@@ -74,7 +75,17 @@ function textsIn(done: Done, place: Place): string[] {
   const kind = place === "command" ? "command" : "write";
   return done.acts
     .filter((act) => act.kind === kind)
-    .map((act) => (place === "written" ? act.text : act.target));
+    .map((act) => (place === "written" ? newIn(act) : act.target));
+}
+
+/** The lines that were not there before. */
+function newIn({ text, old }: Act): string {
+  if (old === undefined) return text;
+  const before = new Set(old.split("\n"));
+  return text
+    .split("\n")
+    .filter((line) => !before.has(line))
+    .join("\n");
 }
 
 const PRINTS = /^\s*(?:echo|printf|true|:)(?:\s[^>]*)?$/u;

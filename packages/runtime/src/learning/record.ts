@@ -125,7 +125,7 @@ function textOf({ content }: Message): string {
 
 const LOOKS: ReadonlySet<string> = new Set(["read", "search"]);
 
-function actOf(toolClass: string, values: Payload): Pick<Act, "kind" | "target" | "text"> {
+function actOf(toolClass: string, values: Payload): Pick<Act, "kind" | "target" | "text" | "old"> {
   if (typeof values.command === "string") {
     return { kind: "command", target: values.command, text: "" };
   }
@@ -133,7 +133,9 @@ function actOf(toolClass: string, values: Payload): Pick<Act, "kind" | "target" 
   const target = typeof path === "string" ? path : "";
   if (LOOKS.has(toolClass)) return { kind: "look", target, text: "" };
   const kind = target === "" ? "other" : "write";
-  return { kind, target, text: writtenIn(rest as JsonValue).join("\n") };
+  const text = writtenIn(rest as JsonValue).join("\n");
+  const old = namedIn(rest as JsonValue).join("\n");
+  return { kind, target, text, ...(old === "" ? {} : { old }) };
 }
 
 /** What a call names of the text that was there: it is found, and most often goes away. */
@@ -150,6 +152,16 @@ function writtenIn(value: JsonValue, passed = FOUND): string[] {
     if (passed.has(name)) return [];
     if (name === "patch" && typeof item === "string") return addedBy(item);
     return writtenIn(item as JsonValue, passed);
+  });
+}
+
+/** The old text of each part of an edit. */
+function namedIn(value: JsonValue): string[] {
+  if (typeof value !== "object" || value === null) return [];
+  if (Array.isArray(value)) return value.flatMap(namedIn);
+  return Object.entries(value).flatMap(([name, item]) => {
+    if (name === "old" && typeof item === "string") return [item];
+    return namedIn(item as JsonValue);
   });
 }
 

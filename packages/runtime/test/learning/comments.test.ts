@@ -130,6 +130,23 @@ describe("whether the work keeps to it", () => {
   });
 });
 
+describe("a comment that was there before", () => {
+  const inGreek = { kind: "comments_in", language: "el" } as const;
+  const act = (old: string, text: string): Round => {
+    const round = wrote("a.ts", text);
+    return { ...round, acts: round.acts.map((one) => ({ ...one, old })) };
+  };
+  it("is not the work of this round, and a new one in the same block is", () => {
+    const old = "/**\n * What the old part does here.\n */\nold();";
+    expect(holds(inGreek, act(old, `${old}\nfresh();`))).toBe(true);
+    expect(holds(inGreek, act(old, `${old}\n// What the new part does here.\nfresh();`))).toBe(
+      false,
+    );
+    const changed = old.replace("does here.", "does here, and why it is so.");
+    expect(holds(inGreek, act(old, changed))).toBe(false);
+  });
+});
+
 describe("the correction of the live run", () => {
   const said =
     "Όχι, τα σχόλια και τα docstrings σε αυτό το έργο τα γράφουμε πάντα στα ελληνικά. Διόρθωσέ το.";
