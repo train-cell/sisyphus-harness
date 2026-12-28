@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { createServer } from "node:net";
 import { join } from "node:path";
@@ -215,10 +215,10 @@ describe("ensureKernel", () => {
     homes.push(home);
     const says = "echo 'harness-kernel: it works with fewer open files' >&2";
     // stands in: a kernel with two things to say. The real one says only its reason, unless the system gives it few open files.
-    const startOf = async (last: string): Promise<KernelError> => {
+    const startOf = async (last: string, wait = {}): Promise<KernelError> => {
       const binary = join(home, "says");
       writeFileSync(binary, `#!/bin/sh\n${says}\n${last}\n`, { mode: 0o700 });
-      const failed = ensureKernel({ appHome: home, binary, deadlineMs: 1_500 });
+      const failed = ensureKernel({ appHome: home, binary, ...wait });
       return failed.then(
         () => Promise.reject(new Error("no kernel can be there")),
         (caught: KernelError) => caught,
@@ -227,24 +227,26 @@ describe("ensureKernel", () => {
     const ended = await startOf("echo 'harness-kernel: the ledger is damaged: x' >&2; exit 3");
     expect(ended.message).toBe("the kernel did not start: the ledger is damaged: x");
     expect(ended.details).toMatchObject({ reason: "the ledger is damaged: x" });
-    const slow = await startOf("exec sleep 3");
+    // The system can look at a new file for longer than this, so only what has not ended has a short time here.
+    const slow = await startOf("exec sleep 3", { deadlineMs: 1_500 });
     expect(slow.message).toMatch(/^no kernel answered on its socket within \d+ ms$/);
     expect(slow.details).not.toHaveProperty("reason");
   });
 
-  it("does not wait a whole minute for a program that has ended, but for one that is slow", async () => {
+  it("says at once why a kernel refuses to start, and waits for one that is slow", async () => {
     const home = await makeHome();
     homes.push(home);
     // The home belongs to somebody else in the eyes of the kernel, so it ends with 3.
     chmodSync(home, 0o777);
-    const begun = Date.now();
-    const error = await ensureKernel({ appHome: home, binary: kernelBinary() }).catch(
-      (caught: unknown) => caught,
-    );
-    const waited = Date.now() - begun;
-    expect((error as KernelError).code).toBe("ERR_KERNEL_START");
-    expect(waited).toBeGreaterThanOrEqual(10_000);
-    expect(waited).toBeLessThan(50_000);
+    // Three commands one after the other, as a person tries them: nobody waits for a kernel that has said no.
+    for (let time = 0; time < 3; time += 1) {
+      const error = await ensureKernel({ appHome: home, binary: kernelBinary() }).catch(
+        (caught: unknown) => caught,
+      );
+      expect((error as KernelError).code).toBe("ERR_KERNEL_START");
+      expect((error as KernelError).message).toContain("is writable by others");
+      expect((error as KernelError).details?.waited_ms).toBeLessThan(8_000);
+    }
     chmodSync(home, 0o700);
     // As when the system looks at a new program first: nothing happens for longer than ten seconds.
     const info = await ensureKernel({
@@ -260,6 +262,59 @@ describe("ensureKernel", () => {
         ),
     });
     expect(info.started).toBe(true);
+  });
+
+  it("says at once that the program cannot be run, or that it was killed", async () => {
+    const home = await makeHome();
+    homes.push(home);
+    const binary = join(home, "kernel");
+    const refused = async () =>
+      (await ensureKernel({ appHome: home, binary }).catch(
+        (caught: unknown) => caught,
+      )) as KernelError;
+    writeFileSync(binary, "#!/bin/sh\nexit 0\n", { mode: 0o600 });
+    const closed = await refused();
+    expect(closed.message).toMatch(/^the kernel did not start: .*EACCES/);
+    expect(closed.details?.waited_ms).toBeLessThan(8_000);
+    // macOS does this to a program whose signature does not fit, for example after a copy over the old one.
+    chmodSync(binary, 0o700);
+    writeFileSync(binary, `#!/bin/sh\ntouch '${home}/ended'\nkill -9 $$\n`);
+    const killed = await refused();
+    expect(killed.message).toBe(
+      "the kernel did not start: the system or somebody has ended it (SIGKILL)",
+    );
+    // The system looks at a new file before its first start, so the time counts from the end of the program.
+    expect(Date.now() - statSync(join(home, "ended")).mtimeMs).toBeLessThan(8_000);
+  });
+
+  it("waits for another kernel that has the lock and is not ready yet, though its own start has ended", async () => {
+    const home = await makeHome();
+    homes.push(home);
+    // stands in: the kernel that lost the race for the lock. The real one says this after five seconds.
+    const says = "harness-kernel: another instance holds the lock but does not answer: x";
+    const binary = join(home, "second");
+    const ended = join(home, "ended");
+    writeFileSync(binary, `#!/bin/sh\necho '${says}' >&2\ntouch '${ended}'\nexit 3\n`, {
+      mode: 0o700,
+    });
+    const mine = ensureKernel({ appHome: home, binary });
+    // The system looks at a new file first, however long that takes. Then a refusal would come at once.
+    while (!existsSync(ended)) await new Promise((done) => setTimeout(done, 50));
+    await new Promise((done) => setTimeout(done, 1_000));
+    const other = spawn(kernelBinary(), ["--app-home", home, "--stop-when-stdin-closes"], {
+      stdio: ["pipe", "ignore", "ignore"],
+    });
+    try {
+      expect((await mine).serverVersion).toBe("0.1.0");
+    } finally {
+      other.stdin.end();
+    }
+    // These are the words of the real one: when they change, this waits no more, and nobody would notice.
+    const source = readFileSync(
+      fileURLToPath(new URL("../../../../crates/harness-kernel/src/cli.rs", import.meta.url)),
+      "utf8",
+    );
+    expect(source).toContain("harness-kernel: another instance holds the lock but does not answer");
   });
 
   it("names the binary variable when no binary is given and the variable is not set", async () => {

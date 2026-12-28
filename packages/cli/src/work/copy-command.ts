@@ -4,18 +4,16 @@
  * under the same rules and questions as every command, and a project cannot name one.
  */
 import { randomUUID } from "node:crypto";
-import { homedir } from "node:os";
-import { isAbsolute, resolve } from "node:path";
 import { ASIDE } from "@harness/runtime";
 import { oneLine, visible } from "@harness/tools";
 import { Interrupted, PersonNeeded, Refused, UsageError } from "../errors.ts";
 import type { KernelDoor } from "../kernel.ts";
-import { realAt } from "../look-at.ts";
 import { ownSettings } from "../private-file.ts";
 import { hung, type Look } from "../show/look.ts";
 import type { Sitting } from "./approver.ts";
 import { sittingIn } from "./attend.ts";
 import { type Copy, dropFilled } from "./copy.ts";
+import { folderNamed } from "./named-folder.ts";
 import { personCommand } from "./person-command.ts";
 
 export const READY_FILE = "config/worktrees.json";
@@ -60,18 +58,14 @@ export async function copyCommand(
   env: Around["env"],
 ): Promise<string | null> {
   const found = await ownSettings(appHome, READY_FILE, MOST_BYTES);
-  const here = await realAt(root);
+  const isHere = await folderNamed(root, env, READY_FILE);
   for (const [folder, command] of Object.entries(found ?? {})) {
-    const whole = folder.replace(/^~(?=\/|$)/, () => env.HOME ?? homedir());
-    if (!isAbsolute(whole))
-      throw new UsageError(
-        `${READY_FILE} cannot be read: "${oneLine(folder, 200)}" is no whole path of a project`,
-      );
+    const isThis = await isHere(folder);
     if (typeof command !== "string" || command.trim() === "")
       throw new UsageError(
         `${READY_FILE} cannot be read: beside ${oneLine(folder, 200)} stands no command`,
       );
-    if (resolve(whole) === resolve(root) || (await realAt(whole)) === here) return command.trim();
+    if (isThis) return command.trim();
   }
   return null;
 }

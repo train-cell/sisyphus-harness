@@ -243,6 +243,7 @@ export async function oneRun(
       ...(job.answerSchema === undefined ? {} : { answerSchema: job.answerSchema }),
       ...(history === null ? {} : { history }),
       ...(job.goalMessage === undefined ? {} : { goalMessage: job.goalMessage }),
+      ...(job.asksNobody === undefined ? {} : { asksNobody: job.asksNobody }),
       ...(job.route?.from === undefined ? {} : { from: job.route.from }),
     };
     const { team: given, route, planner = model.name } = job;

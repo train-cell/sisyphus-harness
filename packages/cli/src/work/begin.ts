@@ -86,6 +86,8 @@ export interface Job {
   readonly staysHome?: true;
   /** For a try of a plugin: the origin of a test, which counts nothing as use. */
   readonly origin?: TestOrigin;
+  /** Whoever began it sees no question of its model, such as a program that asks over the local API. */
+  readonly asksNobody?: true;
   /** What the choice of the model was made from, when another model may take the task over. */
   readonly route?: Relayed;
 }
@@ -122,7 +124,7 @@ export interface NewRun extends Omit<ContractParts, "sessionId" | "privacy"> {
 /** The conversation that a trial has is marked `eval`, so `--continue` never goes on with it. */
 export const TRIAL_SURFACE = "eval";
 /** The conversation of a job. */
-const JOB_SURFACE = "cron";
+export const JOB_SURFACE = "cron";
 const WITHOUT_PERSON: ReadonlySet<string> = new Set([TRIAL_SURFACE, JOB_SURFACE]);
 
 /**

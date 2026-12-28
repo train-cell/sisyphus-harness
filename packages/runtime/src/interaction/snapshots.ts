@@ -14,7 +14,7 @@ import type { NamedFiles, PlannedCall, ToolHost, ToolOutcome } from "../loop/por
 import { type Announced, BEGIN, END, type FileChange, partsOf } from "./file-log.ts";
 import { type FileState, isSame, look, type MaybeFile, type Seen } from "./files.ts";
 import { type KeyOf, keysOn } from "./spelling.ts";
-import { type Tree, WorkTree } from "./work-tree.ts";
+import { type Moment, type Tree, WorkTree } from "./work-tree.ts";
 
 /** The effect of a call that names its file. The target is a path of the project. */
 const FILE_WRITE = "file_write";
@@ -64,6 +64,7 @@ type Before =
   | { readonly named: ReadonlyMap<string, MaybeFile> }
   | {
       readonly tree: Tree;
+      readonly moment: Moment;
       readonly work: WorkTree;
       readonly names: readonly string[];
       /** The project has too many files, so the tree holds only those that the command names. */
@@ -140,10 +141,10 @@ class Snapshots {
     const work = this.#work;
     const whole = await work.look(names);
     const tree = whole ?? (await work.lookAt(names));
-    const { leftOut } = work;
+    const { leftOut, moment } = work;
     const covered = whole !== null && leftOut.length === 0 && isAll;
     await this.#write({ ...payload, files: null, covered });
-    return { tree, work, names, isOnlyNamed: whole === null, leftOut };
+    return { tree, moment, work, names, isOnlyNamed: whole === null, leftOut };
   }
 
   async #end(call: PlannedCall, root: string, before: Before): Promise<void> {
@@ -156,13 +157,20 @@ class Snapshots {
         if (!isSame(was, after)) changes.push({ path, before: was, after });
       }
     } else {
-      const { work, isOnlyNamed } = before;
+      const { work, isOnlyNamed, moment } = before;
       const names = [...before.names, ...(await this.#cameBack(call, root))];
-      const after = isOnlyNamed ? await work.lookAt(names) : await work.look(names);
+      const after = isOnlyNamed
+        ? await work.lookAt(names)
+        : await work.look(names, before.tree.keys());
       if (after === null) return;
       // What the look before the command has left out is not new now. A rewind would take the files of the person away.
       const isSeen = (path: string) =>
-        names.includes(path) || !before.leftOut.some((folder) => path.startsWith(`${folder}/`));
+        before.tree.has(path) ||
+        names.includes(path) ||
+        !(
+          before.leftOut.some((folder) => path.startsWith(`${folder}/`)) ||
+          work.wasThere(path, moment)
+        );
       changes.push(...(await this.#between(before.tree, after, work, isSeen)));
       if (changes.length > 0) {
         const keyOf = await this.#keysOn(root);

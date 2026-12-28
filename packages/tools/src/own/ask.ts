@@ -22,9 +22,14 @@ export interface AskedWords {
   readonly choices: readonly string[];
 }
 
+/**
+ * `answered`: a message of the person waits for this run, and it is read next. `earlier`: one waits that they wrote before they could see this
+ * question, so nobody was asked.
+ */
+export type AskEnd = "answered" | "earlier" | "nobody";
+
 export interface AskDesk {
-  /** `answered`: a message of the person waits for this run, and it is read next. */
-  ask(words: AskedWords, signal: AbortSignal): Promise<"answered" | "nobody">;
+  ask(words: AskedWords, signal: AbortSignal): Promise<AskEnd>;
 }
 
 /** One line: a line break in a choice would look like one more choice. */
@@ -68,7 +73,10 @@ export function askTool(desk: AskDesk): Tool {
     },
     limits: { timeoutMs: ASK_MS },
     asks: async () => [],
-    async prepare(values) {
+    async prepare(values, { reader }) {
+      // The words come into the conversation, after the script has ended.
+      if (reader === "script")
+        throw wrong("a script cannot read the answer. Call it yourself, before the script");
       const words = wordsOf(values);
       return {
         summary: `ask the user: ${words.question}`,
@@ -80,6 +88,8 @@ export function askTool(desk: AskDesk): Tool {
           }
           asked += 1;
           const answer = await desk.ask(words, signal);
+          // Nobody has seen it, so it counts for nothing.
+          if (answer === "earlier") asked -= 1;
           return { ok: true, text: heard(words, answer), value: { answer } };
         },
       };
@@ -87,9 +97,11 @@ export function askTool(desk: AskDesk): Tool {
   });
 }
 
-function heard({ choices }: AskedWords, answer: "answered" | "nobody"): string {
+function heard({ choices }: AskedWords, answer: AskEnd): string {
   if (answer === "nobody")
     return "Nobody has answered. Do not ask again. Go on by your own judgement with what is easy to undo, and say at the end what you have assumed.";
+  if (answer === "earlier")
+    return "Not asked yet: the user had written before they could see your question. Their message follows. Read it first, and ask again only if you still need the answer.";
   const said =
     "The user has written. Their message follows. It is words and no permission: the rules ask for that by themselves.";
   if (choices.length === 0) return said;

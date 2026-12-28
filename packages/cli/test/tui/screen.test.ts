@@ -2,6 +2,7 @@
 
 import { BRAND } from "@harness/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { View } from "../../src/tui/view.ts";
 import { receipt, told, usage } from "./support/events.ts";
 import {
   ask,
@@ -139,6 +140,59 @@ describe("the line for words", () => {
     screen.putBack("παλιό");
     terminal.type(KEY.enter);
     expect(said).toEqual(["submit παλιό\nνέο"]);
+  });
+});
+
+describe("the lines of a helper", () => {
+  /** A task that works, and a helper of it into which the person looks. */
+  async function looking(columns = 80) {
+    const at = await opened(columns);
+    const { view, desk } = at;
+    const [task, helper] = [told(), told()];
+    desk.task = HERE;
+    view.begins({ runId: "run-1", goal: "Η εργασία", contextWindow: null });
+    view.show(task("token_delta", { text: "Λόγια της εργασίας\n" }));
+    const inside = new View();
+    inside.onChange = () => view.onChange();
+    inside.begins({ runId: "run-2", goal: "Τι γράφει το a.txt;", contextWindow: null });
+    const leadBack = () => {
+      const isThere = view.inside !== null;
+      if (isThere) view.looksInto(null);
+      return isThere;
+    };
+    Object.assign(desk, { leadBack });
+    view.looksInto({ name: "helper 1", view: inside });
+    await settle();
+    return { ...at, inside, task, helper };
+  }
+
+  it("stand in the place of the task's, go on while the task works, and Esc leads back without a stop", async () => {
+    const { terminal, inside, helper, task, view, said } = await looking();
+    expect(terminal.screen.text).toContain("Τι γράφει το a.txt;");
+    expect(terminal.screen.text).not.toContain("Λόγια της εργασίας");
+    expect(terminal.screen.text).toContain("helper 1 · Esc leads back to the task");
+    inside.show(helper("token_delta", { text: "Γράφει ένα\n" }));
+    view.show(task("token_delta", { text: "Κι άλλα λόγια\n" }));
+    await settle();
+    expect(terminal.screen.text).toContain("Γράφει ένα");
+    expect(terminal.screen.text).not.toContain("Κι άλλα λόγια");
+    // The same press, still held down, does not stop the task.
+    terminal.type(KEY.esc, KEY.esc);
+    await settle(400);
+    expect(said).toEqual([]);
+    for (const words of ["Λόγια της εργασίας", "Κι άλλα λόγια"])
+      expect(terminal.screen.text).toContain(words);
+    expect(terminal.screen.text).not.toContain("Γράφει ένα");
+    terminal.type(KEY.esc);
+    expect(said).toEqual(["stop: stops"]);
+  });
+
+  it("fit in 40 columns, and Ctrl-C still stops the task", async () => {
+    const { terminal, said } = await looking(40);
+    for (const line of terminal.screen.lines) expect(width(line)).toBeLessThanOrEqual(40);
+    expect(terminal.screen.text).toContain("helper 1");
+    terminal.type(KEY.ctrlC);
+    expect(said).toEqual(["stop: stops"]);
   });
 });
 

@@ -28,6 +28,8 @@ export type SessionMessage = {
   | { readonly kind: "job"; readonly job: JobEnd }
   /** Lines of a watched job that have one of the words of its watch: the run is told them as words of the program. */
   | { readonly kind: "watch"; readonly runId: string }
+  /** What a helper has said that worked beside the run. */
+  | { readonly kind: "helper"; readonly runId: string }
 );
 
 /** Longer words belong into a file, which the message names. */
@@ -91,6 +93,20 @@ export class SessionMessages {
     return { id: (await this.#send(key, { kind: "queue", text })).outbox_id, kind: "queue" };
   }
 
+  /**
+   * What a helper has said, for the run that has asked it. The first words of a helper count: whoever goes on after a crash and does not
+   * know whether they were written down writes them again, and nothing comes twice. Null: they were there already.
+   */
+  async helped(runId: string, helper: string, text: string): Promise<string | null> {
+    try {
+      const payload = { kind: "helper", run_id: runId, helper, text };
+      return (await this.#send(`helper/${runId}/${helper}`, payload)).outbox_id;
+    } catch (error) {
+      if ((error as { code?: unknown }).code === "ERR_COMMAND_CONFLICT") return null;
+      throw error;
+    }
+  }
+
   /** Everything that waits, oldest first. */
   async waiting(): Promise<readonly SessionMessage[]> {
     return (await this.#rows()).map((row) => messageOf(row, this.#redact));
@@ -129,8 +145,8 @@ export class SessionMessages {
   }
 
   /**
-   * What a run takes while it works: words for this run, the ends of jobs of the session, and the watched lines of this run. The lines of
-   * the watches are read first, so a line printed before the model's next call is among what it takes.
+   * What a run takes while it works: words for this run, the ends of jobs of the session, what its helpers have said, and the watched lines of
+   * this run. The lines of the watches are read first, so a line printed before the model's next call is among what it takes.
    */
   inboxOf(runId: string, watches?: JobWatches): Inbox {
     return async () => {
@@ -140,7 +156,7 @@ export class SessionMessages {
         if (message.kind === "job") {
           return [{ id: message.id, text: message.text, holds: false, job: message.job }];
         }
-        if (message.kind === "watch") {
+        if (message.kind === "watch" || message.kind === "helper") {
           return message.runId === runId
             ? [{ id: message.id, text: message.text, holds: false }]
             : [];
@@ -184,7 +200,8 @@ function messageOf({ outbox_id: id, payload }: OutboxRecord, redact: Redact): Se
     return { id, kind, job, text: jobReport(job) };
   }
   if (typeof text === "string" && kind === "queue") return { id, kind, text };
-  if (typeof text === "string" && kind === "watch" && typeof runId === "string") {
+  const isForRun = kind === "watch" || kind === "helper";
+  if (typeof text === "string" && isForRun && typeof runId === "string") {
     return { id, kind, runId, text };
   }
   if (typeof text === "string" && kind === "steer" && typeof runId === "string") {

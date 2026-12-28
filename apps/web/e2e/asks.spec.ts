@@ -113,6 +113,10 @@ test.describe("on a phone", () => {
     await expect(line.getByText("Sent. The run goes on with it.")).toBeVisible();
     await expect(line.getByRole("button", { name: "PostgreSQL" })).toBeDisabled();
     expect(said).toEqual([{ run_id: "run-asks-acts", text: "SQLite" }]);
+    await worker.event({
+      event_type: "status",
+      payload: { phase: "asks_over", answer: "answered" },
+    });
     const over = { turn: 1, call: 0, tool: "ask", ok: true };
     await worker.event({ event_type: "tool_result", payload: over });
     await expect(line.getByRole("button")).toHaveCount(0);

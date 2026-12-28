@@ -124,7 +124,3 @@ function envelopes<T extends Record<string, Spec<unknown, unknown>>>(specs: T): 
 }
 
 export const METHODS: { readonly [M in MethodName]: MethodSpec<M> } = envelopes(JOINED);
-
-export function isMethod(name: string): name is MethodName {
-  return Object.hasOwn(METHODS, name);
-}

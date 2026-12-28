@@ -45,6 +45,7 @@ import * as decide from "./decide.ts";
 import type { Desk } from "./desk.ts";
 import { sayGoal } from "./goal.ts";
 import { guess } from "./guess.ts";
+import { helpers } from "./helpers.ts";
 import { mcp } from "./mcp.ts";
 import { decideNote } from "./memory.ts";
 import { retry, rewindHere } from "./once-again.ts";
@@ -144,9 +145,9 @@ export const SLASH: readonly Slash[] = [
   },
   {
     name: "until",
-    takes: "[CONDITION | off]",
+    takes: "[[and] CONDITION | off]",
     summary:
-      "when the next task is done: files, commands and tests are measured, a model judges the rest",
+      "when the next task is done: files, commands and tests are measured, a model judges the rest. Alone: how each condition stands",
     run: (desk, _words, rest) => acts.until(desk, rest),
   },
   {
@@ -232,6 +233,12 @@ export const SLASH: readonly Slash[] = [
     takes: RUN,
     summary: "follow a run that works elsewhere, or read again what it did",
     run: (desk, words) => acts.watch(desk, words),
+  },
+  {
+    name: "helpers",
+    takes: "[N | off]",
+    summary: "who else works for this task, and the lines of helper N while the task goes on",
+    run: helpers,
   },
   {
     name: "approve",

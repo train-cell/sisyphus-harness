@@ -36,13 +36,28 @@ import {
 
 /** Of a project with more files only those are looked at that a command names. A rewind says so. */
 export const MAX_FILES = 20_000;
+/** A git that waits for something, such as a disk that is away, holds up a run for so long and only once. */
+const GIT_MS = 20_000;
 const AT_ONCE = 16;
 const NOT_WALKED: ReadonlySet<string> = new Set([".git", "node_modules"]);
 
 export type Tree = ReadonlyMap<string, FileState>;
 
 /** What is known of a file, and the signs of the system by which a change of it shows. Its number comes first. */
-type Known = { readonly signs: string; readonly state: FileState };
+interface Known {
+  readonly signs: string;
+  readonly state: FileState;
+  readonly ino: bigint;
+  /** When the file was made, and when it was last another one: content, name or rights. In nanoseconds, by the disk. */
+  readonly bornNs: bigint;
+  readonly changedNs: bigint;
+}
+
+/** What a look had found, and when it was over. */
+export interface Moment {
+  readonly atNs: bigint;
+  readonly numbers: ReadonlySet<bigint>;
+}
 
 const isGit = (part: string) => part.toLowerCase() === ".git";
 
@@ -51,7 +66,10 @@ export class WorkTree {
   readonly #copies: string;
   readonly #scratch: string;
   readonly #maxFiles: number;
+  readonly #gitMs: number;
+  #isGitAway = false;
   #known = new Map<string, Known>();
+  #moment: Moment = { atNs: 0n, numbers: new Set() };
 
   /** For one look: whether each folder is a real one, and every folder above it. */
   readonly #straight = new Map<string, Promise<boolean>>();
@@ -59,18 +77,19 @@ export class WorkTree {
   leftOut: readonly string[] = [];
 
   /** `scratch` is a private folder. This class makes one of its own in it. */
-  constructor(root: string, scratch: string, maxFiles = MAX_FILES) {
+  constructor(root: string, scratch: string, maxFiles = MAX_FILES, gitMs = GIT_MS) {
     this.#root = root;
     this.#scratch = scratch;
     this.#copies = join(scratch, `files-${randomUUID()}`);
     this.#maxFiles = maxFiles;
+    this.#gitMs = gitMs;
   }
 
   /**
    * Every file as it is now, or null when there are too many. Only files that changed since the last look are read. `named` are files that count
-   * also when git ignores them.
+   * also when git ignores them, and `before` are those of an earlier look: git can ignore one since then, and it is not gone for that.
    */
-  async look(named: readonly string[] = []): Promise<Tree | null> {
+  async look(named: readonly string[] = [], before: Iterable<string> = []): Promise<Tree | null> {
     const next = new Map<string, Known>();
     let count = 0;
     const folders = [""];
@@ -97,9 +116,10 @@ export class WorkTree {
       };
       await Promise.all(Array.from({ length: AT_ONCE }, work));
     }
-    await this.#addNamed(named, next);
+    const isLeftOut = (path: string) => leftOut.some((folder) => path.startsWith(`${folder}/`));
+    await this.#addNamed([...named, ...[...before].filter((path) => !isLeftOut(path))], next);
     this.leftOut = leftOut;
-    return this.#seen(next);
+    return await this.#seen(next);
   }
 
   /** Only these files as they are now, for a project that has too many to look at all of them. */
@@ -108,14 +128,45 @@ export class WorkTree {
     this.#straight.clear();
     await this.#addNamed(named, next);
     this.leftOut = [];
-    return this.#seen(next);
+    return await this.#seen(next);
   }
 
-  #seen(next: Map<string, Known>): Tree {
+  /** The last look, for whoever compares a later one with it. */
+  get moment(): Moment {
+    return this.#moment;
+  }
+
+  /**
+   * Whether this file, which the last look has found, was there at that moment already, although nobody saw it then. Git had left it out: what it
+   * ignores changes with its lists, and a repository can go away. A file that was moved from a place that was seen is no such file.
+   */
+  wasThere(path: string, { atNs, numbers }: Moment): boolean {
+    const known = this.#known.get(path);
+    if (known === undefined) return false;
+    const { ino, bornNs, changedNs } = known;
+    // Not every disk knows when a file was made, and then it says nothing or the time of the last change.
+    return changedNs < atNs || (bornNs > 0n && bornNs < atNs && !numbers.has(ino));
+  }
+
+  async #seen(next: Map<string, Known>): Promise<Tree> {
     this.#known = next;
+    this.#moment = {
+      atNs: await this.#nowNs(),
+      numbers: new Set([...next.values()].map(({ ino }) => ino)),
+    };
     // In one order, whichever file was read first: a repository can have one file under two names, and the first one counts.
     const paths = [...next].map(([path, { state }]) => [path, state] as const);
     return new Map(paths.sort(([one], [other]) => (one < other ? -1 : 1)));
+  }
+
+  /** The time by the clock that stamps the files. It can be behind the one of the program, and move in steps. */
+  async #nowNs(): Promise<bigint> {
+    await mkdir(this.#copies, { recursive: true, mode: 0o700 });
+    const now = join(this.#copies, `.now-${randomUUID()}`);
+    await writeFile(now, "", { mode: 0o600 });
+    const { ctimeNs } = await lstat(now, { bigint: true });
+    await rm(now, { force: true });
+    return ctimeNs;
   }
 
   /** The content of a state that a look has seen, or null when it was not kept. */
@@ -139,12 +190,11 @@ export class WorkTree {
     const more = named.filter((path) => !next.has(path) && !path.split("/").some(isGit));
     if (more.length === 0) return;
     await mkdir(this.#copies, { recursive: true, mode: 0o700 });
-    const numberOf = ({ signs }: Known) => signs.slice(0, signs.indexOf(":"));
-    const there = new Set([...next.values()].map(numberOf));
+    const there = new Set([...next.values()].map(({ ino }) => ino));
     for (const path of more) {
       const found = await this.#one(path);
-      if (found === "repository" || found === null || there.has(numberOf(found))) continue;
-      there.add(numberOf(found));
+      if (found === "repository" || found === null || there.has(found.ino)) continue;
+      there.add(found.ino);
       next.set(path, found);
     }
   }
@@ -156,12 +206,12 @@ export class WorkTree {
     // Git names the folder of a repository inside of this one, and not what is in it.
     if (found?.isDirectory()) return (await hasGit(absolute)) ? "repository" : null;
     if (found === null || !(found.isFile() || found.isSymbolicLink())) return null;
-    const { ino, size, mtimeNs, ctimeNs } = found;
-    const signs = [ino, size, mtimeNs, ctimeNs].join(":");
+    const { ino, size, mtimeNs, ctimeNs: changedNs, birthtimeNs: bornNs } = found;
+    const signs = [ino, size, mtimeNs, changedNs].join(":");
     const known = this.#known.get(path);
     if (known?.signs === signs) return known;
     const state = await this.#keep(path, found.isSymbolicLink(), size);
-    return state === null ? null : { signs, state };
+    return state === null ? null : { signs, state, ino, bornNs, changedNs };
   }
 
   /** Git goes on to list the files of a folder that a link has replaced. What is behind the link is another file. */
@@ -228,7 +278,11 @@ export class WorkTree {
     const folder = join(this.#root, top);
     const repository = await repositoryOf(folder);
     if (repository === null) return this.#walk(top);
-    const listed = await gitFiles(folder);
+    const listed = this.#isGitAway ? undefined : await gitFiles(folder, this.#gitMs);
+    if (listed === "late") {
+      this.#isGitAway = true;
+      return this.#walk(top);
+    }
     if (listed === null) return null;
     // A git further up that ignores this whole folder knows none of its files.
     if (listed === undefined || (listed.length === 0 && repository !== folder))
@@ -275,14 +329,18 @@ const LIST = "ls-files -z --cached --others --exclude-standard --deduplicate".sp
  * The files that git knows or would add. Null: too many. Undefined: git cannot say. It takes no lock and starts no program that the
  * settings of the repository name; a filter runs only when git reads content, and this reads none.
  */
-async function gitFiles(root: string): Promise<string[] | null | undefined> {
+async function gitFiles(
+  root: string,
+  timeout: number,
+): Promise<string[] | null | undefined | "late"> {
   const own = Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_"));
   const env = { ...Object.fromEntries(own), GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" };
   const args = ["-C", root, "-c", "core.fsmonitor=false", ...LIST];
   try {
-    const { stdout } = await run("git", args, { env, maxBuffer: 64 << 20 });
+    const { stdout } = await run("git", args, { env, maxBuffer: 64 << 20, timeout });
     return stdout.split("\0").filter((path) => path !== "");
   } catch (error) {
-    return systemCode(error) === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" ? null : undefined;
+    if (systemCode(error) === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return null;
+    return (error as { killed?: unknown }).killed === true ? "late" : undefined;
   }
 }

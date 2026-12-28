@@ -10,7 +10,7 @@ use harness_ledger::sessions::{self, NewSession};
 use harness_ledger::telemetry::NewTelemetry;
 use harness_ledger::{FixedClock, Ledger, routes};
 use harness_protocol::contracts_generated::run_generated::{
-    CheckKind, RunEventType, RunMode, RunState, Surface, TaskContract,
+    CheckKind, RunEventType, RunMode, RunState, Surface, TaskContract, ToolClass,
 };
 use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 use harness_protocol::decode::decode;
@@ -105,6 +105,17 @@ impl Desk {
         let yes = &mut contract.acceptance_checks[0];
         yes.kind = CheckKind::Person;
         yes.target = "rewind".into();
+        self.submit(contract, None, None);
+        self.end(run, "succeeded", None);
+    }
+
+    /// The person runs a command by themselves (`!`). The run of that has only the shell, and its one check is the end of the command.
+    pub fn commanded(&self, run: &str, session: &str, line: &str) {
+        let mut contract = contract(run, session, &format!("! {line}"), &[("tests", true)]);
+        contract.tool_classes = vec![ToolClass::Shell];
+        let end = &mut contract.acceptance_checks[0];
+        end.kind = CheckKind::Person;
+        end.target = "command".into();
         self.submit(contract, None, None);
         self.end(run, "succeeded", None);
     }
