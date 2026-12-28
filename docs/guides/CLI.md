@@ -189,6 +189,8 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `skills list` | the same |
 | `skills lock NAME` | the harness proposes no change of this skill and does not put it away |
 | `skills unlock NAME` | it may propose one again |
+| `skills archive NAME` | puts a skill away, with every byte of it. No task gets it until you bring it back |
+| `skills restore NAME` | brings back a skill that you or the harness has put away, as it was |
 | `rules` | your own permission rules in `config/rules.toml`, and whether the kernel takes the file |
 | `rules check [FILE]` | whether a draft of such a file is right, and with `--command TEXT` which rule a command would meet. The kernel judges, no command is run and nothing is written. 0 when the file is right, 1 when it is not |
 | `config [WORDS]` | every setting: the switches, the model, the limits, the interface and the files, or only the ones with these words. Each with its value, where that is written, and what changes it. A file that can have an address or the name of a key in it is only named |
@@ -521,7 +523,8 @@ form that nobody can read), `unread` (what the reader was not given), `not_shown
   you are told, and the files come without it.
 - `--stack` is for branches that stand on each other. Each branch between BASE and here is read by itself, the lowest first, so a mistake is
   said where it was made. Without BASE it is the main branch. Each branch costs a look of its own, with the limits that you name, and more than ten do
-  not go at once ([source](../../packages/cli/src/work/stack.ts)). What is not committed belongs to no branch: read it with plain `check-changes`. A
+  not go at once ([source](../../packages/cli/src/work/stack.ts)). What is not committed belongs to no branch, and you are told when there is
+  something: read it with plain `check-changes`. A
   model that reads a low branch finds in the files what the higher ones have added too, and it is told so.
 
 ### A commit by a task
@@ -553,7 +556,7 @@ copy. With `--mode plan` and in a run where nobody can answer there is none. You
 <!-- check: help it needs a model; the test packages/cli/test/commit-words.test.ts plays one -->
 ```bash
 sisyphus commit-words
-sisyphus commit-words | git commit --edit -F -
+git commit --edit -m "$(sisyphus commit-words)"
 sisyphus commit-words main
 ```
 
@@ -1528,7 +1531,7 @@ off  orchestration.external …
 | `trust.night_dollars` | so many dollars the night may spend in 30 days when it tries changes with a model that costs money or is not on this computer. 0 when nothing is set: such a model is never asked at night. Only you can set it ([EVOLVE.md](EVOLVE.md)) |
 | `evolve.observe` | looks for what fails, repeats or costs too much in the work that has ended, by codes and numbers and never by your words |
 | `evolve.propose` | tries out with made-up examples what failed more than once, and suggests changes. Nothing that is in use changes by this alone |
-| `evolve.homeostasis` | lets `plugins review` keep the 30-day account of each plugin and mark the ones that nobody uses. Putting one away takes the gate or your yes |
+| `evolve.homeostasis` | lets `plugins review` keep the 30-day account of each plugin and mark the ones that nobody uses, and lets the night do the same for skills ([SKILLS.md](SKILLS.md#the-curator)). Putting one away takes the gate or your yes |
 | `gateway.api` | `sisyphus gateway` opens the local API, in the form of the OpenAI API, for programs that have a token of yours |
 | `gateway.webhooks` | `sisyphus gateway` takes signed webhooks, and they make jobs of the calendar due |
 | `voice.hear` | Turns a voice note into a request with a local program |
@@ -1746,7 +1749,7 @@ rule.for-c93b4c53fa4d55f84e24fa13     learned lines · in 5 runs there was no
 
 `plugins` changes nothing; `plugins review` writes the numbers down and takes the steps, and needs the flag `evolve.homeostasis`. While that flag
 is on, [the lasting program](AWAY.md) makes the same review once a night. Without that program only you begin one. `plugins restore` also turns on
-what was turned off. Skills have rules of the same kind, and nothing in the program calls their review yet ([SKILLS.md](SKILLS.md)).
+what was turned off. Skills have rules of their own, and the same switch lets the night look after them ([SKILLS.md](SKILLS.md#the-curator)).
 
 ## Rules that sleep
 

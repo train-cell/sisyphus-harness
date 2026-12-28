@@ -8,6 +8,7 @@ import type { Call } from "@harness/cron";
 import type { KernelClient } from "@harness/protocol";
 import { oneLine } from "@harness/tools/text";
 import { languageOf } from "../history/language.ts";
+import { CURATED_SENTENCES, readCurated } from "./curated.ts";
 import type { Start } from "./night.ts";
 import { writeHands } from "./night-hands.ts";
 import { readNight } from "./night-record.ts";
@@ -47,18 +48,30 @@ const TOLD: ReadonlySet<string> = new Set([
 const hasTried = ({ steps }: SiteNight): boolean =>
   steps.some(({ what, attempts }) => what === "prove" && (attempts ?? 0) > 0);
 
-/** In the morning one line says what the night has tried, what it cost and what waits, over the channel that is on. */
+/** In the morning one message says what the night has done, over the channel that is on. A night without anything new sends none. */
 export async function tellMorning(
   call: Call,
   appHome: string,
   night: string,
   now: Date,
+  isImproving: boolean,
 ): Promise<void> {
-  const told = readNight(appHome, night);
-  if (told === null || told.code === null || !(TOLD.has(told.code) || hasTried(told))) return;
-  if (told.steps.length === 0) return;
-  const text = oneLine(told.said[languageOf(process.env)], SENTENCE);
+  const curated = readCurated(appHome, night)?.said[languageOf(process.env)];
+  const lines = [
+    ...(isImproving ? triedLine(appHome, night) : []),
+    ...(curated === undefined ? [] : [oneLine(curated, CURATED_SENTENCES)]),
+  ];
+  if (lines.length === 0) return;
+  const text = lines.join("\n");
   await tellPerson(call, { kind: "night_summary", about: night, text, at: morningAfter(now) });
+}
+
+/** What the night has tried, what it cost and what waits. */
+function triedLine(appHome: string, night: string): string[] {
+  const told = readNight(appHome, night);
+  if (told === null || told.code === null || !(TOLD.has(told.code) || hasTried(told))) return [];
+  if (told.steps.length === 0) return [];
+  return [oneLine(told.said[languageOf(process.env)], SENTENCE)];
 }
 
 /** Now by day, and else the next eight o'clock. A night can begin at eleven in the evening and be over before midnight. */
@@ -75,4 +88,10 @@ export function morningAfter(now: Date): Date {
 export function sayImproved(appHome: string, night: string, say: (line: string) => void): void {
   const said = readNight(appHome, night)?.said;
   if (said !== undefined) say(`the night: ${oneLine(said[languageOf(process.env)], SENTENCE)}`);
+}
+
+/** The same for what the curator has done. It says nothing when nothing is new. */
+export function sayCurated(appHome: string, night: string, say: (line: string) => void): void {
+  const said = readCurated(appHome, night)?.said[languageOf(process.env)];
+  if (said !== undefined) say(`the night: ${oneLine(said, CURATED_SENTENCES)}`);
 }

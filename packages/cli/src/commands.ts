@@ -87,7 +87,14 @@ import { sessionsImport } from "./commands/sessions-import.ts";
 import { sessionsName } from "./commands/sessions-name.ts";
 import { sessionsStats } from "./commands/sessions-stats.ts";
 import { sessionsTree } from "./commands/sessions-tree.ts";
-import { skills, skillsList, skillsLock, skillsUnlock } from "./commands/skills.ts";
+import {
+  skills,
+  skillsArchive,
+  skillsList,
+  skillsLock,
+  skillsRestore,
+  skillsUnlock,
+} from "./commands/skills.ts";
 import { tell } from "./commands/tell.ts";
 import { traceExport } from "./commands/trace.ts";
 import { watch } from "./commands/watch.ts";
@@ -238,6 +245,8 @@ export const COMMANDS: readonly Command[] = [
   skillsList,
   skillsLock,
   skillsUnlock,
+  skillsArchive,
+  skillsRestore,
   config,
   configSet,
   configExport,

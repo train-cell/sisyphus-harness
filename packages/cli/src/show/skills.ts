@@ -32,6 +32,11 @@ const EN = {
     `${name} is locked: the harness proposes no change of it and does not put it away. To let it go:`,
   isFree: (name: string) =>
     `${name} is not locked any more. The harness may propose a change of it again.`,
+  isAway: (name: string) =>
+    `${name} is put away, with every byte of it. No task gets it now. To bring it back:`,
+  isBack: (name: string) =>
+    `${name} is back as it was. The days in which nobody uses it count from today.`,
+  toBring: "To bring one back:",
 };
 
 const EL: typeof EN = {
@@ -58,6 +63,10 @@ const EL: typeof EN = {
     `Το ${name} κλειδώθηκε: το harness δεν προτείνει αλλαγή του και δεν το βάζει στην άκρη. Για να το αφήσεις:`,
   isFree: (name) =>
     `Το ${name} δεν είναι πια κλειδωμένο. Το harness μπορεί πάλι να προτείνει αλλαγή του.`,
+  isAway: (name) =>
+    `Το ${name} μπήκε στην άκρη, με κάθε byte του. Καμία εργασία δεν το παίρνει τώρα. Για να γυρίσει:`,
+  isBack: (name) => `Το ${name} γύρισε όπως ήταν. Οι μέρες χωρίς χρήση μετρούν από σήμερα.`,
+  toBring: "Για να γυρίσει ένα πίσω:",
 };
 
 const wordsIn = ({ language }: Look) => (language === "el" ? EL : EN);
@@ -86,7 +95,13 @@ export function skillsText({ counts_use, skills, away, problems }: SkillRows, lo
     ...(free === undefined
       ? []
       : [wrapped(words.toLock, width), `  ${run} skills lock ${free.name}`]),
-    ...(away.length === 0 ? [] : [wrapped(words.away(away.join(", ")), width)]),
+    ...(away.length === 0
+      ? []
+      : [
+          wrapped(words.away(away.join(", ")), width),
+          wrapped(words.toBring, width),
+          `  ${run} skills restore ${away[0]?.replace(/^skill\./u, "")}`,
+        ]),
     ...(problems.length === 0
       ? []
       : [
@@ -104,4 +119,10 @@ export function lockText(name: string, isLocked: boolean, look: Look): string {
   const [words, { width }] = [wordsIn(look), look];
   if (!isLocked) return wrapped(words.isFree(name), width);
   return `${wrapped(words.isLocked(name), width)}\n  ${run} skills unlock ${name}`;
+}
+
+export function movedText(name: string, isAway: boolean, look: Look): string {
+  const [words, { width }] = [wordsIn(look), look];
+  if (!isAway) return wrapped(words.isBack(name), width);
+  return `${wrapped(words.isAway(name), width)}\n  ${run} skills restore ${name}`;
 }

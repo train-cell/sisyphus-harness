@@ -63,7 +63,7 @@ export const EVOLVE_FLAGS: readonly KnownFlag[] = [
   },
   {
     flag_id: HOMEOSTASIS,
-    what: "Counts for 30 days what each plugin is used for and costs, and marks the ones that nobody uses. Putting one away takes the gate or your yes",
+    what: "Counts for 30 days what each plugin and each skill is used for and costs, and marks the ones that nobody uses. Putting one away takes the gate or your yes",
   },
 ].map(asSwitch);
 

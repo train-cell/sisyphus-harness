@@ -202,7 +202,6 @@ undecided today, because the checks of host code are not built.
 These have code and tests, and a person cannot reach them through `sisyphus`:
 
 - learning from a recorded screen ([runtime/src/record](packages/runtime/src/record));
-- the daily look at skills that nobody uses, and the tidying of notes ([SKILLS.md](docs/guides/SKILLS.md));
 - the teaching of a small model by a strong one, a program of its own ([DISTILLATION.md](docs/guides/DISTILLATION.md));
 
 WhatsApp ([WHATSAPP.md](docs/guides/WHATSAPP.md)), Docker, a distant computer and a foreign editor have commands and tests, and nobody has tried them with
