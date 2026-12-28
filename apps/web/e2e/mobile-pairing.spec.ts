@@ -12,10 +12,10 @@ import { testCertificate } from "../../../packages/bff/test/support/home.ts";
 import { Lab } from "../../../packages/bff/test/support/lab.ts";
 import { ALL, closeServers, Browser as Signed } from "../../../packages/bff/test/support/web.ts";
 import { expect, isAccessible, prefers, signIn, test } from "./support/pages.ts";
-import { homeOf, pairPhone, wordsFor } from "./support/phone.ts";
+import { homeOf, pairPhone, TRUSTING, wordsFor } from "./support/phone.ts";
 import { readPicture } from "./support/qr-read.ts";
 
-test.use({ ignoreHTTPSErrors: true });
+test.use(TRUSTING);
 
 test.describe("the pairing of a phone", () => {
   let lab: Lab;
@@ -163,6 +163,8 @@ test.describe("the pairing of a phone", () => {
 });
 
 test.describe("the shell of the phone without a line", () => {
+  // At the address of this computer, where a browser needs no certificate to give the page its worker.
+  test.use({ serviceWorkers: "allow" });
   let lab: Lab;
   let server: WebServer;
   /** The files of the page. A test puts a newer build in their place while the server runs, as an update does. */

@@ -38,6 +38,7 @@ import { oneLine } from "../text.ts";
 import type { Seen, Tool } from "../tool.ts";
 import { InsideCalls, type InsideLimits, type RunRecord, tooManyCalls } from "./inside.ts";
 import { Pipeline, type PipelineOptions, type Prepared } from "./pipeline.ts";
+import { progressIn } from "./progress.ts";
 import { Shelf } from "./shelf.ts";
 
 export interface RunToolsOptions extends PipelineOptions {
@@ -187,10 +188,15 @@ export class RunTools implements ToolHost, ToolGate {
     });
     const both = AbortSignal.any([signal, inside.stopped]);
     const mayCall = this.#callers.has(prepared.tool.name);
-    const acted = await this.#pipeline.act(prepared, both, async (name, values, options) => {
-      if (!mayCall) throw new ToolError("ERR_TOOL_HOST", "this tool cannot call others", "none");
-      return inside.call(name, values, options);
-    });
+    const acted = await this.#pipeline.act(
+      prepared,
+      both,
+      async (name, values, options) => {
+        if (!mayCall) throw new ToolError("ERR_TOOL_HOST", "this tool cannot call others", "none");
+        return inside.call(name, values, options);
+      },
+      { far: progressIn(this.#record, { turn: call.turn, call: call.callId }, prepared.tool.name) },
+    );
     const { value: _data, ...outcome } =
       edit == null || !acted.ok || this.#afterEdit === null
         ? acted
@@ -240,7 +246,12 @@ export class RunTools implements ToolHost, ToolGate {
       const alone = async () => {
         throw new ToolError("ERR_TOOL_HOST", "this tool cannot call others", "none");
       };
-      const { value: _data, ...outcome } = await this.#pipeline.act(prepared, signal, alone, says);
+      const { value: _data, ...outcome } = await this.#pipeline.act(
+        prepared,
+        signal,
+        alone,
+        says === undefined ? {} : { says },
+      );
       return outcome;
     } catch (error) {
       // A refusal before the command began has done nothing. The person reads it on the screen, as the model reads its own.

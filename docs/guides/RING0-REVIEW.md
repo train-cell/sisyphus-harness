@@ -515,4 +515,12 @@ gives no right: the answer of a hook after a call changes nothing. What fills it
 before a hook hears it. No test held that, and one does now (`863009ead`). The second is two tests and no code. Four rules were taken out by hand (the
 mark of the header, the refusal and its reason when the key cannot be read, and the look at the signs of a key), and each time one of the two turned red.
 
-**Nobody yet:** the second reader was not asked about `b11a5f294` (the scan of a plugin reads the names too) and has not read it.
+**The scan of a stranger's plugin.** `b11a5f294` (it reads the names too, and the list of tools as a model gets it) and `72a056b86` (it goes to the ground
+without calls inside of calls) have a second reader, who wrote neither of them. Both are in order, with one repair. Both only make it refuse more. Tried
+with 19 values: names, `__proto__`, a sign as a number, half of a pair, 300,000 values inside of each other, texts of 8 MB. All but two end as they should.
+Those two were texts with 200,000 findings: they ended the program, so one plugin hid all others of its place (`8e85d2a60`). Seven rules were taken out by
+hand, and a test noticed each. Two things pass, as before these commits: a key in a list below the name `api_key`, when it has no known form of its own, and
+the signs U+FE00 to U+FE0F, which choose the form of a letter and could hide a message for a model.
+
+The repair `8e85d2a60` was read by the orchestrator, who has not written it: the same texts are looked at in the same order, and only the way in which
+the findings are gathered is another one.

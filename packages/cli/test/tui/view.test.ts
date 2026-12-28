@@ -113,6 +113,26 @@ describe("the view of a run", () => {
     expect(nested).toMatchObject({ kind: "call", isInside: true, state: "done", ms: 12 });
   });
 
+  it("says how far a long call is, before its name, until the call ends", () => {
+    const [view, ev] = [begun(), told()];
+    const call = { turn: 1, call: "c", tool: "mcp__demo__far" };
+    view.show(ev("tool_start", { ...call, summary: "demo: far {}" }));
+    const far = (said: object) => {
+      view.show(ev("status", { phase: "call_progress", ...said }));
+      return view.activity;
+    };
+    expect(far({ ...call, done: 4, of: 10, text: "reads" })).toBe("40 %, reads · demo: far {}");
+    // More than all of it, and a share that would be rounded up to all of it.
+    expect(far({ ...call, done: 12, of: 10 })).toBe("100 % · demo: far {}");
+    expect(far({ ...call, done: 999, of: 1_000 })).toBe("99 % · demo: far {}");
+    const inside = { turn: 1, parent: "c", inside: 1, tool: "mcp__demo__add" };
+    expect(far({ ...inside, done: 17.04 })).toBe("17 so far · mcp__demo__add");
+    expect(far({ ...call, done: "much" })).toBe("17 so far · mcp__demo__add");
+    expect(view.blocks).toHaveLength(2);
+    view.show(ev("tool_result", { ...call, ok: true }));
+    expect(view.activity).toBe("works");
+  });
+
   it("counts what is used and what the last request had in its context", () => {
     const [view, ev] = [begun(), told()];
     view.show(ev("status", { phase: "request", turn: 1 }));

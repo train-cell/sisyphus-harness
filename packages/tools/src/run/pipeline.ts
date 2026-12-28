@@ -7,7 +7,7 @@ import { problems, type Schema } from "@harness/protocol";
 import { type Clock, systemClock, type TaskContract, type Values } from "@harness/runtime";
 import { codeOf, type Fate, messageOf, ToolError } from "../errors.ts";
 import type { KernelAccess } from "../kernel/access.ts";
-import { shortened } from "../text.ts";
+import { oneLine, shortened } from "../text.ts";
 import {
   type ActContext,
   type Action,
@@ -21,6 +21,7 @@ import type { Approver } from "./approver.ts";
 import { type Asked, askSomebody, type Decision, denied, no, rulesChanged } from "./ask.ts";
 import { askHooks, hookInput, type ToolHooks } from "./hooks.ts";
 import { PrintedLines } from "./printed.ts";
+import { Pace, type Progress } from "./progress.ts";
 import { byForm, type Redact, redactValue } from "./redact.ts";
 
 export interface PipelineOptions {
@@ -40,6 +41,14 @@ export interface PipelineOptions {
 /** The code of a call that goes on somewhere, and nobody waits for it. The runtime knows it by this name. */
 const NOT_STOPPED = "ERR_NOT_STOPPED";
 const DEFAULT_GRACE_MS = 4_000;
+/** Of the words about how far a call is. */
+const MOST_WORDS = 160;
+
+/** Who looks on while a call works. */
+export interface Hearing {
+  readonly says?: (lines: string) => void;
+  readonly far?: (now: Progress) => Promise<void>;
+}
 
 /** Tools that ask the kernel for nothing here: they only call other tools through this same way, or the kernel judges their one call itself. */
 const RIGHTLESS = new WeakSet<Tool>();
@@ -214,7 +223,7 @@ export class Pipeline {
     prepared: Prepared,
     signal: AbortSignal,
     inside: ActContext["inside"],
-    says?: (lines: string) => void,
+    { says, far }: Hearing = {},
   ): Promise<Outcome> {
     const { tool, action, context } = prepared;
     if (prepared.state !== "allowed") {
@@ -229,12 +238,14 @@ export class Pipeline {
     let outcome: Outcome;
     // Nobody can take a credential out of a half of one, so only whole lines go out.
     const printed = says && new PrintedLines((lines) => says(this.#redact(lines)));
+    const pace = far && new Pace(this.#clock, (now) => far(this.#oneWord(now)));
     try {
       const work = action.run({
         ...context,
         signal: both,
         inside,
         ...(printed === undefined ? {} : { says: (text: string) => printed.add(text) }),
+        ...(pace === undefined ? {} : { far: (now: Progress) => pace.hear(now) }),
         ...(prepared.approvalId === undefined ? {} : { approvalId: prepared.approvalId }),
       });
       outcome = await this.#within(work, both);
@@ -243,6 +254,7 @@ export class Pipeline {
       outcome = failureOf(tool, error);
     } finally {
       stopTimer();
+      await pace?.end();
     }
     const isLate = limit.signal.aborted && !outcome.ok && outcome.code !== NOT_STOPPED;
     if (isLate) {
@@ -272,6 +284,12 @@ export class Pipeline {
       stopTimer?.();
       signal.removeEventListener("abort", onAbort);
     }
+  }
+
+  /** In one short line, without credentials. */
+  #oneWord({ text, ...now }: Progress): Progress {
+    const words = text === undefined ? "" : oneLine(this.#redact(text), MOST_WORDS);
+    return words === "" ? now : { ...now, text: words };
   }
 
   readonly #redact: Redact = (text) => {

@@ -4,12 +4,13 @@
  */
 import type { JsonValue } from "@harness/protocol";
 import type { NearLimit } from "@harness/runtime";
-import type { AskedWords, StepOfRun } from "@harness/tools";
+import { type AskedWords, CALL_PROGRESS, type StepOfRun } from "@harness/tools";
 import { oneLine, visible } from "@harness/tools/text";
 import type { Language } from "../history/language.ts";
 import { ASKS, ASKS_OVER, askedIn } from "../show/asked.ts";
 import { leftLine, nextStep, refusalLine, waitLine } from "../show/ended.ts";
 import { limitText, type RunEvent, textOf } from "../show/events.ts";
+import { farText } from "../show/far.ts";
 import { formText } from "../show/form.ts";
 import { jobLine } from "../show/job.ts";
 import { duration } from "../show/look.ts";
@@ -472,6 +473,14 @@ export class View {
         this.#read(payload);
         this.#say("bad", `a hook has refused this message: ${textOf(payload.reason)}`);
         break;
+      case CALL_PROGRESS: {
+        const far = farText(payload, this.language);
+        const key = payload.inside === undefined ? keyOf(payload) : insideKey(payload);
+        const call = this.#calls.get(key)?.summary ?? textOf(payload.tool);
+        // How far it is stands first: the end of a long line is cut.
+        if (far !== null) this.#activity = `${far} · ${oneLine(call, 200)}`;
+        break;
+      }
       case "inside_call":
         this.#starts(insideKey(payload), payload, true, at);
         break;

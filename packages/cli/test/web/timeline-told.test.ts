@@ -2,7 +2,7 @@
  * What the Studio and the phone say of a run that only its log said before (plan §14): what went along with the words of the person and what
  * did not, a long wait with its hour, and pictures that have left. The run and its record are real, and the page reads the same events.
  */
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import type { ContractTypes } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
@@ -10,6 +10,11 @@ import { Workshop } from "../support/workshop.ts";
 
 // Loaded by a path in a variable: the web's files need the browser's types, which this package's check does not have.
 const TIMELINE = "../../../../apps/web/src/run/timeline.ts";
+
+const STAYING = "../../../../apps/web/src/run/staying.ts";
+interface Staying {
+  alongIn(language: "en" | "el", remark: string, detail: string): string;
+}
 
 type Item = { readonly kind: string } & Readonly<Record<string, unknown>>;
 interface Read {
@@ -58,6 +63,55 @@ describe("what went along with the words of the person", () => {
       ["not_attached", ".env is not attached: a rule closes it"],
       ["not_attached", expect.stringMatching(/^shot\.png by its name only: .*no pictures/u)],
     ]);
+  });
+
+  it("is said in Greek on a Greek page, and a sentence that the page does not know stays as it is", async () => {
+    await shop.scene([says(text("Ναι."))]);
+    writeFileSync(shop.inProject("shot.png"), "no picture");
+    writeFileSync(shop.inProject(".env"), "KEY=1\n");
+    writeFileSync(shop.inProject("bytes.bin"), Buffer.from([0, 1, 2]));
+    const words = "Δες τα @a.txt, @.env, @shot.png, @bytes.bin, @a.txt:99 και @../elsewhere.txt";
+    const said = await shop.cli(["run", words]);
+    expect(said.exit, said.err).toBe(0);
+    const { runs } = (await shop.cli(["history", "--json"])).json() as {
+      runs: { run_id: string }[];
+    };
+    const asked = { run_id: runs[0]?.run_id ?? "", after_seq: 0 };
+    const { items } = await pageOf((await shop.at.system.call("run.events", asked)).events);
+    const { alongIn } = (await import(STAYING)) as Staying;
+    const inGreek = items
+      .filter(({ kind }) => kind === "remark")
+      .map(({ remark, detail }) => alongIn("el", String(remark), String(detail)));
+    expect(inGreek).toEqual([
+      "a.txt",
+      ".env: το κλείνει ένας κανόνας",
+      "shot.png, μόνο με το όνομα: αυτό το μοντέλο δεν παίρνει εικόνες. Για μοντέλο που βλέπει τις ανοίγεις με `models add … --picture TOKENS`",
+      "bytes.bin, μόνο με το όνομα: δεν είναι κείμενο",
+      expect.stringMatching(/^a\.txt: δεν υπάρχει γραμμή 99, έχει \d+$/u),
+      "../elsewhere.txt: βρίσκεται έξω από το έργο",
+    ]);
+    const ofServer = "@demo:notes is not attached: the server says no";
+    expect(alongIn("el", "not_attached", ofServer)).toBe("@demo:notes: the server says no");
+    expect(alongIn("en", "not_attached", ofServer)).toBe(ofServer);
+    expect(alongIn("el", "attached", "a.txt, picture 2")).toBe("a.txt, εικόνα 2");
+    expect(
+      alongIn("el", "not_attached", "picture 1 is not attached: it is not kept any more"),
+    ).toBe("εικόνα 1: δεν φυλάσσεται πια");
+  });
+
+  it("has no sentence of its own that the Greek page does not know", async () => {
+    const { alongIn } = (await import(STAYING)) as Staying;
+    const source = readFileSync(new URL("../../src/work/attach.ts", import.meta.url), "utf8");
+    const reasons = [...source.matchAll(/ is not attached: ((?:\\`|[^$`])+)`/gu)].map(
+      ([, reason = ""]) => reason.replaceAll("\\", ""),
+    );
+    expect(new Set(reasons).size).toBeGreaterThan(5);
+    const left = reasons.filter((reason) =>
+      /[a-z]{3}/u.test(
+        alongIn("el", "not_attached", `α is not attached: ${reason}`).replaceAll("`read`", ""),
+      ),
+    );
+    expect(left).toEqual([]);
   });
 
   it("is not said of a message that names nothing", async () => {

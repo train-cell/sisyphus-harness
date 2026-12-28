@@ -48,6 +48,25 @@ export async function putEverywhere(shop: Workshop, word: string): Promise<Place
     "config/mcp.json",
     JSON.stringify({ mcpServers: { mine: { command: "x", args: [`--label=${word}`] } } }),
   );
+  // A rule that no command of the fixture meets.
+  own(
+    "config/rules.toml",
+    `version = 1
+policy_version = "1.0.0"
+[[command]]
+id = "by-hand"
+decision = "ask"
+prefix = ["no-such-program"]
+reason = "for ${word}"
+match = ["no-such-program x"]
+not_match = ["ls"]
+`,
+  );
+  // What the person has said about a folder.
+  const strange = join(home, "..", "strange");
+  file(join(strange, "package.json"), JSON.stringify({ scripts: { test: `echo ${word}` } }));
+  const refused = await shop.cli(["folders", "refuse", strange]);
+  if (refused.exit !== 0) throw new Error(`the folder has failed: ${refused.err}`);
   // Nobody can read this one, and the list names its folder.
   own(`hooks/${word}/hook.json`, "{}");
   file(
@@ -68,7 +87,12 @@ export async function putEverywhere(shop: Workshop, word: string): Promise<Place
   note("10_episodic/plain.md", "plain");
   note("20_semantic/waits.md", "waits");
 
+  const helps = await shop.cli(["flags", "set", "tools.helper", "on"]);
+  if (helps.exit !== 0) throw new Error(`the switch has failed: ${helps.err}`);
   await shop.modelSays([
+    // Whoever works for a run is in its list with what it was asked.
+    calls(call("h1", "helper"), args({ question: `Ξέρεις το ${word};` })),
+    says(text(`Ναι, το ${word}.`)),
     writes("β.txt", `κλειδί=${word}\n`),
     // The list of the files that a run wrote has only their names.
     writes(`made-${word}.txt`, "a name\n", "c2"),
@@ -76,6 +100,7 @@ export async function putEverywhere(shop: Workshop, word: string): Promise<Place
   ]);
   const said = await shop.cli(["run", `Γράψε το ${word}`, "--mode", "accept-edits", "--json"]);
   if (said.exit !== 0) throw new Error(`the run has failed: ${said.err}`);
+  await shop.cli(["flags", "set", "tools.helper", "off"]);
   const { run_id } = said.json() as { run_id: string };
   const { project_id, session_id } = await system.call("run.get", { run_id });
   if (project_id === undefined) throw new Error("the run has no project");

@@ -3,7 +3,7 @@
  * so what a server offers, `/mcp again` and the state of each are there while a task works in this program, and the words say so at any
  * other time. `/mcp off` and `/mcp on` count for the next tasks of the conversation and for the one that works.
  */
-import type { McpServers, ServerStatus } from "@harness/mcp";
+import { type McpServers, npxSentence, type ServerStatus } from "@harness/mcp";
 import type { Outcome } from "@harness/tools";
 import { type Row, serversFor } from "../commands/servers-list.ts";
 import { UsageError } from "../errors.ts";
@@ -16,6 +16,7 @@ const WORDS = {
     none: "No MCP server is set up. Your own are in config/mcp.json of the app folder, the project's in .mcp.json.",
     noProject: "There is no project here, so its servers are not known.",
     program: "a program",
+    npx: npxSentence,
     where: { "your own": "your own", "of the project": "of the project" },
     off: "off for this conversation",
     offNow: (name: string) => `${name} is off for the tasks of this conversation`,
@@ -49,6 +50,8 @@ const WORDS = {
     none: "Δεν έχει ρυθμιστεί κανένας διακομιστής MCP. Οι δικοί σας είναι στο config/mcp.json του φακέλου της εφαρμογής, του έργου στο .mcp.json.",
     noProject: "Δεν υπάρχει έργο εδώ, άρα οι διακομιστές του δεν είναι γνωστοί.",
     program: "πρόγραμμα",
+    npx: (word: "npx" | "npm") =>
+      `Το ${word === "npm" ? "npm exec" : word} κοιτά πρώτα μέσα στο έργο, άρα αρχεία του μπορούν να ορίσουν ποιο πρόγραμμα είναι αυτό: το --prefix=/ αμέσως μετά το ${word} το σταματά, εκτός αν ο διακομιστής χρειάζεται πακέτο ή αποθετήριο πακέτων του έργου.`,
     where: { "your own": "δικός σας", "of the project": "του έργου" },
     off: "εκτός για αυτή τη συνομιλία",
     offNow: (name: string) => `το ${name} είναι εκτός για τις εργασίες αυτής της συνομιλίας`,
@@ -133,6 +136,7 @@ function list(desk: Desk, rows: readonly Row[], notes: readonly string[], text: 
       text,
     );
     desk.view.note(lineOf(row, off.has(row.name) ? text.off : state, text));
+    if (row.looks_into_project !== undefined) desk.say(text.npx(row.looks_into_project));
   }
   if (states.length === 0) desk.view.note(text.seen);
 }
@@ -144,6 +148,7 @@ async function show(desk: Desk, row: Row, text: Text): Promise<void> {
   const status = its?.status().find(({ name }) => name === row.name);
   if (its === null || status === undefined) {
     desk.view.note(lineOf(row, desk.choices.offServers.includes(row.name) ? text.off : null, text));
+    if (row.looks_into_project !== undefined) desk.say(text.npx(row.looks_into_project));
     return desk.say(servers === null ? text.onlyAtWork(row.name) : text.notInTask(row.name));
   }
   const lines = [lineOf(row, stateOf(status, text), text)];

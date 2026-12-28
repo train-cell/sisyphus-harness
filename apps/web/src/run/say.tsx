@@ -8,6 +8,13 @@ import { Outcome } from "../ui/consequence.tsx";
 import { useDraft } from "../ui/draft.ts";
 import { Button, CommandLine } from "../ui/parts.tsx";
 import { useWords } from "../words/index.ts";
+import { ChoosePicture, PicturesOf, useStudioPictures } from "./pictures.tsx";
+import { useIncoming } from "./putting.ts";
+
+interface Message {
+  readonly text: string;
+  readonly pictures?: readonly string[];
+}
 
 interface SayProps {
   readonly sessionId: string;
@@ -29,16 +36,19 @@ export function Say({ sessionId, isAtWork, goneRun, onBegun, isShort = false }: 
   const [isEmpty, setEmpty] = useState(false);
   /** Where the last words went. The run can end in the meantime, and their answer still belongs to their way. */
   const [way, setWay] = useState<"steer" | "message">("steer");
+  const pictures = useStudioPictures(`say ${sessionId}`, sessionId);
+  const { isOver, onPaste, drop } = useIncoming(pictures.add);
   const at = `/sessions/${encodeURIComponent(sessionId)}`;
-  const steer = useChange<{ text: string }>({
+  const steer = useChange<Message>({
     ...{ method: "POST", path: `${at}/steer`, touches: ["/runs"] },
   });
-  const message = useChange<{ text: string }, Begun>({
+  const message = useChange<Message, Begun>({
     ...{ method: "POST", path: `${at}/messages`, touches: ["/runs"], within: LONG_MS },
     onDone: ({ run_id }) => onBegun(run_id),
   });
   const { state } = way === "steer" ? steer : message;
-  const isBusy = state.at === "sending";
+  const isSending = state.at === "sending";
+  const isBusy = isSending || pictures.isMaking;
   const name = isAtWork ? words.toRun : words.toSession;
   const hint = goneRun !== null ? words.waits : isAtWork ? words.steers : words.begins;
   const done = goneRun !== null ? words.kept : words.steered;
@@ -46,13 +56,17 @@ export function Say({ sessionId, isAtWork, goneRun, onBegun, isShort = false }: 
   const send = async (event?: FormEvent) => {
     event?.preventDefault();
     if (isBusy) return;
-    if (text.trim() === "") {
+    const { ids } = pictures;
+    if (text.trim() === "" && ids.length === 0) {
       setEmpty(true);
       field.current?.focus();
       return;
     }
     setWay(isAtWork ? "steer" : "message");
-    if (await (isAtWork ? steer : message).send({ text })) sent(text);
+    const wish = { text: text.trim() === "" ? "" : text, ...(ids.length > 0 && { pictures: ids }) };
+    if (!(await (isAtWork ? steer : message).send(wish))) return;
+    sent(text);
+    pictures.take(ids);
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
@@ -64,7 +78,8 @@ export function Say({ sessionId, isAtWork, goneRun, onBegun, isShort = false }: 
     <form
       noValidate
       onSubmit={(event) => void send(event)}
-      className="space-y-1.5 border-t border-subtle py-3"
+      {...drop}
+      className={`space-y-1.5 border-t py-3 ${isOver ? "border-amber bg-amber-soft" : "border-subtle"}`}
     >
       <label htmlFor={id} className={isShort ? "sr-only" : "block text-sm font-medium"}>
         {name}
@@ -82,14 +97,17 @@ export function Say({ sessionId, isAtWork, goneRun, onBegun, isShort = false }: 
             if (state.at === "done") (way === "steer" ? steer : message).reset();
           }}
           onKeyDown={onKeyDown}
+          onPaste={onPaste}
           aria-invalid={isEmpty}
           aria-describedby={`${id}-hint ${id}-problem`}
           className="block min-w-0 flex-1 basis-40 rounded-md border border-control bg-surface px-3 py-2"
         />
+        <ChoosePicture isShort pictures={pictures} />
         <Button type="submit" isBusy={isBusy}>
-          {isBusy ? words.sending : words.send}
+          {isSending ? words.sending : words.send}
         </Button>
       </div>
+      <PicturesOf pictures={pictures} onTaken={() => field.current?.focus()} />
       <p
         id={`${id}-hint`}
         className={isShort && goneRun === null ? "sr-only" : "text-sm text-muted"}

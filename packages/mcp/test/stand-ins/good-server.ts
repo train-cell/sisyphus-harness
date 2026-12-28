@@ -66,7 +66,7 @@ export function goodServer(behavior: Behavior): Server {
     log(behavior, { method: "tools/list" });
     return { tools } as never;
   });
-  server.setRequestHandler(CallToolRequestSchema, async (request, { signal }) => {
+  server.setRequestHandler(CallToolRequestSchema, async (request, { signal, sendNotification }) => {
     const { name, arguments: given = {} } = request.params;
     log(behavior, { method: "tools/call", name, given });
     const say = (text: string) => ({ content: [{ type: "text" as const, text }] });
@@ -87,6 +87,25 @@ export function goodServer(behavior: Behavior): Server {
         });
       });
       return say("late");
+    }
+    if (name === "far") {
+      const progressToken = request.params._meta?.progressToken;
+      log(behavior, { method: "asked how far", params: { isAsked: progressToken !== undefined } });
+      const until = Date.now() + Number(given.ms ?? 0);
+      for (const params of (given.steps ?? []) as object[]) {
+        if (progressToken === undefined) break;
+        const said = { progressToken, ...params } as never;
+        await sendNotification({ method: "notifications/progress", params: said });
+      }
+      while (Date.now() < until && !signal.aborted) {
+        await new Promise((done) => setTimeout(done, 50));
+        if (given.goesOn === true)
+          await sendNotification({
+            method: "notifications/progress",
+            params: { progressToken: progressToken ?? 0, progress: Date.now() },
+          });
+      }
+      return say("arrived");
     }
     if (name === "environment")
       return say(JSON.stringify({ env: process.env, cwd: process.cwd() }));

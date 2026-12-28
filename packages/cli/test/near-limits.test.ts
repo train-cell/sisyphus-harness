@@ -78,7 +78,7 @@ describe("a limit that comes near", () => {
     expect(all.lastIndexOf(of85)).toBeGreaterThan(all.indexOf("succeeded"));
   });
 
-  it("stands in the record, so that `inspect` has it in the receipt too", async () => {
+  it("stands in the record, so that inspect has it in the receipt too", async () => {
     await shop.scene([reads(150_000), done(100)]);
     const ran = await shop.cli(["run", "Διάβασε.", ...MOST, "--json"]);
     const { run_id, near_limits } = ran.json() as { run_id: string; near_limits: unknown };

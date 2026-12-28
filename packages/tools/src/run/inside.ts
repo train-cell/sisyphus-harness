@@ -9,6 +9,7 @@ import { codeOf, ToolError } from "../errors.ts";
 import { oneLine } from "../text.ts";
 import type { InsideOptions, Outcome, Tool } from "../tool.ts";
 import type { Pipeline } from "./pipeline.ts";
+import { progressIn } from "./progress.ts";
 import { Turns } from "./turns.ts";
 
 /** What this package writes into the record of the run. */
@@ -151,7 +152,9 @@ export class InsideCalls {
     const inner: typeof this.call = () => {
       throw new ToolError("ERR_TOOL_HOST", "a tool inside a call cannot call others", "none");
     };
-    if (!tool.changes) return pipeline.act(prepared, signal, inner);
+    const which = { turn: parent.turn, parent: parent.callId, inside: number };
+    const far = progressIn(record, which, tool.name);
+    if (!tool.changes) return pipeline.act(prepared, signal, inner, { far });
     // A tool that can change something and does not say what still leaves a trace.
     const unnamed: EffectIntent = { kind: "tool_call", target: tool.name };
     const { effects } = prepared.action;
@@ -169,7 +172,7 @@ export class InsideCalls {
       effects: effects.length === 0 ? [unnamed] : effects,
     });
     for (const id of effectIds) await record.dispatch(id);
-    const outcome = await pipeline.act(prepared, signal, inner);
+    const outcome = await pipeline.act(prepared, signal, inner, { far });
     const fate = outcome.effect ?? (outcome.ok ? "done" : "unknown");
     for (const id of effectIds) await record.settle(id, fate === "done" ? "confirmed" : "unknown");
     if (fate !== "done") {

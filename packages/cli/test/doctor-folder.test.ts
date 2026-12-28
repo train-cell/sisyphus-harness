@@ -153,3 +153,32 @@ it("says of a git that never answers, and that hears no friendly word, that it w
   const number = Number(readFileSync(join(bin, "number"), "utf8"));
   expect(() => process.kill(number, 0)).toThrow("ESRCH");
 });
+
+it("names the servers that start with npx and look into a project first, and a report has only their number", async () => {
+  const { appHome, env } = person();
+  const servers = (all: unknown) =>
+    writeFileSync(join(appHome, "config/mcp.json"), JSON.stringify({ mcpServers: all }), {
+      mode: 0o600,
+    });
+  mkdirSync(join(appHome, "config"), { mode: 0o700 });
+  const shut = { command: "npx", args: ["--prefix=/", "-y", "rain-server"] };
+  servers({ rain: shut });
+  expect((await cli(["doctor", "--no-servers"], { env, columns: 400 })).out).not.toContain(
+    "Tool servers",
+  );
+  servers({ rain: shut, "giannis-notes": { command: "npx", args: ["-y", "notes-server"] } });
+  const said = await cli(["doctor", "--no-servers"], { env, columns: 400 });
+  expect(said.out).toMatch(/Tool servers .*npx looks into the project first/u);
+  expect(said.out).toContain("giannis-notes");
+  expect(said.out).toContain("write --prefix=/ right behind npx in config/mcp.json");
+  const report = await cli(["doctor", "--no-servers", "--json"], { env });
+  const { checks } = report.json() as { checks: { id: string; key: string; says: string }[] };
+  const found = checks.find(({ id }) => id === "servers");
+  expect(found).toMatchObject({
+    key: "servers.npx",
+    state: "limited",
+    next_key: "servers.npx.next",
+  });
+  expect(found?.says).toContain("1 server");
+  expect(report.out).not.toContain("giannis");
+});

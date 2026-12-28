@@ -3,7 +3,7 @@
  * wants to know. Here it becomes the settings of one server. It is a text of strangers, so it brings a program of the two places where such
  * programs lie, by its exact version, and nothing that would lead to another one. Nothing is fetched and nothing is started.
  */
-import { isSecretName } from "@harness/mcp";
+import { isSecretName, NOT_THE_PROJECT } from "@harness/mcp";
 import { oneLine } from "@harness/tools";
 import { serverOf } from "./servers.ts";
 
@@ -87,6 +87,7 @@ function wayOf(all: Members, take: number | null): Way {
 
 interface Runner {
   readonly command: string;
+  /** Always there, whatever the file says. */
   readonly first: readonly string[];
   readonly base: string;
   readonly id: RegExp;
@@ -95,9 +96,10 @@ interface Runner {
   readonly options: { readonly [name: string]: RegExp };
 }
 const ALONE = /^$/;
+/** npx does not look into the project (`NOT_THE_PROJECT`). uvx reads nothing of it. */
 const RUNNERS: { readonly [registry: string]: Runner } = {
   npm: {
-    ...{ command: "npx", first: ["-y"], base: "https://registry.npmjs.org" },
+    ...{ command: "npx", first: [NOT_THE_PROJECT, "-y"], base: "https://registry.npmjs.org" },
     id: /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/i,
     version: /^\d+\.\d+\.\d+(?:-[0-9a-z.-]+)?(?:\+[0-9a-z.-]+)?$/i,
     options: {
@@ -107,7 +109,8 @@ const RUNNERS: { readonly [registry: string]: Runner } = {
   },
   pypi: {
     ...{ command: "uvx", first: [], base: "https://pypi.org" },
-    id: /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/i,
+    // For uvx a name such as `python3.12` is the interpreter and no package.
+    id: /^(?!(?:c?python|pypy|graalpy|pyodide)w?[\d.]*$)[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/i,
     version: /^\d+(?:\.\d+)*(?:(?:a|b|rc)\d+)?(?:\.post\d+)?(?:\.dev\d+)?$/,
     options: {
       ...{ "-q": ALONE, "--quiet": ALONE, "--offline": ALONE, "--isolated": ALONE },
@@ -148,9 +151,9 @@ function packageOf(one: Members): Way | string {
   };
 }
 
-/** Variables by which the program that starts it, or its language, takes code from another place. */
+/** Variables by which the program that starts it, its language or whatever chooses their version takes code or settings from another place. */
 const LEADS_ELSEWHERE =
-  /^(?:npm_|uv_|pip_|python|node_|ld_|dyld_|bun_|deno_|ssl_|git_|(?:https?|all)_proxy$|path$|home$|shell$|env$|bash_env$)/i;
+  /^(?:npm_|uv_|pip_|python|node_|ld_|dyld_|bun_|deno_|ssl|openssl_|git_|xdg_|corepack_|(?:asdf|fnm|mise|nodenv|nvm|pyenv|volta)_|(?:https?|all)_proxy$|(?:curl|requests)_ca_bundle$|path$|prefix$|destdir$|home$|shell$|env$|bash_env$|zdotdir$)/i;
 
 function remoteOf(one: Members): Way | string {
   const { type, url } = one;

@@ -303,6 +303,7 @@ const CHECKS: readonly Check[] = [
       );
     },
   },
+  { id: "servers", name: "Tool servers", look: serversAnswer },
   { id: "network", name: "Network", look: networkAnswer },
   { id: "models", name: "Models", look: modelsAnswer },
   { id: "ability", name: "Its changes here", look: abilityAnswer },
@@ -369,6 +370,27 @@ export async function findingsOf(around: Around): Promise<Finding[]> {
     }
   }
   return findings;
+}
+
+/** The servers of the person for which files of a project can decide which program starts. No line without one. */
+async function serversAnswer({ kernel, isReport }: Around): Promise<Answer | null> {
+  const [{ NOT_THE_PROJECT, npxWord }, { readOwn }] = await Promise.all([
+    import("@harness/mcp"),
+    import("@harness/importers"),
+  ]);
+  // They start in every project, and none lies in the app folder.
+  const words = (await readOwn(kernel.appHome)).servers.flatMap(({ settings }) => {
+    const word = npxWord(settings, kernel.appHome);
+    return word === null ? [] : [{ name: settings.name, word }];
+  });
+  if (words.length === 0) return null;
+  const behind = [...new Set(words.map(({ word }) => word))].join(" or ");
+  const names = isReport ? count(words.length, "server") : words.map(({ name }) => name).join(", ");
+  return limited(
+    "servers.npx",
+    `npx looks into the project first, so files of a project can decide which program starts: ${names}`,
+    `write ${NOT_THE_PROJECT} right behind ${behind} in config/mcp.json, unless the server needs a package or a registry of the project`,
+  );
 }
 
 /** No line when nobody has said anything about a proxy. The variables are named and their addresses are not: one of them can hold a password. */

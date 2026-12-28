@@ -54,7 +54,16 @@ export async function actsOf(root: string, setup?: ProjectSetup): Promise<readon
   if (tests === null) return found;
   const { command: name, file } = tests;
   const what = await scriptsIn(root, file);
-  return [...found, { kind: "tests", name, file, what, sha256: digest(["tests", name, what]) }];
+  const sha256 = digest(["tests", name, what, await projectIn(root, file)]);
+  return [...found, { kind: "tests", name, file, what, sha256 }];
+}
+
+/** How the project calls itself in the file that names its tests. Another project can come to lie in the same place, with the same command. */
+async function projectIn(root: string, file: string): Promise<string | null> {
+  const text = await readFile(join(root, file), "utf8");
+  if (file === "package.json") return String((JSON.parse(text) as { name?: unknown }).name ?? "");
+  const form = { "Cargo.toml": /^\s*name\s*=\s*(.+)$/m, "go.mod": /^\s*module\s+(\S+)/m }[file];
+  return form?.exec(text)?.[1] ?? null;
 }
 
 function programOf(settings: ServerSettings): string {

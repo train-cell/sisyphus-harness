@@ -124,6 +124,7 @@ export function Part({ name, children }: { name: string; children: React.ReactNo
 export function Now({ view, doing, waiting }: { view: RunView; doing: Doing; waiting: number }) {
   const { run, is_lost } = view;
   const words = useWords();
+  const format = useFormat();
   if (run.receipt === undefined && waiting > 0)
     return (
       <a href={`#${questionsOf(run.run_id)}`} className="underline-offset-4 hover:underline">
@@ -138,7 +139,7 @@ export function Now({ view, doing, waiting }: { view: RunView; doing: Doing; wai
   const reason = isGone ? undefined : run.state_reason;
   return (
     <State sign={sign} tone={isAtWork ? "warn" : tone} isAtWork={isAtWork}>
-      {isAtWork && doing.what !== "nothing" ? doingText(doing, words) : text}
+      {isAtWork && doing.what !== "nothing" ? doingText(doing, words, format) : text}
       {reason !== undefined && !isAtWork && (
         <span className="font-normal text-secondary">
           {" – "}
@@ -149,10 +150,16 @@ export function Now({ view, doing, waiting }: { view: RunView; doing: Doing; wai
   );
 }
 
-const doingText = (doing: Doing, words: Words): string =>
-  doing.what === "calls"
-    ? `${words.activity.calls}: ${oneLine(doing.summary, 100)}`
-    : words.activity[doing.what];
+export function doingText(doing: Doing, words: Words, format: Format): string {
+  if (doing.what !== "calls") return words.activity[doing.what];
+  const call = `${words.activity.calls}: ${oneLine(doing.summary, 100)}`;
+  if (doing.far === undefined) return call;
+  const { done, of, text } = doing.far;
+  const share = of === null ? 0 : Math.min(1, done / of);
+  const far =
+    of === null ? words.activity.soFar(done) : format.percent(Math.floor(100 * share) / 100);
+  return [call, far, ...(text === "" ? [] : [oneLine(text, 160)])].join(" · ");
+}
 
 /** What is left of the limits. Without a limit nothing can run out, so then it says what was used. */
 export function leftOf(run: Run, spent: Spent, now: number, words: Words, format: Format): string {

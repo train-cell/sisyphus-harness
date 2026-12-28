@@ -16,13 +16,16 @@ const TAKES: Readonly<Record<string, readonly string[]>> = {
 /** What Tab offers goes into the line as it is, and the line would hand it on to the terminal. So a name that would act there is left out. */
 class SafeNames extends CombinedAutocompleteProvider {
   readonly #root: string;
+  readonly #columns: () => number;
 
   constructor(
     commands: ConstructorParameters<typeof CombinedAutocompleteProvider>[0],
     root: string,
+    columns: () => number,
   ) {
     super(commands, root, null);
     this.#root = root;
+    this.#columns = columns;
   }
 
   override async getSuggestions(
@@ -36,9 +39,15 @@ class SafeNames extends CombinedAutocompleteProvider {
         : { items: await namesAfter(typed, this.#root), prefix: typed };
     if (found === null) return null;
     const items = found.items.filter(({ value }) => asSigns(value) === value);
-    return items.length === 0 ? null : { ...found, items };
+    if (items.length === 0) return null;
+    return { ...found, items: this.#columns() < NARROW ? items.map(inOneColumn) : items };
   }
 }
+
+/** The list has no second column at 40 columns and below, and little room in one a bit wider. There the help stands right behind the name. */
+const NARROW = 48;
+const inOneColumn = ({ description, ...item }: AutocompleteItem): AutocompleteItem =>
+  description === undefined ? item : { ...item, label: `${item.label} · ${description}` };
 
 /** A word that begins with `@`, up to the cursor. A name in quotes can have a blank. */
 const AT = /(?:^|[\s(])(@(?:"[^"]*|[^\s"]*))$/u;
@@ -81,6 +90,7 @@ export function completionFor(
   known: readonly Completion[],
   root: string,
   changed: () => readonly string[],
+  columns: () => number = () => Number.POSITIVE_INFINITY,
 ): CombinedAutocompleteProvider {
   // A name of two words is offered after its first one.
   const [single, double] = [false, true].map((isDouble) =>
@@ -104,7 +114,7 @@ export function completionFor(
       },
     };
   });
-  return new SafeNames(commands, root);
+  return new SafeNames(commands, root, columns);
 }
 
 const itemOf = (value: string, description?: string): AutocompleteItem => ({

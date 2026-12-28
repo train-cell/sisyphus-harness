@@ -130,29 +130,31 @@ export function scanBytes(path: string, bytes: Uint8Array): Finding[] {
  * scan of the file sees neither.
  */
 export function scanValue(path: string, value: unknown): Finding[] {
-  const scanText = (text: string) => scanBytes(path, new TextEncoder().encode(text));
   const found: Finding[] = [];
+  /** Says whether the text is clean. The findings go in one by one, because a text can have more of them than a call can take. */
+  const isClean = (text: string): boolean => {
+    const inText = scanBytes(path, new TextEncoder().encode(text));
+    for (const one of inText) found.push(one);
+    return inText.length === 0;
+  };
   // One after the other and without a call inside of a call: a few bytes of a stranger make a value deeper than those can go.
   const rest: unknown[] = [value];
   while (rest.length > 0) {
     const one = rest.pop();
-    if (typeof one === "string") found.push(...scanText(one));
+    if (typeof one === "string") isClean(one);
     if (typeof one !== "object" || one === null) continue;
     if (Array.isArray(one)) {
       for (const inside of one) rest.push(inside);
       continue;
     }
     for (const [name, inside] of Object.entries(one)) {
-      const inName = scanText(name);
-      found.push(...inName);
+      const isNameClean = isClean(name);
       if (typeof inside !== "string") {
         rest.push(inside);
         continue;
       }
-      const inText = scanText(inside);
       // `api_key` says of the text beside it that it is one.
-      const isPair = inName.length === 0 && inText.length === 0;
-      found.push(...(isPair ? scanText(`${name}: ${inside}`) : inText));
+      if (isClean(inside) && isNameClean) isClean(`${name}: ${inside}`);
     }
   }
   return found;

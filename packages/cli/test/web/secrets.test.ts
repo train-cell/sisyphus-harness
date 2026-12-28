@@ -4,7 +4,8 @@
  * answer, that it is not there any more, and that everything else, the IDs, digests, revisions and cursors that a page sends back, is still
  * the same. Every row that changes something gets the word in what it is told. A new row fails here until it stands in this file.
  */
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { momentsAfter, type Trigger, Zone } from "@harness/cron";
 import { VOICE_FLAGS } from "@harness/gateways";
@@ -14,6 +15,7 @@ import { Phone, typeWords } from "../../../bff/test/support/home.ts";
 import type { Answer } from "../../../bff/test/support/web.ts";
 import { dataOf, send } from "../../../bff/test/support/web.ts";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
+import { writePng } from "../../../tools/src/files/picture/png.ts";
 import { NIGHT } from "../support/changes.ts";
 import { FINDS, NOTES, type Placed, putEverywhere, TRACE, TURN } from "../support/everywhere.ts";
 import { type PageInside, pageInside } from "../support/page-inside.ts";
@@ -73,6 +75,7 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   "/runs/:id/receipt": () => never("digests, numbers", `/runs/${placed.run_id}/receipt`),
   "/runs/:id/costs": () =>
     never("numbers, and why each model was chosen", `/runs/${placed.run_id}/costs`),
+  "/runs/:id/agents": () => shows(`/runs/${placed.run_id}/agents`),
   "/runs/:id/unread": () => shows(`/runs/${placed.run_id}/unread`),
   "/sessions": () => shows("/sessions", "/sessions?limit=1"),
   "/sessions/:id": () => shows(`/sessions/${placed.other}`),
@@ -80,6 +83,8 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   // Files that a person has changed are named, because they would not come along.
   "/sessions/:id/fork": () => shows(`/sessions/${placed.session_id}/fork?turn=1`),
   "/approvals": () => "a question has a life of minutes: the test of the questions below",
+  "/approvals/:id/always": () =>
+    "a question has a life of minutes: the test of the questions below",
   "/approvals/:id/change": () => "a question about a change: phone-changes.test.ts",
   "/sessions/:id/snapshots": () =>
     never("IDs, digests and times", `/sessions/${placed.session_id}/snapshots`),
@@ -101,6 +106,7 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   "/organs": () => never("parts with an ID and digests", "/organs"),
   "/skills": () => shows("/skills"),
   "/hooks": () => shows("/hooks"),
+  "/permissions": () => shows("/permissions"),
   "/context-policies": () => shows("/context-policies"),
   "/soul": () => shows("/soul"),
   "/tokenizer/status": () => never("numbers for a model", "/tokenizer/status"),
@@ -398,6 +404,11 @@ const CHANGES: Readonly<Record<string, () => Wish | string | Promise<Wish>>> = {
     at: `/approvals/${WORD}/approve`,
     ...{ body: { expected_revision: 1, payload_sha256: NOBODY }, status: 409 },
   }),
+  "POST /approvals/:id/always": () => ({
+    at: `/approvals/${WORD}/always`,
+    body: { expected_revision: 1, payload_sha256: NOBODY, rule_sha256: NOBODY },
+    status: 409,
+  }),
   "POST /approvals/:id/deny": () => ({
     at: `/approvals/${WORD}/deny`,
     ...{ body: { expected_revision: 1, payload_sha256: NOBODY }, status: 409 },
@@ -568,6 +579,13 @@ const CHANGES: Readonly<Record<string, () => Wish | string | Promise<Wish>>> = {
   }),
   // The channel is off, so nothing begins.
   "POST /gateways/whatsapp/pair": () => ({ at: "/gateways/whatsapp/pair", status: 409 }),
+  // A picture has no words, and the answer has only its size and its ID.
+  "POST /pictures": () => {
+    shop.sees(2_000);
+    const picture = writePng({ width: 4, height: 3, data: new Uint8Array(48).fill(9) });
+    const body = { picture: Buffer.from(picture).toString("base64") };
+    return { at: "/pictures", body, status: 201 };
+  },
   // The program hears the word in the recording.
   "POST /voice/transcribe": async () => {
     await shop.at.owner.call("flags.set", {
@@ -678,6 +696,49 @@ describe("a question about a command", () => {
     });
     expect(yes.status, yes.text).toBe(200);
     expect(yes.text).not.toContain(later);
+    await othersEnd();
+  }, 120_000);
+});
+
+describe("a yes to all commands like one", () => {
+  it("is not there when a part of the command has become a secret since, and no file gets it", async () => {
+    const later = "efterpi_6630_ourania_17";
+    await othersEnd();
+    await page.owner.post("/away", { command_id: command_id(), enabled: false });
+    await shop.modelSays([bash(`make ${later}`), says(text("Έτοιμο."))]);
+    const wish = { command_id: command_id(), goal: "Χτίσε", mode: "accept_edits" };
+    const begun = await page.owner.post("/runs", wish);
+    expect(begun.status, begun.text).toBe(201);
+    type Listed = {
+      questions: { approval_id: string; decision_revision: number; payload_sha256: string }[];
+    };
+    const list = async () => dataOf<Listed>(await page.owner.get("/approvals")).questions;
+    await expect.poll(async () => (await list()).length, SLOWLY).toBe(1);
+    const [question] = await list();
+    const at = `/approvals/${question?.approval_id}/always`;
+    const before = await page.owner.get(at);
+    expect([
+      before.status,
+      before.text.includes(`always-make-${later.replaceAll("_", "-")}`),
+    ]).toEqual([200, true]);
+    const { sha256 } = dataOf<{ sha256: string }>(before);
+    await shop.at.owner.call("trust.secret_set", { name: "kind", value: later });
+    const body = () => ({
+      command_id: command_id(),
+      expected_revision: question?.decision_revision,
+      payload_sha256: question?.payload_sha256,
+    });
+    const own = readFileSync(join(shop.at.home, "config", "rules.toml"), "utf8");
+    for (const answer of [
+      await page.owner.get(at),
+      await page.owner.post(at, { ...body(), rule_sha256: sha256 }),
+    ]) {
+      expect([answer.status, answer.text.includes(later)]).toEqual([409, false]);
+      expect(answer.text).toContain("a stored secret stands in this command");
+    }
+    expect(readFileSync(join(shop.at.home, "config", "rules.toml"), "utf8")).toBe(own);
+    const no = await page.owner.post(`/approvals/${question?.approval_id}/deny`, body());
+    expect(no.status, no.text).toBe(200);
     await othersEnd();
   }, 120_000);
 });
