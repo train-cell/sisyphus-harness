@@ -152,6 +152,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `bench lower PROVIDER/MODEL LEVEL` | takes a level away from a model, with your reason. Only a new measurement gives it a level again |
 | `doctor` | checks the setup and changes nothing |
 | `demo` | the offline demo |
+| `changelog` | the newest part of the changelog that comes with this program, and nothing older. `--json` gives its title and its text. `/changelog` in the interface shows the same |
 
 RUN is an ID, the beginning of one, or `last`. So is CHANGE.
 

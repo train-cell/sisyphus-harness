@@ -6,6 +6,7 @@ import { benchHardware } from "./commands/bench.ts";
 import { benchLower } from "./commands/bench-lower.ts";
 import { benchModel } from "./commands/bench-model.ts";
 import { cancel } from "./commands/cancel.ts";
+import { changelog } from "./commands/changelog.ts";
 import { checkChanges } from "./commands/check-changes.ts";
 import { evalCompare } from "./commands/compare.ts";
 import { context } from "./commands/context.ts";
@@ -81,6 +82,7 @@ export const COMMANDS: readonly Command[] = [
   approve,
   deny,
   cancel,
+  changelog,
   resume,
   explain,
   inspect,

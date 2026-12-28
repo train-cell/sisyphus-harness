@@ -5,6 +5,7 @@
 import { BRAND } from "@harness/protocol";
 import type { Command } from "../command.ts";
 import { cancel } from "../commands/cancel.ts";
+import { changelog } from "../commands/changelog.ts";
 import { checkChanges } from "../commands/check-changes.ts";
 import { context } from "../commands/context.ts";
 import { doctor } from "../commands/doctor.ts";
@@ -335,6 +336,7 @@ export const SLASH: readonly Slash[] = [
   },
   page(sandbox),
   page(doctor),
+  page(changelog),
   { name: "quit", takes: "", summary: "leave", run: (desk) => desk.front.leave() },
 ];
 
