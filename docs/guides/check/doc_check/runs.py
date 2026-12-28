@@ -2,9 +2,10 @@
 
 A shell block runs in bash with its command name replaced by the real program. A Python block runs
 as a file with the interpreter of this check, a TypeScript or JavaScript one as a module of Node.
-Each run has its own temporary home. A block fails when its exit code is not the one it expects,
-which is 0 unless the marker says `exit=N`. `at=checkout` starts it in the folder of the repository,
-for a command that only reads there; its home is a temporary one all the same.
+Each run has its own temporary home, and on a Mac a wall around it (wall.py). A block fails when its
+exit code is not the one it expects, which is 0 unless the marker says `exit=N`. `at=checkout`
+starts it in the folder of the repository, for a command that only reads there; its home is a
+temporary one all the same.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from doc_check.brand import BRAND, REPO
 from doc_check.commands import check_help
 from doc_check.home import TEST_KERNEL, RunResult, execute, new_home, remove_home
 from doc_check.model import JAVASCRIPT, PYTHON, SHELL, Block
+from doc_check.wall import walled
 
 PYTHON_PACKAGES = REPO / "python"
 EXIT_MARK = re.compile(r"^exit=(\d+)$")
@@ -29,6 +31,8 @@ EXIT_MARK = re.compile(r"^exit=(\d+)$")
 DOTS = "…"
 TIME_MARK = re.compile(r"^timeout=(\d+(?:\.\d+)?)$")
 IN_CHECKOUT = "at=checkout"
+# The demo is the slowest block, and it says 600.
+MOST_SECONDS = 900
 __all__ = ["RunResult", "run_block", "run_script"]
 
 
@@ -54,7 +58,7 @@ def _in_home(
 ) -> RunResult:
     home = new_home(cache)
     try:
-        return execute(prepare(home), home, timeout, at, TEST_KERNEL)
+        return execute(walled(prepare(home), home), home, timeout, at, TEST_KERNEL)
     finally:
         remove_home(home)
 
@@ -153,7 +157,8 @@ def _contains(actual: object, expected: object) -> bool:
             and len(actual) == len(expected)
             and all(_contains(item, wanted) for item, wanted in zip(actual, expected, strict=True))
         )
-    return actual == expected
+    # For Python true is 1.
+    return actual == expected and isinstance(actual, bool) == isinstance(expected, bool)
 
 
 def shows_problems(output: str, shown: str, language: str) -> list[str]:
@@ -189,9 +194,10 @@ def result_problems(block: Block, terms: Terms, result: RunResult, limit: float)
         lines = [line.strip() for line in result.output.splitlines() if line.strip()]
         last = f": {lines[-1][:200]}" if lines else ""
         return [f"exit {result.exit_code}, expected exit {terms.exit_code}{last}"]
+    found = [f"it leaves a program at work: {name[:200]}" for name in result.left]
     if block.shows is not None:
-        return shows_problems(result.output, block.shows, block.shows_language)
-    return []
+        found += shows_problems(result.output, block.shows, block.shows_language)
+    return found
 
 
 def run_block(
@@ -218,6 +224,8 @@ def run_block(
     if isinstance(terms, str):
         return [f"the marker knows exit=N, timeout=S and {IN_CHECKOUT}, and not {terms}"]
     limit = terms.timeout if terms.timeout is not None else timeout
+    if not 1 <= limit <= MOST_SECONDS:
+        return [f"a block may take 1 to {MOST_SECONDS} s, and not {limit:.0f}"]
     if block.language in SHELL:
         result = run_script(block.body, program, cache, limit, command, terms.at)
     elif block.language in PYTHON:

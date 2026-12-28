@@ -13,6 +13,7 @@ import shutil
 import signal
 import subprocess
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -27,12 +28,14 @@ TEST_KERNEL = {"HARNESS_KERNEL_BIN": str(REPO / ".cache/target/debug/harness-ker
 
 @dataclass(frozen=True)
 class RunResult:
-    """What a run gave: its exit code, its output, its home, and whether it was stopped."""
+    """What a run gave: its exit code, its output, its home, whether it was stopped, and which
+    programs it left at work."""
 
     exit_code: int | None
     output: str
     home: Path
     timed_out: bool
+    left: tuple[str, ...] = ()
 
 
 def clean_environment(home: Path) -> dict[str, str]:
@@ -68,6 +71,46 @@ def remove_home(home: Path) -> None:
     shutil.rmtree(home, ignore_errors=True)
 
 
+def _words(argv: list[str]) -> list[str]:
+    said = subprocess.run(argv, capture_output=True, text=True, check=False, cwd="/")
+    return said.stdout.split()
+
+
+def _name(pid: int) -> str:
+    return " ".join(_words(["ps", "-o", "command=", "-p", str(pid)]))
+
+
+def _of_session(session: int) -> list[int]:
+    """The programs of a session that `execute` has begun, so each of them comes from its block."""
+    found = []
+    for pid in _words(["ps", "-axo", "pid="]):
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            if os.getsid(int(pid)) == session:
+                found.append(int(pid))
+    return found
+
+
+def _end_what_is_left(session: int, home: Path) -> tuple[str, ...]:
+    """Nobody has asked for a server that stays when the check has ended.
+
+    A program with a session of its own cannot be told from one of a person who looks into this
+    home. It is named, and not ended. The kernel is neither: each command starts one, and it ends
+    when its home is gone."""
+    ours = [name for pid in _of_session(session) if (name := _name(pid))]
+    for force in (signal.SIGTERM, signal.SIGKILL):
+        patience = time.monotonic() + 5
+        for pid in _of_session(session):
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, force)
+        while _of_session(session) and time.monotonic() < patience:
+            time.sleep(0.1)
+    lsof = ["lsof", "-w", "-n", "-P", "-t", "+D", str(home)]
+    others = {int(pid) for pid in _words(lsof)} if shutil.which("lsof") else set()
+    loose = [f"{name} (it is still there, as {pid})" for pid in others if (name := _name(pid))]
+    kernel = TEST_KERNEL["HARNESS_KERNEL_BIN"]
+    return tuple(name for name in (*ours, *loose) if not name.startswith(kernel))
+
+
 def execute(
     argv: list[str],
     home: Path,
@@ -76,7 +119,8 @@ def execute(
     more: dict[str, str] | None = None,
 ) -> RunResult:
     """Runs argv in the home, or in the folder `at` with the same home, with `more` variables.
-    After the timeout the whole group of it is killed, and only that.
+    After the timeout the whole group of it is killed. What works on after its end is ended too
+    (`_end_what_is_left`).
     """
     process = subprocess.Popen(
         argv,
@@ -95,5 +139,6 @@ def execute(
         with contextlib.suppress(ProcessLookupError):
             os.killpg(process.pid, signal.SIGKILL)
         output, _ = process.communicate()
+    left = _end_what_is_left(process.pid, home)
     text = output.decode("utf-8", errors="replace") if output else ""
-    return RunResult(process.returncode, text, home, timed_out)
+    return RunResult(process.returncode, text, home, timed_out, left)

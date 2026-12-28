@@ -1,5 +1,10 @@
 """A block that is run goes to bash, Python or Node, in a temporary home that is removed after."""
 
+import os
+import re
+import signal
+import subprocess
+import time
 import tomllib
 from dataclasses import replace
 from pathlib import Path
@@ -288,3 +293,63 @@ def test_a_word_that_the_marker_does_not_know_is_a_problem(tmp_path: Path) -> No
     problems = run_block(make("true", arg="at=home"), PROGRAM, tmp_path)
 
     assert problems == ["the marker knows exit=N, timeout=S and at=checkout, and not at=home"]
+
+
+def test_a_program_that_a_block_leaves_at_work_is_ended_and_named(tmp_path: Path) -> None:
+    """Whoever runs the check has not asked for a server that stays. Its number is written down."""
+    quiet = "sleep 61.0317 >/dev/null 2>&1 </dev/null &"
+    for start in (quiet, f"(set -m; {quiet})", f"cd tmp; nohup {quiet}"):
+        problems = run_block(make(f"{start}\necho done"), PROGRAM, tmp_path)
+
+        assert problems == ["it leaves a program at work: sleep 61.0317"], start
+    assert "sleep 61.0317" not in _names("sleep")
+
+
+def test_a_program_that_has_cut_itself_loose_is_named_and_not_ended() -> None:
+    """Nothing proves that it is ours: a person may look into this home too. So its number stands
+    there, and whoever reads it decides."""
+    loose = """
+import subprocess as s
+none = s.DEVNULL
+s.Popen(["sleep", "61.0411"], stdin=none, stdout=none, stderr=none, start_new_session=True)
+"""
+    problems = run_block(make(loose, language="python"), PROGRAM, None)
+
+    assert len(problems) == 1, problems
+    found = re.fullmatch(
+        r"it leaves a program at work: sleep 61\.0411 \(it is still there, as (\d+)\)", problems[0]
+    )
+    assert found is not None, problems
+    os.kill(int(found[1]), signal.SIGTERM)
+
+
+def test_the_kernel_of_a_block_ends_with_its_home_and_is_no_problem() -> None:
+    """The program starts it, and it would wait half an hour for the next command."""
+    result = run_script(f"{NAME} flags set tools.recall on", PROGRAM, None)
+
+    assert result.exit_code == 0, result.output
+    assert result.left == ()
+    assert not result.home.exists()
+    patience = time.monotonic() + 30
+    while _names(result.home.name) and time.monotonic() < patience:
+        time.sleep(0.2)
+    assert _names(result.home.name) == []
+
+
+def _names(part: str) -> list[str]:
+    listed = subprocess.run(["ps", "-axo", "command="], capture_output=True, text=True, check=True)
+    return [line for line in listed.stdout.splitlines() if part in line]
+
+
+@pytest.mark.parametrize("limit", ["0", "901", "99999999999"])
+def test_no_block_takes_the_time_of_the_whole_check(tmp_path: Path, limit: str) -> None:
+    problems = run_block(make("true", arg=f"timeout={limit}"), PROGRAM, tmp_path)
+
+    assert problems == [f"a block may take 1 to 900 s, and not {limit}"]
+
+
+def test_a_shown_yes_is_no_number(tmp_path: Path) -> None:
+    """For Python 1 is the same as true. Whoever reads the guide sees two different answers."""
+    for output, wanted in (('{"on": 1}', '{"on": true}'), ('{"on": false}', '{"on": 0}')):
+        block = run_with(f"echo '{output}'", wanted, shown_language="json")
+        assert run_block(block, PROGRAM, tmp_path) != [], output

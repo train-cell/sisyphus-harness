@@ -11,6 +11,8 @@ SCRIPT = frozenset({"ts", "typescript"}) | JAVASCRIPT | PYTHON
 DATA = frozenset({"json", "toml"})
 CHECKED = SHELL | SCRIPT | DATA
 TEXT = "text"
+# What the guides show and nothing here looks at. Every other language is an error.
+SHOWN = frozenset({"", TEXT, "mermaid", "markdown", "css", "rust", "sql"})
 # The ends of a block that is read and compared, and never run.
 COMPARED = frozenset({"help", "parse", "schema"})
 

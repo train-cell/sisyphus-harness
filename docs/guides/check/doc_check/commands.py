@@ -1,11 +1,13 @@
-"""Command lines of a guide, checked against the real --help of the program.
+"""Command lines of a guide, read by the program itself and compared with its --help.
 
-A line that starts with the program's command name must name a command that the program has, and
-each option of the line must appear in the help of that command. Positional words are not judged.
+The program says whether it has such a command, and whether it takes these words after it. Nothing
+runs. What a word means is not judged: a project or a model that does not exist is an example. Each
+long option must stand in the help of its command too, or nobody could look it up.
 """
 
 from __future__ import annotations
 
+import json
 import re
 import shlex
 from pathlib import Path
@@ -13,73 +15,73 @@ from pathlib import Path
 from doc_check.brand import BRAND
 from doc_check.home import execute
 
-LISTED = re.compile(r"^  (\S+(?: \S+)*?)\s{2,}\S")
-MAX_WORDS = 3
+READER = Path(__file__).with_name("command_lines.mjs")
 HELP_TIMEOUT = 60.0
-OPERATORS = frozenset({"|", "||", "&&", ";"})
-_names: dict[tuple[str, ...], set[str]] = {}
+OPERATORS = frozenset("|&;()")
+ASSIGNMENT = re.compile(r"^[A-Za-z_]\w*=")
+_helps: dict[tuple[str, ...], str | None] = {}
 
 
-def _help_text(program: list[str], words: list[str], home: Path) -> str | None:
-    """The help that the program prints for these words. None when it does not answer."""
-    result = execute([*program, *words, "--help"], home, HELP_TIMEOUT)
-    if result.timed_out or result.exit_code != 0:
-        return None
-    return result.output
+def _help_text(program: list[str], name: str, home: Path) -> str | None:
+    """The help of this command, read once for each program. None when it does not answer."""
+    key = (*program, name)
+    if key not in _helps:
+        result = execute([*program, *name.split(), "--help"], home, HELP_TIMEOUT)
+        is_there = not result.timed_out and result.exit_code == 0
+        _helps[key] = result.output if is_there else None
+    return _helps[key]
 
 
-def _command_names(program: list[str], home: Path) -> set[str]:
-    """The command names that the top-level help lists, read once for each program."""
-    key = tuple(program)
-    if key not in _names:
-        text = _help_text(program, [], home) or ""
-        _names[key] = {
-            match.group(1)
-            for line in text.splitlines()
-            if (match := LISTED.match(line)) and match.group(1)[0] not in "-0123456789"
-        }
-    return _names[key]
-
-
-def _segments(words: list[str]) -> list[list[str]]:
-    """The parts of a line between the shell operators: a pipe, `&&`, `||` and `;`."""
+def _parts(line: str) -> list[list[str]]:
+    """The commands of a line, as a shell takes it apart: at `|`, `&`, `;` and brackets, without
+    the variables in front of a command and without the files that it reads or writes."""
+    reader = shlex.shlex(line, posix=True, punctuation_chars=True)
+    reader.whitespace_split = True
     parts: list[list[str]] = [[]]
-    for word in words:
-        if word in OPERATORS:
+    is_file = False
+    for word in reader:
+        if is_file:
+            is_file = False
+        elif set(word) & set("<>") and set(word) <= set("<>&|"):
+            is_file = True
+            if parts[-1] and parts[-1][-1].isdigit() and f"{parts[-1][-1]}{word}" in line:
+                parts[-1].pop()
+        elif set(word) <= OPERATORS:
             parts.append([])
-        else:
+        elif parts[-1] or ASSIGNMENT.match(word) is None:
             parts[-1].append(word)
     return [part for part in parts if part]
 
 
-def _check_call(
-    words: list[str], program: list[str], home: Path, command: str, names: set[str]
-) -> list[str]:
-    """The problems of one call of the program: its command name and the options of its help."""
-    rest = words[1:]
-    command_words: list[str] = []
-    if rest and not rest[0].startswith("-"):
-        for count in range(min(MAX_WORDS, len(rest)), 0, -1):
-            if " ".join(rest[:count]) in names:
-                command_words = rest[:count]
-                break
-        else:
-            return [f"no such command: {rest[0]}"]
-    shown = " ".join([command, *command_words])
-    help_text = _help_text(program, command_words, home)
-    if help_text is None:
-        return [f"the help of {shown} does not answer"]
-    problems: list[str] = []
-    for token in rest[len(command_words) :]:
-        if not token.startswith("--"):
-            continue
-        option = token.split("=", 1)[0]
-        if option == "--help":
-            continue
-        pattern = rf"(?<![\w-]){re.escape(option)}(?![\w-])"
-        if re.search(pattern, help_text) is None:
-            problems.append(f"option {option} is not in the help of {shown}")
-    return problems
+def _lines(body: str) -> list[str]:
+    """The lines of a block that a person would type."""
+    lines = (line.strip().removeprefix("$ ").strip() for line in body.split("\n"))
+    return [line for line in lines if line and not line.startswith("#")]
+
+
+def only_the_program(body: str, command: str = BRAND["command"]) -> bool:
+    """Whether every line of a block is a call of the program, and nothing else."""
+    lines = _lines(body)
+    return bool(lines) and all(re.match(rf"{re.escape(command)}(?:\s|$)", line) for line in lines)
+
+
+def _read(calls: list[list[str]], program: list[str], home: Path) -> list[dict[str, str]]:
+    """What the program says about each call: the name of its command, or what is wrong."""
+    argv = [program[0], str(READER), str(Path(program[-1]).parent), json.dumps(calls)]
+    result = execute(argv, home, HELP_TIMEOUT)
+    if result.timed_out or result.exit_code != 0:
+        raise RuntimeError(f"the program does not read its commands: {result.output[-400:]}")
+    answers: list[dict[str, str]] = json.loads(result.output)
+    return answers
+
+
+def _undocumented(words: list[str], name: str, help_text: str, command: str) -> list[str]:
+    options = {word.split("=", 1)[0] for word in words if re.match(r"--\w", word)} - {"--help"}
+    return [
+        f"option {option} is not in the help of {command} {name}".rstrip()
+        for option in sorted(options)
+        if re.search(rf"(?<![\w-]){re.escape(option)}(?![\w-])", help_text) is None
+    ]
 
 
 def check_help(
@@ -91,23 +93,28 @@ def check_help(
     is shell, and it is not judged here. A line where the program is named nowhere is a problem.
     """
     problems: list[str] = []
-    names = _command_names(program, home)
-    for raw in body.split("\n"):
-        line = raw.strip()
-        if line.startswith("$ "):
-            line = line[2:].strip()
-        if not line or line.startswith("#"):
-            continue
+    calls: list[list[str]] = []
+    inside = re.compile(rf"(?:[$<>]\(|`)\s*{re.escape(command)}\b")
+    for line in _lines(body):
         try:
-            words = shlex.split(line, comments=True)
+            parts = _parts(line)
         except ValueError as error:
             problems.append(f"cannot read the line {line!r}: {error}")
             continue
-        parts = _segments(words)
-        calls = [part for part in parts if part and part[0] == command]
-        if not calls:
-            problems.append(f"not a command of the program: {line}")
+        if any(inside.search(word) for part in parts for word in part):
+            problems.append(f"give the call inside of this line a line of its own: {line}")
             continue
-        for call in calls:
-            problems.extend(_check_call(call, program, home, command, names))
+        named = [part[1:] for part in parts if part[0] == command]
+        if not named:
+            problems.append(f"not a command of the program: {line}")
+        calls += named
+    for words, answer in zip(calls, _read(calls, program, home) if calls else [], strict=True):
+        if "problem" in answer:
+            problems.append(answer["problem"])
+            continue
+        help_text = _help_text(program, answer["name"], home)
+        if help_text is None:
+            problems.append(f"the help of {command} {answer['name']} does not answer")
+        else:
+            problems.extend(_undocumented(words, answer["name"], help_text, command))
     return problems

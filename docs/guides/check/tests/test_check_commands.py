@@ -59,3 +59,38 @@ def test_a_line_with_a_pipe_and_no_program_is_a_problem(tmp_path: Path) -> None:
 
     assert len(problems) == 1
     assert "not a command of the program" in problems[0]
+
+
+def refused(line: str, home: Path) -> str:
+    problems = check_help(f"{line}\n", PROGRAM, home)
+    assert len(problems) == 1, problems
+    return problems[0]
+
+
+def test_a_word_that_the_program_would_refuse_is_a_problem(tmp_path: Path) -> None:
+    """The program reads the line itself: a word too many, one too few, a short option."""
+    assert 'does not take "bogus"' in refused(f"{NAME} models bogus", tmp_path)
+    assert "needs CHANGE" in refused(f"{NAME} evolve show", tmp_path)
+    assert "-Z" in refused(f"{NAME} doctor -Z", tmp_path)
+    assert "--mode" in refused(f"{NAME} run --mode", tmp_path)
+
+
+def test_no_place_of_a_line_hides_a_call(tmp_path: Path) -> None:
+    for line in (
+        f"{NAME} doctor & {NAME} frobnicate",
+        f"{NAME} doctor && FOO=1 {NAME} frobnicate",
+        f"{NAME} doctor; {NAME} frobnicate",
+        f"FOO=1 {NAME} frobnicate",
+    ):
+        assert "no such command" in refused(line, tmp_path), line
+    assert "own" in refused(f'echo "$({NAME} frobnicate)" | {NAME} run -', tmp_path)
+
+
+def test_a_line_may_set_a_variable_and_read_or_write_a_file(tmp_path: Path) -> None:
+    lines = (
+        f"APP_HOME=/x {NAME} doctor",
+        f"{NAME} key set my-key < key.txt",
+        f"{NAME} doctor --bundle FILE > out.txt 2>&1",
+    )
+    for line in lines:
+        assert check_help(f"{line}\n", PROGRAM, tmp_path) == [], line

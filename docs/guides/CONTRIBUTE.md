@@ -57,9 +57,10 @@ uv run --locked --offline python docs/guides/check/run.py
 
 The README has a check of its own. It makes a new clone of your last commit, with an empty home, and does what the README says, line by line. Everything comes
 out of the caches of your checkout, and the clone is removed at the end. The build of the kernel is a part of it and takes minutes and some gigabytes;
-`--kernel .cache/target/debug` leaves that line out and takes the kernel that you have:
+`--no-build` leaves that line out. The kernel that is built there is never started, because it would write into your keychain. The one for tests of your checkout
+(`.cache/target/debug`) runs in its place:
 
-<!-- check: reason it builds everything in a new clone, or needs a kernel that is built already; it is started by hand after a change of the README -->
+<!-- check: reason it builds everything in a new clone and takes minutes; it is started by hand after a change of the README -->
 ```bash
 uv run --locked --offline python docs/guides/check/fresh_clone.py
 ```
@@ -70,13 +71,16 @@ Each code block says in a comment above it how it is checked:
 
 | Comment | What happens |
 | --- | --- |
-| `<!-- check: run -->` | The block runs in an empty temporary home. `exit=N` names the exit code that it has to give, `timeout=S` the seconds that it may take, and `at=checkout` starts it in the folder of the repository |
-| `<!-- check: shows -->` | The output that the block before it has to give, line by line. A `…` stands for what is different each time |
-| `<!-- check: help WHY -->` | The commands are compared with the help of the program. WHY says why they are not run |
+| `<!-- check: run -->` | The block runs in an empty temporary home. `exit=N` names the exit code that it has to give, `timeout=S` the seconds that it may take (900 at most), and `at=checkout` starts it in the folder of the repository |
+| `<!-- check: shows -->` | The output that the block before it has to give, line by line. A `…` stands for what is different each time. A line of dots alone would fit everything, so it is refused |
+| `<!-- check: help WHY -->` | The program reads each command, and each option has to stand in its help. Nothing of it is done. WHY says why the block is not run |
 | `<!-- check: parse -->`, `<!-- check: schema NAME -->` | JSON or TOML is read, or compared with one of our schemas |
-| `<!-- check: reason WHY -->` | Nothing is done with it, and WHY says why |
+| `<!-- check: reason WHY -->` | Nothing is done with it, and WHY says why. A block with commands of the program alone takes `help` instead |
 
-A block without such a comment is an error. A block that runs may never ask a model or store a key: whoever runs the check has real ones.
+A block without such a comment is an error, and so is one that the check cannot read: begin it with three backquotes at the start of a line, and write behind
+them a language that it knows, or nothing. A block that runs may never ask a model or store a key: whoever runs the check has real ones. On a Mac a wall stands around it: it writes into its
+own temporary home alone, does not see yours, and reaches no other computer and no key. On Linux there is no such wall. A program that a block leaves at work is an
+error too. The wall is no prison, so read a change of a guide like a change of a test before you run it.
 A number in the text needs a link to the place it comes from. A text for people names no part of our plan and no number of a decision.
 
 ## Try the commands of the program

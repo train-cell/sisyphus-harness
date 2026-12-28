@@ -232,3 +232,86 @@ def test_the_marker_in_the_file_counts_before_the_end_elsewhere() -> None:
     blocks, _ = find_blocks(PATH, text, [Outside(PATH, "bash", "", "reason there")])
 
     assert blocks[0].arg == "here"
+
+
+@pytest.mark.parametrize(
+    "opening",
+    ["~~~bash", "````bash", "    ```bash", "1. ```bash", "> ```bash", "<pre>", "  <pre><code>"],
+)
+def test_a_fence_that_this_check_cannot_read_is_a_problem(opening: str) -> None:
+    """It is shown as code all the same, so whoever reads the guide types what stands in it."""
+    blocks, problems = find_blocks(PATH, f"Words.\n\n{opening}\n{BRAND['command']} bogus\n")
+
+    assert blocks == []
+    assert [(p.line, "write it with ``` at the beginning" in p.text) for p in problems] == [
+        (3, True)
+    ]
+
+
+@pytest.mark.parametrize("language", ["yaml", "fish", "tsx", "jsonc", "powershell", "output"])
+def test_a_language_that_this_check_does_not_know_is_a_problem(language: str) -> None:
+    """Otherwise a new name for a language would be a way around the check."""
+    _, problems = find_blocks(PATH, f"```{language}\n{BRAND['command']} bogus\n```\n")
+
+    assert [str(problem) for problem in problems] == [
+        f"{PATH}:1: this check does not know the language {language}"
+    ]
+
+
+def test_an_end_above_a_block_that_has_none_is_a_problem() -> None:
+    """Its author believes that something looks at it."""
+    _, problems = find_blocks(PATH, "<!-- check: run -->\n```rust\nfn main() {}\n```\n")
+
+    assert [str(problem) for problem in problems] == [
+        f"{PATH}:2: nothing looks at a rust block, so it can have no end"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("language", "shown"),
+    [
+        ("text", ""),
+        ("text", "…"),
+        ("text", "✓ …\n…"),
+        ("text", "good\n… : …"),
+        ("text", "good\n…a…"),
+        ("json", "{}"),
+        ("json", "[]"),
+        ("json", " {} "),
+    ],
+)
+def test_a_shows_block_that_any_output_would_fit_is_a_problem(language: str, shown: str) -> None:
+    text = (
+        "<!-- check: run -->\n```bash\nprogram doctor\n```\n"
+        f"<!-- check: shows -->\n```{language}\n{shown}\n```\n"
+    )
+
+    _, problems = find_blocks(PATH, text)
+
+    assert len(problems) == 1
+    assert "would fit" in problems[0].text
+
+
+@pytest.mark.parametrize("shown", ["✓ App folder   …", "…AGENTS.md…", "one\n…\nthree", "OK"])
+def test_dots_beside_words_and_between_lines_are_fine(shown: str) -> None:
+    text = (
+        "<!-- check: run -->\n```bash\nprogram doctor\n```\n"
+        f"<!-- check: shows -->\n```text\n{shown}\n```\n"
+    )
+
+    assert find_blocks(PATH, text)[1] == []
+
+
+@pytest.mark.parametrize("body", ["{0} doctor", "$ {0} doctor\n# words\n{0} web --port 0"])
+def test_commands_of_the_program_alone_are_compared_and_have_no_reason(body: str) -> None:
+    """Each of them has a help, so a reason would only be the easy way out."""
+    command = BRAND["command"]
+    text = "<!-- check: reason it needs a model -->\n```bash\n" + body.format(command) + "\n```\n"
+
+    _, problems = find_blocks(PATH, text)
+
+    assert [str(problem) for problem in problems] == [
+        f"{PATH}:2: commands of the program alone need no reason: compare them, with help WHY"
+    ]
+    mixed = text.replace("\n```\n", "\ngit status\n```\n")
+    assert find_blocks(PATH, mixed)[1] == []

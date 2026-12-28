@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import re
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 from doc_check.brand import BRAND
 from doc_check.clone import BUILD, SETUP, commands_of, scripts_of, walk
-from doc_check.home import new_home, remove_home
+from doc_check.home import TEST_KERNEL, new_home, remove_home
 
 INSTALL = f"""<!-- check: reason it takes minutes -->
 ```bash
@@ -28,6 +29,7 @@ say hello
 …/root hello
 ```
 """
+SECOND = "<!-- check: run timeout=60 -->\n```bash\n{}\n```\n"
 
 
 def test_the_scripts_are_the_blocks_in_their_order_and_know_the_alias_of_the_first() -> None:
@@ -105,6 +107,36 @@ def test_a_walk_stops_at_the_first_command_that_fails(
 
     assert len(problems) == 1
     assert "exit 1" in str(problems[0])
+
+
+def test_no_block_after_the_build_finds_the_kernel_that_was_built(
+    folders: tuple[Path, Path],
+) -> None:
+    """That one keeps keys in the keychain of whoever starts the walk. It is built, and the one for
+    tests takes its place before the next block, where the program looks for it."""
+    root, home = folders
+    built = ".cache/target/release/harness-kernel"
+    made = f"mkdir -p {Path(built).parent}; echo echo released > {built}; chmod +x {built}"
+    after = f'test "$(readlink {built})" = {TEST_KERNEL["HARNESS_KERNEL_BIN"]!r}'
+    text = INSTALL.replace(f"(source scripts/env.sh && {BUILD} --release)", f": {BUILD}; {made}")
+
+    for build in (True, False):
+        assert walk("README.md", text + SECOND.format(after), root, home, build) == [], build
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="only a Mac has this wall")
+def test_a_block_of_the_walk_changes_the_clone_and_nothing_beside_it(
+    folders: tuple[Path, Path],
+) -> None:
+    root, home = folders
+    beside = root.parent / "beside"
+
+    assert walk("README.md", INSTALL + SECOND.format("echo x > new"), root, home, False) == []
+    text = INSTALL + SECOND.format(f"echo x > {beside}")
+    problems = walk("README.md", text, root, home, False)
+
+    assert "not permitted" in str(problems[0])
+    assert (root / "new").exists() and not beside.exists()
 
 
 def test_the_readme_itself_can_be_walked() -> None:
