@@ -66,7 +66,11 @@ async function thinker(
   return server;
 }
 
-type Body = { readonly reasoning_effort?: string; readonly max_tokens?: number };
+type Body = {
+  readonly model: string;
+  readonly reasoning_effort?: string;
+  readonly max_tokens?: number;
+};
 const sent = (server: RawServer): Body[] =>
   server.seen.filter(({ body }) => body !== "").map(({ body }) => JSON.parse(body) as Body);
 const efforts = (server: RawServer) => sent(server).map((body) => body.reasoning_effort);
@@ -137,7 +141,7 @@ describe("the effort of a task", () => {
     expect(wrong.err).toContain('--effort is low, medium, high, xhigh, max, not "much"');
   });
 
-  it("goes to each agent of a team, also to the one that judges", async () => {
+  it("goes to each agent of a team", async () => {
     await shop.cli(["flags", "set", "orchestration.parallel", "on"]);
     const server = await thinker(THREE);
     const parts = ["--part", "one: write one/x.txt", "--part", "two: write two/x.txt"];
@@ -149,6 +153,61 @@ describe("the effort of a task", () => {
     expect(said.length).toBeGreaterThanOrEqual(2);
     expect(new Set(said)).toEqual(new Set(["high"]));
   });
+
+  it("becomes for whoever plans and looks at the change a level that their own model takes", async () => {
+    await shop.cli(["flags", "set", "orchestration.planned", "on"]);
+    const calm = { id: "calm", context_window: 128_000, efforts: ["low"] };
+    const write = JSON.stringify({ path: "δ.txt", text: "σωστό\n" });
+    const good = 'Το διάβασα.\n{"verdict": "good", "findings": []}';
+    const server = await thinker(
+      THREE,
+      [
+        openaiSse([{ content: "Γράψε στο δ.txt τη λέξη." }], "stop", USE),
+        openaiSse([piece(0, "c1", "write", write)], "tool_calls", USE),
+        DONE,
+        openaiSse([{ content: good }], "stop", USE),
+      ],
+      [calm],
+    );
+    const words = ["-m", "accept-edits", "--effort", "high", "--check", "true"];
+    const ran = await shop.cli([
+      ...["run", "Γράψε σωστό στο δ.txt", ...words],
+      ...["--plan-first", "--planner", "far/calm"],
+    ]);
+    await shop.cli(["flags", "set", "orchestration.planned", "off"]);
+    expect(ran.exit, ran.err).toBe(0);
+    expect(sent(server).map(({ model, reasoning_effort }) => [model, reasoning_effort])).toEqual([
+      ["calm", "low"],
+      ["thinker", "high"],
+      ["thinker", "high"],
+      ["calm", "low"],
+    ]);
+  });
+
+  it("is one that the new model takes when another one goes on, and the record of that run says which", async () => {
+    const calm = { id: "calm", context_window: 128_000, efforts: ["low"] };
+    const plain = { id: "plain", context_window: 128_000 };
+    const touch = JSON.stringify({ command: "touch ε.txt" });
+    const call = openaiSse([piece(0, "c1", "bash", touch)], "tool_calls", USE);
+    for (const [name, level] of [
+      ["calm", "low"],
+      ["plain", undefined],
+    ] as const) {
+      const server = await thinker(THREE, [call, DONE], [calm, plain]);
+      const run_id = await cutOff(shop, "Φτιάξε το ε.txt", undefined, ["--effort", "high"]);
+      const done = await shop.cli(["resume", run_id, "--model", `far/${name}`]);
+      expect(done.exit, done.err).toBe(0);
+      const all = sent(server).map((body) => [body.model, body.reasoning_effort]);
+      expect(all).toEqual([
+        ["thinker", "high"],
+        [name, level],
+      ]);
+      const { out } = await shop.cli(["inspect", run_id]);
+      expect(out).toContain(
+        `model far/${name}${level === undefined ? "\n" : ` · effort ${level}`}`,
+      );
+    }
+  }, 60_000);
 
   it("stays the one of a team when its program was killed and another one goes on", async () => {
     await shop.cli(["flags", "set", "orchestration.parallel", "on"]);
