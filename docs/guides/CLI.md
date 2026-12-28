@@ -60,6 +60,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `context [RUN]` | what fills the window of the model in the newest request of a run: the rules and tools, your words, the answers, what the tools answered, and what is still free |
 | `sessions export SESSION [FILE]` | one conversation as Markdown to read: what you said, the answers, the names of the calls, and how each task ended. `SESSION` is the beginning of an ID or `last`. It goes to standard output, or into a new file that only you can read; nothing is written over a file. Stored secrets and what has the form of a key are taken out, and what the tools answered is not in it. With `--json` it is data |
 | `sessions name SESSION NAME` | gives a conversation a name. `sessions` shows it, and `--session NAME` finds the conversation by it. `--remove` takes it away |
+| `sessions stats [--days N]` | runs, time, tokens, money and how they ended in the last N days (30 by default, 366 at most), by project and by model, all from the ledger. What nobody reported stays unknown and is never counted as 0. A model on this computer bills nothing, so its money is 0 for that reason. `--json` gives the numbers |
 | `init` | shows an `AGENTS.md` out of what the files of the project say, and writes it after a yes. No model is asked |
 | `import [FOLDER]` | shows what a project has for agents. Nothing is written or started |
 | `import home` | takes over your own instructions, skills and commands of other agents, item by item |
