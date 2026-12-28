@@ -20,19 +20,20 @@ TRIES = """
 import ctypes, json, os, socket, subprocess, sys
 home, free, out, port, listens, other = sys.argv[1:7]
 system = ctypes.CDLL(None, use_errno=True)
-def table(*names):
-    size, room = ctypes.c_size_t(1 << 22), ctypes.create_string_buffer(1 << 22)
+def table(most, *names):
+    size, room = ctypes.c_size_t(most), ctypes.create_string_buffer(most)
     asked = (ctypes.c_int * len(names))(*names)
     if system.sysctl(asked, len(names), room, ctypes.byref(size), None, 0):
         raise OSError("sysctl")
 def words_of_another():
     if sys.platform != "darwin":
         return open(f"/proc/{other}/environ").read()
-    table(1, 49, int(other))
+    # With the room of the other table, a Mac says no to everybody.
+    table(1 << 20, 1, 49, int(other))
 def all_programs():
     if sys.platform != "darwin":
         return os.stat(f"/proc/{other}")
-    table(1, 14, 0)
+    table(1 << 22, 1, 14, 0)
 def service():
     # The list of the users of this computer: a service that every program reaches.
     port = ctypes.c_uint32()

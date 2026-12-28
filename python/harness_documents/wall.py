@@ -85,8 +85,9 @@ def of_a_mac(program: Path, own: Iterable[Path]) -> tuple[str, ...]:
         "(version 1)(deny default)"
         # On a Mac a Python of a framework begins with a small program that starts the real one.
         f"(allow process-exec*{opened})"
-        # Nothing about processes is allowed, not even about itself: with a line for itself alone, a
-        # Mac gave it the arguments and the variables of the other programs as well.
+        # The first line does not close this one: without a line of its own, a Mac gives out the
+        # arguments and the variables of every program of the person.
+        "(deny process-info*)"
         f"(allow sysctl-read{values})"
         '(deny sysctl-read (sysctl-name-prefix "kern.proc"))'
         f"(allow file-read*{system}{opened})"
