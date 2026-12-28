@@ -187,7 +187,7 @@ describe("a server.json", () => {
     // One that nobody has to give is refused too, when it is given.
     const free = npm({ environmentVariables: [secret] });
     const typed = why({ packages: [free] }, { WEATHER_LOGIN: "hush-hush" });
-    expect(typed).toMatch(/WEATHER_LOGIN.*key/su);
+    expect(typed).toMatch(/needs a key: WEATHER_LOGIN/u);
     expect(typed).not.toContain("hush");
     // So is one inside of another text, and one that stands where nobody expects it.
     const remote = { type: "streamable-http", url: "https://mcp.example/mcp" };
@@ -203,6 +203,11 @@ describe("a server.json", () => {
       expect(inside).toMatch(/needs a key/u);
       expect(inside).not.toContain("hush");
     }
+    // A header that nobody has to send stays away with its key, and the server is taken.
+    const headers = [{ name: "X-Ticket", value: "is {ticket}", variables }];
+    const without = read({ remotes: [{ ...remote, headers }] });
+    expect(without.settings).toEqual({ type: "http", url: "https://mcp.example/mcp" });
+    expect(without.open).toEqual(["X-Ticket (a key, and none goes into this file)"]);
     const key = `sk-ant-api03-${"aB3".repeat(31)}AA`;
     const word = npm({ packageArguments: [{ type: "positional", valueHint: "folder" }] });
     const shown = why({ packages: [word] }, { folder: key });
