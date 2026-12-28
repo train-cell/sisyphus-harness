@@ -90,7 +90,7 @@ export class Workshop {
 
   /** `keepsSecrets` is for a scene with a word of the gate (`Changes`): its mark needs the key of the kernel. */
   static async open(
-    options: { readonly keepsSecrets?: boolean; readonly isSealed?: boolean } = {},
+    options: NonNullable<Parameters<typeof kernelHome>[0]> = {},
   ): Promise<Workshop> {
     return new Workshop(await kernelHome(options));
   }

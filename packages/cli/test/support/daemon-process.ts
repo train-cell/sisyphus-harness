@@ -17,6 +17,13 @@ export interface DaemonProcess {
   kill(): Promise<void>;
 }
 
+export interface DaemonPlace {
+  /** Words that go before the program, such as the ones of a wall. The process stays the one of the program. */
+  readonly behind?: readonly string[];
+  /** The program of another installation. */
+  readonly program?: string;
+}
+
 const ended = (child: ChildProcess): Promise<void> =>
   child.exitCode !== null || child.signalCode !== null
     ? Promise.resolve()
@@ -25,23 +32,22 @@ const ended = (child: ChildProcess): Promise<void> =>
 export async function startDaemon(
   env: Readonly<Record<string, string>>,
   words: readonly string[] = [],
+  { behind = [], program = PROGRAM }: DaemonPlace = {},
 ): Promise<DaemonProcess> {
   const { APP_HOME = "" } = env;
   const file = join(APP_HOME, `daemon-of-the-test-${process.hrtime.bigint()}.log`);
   const log = openSync(file, "a", 0o600);
-  const child = spawn(
-    process.execPath,
-    [PROGRAM, "daemon", "serve", "--look-ms", "200", ...words],
-    {
-      // The clock of the test has to be the clock of the program: a night belongs to a local day.
-      env: {
-        PATH: process.env.PATH ?? "",
-        TZ: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        ...env,
-      },
-      stdio: ["ignore", log, log],
+  const all = [process.execPath, program, "daemon", "serve", "--look-ms", "200", ...words];
+  const [first = "", ...rest] = [...behind, ...all];
+  const child = spawn(first, rest, {
+    // The clock of the test has to be the clock of the program: a night belongs to a local day.
+    env: {
+      PATH: process.env.PATH ?? "",
+      TZ: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      ...env,
     },
-  );
+    stdio: ["ignore", log, log],
+  });
   const read = () => readFileSync(file, "utf8");
   // It writes its state only when it holds the home.
   for (const until = Date.now() + LAST_MS; readState(APP_HOME)?.pid !== child.pid; ) {
