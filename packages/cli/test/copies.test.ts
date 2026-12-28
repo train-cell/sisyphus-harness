@@ -55,6 +55,21 @@ const inCopy = async (...words: string[]) => {
 const config = () => join(shop.at.home, "config", "copies.json");
 
 describe("copies", () => {
+  it("loses no name when several are given at the same moment", async () => {
+    const names = ["one", "two", "three", "four", "five"].map((name) => `cache/${name}`);
+    for (const name of names) put(`${name}/x`, "1\n");
+    const said = await Promise.all(names.map((name) => copies(name)));
+    expect(said.map(({ exit }) => exit)).toEqual(names.map(() => 0));
+    const kept = Object.values(JSON.parse(readFileSync(config(), "utf8"))) as string[][];
+    expect(kept.map((all) => [...all].sort())).toEqual([[...names].sort()]);
+    // And none comes back that was taken away meanwhile.
+    put("node_modules/x", "1\n");
+    const both = [copies("--remove", ...names.slice(0, 4)), copies("node_modules")];
+    expect((await Promise.all(both)).map(({ exit }) => exit)).toEqual([0, 0]);
+    const left = Object.values(JSON.parse(readFileSync(config(), "utf8"))) as string[][];
+    expect(left.map((all) => [...all].sort())).toEqual([["cache/five", "node_modules"]]);
+  });
+
   it("keeps the names for this project only, and takes one away again", async () => {
     put("node_modules/dep/index.js", "1\n");
     put("cache/x", "1\n");
