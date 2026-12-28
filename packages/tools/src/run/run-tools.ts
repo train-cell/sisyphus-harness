@@ -101,7 +101,7 @@ export class RunTools implements ToolHost, ToolGate {
       editTool(format, options.watch, options.documents !== undefined, reads),
       writeTool(options.watch, reads),
       {
-        ...(options.commits === undefined ? bash : commitsThrough(bash, options.commits)),
+        ...(options.commits === undefined ? bash : commitsThrough(bash, options.commits, kernel)),
         changes,
       },
       runStatusTool(kernel),

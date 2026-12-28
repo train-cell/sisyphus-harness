@@ -75,7 +75,7 @@ describe("a command that commits", () => {
     const look = {
       plan: { adds: [], message: "It's one" },
       ...{ folder: null, branch: "main", head: null, moves: 0, notStarted: [] },
-      ...{ tree: "1a2b3c4d5e6f7a8b", added: 62, removed: 0 },
+      ...{ tree: "1a2b3c4d5e6f7a8b", added: 62, removed: 0, reads: [] },
     };
     const files = Array.from({ length: 62 }, (_none, at) => ({ how: "A", path: `f${at}.txt` }));
     const few = askedCommit({ ...look, files: files.slice(0, 60) });
