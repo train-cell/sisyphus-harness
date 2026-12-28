@@ -53,6 +53,30 @@ describe("a condition", () => {
     for (const [text, parts] of some) expect(partsOf(text), text).toEqual({ ...NONE, ...parts });
   });
 
+  it("measures a command that stands there without backquotes, when nothing else can be meant", () => {
+    const commands = [
+      ...["python3 -m unittest -q", "npm run lint", "pnpm test", "cargo clippy --locked", "pytest"],
+      ...["go test ./...", "uv run pytest -q", "npx tsc --noEmit", "python3 tools/look.py"],
+    ];
+    for (const command of commands)
+      for (const text of [
+        `${command} passes`,
+        `το ${command} περνάει.`,
+        `the command ${command} is clean`,
+      ])
+        expect(partsOf(text), text).toEqual({ ...NONE, commands: [command] });
+    expect(partsOf("python3 -m unittest passes and a.md exists")).toEqual({
+      ...NONE,
+      commands: ["python3 -m unittest"],
+      files: ["a.md"],
+    });
+    const words = [
+      ...["python code works", "npm packages are green", "go runs", "make sure everything passes"],
+      ...["pytest", "npm run lint", "python3 -m unittest passes on Windows", "yarn is green"],
+    ];
+    for (const text of words) expect(partsOf(text), text).toEqual({ ...NONE, open: [text] });
+  });
+
   it("keeps for the model what no fixed check says whole", () => {
     const some: [string, string[]][] = [
       ["the tests pass on Windows", ["the tests pass on Windows"]],

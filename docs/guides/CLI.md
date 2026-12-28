@@ -288,7 +288,7 @@ sisyphus run --mode accept-edits --until "τα τεστ περνάνε, και �
 ```
 
 Before anything begins you read how the words were understood. A file that has to exist is looked at, a command in backquotes and the
-tests of the project are run. What is left is judged by a model that has not done the work and may change nothing. It is asked only
+tests of the project are run. Commands that are no sentence need no backquotes: `python3 -m unittest passes`, `npm run lint is clean`. What is left is judged by a model that has not done the work and may change nothing. It is asked only
 when everything else has passed, it cannot make up for a failed check, and the receipt calls its answer an opinion. What is missing goes
 back to the model that works, at most three times. The tests that were there when the task began have to stay as they were: a test that
 was changed, deleted or switched off counts as failed, also when it passes. New tests are welcome. When a test itself is wrong, open its
