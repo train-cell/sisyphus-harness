@@ -263,13 +263,13 @@ describe("a task that has the tests among its checks already", () => {
       project: { project_id: "proj", root: shop.root, display_name: "proj" },
       acceptance_checks: ids.map(checkOf),
     });
-  // stands in: a person who says yes to everything. What counts here is whether they are asked at all.
   const willing = () => {
     let asked = 0;
     const ask = async () => {
       asked += 1;
       return { yes: true } as const;
     };
+    // stands in: a person who says yes to everything. What counts here is whether they are asked at all.
     return { approver: { ask } satisfies Approver, times: () => asked };
   };
   const wordOn = (...ids: string[]) =>
@@ -307,6 +307,7 @@ describe("a task that has the tests among its checks already", () => {
     // stands in: the kernel, whose rules allow the command. What counts here is whether it is told to start it.
     const kernel = {
       check: async () => ({ verdict: "allow", rule_id, reason: "a test", ring: null }),
+      // stands in: the start of the tests. It must not come.
       command: async () => {
         started.push("npm test");
         throw new Error("it was started");
