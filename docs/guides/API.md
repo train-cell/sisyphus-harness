@@ -78,7 +78,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | `GET /api/v1/sessions/:id/events` | a signed-in session | no | none | none | no | no | stream of RunEvent | `ledger.session_get`, `run.list`, `run.events` | built |
 | `GET /api/v1/sessions/search` | a signed-in session | no | `q`, `project_id`, `session_id`, `branch`, `outcome`, `since`, `until`, `limit`, `cursor` | none | no | no | Page of EntryHit | `ledger.session_search` | built |
 | `POST /api/v1/sessions/:id/steer` | a signed-in session | no | none | `command_id`, `text` | yes | no | { run_id }: the words wait for this run, which reads them after its current call. A run that ends before that leaves them unread | `ledger.session_get`, `run.list`, `ledger.outbox_enqueue` | built |
-| `GET /api/v1/jobs` | a signed-in session | no | none | none | no | no | none | none | unavailable: the kernel has no method for background jobs (M1.8) |
+| `GET /api/v1/jobs` | a signed-in session | no | `session`, `limit` | none | no | no | { jobs: JobView[] }: the commands that run in the background, the newest first, with their session, their state, how they ended and how much they have printed | `jobs.list` | built |
 
 ## Approvals
 
@@ -206,8 +206,8 @@ other one is refused, so a slip of the pen never changes an answer.
 
 | Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/gateways/whatsapp/status` | a signed-in session | no | none | none | no | no | none | none | unavailable: the WhatsApp gateway is built with M6.4 |
-| `POST /api/v1/gateways/whatsapp/pair` | a session started at this computer | no | none | none | yes | no | none | none | unavailable: the WhatsApp gateway is built with M6.4 |
+| `GET /api/v1/gateways/whatsapp/status` | a session started at this computer | no | none | none | no | no | WhatsAppStatus: the switch, the numbers (only whether they are given), the library, the paired device, the connection, whether the account answers for the owner, the messages that wait, and the pairing that is under way with its code | `flags.get`, `trust.device_list`, `ledger.outbox_pending` | built |
+| `POST /api/v1/gateways/whatsapp/pair` | a session started at this computer | no | none | `command_id`, `stop` | yes | no | WhatsAppPairing: the pairing that has begun, or the one that is under way already. With `stop` it ends, and nothing of it is kept. A pairing that cannot begin is refused with the next step (409 ERR_PAIRING) | `flags.get` | built |
 
 ## Voice
 
@@ -215,7 +215,7 @@ other one is refused, so a slip of the pen never changes an answer.
 |---|---|---|---|---|---|---|---|---|---|
 | `GET /api/v1/voice` | a signed-in session | no | none | none | no | no | what the voice program has: the engines that are there and those that are not, what speaks each language, ffmpeg and the sandbox | none | built |
 | `POST /api/v1/voice/transcribe` | a signed-in session | yes | none | `command_id`, `sound` | yes | no | Heard: the words, or the code of why there are none; `sound` is a wav of at most a minute in base64 | none | built |
-| `POST /api/v1/voice/speak` | a signed-in session | no | none | none | yes | no | none | none | unavailable: text to speech (M6.3) joins the page with M6.4 |
+| `POST /api/v1/voice/speak` | a signed-in session | yes | none | `command_id`, `text`, `form` | yes | no | Spoken: the sound in base64 with its form (ogg or wav), or the code of why there is none. With `form` wav it is no Ogg | none | built |
 
 ## Telemetry and hardware
 

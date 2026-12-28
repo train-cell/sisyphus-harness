@@ -52,6 +52,11 @@ export interface Reply {
   readonly note?: string;
 }
 
+/** What came of a wish to hear a text. The text itself is there in both cases. */
+export type Said =
+  | { readonly kind: "sound"; readonly sound: Spoken; readonly note?: string }
+  | { readonly kind: "text"; readonly code: string; readonly note?: string };
+
 export interface VoiceOptions {
   readonly program: VoiceProgram;
   readonly flags: VoiceFlags;
@@ -124,20 +129,34 @@ export class Voice {
   /** The answer as text, and as sound when the chat wants it and a voice is there. */
   async reply(text: string, mode: VoiceMode, cameAsVoice: boolean): Promise<Reply> {
     if (answerMode(mode, cameAsVoice) === "text" || !this.#flags.isOn("speak")) return { text };
+    const said = await this.speak(text);
+    return {
+      text,
+      ...(said.kind === "sound" ? { sound: said.sound } : {}),
+      ...(said.note === undefined ? {} : { note: said.note }),
+    };
+  }
+
+  /** The sound of a text for whoever asks for it now, or the code and the words of why there is none. A page that plays no Ogg asks for `wav`. */
+  async speak(text: string, wanted: Spoken["form"] = "ogg"): Promise<Said> {
+    if (!this.#flags.isOn("speak")) return { kind: "text", code: "ERR_VOICE_OFF" };
     try {
-      const answer = await this.#program.ask("say", { text });
+      const answer = await this.#program.ask("say", {
+        text,
+        ...(wanted === "ogg" ? {} : { as_ogg: false }),
+      });
       const { data, form } = answer;
       if (typeof data !== "string" || (form !== "ogg" && form !== "wav")) {
         throw VoiceError.failed("the answer has another form");
       }
       const note = passedOver(answer, isGreek(text));
       const sound: Spoken = { form, data: new Uint8Array(Buffer.from(data, "base64")) };
-      return note === "" ? { text, sound } : { text, sound, note };
+      return note === "" ? { kind: "sound", sound } : { kind: "sound", sound, note };
     } catch (error) {
       const { code, el, en } = asVoiceError(error);
       // Nobody has to write anything here: the answer is there as text.
-      if (code === "ERR_VOICE_FAILED") return { text, note: isGreek(text) ? STAYS.el : STAYS.en };
-      return { text, note: isGreek(text) ? el : en };
+      const { el: greek, en: english } = code === "ERR_VOICE_FAILED" ? STAYS : { el, en };
+      return { kind: "text", code, note: isGreek(text) ? greek : english };
     }
   }
 

@@ -190,6 +190,23 @@ describe("an answer", () => {
     expect(await voice.reply("nameless", "audio", false)).toEqual({ text: "nameless", note: "no" });
   });
 
+  it("is spoken for a page that asks for it, in the form that it plays, or the code says why not", async () => {
+    const voice = speaking();
+    const said = async (form?: "wav") => {
+      const answer = await voice.speak("ναι", form);
+      return answer.kind === "sound"
+        ? [answer.sound.form, Buffer.from(answer.sound.data).toString()]
+        : answer;
+    };
+    expect(await said()).toEqual(["ogg", "ναι"]);
+    expect(await said("wav")).toEqual(["wav", "ναι"]);
+    expect(await voice.speak("nameless")).toEqual({
+      ...{ kind: "text", code: "ERR_VOICE_REQUEST", note: "no" },
+    });
+    const off = new Voice({ program: start(["/nowhere/at/all"]), flags: flags("hear") });
+    expect(await off.speak("ναι")).toEqual({ kind: "text", code: "ERR_VOICE_OFF" });
+  });
+
   it("says when another voice speaks than the one that was wanted first", async () => {
     const reply = await speaking().reply("other", "audio", false);
     expect(reply.sound?.form).toBe("wav");

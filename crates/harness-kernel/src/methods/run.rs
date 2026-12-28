@@ -354,10 +354,23 @@ pub fn list(context: &Context<'_>, params: &Value) -> Result<Value, KernelError>
     };
     let found =
         runs::page(&context.app.ledger, &of_caller, DEFAULT_RUNS).map_err(KernelError::from)?;
-    Ok(json!({"runs": to_value(&found.runs)?, "next_cursor": found.next_cursor}))
+    let mut told = Vec::with_capacity(found.runs.len());
+    for run in &found.runs {
+        let has_worker = run.has_worker().map_err(KernelError::from)?;
+        let mut shown = to_value(run)?;
+        shown["is_lost"] = json!(has_worker && is_lost(context.app, &run.run_id, run.lease_epoch));
+        told.push(shown);
+    }
+    Ok(json!({"runs": told, "next_cursor": found.next_cursor}))
 }
 
-/// `run.review`: what a person needs to decide: the run, its receipt if any, and its effects.
+/// Whether the program that should be at work on the run is gone: it has ended without a word, or was killed. Another one can take the run
+/// over then (`run.take_over`), or a person closes it. Without this it looks for ever as if somebody worked on it.
+fn is_lost(app: &App, run_id: &str, lease_epoch: i64) -> bool {
+    app.workers.lost(run_id, lease_epoch, Instant::now())
+}
+
+/// `run.review`: what a person needs to decide: the run, whether its worker is lost, its receipt if any, and its effects.
 pub fn review(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     only_keys(params, &["run_id"])?;
     let run_id = id_param(params, "run_id")?;
@@ -365,6 +378,7 @@ pub fn review(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
     let effects = effects::list_for_run(&context.app.ledger, run_id).map_err(KernelError::from)?;
     Ok(json!({
         "run": to_value(&record)?,
+        "is_lost": runs::has_worker(record.state) && is_lost(context.app, run_id, record.lease_epoch),
         "effects": to_value(&effects)?,
         "approvals": super::trust_approvals::questions(context, run_id)?,
     }))

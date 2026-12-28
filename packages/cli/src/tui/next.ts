@@ -3,7 +3,6 @@ import { readOwn, readProject } from "@harness/importers";
 import type { KernelClient } from "@harness/protocol";
 import { EFFORTS } from "@harness/router";
 import { SessionQueue, SessionTrees } from "@harness/runtime";
-import { OWN_TOOL_FLAGS } from "@harness/tools";
 import { PersonNeeded } from "../errors.ts";
 import type { Io } from "../io.ts";
 import { readModels } from "../models/settings.ts";
@@ -12,6 +11,7 @@ import { shortId } from "../runs.ts";
 import { type Cast, castFor } from "../team/cast.ts";
 import { wayText } from "../team/ways.ts";
 import type { Job } from "../work/begin.ts";
+import { outsideTools } from "../work/browser.ts";
 import { type Copy, copyFor, dropCopy, leftOut } from "../work/copy.ts";
 import { isOn, maySchedule, storedFlags } from "../work/flags.ts";
 import type { FoundProject } from "../work/project.ts";
@@ -160,8 +160,10 @@ async function castIn(given: Given, goal: string): Promise<Judged> {
   if (cast.way.plan !== null) tell(wayText(cast.way.choice, cast.planner, chosen.model.name));
   // In another mode the checks are other ones, and none of them asks a model.
   const acceptance_checks = mode === contract.mode ? contract.acceptance_checks : [];
-  const wantsBrowser = changes && isOn(OWN_TOOL_FLAGS.browser.flag_id, chosen.model.info.id, rows);
-  if (wantsBrowser && staysHome) note(`the browser is not there, ${AT_HOME}`);
+  const outside = outsideTools((flag) => isOn(flag, chosen.model.info.id, rows));
+  const wantsBrowser = changes && outside.length > 0;
+  if (wantsBrowser && staysHome)
+    for (const tool of outside) note(`${tool} is not there, ${AT_HOME}`);
   const tools = { hasBrowser: wantsBrowser && !staysHome, staysHome };
   if (!needsJudge({ mode, acceptance_checks }, rows)) return { ...cast, reviewer: null, ...tools };
   const judged = await withReviewer({ ...cast, file, localOnly, caps, note, signal });

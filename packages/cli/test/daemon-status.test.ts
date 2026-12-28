@@ -3,6 +3,8 @@
  * the jobs, the WhatsApp channel, and the nightly work. It says so in English and in Greek, and as JSON. Real kernel, real program: the channel
  * is the real `gateway` program in mock mode, which ends at once. Jobs that ran and questions that wait stand in `daemon-view.test.ts`.
  */
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { kernelBinary, killKernel } from "../../protocol/test/client/support/real-kernel.ts";
 import { type KernelHome, kernelHome } from "../../runtime/test/support/kernel-run.ts";
@@ -22,6 +24,7 @@ type Status = {
   channels: {
     name: string;
     on: boolean;
+    paired: boolean | null;
     running: boolean;
     pid: number | null;
     last_end: string | null;
@@ -63,7 +66,13 @@ describe("the status of each part of the lasting program", () => {
     const status = await statusOf();
     expect(status.scheduler).toMatchObject({ on: false, jobs: 0, last: null, next: null });
     expect(status.channels).toEqual([
-      expect.objectContaining({ name: "whatsapp", on: false, running: false, pid: null }),
+      expect.objectContaining({
+        name: "whatsapp",
+        on: false,
+        paired: null,
+        running: false,
+        pid: null,
+      }),
     ]);
     expect(status.nightly).toMatchObject({ on: false, last_end: null, next: null });
   });
@@ -96,7 +105,19 @@ describe("the status of each part of the lasting program", () => {
       last_end: expect.any(String),
       next: expect.any(String),
     });
-    expect(both(await run(["daemon", "status"]))).toContain("WhatsApp: on");
+    // On and kept, and still of no use to anybody: no phone is paired, and the next line says it with the way to do it.
+    expect(status.channels[0]?.paired).toBe(false);
+    const english = both(await run(["daemon", "status"]));
+    expect(english).toMatch(/WhatsApp: on.*\n {2}no phone is paired.*gateway whatsapp pair/);
+    expect(both(await run(["daemon", "status"], { env: greek }))).toMatch(
+      /WhatsApp: ανοιχτό.*\n {2}δεν έχει συνδεθεί τηλέφωνο.*gateway whatsapp pair/,
+    );
+    // stands in: what the messenger's own library writes once a phone has scanned the picture.
+    const session = join(at.home, "gateways", "whatsapp", "session");
+    mkdirSync(session, { recursive: true, mode: 0o700 });
+    writeFileSync(join(session, "creds.json"), '{"account":{"details":"x"}}', { mode: 0o600 });
+    expect((await statusOf()).channels[0]?.paired).toBe(true);
+    expect(both(await run(["daemon", "status"]))).not.toContain("no phone is paired");
     expect((await run(["flags", "set", "gateway.whatsapp", "off"])).exit).toBe(0);
     expect((await run(["daemon", "stop"])).exit).toBe(0);
   });

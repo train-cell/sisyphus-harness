@@ -37,6 +37,7 @@ export const TOOL_KINDS: Readonly<Record<string, Kind>> = {
   edit: "edit",
   write: "write",
   bash: "shell",
+  search: "search",
 };
 
 export const TOOLS_HELP = `  --tools LIST        only these tools: ${Object.keys(TOOL_KINDS).join(", ")}, for example read,bash. With none the model only answers`;

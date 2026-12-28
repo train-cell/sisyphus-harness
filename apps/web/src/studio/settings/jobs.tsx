@@ -1,11 +1,8 @@
 /**
  * Scheduled jobs (plan §13, H9, §14): the jobs that run by themselves at the times they are given. Each job shows its next moments on the
  * clock of its zone, its last run with a link to the run, the moments that were missed and what became of them, what it may do, and whether
- * it is paused. A new job is shown with its next moments before the yes, and saved only then. The background runs of the harness are another
- * thing, with their own page.
- *
- * No command runs the scheduler of the jobs yet (docs/guides/CRON.md, chunk M6.5), so the page says that nothing starts by itself. Whoever
- * builds the lasting program takes the notice away, or shows it only while that program does not work.
+ * it is paused. A new job is shown with its next moments before the yes, and saved only then. The commands that a run has left at work
+ * in the background stand below them (`background.tsx`). While the lasting program does not work, the page says that nothing starts by itself.
  */
 import type { SiteJob, SiteJobProposal, SiteJobRun } from "@harness/bff/wire";
 import { useState } from "react";
@@ -33,6 +30,7 @@ import {
 } from "../../ui/parts.tsx";
 import { exposed } from "../../ui/text.ts";
 import { useWords } from "../../words/index.ts";
+import { Background } from "./background.tsx";
 import { useSettingsWords } from "./words.ts";
 
 /** The address of the list. The changes of a job name it, so that the list is read again after each one. */
@@ -80,6 +78,9 @@ export default function JobsPage(_: PageProps) {
         </Part>
         <Part title={words.jobs.newJob} about={words.jobs.newAbout}>
           <NewJob />
+        </Part>
+        <Part title={words.background.title} about={words.background.about}>
+          <Background />
         </Part>
       </div>
     </Page>

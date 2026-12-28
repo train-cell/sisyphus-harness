@@ -37,6 +37,9 @@ const noAnchor = (name: string) =>
 /** Refusals that are an answer. Everything else means that the program is not there to answer. */
 const REFUSAL = /^ERR_(EDIT_|STALE_|DENIED$|APPROVAL_)/;
 
+/** What belongs to one edit, and what models have put beside the list of them. */
+const IN_AN_EDIT = ["from", "to", "after", "old", "text"];
+
 function anchored(code: Code): EditFormat {
   return {
     name: "anchored",
@@ -48,13 +51,16 @@ function anchored(code: Code): EditFormat {
       edits: listOf({ from: string, to: string, after: string, old: string, text: string }, "text"),
     },
     required: ["edits"],
-    explains: ({ edits }) => {
-      const all = Array.isArray(edits) ? edits : [];
-      const lacksText = all.some(
-        (edit) => typeof edit === "object" && edit !== null && !("text" in edit),
+    explains: ({ edits, ...beside }) => {
+      const all = (Array.isArray(edits) ? edits : []).filter(
+        (edit): edit is Values => typeof edit === "object" && edit !== null && !Array.isArray(edit),
       );
-      return lacksText
-        ? "the new lines go into text. to is the anchor of the last old line."
+      if (all.some((edit) => !("text" in edit)))
+        return "the new lines go into text. to is the anchor of the last old line.";
+      if (all.some((edit) => "digest" in edit))
+        return "digest stands beside path and edits, not in an edit.";
+      return IN_AN_EDIT.some((name) => name in beside)
+        ? "from, to, after, old and text stand in an edit of edits."
         : null;
     },
     async lines(file, range, signal) {
@@ -78,7 +84,8 @@ function anchored(code: Code): EditFormat {
       const marks = edits.flatMap(({ from, to, after }) => [from, to, after]).filter(isText);
       // Old text that stands in the file once is a place in any version of it. An anchor is one in the version that was read.
       if (values.digest !== undefined) mustBeFor(file, values.digest);
-      else if (marks.length > 0) throw wrong(`${DIGEST_IS}.`);
+      else if (marks.length > 0)
+        throw wrong(`an anchor needs the digest beside path and edits: ${DIGEST_IS}.`);
       const numbers = marks.filter((mark) => mark.startsWith(NUMBER));
       if (numbers.length > 0) return byNumbers(file, values.digest, edits);
       const parts = edits.map(partOf);

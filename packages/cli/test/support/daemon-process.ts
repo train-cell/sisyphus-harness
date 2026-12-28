@@ -33,7 +33,12 @@ export async function startDaemon(
     process.execPath,
     [PROGRAM, "daemon", "serve", "--look-ms", "200", ...words],
     {
-      env: { PATH: process.env.PATH ?? "", ...env },
+      // The clock of the test has to be the clock of the program: a night belongs to a local day.
+      env: {
+        PATH: process.env.PATH ?? "",
+        TZ: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        ...env,
+      },
       stdio: ["ignore", log, log],
     },
   );

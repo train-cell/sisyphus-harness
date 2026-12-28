@@ -3,6 +3,8 @@
 A run can open a web page, read it and take a picture of it. It does that with a Chromium of its own, without a window, and with one way to the
 network. The browser is off until you switch it on (plan H9, §6.2, §7.2).
 
+For the words of a page alone there is a smaller tool that starts no browser: [WEB.md](WEB.md).
+
 ## Use it
 
 ```

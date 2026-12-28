@@ -3,11 +3,12 @@
  * started nor how a run begins. So a run from the page is the same run as one from a terminal, and this package stays below the other.
  */
 import type { KernelClient, ModelLevel } from "@harness/protocol";
+import type { WhatsAppPairing, WhatsAppStatus } from "./channel-wire.ts";
 import type { RunCosts } from "./costs.ts";
 import type { Forks } from "./fork.ts";
 import type { RecordedNumbers } from "./metrics.ts";
 import type { ModelsNow } from "./models-now.ts";
-import type { ChangeNotShown, ChannelState, Heard } from "./phone-wire.ts";
+import type { ChangeNotShown, ChannelState, Heard, Spoken } from "./phone-wire.ts";
 import type {
   Begun,
   CommandLine,
@@ -200,6 +201,8 @@ export interface SiteDaemon {
   readonly channels: readonly {
     readonly name: string;
     readonly on: boolean;
+    /** Whether a phone is paired. Null while the channel is off, and when its part of the program is not there: then nobody has looked. */
+    readonly paired: boolean | null;
     readonly running: boolean;
     readonly pid: number | null;
     readonly last_end: string | null;
@@ -686,7 +689,17 @@ export interface Site {
   readonly voiceStatus?: () => Promise<SiteMemory<SiteVoice>>;
   /** What somebody has said in a recording of a phone, as the voice program hears it. Nothing is begun with it. */
   readonly hear?: (sound: Uint8Array) => Promise<Heard>;
-  /** How the channel to the owner's messenger stands. It opens no connection. */
+  /** The sound of an answer, from the same program, with the owner's switch for it. */
+  readonly say?: (text: string, form: "ogg" | "wav") => Promise<Spoken>;
+  /** All that the owner sees of the messenger channel. It opens no connection. Null: the plugin of the channel is not in this installation. */
+  readonly whatsApp?: () => Promise<WhatsAppStatus | null>;
+  /**
+   * Begins the pairing of the owner's phone, or gives the one that is under way. A text: why it cannot begin, with the next step. Null as above.
+   */
+  readonly pairWhatsApp?: () => Promise<WhatsAppPairing | string | null>;
+  /** Ends a pairing that is under way. Nothing of it is kept. */
+  readonly stopPairing?: () => Promise<WhatsAppPairing | null>;
+  /** How the channel to the owner's messenger stands, in one word. It opens no connection. */
   readonly channelState?: () => Promise<ChannelState>;
   /** A person pins a skill, puts it away or brings it back. A refusal is an error with the code of the curator. */
   readonly changeSkill?: (skill: string, change: SkillChange) => Promise<unknown>;

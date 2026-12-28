@@ -2,7 +2,7 @@
 import { createInterface } from "node:readline";
 
 for await (const line of createInterface({ input: process.stdin })) {
-  const { id, text } = JSON.parse(line);
+  const { id, text, as_ogg } = JSON.parse(line);
   if (text === "crash") process.exit(3);
   if (text === "hang") continue;
   if (text === "garbage") console.log("no json");
@@ -37,6 +37,9 @@ for await (const line of createInterface({ input: process.stdin })) {
     );
   else
     console.log(
-      JSON.stringify({ id, ok: { data: Buffer.from(text).toString("base64"), form: "ogg" } }),
+      JSON.stringify({
+        id,
+        ok: { data: Buffer.from(text).toString("base64"), form: as_ogg === false ? "wav" : "ogg" },
+      }),
     );
 }

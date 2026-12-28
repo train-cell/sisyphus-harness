@@ -1024,16 +1024,22 @@ export const TABLE: readonly Entry[] = [
     needs: ["site"],
     via: ["store.put_blob", "cron.register"],
   }),
-  row("GET", "/api/v1/gateways/whatsapp/status", "gateways", "session", {
+  // Neither row sends a message, and only the second one opens a connection: the pairing that the owner begins.
+  row("GET", "/api/v1/gateways/whatsapp/status", "gateways", "local", {
     scope: "person",
-    answer: "none",
-    missing: "the WhatsApp gateway is built with M6.4",
+    answer:
+      "WhatsAppStatus: the switch, the numbers (only whether they are given), the library, the paired device, the connection, whether the account answers for the owner, the messages that wait, and the pairing that is under way with its code",
+    needs: ["site"],
+    via: ["flags.get", "trust.device_list", "ledger.outbox_pending"],
   }),
   row("POST", "/api/v1/gateways/whatsapp/pair", "gateways", "local", {
     scope: "person",
+    body: ["command_id", "stop"],
     command: true,
-    answer: "none",
-    missing: "the WhatsApp gateway is built with M6.4",
+    answer:
+      "WhatsAppPairing: the pairing that has begun, or the one that is under way already. With `stop` it ends, and nothing of it is kept. A pairing that cannot begin is refused with the next step (409 ERR_PAIRING)",
+    needs: ["site"],
+    via: ["flags.get"],
   }),
   // The engines of the voice program that are there and those that are not. Asking starts none of them and gives no sound.
   row("GET", "/api/v1/voice", "voice", "session", {
@@ -1057,9 +1063,12 @@ export const TABLE: readonly Entry[] = [
   }),
   row("POST", "/api/v1/voice/speak", "voice", "session", {
     scope: "person",
+    mobile: true,
+    body: ["command_id", "text", "form"],
     command: true,
-    answer: "none",
-    missing: "text to speech (M6.3) joins the page with M6.4",
+    answer:
+      "Spoken: the sound in base64 with its form (ogg or wav), or the code of why there is none. With `form` wav it is no Ogg",
+    needs: ["site"],
   }),
 
   // Telemetry and hardware
@@ -1230,9 +1239,12 @@ export const TABLE: readonly Entry[] = [
     via: ["ledger.session_get", "run.list", "ledger.outbox_enqueue"],
   }),
   row("GET", "/api/v1/jobs", "sessions", "session", {
+    query: ["session", "limit"],
     scope: "person",
-    answer: "none",
-    missing: KERNEL_NO("background jobs (M1.8)"),
+    answer:
+      "{ jobs: JobView[] }: the commands that run in the background, the newest first, with their session, their state, how they ended and how much they have printed",
+    needs: ["system"],
+    via: ["jobs.list"],
   }),
   row("GET", "/api/v1/autopromote", "evolution", "local", {
     scope: "person",

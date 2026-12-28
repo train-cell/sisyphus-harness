@@ -28,6 +28,7 @@ const PHONE_ROWS: readonly string[] = [
   "POST /api/v1/approvals/:id/deny",
   "GET /api/v1/mobile/status",
   "POST /api/v1/voice/transcribe",
+  "POST /api/v1/voice/speak",
   "GET /api/v1/files/diff",
 ];
 

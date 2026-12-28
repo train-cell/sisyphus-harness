@@ -26,6 +26,65 @@ fn take_over(client: &mut Client, command: &str, run_id: &str) -> Value {
     )
 }
 
+/// What the list and the view of one run say about its worker. They have to say the same.
+fn is_told_as_lost(client: &mut Client, run_id: &str) -> bool {
+    let listed = ok(client.call("run.list", json!({})));
+    let of_list = listed["runs"].as_array().unwrap().iter();
+    let of_list = of_list.clone().find(|run| run["run_id"] == run_id).unwrap()["is_lost"].clone();
+    let one = ok(client.call("run.review", json!({"run_id": run_id})));
+    assert_eq!(of_list, one["is_lost"], "{run_id}: {listed}");
+    of_list.as_bool().unwrap()
+}
+
+#[test]
+fn a_run_whose_program_is_gone_is_told_as_lost_and_no_other() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut system = system(&home);
+    let gone = worker(&home, &submitted(&mut system, "run-gone"));
+    let mut at_work = worker(&home, &submitted(&mut system, "run-at-work"));
+    let mut waits = worker(&home, &submitted(&mut system, "run-waits"));
+    let mut ended = worker(&home, &submitted(&mut system, "run-ended"));
+    ok(waits.call("run.append_event", moves("run-waits", "running")));
+    ok(waits.call("run.append_event", moves("run-waits", "waiting_input")));
+    ok(ended.call("run.append_event", moves("run-ended", "running")));
+    ok(system.call(
+        "run.cancel",
+        json!({"run_id": "run-ended", "command_id": "end", "reason": "user_cancelled"}),
+    ));
+    let all = ["run-gone", "run-at-work", "run-waits", "run-ended"];
+    for run_id in all {
+        assert!(
+            !is_told_as_lost(&mut system, run_id),
+            "{run_id} has just begun"
+        );
+    }
+
+    drop((gone, waits, ended));
+    assert!(
+        !is_told_as_lost(&mut system, "run-gone"),
+        "a program can lose its connection and come back at once"
+    );
+    std::thread::sleep(GRACE + Duration::from_secs(1));
+    let lost = all.map(|run_id| is_told_as_lost(&mut system, run_id));
+    assert_eq!(lost, [true, false, false, false]);
+    // The kernel would give away exactly the one that it tells as lost.
+    let refused = take_over(&mut system, "take-1", "run-at-work");
+    assert_eq!(code_of(&refused), "ERR_WORKER_ALIVE", "{refused}");
+    let taken = ok(take_over(&mut system, "take-2", "run-gone"));
+    assert!(
+        !is_told_as_lost(&mut system, "run-gone"),
+        "somebody has it again"
+    );
+
+    // The program of the lease before is still there, or comes back. That says nothing about the new one.
+    let new = worker(&home, &token_of(&json!({"result": taken})));
+    drop(new);
+    std::thread::sleep(GRACE + Duration::from_secs(1));
+    assert!(is_told_as_lost(&mut system, "run-gone"));
+    ok(at_work.call("run.append_event", moves("run-at-work", "running")));
+}
+
 #[test]
 fn a_silent_worker_with_a_connection_keeps_its_run_and_a_lost_one_loses_it() {
     let home = Home::new();

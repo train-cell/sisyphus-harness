@@ -3,8 +3,10 @@ import type { Command } from "./command.ts";
 import { acp } from "./commands/acp.ts";
 import { away, awayOff, awayOn, awayStatus } from "./commands/away.ts";
 import { benchHardware } from "./commands/bench.ts";
+import { benchLower } from "./commands/bench-lower.ts";
 import { benchModel } from "./commands/bench-model.ts";
 import { cancel } from "./commands/cancel.ts";
+import { checkChanges } from "./commands/check-changes.ts";
 import { evalCompare } from "./commands/compare.ts";
 import { costs } from "./commands/costs.ts";
 import { evolveCritic } from "./commands/critic.ts";
@@ -25,7 +27,7 @@ import { gatewayHook, gatewayHooks, gatewayUnhook } from "./commands/gateway-hoo
 import { gatewayAnswer, gatewayQuestions } from "./commands/gateway-questions.ts";
 import { gatewayRevoke, gatewayToken, gatewayTokens } from "./commands/gateway-tokens.ts";
 import { gatewayWhatsapp } from "./commands/gateway-whatsapp.ts";
-import { history, sessions } from "./commands/history.ts";
+import { history } from "./commands/history.ts";
 import { hooks, hooksApprove, hooksWithdraw } from "./commands/hooks.ts";
 import { importHome, importProject } from "./commands/import.ts";
 import { explain, inspect } from "./commands/inspect.ts";
@@ -44,6 +46,7 @@ import { rewind } from "./commands/rewind.ts";
 import { rollback } from "./commands/rollback.ts";
 import { run, workOn } from "./commands/run.ts";
 import { sandbox, sandboxClose, sandboxOpen } from "./commands/sandbox.ts";
+import { sessions } from "./commands/sessions.ts";
 import { traceExport } from "./commands/trace.ts";
 import { watch } from "./commands/watch.ts";
 import { web } from "./commands/web.ts";
@@ -62,6 +65,7 @@ export const COMMANDS: readonly Command[] = [
   devicesDisallow,
   devicesRemove,
   review,
+  checkChanges,
   approve,
   deny,
   cancel,
@@ -140,6 +144,7 @@ export const COMMANDS: readonly Command[] = [
   keyDelete,
   benchHardware,
   benchModel,
+  benchLower,
   rewind,
   rollback,
   ...EVOLVING,

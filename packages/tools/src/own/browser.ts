@@ -74,7 +74,7 @@ export interface BrowserDesk {
   picture(size: PictureSize, signal: AbortSignal): Promise<KeptPicture>;
 }
 
-const requestFor = (target: string): ActionRequest => ({
+export const requestFor = (target: string): ActionRequest => ({
   permission: "network_connect",
   tool_class: "browser",
   target,
@@ -167,7 +167,10 @@ function mustBeOpen({ at }: BrowserDesk): string {
   throw new ToolError("ERR_BROWSER_NO_PAGE", "no page is open. Open one first", "none");
 }
 
-function framed(piece: { readonly [name: string]: JsonValue }, after: string[] = []): Outcome {
+export function framed(
+  piece: { readonly [name: string]: JsonValue },
+  after: string[] = [],
+): Outcome {
   return { ok: true, text: [HEAD, lineOfData(piece), ...after].join("\n"), value: piece };
 }
 
@@ -195,7 +198,7 @@ function openedText({ ok, url, title, reason, refused }: OpenedPage): Outcome {
   };
 }
 
-function readText({ url, title, text, links, isCut }: ReadPage, from: number): Outcome {
+export function readText({ url, title, text, links, isCut }: ReadPage, from: number): Outcome {
   // Whole letters: the half of one is a sign that nobody can read.
   const letters = [...text];
   let words = letters.slice(from, from + MOST_LETTERS);

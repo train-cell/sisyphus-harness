@@ -1,5 +1,5 @@
-/** `history` and `sessions`: what was done on this computer, and what the harness has changed in itself, the newest first. */
-import { BRAND, type MethodResults, type RunSummary } from "@harness/protocol";
+/** `history`: what was done on this computer, and what the harness has changed in itself, the newest first. */
+import { BRAND, type RunSummary } from "@harness/protocol";
 import { numberOf, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
@@ -8,12 +8,11 @@ import { changesText } from "../history/changes.ts";
 import { newest } from "../history/commands.ts";
 import { languageOf } from "../history/language.ts";
 import { wordsIn } from "../history/words.ts";
-import { shortId } from "../runs.ts";
+import { shortId, stateWords } from "../runs.ts";
 import { type Look, localTime, table } from "../show/look.ts";
-import { TRIAL_SURFACE } from "../work/begin.ts";
 
-const USUAL = 20;
-const MOST = 500;
+export const USUAL = 20;
+export const MOST = 500;
 /** What is or was in use, or can still come. The rest shows `--changes`. */
 const SEEN = new Set([
   "awaiting_approval",
@@ -23,7 +22,7 @@ const SEEN = new Set([
   "promoted",
   "rolled_back",
 ]);
-const LIST = { limit: { type: "string" }, project: { type: "string" } } as const;
+export const LIST = { limit: { type: "string" }, project: { type: "string" } } as const;
 
 export const history: Command = {
   name: "history",
@@ -83,38 +82,13 @@ Look closer: ${BRAND.command} explain RUN, or ${BRAND.command} evolve show CHANG
   },
 };
 
-export const sessions: Command = {
-  name: "sessions",
-  places: [],
-  options: LIST,
-  summary: "the conversations of this computer, the last used first",
-  help: `  --project ID    only this project
-  --limit N       at most N sessions (${USUAL})`,
-  async run(invocation) {
-    const { given, output, kernel, look } = invocation;
-    const limit = limitOf(invocation);
-    if (!kernel.hasHome) return empty(invocation, { sessions: [] });
-    const project_id = textOf(given, "project");
-    const { sessions } = await (await kernel.system()).call("ledger.session_list", {
-      ...(project_id === undefined ? {} : { project_id }),
-      limit: MOST,
-    });
-    // The kernel keeps a conversation for each trial too, and nobody has talked in it.
-    const talks = sessions.filter(({ surface }) => surface !== TRIAL_SURFACE);
-    const found = { sessions: talks.slice(0, limit) };
-    if (found.sessions.length === 0) return empty(invocation, { sessions: [] });
-    output.result(found, () => sessionsText(found, look));
-    return EXIT.success;
-  },
-};
-
-function limitOf({ given }: Invocation): number {
+export function limitOf({ given }: Invocation): number {
   const limit = numberOf(given, "limit") ?? USUAL;
   if (limit < 1 || limit > MOST) throw new UsageError(`--limit takes 1 to ${MOST}`);
   return limit;
 }
 
-function empty({ output }: Invocation, value: unknown): ExitCode {
+export function empty({ output }: Invocation, value: unknown): ExitCode {
   output.result(value, () => `Nothing here yet. Begin with: ${BRAND.command} run "…"`);
   return EXIT.success;
 }
@@ -123,26 +97,16 @@ export function runsText(runs: readonly RunSummary[], look: Look): string {
   const rows = runs.map((run) => [
     shortId(run),
     localTime(run.created_at),
-    signOf(run.state) + run.state.replaceAll("_", " "),
+    signOf(run) + stateWords(run),
     run.goal,
   ]);
   return table(rows, look.width);
 }
 
-function signOf(state: RunSummary["state"]): string {
+export function signOf({ state, is_lost }: Pick<RunSummary, "state" | "is_lost">): string {
+  if (is_lost) return "? ";
   if (state === "succeeded") return "✓ ";
   if (state === "failed" || state === "budget_exhausted") return "✗ ";
   if (state === "cancelled") return "- ";
   return state.startsWith("waiting") || state === "reconciling" ? "? " : "· ";
-}
-
-function sessionsText({ sessions }: MethodResults["ledger.session_list"], look: Look): string {
-  const rows = sessions.map((one) => [
-    one.session_id.slice(0, 20),
-    localTime(one.updated_at),
-    one.status,
-    one.mode.replaceAll("_", " "),
-    one.repo_root ?? one.project_id ?? "no project",
-  ]);
-  return table(rows, look.width);
 }

@@ -20,9 +20,10 @@ export const useRun = (runId: string | null) =>
     LOOK_EVERY_MS,
   );
 
-/** What a run does now. A run that has asked its person waits, whatever it was doing. */
-export const doingOf = ({ run, approvals }: PhoneRunView, words: Words): string => {
-  const state = approvals.questions.length > 0 ? "waiting_approval" : run.state;
+/** What a run does now. A run that has asked its person waits, whatever it was doing. One without a program does nothing any more. */
+export const doingOf = ({ run, is_lost, approvals }: PhoneRunView, words: Words): string => {
+  const isAsking = approvals.questions.length > 0;
+  const state = isAsking ? "waiting_approval" : is_lost ? "gone" : run.state;
   return words.runStates[state] ?? state;
 };
 

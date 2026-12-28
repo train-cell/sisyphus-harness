@@ -4,17 +4,51 @@ import { join } from "node:path";
 import { parseStrict } from "@harness/protocol";
 import type { Given } from "../arguments.ts";
 import { UsageError } from "../errors.ts";
+import type { NoticeSetting } from "./notice.ts";
 
 export const TERMINAL_FILE = "config/terminal.json";
+
+/** The acts that have a key today, in the order of the screen. */
+export const ACTS = ["cancel", "suspend", "changes", "leave"] as const;
+export type Act = (typeof ACTS)[number];
+
+/** The facts that the lines around the conversation can show today, in the order they have. */
+export const FACTS = [
+  "project",
+  "branch",
+  "mode",
+  "background",
+  "model",
+  "locality",
+  "tokens",
+  "money",
+  "turn",
+  "time",
+  "context",
+] as const;
+export type Fact = (typeof FACTS)[number];
 
 export interface TerminalSettings {
   readonly banner: boolean;
   readonly reduced_motion: boolean;
   /** The wheel scrolls. Without it the terminal itself selects text. */
   readonly mouse: boolean;
+  /** The sign when it is the person's turn. */
+  readonly notice: NoticeSetting;
+  /** The key of each act. */
+  readonly keys: Readonly<Record<Act, string>>;
+  /** The facts of the line at the bottom, in this order. */
+  readonly line: readonly Fact[];
 }
 
-export const DEFAULTS: TerminalSettings = { banner: true, reduced_motion: false, mouse: true };
+export const DEFAULTS: TerminalSettings = {
+  banner: true,
+  reduced_motion: false,
+  mouse: true,
+  notice: "bell",
+  keys: { cancel: "escape", suspend: "ctrl+z", changes: "ctrl+o", leave: "ctrl+d" },
+  line: [...FACTS],
+};
 
 export async function readTerminalSettings(appHome: string): Promise<TerminalSettings> {
   let text: string;
@@ -27,6 +61,24 @@ export async function readTerminalSettings(appHome: string): Promise<TerminalSet
   return settingsIn(text);
 }
 
+const NOTICES: readonly NoticeSetting[] = ["none", "bell", "terminal"];
+/** A key that a terminal sends for the name: a letter with control, and escape. */
+const KEY = /^ctrl\+[a-z]$|^escape$/;
+/** These have a meaning that no file may take: a terminal sends the same sign for the first four as for the key beside them. */
+const TAKEN: Readonly<Record<string, string>> = {
+  "ctrl+h": "a terminal sends the same for Backspace",
+  "ctrl+i": "a terminal sends the same for Tab",
+  "ctrl+j": "a terminal sends the same for a new line",
+  "ctrl+m": "a terminal sends the same for Enter",
+  "ctrl+c": "it always stops the task and leaves the program",
+};
+
+/** A key as it is called on the screen: Esc, Ctrl-X. */
+export const keyName = (key: string): string =>
+  key === "escape"
+    ? "Esc"
+    : key.replace(/^ctrl\+(.)$/, (_all, sign: string) => `Ctrl-${sign.toUpperCase()}`);
+
 function settingsIn(text: string): TerminalSettings {
   let value: unknown;
   try {
@@ -36,11 +88,58 @@ function settingsIn(text: string): TerminalSettings {
   }
   if (typeof value !== "object" || value === null || Array.isArray(value))
     throw wrong("it is no object");
-  for (const [name, one] of Object.entries(value)) {
+  const given = value as Record<string, unknown>;
+  for (const [name, one] of Object.entries(given)) {
     if (!Object.hasOwn(DEFAULTS, name)) throw wrong(`"${name}" means nothing here`);
+    if (name === "notice") continue;
+    if (name === "keys" || name === "line") continue;
     if (typeof one !== "boolean") throw wrong(`${name} is true or false`);
   }
-  return { ...DEFAULTS, ...(value as Partial<TerminalSettings>) };
+  const notice = given.notice ?? DEFAULTS.notice;
+  if (!NOTICES.includes(notice as NoticeSetting))
+    throw wrong(`notice is none, bell or terminal, not ${JSON.stringify(notice)}`);
+  return {
+    ...DEFAULTS,
+    ...(given as Partial<TerminalSettings>),
+    notice: notice as NoticeSetting,
+    keys: keysIn(given.keys),
+    line: lineIn(given.line),
+  };
+}
+
+function keysIn(value: unknown): Readonly<Record<Act, string>> {
+  const given = value ?? {};
+  if (typeof given !== "object" || Array.isArray(given)) throw wrong("keys is an object");
+  const keys: Record<Act, string> = { ...DEFAULTS.keys };
+  for (const [act, key] of Object.entries(given)) {
+    if (!(ACTS as readonly string[]).includes(act))
+      throw wrong(`"${act}" is no act: the acts are ${ACTS.join(", ")}`);
+    if (typeof key !== "string" || !KEY.test(key))
+      throw wrong(
+        `${JSON.stringify(key)} is no key for ${act}: take escape, or ctrl+ and a letter`,
+      );
+    const why = TAKEN[key];
+    if (why !== undefined) throw wrong(`${key} cannot be the key for ${act}: ${why}`);
+    keys[act as Act] = key;
+  }
+  for (const [index, act] of ACTS.entries()) {
+    const other = ACTS.find((name, at) => at > index && keys[name] === keys[act]);
+    if (other !== undefined) throw wrong(`${act} and ${other} both have ${keys[act]}`);
+  }
+  return keys;
+}
+
+function lineIn(value: unknown): readonly Fact[] {
+  if (value === undefined) return [...FACTS];
+  if (!Array.isArray(value)) throw wrong("line is a list of facts");
+  const seen = new Set<string>();
+  for (const fact of value) {
+    if (!(FACTS as readonly string[]).includes(String(fact)))
+      throw wrong(`"${String(fact)}" is no fact of the line: the facts are ${FACTS.join(", ")}`);
+    if (seen.has(String(fact))) throw wrong(`${String(fact)} twice in the line`);
+    seen.add(String(fact));
+  }
+  return value as Fact[];
 }
 
 const wrong = (why: string): UsageError => new UsageError(`${TERMINAL_FILE}: ${why}`);
@@ -55,7 +154,7 @@ export interface Preferences {
 export function preferencesOf(
   given: Pick<Given, "noBanner" | "plain">,
   env: Readonly<Record<string, string | undefined>>,
-  file: TerminalSettings,
+  file: Pick<TerminalSettings, "banner" | "reduced_motion" | "mouse">,
 ): Preferences {
   const asked = env.REDUCED_MOTION ?? "";
   return {

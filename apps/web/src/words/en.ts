@@ -103,6 +103,7 @@ export const en = {
     waiting_approval: "Waits for your answer",
     paused: "Paused",
     reconciling: "Not known what became of a change",
+    gone: "Its program has ended without a word",
     succeeded: "Done",
     failed: "Failed",
     cancelled: "Stopped",
@@ -130,6 +131,20 @@ export const en = {
   } as Readonly<Record<string, string>>,
 
   /** The line in which a person speaks to a run. */
+  speak: {
+    read: "Read it aloud",
+    stop: "Stop the voice",
+    waits: "This computer makes the sound.",
+    beginning: "Only the beginning is read, because the text is long.",
+    failed: {
+      ERR_VOICE_OFF:
+        "The voice for answers is switched off. You turn it on in the settings, under Voice.",
+      ERR_SPEECH_NONE:
+        "There is no voice for this text on this computer. The settings say which voices are there.",
+      ERR_TOO_MANY: "Another answer is being read. Wait until it ends.",
+      otherwise: "The voice does not work now. The answer stays as text.",
+    } as Readonly<Record<string, string>> & { readonly otherwise: string },
+  },
   say: {
     toRun: "Tell the run something",
     toSession: "Go on in this session",
@@ -416,6 +431,7 @@ export const en = {
     waiting_input: "Answer in the terminal:",
     paused: "Go on in the terminal:",
     reconciling: "Go on in the terminal:",
+    gone: "What it has done is still there. Another program can go on with it, in the terminal:",
     succeeded:
       "Look at the changes. They are in the folder of the project and in no commit, so you decide what becomes of them. In the terminal:",
     succeededApart:

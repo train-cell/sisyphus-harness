@@ -88,7 +88,7 @@ function Shown({ view, followed, refetch, runs, isBox, onRun, onClose }: ShownPr
           <>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <p className="min-w-0 flex-1 basis-32 font-medium">
-                <Now run={run} doing={followed.timeline.doing} waiting={waiting} />
+                <Now view={view} doing={followed.timeline.doing} waiting={waiting} />
               </p>
               {!isOver && (
                 <Stop run={run} onStopped={look} onOver={() => heading.current?.focus()} />

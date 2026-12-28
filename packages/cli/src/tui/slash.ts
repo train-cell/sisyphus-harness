@@ -5,9 +5,10 @@
 import { BRAND } from "@harness/protocol";
 import type { Command } from "../command.ts";
 import { cancel } from "../commands/cancel.ts";
+import { checkChanges } from "../commands/check-changes.ts";
 import { doctor } from "../commands/doctor.ts";
 import { flags } from "../commands/flags.ts";
-import { history, sessions } from "../commands/history.ts";
+import { history } from "../commands/history.ts";
 import { hooks } from "../commands/hooks.ts";
 import { explain, inspect } from "../commands/inspect.ts";
 import { learn, learnOff, learnOn, learnYes } from "../commands/learn.ts";
@@ -15,6 +16,7 @@ import { models, modelsFind, modelsUse } from "../commands/models.ts";
 import { modelsAdd } from "../commands/models-add.ts";
 import { review } from "../commands/review.ts";
 import { sandbox } from "../commands/sandbox.ts";
+import { sessions } from "../commands/sessions.ts";
 import { COMMANDS } from "../commands.ts";
 import { grow } from "../grow/grow.ts";
 import { evolve, evolveApprove, evolveReject, evolveShow, undo } from "../history/commands.ts";
@@ -22,6 +24,7 @@ import { cells, wrapped } from "../show/look.ts";
 import * as acts from "./acts.ts";
 import * as decide from "./decide.ts";
 import type { Desk } from "./desk.ts";
+import { ACTS, type Act, DEFAULTS, keyName } from "./settings.ts";
 
 export interface Slash {
   /** One word, or two. */
@@ -36,6 +39,22 @@ export interface Slash {
 }
 
 const RUN = "[RUN]";
+
+const ACT_WORDS: Readonly<Record<Act, string>> = {
+  cancel: "stops the task (once more leaves)",
+  suspend: "back to the shell, when no task works here",
+  changes: "opens or closes what was changed",
+  leave: "leaves, when the line is empty",
+};
+
+function keysText(keys: Readonly<Record<Act, string>>): string {
+  const rows = ACTS.map((act) => `${keyName(keys[act])}  ${ACT_WORDS[act]}`);
+  return [
+    ...rows,
+    "Ctrl-C always stops the task, and once more leaves.",
+    'They are set in config/terminal.json under keys, for example {"keys": {"cancel": "ctrl+x"}}.',
+  ].join("\n");
+}
 
 /** A command of the command line, whose answer becomes a page. Without a word it is about the run on the screen. */
 const page = (from: Command, name = from.name): Slash => ({
@@ -63,7 +82,7 @@ export const SLASH: readonly Slash[] = [
     name: "help",
     takes: "",
     summary: "the keys and the commands",
-    run: (desk) => desk.view.page("help", helpText(desk.front.look().width)),
+    run: (desk) => desk.view.page("help", helpText(desk.front.look().width, desk.keys)),
   },
   {
     name: "mode",
@@ -89,6 +108,18 @@ export const SLASH: readonly Slash[] = [
     summary:
       "when the next task is done: files, commands and tests are measured, a model judges the rest",
     run: (desk, _words, rest) => acts.until(desk, rest),
+  },
+  {
+    name: "keys",
+    takes: "",
+    summary: "the keys of this screen, and where they are set",
+    run: (desk) => desk.view.page("keys", keysText(desk.keys)),
+  },
+  {
+    name: "again",
+    takes: "[EVERY WORDS | off]",
+    summary: "the same words again after each pause, once a task has ended: 1m, 30m, 2h",
+    run: (desk, _words, rest) => desk.setAgain(rest),
   },
   {
     name: "budget",
@@ -200,6 +231,7 @@ export const SLASH: readonly Slash[] = [
   },
   page(sessions),
   pageOfRun(review),
+  page(checkChanges, "check"),
   pageOfRun(explain),
   pageOfRun(inspect),
   pageOfRun(cancel),
@@ -293,19 +325,22 @@ export function completionsOf(texts: readonly OwnText[]): Completion[] {
   return [...SLASH.map(({ name, takes, summary }) => ({ name, takes, summary })), ...own];
 }
 
-const KEYS: readonly (readonly [string, string])[] = [
+const keysOf = (keys: Readonly<Record<Act, string>>): readonly (readonly [string, string])[] => [
   ["Enter", "send. While a task works, it reads the words after its current step"],
   ["Tab", "while a task works: keep the words for after it. Else: complete a name"],
   ["Shift-Enter", "a new line. Ctrl-J and \\ before Enter do the same"],
-  ["Esc", "stop the task. Once more: leave. Ctrl-C does the same"],
-  ["Ctrl-Z", "back to the shell when no task works here. fg brings this back"],
-  ["Ctrl-O", "open or close what was changed"],
+  [keyName(keys.cancel), "stop the task. Once more: leave. Ctrl-C does the same"],
+  [keyName(keys.suspend), "back to the shell when no task works here. fg brings this back"],
+  [keyName(keys.changes), "open or close what was changed"],
   ["PageUp, PageDown", "read back and forth"],
   ["Up, Down", "what you have sent before"],
   ["y  n  l", "at a question: yes, no, look closer. Or 1, 2, 3"],
 ];
 
-export function helpText(width: number): string {
+export function helpText(
+  width: number,
+  keys: Readonly<Record<Act, string>> = DEFAULTS.keys,
+): string {
   const rows = (all: readonly (readonly [string, string])[]) => {
     const names = Math.max(...all.map(([name]) => cells(name))) + 2;
     if (width - names < 28)
@@ -320,7 +355,7 @@ export function helpText(width: number): string {
   const commands = SLASH.map(({ name, summary }) => [`/${name}`, summary] as const);
   return [
     "Keys",
-    ...rows(KEYS),
+    ...rows(keysOf(keys)),
     "",
     "Commands",
     ...rows(commands),

@@ -14,6 +14,7 @@ import type { ModelsNow } from "./models-now.ts";
 import type { PhoneStanding } from "./phone-wire.ts";
 import type { SiteMemoryProblem, SiteModelView, SiteProviderView } from "./ports.ts";
 
+export * from "./channel-wire.ts";
 export * from "./phone-wire.ts";
 
 export const API_VERSION = 1;
@@ -137,6 +138,8 @@ export interface QuestionList extends OpenApprovals {
 
 export interface RunView {
   readonly run: Run;
+  /** Its program should be at work and is gone. */
+  readonly is_lost: boolean;
   /** The branch on which the run works, or null when nobody has written it down. */
   readonly branch: string | null;
   readonly effects: readonly EffectRecord[];

@@ -4,7 +4,7 @@
  * a line. The kernel and both listeners are real; the picture is read by a reader of the tests, not by the library that has drawn it.
  */
 
-import type { BrowserContext, Locator, Page } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
 import { PAGE_FOLDER, type PageFile, readPage } from "../../../packages/bff/src/page.ts";
 import type { WebServer } from "../../../packages/bff/src/server.ts";
 import { CSRF_HEADER } from "../../../packages/bff/src/wire.ts";
@@ -13,7 +13,7 @@ import { Lab } from "../../../packages/bff/test/support/lab.ts";
 import { ALL, closeServers, Browser as Signed } from "../../../packages/bff/test/support/web.ts";
 import { expect, isAccessible, prefers, signIn, test } from "./support/pages.ts";
 import { homeOf, pairPhone, wordsFor } from "./support/phone.ts";
-import { readCode } from "./support/qr-read.ts";
+import { readPicture } from "./support/qr-read.ts";
 
 test.use({ ignoreHTTPSErrors: true });
 
@@ -33,23 +33,6 @@ test.describe("the pairing of a phone", () => {
     await lab.close();
   });
 
-  /** What a camera reads in the picture: each square of it, as it is drawn. */
-  async function readPicture(picture: Locator): Promise<string> {
-    const { side, path } = await picture.evaluate((svg) => ({
-      side: Number(svg.getAttribute("viewBox")?.split(" ")[2]),
-      path: svg.querySelector("path")?.getAttribute("d") ?? "",
-    }));
-    const dark = new Set(
-      [...path.matchAll(/M(\d+) (\d+)h1v1h-1z/g)].map(([, x, y]) => `${y} ${x}`),
-    );
-    const border = Math.min(...[...dark].map((one) => Number(one.split(" ")[0])));
-    // A camera needs four light squares around the code.
-    expect(border).toBeGreaterThanOrEqual(4);
-    return readCode(
-      (row, column) => dark.has(`${row + border} ${column + border}`),
-      side - 2 * border,
-    );
-  }
   const addressesOf = (phone: Page): string[] => {
     const asked: string[] = [];
     phone.on("request", (request) => asked.push(request.url()));

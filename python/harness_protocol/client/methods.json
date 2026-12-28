@@ -12441,6 +12441,9 @@
                 },
                 "updated_at": {
                   "t": "str"
+                },
+                "is_lost": {
+                  "t": "bool"
                 }
               }
             }
@@ -12667,6 +12670,9 @@
           "run": {
             "t": "contract",
             "name": "Run"
+          },
+          "is_lost": {
+            "t": "bool"
           },
           "effects": {
             "t": "list",
