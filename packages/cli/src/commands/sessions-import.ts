@@ -9,7 +9,7 @@ import { UsageError } from "../errors.ts";
 import { EXIT } from "../exit.ts";
 import { giveName, nameIn } from "../names.ts";
 import { count, fit } from "../show/look.ts";
-import { bringIn, toldIn } from "../work/brought.ts";
+import { bringIn, firstWords, toldIn } from "../work/brought.ts";
 import { chooseProject } from "../work/choose.ts";
 
 const MOST_BYTES = 32 << 20;
@@ -33,10 +33,11 @@ there is allowed here. The files of the project are not in it. Of a very long co
     const wanted = textOf(given, "name");
     if (wanted !== undefined) nameIn(wanted);
     const project = await chooseProject(invocation, textOf(given, "project"), "");
-    const brought = await bringIn(await kernel.system(), project, told);
+    const system = await kernel.system();
+    const brought = await bringIn(system, project, told);
     const { session_id, tasks, left_out } = brought;
     if (wanted !== undefined) await giveName(kernel.appHome, session_id, wanted);
-    else await nameByWords(kernel.appHome, session_id, told[0]?.said ?? "");
+    else await nameByWords(kernel.appHome, session_id, await firstWords(system, told));
     output.result(brought, () =>
       [
         `Here it is ${session_id}, with ${count(tasks, "task")}. To go on with it:`,
@@ -62,11 +63,14 @@ async function textAt(place: string, typed: string): Promise<string> {
   }
 }
 
-/** So that the person finds it in the list. A name that is taken, or that is none, is no reason to leave the conversation out. */
+/** So that the person finds it in the list. Many begin with the same words. Words that are no name are no reason to leave the conversation out. */
 async function nameByWords(appHome: string, id: string, words: string): Promise<void> {
-  try {
-    await giveName(appHome, id, fit(words.replace(/\s+/gu, " ").trim(), NAME_LETTERS));
-  } catch (error) {
-    if (!(error instanceof UsageError)) throw error;
-  }
+  const name = fit(words.replace(/\s+/gu, " ").trim(), NAME_LETTERS);
+  for (const more of ["", " (2)", " (3)", " (4)", " (5)"])
+    try {
+      await giveName(appHome, id, `${name}${more}`);
+      return;
+    } catch (error) {
+      if (!(error instanceof UsageError)) throw error;
+    }
 }
