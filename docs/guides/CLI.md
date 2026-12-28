@@ -219,7 +219,7 @@ not on the list of known harmless ones is asked about, and key files stay closed
 **A copy that is ready to work in.** A copy of `--mode worktree` has only what stands in a commit, so installed packages are missing.
 [`copies node_modules`](#what-a-copy-of-the-project-has) brings such a folder into each new copy, and that is enough for most projects. When something has to
 be done there too, name a command for your project in `config/worktrees.json` of the app folder. It runs in every new copy before the run begins, after the
-folders have come, also for `fork --files`:
+folders have come, also for `fork --files`. For a task in parts it runs once, and each part gets what it has made where git leaves it out:
 
 <!-- check: parse -->
 ```json config/worktrees.json

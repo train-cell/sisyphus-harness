@@ -178,19 +178,61 @@ describe("a task in a copy", () => {
 });
 
 describe("the command that gets a copy ready", () => {
-  it("finds there what was brought, and what it makes is there too", async () => {
-    put("node_modules/dep/index.js", "1\n");
-    expect((await copies("node_modules")).exit).toBe(0);
-    const command = "cp node_modules/dep/index.js node_modules/dep/ready.js";
+  const isReadyWith = (command: string, ...allowed: string[]) => {
     const file = { [realpathSync(shop.root)]: command };
     writeFileSync(join(shop.at.home, "config", "worktrees.json"), JSON.stringify(file), {
       mode: 0o600,
     });
-    new OwnerRules(shop.at.home).command("allow", ["cp"]);
+    const rules = new OwnerRules(shop.at.home);
+    for (const program of allowed) rules.command("allow", [program]);
+  };
+
+  it("finds there what was brought, and what it makes is there too", async () => {
+    put("node_modules/dep/index.js", "1\n");
+    expect((await copies("node_modules")).exit).toBe(0);
+    isReadyWith("cp node_modules/dep/index.js node_modules/dep/ready.js", "cp");
     await shop.modelSays([says(text("Έτοιμο."))]);
     const ran = await inCopy("--check", "test -f node_modules/dep/ready.js");
     expect(ran.exit, ran.err).toBe(0);
     expect(existsSync(shop.inProject("node_modules/dep/ready.js"))).toBe(false);
+  });
+
+  it("is the way that the person has chosen, so no other one is proposed", async () => {
+    put("node_modules/dep/index.js", "1\n");
+    isReadyWith("mkdir node_modules", "mkdir");
+    await shop.modelSays([says(text("Έτοιμο."))]);
+    const ran = await inCopy();
+    expect(ran.exit, ran.err).toBe(0);
+    expect(existsSync(join(ran.folder, "node_modules"))).toBe(true);
+    expect(flat(ran)).not.toContain("the copy has no node_modules");
+  });
+
+  it("leaves no copy when its file is wrong, and nothing was copied for it", async () => {
+    isReadyWith("");
+    const ran = await inCopy();
+    expect([ran.exit, ran.err.includes("worktrees.json")]).toEqual([2, true]);
+    expect(worktrees()).toBe(1);
+  });
+
+  it("works once for a task in parts, and each part has what it has made", async () => {
+    isReadyWith("mkdir -p cache && cp a.txt cache/made.txt", "mkdir", "cp");
+    await switchOn(shop, "parallel");
+    const { player } = await shop.modelSays([
+      partOf("part-1", bash("cat cache/made.txt > one/x.txt", "l1")),
+      partOf("part-2", writes("two/x.txt", "δύο\n")),
+      partOf("part-1", says(text("Έτοιμο το ένα."))),
+      partOf("part-2", says(text("Έτοιμο το δύο."))),
+    ]);
+    put("one/y.txt", "1\n");
+    shop.git("add", "one");
+    commit("a place for the first part");
+    const parts = ["--part", "one: ένα", "--part", "two: δύο"];
+    const check = ["--check", "grep -q ένα one/x.txt && test -f cache/made.txt"];
+    const ran = await shop.cli(["run", "Δύο", "-m", "accept-edits", ...parts, ...check]);
+    expect(ran.exit, flat(ran)).toBe(0);
+    expect(player.requests.map(({ matched }) => matched)).toEqual([true, true, true, true]);
+    expect(flat(ran).split("the copy gets ready")).toHaveLength(2);
+    expect(flat(ran)).not.toContain("git ignores");
   });
 });
 

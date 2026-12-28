@@ -25,7 +25,7 @@ import { usesBelow } from "../runs.ts";
 import { RunApprover } from "../work/approver.ts";
 import { Opened, type WorkOptions, type WorkResult } from "../work/assemble.ts";
 import type { Job } from "../work/begin.ts";
-import { fillerFor } from "../work/bring.ts";
+import { fillerFor, readyIn } from "../work/bring.ts";
 import { changedIn } from "../work/changed.ts";
 import { CommandChecks } from "../work/checks.ts";
 import { flagsFor } from "../work/flags.ts";
@@ -128,7 +128,7 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
         },
         stop,
       ),
-    stage: await stageOf(system, run, given?.choice.way ?? null, { appHome, note }),
+    stage: await stageOf(system, run, given?.choice.way ?? null, { appHome, note, env }),
     hands: ({ until }) => {
       hands = new KernelHands({
         around: {
@@ -168,7 +168,7 @@ async function stageOf(
   system: System,
   run: Run,
   way: WayChoice["way"] | null,
-  { appHome, note }: Pick<WorkOptions, "appHome" | "note">,
+  { appHome, note, env }: Pick<WorkOptions, "appHome" | "note"> & Pick<LeadOptions, "env">,
 ) {
   const { session_id, contract } = run;
   const { root } = contract.project;
@@ -176,8 +176,10 @@ async function stageOf(
   const { worktree_path, git_branch, repo_root } = session;
   const isOurs =
     worktree_path === root && repo_root !== root && git_branch?.startsWith(`${BRAND.command}/`);
-  if (isOurs === true && git_branch !== null && repo_root !== null)
-    return new Stage(root, git_branch, fillerFor(appHome, repo_root, note));
+  if (isOurs === true && git_branch !== null && repo_root !== null) {
+    const ready = await readyIn(appHome, repo_root, root, env);
+    return new Stage(root, git_branch, fillerFor(appHome, repo_root, note, ready));
+  }
   if (way !== null && needsParts(way))
     throw new NotAvailable(
       "parts of a task come together in a copy of the project, and there is none",
