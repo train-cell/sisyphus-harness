@@ -107,11 +107,13 @@ describe("a style of the answers", () => {
 
   it("refuses a name that is none before anything begins, and says it when a chosen one has gone", async () => {
     const server = await shop.scene([says(text("Ναι."))]);
-    for (const name of ["../SOUL", "gone", ""]) {
+    put("SOUL.md", "Μίλα μου στον ενικό.");
+    for (const name of ["../../SOUL", "gone", ""]) {
       const refused = await run("--style", name, "Τι κάνει;");
       expect([name, refused.exit]).toEqual([name, 2]);
     }
     expect(server.player.requests).toHaveLength(0);
+    rmSync(join(shop.at.home, "SOUL.md"));
     put("config/styles/mine.md", "Γράψε σε στίχους.");
     const one = await fresh();
     await one.desk.submit("/style mine --standard");
@@ -154,6 +156,17 @@ describe("/style", () => {
     await until(() => one.desk.task === null && server.player.requests.length === 2);
     expect(one.desk.sessionId).not.toBe(first);
     expect(systemOf(server, -1)).toContain("Γράψε σε στίχους.");
+  });
+
+  it("waits for the first task that really begins", async () => {
+    await shop.scene([says(text("Ναι."))]);
+    shop.models({ default: null, providers: [] });
+    const one = await fresh();
+    await one.desk.submit("/style short");
+    await one.desk.submit("ένα");
+    expect(one.givenBack).toEqual(["ένα"]);
+    await one.desk.submit("/status");
+    expect(one.of("page").at(-1)?.text).toMatch(/style +short/u);
   });
 
   it("speaks Greek, and says what it takes", async () => {

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
 import { lookOf } from "../../src/show/look.ts";
-import { DARK, faintIn, LIGHT, ratioOf } from "../../src/show/palette.ts";
+import { DARK, faintIn, LIGHT, ratioOf, toneOf } from "../../src/show/palette.ts";
 import { colorsIn, readTheme, themesOf } from "../../src/tui/theme-files.ts";
 import { Workshop } from "../support/workshop.ts";
 import { Opened } from "./support/desk.ts";
@@ -67,6 +67,9 @@ describe("a theme", () => {
     }
     expect(ratioOf("#000000", "#ffffff")).toBeCloseTo(21, 5);
     expect(ratioOf("#777777", "#ffffff")).toBeCloseTo(4.48, 2);
+    // Never as the number that would be enough.
+    const almost = { ...LIGHT, background: "#ffffff", bad: toneOf("#777777") };
+    expect(faintIn(almost)).toEqual([{ name: "bad", ratio: "4.4" }]);
   });
 
   it("is refused with its line when the file is wrong", () => {
