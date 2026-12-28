@@ -12,6 +12,7 @@ from pathlib import Path
 from archive import sha256_of
 from contents import Member, plan
 from harness_protocol.brand_generated import COMMAND
+from once import folder_of_the_check, is_the_check, made_once
 from parts import Parts, make_the_rest
 from release import build, write_archive
 
@@ -25,25 +26,39 @@ SMALL = ("bin/", "release.json", "brand.toml", "packages/cli/")
 @cache
 def debug_kernel() -> Path:
     """The debug kernel, up to the sources: one built before a migration was added would migrate to
-    the old schema and fail the trial. Cargo does nothing when the build is current."""
+    the old schema and fail the trial. The check has built it already, and nobody may build while
+    its tests run: cargo puts the program in its place anew also when nothing has changed."""
+    kernel = DEBUG_PROGRAMS / "harness-kernel"
+    if is_the_check():
+        return kernel
     command = ["cargo", "build", "--offline", "--locked", "--bin", "harness-kernel"]
     subprocess.run(
         [*command, "--bin", "harness-code"], cwd=ROOT, check=True, capture_output=True, text=True
     )
-    return DEBUG_PROGRAMS / "harness-kernel"
+    return kernel
 
 
-@cache
 def whole_release(folder: Path) -> tuple[Path, dict[str, Path], Parts]:
     """The parts of a release and the release that is packed from them: everything that a person
-    gets, with programs that were built for tests. The real programs take minutes to build."""
-    parts = folder / "parts"
-    (parts / "bin").mkdir(parents=True)
-    kernel = debug_kernel()
-    for name in ("harness-kernel", "harness-code"):
-        shutil.copy2(kernel.with_name(name), parts / "bin" / name)
-    make_the_rest(ROOT, parts)
-    found = Parts(
+    gets, with programs that were built for tests. The real programs take minutes to build. All
+    files of one check share it, and nobody writes into it; without a check it lies in `folder`."""
+    place = (folder_of_the_check() or folder) / "whole"
+
+    def make(empty: Path) -> dict[str, Path]:
+        parts = empty / "parts"
+        (parts / "bin").mkdir(parents=True)
+        kernel = debug_kernel()
+        for name in ("harness-kernel", "harness-code"):
+            shutil.copy2(kernel.with_name(name), parts / "bin" / name)
+        make_the_rest(ROOT, parts)
+        return build(ROOT, parts_in(parts), empty / "release", version="0.1.0")
+
+    dist = made_once(place, make)
+    return place / "parts", dist, parts_in(place / "parts")
+
+
+def parts_in(parts: Path) -> Parts:
+    return Parts(
         kernel=parts / "bin" / "harness-kernel",
         code=parts / "bin" / "harness-code",
         modules=parts / "modules",
@@ -51,13 +66,16 @@ def whole_release(folder: Path) -> tuple[Path, dict[str, Path], Parts]:
         page=parts / "page",
         page_modules=parts / "page-modules",
     )
-    return parts, build(ROOT, found, folder / "release", version="0.1.0"), found
 
 
-@cache
 def next_release(folder: Path) -> dict[str, Path]:
     """The same parts as the release after it: what a person upgrades to."""
-    return build(ROOT, whole_release(folder)[2], folder / "next", version="0.1.1")
+    parts = whole_release(folder)[2]
+
+    def make(empty: Path) -> dict[str, Path]:
+        return build(ROOT, parts, empty / "release", version="0.1.1")
+
+    return made_once((folder_of_the_check() or folder) / "next", make)
 
 
 @cache
