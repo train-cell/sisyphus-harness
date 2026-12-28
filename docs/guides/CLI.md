@@ -218,7 +218,8 @@ A tool server that is a program on this computer starts only with your yes, and 
 
 **Questions.** At a terminal the run asks you and waits. Without one it never says yes by itself: the action is not done, and the exit
 code is 3 when the task needed it. With `--wait-minutes N` it waits so long for an answer from another terminal. A detached run waits
-60 minutes when you name no number:
+60 minutes when you name no number. A yes that you gave while a run was cut off counts when it goes on with `resume`, once and for that
+command:
 
 ```bash
 sisyphus run --detach --wait-minutes 30 "Bring the dependencies up to date"
