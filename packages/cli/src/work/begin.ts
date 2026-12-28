@@ -223,12 +223,12 @@ export interface Earlier {
   readonly home: string | null;
 }
 
-/** The conversation that somebody wants to go on with: by its ID, or the last one of the project. */
-export async function earlier(
+/** The conversation that somebody has named by the beginning of its ID, or the last one of the project. */
+export async function conversationOf(
   system: KernelClient,
   typed: string | null,
   projectId: string,
-): Promise<Earlier> {
+): Promise<MethodResults["ledger.session_get"]> {
   const { sessions } = await system.call("ledger.session_list", {
     ...(typed === null ? { project_id: projectId } : {}),
     limit: 500,
@@ -251,6 +251,16 @@ export async function earlier(
   }
   if (second !== undefined)
     throw new UsageError(`"${typed}" is the beginning of ${like.length} sessions. Type more of it`);
+  return session;
+}
+
+/** The conversation that somebody wants to go on with: by its ID, or the last one of the project. */
+export async function earlier(
+  system: KernelClient,
+  typed: string | null,
+  projectId: string,
+): Promise<Earlier> {
+  const session = await conversationOf(system, typed, projectId);
   refuseJobTalk(session);
   const tree = await new SessionTrees(system).read(session.session_id);
   if (tree.openRuns.length > 0) {

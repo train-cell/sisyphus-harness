@@ -39,6 +39,7 @@ import { hooks, hooksApprove, hooksWithdraw } from "./commands/hooks.ts";
 import { importHome, importProject } from "./commands/import.ts";
 import { init } from "./commands/init.ts";
 import { explain, inspect } from "./commands/inspect.ts";
+import { instructions } from "./commands/instructions.ts";
 import { jobs, jobsRead, jobsStop } from "./commands/jobs.ts";
 import { keyDelete, keySet, keyStatus } from "./commands/key.ts";
 import { learn, learnOff, learnOn, learnYes } from "./commands/learn.ts";
@@ -53,6 +54,7 @@ import {
 import { models, modelsAlias, modelsFind, modelsTokens, modelsUse } from "./commands/models.ts";
 import { modelsAdd } from "./commands/models-add.ts";
 import { modelsCheck } from "./commands/models-check.ts";
+import { modelsPrices } from "./commands/models-prices.ts";
 import { evalPilot } from "./commands/pilot.ts";
 import { placesAdd, placesList, placesRemove } from "./commands/places.ts";
 import {
@@ -77,6 +79,7 @@ import { sessions } from "./commands/sessions.ts";
 import { sessionsArchive } from "./commands/sessions-archive.ts";
 import { sessionsExport } from "./commands/sessions-export.ts";
 import { sessionsFind } from "./commands/sessions-find.ts";
+import { sessionsImport } from "./commands/sessions-import.ts";
 import { sessionsName } from "./commands/sessions-name.ts";
 import { sessionsStats } from "./commands/sessions-stats.ts";
 import { sessionsTree } from "./commands/sessions-tree.ts";
@@ -122,6 +125,8 @@ export const COMMANDS: readonly Command[] = [
   sessions,
   sessionsExport,
   init,
+  instructions,
+  sessionsImport,
   sessionsName,
   sessionsArchive,
   sessionsFind,
@@ -179,6 +184,7 @@ export const COMMANDS: readonly Command[] = [
   models,
   modelsFind,
   modelsAdd,
+  modelsPrices,
   modelsCheck,
   modelsTokens,
   modelsUse,
