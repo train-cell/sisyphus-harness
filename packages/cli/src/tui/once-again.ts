@@ -37,7 +37,8 @@ export async function retry(desk: Desk, words: readonly string[]): Promise<void>
     throw new UsageError(`/retry takes --yes or --keep, not "${words.join(" ")}"`);
   const first = await taskHere(desk);
   const { run_id, session_id, contract } = first;
-  if (word !== "--keep" && (await broughtBack(desk, [run_id, ...words])) === null)
+  const said = word === "--keep" ? "" : await broughtBack(desk, [run_id, ...words]);
+  if (said === null)
     return desk.say(
       "nothing was changed yet. /retry --yes brings these files back and sends the same words again, /retry --keep sends them with the files as they are",
     );
@@ -49,6 +50,8 @@ export async function retry(desk: Desk, words: readonly string[]): Promise<void>
   desk.view.note(
     `once more from before that task. The first try stays: /session ${session_id.slice(0, 20)}`,
   );
+  // The page went with the old conversation, and it names what stays because the person has changed it.
+  if (said !== "" && said !== NOTHING) desk.view.page("rewind", said);
   await desk.begin(contract.goal);
 }
 
