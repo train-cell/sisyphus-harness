@@ -84,6 +84,10 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `hooks` | the hooks that are here, and which of them run |
 | `hooks approve ID` | lets one hook run |
 | `hooks withdraw ID` | lets it run no more |
+| `folders` | what your project folders may start by themselves, as you have said, and what has changed since |
+| `folders allow [FOLDER]` | shows what a folder starts and asks whether it may. Only at a terminal |
+| `folders refuse [FOLDER]` | keeps the tests and the servers of a folder off |
+| `folders withdraw [FOLDER]` | takes your answer back, so that the next task there asks again. It works for a folder that has gone, too |
 | `plugin try FOLDER GOAL` | checks a plugin folder with the kit, and has its tools in a conversation that counts nothing as use |
 | `plugin add FOLDER --license TEXT` | shows what a plugin of somebody else may do, asks, and puts it into the store as a candidate. It is not in use then |
 | `plugin look PLACE [NAME]` | shows what a folder with plugins of somebody else holds, only read ([HUB.md](HUB.md)): what each may do, and what you should know first |
@@ -196,6 +200,8 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `skills archive NAME` | puts a skill away, with every byte of it. No task gets it until you bring it back |
 | `skills restore NAME` | brings back a skill that you or the harness has put away, as it was |
 | `rules` | your own permission rules in `config/rules.toml`, and whether the kernel takes the file |
+| `rules allow COMMAND` | allows commands like this one from now on, after you have seen the rule. Only at a terminal |
+| `rules withdraw ID` | takes such a yes back. A rule that you have written yourself stays |
 | `rules check [FILE]` | whether a draft of such a file is right, and with `--command TEXT` which rule a command would meet. The kernel judges, no command is run and nothing is written. 0 when the file is right, 1 when it is not |
 | `config [WORDS]` | every setting: the switches, the model, the limits, the interface and the files, or only the ones with these words. Each with its value, where that is written, and what changes it. A file that can have an address or the name of a key in it is only named |
 | `config set KEY VALUE` | changes a switch or the model of the next runs, as `flags set` and `models use` do. For any other setting it says in which file it stands and writes nothing |
@@ -363,6 +369,38 @@ command is refused, so look at a draft first: `rules check draft.toml --command 
 would meet and what it says. The kernel judges it in a folder that goes away: nothing is run and nothing counts yet. In the mode `ask`
 everything that changes something is asked about, whatever a rule allows, and then the answer shows both.
 
+**Always for commands like this.** At a question about a command there can be a third answer: `a` (`always`, or `πάντα`). It gives no yes yet. It shows
+the rule that it would write into `config/rules.toml`, line by line, and asks once more. After that the task goes on, and such a command asks no
+more, in every project of yours and in tasks that may change files (`accept-edits`, `worktree`). What it allows still runs in the sandbox. The kind is
+narrow: `make docs` is that one job and nothing behind it, `cargo fmt --all` is `cargo fmt` with other words, but with no option that leads to other
+settings or folders. There is no third answer where one line could not say what else would be allowed: more than one command, a shell, a script by its
+path, a program that starts others, deletes, fetches or installs. It is not there in the mode `ask`, for a job in the background, or for what only you may
+allow each time, such as a push, and it is never there for a model, an editor or a phone. `rules` lists these rules, their names begin with
+`always-`, and `rules withdraw ID` takes one back:
+
+<!-- check: help only a person at a terminal can say yes -->
+```bash
+sisyphus rules allow "make docs"
+sisyphus rules
+sisyphus rules withdraw always-make-docs
+```
+
+**A folder of somebody else.** A project can bring MCP servers (`.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`) and tests, and both are programs. Its
+tests are the check of a task, and the rules allow `npm test`, `pnpm test`, `yarn test`, `cargo test` and `go test` without a question. So before
+the first task that would start them you are asked once for this folder. The question shows everything that the folder starts: the program of each server, and the
+scripts behind the tests. Nothing of it has started then, and no model was asked.
+
+- **Yes** counts for exactly these programs and scripts. When one of them changes, you are asked again; a new version of a package asks nothing. It stands
+  for the name of a command and its scripts, not for every file that the tests then run: those run in the sandbox. A server runs outside of it, so it
+  still asks at each start.
+- **No** keeps the servers of the folder off, and its tests are no check of a task. What the model runs by itself still goes by the rules.
+- **Where nobody can be asked**, such as in a script or a job, the tests do not run without an earlier yes. The receipt says so, and the exit code is 3.
+  `--check "npm test"` is your own word for one task.
+
+A folder whose tests ask anyway (`make test`, `pytest`) gets no such question, and neither does one that only has servers. Hooks never come from a project.
+`folders` lists what you have said, and `folders allow`, `folders refuse` and `folders withdraw` say it, change it or take it back. The answers stand in
+`config/folders.json`, which only you can write; a file that is damaged or that others can change counts as no answer.
+
 **A model that answers for you.** With this switch another model answers the simple questions of the modes `accept-edits` and `worktree`:
 
 <!-- check: run -->
@@ -379,7 +417,7 @@ the model could answer is ordinary work: tests, linters, formatters, builds of `
 These always come to you, whatever the model would say:
 
 - a program, an option or a wrapper that the rules do not know, and a program that is written into the command (`python3 -c`, `node -e`)
-- `make` and its relatives, and installing packages. When you do one of them often, allow it in `config/rules.toml`
+- `make` and its relatives, and installing packages. When you do one of them often, answer `a` at its question, or allow it in `config/rules.toml`
 - `git push`, publishing, messages, `sudo`, secrets, more rights, deleting a file or a folder that no build makes again, its own switch
 - writing over a file that is there, and a command that changes a file and starts one
 - changing, moving or deleting a file whose content git does not have. Commit or `git add` your work, and a formatter runs without a question again
@@ -764,7 +802,7 @@ questions and receipts as `run`.
 | Ctrl-R | what you have typed before with the words of the line in it |
 | Ctrl-T | begins to listen to you, and ends it: the words land in the line |
 | PageUp, PageDown | read back and forth |
-| y, n, l | at a question: yes, no, look closer. Enter, pasted text and a key from before the question are no answer |
+| y, n, a, l | at a question: yes, no, always (where there is such an answer), look closer. Enter, pasted text and a key from before the question are no answer |
 
 `! COMMAND` runs one command in the project by yourself, in the conversation: with the same sandbox, rules and questions as a command of the model, and no model is asked. It is a run of its own, with a receipt, and it shows what it prints while it works; `--plain` says it line by line. When you open the conversation again, the command is there with the end of its output. It may take 30 minutes ([source](../../packages/tools/src/core/bash-tool.ts)), and `jobs` lists it too. With `!` what it printed goes to the model with your next message, as words of the program that are no order; `!!` keeps it from the model, and the screen says so. Esc stops it. A command waits while a task works in the conversation, and it needs a conversation: send a task first. In Studio, on the phone and with `run`, words that begin with `!` go to the model as they are.
 
@@ -1164,6 +1202,7 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/external.json` | the programs of others that you have switched on. `external on` writes it |
 | `config/hooks.json` | which hooks you have approved. The program writes it |
 | `config/rules.toml` | your own permission rules |
+| `config/folders.json` | what you have said about the folders of your projects. `folders` writes it |
 | `instructions/`, `skills/`, `commands/`, `hooks/`, `rules/` | what counts in every project |
 | `profiles/` | how to work with a model, one file for each |
 | `state/`, `store/`, `candidates/`, `secrets/`, `logs/`, `run/` | of the kernel. Do not change them by hand |

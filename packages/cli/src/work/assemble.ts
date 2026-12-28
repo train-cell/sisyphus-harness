@@ -115,6 +115,7 @@ import { runContext } from "./context.ts";
 import { documents } from "./documents.ts";
 import { outputFilters } from "./filters.ts";
 import { EVERY_MODEL, flagsFor, isOn, WHATSAPP } from "./flags.ts";
+import type { FolderWord } from "./folder-gate.ts";
 import { FolderRules } from "./folder-rules.ts";
 import { formattersIn } from "./formatters.ts";
 import { RunHosts } from "./hosts.ts";
@@ -162,8 +163,10 @@ export interface WorkOptions {
   readonly hookFolders: readonly string[];
   readonly asking: Pick<
     RunApproverOptions,
-    "owner" | "sitting" | "look" | "patienceMs" | "word" | "trial"
+    "owner" | "sitting" | "look" | "patienceMs" | "word" | "trial" | "always"
   >;
+  /** What the person has said about what the folder starts. Without it the tests of a folder do not run. */
+  readonly folder?: FolderWord;
   readonly note: (text: string) => void;
   /** Whether the task may wait for the end of a limit of its provider. Absent: it ends then, and nobody is asked. */
   readonly waits?: LimitWaits;
@@ -385,7 +388,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       // The contract says whether the run may, and it says so only for a run of a person (`begin`).
       calendar: contract.tool_classes.includes("cron")
         ? scheduleDesk({
-            ...{ system, run, model: model.name, note },
+            ...{ system, appHome, run, model: model.name, note },
             hasChannel: isOn(WHATSAPP.flag_id, EVERY_MODEL, rows),
           })
         : null,
@@ -616,6 +619,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     contract,
     kernel,
     approver,
+    ...(options.folder === undefined ? {} : { folder: options.folder.gate }),
     hasChanged: async () => ((await readGit(git))?.changed.length ?? 1) > 0,
     goal: await goalFor(store, system, contract, options.goal),
   });
