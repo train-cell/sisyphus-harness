@@ -25,6 +25,7 @@ import { maySchedule } from "./flags.ts";
 import { originIn } from "./origin.ts";
 import { type Chosen, type Routed, recordOfChoice } from "./route.ts";
 import { scopeOf } from "./scope.ts";
+import type { SetOnce } from "./set-once.ts";
 
 /** Where the last answer goes: an absolute path, and whether it may be written over a file that is there. */
 export interface AnswerFile {
@@ -71,6 +72,8 @@ export interface Job {
   readonly parts?: string;
   /** `--answer FILE`: where the last answer of the run is written when it ends. */
   readonly answerTo?: AnswerFile;
+  /** `--set KEY=VALUE`: for this run and every agent below it. */
+  readonly setOnce?: SetOnce;
   /** `--schema FILE`: what the last answer of the run fits. */
   readonly answerSchema?: AnswerSchema;
   /** Every switch is off in this run, and nothing that was learned counts, whatever is stored. */

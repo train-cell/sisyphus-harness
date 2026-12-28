@@ -127,6 +127,7 @@ import { scopeOfRead } from "./read-scope.ts";
 import { PROMPT_VERSION } from "./route.ts";
 import { ruleWatch } from "./rules.ts";
 import { SCRATCH, sweepScratch } from "./scratch.ts";
+import type { SetOnce } from "./set-once.ts";
 import { AT_HOME, type Setup, setupOfRun } from "./story.ts";
 import { Triage } from "./triage.ts";
 import { usedIn } from "./used.ts";
@@ -170,6 +171,8 @@ export interface WorkOptions {
   readonly lineOf?: (model: KnownModel) => Promise<Line>;
   /** `provider/model` of whoever answers for the person. Absent when it is the model of the run. */
   readonly reviewer?: string;
+  /** What the person has set for this run only (`--set`). */
+  readonly setOnce?: SetOnce;
   /** What the last answer fits (`--schema`). Only the run that answers the person has it. */
   readonly answerSchema?: AnswerSchema;
   /** For a run with an end condition. */
@@ -495,13 +498,14 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   // The goal is the person's word to whoever answers them. A helper of a run has its own order, and whoever takes a task over goes on with it.
   const isForPerson = run.parent_run_id === undefined || options.from !== undefined;
   const aim = isForPerson ? await readAim(appHome, contract.session_id) : null;
-  const { answerSchema } = options;
+  const { answerSchema, setOnce } = options;
+  const manner = setOnce?.manner === undefined ? effort.words : EFFORTS[setOnce.manner].words;
   // The skills of the person lie where no run can read. They reach a run by their name, in the words of the person.
   const skills = setup.skills.filter((one) => !one.isOnlyByName).map(skillLine);
   const prefix = buildPrefix({
     version: PROMPT_VERSION,
     system: systemPrompt({
-      ...{ contract, skills, manner: effort.words },
+      ...{ contract, skills, manner },
       deferred: tools.shelf.deferred(),
     }),
     tools: tools.tools.map(({ name, description, parameters }) => ({
@@ -518,7 +522,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     memory: learned,
   });
   const adds = addedBy({
-    core: `${corePrompt({ contract })}\n\n${effort.words}`,
+    core: `${corePrompt({ contract })}\n\n${manner}`,
     tools: tools.tools.flatMap(({ name }) => registry.get(name) ?? []),
     deferred: tools.shelf.deferred(),
     skills,
@@ -669,6 +673,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       ...settingsOf(profile.settings),
       maxToolOutputBytes: settings.outputBytes,
       sharedRetries: effort.sharedRetries,
+      ...(setOnce?.parallelism === undefined ? {} : { parallelism: setOnce.parallelism }),
       ...(thinks === undefined ? {} : { effort: thinks }),
     },
     observe,
@@ -737,6 +742,7 @@ function setupOf(
     snapshots,
     parts: folder,
     answerSchema,
+    setOnce,
   }: WorkOptions,
   thinks: TakenEffort | undefined,
   tools: RunTools,
@@ -766,6 +772,7 @@ function setupOf(
     ...(snapshots === false ? { no_snapshots: true } : {}),
     ...(folder === undefined ? {} : { parts_trial: true }),
     ...(answerSchema === undefined ? {} : { answer_schema: answerSchema }),
+    ...(setOnce === undefined ? {} : { set_once: setOnce }),
   };
   return { ...given } as unknown as { [name: string]: JsonValue };
 }

@@ -134,6 +134,7 @@ async function aroundOf(
   const { appHome } = kernel;
   const { preference, effort, patienceMs, reviewer, parts, allOff, webNow, staysHome, origin } =
     job;
+  const { setOnce } = job;
   const shown = lines ?? stage ?? new EventLines(output, look, false);
   const sitting = stage?.sitting ?? (hasPerson(io) ? sittingAt(surface, shown) : null);
   return {
@@ -146,6 +147,7 @@ async function aroundOf(
     note: (text) => output.note(look.quiet(`· ${text}`)),
     ...(preference === undefined ? {} : { preference }),
     ...(effort === undefined ? {} : { effort }),
+    ...(setOnce === undefined ? {} : { setOnce }),
     ...(reviewer === undefined ? {} : { reviewer }),
     ...(parts === undefined ? {} : { parts }),
     ...(allOff === undefined ? {} : { allOff }),

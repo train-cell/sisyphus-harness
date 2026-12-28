@@ -59,6 +59,7 @@ import { type FoundProject, projectAt } from "../work/project.ts";
 import { chooseModel, keyMissing, meet, mustBeUsable } from "../work/provider.ts";
 import { announced, bytesOf, chooseForRun, routedOf } from "../work/route.ts";
 import { sameModel } from "../work/same-model.ts";
+import { SET_HELP, setIn } from "../work/set-once.ts";
 import { AT_HOME, heldIn, homeEnds, keepsHome, staysHere, storyOf } from "../work/story.ts";
 import { readSearchFile } from "../work/web.ts";
 
@@ -95,6 +96,7 @@ export const run: Command = {
     force: { type: "boolean" },
     web: { type: "boolean" },
     schema: { type: "string" },
+    set: { type: "string", multiple: true },
     image: { type: "string" },
     ...WAY_OPTIONS,
     ...WORKING_OPTIONS,
@@ -117,6 +119,7 @@ ${MODE_HELP}
   --force             lets --answer write over a file that is there
   --schema FILE       the last answer is one JSON value that fits the JSON Schema in this file, for a program that reads it. When it does not fit,
                       the model is asked twice more, and then the exit code is 1. One agent does the task
+${SET_HELP}
   --web               the tool web for this run only, when a search service is set up in config/search.json. Its questions about each host stay
   --image FILE        a PNG or JPEG that goes along with the goal, as @FILE does. Not with --no-attachments
 ${UNTIL_HELP}
@@ -137,8 +140,21 @@ ${WORKING_HELP}
                       behind a switch, so they do not run either
 ${TOOLS_HELP}
 ${WAY_HELP}`,
-  run: start,
+  run: (invocation) => {
+    const { prefer, width } = setIn(setWordsOf(invocation.given));
+    const { given, look } = invocation;
+    if (prefer !== null && given.options.prefer !== undefined)
+      throw new UsageError("--prefer and --set prefer say the same thing. Give one of them");
+    return start({
+      ...invocation,
+      ...(width === null ? {} : { look: { ...look, width } }),
+      ...(prefer === null ? {} : { given: { ...given, options: { ...given.options, prefer } } }),
+    });
+  },
 };
+
+const setWordsOf = ({ options }: Given): readonly string[] =>
+  (options.set ?? []) as readonly string[];
 
 async function start(invocation: Invocation): Promise<ExitCode> {
   const { given, io, output, kernel, look } = invocation;
@@ -154,6 +170,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const parts = await partsFolder(given, io.cwd);
   const answerTo = await answerFileOf(given, io.cwd);
   await webServiceOf(given, kernel.appHome);
+  const { once } = setIn(setWordsOf(given));
   const wantedForm = textOf(given, "schema");
   const form = wantedForm === undefined ? null : await readAnswerSchema(io.cwd, wantedForm);
   if (form !== null && !["single", null].includes(askedWay(given)))
@@ -425,6 +442,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...(parts === null ? {} : { parts }),
     ...(answerTo === null ? {} : { answerTo }),
     ...(form === null ? {} : { answerSchema: form.schema }),
+    ...(Object.keys(once).length === 0 ? {} : { setOnce: once }),
     ...allOff,
     ...(staysHome ? { staysHome } : {}),
     ...(origin === undefined ? {} : { origin }),
