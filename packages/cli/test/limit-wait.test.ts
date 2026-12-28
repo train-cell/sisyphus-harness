@@ -89,7 +89,8 @@ describe("who may wait", () => {
     };
     const waits = new LimitWaits(undefined);
     expect(await waits.may(wait(3), { ...nobody, ask: says(true) })).toBe(true);
-    expect(await waits.may(wait(3), { ...nobody, ask: says(false) })).toBe(false);
+    // A later limit is another wait.
+    expect(await waits.may(wait(4), { ...nobody, ask: says(false) })).toBe(false);
     expect(asked).toHaveLength(2);
     expect(asked[0]).toContain("with the same model and the same budget");
     const greek = { ...nobody, language: "el" as const, ask: says(true) };
@@ -97,6 +98,21 @@ describe("who may wait", () => {
     expect(asked).toHaveLength(2);
     expect(notes.join()).toContain("δεν επιτρέπεται να κρατήσει τόσο");
   });
+});
+
+it("one limit is one question, however many agents of the task wait for it and whatever the answer is", async () => {
+  for (const yes of [true, false]) {
+    let asked = 0;
+    const ask = async () => {
+      asked += 1;
+      await new Promise((done) => setTimeout(done, 20));
+      return yes;
+    };
+    const waits = new LimitWaits(undefined);
+    const person = { note: () => undefined, ask };
+    const said = await Promise.all([3, 3, 3].map((hours) => waits.may(wait(hours), person)));
+    expect([asked, said]).toEqual([1, [yes, yes, yes]]);
+  }
 });
 
 describe("a run at a provider with a limit", () => {
