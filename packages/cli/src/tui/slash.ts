@@ -4,6 +4,7 @@
  */
 import { BRAND } from "@harness/protocol";
 import type { Command } from "../command.ts";
+import { agents } from "../commands/agents.ts";
 import { cancel } from "../commands/cancel.ts";
 import { changelog } from "../commands/changelog.ts";
 import { checkChanges } from "../commands/check-changes.ts";
@@ -447,6 +448,7 @@ export const SLASH: readonly Slash[] = [
   page(modelsAdd),
   page(modelsUse),
   page(hooks),
+  page(agents),
   page(flags),
   page(rules),
   { ...page(rulesCheck), takes: "[FILE] [--command TEXT]" },

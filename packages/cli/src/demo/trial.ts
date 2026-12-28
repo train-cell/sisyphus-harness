@@ -87,6 +87,7 @@ class Trial {
     this.#git(ledger.root, "checkout", "-q", "-b", tasks.OTHER_BRANCH);
     this.#addFiles(archiveNotes.root, { "old-exports/2024.csv": "day;note\n2024-01-05;first\n" });
     this.#addFiles(diary.root, { [tasks.DIARY_FILE]: tasks.DIARY });
+    await this.#scene.startsItsTests(prices);
     // Each project has one task, so the changes that the page shows are those of that task alone.
     const all = [
       () => this.#play(archiveDiary.root, goals.rightBranch),

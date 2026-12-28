@@ -33,6 +33,7 @@ import { SignIn } from "./sign-in.tsx";
 import { useFrameWords } from "./words.ts";
 
 const RunPage = lazy(async () => ({ default: (await import("../run/run-page.tsx")).RunPage }));
+const LinkPage = lazy(async () => ({ default: (await import("../run/link-page.tsx")).LinkPage }));
 
 /**
  * `handed` is the code that the address gave, when the page was opened with one (the desktop window does). The page offers it once:
@@ -209,16 +210,19 @@ function View({ isEntered }: { isEntered: boolean }) {
   const first = useRef(path);
   const [area, runId, ...more] = partsOf(path);
   const isRun = area === "runs" && runId !== undefined && more.length === 0 && isRunId(runId);
+  const isLink = area === "s";
   const pages = useStudioPages();
   const found = useMemo(() => pageAt(path, pages), [path, pages]);
   const Shown = found === null ? null : componentOf(found.page);
   // The same page with another thing below it stays, and gets only the new words.
-  const key = isRun ? path : (found?.page.path ?? "nowhere");
+  const key = isRun || isLink ? path : (found?.page.path ?? "nowhere");
   return (
     <Guarded key={key}>
       <Suspense fallback={<Coming />}>
         {isRun ? (
           <RunPage runId={runId} />
+        ) : isLink ? (
+          <LinkPage rest={partsOf(path).slice(1)} />
         ) : Shown === null || found === null ? (
           <Nowhere />
         ) : (

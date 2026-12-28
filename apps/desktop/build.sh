@@ -11,6 +11,7 @@ source scripts/env.sh
 word() { sed -n "s/^$1 = \"\(.*\)\"\$/\1/p" brand.toml; }
 name="$(word name)"
 bundle_id="$(word bundle_id)"
+scheme="$(word command)"
 version="$(sed -n 's/^version = "\(.*\)"$/\1/p' apps/desktop/Cargo.toml | head -1)"
 place="$PWD/.cache/desktop"
 app="$place/$name.app"
@@ -30,7 +31,8 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$place/icon.iconset" -o "$app/Contents/Resources/icon.icns"
 
-# No address scheme, no type of file and no start at login is registered. Plain http is allowed to this computer only.
+# One address scheme is registered: a link that shows a conversation and does nothing else (core/src/link.rs). No type of file and no start at login
+# is. Plain http is allowed to this computer only.
 cat >"$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -47,6 +49,12 @@ cat >"$app/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>$version</string>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleLocalizations</key><array><string>en</string><string>el</string></array>
+  <key>CFBundleURLTypes</key>
+  <array><dict>
+    <key>CFBundleURLName</key><string>$bundle_id.session</string>
+    <key>CFBundleTypeRole</key><string>Viewer</string>
+    <key>CFBundleURLSchemes</key><array><string>$scheme</string></array>
+  </dict></array>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>

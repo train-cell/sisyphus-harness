@@ -11,6 +11,7 @@ import type {
   ToolSpec,
   Values,
 } from "@harness/runtime";
+import type { Progress } from "./run/progress.ts";
 
 /** What the kernel is asked: one permission and exactly what it is for. */
 export type ActionRequest = MethodParams["trust.check_permission"]["request"];
@@ -65,6 +66,8 @@ export interface ActContext extends CallContext {
   readonly approvalId?: string;
   /** Hears what a command prints while it works, for somebody who looks on. The result has it too. */
   readonly says?: (text: string) => void;
+  /** Hears how far a long call is. As often as it likes: only what a person can follow goes on from here. */
+  readonly far?: (now: Progress) => void;
   /** Calls another tool from inside this one. It passes the same checks as a call of the model. A refusal is thrown. */
   inside(name: string, values: unknown, options: InsideOptions): Promise<Outcome>;
 }

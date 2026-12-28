@@ -108,7 +108,14 @@ export type Doing =
         | "checks"
         | "asks";
     }
-  | { readonly what: "calls"; readonly summary: string };
+  | { readonly what: "calls"; readonly summary: string; readonly far?: Far };
+
+/** How far a long call is, as whoever does it says. */
+export interface Far {
+  readonly done: number;
+  readonly of: number | null;
+  readonly text: string;
+}
 
 export interface Spent {
   readonly turns: number;
@@ -132,6 +139,12 @@ export interface Model {
   readonly isCounted: boolean;
 }
 
+const STEP_STATES = ["open", "now", "done", "dropped"] as const;
+export interface StepOfRun {
+  readonly text: string;
+  readonly state: (typeof STEP_STATES)[number];
+}
+
 export interface Timeline {
   readonly items: readonly Item[];
   /** Where the calls stand that have not ended. */
@@ -142,6 +155,8 @@ export interface Timeline {
   readonly model: Model;
   /** The last outcome of each check of this round. */
   readonly checks: readonly Checked[];
+  /** The list that the model keeps of its task, as it stands. Empty when it keeps none. */
+  readonly steps: readonly StepOfRun[];
   /** The run has ended with this. */
   readonly end: string | null;
   /** The number of the last event after which the files, or the record of the run, may be different. */
@@ -157,6 +172,7 @@ export const NOTHING: Timeline = {
   spent: { turns: 0, tokens: 0, cost: 0, isCounted: true, isCostKnown: true },
   model: { name: null, isLocal: false, window: null, used: null, isCounted: true },
   checks: [],
+  steps: [],
   end: null,
   files: 0,
   record: 0,
@@ -272,6 +288,9 @@ class Draft {
       case "asks":
         this.#asks(id, payload);
         break;
+      case "steps":
+        this.#to.steps = stepsIn(payload.steps);
+        break;
       case "asks_over":
         this.#closeAsks();
         this.#to.doing = { what: "works" };
@@ -327,6 +346,9 @@ class Draft {
         break;
       case "run_refused":
         this.#say(id, "run_refused", plain(textOf(payload.reason)));
+        break;
+      case "call_progress":
+        this.#goesOn(payload);
         break;
       case "inside_call":
         this.#starts(id, `${payload.parent}/${payload.inside}`, payload, true, at);
@@ -491,6 +513,16 @@ class Draft {
     this.#to.doing = { what: "calls", summary };
   }
 
+  #goesOn({ done, of, text, turn, call, parent, inside, tool }: Payload): void {
+    if (typeof done !== "number" || !Number.isFinite(done)) return;
+    const key = inside === undefined ? `${turn}/${call}` : `${parent}/${inside}`;
+    const begun = this.#items[this.#open[key] ?? -1];
+    const known = begun?.kind === "call" ? begun.summary : null;
+    const isKnown = typeof of === "number" && of > 0;
+    const far = { done, of: isKnown ? of : null, text: plain(textOf(text)) };
+    this.#to.doing = { what: "calls", summary: known ?? plain(textOf(tool)), far };
+  }
+
   #stops(id: string, key: string, payload: Payload, isInside: boolean, at: string): void {
     const isOk = payload.ok === true;
     const index = this.#open[key];
@@ -587,4 +619,14 @@ function howNear({ percent, what, spent, most }: Payload): string {
   return what === "money"
     ? `${share} ($${spent.toFixed(2)} / $${most.toFixed(2)})`
     : `${share} (${grouped(spent)} / ${grouped(most)} tokens)`;
+}
+
+/** The record can come from another program, so only what is a step counts. The harness keeps at most 20. */
+function stepsIn(given: unknown): StepOfRun[] {
+  if (!Array.isArray(given)) return [];
+  return given.slice(0, 20).flatMap((one: Payload | null) => {
+    const text = plain(textOf(one?.text)).trim();
+    const state = STEP_STATES.find((name) => name === one?.state);
+    return text === "" || state === undefined ? [] : [{ text, state }];
+  });
 }

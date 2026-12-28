@@ -181,7 +181,7 @@ sisyphus grow --model here/large count   # another model than the one that you w
 `/grow` on the screen is the same command, and the page "What was missing" of the Studio (`/learn/gaps`) has a field and a button for it, with
 the steps and a stop. It needs the switches `evolve.observe` and `evolve.propose`, and the one for new parts (`sisyphus evolve on` sets
 them). The model that you work with writes the tool. It must have shown before that it can do large changes (`bench model`, level 2). It gets
-the wish and our rules, no tool and nothing of your project, and 30,000 tokens for one answer. A model that costs money or is not on this computer
+the wish and our rules, no tool and nothing of your project, and 30,000 tokens for one answer ([source](../../python/harness_evolve/grow/grow.py)). A model that costs money or is not on this computer
 needs `--yes`, and `--max-cost` sets the most that one answer may cost. On the page such a model is refused, with the command for the terminal.
 A model of your own server that has a price of zero needs none. An answer that was cut off or is empty makes no tool, and the reason is said. Whoever
 stops the work, on the page or with Ctrl-C, stops the question to the model too.

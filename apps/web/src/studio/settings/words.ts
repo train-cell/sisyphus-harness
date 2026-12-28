@@ -568,6 +568,27 @@ export const useSettingsWords = wordsOf(
       measureAbout: "You cannot ask for a new measurement from here yet.",
       tokens: (count: string) => `${count} tokens`,
     },
+    permissions: {
+      title: "Rules and folders",
+      about:
+        "What you have allowed or refused for good. It counts from one task to the next until you take it back, and this page only shows it. What a rule allows still runs in the sandbox.",
+      rules: "Your permission rules",
+      noRules:
+        "You have none, so the rules of the program count. At a question about a command you can say yes to all commands like it, and then its rule stands here.",
+      decisions: { allow: "Allowed", ask: "You are asked", deny: "Refused" } as Readonly<
+        Record<string, string>
+      >,
+      saidOn: (day: string) => `You said yes to it at a question, on ${day}.`,
+      byHand: "You have written this rule yourself, in config/rules.toml. Change it there.",
+      takeBack: "This line in a terminal takes it back:",
+      folders: "What your project folders may start",
+      noFolders:
+        "You were not asked about any folder yet. It happens before the first task that would start the tests of a folder without a question.",
+      answers: { yes: "Yes, as it was then", no: "No: tasks work without them" },
+      tests: "Tests",
+      server: (name: string) => `Server ${name}`,
+      changed: "It is another one since. You are asked again",
+    },
     hooks: {
       title: "Hooks",
       about:
@@ -1675,6 +1696,27 @@ export const useSettingsWords = wordsOf(
       measureTitle: "Νέα μέτρηση",
       measureAbout: "Από εδώ δεν μπορείς ακόμη να ζητήσεις νέα μέτρηση.",
       tokens: (count: string) => `${count} tokens`,
+    },
+    permissions: {
+      title: "Κανόνες και φάκελοι",
+      about:
+        "Ό,τι έχεις επιτρέψει ή αρνηθεί για πάντα. Ισχύει από εργασία σε εργασία μέχρι να το πάρεις πίσω, και αυτή η σελίδα μόνο το δείχνει. Ό,τι επιτρέπει ένας κανόνας τρέχει πάντα στο sandbox.",
+      rules: "Οι κανόνες σου",
+      noRules:
+        "Δεν έχεις κανέναν, άρα ισχύουν οι κανόνες του προγράμματος. Σε μια ερώτηση για εντολή μπορείς να πεις ναι σε κάθε τέτοια εντολή, και τότε ο κανόνας της φαίνεται εδώ.",
+      decisions: { allow: "Επιτρέπεται", ask: "Σε ρωτά", deny: "Απαγορεύεται" } as Readonly<
+        Record<string, string>
+      >,
+      saidOn: (day: string) => `Είπες ναι σε αυτό σε μια ερώτηση, στις ${day}.`,
+      byHand: "Αυτόν τον κανόνα τον έγραψες εσύ, στο config/rules.toml. Άλλαξέ τον εκεί.",
+      takeBack: "Αυτή η γραμμή σε τερματικό το παίρνει πίσω:",
+      folders: "Τι μπορούν να ξεκινούν οι φάκελοι των project σου",
+      noFolders:
+        "Δεν ρωτήθηκες ακόμα για κανέναν φάκελο. Γίνεται πριν από την πρώτη εργασία που θα ξεκινούσε τα τεστ ενός φακέλου χωρίς ερώτηση.",
+      answers: { yes: "Ναι, όπως ήταν τότε", no: "Όχι: οι εργασίες γίνονται χωρίς αυτά" },
+      tests: "Τεστ",
+      server: (name: string) => `Server ${name}`,
+      changed: "Άλλαξε από τότε. Σε ξαναρωτά",
     },
     hooks: {
       title: "Έλεγχοι (hooks)",

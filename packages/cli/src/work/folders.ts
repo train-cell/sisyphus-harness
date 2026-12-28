@@ -54,7 +54,16 @@ export async function actsOf(root: string, setup?: ProjectSetup): Promise<readon
   if (tests === null) return found;
   const { command: name, file } = tests;
   const what = await scriptsIn(root, file);
-  return [...found, { kind: "tests", name, file, what, sha256: digest(["tests", name, what]) }];
+  const sha256 = digest(["tests", name, what, await projectIn(root, file)]);
+  return [...found, { kind: "tests", name, file, what, sha256 }];
+}
+
+/** How the project calls itself in the file that names its tests. Another project can come to lie in the same place, with the same command. */
+async function projectIn(root: string, file: string): Promise<string | null> {
+  const text = await readFile(join(root, file), "utf8");
+  if (file === "package.json") return String((JSON.parse(text) as { name?: unknown }).name ?? "");
+  const form = { "Cargo.toml": /^\s*name\s*=\s*(.+)$/m, "go.mod": /^\s*module\s+(\S+)/m }[file];
+  return form?.exec(text)?.[1] ?? null;
 }
 
 function programOf(settings: ServerSettings): string {
@@ -144,3 +153,19 @@ const write = (appHome: string, folders: readonly Answered[]): Promise<void> =>
     join(appHome, FOLDERS_FILE),
     `${JSON.stringify({ version: VERSION, folders }, null, 2)}\n`,
   );
+
+/** What a person reads of one act. The digest says nothing to them. */
+export const plainAct = ({ kind, name, file, what }: Act) => ({ kind, name, file, what });
+
+/** An answer as it stands now. */
+export interface Stand extends Omit<Answered, "acts"> {
+  /** What the answer was for. `is_same` is false when it is another one now, or is not there any more. */
+  readonly starts: readonly (ReturnType<typeof plainAct> & { readonly is_same: boolean })[];
+}
+
+export async function standOf({ acts, ...answered }: Answered): Promise<Stand> {
+  // intentionally ignored: a folder that has gone starts nothing
+  const now = await actsOf(answered.root).catch((): readonly Act[] => []);
+  const isSame = ({ sha256 }: Act) => now.some((one) => one.sha256 === sha256);
+  return { ...answered, starts: acts.map((act) => ({ ...plainAct(act), is_same: isSame(act) })) };
+}

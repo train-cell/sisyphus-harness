@@ -4,6 +4,12 @@ import type { WebServer } from "../../../../packages/bff/src/server.ts";
 import { dataOf, Browser as Signed } from "../../../../packages/bff/test/support/web.ts";
 import { expect } from "./pages.ts";
 
+/**
+ * stands in: a phone that trusts the certificate of the computer. No browser trusts the one that a test makes, and it says so by giving the page
+ * no worker (`trust.ts` of the phone). These pages ask for none. The phone that does not trust it is in `mobile-trust.spec.ts`.
+ */
+export const TRUSTING = { ignoreHTTPSErrors: true, serviceWorkers: "block" } as const;
+
 /** The home-network address of the server, which the tests need in order to open the phone's page. */
 export function homeOf(server: WebServer): string {
   if (server.homeOrigin === null) throw new Error("this server has no home-network listener");

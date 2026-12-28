@@ -18,7 +18,9 @@ import {
   draftRule,
   RULES_FILE as FILE,
   keepDraft,
+  type OwnRule,
   type RulePlace,
+  rulesIn,
   withdrawRule,
 } from "../work/always.ts";
 import { alwaysWordsOf } from "../work/always-words.ts";
@@ -102,7 +104,7 @@ export const rulesAllow: Command = {
   options: { project: { type: "string", short: "C" } },
   summary: "allow commands like this one from now on, after you have seen the rule",
   help: `COMMAND is one command in quotes, as "make docs". It shows the rule that it would write into your ${FILE}, and asks. Such a rule counts in every
-project of yours, in tasks that may change files, and what it allows still runs in the sandbox. What only you may allow each time, such as a
+project, in tasks that may change files, and what it allows still runs in the sandbox. What only you may allow each time, such as a
 push, still asks you. The same yes is there while a task asks: the answer a. Only you can say it, so it needs a terminal.
 
   -C, --project DIR   the project in which the command is judged (the folder you are in)`,
@@ -111,10 +113,10 @@ push, still asks you. The same yes is there while a task asks: the answer a. Onl
     const words = alwaysWordsOf(look.language);
     const place = placeOf(invocation, textOf(given, "project"));
     const draft = await draftRule(place, (given.places[0] ?? "").trim());
-    output.note(rowsText(draft.asked.rows, look));
+    const { title, rows } = draft.asked(look.language);
+    output.note(rowsText(rows, look));
     if (!hasPerson(io)) throw new PersonNeeded(words.needsTerminal);
-    if (!(await askYes(io, draft.asked.title, words.unchanged)))
-      throw new PersonNeeded(words.unchanged);
+    if (!(await askYes(io, title, words.unchanged))) throw new PersonNeeded(words.unchanged);
     await keepDraft(place, draft);
     output.result({ id: draft.id, allows: draft.kind }, () => words.kept(draft.kind, draft.id));
     return EXIT.success;
@@ -194,28 +196,6 @@ function headOf(file: string | null, { problem }: RulesSaid, look: Look): string
     `${look.bad("✗")} ${file} is refused: ${problem}. As long as it counts, every command is refused`,
     look.width,
   );
-}
-
-interface OwnRule {
-  readonly id: string;
-  readonly decision: string;
-  readonly about: "command" | "path";
-  readonly reason: string;
-}
-
-/** The names of the rules, read line by line. The kernel has read the file: this only lists what stands there in the usual form. */
-export function rulesIn(text: string): OwnRule[] {
-  return text
-    .split(/^\s*\[\[(?=(?:command|path)\]\])/m)
-    .slice(1)
-    .map((part) => {
-      const value = (name: string) =>
-        new RegExp(`^\\s*${name}\\s*=\\s*"((?:[^"\\\\]|\\\\.)*)"`, "m").exec(part)?.[1] ?? "?";
-      return {
-        ...{ id: value("id"), decision: value("decision"), reason: value("reason") },
-        about: part.startsWith("path") ? ("path" as const) : ("command" as const),
-      };
-    });
 }
 
 const listOf = (own: readonly OwnRule[], look: Look): string =>

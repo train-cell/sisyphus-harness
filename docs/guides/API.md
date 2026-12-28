@@ -88,6 +88,8 @@ other one is refused, so a slip of the pen never changes an answer.
 |---|---|---|---|---|---|---|---|---|---|
 | `GET /api/v1/approvals` | a signed-in session | yes | none | none | no | no | OpenApprovals | `trust.approval_list` | built |
 | `GET /api/v1/approvals/:id/change` | a signed-in session | yes | none | none | no | no | ChangeCard: without lines it says why, and the yes is said at the computer | `trust.approval_list` | built |
+| `GET /api/v1/approvals/:id/always` | a session started at this computer | no | none | none | no | no | AlwaysRule: the rule that it would be, judged by the kernel. Nothing is written | `trust.approval_list` | built |
+| `POST /api/v1/approvals/:id/always` | a session started at this computer | no | none | `command_id`, `expected_revision`, `payload_sha256`, `rule_sha256` | yes | yes | Decided. The rule counts from here on, and the question has its yes | `trust.approval_list`, `trust.approval_resolve` | built |
 | `POST /api/v1/approvals/:id/approve` | a signed-in session | yes | none | `command_id`, `expected_revision`, `payload_sha256`, `short_code` | yes | yes | Decided | `trust.approval_list`, `trust.approval_resolve` | built |
 | `POST /api/v1/approvals/:id/deny` | a signed-in session | yes | none | `command_id`, `expected_revision`, `payload_sha256` | yes | yes | Decided | `trust.approval_list`, `trust.approval_resolve` | built |
 
@@ -142,6 +144,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | `POST /api/v1/skills/:id/archive` | a session started at this computer | no | none | `command_id` | yes | no | OrganAccount, as the curator keeps it | `store.archive_organ`, `ledger.record_organ` | built |
 | `POST /api/v1/skills/:id/restore` | a session started at this computer | no | none | `command_id` | yes | no | OrganAccount, as the curator keeps it | `store.restore_organ`, `ledger.record_organ` | built |
 | `GET /api/v1/hooks` | a signed-in session | no | none | none | no | no | SiteHooks: is_on and the hooks, each with its state | `flags.list` | built |
+| `GET /api/v1/permissions` | a session started at this computer | no | none | none | no | no | SitePermissions: the permission rules of the person, and what they have said about project folders. Taking one back is a command of the terminal | none | built |
 | `GET /api/v1/context-policies` | a signed-in session | no | none | none | no | no | SitePolicies: the default, and what each model has | `profiles.list`, `store.list_artifacts` | built |
 | `GET /api/v1/soul` | a session started at this computer | no | none | none | no | no | SoulText (the text, its revision, the version before it) | none | built |
 | `PUT /api/v1/soul` | a session started at this computer | no | none | `command_id`, `expected_revision`, `text` | yes | no | SoulText | none | built |
@@ -272,8 +275,11 @@ The plan of the program does not name these routes. The page uses them, or asks 
 | `POST /api/v1/runs/:id/unread/forget` | a signed-in session | no | none | `command_id`, `message_id` | yes | no | { forgotten: boolean }: false when the words are not in the line any more | `run.get`, `ledger.outbox_ack` | built |
 | `PUT /api/v1/sessions/:id/name` | a signed-in session | no | none | `command_id`, `name` | no | no | the name as it is kept, or null when it is taken away | none | built |
 | `GET /api/v1/approvals/:id/change` | a signed-in session | yes | none | none | no | no | ChangeCard: without lines it says why, and the yes is said at the computer | `trust.approval_list` | built |
+| `GET /api/v1/approvals/:id/always` | a session started at this computer | no | none | none | no | no | AlwaysRule: the rule that it would be, judged by the kernel. Nothing is written | `trust.approval_list` | built |
+| `POST /api/v1/approvals/:id/always` | a session started at this computer | no | none | `command_id`, `expected_revision`, `payload_sha256`, `rule_sha256` | yes | yes | Decided. The rule counts from here on, and the question has its yes | `trust.approval_list`, `trust.approval_resolve` | built |
 | `GET /api/v1/sessions/:id/fork` | a signed-in session | no | `turn` | none | no | no | Look: what a fork from that turn lacks, as codes with their values, once with the words only and once with the files in a copy, and what the record has of the turn (commit, changed files, model, tools, versions of the parts) | `ledger.session_get`, `ledger.get_turn_snapshots`, `run.events` | built |
 | `GET /api/v1/evolve/edits/:artifactId` | a signed-in session | no | none | none | no | no | SitePartEdits: whether a person has edited the files of the part that is in use, the digest of the files as they lie there now, and the lines of the edit | `store.check_drift`, `store.get_manifest` | built |
+| `GET /api/v1/permissions` | a session started at this computer | no | none | none | no | no | SitePermissions: the permission rules of the person, and what they have said about project folders. Taking one back is a command of the terminal | none | built |
 | `POST /api/v1/soul/count` | a signed-in session | no | none | `text` | no | no | { kind: counted or estimated, tokens, limit } | none | built |
 | `GET /api/v1/providers/answering` | a session started at this computer | no | none | none | no | no | SiteAnswering: the model servers that answer on this computer now | none | built |
 | `GET /api/v1/first-guide` | a session started at this computer | no | none | none | no | no | SiteFirstGuide | none | built |

@@ -53,6 +53,7 @@ export {
   type RunStatus,
   wholeBlob,
 } from "./kernel/access.ts";
+export { type AdviceDesk, type AdviceWanted, adviceTool, MOST_ADVICE } from "./own/advice.ts";
 export { type AskDesk, type AskEnd, type AskedWords, askTool } from "./own/ask.ts";
 export {
   type BrowserDesk,
@@ -69,12 +70,21 @@ export {
   type HelperDesk,
   helpedText,
   helperTool,
+  type NamedHelper,
 } from "./own/helper.ts";
 export type { MemoryDesk } from "./own/memory.ts";
 export { type NoteDesk, noteTool } from "./own/note.ts";
 export { pastTool } from "./own/past.ts";
 export { recallTool, type SearchFacts, type WatchSearch } from "./own/recall.ts";
 export { type JobAsked, type JobWanted, type ScheduleDesk, scheduleTool } from "./own/schedule.ts";
+export {
+  MOST_STEPS,
+  STEP_STATES,
+  type StepOfRun,
+  type StepState,
+  type StepsDesk,
+  stepsTool,
+} from "./own/steps.ts";
 export { type FoundPage, type WebDesk, webTool } from "./own/web.ts";
 export { type BudgetReport, CORE_TOKENS, measure } from "./prompt/budget.ts";
 export { type Counter, estimate, type TokenCount } from "./prompt/estimate.ts";
@@ -88,6 +98,7 @@ export type { HookDecision, HookInput, ToolHooks } from "./run/hooks.ts";
 export type { InsideLimits, RunRecord } from "./run/inside.ts";
 export { withoutRights, withPrepare } from "./run/pipeline.ts";
 export { readable } from "./run/printed.ts";
+export { CALL_PROGRESS, type Progress } from "./run/progress.ts";
 export { byForm, type Redact } from "./run/redact.ts";
 export { RunTools, type RunToolsOptions } from "./run/run-tools.ts";
 export {

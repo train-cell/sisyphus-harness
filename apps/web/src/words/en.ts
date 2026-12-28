@@ -247,8 +247,18 @@ export const en = {
     checks: "Runs the checks",
     asks: "Waits for your answer",
     calls: "Runs",
+    soFar: (count: number) => `${Math.round(count * 10) / 10} so far`,
     showMore: "Show all",
     showLess: "Show less",
+  },
+  steps: {
+    title: "Steps of the task",
+    how: (done: string, all: string) => `${done} of ${all} done`,
+    about: "The model keeps this list by itself. It is no proof: that is what the checks are for.",
+    open: "open",
+    now: "works on it",
+    done: "done",
+    dropped: "left out",
   },
   call: {
     running: "runs",
@@ -335,6 +345,9 @@ export const en = {
     exact: "Everything that the yes covers",
     allow: "Allow once",
     deny: "Do not allow",
+    always: (kind: string) => `Always for ${kind}…`,
+    allowAlways: "Allow from now on",
+    notAlways: "Back, only this once",
     allowing: "Allowing…",
     denying: "Refusing…",
     soon: "This is new. The yes works in a moment, so that you can read it first.",
@@ -343,6 +356,7 @@ export const en = {
     hidden:
       "This command has signs that one cannot see, or that only look like a space. They are written out here as ⟨U+…⟩.",
     allowed: "Allowed once.",
+    forGood: "Allowed from now on. The rule stands in the settings, under Rules and folders.",
     denied: "Not allowed. The run is told so.",
     expired:
       "The question was too old, so nothing was done. The run asks again if it still needs it.",

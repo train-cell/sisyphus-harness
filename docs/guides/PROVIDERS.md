@@ -36,6 +36,10 @@ A server on this computer that has a price written down is not asked, and no bud
 When the check says that a call comes as text, the server does not know how this model writes its calls. Ollama needs a model whose page
 names tools, an older llama.cpp needs `--jinja`, and vLLM needs `--enable-auto-tool-choice` with the `--tool-call-parser` of the model.
 
+In `base_url` write `127.0.0.1` for this computer. Another spelling of it, such as `localhost.` with a dot, `my.localhost` or `0.0.0.0`, is refused with
+these words, also with `https`: one reader would take it for this computer and the next one for a server of somebody else
+([source](../../packages/runtime/src/providers/this-computer.ts)). The same holds for a server of tools.
+
 ## A server on this computer that wants a key
 
 Some servers on your own computer ask for a key too. oMLX does, and it listens at `http://127.0.0.1:8000/v1` when you change nothing. `models find` sees

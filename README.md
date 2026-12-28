@@ -305,7 +305,7 @@ person.
 | Know what it may do | [NETWORK](docs/NETWORK.md) · [SECURITY](SECURITY.md) · [ABILITY](docs/guides/ABILITY.md), what a model may change here |
 | Understand how it learns | [EVOLVE](docs/guides/EVOLVE.md) · [PROMOTION](docs/guides/PROMOTION.md) · [ARENA](docs/guides/ARENA.md) · [PILOT](docs/PILOT.md) · [DISTILLATION](docs/guides/DISTILLATION.md) · [BENCHMARKS](docs/BENCHMARKS.md) |
 | Work on it | [CONTRIBUTE](docs/guides/CONTRIBUTE.md) · [CORE-CHANGES](docs/guides/CORE-CHANGES.md), a change of its own code · [OVERLAY](docs/guides/OVERLAY.md), your own version beside new releases · [ARCHITECTURE](ARCHITECTURE.md) · [CONTRIBUTING](CONTRIBUTING.md), the rules · [TRIAL](docs/guides/TRIAL.md), a trial with a person · [GOVERNANCE](GOVERNANCE.md), who decides · [CODE OF CONDUCT](CODE_OF_CONDUCT.md) · [PAGE](docs/guides/PAGE.md) · [API](docs/guides/API.md) · [TESTKIT](docs/guides/TESTKIT.md) · [TASKS](docs/guides/TASKS.md) · [WINDOWS](docs/guides/WINDOWS.md) · [REAL-TESTS](docs/guides/REAL-TESTS.md) |
-| Check it before you trust it | [RING0-REVIEW](docs/guides/RING0-REVIEW.md) · [evidence ledger](docs/EVIDENCE-LEDGER.md) · [experiments](docs/EXPERIMENTS.md) · [traces](docs/guides/TRACES.md) |
+| Check it before you trust it | [COMPARISON](docs/COMPARISON.md), beside other agents and what they do better · [RING0-REVIEW](docs/guides/RING0-REVIEW.md) · [evidence ledger](docs/EVIDENCE-LEDGER.md) · [experiments](docs/EXPERIMENTS.md) · [traces](docs/guides/TRACES.md) |
 | Know why it is as it is | [PLAN](docs/PLAN.md) · [DECISIONS](docs/DECISIONS.md) · [the commits](docs/COMMITS.md) · [CHANGELOG](CHANGELOG.md) |
 
 ## License, and closed for now

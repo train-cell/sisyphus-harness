@@ -1,6 +1,7 @@
 /** All commands. One that does not work yet is not here. */
 import type { Command } from "./command.ts";
 import { acp } from "./commands/acp.ts";
+import { agents, agentsApprove, agentsWithdraw } from "./commands/agents.ts";
 import { away, awayOff, awayOn, awayStatus } from "./commands/away.ts";
 import { benchHardware } from "./commands/bench.ts";
 import { benchLower } from "./commands/bench-lower.ts";
@@ -159,6 +160,9 @@ export const COMMANDS: readonly Command[] = [
   foldersAllow,
   foldersRefuse,
   foldersWithdraw,
+  agents,
+  agentsApprove,
+  agentsWithdraw,
   pluginLook,
   pluginGet,
   pluginUpdates,

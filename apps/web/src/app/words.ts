@@ -89,6 +89,20 @@ export const useFrameWords = wordsOf(
       about: "The address may have been cut, or it is from another version.",
       back: "Go to the first page",
     },
+    link: {
+      opens: "Opening the conversation…",
+      damaged: {
+        title: "This link is damaged",
+        about:
+          "A link to a conversation ends with its ID and nothing more. Part of it may have been cut. Nothing was opened.",
+      },
+      unknown: {
+        title: "There is no such conversation here",
+        about:
+          "This computer has nothing with the ID of the link. It may be of another computer, or nothing was done in it yet.",
+      },
+      all: "See all conversations",
+    },
     palette: {
       title: "Find or do",
       field: "Page, run or command",
@@ -191,6 +205,20 @@ export const useFrameWords = wordsOf(
       title: "Δεν υπάρχει τέτοια σελίδα",
       about: "Ίσως κόπηκε η διεύθυνση, ή είναι από άλλη έκδοση.",
       back: "Πήγαινε στην πρώτη σελίδα",
+    },
+    link: {
+      opens: "Ανοίγει η συνομιλία…",
+      damaged: {
+        title: "Αυτός ο σύνδεσμος είναι χαλασμένος",
+        about:
+          "Ένας σύνδεσμος για συνομιλία τελειώνει με το ID της και τίποτα άλλο. Ίσως κόπηκε ένα κομμάτι του. Δεν άνοιξε τίποτα.",
+      },
+      unknown: {
+        title: "Δεν υπάρχει τέτοια συνομιλία εδώ",
+        about:
+          "Αυτός ο υπολογιστής δεν έχει τίποτα με το ID του συνδέσμου. Ίσως είναι άλλου υπολογιστή, ή δεν έγινε ακόμα τίποτα σε αυτήν.",
+      },
+      all: "Δες όλες τις συνομιλίες",
     },
     palette: {
       title: "Βρες ή κάνε κάτι",

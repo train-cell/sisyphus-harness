@@ -13,11 +13,12 @@ import { actRows, questionRows } from "../work/folder-gate.ts";
 import { type FolderWords, folderWordsOf } from "../work/folder-words.ts";
 import {
   type Act,
-  type Answered,
   actsOf,
   answersIn,
   keepAnswer,
-  saidOf,
+  plainAct,
+  type Stand,
+  standOf,
   takeAnswerBack,
   type Word,
 } from "../work/folders.ts";
@@ -34,7 +35,7 @@ This lists your answers. Where nobody can be asked, a task does not run such tes
   async run({ output, kernel, look }) {
     const words = folderWordsOf(look.language);
     const answered = await answersIn(kernel.appHome);
-    const listed = await Promise.all(answered.map(stand));
+    const listed = await Promise.all(answered.map(standOf));
     output.result({ folders: listed }, () =>
       listed.length === 0
         ? words.none
@@ -116,23 +117,8 @@ async function keep(
   words: FolderWords,
 ): Promise<ExitCode> {
   await keepAnswer(kernel.appHome, { root, answer, acts });
-  output.result({ root, answer, starts: acts.map(plain) }, () => words.kept(answer, root));
+  output.result({ root, answer, starts: acts.map(plainAct) }, () => words.kept(answer, root));
   return EXIT.success;
-}
-
-const plain = ({ kind, name, file, what }: Act) => ({ kind, name, file, what });
-
-interface Stand extends Omit<Answered, "acts"> {
-  /** What the answer was for. `is_same` is false when it is another one now, or is not there any more. */
-  readonly starts: readonly (ReturnType<typeof plain> & { readonly is_same: boolean })[];
-}
-
-async function stand({ acts, ...answered }: Answered): Promise<Stand> {
-  // intentionally ignored: a folder that has gone starts nothing
-  const now = await actsOf(answered.root).catch(() => []);
-  const isNow = (act: Act) =>
-    now.some((one) => saidOf([{ ...answered, acts: [act] }], answered.root, one) !== null);
-  return { ...answered, starts: acts.map((act) => ({ ...plain(act), is_same: isNow(act) })) };
 }
 
 function standText({ root, answer, decided_at, starts }: Stand, words: FolderWords, look: Look) {

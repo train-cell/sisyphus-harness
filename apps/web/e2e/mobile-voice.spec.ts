@@ -10,13 +10,13 @@ import { testCertificate } from "../../../packages/bff/test/support/home.ts";
 import { Lab } from "../../../packages/bff/test/support/lab.ts";
 import { closeServers } from "../../../packages/bff/test/support/web.ts";
 import { expect, isAccessible, prefers, test } from "./support/pages.ts";
-import { homeOf, pairPhone, phoneIn, smallControls, wordsFor } from "./support/phone.ts";
+import { homeOf, pairPhone, phoneIn, smallControls, TRUSTING, wordsFor } from "./support/phone.ts";
 
 const project = { id: "demo", name: "demo", branch: async () => "main" };
 const HOLD = "Hold to speak";
 
 test.use({
-  ignoreHTTPSErrors: true,
+  ...TRUSTING,
   viewport: { width: 390, height: 844 },
   launchOptions: {
     args: [
