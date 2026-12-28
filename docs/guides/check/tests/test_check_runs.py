@@ -85,6 +85,30 @@ def test_no_variable_of_the_owner_reaches_the_block(
     assert result.output.strip() == "[none]"
 
 
+@pytest.mark.parametrize(
+    ("language", "body"),
+    [
+        ("bash", 'test "$HARNESS_KERNEL_BIN" = {!r}'),
+        ("python", "import os; assert os.environ['HARNESS_KERNEL_BIN'] == {!r}"),
+        ("js", "if (process.env.HARNESS_KERNEL_BIN !== {!r}) process.exit(1);"),
+        # What the program itself takes, which asks the build folders only when nobody says it.
+        (
+            "ts",
+            "const {{ kernelBinary }} = await import({program!r});\n"
+            "if (![{!r}, null].includes(kernelBinary(process.env))) process.exit(1);",
+        ),
+    ],
+)
+def test_every_block_gets_the_kernel_that_keeps_keys_in_memory(
+    tmp_path: Path, language: str, body: str
+) -> None:
+    """The one of a release keeps them in the keychain of whoever runs this, whatever the home."""
+    kernel = str(REPO / ".cache/target/debug/harness-kernel")
+    text = body.format(kernel, program=str(REPO / "packages/cli/src/kernel.ts"))
+
+    assert run_block(make(text, language=language), PROGRAM, tmp_path) == []
+
+
 def test_a_block_that_runs_too_long_is_stopped(tmp_path: Path) -> None:
     problems = run_block(make("sleep 30"), program=PROGRAM, cache=tmp_path, timeout=1.0)
 

@@ -16,9 +16,13 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from doc_check.brand import BRAND
+from doc_check.brand import BRAND, REPO
 
 SHORT = Path("/tmp")
+# The kernel that was built for tests keeps keys in memory. One that was built for a person keeps
+# them in the keychain of whoever runs this check, whatever the home is, and the program takes that
+# one first when both are there. So a block is told which one, also when only the other is there.
+TEST_KERNEL = {"HARNESS_KERNEL_BIN": str(REPO / ".cache/target/debug/harness-kernel")}
 
 
 @dataclass(frozen=True)
@@ -64,14 +68,20 @@ def remove_home(home: Path) -> None:
     shutil.rmtree(home, ignore_errors=True)
 
 
-def execute(argv: list[str], home: Path, timeout: float, at: Path | None = None) -> RunResult:
-    """Runs argv in the home, or in the folder `at` with the same home. After the timeout the whole
-    group of it is killed, and only that.
+def execute(
+    argv: list[str],
+    home: Path,
+    timeout: float,
+    at: Path | None = None,
+    more: dict[str, str] | None = None,
+) -> RunResult:
+    """Runs argv in the home, or in the folder `at` with the same home, with `more` variables.
+    After the timeout the whole group of it is killed, and only that.
     """
     process = subprocess.Popen(
         argv,
         cwd=home if at is None else at,
-        env=clean_environment(home),
+        env=clean_environment(home) | (more or {}),
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         start_new_session=True,

@@ -20,7 +20,7 @@ from pathlib import Path
 
 from doc_check.brand import BRAND, REPO
 from doc_check.commands import check_help
-from doc_check.home import RunResult, execute, new_home, remove_home
+from doc_check.home import TEST_KERNEL, RunResult, execute, new_home, remove_home
 from doc_check.model import JAVASCRIPT, PYTHON, SHELL, Block
 
 PYTHON_PACKAGES = REPO / "python"
@@ -54,7 +54,7 @@ def _in_home(
 ) -> RunResult:
     home = new_home(cache)
     try:
-        return execute(prepare(home), home, timeout, at)
+        return execute(prepare(home), home, timeout, at, TEST_KERNEL)
     finally:
         remove_home(home)
 
