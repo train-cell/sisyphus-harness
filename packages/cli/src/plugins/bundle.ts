@@ -35,7 +35,6 @@ import type { Leaving } from "../overlay/engine.ts";
 import { explained } from "../overlay/export.ts";
 import { exportWords } from "../overlay/export-words.ts";
 import { asked, notesText, wordsFor } from "../overlay/say.ts";
-import { isNameOfOurs } from "../parts/in-use.ts";
 import { everySignInALine } from "../show/signs.ts";
 import { aFact } from "./add-words.ts";
 import { type BundleWords, bundleWords } from "./bundle-words.ts";
@@ -213,7 +212,7 @@ function chosen(all: readonly Part[], name: string, words: BundleWords): Part {
   return part;
 }
 
-/** Everything that has a way into a bundle. A part that the harness wrote for itself was learned from the person's work, so it has none. */
+/** Everything that has a way into a bundle. What the harness has learned from the person has none: such a part is no plugin (`standing.ts`). */
 async function partsOf(
   system: System,
   appHome: string,
@@ -222,7 +221,6 @@ async function partsOf(
   const store = await inTheStore(system);
   const parts: Part[] = [];
   for (const id of [...store.live.keys()].sort()) {
-    if (isNameOfOurs(id)) continue;
     const standing = await standingIn(store, system, appHome, id);
     if (standing.is !== "live") continue;
     const { sha256, manifest } = standing;

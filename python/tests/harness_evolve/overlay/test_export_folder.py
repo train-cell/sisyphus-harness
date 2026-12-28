@@ -115,9 +115,10 @@ def test_the_person_lets_something_out_with_a_reason(desk: Desk) -> None:
     own_list(desk, f"version = 1\n{allow}")
     code, told = desk.looks({"plugins/b/a.md": "Παπαδόπουλος Γιάννης\n".encode()}, "book")
     assert code == 0, told
-    assert [(one["path"], one["allowed"]) for one in told["allowed"]] == [
+    # One line can be found as two kinds, such as the name and the beginning of an address.
+    assert {(one["path"], one["allowed"]) for one in told["allowed"]} == {
         ("plugins/b/a.md", "το βιβλίο μου")
-    ]
+    }
     own_list(desk, 'version = 1\nword = ["x"]\n')
     assert desk.looks(CLEAN, "typo")[1]["code"] == "ERR_INVALID_WORDS"
     own_list(desk, "version = 1\n")

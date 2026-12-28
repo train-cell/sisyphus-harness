@@ -13,7 +13,7 @@ import {
   PROFILE,
   writeIndex,
 } from "../../../organ-sdk/test/support/place.ts";
-import { Changes } from "../support/changes.ts";
+import { Changes, ruleOf } from "../support/changes.ts";
 import { changesOf, ECHO, isInStore, Strangers } from "../support/strangers.ts";
 import { Workshop } from "../support/workshop.ts";
 
@@ -30,6 +30,8 @@ const [WRITE, EACH] = ["Write this folder?", "Does this profile leave?"];
 const strangers = new Strangers();
 let mine: Workshop;
 let theirs: Workshop;
+/** The files of the plugin as its author has given them. */
+let files: readonly string[];
 
 /** The files below a folder, each by its path. */
 const filesIn = (folder: string): string[] =>
@@ -58,6 +60,8 @@ beforeAll(async () => {
     await Workshop.open({ keepsSecrets: true }),
   ];
   const changes = await Changes.in(mine);
+  // The person there has switched new parts on.
+  await Changes.in(theirs);
   const place = newFolder();
   const folder = strangers.folder(ECHO, ID, (organ) => {
     organ.prompt_cost_tokens = 800;
@@ -65,6 +69,7 @@ beforeAll(async () => {
   for (const name of readdirSync(folder))
     writeFile(place, `${ID}/${name}`, readFileSync(join(folder, name)));
   writeFile(place, `${ID}/LICENSE`, LICENSE_TEXT);
+  files = filesIn(join(place, ID));
   writeIndex(place, [entryOf(place, ID)]);
   const added = await mine.cli(["plugin", "add", place, ID], {
     isTerminal: true,
@@ -73,6 +78,8 @@ beforeAll(async () => {
   expect(added.exit, added.out + added.err).toBe(0);
   const [change] = await changesOf(mine, ID);
   await changes.wins(change?.candidate_id ?? "");
+  await changes.taught("lesson-client", "rule.learned-client", ruleOf("Λέγε το όνομα του πελάτη"));
+  expect(await changes.live("rule.learned-client")).not.toBe(null);
 
   writeFile(mine.at.home, "skills/σημειώσεις/SKILL.md", PAGE);
   writeFile(mine.at.home, "skills/σημειώσεις/LICENSE", LICENSE_TEXT);
@@ -109,7 +116,13 @@ describe("a setup leaves as a folder", () => {
       rmSync(own(mine, "profiles/broken.json"));
       expect(inOne(said.out)).toContain("Notes, conversations, learned rules and keys never go");
       const to = join(newFolder(), "out");
-      for (const name of ["memory", "memory/10_episodic/a.md", "rule.x", "config", "skill.other"]) {
+      for (const name of [
+        "memory",
+        "memory/10_episodic/a.md",
+        "rule.learned",
+        "config",
+        "skill.other",
+      ]) {
         const refused = await bundle([ID, name, "--to", to]);
         expect(refused.exit, name).toBe(2);
         expect(refused.out, name).toContain("ERR_NOT_FOUND");
@@ -128,9 +141,7 @@ describe("a setup leaves as a folder", () => {
       expect(done.exit, done.out + done.err).toBe(0);
       expect(filesIn(to)).toEqual([
         "hub.json",
-        ...["LICENSE", "cases.json", "entry.mjs", "organ.json", "tools.json"].map(
-          (name) => `plugins/${ID}/${name}`,
-        ),
+        ...files.map((name) => `plugins/${ID}/${name}`),
         "profiles/my-qwen.json",
         "skills/σημειώσεις/LICENSE",
         "skills/σημειώσεις/SKILL.md",
@@ -290,7 +301,10 @@ describe("a setup of somebody else", () => {
       const page = own(theirs, "skills/σημειώσεις/SKILL.md");
       writeFile(theirs.at.home, "skills/σημειώσεις/SKILL.md", `${PAGE}Και δικό μου.\n`);
       const taken = await take(place, SKILL);
-      expect([taken.exit, taken.out.includes("ERR_ALREADY_THERE")]).toEqual([2, true]);
+      expect([
+        taken.exit,
+        inOne(taken.out).includes("nothing is written over what is yours"),
+      ]).toEqual([2, true]);
       expect(readFileSync(page, "utf8")).toBe(`${PAGE}Και δικό μου.\n`);
       expect(inOne((await theirs.cli(["plugin", "look", place, SKILL])).out)).toContain(
         "you have ANOTHER one with this name",
@@ -300,7 +314,10 @@ describe("a setup of somebody else", () => {
       rmSync(own(theirs, "profiles"), { recursive: true, force: true });
       writeFile(theirs.at.home, "profiles/of-mine.json", JSON.stringify(PROFILE));
       const second = await take(place, MODEL);
-      expect([second.exit, second.out.includes("profiles/of-mine.json")]).toEqual([2, true]);
+      expect([
+        second.exit,
+        inOne(second.out).includes("for this model already: profiles/of-mine.json"),
+      ]).toEqual([2, true]);
       expect(readdirSync(own(theirs, "profiles"))).toEqual(["of-mine.json"]);
 
       // Between the question and the yes the file becomes another one.
@@ -313,7 +330,7 @@ describe("a setup of somebody else", () => {
         );
         return "y";
       });
-      expect([changed.exit, changed.out.includes("ERR_DIGEST")]).toEqual([2, true]);
+      expect([changed.exit, changed.out.includes("is not what you have read")]).toEqual([2, true]);
       expect(existsSync(own(theirs, "profiles/my-qwen.json"))).toBe(false);
       expect((await take(place, "skill.none")).out).toContain("ERR_NOT_LISTED");
     },
