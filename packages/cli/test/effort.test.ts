@@ -150,6 +150,23 @@ describe("the effort of a task", () => {
     expect(new Set(said)).toEqual(new Set(["high"]));
   });
 
+  it("is the least one for the review that answers a question about a command, and never a silent none", async () => {
+    await shop.cli(["flags", "set", "trust.auto_review", "on"]);
+    const command = JSON.stringify({ command: "sh φτιάξε.sh" });
+    const yes = JSON.stringify({ decision: "allow", reason: "Συνηθισμένο βήμα" });
+    const server = await thinker({ efforts: ["none", "low", "medium", "high"] }, [
+      openaiSse([piece(0, "c1", "bash", command)], "tool_calls", USE),
+      openaiSse([{ content: yes }], "stop", USE),
+      DONE,
+    ]);
+    writeFileSync(shop.inProject("φτιάξε.sh"), "true\n");
+    const words = ["Φτιάξε το", "-m", "accept-edits", "--no-check", "--effort", "high"];
+    const ran = await shop.cli(["run", ...words]);
+    await shop.cli(["flags", "set", "trust.auto_review", "off"]);
+    expect(ran.exit, ran.err).toBe(0);
+    expect(efforts(server)).toEqual(["high", "low", "high"]);
+  });
+
   it("lets a model that thinks answer as long as its owner says, where nobody has measured it", async () => {
     const server = await thinker({ ...THREE, max_output_tokens: 32_000 });
     expect((await shop.cli(["run", "--mode", "plan", "Τι κάνει;"])).exit).toBe(0);
