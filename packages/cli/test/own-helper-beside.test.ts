@@ -5,6 +5,8 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import type { HandsOptions } from "../src/team/hands.ts";
+import { Helpers, type HelpersRun } from "../src/team/helpers.ts";
 import { startRun } from "./support/cut-off.ts";
 import { hookAt } from "./support/guards.ts";
 import { flat, runsIn } from "./support/team.ts";
@@ -166,6 +168,24 @@ describe("a helper beside the run", () => {
     const all = JSON.stringify(ofLead(server).at(-1)?.messages);
     expect(all.match(/\[the helper /g)).toHaveLength(4);
     expect((await family()).below).toHaveLength(4);
+  });
+
+  it("is counted from the moment it is asked for, so calls at the same time are no way around it", async () => {
+    // stands in: the record of the run, which is slow here for as long as the test wants.
+    const slow = gate();
+    const run = {
+      ...{ system: shop.at.system, grant: { run: { session_id: "s" } }, redact: String },
+      ...{ tell: slow.sleep, signal: AbortSignal.abort(), guard: {}, providerId: "replay" },
+    } as unknown as HelpersRun;
+    const helpers = new Helpers(run, {} as Pick<HandsOptions, "around" | "env" | "worker">);
+    const asked = Promise.allSettled(
+      ["ένα", "δύο", "τρία", "τέσσερα", "πέντε"].map((word) => helpers.begin(word)),
+    );
+    slow.opens();
+    const refused = (await asked).filter((one) => one.status === "rejected");
+    expect(refused).toMatchObject([{ reason: { code: "ERR_TOO_MANY_HELPERS" } }]);
+    await helpers.settle();
+    expect(helpers.atWork()).toBe(0);
   });
 
   it("that a hook has refused says so by the same way", async () => {

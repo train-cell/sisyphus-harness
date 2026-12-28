@@ -69,7 +69,7 @@ export class Helpers implements HelperDesk, Beside {
     const { tell, signal } = this.#run;
     const run_id = newRunId();
     // Before it begins, so that whoever goes on after a crash knows of it.
-    await tell({
+    const known = tell({
       type: "status",
       payload: {
         ...{ phase: HELPER_PHASE, change: "begins", below: run_id },
@@ -77,17 +77,22 @@ export class Helpers implements HelperDesk, Beside {
       },
     });
     const stop = AbortSignal.any([signal, this.#stop.signal]);
-    const work = this.#answer(question, run_id, stop)
-      .catch((error: unknown): Helped => ({ run_id: null, answer: "", why: messageOf(error) }))
-      .then(async (helped) => {
-        // Nobody is there any more who could read it.
-        if (!stop.aborted) await this.#says(run_id, helped);
-      })
+    const works = async () => {
+      const helped = await this.#answer(question, run_id, stop).catch(
+        (error: unknown): Helped => ({ run_id: null, answer: "", why: messageOf(error) }),
+      );
+      // Nobody is there any more who could read it.
+      if (!stop.aborted) await this.#says(run_id, helped);
+    };
+    const work = known
+      .then(works)
       .catch((error: unknown) =>
         this.#at.around.note(`the answer of a helper is lost: ${messageOf(error)}`),
       )
       .finally(() => this.#beside.delete(run_id));
+    // Nothing is waited for before it has its place: the calls of one answer come at the same time.
     this.#beside.set(run_id, work);
+    await known;
     return run_id;
   }
 
