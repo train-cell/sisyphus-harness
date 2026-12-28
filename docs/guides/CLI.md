@@ -401,8 +401,9 @@ read and can change after the yes.
 ### What a copy of the project has
 
 With `--mode worktree`, in the parts of a task, in a fork with `--files` and when a lesson is tried, the work is done in a copy of the project that begins
-with a commit. What git leaves out is not in it, and a run has no network to fetch it. So a test that needs `node_modules` or `.venv` fails there, and
-you read a line about it. Name such a folder once, and each new copy gets its own:
+with a commit. Git answers there whatever it only reads (`status`, `log`, `diff`, `blame`), as in the project. What git leaves out is not in it, and a
+run has no network to fetch it. So a test that needs `node_modules` or `.venv` fails there, and you read a line about it. Name such a folder once, and
+each new copy gets its own:
 
 <!-- check: help it changes what the copies of a project get -->
 ```bash
@@ -821,8 +822,8 @@ file that is not there is refused before anything begins, and the file is looked
 
 `run --schema FILE` is for a program that reads the answer: the last one is a single JSON value that fits the JSON Schema in this file. When it does not
 fit, the model hears which place is wrong and is asked again, twice at most. Then the run has failed with `answer_misfit`, and the exit code is 1.
-The file has at most 16 KiB and describes an object. `pattern`, `format` and a few other words are not measured, and the run names those that stand in
-your file. One agent does the task. With `--json` the answer stands under `answer`, and `--answer FILE` writes it into a file
+The file has at most 16 KiB and describes an object. A `pattern` is measured too, and all patterns of an answer have a second together: one that needs
+longer fits nothing. `format` and a few other words are not measured, and the run names those that stand in your file. One agent does the task. With `--json` the answer stands under `answer`, and `--answer FILE` writes it into a file
 ([source](../../packages/cli/src/work/answer-schema.ts)).
 
 `run --set KEY=VALUE` sets one thing for this run only: `width` (columns of what is written), `prefer` (as `--prefer`), `manner` (`economy`, `balanced` or
@@ -1621,8 +1622,8 @@ A proposal prints its own command: `sisyphus learn yes ARTIFACT DIGEST`. In the 
   (`docs/guides/PROMOTION.md`). A skill from a hard task needs `evolve.propose` already for the proposal, and a model that `bench model` has found good
   enough to write it.
 - **When there is no try.** A project without a commit has nothing to copy. When the computer has no room, or the budget of the day or the month is used up,
-  the try does not begin and you read why, at once. `learn` with the same words tries again later. A lesson about a git command cannot be shown to help, because
-  git does not work in a copy yet: the sandbox does not open what a copy shares with the project.
+  the try does not begin and you read why, at once. `learn` with the same words tries again later. A lesson about a git command that writes, such as
+  `git commit`, cannot be shown to help, because no command of a run can write in `.git`.
 
 ## What the harness changes in itself
 
