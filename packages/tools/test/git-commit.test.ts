@@ -47,6 +47,12 @@ describe("a command that commits", () => {
     });
   });
 
+  it("keeps each word of the message, also one that is an option elsewhere", () => {
+    expect(plan('git add a && git --no-pager commit -m "--no-pager"')).toEqual({
+      ...{ adds: [["a"]], message: "--no-pager" },
+    });
+  });
+
   it("can begin with the way into a folder, and whoever makes it looks whose folder that is", () => {
     expect(plan("cd '/work/my project' && git add a && git commit -m x")).toEqual({
       ...{ adds: [["a"]], message: "x" },
@@ -88,6 +94,10 @@ describe("a command that commits", () => {
       "git status > out.txt\ngit commit -m x",
       "git log --output=out.txt && git commit -m x",
       "git branch new && git commit -m x",
+      // Git takes the beginning of an option for the whole, and two files that differ are a no as well.
+      "git diff --quie && git commit -m x",
+      "git log --outp=out.txt && git commit -m x",
+      "git diff --no-index a b && git commit -m x",
     ])
       expect([mixed, why(mixed)]).toEqual([mixed, expect.stringContaining("command of their own")]);
     expect(why("git add a")).toContain("same command");
