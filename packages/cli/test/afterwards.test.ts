@@ -1,10 +1,11 @@
 /** What one can do with a run afterwards: go on with it, look into it and ask why (plan H1, H12). */
 
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { stripVTControlCharacters } from "node:util";
 import { BRAND } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { shortId } from "../src/runs.ts";
 import { submit } from "../src/work/begin.ts";
 import { cutOff } from "./support/cut-off.ts";
 import { twoModels } from "./support/two-models.ts";
@@ -17,6 +18,11 @@ beforeAll(async () => {
 });
 afterEach(closeReplays);
 afterAll(() => shop.close());
+
+const both = async (...all: string[][]) =>
+  Promise.all(all.map(async (words) => (await shop.cli(words)).out));
+/** Every control sign but the end of a line. */
+const CONTROLS = /[^\P{Cc}\n]/u;
 
 /** Nobody else can go on with a run that somebody works on. */
 async function isTaken(run_id: string): Promise<void> {
@@ -114,6 +120,50 @@ describe("resume", () => {
 });
 
 describe("inspect and explain", () => {
+  it("shows everything that a check has written, because the receipt has only its end", async () => {
+    await shop.scene([says(text("Έτοιμο."))]);
+    // What broke stands first, in red, and after it come more words than a receipt keeps.
+    const lines = Array.from({ length: 3_000 }, (_, at) => `γραμμή ${at + 1}\n`);
+    const broken = "\u001b[31massert 41 == 42\u001b[0m\r\n\u001b]0;taken\u0007";
+    writeFileSync(shop.inProject("written.txt"), broken + lines.join(""));
+    const done = await shop.cli([
+      "run",
+      "Διόρθωσέ το",
+      "--check",
+      "cat written.txt missing.txt",
+      "--check",
+      "test -f a.txt",
+    ]);
+    expect(done.exit, done.screen).toBe(1);
+    expect(done.out).not.toContain("assert 41 == 42");
+    const [{ run_id } = { run_id: "" }] = (await shop.at.system.call("run.list", { limit: 1 }))
+      .runs;
+    const way = ["inspect", shortId({ run_id }), "--check", "named-1"];
+    // The end of the run, the look at it and the review name the same way, and it works as it is written.
+    for (const words of [done.out, ...(await both(["inspect", run_id], ["review", run_id]))])
+      expect(words).toContain(`all that it has written: ${BRAND.command} ${way.join(" ")}`);
+    const { out, exit } = await shop.cli(way);
+    expect(exit).toBe(0);
+    expect(out).toMatch(/^✗ named-1: exit 1 after [\d.]+ s\n\nassert 41 == 42\n/);
+    expect(out).toContain("\nγραμμή 1\n");
+    expect(out).toContain("\nγραμμή 3000\n");
+    // A program that was tested does not write on the terminal of its person.
+    expect(out).not.toMatch(CONTROLS);
+    const json = (await shop.cli([...way, "--json"])).json() as { output: string };
+    expect(json).toMatchObject({ run_id, check_id: "named-1", outcome: "failed", redacted: false });
+    expect(json.output).toContain("\u001b[31massert 41 == 42");
+
+    const silent = await shop.cli(["inspect", run_id, "--check", "named-2"]);
+    expect([silent.exit, silent.out]).toEqual([0, expect.stringContaining("kept no output")]);
+    const wrong = await shop.cli(["inspect", run_id, "--check", "tests"]);
+    expect([wrong.exit, wrong.err]).toEqual([
+      2,
+      expect.stringContaining("the checks named-1, named-2"),
+    ]);
+    const twice = await shop.cli([...way, "--turn", "1"]);
+    expect([twice.exit, twice.err]).toEqual([2, expect.stringContaining("two questions")]);
+  });
+
   it("tell each turn, what the model had, and what did not happen", async () => {
     await shop.scene([
       writes("β.txt", "δύο\n"),
