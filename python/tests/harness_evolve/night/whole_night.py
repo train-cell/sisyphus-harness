@@ -43,6 +43,12 @@ def seal(root: Path) -> None:
     for name in ("Cargo.lock", "crates/harness-kernel/src/main.rs"):
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(REPO_ROOT / name, root / name)
+    # The kernel takes no sealed checkout with a link in it. What is in this folder it leaves out.
+    venv = root / ".venv"
+    venv.unlink()
+    venv.mkdir()
+    for name in ("bin", "lib", "pyvenv.cfg"):
+        (venv / name).symlink_to(REPO_ROOT / ".venv" / name)
     rules = ring0.patterns(root)
     skipped = {".venv", ".cache", "__pycache__"}
     found = {}
