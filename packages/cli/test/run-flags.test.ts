@@ -157,7 +157,9 @@ describe("run --answer FILE", () => {
   });
 
   it("does not end well either when the folder is gone, and the receipt is there all the same", async () => {
-    const ran = await meanwhile("out/a.txt", () => rmSync(shop.inProject("out"), { recursive: true }));
+    const ran = await meanwhile("out/a.txt", () =>
+      rmSync(shop.inProject("out"), { recursive: true }),
+    );
     expect(ran.exit, ran.err).toBe(6);
     expect(ran.out).toContain("succeeded");
     expect(ran.err.replace(/\s+/g, " ")).toContain("the answer is not in");
