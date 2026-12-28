@@ -2,20 +2,26 @@
 use crate::native::{self, Words};
 use desktop_core::address::{Navigation, Origin, navigation};
 use desktop_core::language::Language;
+use desktop_core::link::words_to_go;
 use desktop_core::pages::{AGAIN, PAGE, POLICY, SCHEME, refusal, starting};
 use desktop_core::refusal::Reason;
 use harness_protocol::brand;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use tauri::http::{Request, Response};
-use tauri::webview::NewWindowResponse;
+use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 pub const LABEL: &str = "main";
 
 /// What the window shows at this moment. Its web view asks here for every address.
 #[derive(Clone, Default)]
-pub struct Shown(Arc<Mutex<What>>);
+pub struct Shown {
+    what: Arc<Mutex<What>>,
+    /// The page of the child has come in whole, and no other one is on its way.
+    is_there: Arc<AtomicBool>,
+}
 
 #[derive(Default)]
 enum What {
@@ -35,22 +41,37 @@ pub enum Wish {
 }
 
 impl Shown {
+    fn now(&self, what: What) {
+        self.is_there.store(false, Ordering::SeqCst);
+        *self.what.lock().unwrap_or_else(PoisonError::into_inner) = what;
+    }
+
     pub fn starting(&self) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = What::Starting;
+        self.now(What::Starting);
     }
 
     pub fn harness(&self, origin: Origin) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = What::Harness(origin);
+        self.now(What::Harness(origin));
     }
 
     pub fn refusal(&self, reason: Reason) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = What::Refusal(reason);
+        self.now(What::Refusal(reason));
+    }
+
+    /// A page begins to come in, or it is there.
+    fn loads(&self, url: &Url, event: PageLoadEvent) {
+        let is_child = match &*self.what.lock().unwrap_or_else(PoisonError::into_inner) {
+            What::Harness(origin) => navigation(origin, url.as_str()) == Navigation::Stay,
+            What::Starting | What::Refusal(_) => false,
+        };
+        let is_there = is_child && matches!(event, PageLoadEvent::Finished);
+        self.is_there.store(is_there, Ordering::SeqCst);
     }
 
     /// Whether the web view may go there. A wish is told to `wish`, and then it stays where it is.
     fn may_go(&self, url: &Url, wish: &dyn Fn(Wish)) -> bool {
         let address = url.as_str();
-        match &*self.0.lock().unwrap_or_else(PoisonError::into_inner) {
+        match &*self.what.lock().unwrap_or_else(PoisonError::into_inner) {
             What::Starting => address == PAGE,
             What::Refusal(_) if address == PAGE => true,
             What::Refusal(_) => {
@@ -76,7 +97,7 @@ impl Shown {
     /// The own page. It is served to the web view of this program and to nobody else.
     pub fn serve(&self, request: &Request<Vec<u8>>, language: Language) -> Response<Vec<u8>> {
         let is_page = *request.uri() == *PAGE;
-        let page = match &*self.0.lock().unwrap_or_else(PoisonError::into_inner) {
+        let page = match &*self.what.lock().unwrap_or_else(PoisonError::into_inner) {
             What::Refusal(reason) if is_page => Some(refusal(*reason, language)),
             What::Starting if is_page => Some(starting(language)),
             _ => None,
@@ -118,6 +139,13 @@ pub fn show(app: &AppHandle, shown: &Shown, address: &str, look: &Look) -> Resul
     Ok(())
 }
 
+/// Tells the page of the child to go to a conversation, so that it is not loaded again and keeps what somebody has typed in it. False when the
+/// page is not there: whoever wants to see the conversation then has it brought in.
+pub fn goes_by_itself(window: &WebviewWindow, shown: &Shown, id: &str) -> bool {
+    shown.is_there.load(Ordering::SeqCst)
+        && words_to_go(id).is_some_and(|words| window.eval(words).is_ok())
+}
+
 /// The window that is there goes back to the own page. When there is none, none is opened, and it does not come to the front.
 pub fn back_home(app: &AppHandle) {
     let window = app.get_webview_window(LABEL);
@@ -157,7 +185,7 @@ fn open(app: &AppHandle, shown: &Shown, url: Url, look: &Look) -> tauri::Result<
     };
     let (guard, wish) = (shown.clone(), look.wish.clone());
     let (other_guard, other_wish) = (shown.clone(), look.wish.clone());
-    let titled = look.titled.clone();
+    let (titled, loads) = (look.titled.clone(), shown.clone());
     WebviewWindowBuilder::new(app, LABEL, target)
         .title(brand::NAME)
         .inner_size(1240.0, 820.0)
@@ -169,6 +197,7 @@ fn open(app: &AppHandle, shown: &Shown, url: Url, look: &Look) -> tauri::Result<
         .zoom_hotkeys_enabled(true)
         .initialization_script(LINKS)
         .on_navigation(move |url| guard.may_go(url, &*wish))
+        .on_page_load(move |_window, load| loads.loads(load.url(), load.event()))
         // A link that wants a window of its own gets the question for an outside address, and never a window.
         .on_new_window(move |url, _features| {
             let _goes_nowhere = other_guard.may_go(&url, &*other_wish);

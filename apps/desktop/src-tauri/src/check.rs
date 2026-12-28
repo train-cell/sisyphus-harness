@@ -30,6 +30,9 @@ const SIGNS_IN: Duration = Duration::from_secs(20);
 /// the bare name as its title, and that says nothing either.
 const SIGN_IN: [&str; 2] = ["Sign in ·", "Σύνδεση ·"];
 const TRIED: &str = "tried ";
+/// A link to a conversation that nobody has. The page says that, and it is the same page as before.
+const NO_CONVERSATION: &str = "no-such-conversation";
+const KEPT: &str = "kept ";
 /// The ways on which a page could reach another program. Each has a neighbour of its own, so that it is known who came how.
 const WAYS: [&str; 12] = [
     "fetch", "beacon", "socket", "picture", "script", "frame", "form", "link", "blank", "file",
@@ -171,6 +174,24 @@ fn hostile(neighbours: &[Neighbour]) -> String {
     )
 }
 
+/// Follows a link while the page is there. A page that was loaded again would not have the mark any more.
+fn keeps_page(
+    window: &WebviewWindow,
+    shown: &Shown,
+    titles: &Receiver<String>,
+    limit: Instant,
+) -> bool {
+    let mark = "document.documentElement.dataset.mark = 'mine';";
+    let says = format!(
+        "setTimeout(() => {{ document.title = '{KEPT}' + document.documentElement.dataset.mark + location.pathname; }}, 1500);"
+    );
+    window.eval(mark).is_ok()
+        && window::goes_by_itself(window, shown, NO_CONVERSATION)
+        && window.eval(says).is_ok()
+        && wait(titles, limit, |title| title.starts_with(KEPT))
+            .is_some_and(|title| title == format!("{KEPT}mine/s/{NO_CONVERSATION}"))
+}
+
 /// For a start that comes to nothing before there is a window.
 pub fn refused(why: &str, file: &Path) -> ExitCode {
     // intentionally ignored: the code says the same to whoever has started this
@@ -278,6 +299,7 @@ fn look(app: &AppHandle, shown: &Shown, app_home: &Path, file: &Path, begun: Ins
         return bad("the window has gone".to_string());
     };
     let is_seen = window.is_visible().unwrap_or(true) || window.is_focused().unwrap_or(true);
+    let keeps_page = keeps_page(&window, shown, &titles.1, limit);
     let neighbours: Vec<Neighbour> = WAYS.iter().filter_map(|_| Neighbour::at(0).ok()).collect();
     if neighbours.len() != WAYS.len() {
         return bad("no port for a neighbour".to_string());
@@ -300,6 +322,7 @@ fn look(app: &AppHandle, shown: &Shown, app_home: &Path, file: &Path, begun: Ins
     let after = leaves_a_dead_port(app, shown, &titles.1, limit, running);
     let asked = asked.lock().unwrap_or_else(PoisonError::into_inner).clone();
     let is_good = !is_seen
+        && keeps_page
         && evaluated.is_ok()
         && tried["refused"] == CALLS.len()
         && tried["drawn"] == json!([404, 200])
@@ -318,6 +341,7 @@ fn look(app: &AppHandle, shown: &Shown, app_home: &Path, file: &Path, begun: Ins
         "signed_in_ms": page_ms,
         "memory": memory,
         "was_seen": is_seen,
+        "link_keeps_the_page": keeps_page,
         "calls_tried": CALLS.len(),
         "calls_refused": tried["refused"],
         "preview": tried["drawn"],
