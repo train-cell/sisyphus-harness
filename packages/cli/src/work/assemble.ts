@@ -123,6 +123,7 @@ import type { LimitWaits } from "./limit-wait.ts";
 import { withLook } from "./look.ts";
 import { isCall } from "./named.ts";
 import { OwnTools } from "./own-tools.ts";
+import { readPasted } from "./pasted.ts";
 import type { PersonaFile } from "./persona.ts";
 import { addPlaceTools } from "./place-tools.ts";
 import { fitted, type RunProfile, runProfile } from "./profile.ts";
@@ -688,6 +689,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
                 mostTokens: Math.floor(model.info.contextWindow * ATTACHED_SHARE),
                 mostBytes: settings.outputBytes,
                 ...(sees ? { pictureTokens } : {}),
+                pasted: (id) => readPasted(appHome, id),
               }),
             ),
           ),

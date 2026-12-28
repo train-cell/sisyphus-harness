@@ -965,6 +965,20 @@ that records: `ffmpeg` on macOS, `arecord`, `parec` or `ffmpeg` on Linux. What i
 ask you once whether your terminal can use the microphone. The sound stays in the memory of the program and is gone with it. Over ssh the microphone would be the one of the other computer, so it
 is not opened. With `--plain` and `--reader` `/speak` begins, Enter ends it, and the word `yes` sends what was heard.
 
+### A picture out of the clipboard: `/paste`
+
+`/paste` puts the picture that lies in your clipboard into the line, as `[picture 1: 1200 × 800]`. It goes with the message in which this mark
+stands, for a model that sees ([Pictures](#pictures)), and one press of Backspace takes it away. On a Mac it also takes a PNG or JPEG file that you have copied
+in the Finder. With `--plain` and `--reader` no program can write into your line, so there it goes with your next message, and `/paste none` takes it
+away.
+
+- **Who reads the clipboard.** Only `/paste`, and only for a picture: words are never read out of it. On a Mac the system does it (`osascript`), on Linux
+  `wl-paste` or `xclip`, which you install yourself. Without one a sentence says what is missing ([source](../../packages/cli/src/tui/clipboard.ts)).
+  Over ssh the clipboard is the one of the other computer, so it is not read.
+- **What is kept.** The picture is made anew from its points first, as every one. That copy lies in `pasted/` in the folder of the app, where only
+  you can read it, for 14 days and at most 200 of them ([source](../../packages/cli/src/work/pasted.ts)). The mark that is sent has the first letters of its digest at its end, so a message that waits, is taken back or
+  is sent once more still finds it. A run that has read it keeps it in its record.
+
 ### Your own keys and your own line
 
 `config/terminal.json` takes `keys` and `line`:
@@ -1162,6 +1176,7 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/rules.toml` | your own permission rules |
 | `instructions/`, `skills/`, `commands/`, `hooks/`, `rules/` | what counts in every project |
 | `profiles/` | how to work with a model, one file for each |
+| `pasted/` | the pictures of `/paste`, for 14 days |
 | `state/`, `store/`, `candidates/`, `secrets/`, `logs/`, `run/` | of the kernel. Do not change them by hand |
 
 ### To another computer

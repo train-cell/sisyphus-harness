@@ -85,6 +85,8 @@ export class Workshop {
       HARNESS_COPY_PROGRAM: "",
       // None opens their microphone either.
       HARNESS_RECORD_PROGRAM: "",
+      // And none reads what lies in their clipboard.
+      HARNESS_PASTE_PROGRAM: "",
       HARNESS_SENSORS: writeSensors(join(at.home, "sensors"), false),
     };
     mkdirSync(join(at.home, "config"), { recursive: true, mode: 0o700 });

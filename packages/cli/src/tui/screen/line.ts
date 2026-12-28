@@ -77,6 +77,9 @@ const REPEAT_ESC_MS = 60;
 /** So long a Ctrl-C is remembered. */
 const TWICE_MS = 5_000;
 
+/** As `/paste` writes it, and as it stands in words that came back (`work/pasted.ts`). */
+const PICTURE = /\[picture \d+: \d+ × \d+(?: · [0-9a-f]{12})?\]$/u;
+
 export class MessageLine implements Component, Focusable {
   lastKeyAt = 0;
   readonly #editor: Editor;
@@ -190,7 +193,17 @@ export class MessageLine implements Component, Focusable {
 
   /** A key for the line itself, whoever had it first. */
   #type(data: string): void {
-    if (this.#vim?.take(data) !== true) this.#editor.handleInput(data);
+    if (this.#vim?.take(data) === true) return;
+    // A picture is one thing: one press takes its whole mark away, and no half of one stays that would go out as words.
+    const presses = matchesKey(data, "backspace") ? Math.max(1, this.#markBefore()) : 1;
+    for (let press = 0; press < presses; press += 1) this.#editor.handleInput(data);
+  }
+
+  /** The letters of the mark of a picture that ends at the cursor, 0 without one. */
+  #markBefore(): number {
+    const { line, col } = this.#editor.getCursor();
+    const before = (this.#editor.getLines()[line] ?? "").slice(0, col);
+    return PICTURE.exec(before)?.[0].length ?? 0;
   }
 
   /** An act without a key is never meant. */
