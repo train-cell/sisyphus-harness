@@ -196,4 +196,17 @@ describe("/context and /compact in the interface", () => {
     await ended(one, 3);
     expect(one.lines.join("\n")).toContain("the conversation was shortened");
   });
+
+  it("shortens nothing in a conversation that has no task yet, though it is open", async () => {
+    await shop.scene([says(text("Ένα."))]);
+    const { session_id } = await shop.at.system.call("ledger.session_create", {
+      ...{ surface: "tui", mode: "ask", model_profile: "replay/replay-model", project_id: null },
+      ...{ repo_root: shop.root, worktree_path: null, git_branch: null },
+    });
+    const one = new Opened(shop);
+    open.push(one);
+    await one.desk.open(session_id);
+    await one.desk.submit("/compact");
+    expect(one.lines.at(-1)).toContain("nothing to shorten yet");
+  });
 });
