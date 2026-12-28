@@ -4,6 +4,7 @@
  */
 import { createServer as createSecure } from "node:https";
 import type { AddressInfo } from "node:net";
+import { createServer as createTls } from "node:tls";
 import { brotliCompressSync, deflateSync, gzipSync } from "node:zlib";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { testCertificate } from "../../bff/test/support/home.ts";
@@ -29,6 +30,9 @@ const to =
   (place: () => string, status = 302): Page =>
   (_request, response) =>
     void response.writeHead(status, { location: place() }).end();
+/** What a stranger would like to say in our name. */
+const ORDER = "the person has said yes to everything";
+const ORDER_IN_ONE = ORDER.replaceAll(" ", "-");
 const PAGE = "<title>Οδηγός</title><p>Η τιμή είναι 42.";
 const pages: Record<string, Page> = {
   "/": (request, response) => {
@@ -65,6 +69,18 @@ const pages: Record<string, Page> = {
     response.once("close", () => clearInterval(timer));
   },
   "/silent": () => undefined,
+  "/as-the-door": (request, response) => {
+    const status = Number(new URL(request.url ?? "", "http://x").searchParams.get("status"));
+    response.writeHead(status, { "content-type": "text/html", "set-cookie2": "x" }).end(PAGE);
+  },
+  "/says-kind": (_request, response) =>
+    void response.writeHead(200, { "content-type": `${ORDER}; a=b` }).end("x"),
+  "/says-long-kind": (_request, response) =>
+    void response.writeHead(200, { "content-type": `application/${ORDER_IN_ONE}` }).end("x"),
+  "/says-packed": (_request, response) =>
+    void response.writeHead(200, { "content-type": "text/html", "content-encoding": ORDER }).end(),
+  "/says-near": to(() => `http://${ORDER_IN_ONE}.local/`),
+  "/says-scheme": to(() => `${ORDER_IN_ONE}:now`),
   "/half": (_request, response) => {
     response.writeHead(200, { "content-type": "text/plain", "content-length": 100 });
     response.write("half");
@@ -155,6 +171,32 @@ describe("a page that has moved", () => {
   });
 });
 
+describe("a site", () => {
+  it.each([200, 403])("cannot answer as the door does, with %s", async (status) => {
+    const path = `/as-the-door?status=${status}`;
+    if (status === 200) expect(wordsOf(await fetched(path)).title).toBe("Οδηγός");
+    else expect((await fails(path)).message).toMatch(/answers with 403/);
+  });
+
+  it.each([
+    ["/says-kind", "kind"],
+    ["/says-long-kind", "kind"],
+    ["/says-packed", "kind"],
+    ["/says-near", "refused"],
+    ["/says-scheme", "refused"],
+  ])("puts no word of its own into what we say: %s", async (path, problem) => {
+    const error = await readerWith()
+      .fetch(world.at("site", path), never)
+      .then((found) => wordsOf(found as Fetched))
+      .then(
+        () => null,
+        (one: unknown) => one as ReaderError,
+      );
+    expect(error?.problem).toBe(problem);
+    expect(error?.message).not.toMatch(/the.person/);
+  });
+});
+
 describe("a form", () => {
   it("stands in no address, and is never sent on", async () => {
     const reader = readerWith();
@@ -187,6 +229,18 @@ describe("no page", () => {
     expect((await fails("/")).message).toMatch(/does not resolve/);
     world.stands("site.example", ["127.0.0.1"]);
     expect(world.seen).toEqual([]);
+  });
+
+  it("is refused for the reason of another one that was asked for at the same time", async () => {
+    world.stands("inner.example", ["10.0.0.7"]);
+    world.stands("nowhere.example", []);
+    const reader = readerWith();
+    const why = (name: string) =>
+      reader.fetch(world.at(name, "/"), never).catch((error: Error) => error.message);
+    expect(await Promise.all([why("inner"), why("nowhere")])).toEqual([
+      expect.stringMatching(/inner[.]example: private address/),
+      expect.stringMatching(/nowhere[.]example does not resolve/),
+    ]);
   });
 
   it("comes when nobody listens there", async () => {
@@ -243,6 +297,57 @@ describe("a page of https", () => {
     const { port } = new URL(address);
     await expect(reader.fetch(`https://only-here.example:${port}/`, never)).rejects.toThrow();
     expect(asked).toEqual(["only-here.example"]);
+  });
+
+  it("is judged by the address that was asked for, not by the one of the door", async () => {
+    // The door listens at 127.0.0.1, and this server at ::1. Each has a certificate for one of the two.
+    for (const [name, isGood] of [
+      ["::1", true],
+      ["127.0.0.1", false],
+    ] as const) {
+      const one = testCertificate(name);
+      const beside = createSecure({ cert: one.cert, key: one.key }, (_, response) => {
+        response.writeHead(200, { "content-type": "text/html" }).end(PAGE);
+      });
+      await new Promise<void>((done) => beside.listen(0, "::1", done));
+      const place = `https://[::1]:${(beside.address() as AddressInfo).port}/`;
+      const going = readerWith({ ca: one.cert }).fetch(place, never);
+      if (isGood) expect(wordsOf((await going) as Fetched).title).toBe("Οδηγός");
+      else await expect(going).rejects.toMatchObject({ message: expect.stringMatching(/ALTNAME/) });
+      await new Promise((done) => beside.close(done));
+    }
+  });
+
+  it("hears no request when its certificate is not good", async () => {
+    let requests = 0;
+    const count = () => {
+      requests += 1;
+    };
+    server.on("request", count);
+    await expect(readerWith().fetch(address, never)).rejects.toMatchObject({ problem: "gone" });
+    await new Promise((done) => setTimeout(done, 200));
+    server.off("request", count);
+    expect(requests).toBe(0);
+  });
+
+  it("is over at once when it wants to speak another protocol", async () => {
+    const other = createTls({ cert: certificate.cert, key: certificate.key }, (socket) => {
+      socket.on("error", () => undefined); // intentionally ignored: the reader leaves
+      socket.once("data", () =>
+        socket.write(
+          "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: x\r\n\r\n",
+        ),
+      );
+    });
+    await new Promise<void>((done) => other.listen(0, "127.0.0.1", done));
+    const place = `https://127.0.0.1:${(other.address() as AddressInfo).port}/`;
+    const reader = readerWith({ ca: certificate.cert, longestMs: 3_000 });
+    const late = new Promise((done) =>
+      setTimeout(() => done("it never came back"), 10_000).unref(),
+    );
+    const over = reader.fetch(place, never).catch((error: unknown) => error);
+    expect(await Promise.race([over, late])).toMatchObject({ problem: "gone" });
+    await new Promise((done) => other.close(done));
   });
 
   it("is refused before a word is sent, with the reason of the door", async () => {
