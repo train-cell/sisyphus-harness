@@ -171,6 +171,6 @@ async function statusOf({ io, output, kernel }: Invocation): Promise<ExitCode> {
   const language = languageOf(io.env);
   const [system, owner] = [await kernel.system(), await kernel.owner()];
   const view = await daemonViewOf({ system, owner, appHome: kernel.appHome }, language);
-  output.result(view, () => statusLines(view, daemonWordsOf(language)).join("\n"));
+  output.result(view, () => statusLines(view, daemonWordsOf(language), language).join("\n"));
   return EXIT.success;
 }

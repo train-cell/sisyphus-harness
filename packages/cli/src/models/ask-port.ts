@@ -80,6 +80,27 @@ function modelsIn(text: string): FoundServer["models"] | null {
   return models;
 }
 
+/** Whether a server of this computer gives nobody a list without a key. The question has none, so nothing is given away by it. */
+export async function wantsKey(baseUrl: string, signal: AbortSignal): Promise<boolean> {
+  try {
+    const answer = await fetch(`${baseUrl}/models`, {
+      headers: { accept: "application/json" },
+      redirect: "manual",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(WAIT_MS)]),
+    });
+    await answer.body?.cancel();
+    return answer.status === 401 || answer.status === 403;
+  } catch (error) {
+    signal.throwIfAborted();
+    // intentionally ignored: `whyAway` says what is wrong with a server that does not answer.
+    if (error instanceof Error) return false;
+    throw error;
+  }
+}
+
+/** Its server answers, and the model is not among those that it has. */
+export const NOT_THERE = "its server does not have it now";
+
 /**
  * Why a server of this computer cannot take work for this model now, or null. A server that wants a key, or that has no list, is there:
  * more is not asked.
@@ -103,7 +124,7 @@ export async function whyAway(
     const models = text === null ? null : modelsIn(text);
     if (models === null || models.length === 0) return null;
     const has = models.some(({ id }) => id === modelId || id === `${modelId}:latest`);
-    return has ? null : "its server does not have it now";
+    return has ? null : NOT_THERE;
   } catch (error) {
     signal.throwIfAborted();
     if (error instanceof SyntaxError) return null;

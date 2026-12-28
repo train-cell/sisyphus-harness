@@ -101,6 +101,68 @@ The answer has a code and a sentence.
 The limits stand in `config/limits.json` under `trials`: `max_per_cluster`, `cooldown_hours`, `max_per_day` and `max_days`. A comparison with a model
 whose price nobody knows does not fit into a limit of money. A model on this computer costs none.
 
+## What the harness tries at night
+
+```bash
+sisyphus evolve on      # once: the switches `evolve.observe` and `evolve.propose`, and the one for new parts
+sisyphus daemon start   # the lasting program does the rest, each night
+```
+
+Nobody types a case or a candidate. At the end of the nightly work ([AWAY.md](AWAY.md)) the engine does the next right thing for **one** change, as
+far as it goes:
+
+1. a proof that was stopped goes on, with every attempt that it has already;
+2. else a proposal that waits is proven, the oldest first;
+3. else the first case of the ranking for which a change is known is shown once more, with every part that is in use now. One change for it is
+   proposed, and it is proven.
+
+One night brings one new change at most, and two nights at once are not possible in one home. While a change for a weakness is on its way, also when it
+waits for your yes, no second one is tried for the same weakness. The limits of the section above stay as they are.
+
+**With what it works.** The arm is this harness with the model in which the weakness was seen, with your switches, and in a home of its own for
+each attempt. The critic is another model that was measured (`bench model`, level 1 or more). When there is no other one, the same model
+judges, and the night says so. When none was measured, nothing begins.
+
+**A model that costs money** or is not on this computer is never asked at night. For that there is a yes of its own with an amount:
+`sisyphus flags set trust.night_dollars 20` is for 30 days and for all changes together. Only you can set it, and the whole trial has to fit into what is left
+of it before it begins, together with what showing the weakness has cost and with what its critic may cost. A critic that costs money gets a twentieth
+of the amount for each question, two questions at most for one proof in a night, and counts with all of that, also when the model that works is free.
+`config/limits.json` has to allow it too. When nobody knows what a trial would cost, or what a night of the last month has cost (its record does not
+read, or a step of it was cut off), nothing that costs money begins, and the night names the file. A record that does not read is never written over:
+it stays beside the new one as `<day>.damaged-<number>.json`. A record that somebody has deleted cannot be seen, so its dollars are not counted.
+
+**A server that wants a key.** Each attempt has an empty home and a kernel of its own. The key gets there only through the keychain of macOS, with a
+release build of the kernel (`docs/guides/ARENA.md`, "The key"). Where it does not, the model is left out with that reason before any attempt.
+
+**What has to be there** is asked first, and what is missing is one sentence: the switch, a model that answers, a measured critic, the
+generator of the unseen tasks (it comes with a checkout), 5 GB on the disk, no pause after a month that did not pay, no brake after changes
+that failed one after the other. In that pause only what you have asked for goes on (`evolve go-on CASE`), and while the brake holds nothing does
+(`evolve release all`). The private and the sealed tasks are made in your own home, new ones for each batch.
+
+**What comes of it.** Nothing of it is in use while automatic promotion is off, and it is off until you switch it on. What the gate has
+accepted waits for your yes (`evolve show`, `evolve approve`). `daemon status` and `history --nights` say what was tried, how long it took and what it used.
+The record is `$APP_HOME/evals/nights/<day>.json`. It has codes, numbers and one sentence, and no word of a conversation.
+
+You go first: a run of yours stops the proof within seconds, and it goes on at a later look. So does a server of the model that goes away: the attempt
+that it leaves in the middle is made again and counts against nobody. When a server is there and answers only with errors, the proof stops after three
+such attempts in a row, and each later look tries one more. These few stay in the numbers as attempts that failed. A version that cannot be read is an
+error of the attempt too, and never a task that was done without it.
+
+Your no counts in the middle too. `evolve off`, or fewer dollars in `trust.night_dollars`, ends the proof within seconds, and nothing else is begun.
+
+A night belongs to the day on which it begins, also after midnight, and the hour that comes twice in October makes no second one.
+
+The lasting program starts two commands for it, and you can do the same:
+
+```bash
+python -m harness_evolve night --app-home <folder> --night 2026-12-27 --look          # is there anything to do? asks no model
+python -m harness_evolve night --app-home <folder> --night 2026-12-27 --hands FILE    # does it
+```
+
+`FILE` has `hands`, one for each model: `model`, `arm` (`docs/guides/ARENA.md`, with `{part}`), `server` (`host` and `port`, or null), `critic`
+(`command`, `model` and `most_usd`, the most that one question to it may cost, or null when it is free) and `prices`; and `without`, why there are not
+more of them. `packages/cli/src/daemon/night-hands.ts` makes it from your settings.
+
 ## A new tool for what is missing
 
 <!-- check: help it needs a measured model that writes the tool, and asks it -->

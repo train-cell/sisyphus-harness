@@ -7,6 +7,8 @@ reproduce  tries the examples of one case with an arm of the arena
 propose    shows the case again and proposes one change for it. Nothing in use changes
 core       shows the case again and lets an author write a change of the program itself, with its
            tests first. Nothing of the program changes
+night      does the next right thing by itself: a proof that was stopped, a proposal that waits, or
+           the first weakness for which a change is known
 prove      tries a proposed change as the gate asks for it, and says what the gate has decided
 bundle     says where the folder with an accepted change of the program is, and whether it still
            belongs to the program of now. You merge it, and nothing here does
@@ -52,6 +54,7 @@ from harness_evolve.economics.amounts import Measure
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.flaglab import Budget, Lab
 from harness_evolve.homeostasis.cli import main as homeostasis_main
+from harness_evolve.night import NO_HANDS, Night, hands_in
 from harness_evolve.observe import Case, Observer, Reproduction, open_cases, reproduce
 from harness_evolve.observe.cases import CHANGE
 from harness_evolve.overlay.cli import main as overlay_main
@@ -78,6 +81,7 @@ from harness_evolve.suites import OPEN_SUITE, ROOT
 
 # These let others work in the arena.
 TRIES: Final = ("reproduce", "propose", "core", "prove", "drift", "flags")
+NIGHT: Final = "night"
 OF_A_CASE: Final = ("reproduce", "propose", "core")
 
 
@@ -147,7 +151,21 @@ def _options(arguments: list[str] | None) -> argparse.Namespace:
                 "version, quantization, and most_usd, the most that an answer costs. It is asked "
                 "when the fixed rules have nothing left",
             )
+    _of_the_night(commands.add_parser(NIGHT))
     return options.parse_args(arguments)
+
+
+def _of_the_night(command: argparse.ArgumentParser) -> None:
+    command.add_argument("--app-home", type=Path, required=True)
+    command.add_argument("--night", required=True, help="the day it belongs to, as 2026-12-27")
+    command.add_argument(
+        "--hands",
+        type=Path,
+        help="with what to work, as JSON: `hands`, each with `model`, `arm`, `server`, `critic` "
+        "and `prices`, and `without`, why there are not more of them",
+    )
+    command.add_argument("--look", action="store_true", help="only say whether there is a task")
+    command.add_argument("--text", choices=LANGUAGES, help="a sentence, and not JSON")
 
 
 def _of_the_lab(command: argparse.ArgumentParser) -> None:
@@ -202,6 +220,8 @@ def _found(system: KernelClient, given: argparse.Namespace) -> object:
     if given.command == "bundle":
         place = write_bundle(system, given.app_home, given.candidate)
         return {"place": str(place), **state_of(system, given.app_home, given.candidate)}
+    if given.command == NIGHT:
+        return _night(system, given)
     if given.command == "rollout":
         return [asdict(step) for step in Way(system, given.app_home, clock).go()]
     if given.command == "drift":
@@ -276,6 +296,13 @@ def _core(system: KernelClient, given: argparse.Namespace, case: Case) -> object
     proposer = Proposer(system, given.app_home, SystemClock())
     pipeline = CorePipeline(system, given.app_home, proposer, author)
     return _said(pipeline.propose(case, shown, given.path))
+
+
+def _night(system: KernelClient, given: argparse.Namespace) -> object:
+    hands = NO_HANDS if given.hands is None else hands_in(given.hands)
+    night = Night(system, given.app_home, SystemClock(), given.night, hands)
+    told = night.look() if given.look else night.go()
+    return told if given.text is None else told["said"][given.text]
 
 
 def _flags(system: KernelClient, given: argparse.Namespace) -> object:
@@ -359,4 +386,4 @@ def _object(path: Path, code: str, why: str) -> dict[str, Any]:
 
 
 if __name__ == "__main__":
-    begin("harness_evolve", TRIES, main)
+    begin("harness_evolve", (*TRIES, NIGHT), main)

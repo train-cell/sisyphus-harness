@@ -487,6 +487,8 @@ export type {
   SiteModelPolicies,
   SiteNetwork,
   SiteNetworkRow,
+  SiteNight,
+  SiteNightStep,
   SitePartEdits,
   SitePolicies,
   SitePolicy,

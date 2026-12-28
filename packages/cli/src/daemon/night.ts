@@ -11,11 +11,12 @@
  * others. When the time is used the night is over, and the next one goes on with the steps that have not ended: the engine keeps what it did.
  * Two programs of the night do it once: the kernel's lock.
  *
- * Not done here: `propose` and `prove` need a case, an arm of the model that the person has set and a critic. Nothing chooses them yet, so
- * the night says the missing condition once and does not start them. The record is kept in text flags of the kernel, not in the ledger: the
+ * The last step is `improve`: the engine carries one change as far as it goes (`python -m harness_evolve night`). It chooses what is next, and this
+ * program gives it the models of the person (`night-hands.ts`). It gets what the others leave of the night, and a proof takes several nights.
+ * Its record is a file of its own (`night-record.ts`). The record of the steps is kept in text flags of the kernel, not in the ledger: the
  * ledger's event kinds are a closed list with no night in it, which is a change of the kernel (Ring 0).
  */
-import { isOn } from "@harness/gateways";
+import { isOn, LATE_MS } from "@harness/gateways";
 import { KernelClient } from "@harness/protocol";
 import { oneLine } from "@harness/tools/text";
 import { messageOf } from "../cause.ts";
@@ -32,8 +33,16 @@ import {
   storeFlag,
 } from "../work/flags.ts";
 import { type PauseRule, pauseFor } from "./channels.ts";
+import { improving, sayImproved, tellMorning } from "./improve.ts";
 import { freeLock, takeLock } from "./lock.ts";
-import { NIGHT_HOUR, NIGHT_MINUTES, nightHour, nightMinutes } from "./night-settings.ts";
+import {
+  NIGHT_DOLLARS,
+  NIGHT_HOUR,
+  NIGHT_MINUTES,
+  nightDollars,
+  nightHour,
+  nightMinutes,
+} from "./night-settings.ts";
 import { keptEnvironment } from "./spawn.ts";
 
 const OWNER = "night";
@@ -64,6 +73,8 @@ const WATCH_MS = 2_000;
  * a person in the same way. Without this, one run that was left behind would keep every night away.
  */
 const SILENT_MS = 15 * 60_000;
+/** The conversation of the runs that ask for a trial. The kernel counts them as work of a job, and they stand open for as long as the trial takes. */
+const ENGINE_SESSION = "evolve-engine";
 const AT_WORK: ReadonlySet<string> = new Set(["accepted", "queued", "running", "verifying"]);
 /** What the text of a flag holds, and what is kept of the last line of a step, in signs. */
 const MOST_TEXT = 256;
@@ -75,12 +86,12 @@ export interface NightStep {
   readonly name: string;
   /** The step runs when one of these switches is on. */
   readonly switches: readonly string[];
-  /** The words of the engine's command. Absent when the night cannot start the step yet. */
-  readonly words?: readonly string[];
-  /** Said once when the step is on and cannot start: what is missing. */
-  readonly missing?: string;
+  /** The words of the engine's command. */
+  readonly words: readonly string[];
 }
 
+/** Carries one change of the harness as far as it goes. It is the last one, because the others end soon and it takes what they leave. */
+export const IMPROVE: NightStep = { name: "improve", switches: [PROPOSE], words: ["night"] };
 /** In this order. `prune` (the kernel's `ledger.prune_expired`) comes after them in every night, whatever their switches. */
 export const NIGHT_STEPS: readonly NightStep[] = [
   { name: "observe", switches: [OBSERVE], words: ["observe"] },
@@ -88,22 +99,12 @@ export const NIGHT_STEPS: readonly NightStep[] = [
   { name: "rollout", switches: [PROPOSE], words: ["rollout"] },
   { name: "homeostasis", switches: [HOMEOSTASIS], words: ["homeostasis", "review"] },
   { name: "radar", switches: [RADAR], words: ["radar"] },
-  {
-    name: "propose",
-    switches: [PROPOSE],
-    missing: "propose waits: the night does not choose a case and an arm of the model yet",
-  },
-  {
-    name: "prove",
-    switches: [PROPOSE],
-    missing:
-      "prove waits: it needs a critic, the private tasks and an arm, which the night does not make yet",
-  },
+  IMPROVE,
 ];
 const EVERY_STEP: readonly string[] = [...NIGHT_STEPS.map(({ name }) => name), PRUNE];
 
-type StepState = "done" | "told" | "wait" | "failed";
-const STATES: readonly StepState[] = ["done", "told", "wait", "failed"];
+type StepState = "done" | "wait" | "failed";
+const STATES: readonly StepState[] = ["done", "wait", "failed"];
 const isState = (value: unknown): value is StepState => STATES.includes(value as StepState);
 
 interface StepRow {
@@ -136,7 +137,8 @@ export const runEngine =
       },
       // The engine ends with this program, also when this one is killed: a step that nobody watches would work beside the next night.
       isTied: true,
-      env: keptEnvironment(process.env),
+      // The critic is a command of this program, and it finds the home there.
+      env: { ...keptEnvironment(process.env), APP_HOME: appHome },
       graceMs: END_MS,
     });
 
@@ -194,32 +196,31 @@ async function nightWithLock(
   for (const step of enabled) {
     if (options.signal.aborted) return "stopped";
     const row = freshRow(rowOf(book, step.name), key);
-    if (row !== null && (row.state === "done" || row.state === "told" || row.state === "failed")) {
-      continue;
-    }
+    if (row?.state === "done" || row?.state === "failed") continue;
     if (row !== null && row.next !== null && row.next > now().getTime()) {
       waiting.push(step.name);
       continue;
     }
     // A person goes first: before each step the pass asks again whether a run is at work.
-    if (!(await isIdle(kernel))) return "not_idle";
-    const tries = row?.tries ?? 0;
-    if (step.words === undefined) {
-      say(step.missing ?? `${step.name} waits`);
-      await put(book, stepFlag(step.name), step.name, stepText(key, "told", tries, null, ""));
+    const inTheWay = await whyWait(kernel);
+    if (inTheWay === "person") return "not_idle";
+    // Only this step keeps the computer busy for hours. The others and the pruning come also while memory is short.
+    if (inTheWay === "computer" && step === IMPROVE) {
+      waiting.push(step.name);
       continue;
     }
+    const tries = row?.tries ?? 0;
     const left = leftOf(book, key, nightMs);
     if (left === 0) {
       unfinished.push(step.name);
       continue;
     }
-    const others = enabled.filter(
-      ({ name, words }) => words !== undefined && name !== step.name && isOpen(book, name, key),
-    );
-    const { answer, why, workedMs } = await work(kernel, start, step.words, {
+    const others = enabled.filter(({ name }) => name !== step.name && isOpen(book, name, key));
+    const begin = step === IMPROVE ? improving({ appHome, kernel, start, night: key }) : start;
+    const { answer, why, workedMs } = await work(kernel, begin, step.words, {
       ...options,
       stepMs: Math.ceil(left / (others.length + 1)),
+      isHeavy: step === IMPROVE,
     });
     // A pass that is killed forgets only the time of the step that it was at.
     const used = Math.ceil(usedOf(book, key) + workedMs);
@@ -227,17 +228,29 @@ async function nightWithLock(
     // A step that has ended is kept before a stop is honoured, so that the next pass does not do it again.
     if (answer.code === 0) {
       await put(book, stepFlag(step.name), step.name, stepText(key, "done", tries, null, ""));
+      if (step === IMPROVE) sayImproved(appHome, key, say);
       if (options.signal.aborted) return "stopped";
       continue;
     }
     if (options.signal.aborted) return "stopped";
     if (why === "person") return "not_idle";
+    if (why === "computer" || why === "owner") {
+      waiting.push(step.name);
+      continue;
+    }
+    // A proof takes longer than one night. That is no try, and the engine goes on with it where it was.
+    if (why === "late" && step === IMPROVE) {
+      unfinished.push(step.name);
+      continue;
+    }
     const line = why === "late" ? "it used up its share of the night" : lastLine(answer.err);
     // A pause of the engine is no try: the step waits, and the pass ends, since the others would be paused as well.
     if (/\bERR_PAUSED\b/.test(answer.err)) {
       const next = now().getTime() + rule.firstMs;
       await put(book, stepFlag(step.name), step.name, stepText(key, "wait", tries, next, line));
-      return "paused";
+      if (step !== IMPROVE) return "paused";
+      waiting.push(step.name);
+      continue;
     }
     const count = tries + 1;
     if (count >= NIGHT_TRIES) {
@@ -261,7 +274,7 @@ async function nightWithLock(
   // The pruning comes in any case, once a night, also when no switch of the engine is on and when a step failed.
   const pruned = freshRow(rowOf(book, PRUNE), key);
   if (pruned?.state !== "done") {
-    if (!(await isIdle(kernel))) return "not_idle";
+    if ((await whyWait(kernel)) === "person") return "not_idle";
     await kernel.call("ledger.prune_expired", {});
     await put(book, stepFlag(PRUNE), PRUNE, stepText(key, "done", 0, null, ""));
   }
@@ -275,6 +288,7 @@ async function nightWithLock(
       );
   }
   if (enabled.length === 0) return "nothing_on";
+  if (enabled.includes(IMPROVE)) await tellMorning(kernel.call.bind(kernel), appHome, key, now());
   await put(
     book,
     NIGHT_FLAG,
@@ -284,8 +298,10 @@ async function nightWithLock(
   return "done";
 }
 
-/** Why a step was told to end, or null when it ended by itself. */
-type Told = "person" | "late" | null;
+/** What goes before the work of the night: a person at work, or a computer that is short of memory, too hot, on a low battery or asleep. */
+type InTheWay = "person" | "computer";
+/** Why a step was told to end, or null when it ended by itself. `owner`: a yes with which it began does not hold any more. */
+type Told = InTheWay | "owner" | "late" | null;
 
 /**
  * One step from its start to its end. A person who begins to work, or the limit of the step, stops it as a stop of the program does. Its time is
@@ -301,7 +317,9 @@ async function work(
     stepMs,
     watchMs = WATCH_MS,
     monotonicMs = () => performance.now(),
-  }: NightOptions & { readonly stepMs: number },
+    now = () => new Date(),
+    isHeavy,
+  }: NightOptions & { readonly stepMs: number; readonly isHeavy: boolean },
 ): Promise<{ readonly answer: Answered; readonly why: Told; readonly workedMs: number }> {
   const ending = new AbortController();
   let why: Told = null;
@@ -317,15 +335,23 @@ async function work(
     workedMs += Math.min(at - last, 2 * every);
     last = at;
   };
+  let lastWall = now().getTime();
   let isLooking = false;
+  const allowed = isHeavy ? await allowedBy(kernel) : 0;
   const watch = setInterval(() => {
     count();
     if (workedMs >= stepMs) tell("late");
+    // After a sleep the answer of the model is lost, and a proof would count that as a failure. A stopped attempt is made again.
+    const wall = now().getTime();
+    if (isHeavy && wall - lastWall > every + LATE_MS) tell("computer");
+    lastWall = wall;
     if (isLooking) return;
     isLooking = true;
-    void isIdle(kernel)
-      .then((idle) => {
-        if (!idle) tell("person");
+    void whyWait(kernel)
+      .then(async (reason) => {
+        if (reason === "person" || (reason === "computer" && isHeavy)) tell(reason);
+        // The engine asks for it only between two attempts, and one attempt can take three quarters of an hour.
+        else if (isHeavy && (await allowedBy(kernel)) < allowed) tell("owner");
       })
       // intentionally ignored: a kernel that is busy says nothing about a person. The next look asks again.
       .catch(() => undefined)
@@ -370,15 +396,36 @@ async function anyOn(kernel: KernelClient, switches: readonly string[]): Promise
   return false;
 }
 
-/** Whether no run of a person and no job is at work. The runs of the engine itself do not count: a step would stop because of its own. */
-async function isIdle(kernel: KernelClient): Promise<boolean> {
+/** What of the computer stops work that goes on for hours. Its load does not: the model that answers is what keeps it busy (plan J1). */
+const STOPS_WORK: ReadonlySet<string> = new Set([
+  ...["memory", "memory_unknown", "battery", "battery_unknown", "heat"],
+]);
+
+/**
+ * What stands in the way of the night now, or null. A run of a person or a job at work comes first. The runs of the engine itself do not count: a
+ * step would stop because of its own.
+ */
+async function whyWait(kernel: KernelClient): Promise<InTheWay | null> {
   const { machine } = await kernel.call("kernel.resource_status", {});
-  if (machine.foreground_runs > 0) return false;
+  if (machine.foreground_runs > 0) return "person";
   const { runs } = await kernel.call("run.list", { open: true, origin_id: "cron_run", limit: 100 });
-  return !runs.some(
-    ({ state, updated_at }) =>
-      AT_WORK.has(state) && Math.abs(Date.now() - Date.parse(updated_at)) < SILENT_MS,
+  const isAtWork = runs.some(
+    ({ session_id, state, updated_at }) =>
+      session_id !== ENGINE_SESSION &&
+      AT_WORK.has(state) &&
+      Math.abs(Date.now() - Date.parse(updated_at)) < SILENT_MS,
   );
+  if (isAtWork) return "person";
+  return machine.background_waits_for.some((reason) => STOPS_WORK.has(reason)) ? "computer" : null;
+}
+
+/** What the owner allows the step that tries a change: so many dollars, and less than nothing while changes are switched off. */
+async function allowedBy(kernel: KernelClient): Promise<number> {
+  const { evolution_enabled, growth_enabled } = await kernel.call("guards.killswitch_status", {});
+  const rows = (await storedFlags(kernel)).filter(({ model_id }) => model_id === EVERY_MODEL);
+  const setTo = (flag_id: string) => rows.find((row) => row.flag_id === flag_id)?.value;
+  const isAllowed = (evolution_enabled || growth_enabled) && setTo(PROPOSE)?.value === true;
+  return isAllowed ? nightDollars(setTo(NIGHT_DOLLARS.flag_id)) : -1;
 }
 
 const lastLine = (err: string): string => err.trim().split("\n").at(-1) || "no reason";
@@ -553,9 +600,7 @@ export async function nightStatus(
     done_today: ended,
     failed,
     unfinished: enabled
-      .filter(
-        ({ name, words }) => ended && words !== undefined && isOpen(book, name, end?.day ?? day),
-      )
+      .filter(({ name }) => ended && isOpen(book, name, end?.day ?? day))
       .map(({ name }) => name),
     next: ended ? nextNightAt(at, hour).toISOString() : null,
     hour,

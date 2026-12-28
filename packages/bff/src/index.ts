@@ -49,6 +49,8 @@ export type {
   SiteModelView,
   SiteNetwork,
   SiteNetworkRow,
+  SiteNight,
+  SiteNightStep,
   SiteOrgan,
   SiteOrganMoved,
   SiteOrganNumbers,

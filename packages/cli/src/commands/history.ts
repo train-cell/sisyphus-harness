@@ -2,6 +2,9 @@
 import { BRAND, type RunSummary } from "@harness/protocol";
 import { numberOf, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
+import { nightLines } from "../daemon/night-lines.ts";
+import { readNights } from "../daemon/night-record.ts";
+import { daemonWordsOf } from "../daemon/words.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { changesText } from "../history/changes.ts";
@@ -32,12 +35,14 @@ export const history: Command = {
     open: { type: "boolean" },
     all: { type: "boolean" },
     changes: { type: "boolean" },
+    nights: { type: "boolean" },
   },
   summary: "the runs of this computer and what the harness changed in itself, the newest first",
   help: `  --open          only runs that have not ended
   --all           also jobs and trials of the harness itself
   --project ID    only this project
   --changes       only what the harness has changed in itself, also what did not come into use
+  --nights        what the harness has tried for itself at night: each step with its time, its tokens and its end
   --limit N       at most N of each (${USUAL})
 Look closer: ${BRAND.command} explain RUN, or ${BRAND.command} evolve show CHANGE. Take a change back: ${BRAND.command} undo CHANGE`,
   async run(invocation) {
@@ -45,6 +50,7 @@ Look closer: ${BRAND.command} explain RUN, or ${BRAND.command} evolve show CHANG
     const limit = limitOf(invocation);
     const onlyChanges = given.options.changes === true;
     const project_id = textOf(given, "project");
+    if (given.options.nights === true) return tellNights(invocation, limit);
     const isAboutRuns = [project_id, given.options.open, given.options.all].some(Boolean);
     if (onlyChanges && isAboutRuns)
       throw new UsageError("--open, --all and --project are about runs, and --changes shows none");
@@ -81,6 +87,23 @@ Look closer: ${BRAND.command} explain RUN, or ${BRAND.command} evolve show CHANG
     return EXIT.success;
   },
 };
+
+/** Read from the files that the engine has written, so it asks no kernel. */
+function tellNights({ given, io, output, kernel, look }: Invocation, limit: number): ExitCode {
+  const { open, all, changes, project } = given.options;
+  if ([open, all, changes, project].some((one) => one !== undefined))
+    throw new UsageError("--nights is about the harness itself, and the other choices are not");
+  const nights = kernel.hasHome ? readNights(kernel.appHome, limit) : [];
+  const language = languageOf(io.env);
+  output.result({ nights }, () =>
+    nights.length === 0
+      ? daemonWordsOf(language).noNights
+      : nights
+          .map((night) => [look.strong(night.night), ...nightLines(night, language)].join("\n  "))
+          .join("\n\n"),
+  );
+  return EXIT.success;
+}
 
 export function limitOf({ given }: Invocation): number {
   const limit = numberOf(given, "limit") ?? USUAL;

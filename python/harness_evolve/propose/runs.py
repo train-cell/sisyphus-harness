@@ -66,6 +66,14 @@ def writes_of(asks: str) -> str:
     return f"{asks}.text"
 
 
+def asks_for(system: KernelClient, candidate_id: str) -> str | None:
+    """The run that has asked for the trial of this candidate, as long as it is open."""
+    wish: Json = {"session_id": SESSION, "open": True, "limit": 500}
+    runs = system.call("run.list", wish)["runs"]
+    names = [str(run["run_id"]) for run in runs if run["parent_run_id"] is None]
+    return next((asks for asks in names if candidate_of(asks) == candidate_id), None)
+
+
 def tidy(
     system: KernelClient, app_home: Path, clock: Clock, candidates: Callable[[], Iterable[Json]]
 ) -> list[str]:

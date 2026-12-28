@@ -9,7 +9,7 @@ import type { ContractTypes, KernelClient } from "@harness/protocol";
 import { RECIPES_FLAG } from "@harness/router";
 import { RUNTIME_FLAGS } from "@harness/runtime";
 import { OWN_TOOL_FLAGS, TOOL_FLAGS } from "@harness/tools";
-import { NIGHT_HOUR, NIGHT_MINUTES } from "../daemon/night-settings.ts";
+import { NIGHT_DOLLARS, NIGHT_HOUR, NIGHT_MINUTES } from "../daemon/night-settings.ts";
 import { SKILLS_FLAG } from "../parts/skill.ts";
 import { TOOLPACKS_FLAG } from "../parts/toolpacks.ts";
 
@@ -100,6 +100,7 @@ export const KNOWN_FLAGS: readonly KnownFlag[] = [
   asSwitch(REVIEW_FLAG),
   asSwitch(SKILLS_FLAG),
   asSwitch(TOOLPACKS_FLAG),
+  NIGHT_DOLLARS,
   NIGHT_HOUR,
   NIGHT_MINUTES,
 ].sort((a, b) => (a.flag_id < b.flag_id ? -1 : 1));
