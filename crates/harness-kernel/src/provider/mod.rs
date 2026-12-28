@@ -2,6 +2,7 @@
 //! provider and gives a body. The broker checks it and adds the key, and the answer waits here, piece by piece and without a secret,
 //! until the worker takes it. A request ends with its run, with its lease, when nobody asks for it, or with the kernel.
 
+pub mod company;
 pub mod grants;
 pub mod transport;
 
