@@ -975,3 +975,13 @@ fn never_blind_for_a_module_whose_name_ends_with_a_sign() {
         ["main.go main"]
     );
 }
+
+#[test]
+fn a_type_of_another_package_is_not_the_one_with_its_name_here() {
+    let own = ("main/job.go", "package main\n\ntype Job struct{}\n");
+    let using = "package main\n\nimport \"example.com/bank/jobs\"\n\nfunc use(one jobs.Job) {}\n";
+    let project = Project::of(&[MODULE, JOB, own, ("main/use.go", using)]);
+    assert!(project.impact("main/job.go", 1).callers.is_empty());
+    let there = common::short(&project.impact("jobs/job.go", 1).callers);
+    assert_eq!(there, ["main/use.go use"]);
+}

@@ -76,7 +76,6 @@ fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
             }
         }
         "function_declaration" => {
-            reader.own = "";
             let name = reader.field(node, "name").unwrap_or_default();
             let container = reader.container();
             let kind = if is_test(reader.path, name) {
@@ -169,8 +168,7 @@ fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
         }
         _ => {}
     }
-    // Both names of it are kept already.
-    node.kind() != "qualified_type"
+    true
 }
 
 /// `TestX`, `Test_x` and `Test`, and no `Testing`.
