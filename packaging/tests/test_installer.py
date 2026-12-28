@@ -499,6 +499,29 @@ def test_a_kernel_cannot_start_while_its_home_is_removed(
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
+def test_a_kernel_cannot_start_while_its_program_is_removed(
+    life: Life, release: Archive, tmp_path: Path
+) -> None:
+    """The data stays, and a kernel that began now would work on it with half a program."""
+    other = Life.begin(tmp_path / "other")
+    for one in (life, other):
+        assert one.install(release).code == 0
+        one.open_home()
+    steps = steps_of(other, INSTALLER, "uninstall", "--place", other.place)
+    # The first step of the removal takes the link away. Until then the kernel can be started.
+    removal = next(n for n, step in enumerate(steps) if "place.point" in step)
+    with stopped(life, INSTALLER, removal, "uninstall", "--place", life.place) as held:
+        kernel = subprocess.run(
+            life.kernel("--stop-when-stdin-closes"),
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, check=False,
+        )  # fmt: skip
+        assert kernel.returncode != 0, "it has opened the home"
+        held.send_signal(signal.SIGCONT)
+        _out, error = held.communicate(timeout=60)
+    assert held.returncode == 0, error
+    assert life.ledger.is_file() and not life.place.exists()
+
+
 def test_the_list_counts_the_files_and_does_not_name_each_one(life: Life, release: Archive) -> None:
     assert life.install(release).code == 0
     home_of_ours(life.app_home)

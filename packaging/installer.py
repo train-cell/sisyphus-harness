@@ -11,6 +11,7 @@ the line for the PATH and leaves it to the person.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime
 import json
 import os
@@ -32,6 +33,7 @@ from home import (
     check_removable,
     default_home,
     hold,
+    hold_if_used,
     is_same,
     kept_keys,
     kernel_running,
@@ -375,7 +377,9 @@ def uninstall(place: Path, app_home: Path | None, remove_data: bool, confirmed: 
                     raise Refused("ERR_CONFIRM", _before_the_yes(real, place))
                 stays += [str(real / name) for name in remove_home(real, place)]
             removed.append(str(real))
-        removed += _remove_program(place)
+        # No kernel begins with half a program: a home that stays is locked until it is gone.
+        with hold_if_used(app_home) or contextlib.nullcontext():
+            removed += _remove_program(place)
         # Inside of the lock, or it could be the one of an install that has begun meanwhile.
         (place / LOCK).unlink(missing_ok=True)
         leave_no_empty_folder(place)

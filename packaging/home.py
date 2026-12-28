@@ -94,6 +94,11 @@ def hold(app_home: Path) -> HomeLock:
     return HomeLock(handle)
 
 
+def hold_if_used(app_home: Path | None) -> HomeLock | None:
+    """The lock of a home in which a kernel has worked. Of another one nothing is made here."""
+    return hold(app_home) if app_home is not None and (app_home / LOCK).is_file() else None
+
+
 def kernel_running(app_home: Path) -> bool:
     """True while a kernel of this home holds its lock. This only looks and makes nothing."""
     lock = app_home / LOCK
