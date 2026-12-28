@@ -16,13 +16,17 @@ export type Adds = "all" | "tracked" | readonly string[];
 export interface CommitPlan {
   readonly adds: readonly Adds[];
   readonly message: string;
+  /** The folder into which the command goes first (`cd`), as it was written. */
+  readonly place: string | null;
+  /** Commands of git around the commit that only look. Models write them by habit. They do not run. */
+  readonly left: readonly string[];
 }
 
 /** What the commit will be. Nothing of it stands in the data of git before a yes. */
 export interface CommitLook {
   readonly plan: CommitPlan;
   /** Where the places of the plan are counted from. */
-  readonly folder: string | null;
+  readonly folder: string;
   readonly branch: string;
   /** Null: the first commit of the project. */
   readonly head: string | null;
@@ -40,8 +44,13 @@ export interface CommitLook {
 }
 
 export interface CommitHands {
+  /**
+   * The folder of a command, counted from the project: `place` is where it goes from `folder`. Null: it does not belong to the repository of the
+   * project, so the commit is none for these hands.
+   */
+  folderOf(place: string, folder: string | null, signal: AbortSignal): Promise<string | null>;
   /** Throws what stands against it, with nothing changed. */
-  look(plan: CommitPlan, folder: string | null, signal: AbortSignal): Promise<CommitLook>;
+  look(plan: CommitPlan, folder: string, signal: AbortSignal): Promise<CommitLook>;
   /** Makes exactly the commit of the look, or none. Gives its ID. */
   make(look: CommitLook, signal: AbortSignal): Promise<string>;
 }
@@ -53,51 +62,44 @@ const ALONE =
   'the data of git is closed to commands, also after a yes. The harness makes a commit itself, when git add and git commit stand in a command of their own: git add FILE… && git commit -m "WORDS". Write the files with their names, without patterns, variables or anything else in the command';
 const MOST_MESSAGE = 20_000;
 
-/** One word of the command, or a sign between two commands. `isPlain`: nothing in it was quoted. */
-type Piece = { readonly word: string; readonly isPlain: boolean } | "next";
-
 /** Models give long words this way. The body is taken as it stands, as the shell does it for a quoted mark. */
 const HEREDOC = /"\$\(cat <<-?\s*(['"])(\w+)\1\n([\s\S]*?)\n[ \t]*\2[ \t]*\n?[ \t]*\)"/gu;
 /** A place holder that nobody can type: the sign is taken out of every command before. */
 const HELD = "\u0001";
 
-/** The words of a command that a shell would read exactly so. Null: there is something in it that only a shell knows. */
-function piecesOf(command: string): Piece[] | null {
+/** The commands in it, each as the words that a shell would read. Null: there is something in it that only a shell knows. */
+function commandsOf(command: string): string[][] | null {
   if (command.includes(HELD)) return null;
   const held: string[] = [];
   const text = command.replace(HEREDOC, (_all, _quote, _mark, body: string) => {
     held.push(body);
     return `${HELD}${held.length - 1}${HELD}`;
   });
-  const pieces: Piece[] = [];
+  const parts: string[][] = [[]];
   let word = null as string | null;
-  let isPlain = true;
   const end = () => {
-    if (word !== null) pieces.push({ word, isPlain });
+    if (word !== null) parts.at(-1)?.push(word);
     word = null;
-    isPlain = true;
   };
   for (let at = 0; at < text.length; at += 1) {
     const sign = text[at] as string;
     if (sign === " " || sign === "\t") end();
     else if (sign === ";" || sign === "\n") {
       end();
-      pieces.push("next");
+      parts.push([]);
     } else if (text.startsWith("&&", at)) {
       end();
-      pieces.push("next");
+      parts.push([]);
       at += 1;
     } else if (word === null && /^2>&1(?=[\s;&]|$)/u.test(text.slice(at))) at += 3;
     else if (sign === HELD) {
       const close = text.indexOf(HELD, at + 1);
       word = `${word ?? ""}${held[Number(text.slice(at + 1, close))]}`;
-      isPlain = false;
       at = close;
     } else if (sign === "'") {
       const close = text.indexOf("'", at + 1);
       if (close < 0) return null;
       word = `${word ?? ""}${text.slice(at + 1, close)}`;
-      isPlain = false;
       at = close;
     } else if (sign === '"') {
       let inside = "";
@@ -110,55 +112,66 @@ function piecesOf(command: string): Piece[] | null {
         } else inside += one;
       }
       word = `${word ?? ""}${inside}`;
-      isPlain = false;
     } else if (sign === "\\") {
       at += 1;
       if (text[at] === undefined) return null;
       if (text[at] !== "\n") word = `${word ?? ""}${text[at]}`;
-      isPlain = false;
     } else if (/[$`*?[\]{}~!#()<>|&\r]/u.test(sign)) return null;
     else word = `${word ?? ""}${sign}`;
   }
   end();
-  return pieces;
+  return parts.filter((words) => words.length > 0);
 }
 
 /** A command that begins with git and writes a commit, where a shell would begin one. */
 const BEGINS = /(?:^|[;&|(\n])[ \t]*git[ \t]+(?:add|commit)(?=[\s;&|]|$)/u;
 /** It works in another place, or makes a repository of its own: the sandbox and its rules decide about that as before. */
 const ELSEWHERE =
-  /(?:^|[;&|(\s])(?:cd|pushd|GIT_\w+=\S*|git[ \t]+(?:init|clone|-\S+))(?=[\s;&|]|$)/u;
+  /(?:^|[;&|(\s])(?:cd|pushd|GIT_\w+=\S*|git[ \t]+(?:init|clone|-(?!-no-pager\s)\S+))(?=[\s;&|]|$)/u;
+/** The way into one folder at the beginning. */
+const WAY =
+  /^\s*cd[ \t]+(?:'([^']+)'|"([^"$`\\]+)"|((?:\\.|[^\s'"$`*?[\]{}~!#()<>|&;\\])+))[ \t]*(?:&&|;|\n)/u;
 
 /** Null: this is no commit for the harness. `why`: it is one that cannot be made in this form. */
 export function plainCommit(
   command: string,
-): { readonly plan: CommitPlan } | { readonly why: string } | null {
+): { readonly plan: CommitPlan } | { readonly why: string; readonly place: string | null } | null {
+  const way = WAY.exec(command);
+  const place = way?.[1] ?? way?.[2] ?? way?.[3]?.replace(/\\(.)/gu, "$1") ?? null;
+  const then = command.slice(way?.[0].length ?? 0);
   // Words in quotes are no command.
-  const bare = command.replace(HEREDOC, "W").replace(/'[^']*'|"(?:[^"\\]|\\[\s\S])*"/gu, "W");
-  if (!BEGINS.test(bare) || ELSEWHERE.test(bare)) return null;
-  const pieces = piecesOf(command);
-  if (pieces === null) return { why: ALONE };
-  const parts: string[][] = [[]];
-  for (const piece of pieces)
-    if (piece === "next") parts.push([]);
-    else parts.at(-1)?.push(piece.word);
+  const bare = then.replace(HEREDOC, "W").replace(/'[^']*'|"(?:[^"\\]|\\[\s\S])*"/gu, "W");
+  if (!BEGINS.test(bare) || ELSEWHERE.test(bare) || place === "-") return null;
   const adds: Adds[] = [];
+  const left: string[] = [];
   let message: string | null = null;
-  for (const words of parts.filter((one) => one.length > 0)) {
-    const [program, what, ...rest] = words;
+  for (const words of commandsOf(then) ?? [[]]) {
+    const [program, what, ...rest] = words.filter((word) => word !== "--no-pager");
+    if (program === "git" && onlyLooks(what, rest)) {
+      left.push(
+        words.map((word) => (/^[\w./:=@%+,-]+$/u.test(word) ? word : quoted(word))).join(" "),
+      );
+      continue;
+    }
     if (program !== "git" || (what !== "add" && what !== "commit") || message !== null)
-      return { why: ALONE };
+      return { why: ALONE, place };
     const found = what === "add" ? addsOf(rest) : commitOf(rest);
-    if ("why" in found) return found;
+    if ("why" in found) return { ...found, place };
     adds.push(...found.adds);
     message = found.message ?? null;
   }
   if (message === null)
     return {
       why: `git add alone changes nothing here. Put it into the same command as the commit: git add FILE… && git commit -m "WORDS"`,
+      place,
     };
-  return { plan: { adds, message } };
+  return { plan: { adds, message, place, left } };
 }
+
+/** One that writes a file, or on whose end the commit hangs, is more than a look. */
+const onlyLooks = (what: string | undefined, options: readonly string[]): boolean =>
+  ["status", "log", "diff", "show"].includes(what ?? "") &&
+  !options.some((word) => /^--(?:output|quiet|exit-code|check)(?:=|$)/u.test(word));
 
 type Read =
   { readonly adds: readonly Adds[]; readonly message?: string } | { readonly why: string };
@@ -263,8 +276,11 @@ export function commitsThrough(
       // Also when it was asked for in the background: it takes a moment, and nobody has to look for its end.
       const found = plainCommit(String(values.command));
       if (found === null) return bash.asks(values, context);
+      const { place } = "plan" in found ? found.plan : found;
+      const from = typeof values.folder === "string" ? values.folder : null;
+      const folder = await hands.folderOf(place ?? ".", from, context.signal);
+      if (folder === null) return bash.asks(values, context);
       if ("why" in found) throw refusedCommit(found.why);
-      const folder = typeof values.folder === "string" ? values.folder : null;
       const look = await hands.look(found.plan, folder, context.signal);
       const closed = await closedOf(look.reads, kernel, context.signal);
       if (closed !== null)
@@ -295,7 +311,11 @@ export function commitsThrough(
             notStarted.length === 0
               ? ""
               : `\n[${notStarted.join(", ")} of this project did not run: only a commit at the user's terminal starts it]`;
-          const text = `[committed ${id.slice(0, 12)} on ${branch}: ${size}] ${title}${left}`;
+          const around =
+            plan.left.length === 0
+              ? ""
+              : `\n[a commit stands alone, so this did not run: ${plan.left.join("; ")}. Ask for it in a call of its own]`;
+          const text = `[committed ${id.slice(0, 12)} on ${branch}: ${size}] ${title}${left}${around}`;
           return { ok: true, effect: "done", text, value: { commit: id, branch } };
         },
       };

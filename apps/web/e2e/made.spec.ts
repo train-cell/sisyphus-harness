@@ -81,7 +81,7 @@ test("the changes stand first by their names, and after a press first by what ot
   await press.click();
   await expect(files.first()).toContainText(/src\/zone\.ts.*used by 1 other file/u);
   await expect(page.getByText("First the files that others use")).toBeVisible();
-  await expect(files.nth(1)).toContainText("nobody has said who uses it");
+  await expect(files.nth(1)).toContainText("used by no other file that the index knows");
   await isAccessible(page);
   await picture(page, "order-en");
   // The browser keeps it, and the next page of a run does it by itself.
@@ -92,5 +92,5 @@ test("the changes stand first by their names, and after a press first by what ot
   await expect(files.first()).toContainText("used by 1 other file");
   await press.click();
   await expect(files.first()).toContainText("out/numbers.csv");
-  await expect(files.first()).not.toContainText("uses it");
+  await expect(files.first()).not.toContainText("used by");
 });

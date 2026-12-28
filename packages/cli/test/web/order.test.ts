@@ -47,7 +47,7 @@ it("names first what most other files use, then the rest, and last what a progra
   put("pnpm-lock.yaml", "a: 1\n");
   shop.git("add", "--all");
   shop.git("commit", "--quiet", "--message", "before");
-  const { files, unknown, status } = await orderOf(() => {
+  const { files, unknown, status, run_id } = await orderOf(() => {
     put("src/one.ts", 'import { size } from "./zone.ts";\nexport const one = () => size() + 1;\n');
     put("src/side.ts", "export const other = () => 4;\n");
     // Its old text says who used it, also when it is gone.
@@ -61,12 +61,17 @@ it("names first what most other files use, then the rest, and last what a progra
     { path: "src/zone.ts", place: "used", users: 2 },
     { path: "src/side.ts", place: "used", users: 1 },
     { path: "src/one.ts", place: "alone", users: 0 },
-    { path: "data.csv", place: "alone", users: null },
+    { path: "data.csv", place: "alone", users: 0 },
     { path: "pnpm-lock.yaml", place: "made", users: null },
   ]);
   // The question to the index is a run for the kernel, and no list of the person shows it.
-  const history = await ask("/api/v1/runs");
-  expect(await history.text()).not.toContain("Say who uses the files");
+  const { session_id: run_session } = await shop.at.system.call("run.get", { run_id });
+  for (const path of ["/api/v1/runs", "/api/v1/sessions"]) {
+    const list = await (await ask(path)).text();
+    // The run of the person stands there all the same.
+    expect(list).toContain(run_session);
+    expect(list).not.toMatch(/Say who uses the files|changes-order-/u);
+  }
   expect((await shop.at.system.call("run.list", { open: true, limit: 100 })).runs).toEqual([]);
 });
 

@@ -406,7 +406,7 @@ export const en = {
         : users === null
           ? "nobody has said who uses it"
           : users === 0
-            ? "used by no other file"
+            ? "used by no other file that the index knows"
             : users === 1
               ? "used by 1 other file"
               : `used by ${users} other files`,

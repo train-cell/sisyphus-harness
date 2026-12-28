@@ -1934,6 +1934,8 @@ pub const SHAPES: &[Shape] = &[
             ("run_id", "string"),
             ("host", "string"),
             ("path", "string"),
+            ("key_name", "string|null"),
+            ("key_header", "string|null"),
             ("spans", "integer"),
             ("attributes", "[string]"),
             ("spans_left_out", "integer"),

@@ -9,6 +9,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -118,7 +119,7 @@ describe("the script of both files", () => {
       "#!/bin/bash",
       `echo "$(pwd -P)|$*" >> "${log}"`,
       `if [ "$1 $2" = "key set" ]; then echo "typed|$(cat)" >> "${log}"; fi`,
-      `if [ "$1" = check-changes ]; then echo "key in the environment|\${KEY:-none}" >> "${log}"; cp "$APP_HOME/config/limits.json" "${at}/limits.json"; exit 1; fi`,
+      `if [ "$1" = check-changes ]; then echo "key in the environment|\${KEY:-none}" >> "${log}"; cp "$APP_HOME/config/limits.json" "${at}/limits.json"; echo "::warning::said by a model"; exit 1; fi`,
     ].join("\n");
     const archive = `${BRAND.command}-1.0.0-macos-arm64.tar.gz`;
     put(join(release, archive), program);
@@ -189,9 +190,31 @@ describe("the script of both files", () => {
       expect(JSON.parse(readFileSync(join(made.at, "limits.json"), "utf8"))).toEqual({
         day: { max_cost_usd: 0.5 },
       });
+      // The kernel takes no settings that others on this computer can write.
+      expect(statSync(join(made.at, "limits.json")).mode & 0o77).toBe(0);
       expect(done.stdout + done.stderr).not.toContain("sk-test");
     },
   );
+
+  it("lets no line that a model has written be an order to GitHub, and hears it again at the end", async () => {
+    const made = released("deaf");
+    const { done } = runs("github", await fileOf("github", made.sums), made);
+    const lines = done.stdout.trim().split("\n");
+    const [, word = ""] = /^::stop-commands::(\S{16,})$/u.exec(lines[0] ?? "") ?? [];
+    expect(word).not.toBe("");
+    const [said, again] = [
+      lines.indexOf("::warning::said by a model"),
+      lines.indexOf(`::${word}::`),
+    ];
+    expect(said).toBeGreaterThan(0);
+    expect(again).toBeGreaterThan(said);
+    const next = runs("github", await fileOf("github", made.sums), made).done.stdout;
+    expect(next).toContain("::stop-commands::");
+    expect(next).not.toContain(word);
+    // A list with another digest ends the script before the key is there, and the job is not left deaf then either.
+    const early = runs("github", await fileOf("github", "b".repeat(64)), made).done.stdout;
+    expect(early).toMatch(/^::stop-commands::(\S+)\n(?:.*\n)*::\1::\n$/u);
+  });
 
   it("starts nothing of a release whose list or whose file is another one", async () => {
     const list = released("other-list");

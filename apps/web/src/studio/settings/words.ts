@@ -278,7 +278,7 @@ export const useSettingsWords = wordsOf(
           trace_export: {
             title: "Steps of a run for your own collector (OTLP)",
             sends:
-              "Only numbers, times and hashes of one run, and only after your yes to that run in the terminal. No text of yours, no name of a file and no key.",
+              "Only numbers, times and hashes of one run, and only after your yes to that run in the terminal. No text of yours and no name of a file. A key goes along only when you have named one for this collector.",
             off: "Take the address out of the telemetry file.",
           },
           whatsapp: {
@@ -1369,7 +1369,7 @@ export const useSettingsWords = wordsOf(
           trace_export: {
             title: "Βήματα μιας εκτέλεσης για τον δικό σου συλλέκτη (OTLP)",
             sends:
-              "Μόνο αριθμούς, χρόνους και αποτυπώματα μίας εκτέλεσης, και μόνο αφού πεις ναι στο τερματικό για εκείνη την εκτέλεση. Κανένα κείμενό σου, κανένα όνομα αρχείου και κανένα κλειδί.",
+              "Μόνο αριθμούς, χρόνους και αποτυπώματα μίας εκτέλεσης, και μόνο αφού πεις ναι στο τερματικό για εκείνη την εκτέλεση. Κανένα κείμενό σου και κανένα όνομα αρχείου. Κλειδί πάει μαζί μόνο αν έχεις ορίσει ένα για αυτόν τον συλλέκτη.",
             off: "Βγάλε τη διεύθυνση από το αρχείο telemetry.",
           },
           whatsapp: {
@@ -1869,7 +1869,12 @@ export const useSettingsWords = wordsOf(
         "network.wrong.next":
           "Διόρθωσε το config/network.json στον φάκελο της εφαρμογής, ή βγάλ' το.",
         "network.proxy":
-          "Πάροχοι, σελίδες και αναζητήσεις περνούν από τον διαμεσολαβητή (proxy) σου.",
+          "Πάροχοι, σελίδες, αναζητήσεις και το ραντάρ περνούν από τον διαμεσολαβητή (proxy) σου.",
+        "network.password":
+          "Οι ερωτήσεις προς παρόχους περνούν από τον διαμεσολαβητή (proxy) σου με τον κωδικό του. Σελίδες, αναζητήσεις και το ραντάρ όχι, γιατί τον κωδικό τον έχει μόνο ο πυρήνας.",
+        "network.key":
+          "Ο διαμεσολαβητής (proxy) σου θέλει κωδικό, και το κλειδί που ονομάζει το password_key δεν είναι αποθηκευμένο. Ως τότε κανένας πάροχος αλλού δεν ρωτιέται.",
+        "network.key.next": "Αποθήκευσε το κλειδί με αυτή την εντολή, με το ίδιο όνομα.",
         "network.environment":
           "Το περιβάλλον ορίζει έναν διαμεσολαβητή (proxy), και δεν χρησιμοποιείται.",
         "network.environment.next":

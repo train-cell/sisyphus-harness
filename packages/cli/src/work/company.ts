@@ -12,17 +12,21 @@ import { getCACertificates } from "node:tls";
 import type { CompanyProxy } from "@harness/browser";
 import { UsageError } from "../errors.ts";
 import { lookAt } from "../look-at.ts";
+import { isSecretName } from "../models/settings.ts";
 import { mustBeOwn, ownSettings } from "../private-file.ts";
 
 export const NETWORK_FILE = "config/network.json";
 const MOST_BYTES = 4_096;
 const MOST_CERTIFICATES = 1 << 20;
 const PEM = /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g;
+const MOST_USER = 256;
 /** The variables that other programs take a proxy from. They are only named, never used. */
 const VARIABLES = ["HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY"];
 
 export interface Company {
   readonly proxy?: CompanyProxy;
+  /** The name of the stored key that is the password of the person there. Only the kernel can read it. */
+  readonly passwordKey?: string;
   /** Every certificate that counts, those of the program too. */
   readonly ca?: readonly string[];
 }
@@ -32,16 +36,40 @@ const wrong = (why: string): UsageError => new UsageError(`${NETWORK_FILE} canno
 /** Empty without the file. */
 export async function readCompany(appHome: string): Promise<Company> {
   const found = await ownSettings(appHome, NETWORK_FILE, MOST_BYTES);
-  const { proxy, certificates, ...others } = found ?? {};
+  const { proxy, certificates, user, password_key, names, ...others } = found ?? {};
   const [strange] = Object.keys(others);
   if (strange !== undefined)
     throw new UsageError(`${NETWORK_FILE} has "${strange}", which nobody knows`);
+  // The kernel takes it as an address that is not there, too.
+  const isThere = (value: unknown) => value !== undefined && value !== null;
+  if (isThere(names) && names !== "proxy") throw wrong(`"names" is "proxy", or it is not there`);
+  const passwordKey =
+    isThere(user) || isThere(password_key) ? personIn(isThere(proxy), user, password_key) : null;
   return {
-    ...(proxy === undefined || proxy === null ? {} : { proxy: proxyIn(proxy) }),
-    ...(certificates === undefined || certificates === null
-      ? {}
-      : { ca: await certificatesIn(appHome, certificates) }),
+    ...(isThere(proxy)
+      ? {
+          proxy: {
+            ...proxyIn(proxy),
+            ...(isThere(names) ? { takesNames: true } : {}),
+            ...(passwordKey === null ? {} : { wantsPassword: true }),
+          },
+        }
+      : {}),
+    ...(passwordKey === null ? {} : { passwordKey }),
+    ...(isThere(certificates) ? { ca: await certificatesIn(appHome, certificates) } : {}),
   };
+}
+
+/** The name of the key. No error repeats it: somebody can have written the key itself there. */
+function personIn(hasProxy: boolean, user: unknown, key: unknown): string {
+  if (!hasProxy || user === undefined || user === null || key === undefined || key === null)
+    throw wrong(`"user" and "password_key" go together, with a proxy`);
+  const isFit =
+    typeof user === "string" && /^[^:\p{Cc}]+$/u.test(user) && Buffer.byteLength(user) <= MOST_USER;
+  if (!isFit) throw wrong(`"user" is a name without a colon`);
+  if (typeof key !== "string" || !isSecretName(key))
+    throw wrong(`"password_key" is the NAME of a stored key, and never the key itself`);
+  return key;
 }
 
 /** The same form as the kernel takes. A password would stand in a file that programs read again and again, so there is none. */

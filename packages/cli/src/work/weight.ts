@@ -6,11 +6,11 @@ import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { GitRunner } from "@harness/context";
 import type { KernelClient } from "@harness/protocol";
-import { KernelCode } from "@harness/tools";
-import { codeOf, messageOf } from "../cause.ts";
+import { KernelCode, ToolError } from "@harness/tools";
+import { messageOf } from "../cause.ts";
 import { lookAt } from "../look-at.ts";
 import { endRun, NO_WORK, ownSession } from "./account.ts";
-import type { OwnChanges } from "./own-changes.ts";
+import { aboutAll, type OwnChanges } from "./own-changes.ts";
 
 export interface Weighed {
   readonly file: string;
@@ -49,9 +49,6 @@ const PATIENCE_MS = 60_000;
 /** Of a change with more files than this only the first ones are asked about. */
 const MOST_ASKED = 100;
 
-/** The index reads no such file, or it knows nothing of this name. The others can be asked about all the same. */
-const NOT_READ: ReadonlySet<string> = new Set(["ERR_CODE_LANGUAGE", "ERR_CODE_UNKNOWN"]);
-
 /** What a tool writes and nobody reads line by line. */
 const MADE =
   /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|deno\.lock|Cargo\.lock|uv\.lock|poetry\.lock|Pipfile\.lock|pdm\.lock|Gemfile\.lock|composer\.lock|go\.sum|flake\.lock|gradle\.lockfile|Package\.resolved)$|\.(?:min\.(?:js|css)|map|snap)$|(?:^|\/)(?:node_modules|vendor|dist)\//u;
@@ -84,7 +81,9 @@ async function madeOf(
   signal: AbortSignal,
 ): Promise<ReadonlySet<string>> {
   const made = new Set(files.filter((file) => MADE.test(file)));
-  const said = await git(["check-attr", "-z", "linguist-generated", "--", ...files]).catch(() => {
+  const said = await aboutAll(files, (some) =>
+    git(["check-attr", "-z", "linguist-generated", "--", ...some]),
+  ).catch(() => {
     signal.throwIfAborted();
     // intentionally ignored: a folder without git has told nobody more than the names say
     return "";
@@ -117,14 +116,9 @@ async function usersOf(
             paths: [file],
             ...(text === null ? {} : { before: [{ path: file, text }] }),
           };
-          const impact = await code.impact(about, 1, enough).catch((error: unknown) => {
-            // intentionally ignored: of this file the index knows nothing, for example of a table, and it stands in the list as such
-            if (NOT_READ.has(codeOf(error))) return null;
-            throw error;
-          });
-          if (impact === null) continue;
-          const { callers, tests, more_test_files } = impact;
-          const found = new Set([
+          const known = await code.impact(about, 1, enough).catch(nothingKnown);
+          const { callers, tests, more_test_files } = known;
+          const found = new Set<string>([
             ...[...callers, ...tests].map(({ path }) => path),
             ...more_test_files,
           ]);
@@ -145,7 +139,17 @@ async function usersOf(
     return { users, unknown: why };
   }
   const left = files.length - MOST_ASKED;
-  return { users, unknown: left > 0 ? `${left} more files were not asked about` : null };
+  const rest = left === 1 ? "one more file was" : `${left} more files were`;
+  return { users, unknown: left > 0 ? `${rest} not asked about` : null };
+}
+
+const NOTHING_KNOWN = { callers: [], tests: [], more_test_files: [] } as const;
+
+/** A new text, a picture or an empty file: the index has nothing of it, so it knows of nobody who uses it. That says nothing about the other files. */
+function nothingKnown(error: unknown): typeof NOTHING_KNOWN {
+  if (error instanceof ToolError && ["ERR_CODE_LANGUAGE", "ERR_CODE_UNKNOWN"].includes(error.code))
+    return NOTHING_KNOWN;
+  throw error;
 }
 
 async function openRun(system: KernelClient, run_id: string, root: string) {

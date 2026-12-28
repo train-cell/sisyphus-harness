@@ -25,6 +25,7 @@ import {
   oneLine,
   refusedCommit,
 } from "@harness/tools";
+import { realAt } from "../look-at.ts";
 
 /** Lines that say who has written it. A commit has its author from git, and nobody else is one. */
 export const NAMES_AUTHOR =
@@ -69,7 +70,28 @@ export class GitCommits implements CommitHands {
     return (args) => git([...SAFE, ...args]);
   }
 
-  async look(typed: CommitPlan, folder: string | null, signal: AbortSignal): Promise<CommitLook> {
+  async folderOf(
+    place: string,
+    folder: string | null,
+    signal: AbortSignal,
+  ): Promise<string | null> {
+    const [root, there] = await Promise.all([
+      realAt(this.#root),
+      realAt(resolve(this.#root, folder ?? ".", place)),
+    ]);
+    if (root === null || there === null) return null;
+    const inside = relative(root, there);
+    if (inside === ".." || inside.startsWith(`..${sep}`)) return null;
+    // A project can have another repository in it. For a project without git the look says that it has none.
+    const [ours, theirs] = await Promise.all(
+      [root, there].map((one) =>
+        quiet(gitIn(one, { signal, timeout: PATIENCE_MS })(["rev-parse", "--show-toplevel"])),
+      ),
+    );
+    return ours === theirs ? inside || "." : null;
+  }
+
+  async look(typed: CommitPlan, folder: string, signal: AbortSignal): Promise<CommitLook> {
     const git = this.#git(signal);
     const own = typed.message.split("\n").filter((line) => !NAMES_AUTHOR.test(line));
     const plan = { ...typed, message: own.join("\n").trim() };
@@ -210,7 +232,7 @@ export class GitCommits implements CommitHands {
   }
 
   /** Does what the plan says to the index of `git`, and gives the digest of all of it. */
-  async #staged(git: GitRunner, { adds }: CommitPlan, folder: string | null): Promise<string> {
+  async #staged(git: GitRunner, { adds }: CommitPlan, folder: string): Promise<string> {
     for (const one of adds) {
       const places =
         typeof one === "string" ? ["."] : one.map((place) => this.#within(place, folder));
@@ -228,8 +250,8 @@ export class GitCommits implements CommitHands {
     }
   }
 
-  #within(place: string, folder: string | null): string {
-    const from = resolve(this.#root, folder ?? ".");
+  #within(place: string, folder: string): string {
+    const from = resolve(this.#root, folder);
     const inside = relative(this.#root, resolve(from, place));
     if (inside === ".." || inside.startsWith(`..${sep}`))
       throw refusedCommit(`${oneLine(place, 200)} lies outside of the project`);
