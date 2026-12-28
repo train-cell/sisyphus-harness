@@ -209,6 +209,19 @@ project without a question. `worktree` does the same in a copy of its own, on a 
 not on the list of known harmless ones is asked about, and key files stay closed. On that list are commands that only look, such as `ls`,
 `cat README*`, `sed -n 1,80p FILE`, `rg`, `git status` and `node --version` ([the whole list](../../defaults/permissions/default.toml)).
 
+**A copy that is ready to work in.** A copy of `--mode worktree` has only what stands in a commit, so installed packages are missing. Name a command for
+your project in `config/worktrees.json` of the app folder, and it runs in every new copy before the run begins, also for `fork --files`:
+
+```json config/worktrees.json
+{ "~/code/shop": "ln -s ~/code/shop/node_modules node_modules" }
+```
+
+Only you write this file: a project cannot name such a command, and a file that others can change is refused. The command runs in the copy, in the sandbox
+and without network, for at most ten minutes, and the rules ask about it as about every command: a rule of yours in `config/rules.toml` allows it for
+good, and where nobody can answer it is not allowed. A link that leads into your home folder is read only after `sandbox open FOLDER`. When the command
+fails, you see what it printed, the copy goes away again and the run does not begin; the exit code is 6, 4 after your no and 3 when nobody was there to
+answer. The harness's own trials of a lesson do not run it.
+
 **Tools.** `--tools read,bash` gives the model only these of `read`, `edit`, `write`, `bash` and `search`, and no MCP server.
 `search` is all that asks about the whole project, such as `code_search`. With `--tools none` it can only answer. That takes away and never adds: a mode that changes no files does not change them with `--tools edit` either.
 `write` over a file of which this run has shown the model only a part is refused: the text written back would lose the rest. It goes through after `read` has shown every line, in one page or in pages that together reach the end. The digest that `write` needs stands on every page, so a digest alone does not say that all of it was read; `edit` changes only the lines it names.
@@ -856,6 +869,8 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false; `notice` (none, bell or terminal); `keys`; `line` |
 | `config/sandbox.json` | the folders that commands may use |
 | `config/places.json` | the containers and other computers of `places add` |
+| `config/network.json` | the proxy and the certificates of a company |
+| `config/worktrees.json` | the command of a project that gets each new copy of it ready |
 | `config/mcp.json` | your own MCP servers |
 | `config/external.json` | the programs of others that you have switched on. `external on` writes it |
 | `config/hooks.json` | which hooks you have approved. The program writes it |

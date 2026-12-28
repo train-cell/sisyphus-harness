@@ -51,6 +51,8 @@ export interface PersonCommandGiven {
   readonly look: Look;
   readonly note: (text: string) => void;
   readonly patienceMs: number;
+  /** How long the command may take. Absent: as long as one of a model usually may. */
+  readonly seconds?: number;
   /** Stops the command, as Esc does on the screen. */
   readonly signal: AbortSignal;
 }
@@ -60,6 +62,8 @@ export interface PersonCommandDone {
   readonly ok: boolean;
   readonly code?: string;
   readonly text: string;
+  /** The rules asked, and nobody was there who could answer. */
+  readonly isUnanswered: boolean;
   readonly receipt: { readonly terminal_state: string };
 }
 
@@ -68,7 +72,7 @@ const MOST_SHOWN = 4_000;
 const PERSON_CHECK = "person";
 
 export async function personCommand(given: PersonCommandGiven): Promise<PersonCommandDone> {
-  const { system, appHome, sessionId, project, mode, command, tell, signal } = given;
+  const { system, appHome, sessionId, project, mode, command, tell, seconds, signal } = given;
   const runId = newRunId();
   const contract: TaskContract = {
     run_id: runId,
@@ -123,7 +127,10 @@ export async function personCommand(given: PersonCommandGiven): Promise<PersonCo
         approver,
       });
       try {
-        const outcome = await tools.ofPerson({ command }, signal);
+        const outcome = await tools.ofPerson(
+          { command, ...(seconds === undefined ? {} : { seconds }) },
+          signal,
+        );
         const ok = outcome.ok;
         const code = outcome.ok ? undefined : outcome.code;
         const checks: CheckResult[] = [
@@ -154,6 +161,7 @@ export async function personCommand(given: PersonCommandGiven): Promise<PersonCo
           ok,
           ...(code === undefined ? {} : { code }),
           text: outcome.text,
+          isUnanswered: !ok && approver.unanswered > 0,
           receipt: { terminal_state: receipt.terminal_state },
         };
       } finally {

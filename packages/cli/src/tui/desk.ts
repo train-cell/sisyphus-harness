@@ -21,6 +21,8 @@ import type { Look } from "../show/look.ts";
 import type { Asked } from "../work/approver.ts";
 import type { Afterwards, Stage } from "../work/attend.ts";
 import type { Caps } from "../work/budget.ts";
+import type { Copy } from "../work/copy.ts";
+import { getReady, type Places } from "../work/copy-command.ts";
 import { goOn, patienceOf } from "../work/go-on.ts";
 import { type Bang, bangOf, personCommand } from "../work/person-command.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
@@ -335,6 +337,15 @@ export class Desk {
     this.view.note(done.text, done.ok ? "good" : "bad");
   }
 
+  /** The command of the person for a new copy. Esc stops it like every command. */
+  #getReady(copy: Copy, places: Places, last: Last, signal: AbortSignal): Promise<boolean> {
+    return getReady(copy, places, {
+      ...{ kernel: this.kernel, env: this.#io.env, look: this.front.look(), signal },
+      sitting: { ask: (_text, end, asked) => this.ask(questionOf(asked, last), end) },
+      note: (text) => this.say(asTyped(text)),
+    });
+  }
+
   /** False when the screen closed before the conversation was there. */
   async #isOpen(): Promise<boolean> {
     // intentionally ignored: whoever has opened it gets the error, and the screen ends with it
@@ -459,6 +470,7 @@ export class Desk {
       appHome: this.kernel.appHome,
       note: (text) => this.say(asTyped(text)),
       tell: (text) => this.view.note(asTyped(text)),
+      ready: (copy, places) => this.command((stop) => this.#getReady(copy, places, last, stop)),
     });
     if (found === null) return;
     const { messageId, text, runId, job } = found;

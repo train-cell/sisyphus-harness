@@ -12,7 +12,8 @@ import { type Cast, castFor } from "../team/cast.ts";
 import { wayText } from "../team/ways.ts";
 import type { Job } from "../work/begin.ts";
 import { outsideTools } from "../work/browser.ts";
-import { type Copy, copyFor, dropCopy, leftOut } from "../work/copy.ts";
+import { type Copy, copyFor, dropCopy, dropFilled, leftOut } from "../work/copy.ts";
+import type { Places } from "../work/copy-command.ts";
 import { isOn, maySchedule, storedFlags } from "../work/flags.ts";
 import type { FoundProject } from "../work/project.ts";
 import { keyMissing, mustBeUsable } from "../work/provider.ts";
@@ -34,6 +35,8 @@ export interface Given {
   readonly note: (text: string) => void;
   /** Who does it, and why. */
   readonly tell: (text: string) => void;
+  /** Gets a new copy ready with the command of the person. False: there is none. */
+  readonly ready: (copy: Copy, places: Places) => Promise<boolean>;
 }
 
 export interface Next {
@@ -58,6 +61,7 @@ export async function startNext(given: Given): Promise<Next | null> {
     return { privacy, hasBrowser: found.hasBrowser, mayPropose };
   };
   let copy: { readonly from: string; readonly made: Copy } | null = null;
+  let isReady = false;
   const inCopy = async (project: FoundProject, runId: string): Promise<FoundProject> => {
     const hasCopy = last.contract.mode === "worktree" || last.hasCopy === true;
     if (mode !== "worktree" || hasCopy) return project;
@@ -69,6 +73,7 @@ export async function startNext(given: Given): Promise<Next | null> {
     };
     const left = leftOut(project);
     if (left !== null) note(left);
+    isReady = await given.ready(copy.made, { home: repo_root ?? from, from });
     note(`it works in ${copy.made.folder} on the branch ${copy.made.branch}`);
     return copy.made.project;
   };
@@ -80,7 +85,7 @@ export async function startNext(given: Given): Promise<Next | null> {
       ),
     )
     .catch(async (error: unknown) => {
-      if (copy !== null) await dropCopy(copy.from, copy.made);
+      if (copy !== null) await (isReady ? dropFilled : dropCopy)(copy.from, copy.made);
       throw error;
     });
   if (found === null) return null;

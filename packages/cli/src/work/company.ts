@@ -9,9 +9,9 @@ import { readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { getCACertificates } from "node:tls";
 import type { CompanyProxy } from "@harness/browser";
-import { parseStrict } from "@harness/protocol";
 import { UsageError } from "../errors.ts";
 import { lookAt } from "../look-at.ts";
+import { mustBeOwn, ownSettings } from "../private-file.ts";
 
 export const NETWORK_FILE = "config/network.json";
 const MOST_BYTES = 4_096;
@@ -30,16 +30,7 @@ const wrong = (why: string): UsageError => new UsageError(`${NETWORK_FILE} canno
 
 /** Empty without the file. */
 export async function readCompany(appHome: string): Promise<Company> {
-  const place = join(appHome, NETWORK_FILE);
-  let text: string;
-  try {
-    text = await readFile(place, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
-    throw error;
-  }
-  await mustBeOwn(place, "it");
-  const found = parseStrict(text, MOST_BYTES) as Readonly<Record<string, unknown>> | null;
+  const found = await ownSettings(appHome, NETWORK_FILE, MOST_BYTES);
   const { proxy, certificates, ...others } = found ?? {};
   const [strange] = Object.keys(others);
   if (strange !== undefined)
@@ -68,7 +59,7 @@ async function certificatesIn(appHome: string, name: unknown): Promise<readonly 
   const place = isAbsolute(name) ? name : join(appHome, "config", name);
   const found = await lookAt(place);
   if (found?.isFile() !== true) throw wrong("the file of certificates is not there");
-  await mustBeOwn(place, "the file of certificates");
+  await mustBeOwn(place, wrong("others can change the file of certificates").message);
   if (found.size > MOST_CERTIFICATES) throw wrong("the file of certificates is too large");
   const own = ((await readFile(place, "utf8")).match(PEM) ?? []).filter(isCertificate);
   if (own.length === 0) throw wrong("the file of certificates has none (PEM)");
@@ -82,13 +73,6 @@ function isCertificate(pem: string): boolean {
     // intentionally ignored: what cannot be read trusts nobody
     return false;
   }
-}
-
-/** Whoever can write here could lead every page to themselves. The kernel says the same about its files. */
-async function mustBeOwn(place: string, what: string): Promise<void> {
-  const found = await lookAt(place);
-  const isOwn = found !== null && (found.uid === 0 || found.uid === process.getuid?.());
-  if (!isOwn || (found.mode & 0o022) !== 0) throw wrong(`others can change ${what}`);
 }
 
 /** The variables of the environment that name a proxy, as they are written there. */

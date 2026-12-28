@@ -45,7 +45,8 @@ import { BUDGET_HELP, BUDGET_OPTIONS, capsOf, timeoutIn, withTimeLimit } from ".
 import { checksFor, testCommandOf } from "../work/checks.ts";
 import { chooseProject } from "../work/choose.ts";
 import { goalIn, kindsOf, MODE_HELP, type Mode, modeOf, TOOLS_HELP } from "../work/contract.ts";
-import { copyFor, dropCopy, leftOut } from "../work/copy.ts";
+import { copyFor, dropCopy, dropFilled, leftOut } from "../work/copy.ts";
+import { aroundIn, getReady } from "../work/copy-command.ts";
 import { WORKER } from "../work/detach.ts";
 import { effortIn, effortNote } from "../work/effort.ts";
 import { type AllOff, flagsFor, isOn } from "../work/flags.ts";
@@ -356,6 +357,9 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const project = copy?.project ?? kept;
   const left = copy === null ? null : leftOut(kept);
   if (left !== null) output.note(look.warn(left));
+  // Its files are in no commit, so they stay out of the way when the copy has to go again.
+  const isReady =
+    copy !== null && (await getReady(copy, { home, from: kept.ref.root }, aroundIn(invocation)));
   const hasServers = given.options["no-servers"] !== true && kinds === undefined;
   const outside = outsideTools((flag) => isOn(flag, model.info.id, rows));
   // Nobody sits at a trial, and what a test does is no work of a person.
@@ -417,7 +421,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     return { grant, ...stood };
   };
   const begun = await beginning().catch(async (error: unknown) => {
-    if (copy !== null) await dropCopy(kept.ref.root, copy);
+    if (copy !== null) await (isReady ? dropFilled : dropCopy)(kept.ref.root, copy);
     throw error;
   });
   const { grant } = begun;

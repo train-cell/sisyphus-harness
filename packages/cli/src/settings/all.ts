@@ -60,6 +60,11 @@ const FILES: readonly {
     what: "The proxy and the certificates of a company, for providers, pages and searches",
     change: null,
   },
+  {
+    file: "config/worktrees.json",
+    what: "The command of a project that gets each new copy of it ready",
+    change: null,
+  },
   { file: "config/voice.json", what: "The programs that hear and speak", change: null },
   {
     file: "config/sandbox.json",

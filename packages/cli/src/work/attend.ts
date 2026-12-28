@@ -130,13 +130,13 @@ async function aroundOf(
   word: PersonsWord,
   lines?: Lines,
 ): Promise<Around> {
-  const { io, output, kernel, look, stage } = surface;
+  const { output, kernel, look, stage } = surface;
   const { appHome } = kernel;
   const { preference, effort, patienceMs, reviewer, parts, allOff, webNow, staysHome, origin } =
     job;
   const { setOnce } = job;
   const shown = lines ?? stage ?? new EventLines(output, look, false);
-  const sitting = stage?.sitting ?? (hasPerson(io) ? sittingAt(surface, shown) : null);
+  const sitting = sittingIn(surface, shown);
   return {
     ...{
       appHome,
@@ -254,8 +254,13 @@ export async function oneRun(
   return { result, model };
 }
 
+/** Whoever sits at this surface, or null. `lines` are what a question comes between. */
+export function sittingIn(surface: Surface, lines: Pick<Lines, "endText">): Sitting | null {
+  return surface.stage?.sitting ?? (hasPerson(surface.io) ? sittingAt(surface, lines) : null);
+}
+
 /** One question after the other at this terminal. Between them the keyboard belongs to the terminal, so Ctrl-C stops the run. */
-function sittingAt({ io, output, look }: Surface, lines: Lines): Sitting {
+function sittingAt({ io, output, look }: Surface, lines: Pick<Lines, "endText">): Sitting {
   return {
     async ask(text, signal) {
       const person = new Person(io);
