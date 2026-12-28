@@ -56,6 +56,7 @@ import { rollback } from "./commands/rollback.ts";
 import { run, workOn } from "./commands/run.ts";
 import { sandbox, sandboxClose, sandboxOpen } from "./commands/sandbox.ts";
 import { sessions } from "./commands/sessions.ts";
+import { sessionsArchive } from "./commands/sessions-archive.ts";
 import { sessionsExport } from "./commands/sessions-export.ts";
 import { sessionsName } from "./commands/sessions-name.ts";
 import { traceExport } from "./commands/trace.ts";
@@ -93,6 +94,7 @@ export const COMMANDS: readonly Command[] = [
   sessionsExport,
   init,
   sessionsName,
+  sessionsArchive,
   importProject,
   importHome,
   hooks,
