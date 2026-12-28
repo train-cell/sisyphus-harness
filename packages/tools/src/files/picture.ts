@@ -52,7 +52,7 @@ export const unseen = () =>
 export const preparePicture: PictureMaker = async (bytes, signal) => {
   signal.throwIfAborted();
   const worker = new Worker(new URL("./picture/worker.ts", import.meta.url), { workerData: bytes });
-  let stop = () => {};
+  let stop: (() => void) | undefined;
   let timer: NodeJS.Timeout | undefined;
   try {
     const said = await new Promise<{ done?: Prepared; why?: string }>((resolve, reject) => {
@@ -67,7 +67,7 @@ export const preparePicture: PictureMaker = async (bytes, signal) => {
     return { ...said.done, bytes: Buffer.from(said.done.bytes) };
   } finally {
     clearTimeout(timer);
-    signal.removeEventListener("abort", stop);
+    if (stop !== undefined) signal.removeEventListener("abort", stop);
     await worker.terminate();
   }
 };

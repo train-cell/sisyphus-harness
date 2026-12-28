@@ -13,6 +13,7 @@ const shot = writePng({ width: 6, height: 4, data: new Uint8Array(96).fill(200) 
 
 it("gives the picture beside the words, and a hook hears the words only", async () => {
   const heard: unknown[] = [];
+  // stands in: the hooks of a person, which are programs. What is asked here is only what of an answer reaches them
   const hooks = {
     before: async () => ({ action: "allow", reason: "ok" }) as const,
     after: async (_input: unknown, outcome: unknown) => {
