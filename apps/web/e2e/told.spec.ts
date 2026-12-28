@@ -4,7 +4,7 @@ import { PAGE_FOLDER, readPage } from "../../../packages/bff/src/page.ts";
 import { type PageInside, pageInside } from "../../../packages/cli/test/support/page-inside.ts";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
-import { phoneIn } from "./support/phone.ts";
+import { phoneIn, TRUSTING } from "./support/phone.ts";
 import { Stage, type Web } from "./support/stage.ts";
 
 let stage: Stage;
@@ -66,7 +66,7 @@ for (const language of ["el", "en"] as const) {
 }
 
 test.describe("the phone", () => {
-  test.use({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 } });
+  test.use({ ...TRUSTING, viewport: { width: 390, height: 844 } });
 
   test("says the same, with the hour of its own clock", async ({ context }) => {
     await prefers(context, { language: "en" });
