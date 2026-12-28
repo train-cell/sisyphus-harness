@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 import { BRAND, commandLine, PROTOCOL_VERSION } from "@harness/protocol";
 import { levelText } from "../bench/model/words.ts";
 import { codeOf, messageOf } from "../cause.ts";
-import { type KernelDoor, kernelBinary } from "../kernel.ts";
+import { KERNEL_BUILD, type KernelDoor, kernelBinary } from "../kernel.ts";
 import { lookAt } from "../look-at.ts";
 import { askPorts } from "../models/ask-port.ts";
 import { levelsOf } from "../models/levels.ts";
@@ -129,11 +129,7 @@ const CHECKS: readonly Check[] = [
       const { env, kernel, signal } = around;
       const binary = kernelBinary(env);
       if (binary === null)
-        return missing(
-          "kernel.not_built",
-          "it is not built",
-          "in a checkout: cargo build --release -p harness-kernel",
-        );
+        return missing("kernel.not_built", "it is not built", `in a checkout: ${KERNEL_BUILD}`);
       const said = await answerOf(binary, ["--version"], env, signal);
       if (said === LATE) return late("kernel.late");
       if (said === null)

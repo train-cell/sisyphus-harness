@@ -23,8 +23,7 @@ import {
 } from "@harness/organ-sdk";
 import { canonicalSha256, type KernelClient, type MethodParams } from "@harness/protocol";
 import type { Invocation } from "../command.ts";
-import { NotAvailable } from "../errors.ts";
-import { kernelBinary } from "../kernel.ts";
+import { neededKernel } from "../kernel.ts";
 import { isNameOfOurs } from "../parts/in-use.ts";
 import { ROOT } from "../trials/python.ts";
 
@@ -103,12 +102,7 @@ export async function stage(
  * process environment names: it would be another one, or none.
  */
 export async function checkWithKit({ io }: Invocation, plugin: Plugin) {
-  const binary = kernelBinary(io.env);
-  if (binary === null) {
-    throw new NotAvailable(
-      "the kernel is not there. In a checkout build it with: cargo build -p harness-kernel",
-    );
-  }
+  const binary = neededKernel(io.env);
   // Short on purpose: the socket of the kit's kernel lies in this folder, and the system allows about 100 bytes for the whole path.
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), "kit-")));
   return checkPlugin(plugin, { scratch, kernelBinary: binary }).finally(() =>
