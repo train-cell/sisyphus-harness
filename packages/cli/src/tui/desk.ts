@@ -12,6 +12,7 @@ import type { Invocation } from "../command.ts";
 import { run } from "../commands/run.ts";
 import { Interrupted, PersonNeeded, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
+import { languageOf } from "../history/language.ts";
 import type { Io } from "../io.ts";
 import type { KernelDoor } from "../kernel.ts";
 import { giveName, idIn, readNames, takeName } from "../names.ts";
@@ -864,7 +865,7 @@ export class Desk {
       stop,
       io: this.#io,
       kernel: this.kernel,
-      look: this.front.look(),
+      look: { ...this.front.look(), language: languageOf(this.#io.env) },
       cwd: this.facts?.project?.ref.root ?? this.#io.cwd,
       onNote: (text, tone) => {
         if (only === undefined || only === tone) this.view.note(asTyped(text), tone);

@@ -1,228 +1,146 @@
 /**
- * The things of a project folder that act, and what the person has said about them (plan §6.1, Ring 2B). A project brings MCP servers
- * (`.mcp.json` and its two relatives) and a test command: the test script of `package.json` and its like run as a check of a run. Such a
- * folder is asked about once, at a terminal, with the things listed: yes, for these exact files, or no. An answer counts only while the
- * files are the ones that were read then. Without an answer nothing of the folder is used, and the run says so. Only `run` asks; the other
- * paths read the answer and never ask.
+ * What a project folder starts by itself, and what the person has said about it (plan §6.1, Ring 2B). A folder can bring MCP servers and a test
+ * command, which is the check of a run. Who clones a project of somebody else has read neither. So the person says once what they want of
+ * it: yes, as it is now, or no. The answer is for exactly these programs and scripts, and one that has changed since has none.
  */
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { type FoundServer, type ProjectSetup, readProject, SERVER_FILES } from "@harness/importers";
+import { type ProjectSetup, readProject } from "@harness/importers";
 import type { ServerSettings } from "@harness/mcp";
-import { Person } from "../ask.ts";
-import { hasPerson, type Io } from "../io.ts";
-import { writePrivate } from "../private-file.ts";
-import { testsOf } from "./checks.ts";
+import { ownSettings, writePrivate } from "../private-file.ts";
+import { commandText } from "../show/question.ts";
+import { testsOf, UNASKED } from "./checks.ts";
 
-/** One file of the folder that makes something act. `lines` say what, one line each, for the person. */
-export interface Acting {
-  readonly path: string;
+/** One thing that the folder starts. */
+export interface Act {
+  readonly kind: "server" | "tests";
+  /** The name of the server, or the test command. */
+  readonly name: string;
+  /** The file of the project that says so. */
+  readonly file: string;
+  /** What starts, whole: the words of a program, an address, or the scripts behind the command. */
+  readonly what: string;
+  /** Of everything that a change of it would change. */
   readonly sha256: string;
-  readonly lines: readonly string[];
-  /** The test command, when this file names it. */
-  readonly tests: string | null;
 }
 
-export type Answer = "yes" | "no";
+export type Word = "yes" | "no";
 
-export interface FolderRecord {
+export interface Answered {
   readonly root: string;
-  readonly answer: Answer;
+  readonly answer: Word;
   readonly decided_at: string;
-  /** Relative path to the digest of the file as it was read. */
-  readonly files: Readonly<Record<string, string>>;
+  readonly acts: readonly Act[];
 }
 
-export interface Decision {
-  readonly acting: readonly Acting[];
-  /** Null: nothing is decided for these exact files. */
-  readonly answer: Answer | null;
-  /** The setup that a run may use. Without a yes, no server of the folder. */
-  readonly setup: ProjectSetup;
-  /** What the person reads about it. */
-  readonly notes: readonly string[];
-}
-
-const FILE = "folders.json";
+export const FOLDERS_FILE = "config/folders.json";
 const VERSION = 1;
-const sha256 = (text: Buffer | string) => createHash("sha256").update(text).digest("hex");
-const recordPath = (appHome: string) => join(appHome, "config", FILE);
+const MOST_BYTES = 4 << 20;
+/** The scripts that a package manager runs for `test`, in this order. */
+const SCRIPTS = ["pretest", "test", "posttest"];
 
-/** What the folder makes act, with the digest of each file as it is now. Empty when nothing does. */
-export async function actingIn(root: string, setup?: ProjectSetup): Promise<Acting[]> {
-  const found = setup ?? (await readProject(root));
-  const acting: Acting[] = [];
-  for (const [path] of SERVER_FILES) {
-    const servers = found.servers.filter((one) => one.path === path);
-    if (servers.length === 0) continue;
-    acting.push({
-      path,
-      sha256: await digestOf(root, path),
-      lines: servers.map(lineOf),
-      tests: null,
-    });
-  }
+const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+
+/** Everything that this folder starts, as its files are now. Nothing is started for it. */
+export async function actsOf(root: string, setup?: ProjectSetup): Promise<readonly Act[]> {
+  const { servers } = setup ?? (await readProject(root));
+  const found: Act[] = servers.map(({ settings, path: file }) => ({
+    ...{ kind: "server", name: settings.name, file },
+    what: programOf(settings),
+    sha256: digest(["server", file, settings]),
+  }));
   const tests = await testsOf(root);
-  if (tests !== null)
-    acting.push({
-      path: tests.file,
-      sha256: await digestOf(root, tests.file),
-      lines: [`the test command ${tests.command} runs: ${await scriptOf(root, tests.file)}`],
-      tests: tests.command,
-    });
-  return acting;
+  if (tests === null) return found;
+  const { command: name, file } = tests;
+  const what = await scriptsIn(root, file);
+  return [...found, { kind: "tests", name, file, what, sha256: digest(["tests", name, what]) }];
 }
 
-const lineOf = ({ settings, path }: FoundServer): string =>
-  `the MCP server ${settings.name} from ${path}: ${programOf(settings)}`;
+function programOf(settings: ServerSettings): string {
+  if (settings.kind === "http") return inALine(settings.url);
+  const { command, args = [], env = {} } = settings;
+  const line = commandText({ argv: [command, ...args] });
+  // A variable can lead a program to other code, so it is a part of what the person reads.
+  const added = Object.entries(env).map(([name, value]) => `${name}=${JSON.stringify(value)}`);
+  return [line, ...added].join("\n");
+}
 
-const programOf = (settings: ServerSettings): string =>
-  settings.kind === "stdio"
-    ? JSON.stringify([settings.command, ...(settings.args ?? [])])
-    : settings.url;
-
-/** The script of a test command as far as the file says it in plain words: `scripts.test` of `package.json`. */
-async function scriptOf(root: string, file: string): Promise<string> {
-  if (file !== "package.json") return `what ${file} names`;
+/** What stands behind `npm test` and its relatives. The other commands say themselves what they start, and nobody can read a program from its name. */
+async function scriptsIn(root: string, file: string): Promise<string> {
+  if (file !== "package.json") return "";
   const { scripts } = JSON.parse(await readFile(join(root, file), "utf8")) as {
-    scripts?: { test?: unknown };
+    readonly scripts: Readonly<Record<string, unknown>>;
   };
-  return JSON.stringify(scripts?.test ?? null);
+  const there = SCRIPTS.filter((name) => typeof scripts[name] === "string");
+  return there.map((name) => `${name}: ${inALine(String(scripts[name]))}`).join("\n");
 }
 
-async function digestOf(root: string, path: string): Promise<string> {
-  return sha256(await readFile(join(root, path)));
+/** Each thing has a line of its own, so a text with a line break in it is written as JSON does: it must not look like the next thing. */
+const inALine = (text: string): string => (/\p{Cc}/u.test(text) ? JSON.stringify(text) : text);
+
+/** What the person has said about this one thing, as it is now. Null: they have not been asked, or it is another one since. */
+export function saidOf(answered: readonly Answered[], root: string, act: Act): Word | null {
+  const found = answered.find((one) => one.root === root);
+  return found?.acts.some(({ sha256 }) => sha256 === act.sha256) === true ? found.answer : null;
 }
 
-/** The records of this person. A file that cannot be read decides nothing, so every folder is asked again. */
-export async function recordsIn(appHome: string): Promise<readonly FolderRecord[]> {
-  let text: string;
+/** Whether it would start without any question: the rules allow it, and no person is asked at its start. */
+export const isUnasked = ({ kind, name }: Act): boolean =>
+  kind === "tests" && Object.hasOwn(UNASKED, name);
+
+/**
+ * All answers of the person. A file that is damaged, or that somebody else could have written, answers nothing: then a folder is asked about
+ * again, and until then nothing of it starts.
+ */
+export async function answersIn(appHome: string): Promise<readonly Answered[]> {
+  let found: Readonly<Record<string, unknown>> | null;
   try {
-    text = await readFile(recordPath(appHome), "utf8");
+    found = await ownSettings(appHome, FOLDERS_FILE, MOST_BYTES);
   } catch {
-    // intentionally ignored: no file means that nothing has been decided yet
-    return [];
+    return []; // intentionally ignored: no answer is the careful one, and the next one is written anew
   }
-  try {
-    const file = JSON.parse(text) as { version?: unknown; folders?: unknown };
-    if (file.version !== VERSION || !Array.isArray(file.folders)) return [];
-    return file.folders as FolderRecord[];
-  } catch {
-    // intentionally ignored: a damaged file decides nothing
-    return [];
-  }
+  if (found?.version !== VERSION || !Array.isArray(found.folders)) return [];
+  return found.folders.filter(isAnswered);
 }
 
-/** The answer that the person gave for exactly these files, or null when none fits. */
-export function answerFor(
-  records: readonly FolderRecord[],
-  root: string,
-  acting: readonly Acting[],
-): Answer | null {
-  const found = records.find((one) => one.root === root);
-  if (found === undefined) return null;
-  const files = Object.fromEntries(acting.map(({ path, sha256 }) => [path, sha256]));
-  const same =
-    Object.keys(found.files).length === acting.length &&
-    Object.entries(files).every(([path, digest]) => found.files[path] === digest);
-  return same ? found.answer : null;
+function isAnswered(value: unknown): value is Answered {
+  const { root, answer, decided_at, acts } = (value ?? {}) as Partial<Record<string, unknown>>;
+  const isText = (one: unknown) => typeof one === "string";
+  const isAct = (one: unknown) => {
+    const { kind, name, file, what, sha256 } = (one ?? {}) as Partial<Record<string, unknown>>;
+    return (kind === "server" || kind === "tests") && [name, file, what, sha256].every(isText);
+  };
+  return (
+    isText(root) &&
+    isText(decided_at) &&
+    (answer === "yes" || answer === "no") &&
+    Array.isArray(acts) &&
+    acts.every(isAct)
+  );
 }
 
-/** Writes the answer for this folder. A new answer takes the place of the one before. */
-export async function writeAnswer(
+/** Keeps the answer for a folder, in the place of the one before. */
+export async function keepAnswer(
   appHome: string,
-  root: string,
-  acting: readonly Acting[],
-  answer: Answer,
-  now = new Date(),
+  { root, answer, acts }: Pick<Answered, "root" | "answer" | "acts">,
 ): Promise<void> {
-  const others = (await recordsIn(appHome)).filter((one) => one.root !== root);
-  const files = Object.fromEntries(acting.map(({ path, sha256 }) => [path, sha256]));
-  const folders = [...others, { root, answer, decided_at: now.toISOString(), files }];
-  await writePrivate(
-    recordPath(appHome),
-    `${JSON.stringify({ version: VERSION, folders }, null, 2)}\n`,
-  );
+  const others = (await answersIn(appHome)).filter((one) => one.root !== root);
+  const decided_at = new Date().toISOString();
+  await write(appHome, [...others, { root, answer, decided_at, acts }]);
 }
 
-/** Takes the answer of a folder back. True when there was one. */
-export async function withdrawAnswer(appHome: string, root: string): Promise<boolean> {
-  const all = await recordsIn(appHome);
-  if (!all.some((one) => one.root === root)) return false;
-  const folders = all.filter((one) => one.root !== root);
-  await writePrivate(
-    recordPath(appHome),
-    `${JSON.stringify({ version: VERSION, folders }, null, 2)}\n`,
-  );
+/** Takes the answer for a folder back. False: there was none. */
+export async function takeAnswerBack(appHome: string, root: string): Promise<boolean> {
+  const all = await answersIn(appHome);
+  const others = all.filter((one) => one.root !== root);
+  if (others.length === all.length) return false;
+  await write(appHome, others);
   return true;
 }
 
-/** Reads the answer and keeps what it allows. It never asks. */
-export async function decisionIn(
-  appHome: string,
-  root: string,
-  setup: ProjectSetup,
-  person: boolean,
-): Promise<Decision> {
-  const acting = await actingIn(root, setup);
-  if (acting.length === 0) return { acting, answer: null, setup, notes: [] };
-  const answer = answerFor(await recordsIn(appHome), root, acting);
-  const paths = acting.map(({ path }) => path).join(", ");
-  if (answer === "yes")
-    return {
-      acting,
-      answer,
-      setup,
-      notes: [
-        `the things of this folder that act are used, because you said yes to these files: ${paths}`,
-      ],
-    };
-  const why =
-    answer === "no"
-      ? "you said no"
-      : person
-        ? "the question was not answered"
-        : "nobody is here to say yes to them";
-  return {
-    acting,
-    answer,
-    setup: { ...setup, servers: [] },
-    notes: [`the things of this folder that act are not used, because ${why}: ${paths}`],
-  };
-}
-
-/** The test command that a run of this folder may use: only with a yes for its files. */
-export async function testCommandAllowed(appHome: string, root: string): Promise<string | null> {
-  const acting = await actingIn(root);
-  const tests = acting.find((one) => one.tests !== null);
-  if (tests === undefined) return null;
-  return answerFor(await recordsIn(appHome), root, acting) === "yes" ? tests.tests : null;
-}
-
-export const QUESTION = "Let the things of this folder that act run, for these exact files?";
-
-/**
- * Asks the person once, with the things listed, when nothing is decided for these exact files and somebody sits at a terminal. A yes or a
- * no is kept; leaving the question keeps nothing.
- */
-export async function askFolder(
-  appHome: string,
-  root: string,
-  setup: ProjectSetup,
-  io: Io,
-  note: (text: string) => void,
-): Promise<void> {
-  if (!hasPerson(io)) return;
-  const acting = await actingIn(root, setup);
-  if (acting.length === 0 || answerFor(await recordsIn(appHome), root, acting) !== null) return;
-  for (const { lines } of acting) for (const line of lines) note(line);
-  const person = new Person(io);
-  let yes: boolean | null;
-  try {
-    yes = await person.yesToThis(QUESTION, io.interrupted);
-  } finally {
-    person.close();
-  }
-  if (yes !== null) await writeAnswer(appHome, root, acting, yes ? "yes" : "no");
-}
+const write = (appHome: string, folders: readonly Answered[]): Promise<void> =>
+  writePrivate(
+    join(appHome, FOLDERS_FILE),
+    `${JSON.stringify({ version: VERSION, folders }, null, 2)}\n`,
+  );

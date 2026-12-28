@@ -31,7 +31,7 @@ import { askedWay, needsParts, WAY_HELP, WAY_OPTIONS, wayText } from "../team/wa
 import { endOf } from "../work/again.ts";
 import { aimOf, readAim, writeAim } from "../work/aim.ts";
 import { readAnswerSchema } from "../work/answer-schema.ts";
-import { takenBackIn } from "../work/attend.ts";
+import { sittingIn, takenBackIn } from "../work/attend.ts";
 import { BATCH_HELP, BATCH_OPTIONS, runBatch } from "../work/batch.ts";
 import {
   type AnswerFile,
@@ -61,7 +61,8 @@ import { aroundIn, getReady } from "../work/copy-command.ts";
 import { WORKER } from "../work/detach.ts";
 import { effortIn, effortNote } from "../work/effort.ts";
 import { type AllOff, flagsFor, isOn } from "../work/flags.ts";
-import { askFolder, testCommandAllowed } from "../work/folders.ts";
+import { askFolder, isOff, testsFor, withoutTests } from "../work/folder-gate.ts";
+import { folderWordsOf } from "../work/folder-words.ts";
 import { type Followed, follow, mustGiveRight } from "../work/follow.ts";
 import { goOn, patienceOf, WORKING_HELP, WORKING_NUMBERS, WORKING_OPTIONS } from "../work/go-on.ts";
 import { takenBack } from "../work/learn.ts";
@@ -213,10 +214,6 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     throw new UsageError(
       `there is no MCP server named ${unknown} here. See: ${BRAND.command} servers`,
     );
-  // A folder whose MCP servers or test command act is asked once here, at a terminal. Nothing below asks again.
-  await askFolder(kernel.appHome, found.ref.root, setup, io, (text) =>
-    output.note(look.quiet(`· ${text}`)),
-  );
   const { goal: words, from } = await spelledOut(
     image === null ? typed : `${typed} ${nameWithAt(image, found.ref.root)}`,
     { name: "project", root: found.ref.root, setup },
@@ -290,6 +287,36 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...base,
     ref: before === null ? base.ref : before.contract.project,
   };
+  const named = wordsOf(given.options.check);
+  const wider = EFFORTS[preference].widerChecks;
+  // The person speaks about the folder that they know, also when the task works in a copy of it.
+  const home = before?.home ?? found.ref.root;
+  const checksIn = async (root: string): Promise<AcceptanceCheck[]> => {
+    if (isUnchecked) return checksFor(mode, [], null);
+    const tests = await testsFor(kernel.appHome, home, root);
+    const isRefused = tests === null && (await isOff(kernel.appHome, home));
+    if (until !== null)
+      return untilChecks(
+        named,
+        until,
+        tests,
+        isRefused ? folderWordsOf(look.language).untilTests : undefined,
+      );
+    if (before !== null && named.length === 0 && mode === modeIn(before)) {
+      const { acceptance_checks: same } = before.contract;
+      const left = isRefused ? withoutTests(same) : same;
+      if (left.length > 0) return [...left];
+    }
+    return checksFor(mode, named, tests, wider);
+  };
+  // Before anybody is paid and before anything of the folder starts.
+  const asked = await askFolder({
+    ...{ appHome: kernel.appHome, root: home, mode, checks: await checksIn(kept.ref.root) },
+    sitting: sittingIn(invocation, { endText: () => undefined }),
+    ...{ language: look.language, signal: io.interrupted },
+    note: (text) => output.note(look.warn(hung(`! ${text}`, look.width))),
+  });
+  if (asked === "left") throw new Interrupted(folderWordsOf(look.language).nothingBegun);
   // Whoever this conversation began with can be somebody else now. The person decides about that before anybody chooses.
   const again =
     before === null || before.model === null || wanted !== undefined
@@ -350,16 +377,6 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...{ rows, preference, changes: mode !== "plan" },
     contract: { project: kept.ref, editable_scope: [...places] },
   });
-  const named = wordsOf(given.options.check);
-  const wider = EFFORTS[preference].widerChecks;
-  const checksIn = async (root: string): Promise<AcceptanceCheck[]> => {
-    if (isUnchecked) return checksFor(mode, [], null);
-    const tests = await testCommandAllowed(kernel.appHome, root);
-    if (until !== null) return untilChecks(named, until, tests);
-    if (before !== null && named.length === 0 && mode === modeIn(before))
-      return before.contract.acceptance_checks;
-    return checksFor(mode, named, tests, wider);
-  };
   const foreseen = await checksIn(kept.ref.root);
   const all = await withOutside(cast, {
     ...{ appHome: kernel.appHome, rows, modelId: model.info.id, localOnly, note },
@@ -392,7 +409,6 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     (mode === "worktree" &&
       before?.hasCopy !== true &&
       (before === null || before.isFork || modeIn(before) !== "worktree"));
-  const home = before?.home ?? found.ref.root;
   const tree = before?.tree ?? brought?.tree;
   const made = needsCopy
     ? await fullCopy(

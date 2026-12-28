@@ -8,9 +8,13 @@ import { BRAND } from "@harness/protocol";
 import type { AcceptanceCheck, CheckAnswer, CheckRunner, TaskContract } from "@harness/runtime";
 import type { Approver, CommandEnd, KernelAccess } from "@harness/tools";
 import { fileCheck, type GoalChecks } from "../review/goal.ts";
+import type { FolderGate } from "./folder-gate.ts";
 import type { Triage } from "./triage.ts";
 
 type Mode = TaskContract["mode"];
+
+/** The check that a contract has from the project itself, and not from the person. */
+export const TESTS = "tests";
 
 const WALL_MS = 15 * 60_000;
 /** What a person or the model reads of a failure: its end, where test programs say what broke. */
@@ -48,6 +52,18 @@ const KNOWN: readonly {
 ];
 
 type Has = (name: string) => Promise<boolean>;
+
+/**
+ * Those that the rules of the program allow without a question, with the rule that does (`defaults/permissions/default.toml`). Nobody is asked about
+ * them when they start, so the folder is asked about before (`folders.ts`). `folders.test.ts` asks the kernel whether this list still holds.
+ */
+export const UNASKED: Readonly<Record<string, string>> = {
+  "npm test": "project-tests",
+  "pnpm test": "project-tests",
+  "yarn test": "project-tests",
+  "cargo test": "cargo-build",
+  "go test ./...": "go-tests",
+};
 
 /** The first file that is there says which language the project is written in. */
 const TYPES = [
@@ -125,7 +141,7 @@ export function checksFor(
     mode !== "plan"
   ) {
     checks.push({
-      check_id: "tests",
+      check_id: TESTS,
       kind: "command",
       description: "The tests of the project pass",
       target: tests,
@@ -144,6 +160,17 @@ export function checksFor(
   ];
 }
 
+/** Where nobody has looked at what the person has said, the tests of the folder have no yes. */
+const noWord =
+  ({ acceptance_checks }: Pick<TaskContract, "acceptance_checks">): FolderGate =>
+  async (shell, { verdict, rule_id }) => {
+    const isOfFolder = acceptance_checks.some(
+      ({ check_id, kind, target }) => target === shell && (check_id === TESTS || kind === "test"),
+    );
+    const isSilent = verdict === "allow" && UNASKED[shell] === rule_id;
+    return isOfFolder && isSilent ? "nobody has looked whether this folder may start them" : null;
+  };
+
 export interface CommandChecksOptions {
   readonly contract: TaskContract;
   readonly kernel: KernelAccess;
@@ -154,6 +181,8 @@ export interface CommandChecksOptions {
   readonly triage: Pick<Triage, "of"> | null;
   /** The end condition of the person, or null when there is none. */
   readonly goal: Pick<GoalChecks, "tests" | "opinion"> | null;
+  /** What the person has said about the tests that the folder brings. Without it they do not run when nobody else is asked about them. */
+  readonly folder?: FolderGate;
 }
 
 export class CommandChecks implements CheckRunner {
@@ -215,7 +244,7 @@ export class CommandChecks implements CheckRunner {
   }
 
   async #command(check_id: string, shell: string, signal: AbortSignal): Promise<CheckAnswer> {
-    const { contract, kernel, approver } = this.#options;
+    const { contract, kernel, approver, folder = noWord(this.#options.contract) } = this.#options;
     const request = {
       permission: "process_exec",
       tool_class: "shell",
@@ -226,6 +255,8 @@ export class CommandChecks implements CheckRunner {
     if (answer.verdict === "deny") {
       return { check_id, outcome: "missing", detail: `It may not run: ${answer.reason}` };
     }
+    const why = await folder(shell, answer, approver, signal);
+    if (why !== null) return { check_id, outcome: "missing", detail: `It did not run: ${why}` };
     if (answer.verdict === "ask") {
       const question = {
         contract,
@@ -241,7 +272,11 @@ export class CommandChecks implements CheckRunner {
       const given = await approver.ask(question, signal);
       if (!given.yes)
         return { check_id, outcome: "missing", detail: `It did not run: ${given.reason}` };
-      approvalId = given.approvalId;
+      // A rule can have come while the question stood there. What it allows needs no approval, and the kernel takes none for it.
+      const now = await kernel.check(request, signal);
+      if (now.verdict === "deny")
+        return { check_id, outcome: "missing", detail: `It may not run: ${now.reason}` };
+      if (now.verdict === "ask") approvalId = given.approvalId;
     }
     const end = await kernel.command(
       { request, wallMs: WALL_MS, ...(approvalId === undefined ? {} : { approvalId }) },

@@ -9,6 +9,9 @@ import type { Io } from "./io.ts";
 
 /** So long after the first look everything that was typed before has come. */
 const EARLY_MS = 60;
+const YES = /^(?:y|yes|ν|ναι)$/i;
+/** For a yes that counts from now on. */
+const ALWAYS = /^(?:a|always|α|π|πάντα|παντα)$/iu;
 
 export class Person {
   readonly #io: Io;
@@ -66,7 +69,15 @@ export class Person {
   /** Only a clear word is a yes. "ν" and "ναι" are for a Greek keyboard. Null: nobody has answered. */
   async yesToThis(question: string, signal?: AbortSignal): Promise<boolean | null> {
     const typed = await this.line(`${question} [y/N] `, signal);
-    return typed === null ? null : /^(?:y|yes|ν|ναι)$/i.test(typed.trim());
+    return typed === null ? null : YES.test(typed.trim());
+  }
+
+  /** The same with a third answer, for whoever means more than this one time. "α" is the key of a on a Greek keyboard. */
+  async yesOrAlways(question: string, signal?: AbortSignal): Promise<boolean | "always" | null> {
+    const typed = await this.line(`${question} [y/N/a] `, signal);
+    if (typed === null) return null;
+    const said = typed.trim().normalize("NFC");
+    return ALWAYS.test(said) ? "always" : YES.test(said);
   }
 
   async #forgetEarlier(): Promise<void> {

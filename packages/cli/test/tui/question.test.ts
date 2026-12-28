@@ -10,9 +10,9 @@ const press = (text: string): Key => ({ name: null, text });
 const named = (name: NonNullable<Key["name"]>): Key => ({ name, text: null });
 
 /** A person with a clock. `quietFor`: since the last key before the question. */
-function asked(quietFor = 60_000) {
+function asked(quietFor = 60_000, hasAlways = false) {
   let now = 1_000_000;
-  const answering = new Answering({ now: () => now, lastKeyAt: now - quietFor });
+  const answering = new Answering({ now: () => now, lastKeyAt: now - quietFor, hasAlways });
   return {
     answering,
     wait: (ms: number) => {
@@ -42,6 +42,18 @@ describe("a key at the question", () => {
       wait(HOLD_MS);
       expect(answering.held()).toBe(meaning);
     }
+  });
+
+  it.each(["a", "A", "4", "α"])("%s means always, and only where that is an answer", (letter) => {
+    const { answering, wait, take } = asked(60_000, true);
+    expect(take(press(letter))).toBe("early");
+    wait(SETTLE_MS + 500);
+    expect(take(press(letter))).toBe("held");
+    wait(HOLD_MS);
+    expect(answering.held()).toBe("always");
+    const other = asked();
+    other.wait(SETTLE_MS);
+    expect(other.take(press(letter))).toBe("message");
   });
 
   it("that was typed before the question could be seen is no answer", () => {

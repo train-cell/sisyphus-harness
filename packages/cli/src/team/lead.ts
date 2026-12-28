@@ -65,7 +65,7 @@ export async function lead(options: LeadOptions): Promise<WorkResult> {
 async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult> {
   const { work, env, given, planner, route } = options;
   const { appHome, own, hookFolders, preference, effort, parts, allOff, staysHome, history } = work;
-  const { servers } = work;
+  const { servers, folder } = work;
   // Everybody who asks for this task shares one person.
   const asking = { ...work.asking, sitting: inTurn(work.asking.sitting) };
   const { grant, model, note, signal, reviewer, goal, setOnce } = work;
@@ -91,7 +91,7 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   );
   const changes = () => changedIn(contract);
   const checks = new CommandChecks({
-    ...{ contract, kernel, approver },
+    ...{ contract, kernel, approver, ...(folder === undefined ? {} : { folder: folder.gate }) },
     triage: hasRecipes(model.info.id, rows) ? new Triage(kernel, contract.project.root) : null,
     hasChanged: async () => ((await changes())?.files.length ?? 1) > 0,
     goal: await goalFor(store, system, contract, goal),
@@ -148,13 +148,15 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
           ...(allOff === undefined ? {} : { allOff }),
           ...(staysHome === undefined ? {} : { staysHome }),
           ...(servers === undefined ? {} : { servers }),
+          ...(folder === undefined ? {} : { folder }),
         },
         ...{ env, system, lead: run, worker: model.name, planner, until, guard, rooms, tell },
         ...{ talk: history?.entry ?? null, aim },
         ...(route === undefined ? {} : { route }),
       });
       outside = new ExternalHands({
-        ...{ around: { appHome, asking, note }, env, system, lead: run, until, guard, tell },
+        around: { ...{ appHome, asking, note }, ...(folder === undefined ? {} : { folder }) },
+        ...{ env, system, lead: run, until, guard, tell },
         ...{ modelId: model.info.id, own: hands },
       });
       return new MixedHands(hands, outside);

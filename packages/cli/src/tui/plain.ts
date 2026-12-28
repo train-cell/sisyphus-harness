@@ -10,7 +10,7 @@ import { blockLines, changesLines, cutText, noteLines, ownLine } from "./blocks.
 import type { Front, SeenDesk } from "./desk.ts";
 import { answersOf, vitalsOf } from "./first.ts";
 import { LinesIn } from "./lines-in.ts";
-import type { Shown } from "./question.ts";
+import type { Said, Shown } from "./question.ts";
 import { asSigns, onlyColors } from "./signs.ts";
 import { budgetLine, headLine } from "./strip.ts";
 import { plainOf, type Theme, themeOf } from "./theme.ts";
@@ -33,6 +33,7 @@ const WHOLE = 100_000;
 
 const YES = /^(?:yes|ναι)$/i;
 const NO = /^(?:no|όχι|οχι)$/i;
+const ALWAYS = /^(?:always|πάντα|παντα)$/iu;
 const CLOSER = /^(?:closer|κοντά|κοντα)$/i;
 /** No answer to a question of the model. */
 const NONE = /^(?:none|καμία|καμια)$/i;
@@ -57,7 +58,7 @@ interface Open {
   readonly since: number;
   /** The next line may begin with something from before the question. */
   mayBeHalf: boolean;
-  readonly end: (yes: boolean | null) => void;
+  readonly end: (yes: Said) => void;
 }
 
 export class Plain implements Front {
@@ -117,13 +118,13 @@ export class Plain implements Front {
     return this.#theme;
   }
 
-  ask = (shown: Shown, signal: AbortSignal): Promise<boolean | null> => {
+  ask = (shown: Shown, signal: AbortSignal): Promise<Said> => {
     const mine = this.#asked.then(() => this.#askNow(shown, signal));
     this.#asked = mine;
     return mine;
   };
 
-  async #askNow(shown: Shown, signal: AbortSignal): Promise<boolean | null> {
+  async #askNow(shown: Shown, signal: AbortSignal): Promise<Said> {
     if (signal.aborted || !this.#isRunning) return null;
     const half = await this.#lines.withdraw();
     if (signal.aborted || !this.#isRunning) return null;
@@ -131,7 +132,7 @@ export class Plain implements Front {
     if (half) this.#line(`note: not sent, because a question came: ${asSigns(half)}`);
     this.#sayQuestion(shown, false);
     return new Promise((done) => {
-      const end = (yes: boolean | null) => {
+      const end = (yes: Said) => {
         this.#question = null;
         signal.removeEventListener("abort", isOver);
         done(yes);
@@ -145,7 +146,7 @@ export class Plain implements Front {
     });
   }
 
-  #sayQuestion({ rows, change, text, title }: Shown, isClose: boolean): void {
+  #sayQuestion({ rows, change, text, title, always }: Shown, isClose: boolean): void {
     this.#line("");
     this.#line(`Question: ${title ?? "may this happen once?"}`);
     for (const row of rows(Date.now(), isClose))
@@ -155,7 +156,8 @@ export class Plain implements Front {
         ? changesLines([change], this.#theme, () => true).map((line) => inWords(line, "changes"))
         : (text?.split("\n") ?? []);
     for (const line of lines) this.#line(line);
-    this.#line("Type yes, no or closer, and Enter. Other words go to the task.");
+    const answers = always === undefined ? "yes, no or closer" : "yes, no, always or closer";
+    this.#line(`Type ${answers}, and Enter. Other words go to the task.`);
   }
 
   putBack(text: string): void {
@@ -240,13 +242,14 @@ export class Plain implements Front {
     // Some keyboards send a letter and its accent as two signs.
     const said = word.normalize("NFC");
     const isYes = YES.test(said);
+    const isAlways = shown.always !== undefined && ALWAYS.test(said);
     if (CLOSER.test(said)) this.#sayQuestion(shown, true);
-    else if (!isYes && !NO.test(said)) return false;
+    else if (!isYes && !isAlways && !NO.test(said)) return false;
     else if (mayBeHalf || Date.now() - since < SETTLE_MS)
       this.#line(
         "note: that may have been typed before the question. Listen to it, and answer once more.",
       );
-    else end(isYes);
+    else end(isAlways ? "always" : isYes);
     return true;
   }
 
