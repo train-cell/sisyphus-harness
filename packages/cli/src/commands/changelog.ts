@@ -31,7 +31,11 @@ export const changelog: Command = {
   help: `  --json   the part as one value, with its title and its text
 The part begins with its heading and ends before the next one.`,
   async run({ output }: Invocation): Promise<ExitCode> {
-    const text = await readFile(CHANGELOG, "utf8").catch(() => null);
+    const text = await readFile(CHANGELOG, "utf8").catch((error: NodeJS.ErrnoException) => {
+      // Only a file that is not there is a message; any other fault is the program's own and is shown as it is.
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
     if (text === null) throw new UsageError("the changelog is not beside this program");
     const part = newestPart(text);
     if (part.text === "") throw new UsageError("the changelog has no part yet");

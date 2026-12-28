@@ -32,8 +32,8 @@ export interface KeyMeanings {
   write(): void;
   /** Puts something that was typed before into the line. */
   earlier(): void;
-  /** Two Esc on an empty line, with nothing that works: what `/rewind` offers. */
-  rewind(): void;
+  /** Two Esc on an empty line, with nothing that works: what `/rewind` offers. Without it nothing opens. */
+  rewind?(): void;
   say(text: string | null): void;
   /** Asks the question for its answer when no other key has followed. */
   hold(question: OpenQuestion): void;
@@ -187,7 +187,7 @@ export class MessageLine implements Component, Focusable {
     const isTwice = counts && gap >= REPEAT_ESC_MS && gap < TWICE_ESC_MS;
     this.#lastEscape = counts && !isTwice ? at : 0;
     if (isTwice) {
-      this.#means.rewind();
+      this.#means.rewind?.();
       return;
     }
     this.#stop(data);
