@@ -64,6 +64,9 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `hooks withdraw ID` | lets it run no more |
 | `plugin try FOLDER GOAL` | checks a plugin folder with the kit, and has its tools in a conversation that counts nothing as use |
 | `plugin add FOLDER --license TEXT` | shows what a plugin of somebody else may do, asks, and puts it into the store as a candidate. It is not in use then |
+| `plugin look PLACE [NAME]` | shows what a folder with plugins of somebody else holds, only read ([HUB.md](HUB.md)): what each may do, and what you should know first |
+| `plugin add PLACE NAME` | the same as `plugin add` for a plugin of such a place. A skill or a profile of a model is copied after your yes |
+| `plugin bundle [NAME...] --to FOLDER` | your plugins, skills and profiles of models as a folder for somebody else, when nothing private is in it. It sends nothing |
 | `plugin off ID` | turns a plugin off: no run is given it |
 | `plugin on ID` | turns a plugin on again |
 | `external` | programs of others that may do a part of a task, and which of them are on |

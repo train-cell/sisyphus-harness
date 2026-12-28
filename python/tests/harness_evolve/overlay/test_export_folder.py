@@ -18,6 +18,9 @@ from tests.harness_protocol.client_support import REPO_ROOT
 
 NAME, MAIL = "Γιάννης Παπαδόπουλος", "giannis@" + "acme-labs.gr"
 STORED = "correct-horse-battery"
+# In pieces: what stands as a whole in the release, and so in this file, is public.
+PROJECT = " ".join(["ΑΦΟΙ", "Μελισσουργού"])
+NOTE = " ".join(["Τι μου είπε", "ο δικηγόρος"])
 CLEAN = {
     "hub.json": b"{}\n",
     "skills/notes/SKILL.md": "Γράφε σύντομα.\n".encode(),
@@ -40,7 +43,7 @@ class Desk:
              "--app-home", str(self.lab.home), "--checkout", str(REPO_ROOT)],
             cwd=REPO_ROOT, capture_output=True, text=True, check=False,
         )  # fmt: skip
-        for word in ("Παπαδ", "Papad", "acme-labs", STORED, "ΑΦΟΙ", "γιατρ"):
+        for word in ("Παπαδ", "Papad", "acme-labs", STORED, "μελισσουργ", "δικηγ"):
             assert word.casefold() not in (done.stdout + done.stderr).casefold()
         assert {path: (folder / path).read_bytes() for path in files} == files
         assert done.stdout, done.stderr
@@ -56,14 +59,14 @@ def desk(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Desk]:
         monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(settings))
         for lab in a_lab():
             lab.owner.call("trust.secret_set", {"name": "x", "value": STORED})
-            project = folder / "ΑΦΟΙ Λάμπρου"
+            project = folder / PROJECT
             project.mkdir()
             session = {"session_id": "s-1", "project_id": "p-1", "repo_root": str(project)}
             session |= {"surface": "tui", "mode": "ask", "model_profile": "x"}
             lab.system.call("ledger.session_create", {"command_id": "one-session", **session})
             note = lab.home / "memory/10_episodic/hidden.md"
             note.parent.mkdir(parents=True, exist_ok=True)
-            text = "---\ntitle: Τι μου είπε ο γιατρός\nai: no\n---\nκάτι\n"
+            text = f"---\ntitle: {NOTE}\nai: no\n---\nκάτι\n"
             note.write_text(text, encoding="utf-8")
             yield Desk(lab, folder)
 
@@ -85,8 +88,8 @@ def test_everything_private_is_found_in_the_files_and_in_their_names(desk: Desk)
         {
             **CLEAN,
             "plugins/a/organ.json": b'{"owner": "Yiannis Papadopulos"}\n',
-            "plugins/a/b.md": "ένα\nγια τους αφοι λαμπρου\n".encode(),
-            "plugins/a/c.md": "τι μου ειπε ο γιατρος\n".encode(),
+            "plugins/a/b.md": "ένα\nγια τους αφοι μελισσουργου\n".encode(),
+            "plugins/a/c.md": "τι μου ειπε ο δικηγορος\n".encode(),
             "plugins/a/d.md": f"password: {STORED}\n".encode(),
             "plugins/a/e.md": ("/Us" + "ers/maria/x\n").encode(),
             "profiles/zeta.json": b"{}\n",

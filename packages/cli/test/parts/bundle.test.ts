@@ -3,7 +3,7 @@
  * that the person there has chosen. The program, both kernels, the scan of the export in Python and the files are real.
  * stands in: the word of the gate after a trial (`Changes`). Nothing else is replaced.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { newFolder, removeFolders, writeFile } from "../../../organ-sdk/test/support/folder.ts";
@@ -23,7 +23,8 @@ const PAGE =
   "---\nname: σημειώσεις\ndescription: Γράφει σύντομες σημειώσεις\n---\n\nΓράφε σύντομα.\n";
 /** Of nobody: only the own list of this home has it. */
 const NAME = "Παπαδόπουλος";
-const NOTE = "Τι μου είπε ο γιατρός χθες";
+/** In pieces: a title that stands as a whole in the release, and so in this file, is public, and nobody looks for it. */
+const NOTE = ["Τι μου είπε", "ο δικηγόρος", "χθες"].join(" ");
 const [WRITE, EACH] = ["Write this folder?", "Does this profile leave?"];
 
 const strangers = new Strangers();
@@ -43,8 +44,9 @@ const bundle = (
 ) =>
   mine.cli(["plugin", "bundle", ...words], {
     isTerminal: true,
+    // They are typed one after the other, so each has to belong to a question that comes.
     replies: [
-      [EACH, answers.each ?? "y"],
+      ...(words.includes(MODEL) ? [[EACH, answers.each ?? "y"] as const] : []),
       [WRITE, answers.write ?? "y"],
     ],
   });
@@ -74,7 +76,7 @@ beforeAll(async () => {
 
   writeFile(mine.at.home, "skills/σημειώσεις/SKILL.md", PAGE);
   writeFile(mine.at.home, "skills/σημειώσεις/LICENSE", LICENSE_TEXT);
-  const profile = { ...PROFILE, status: "proven", evidence_run_id: "run-of-my-own" };
+  const profile = { ...PROFILE, status: "verified", evidence_run_id: "run-of-my-own" };
   writeFile(mine.at.home, "profiles/my-qwen.json", JSON.stringify(profile));
   // What never leaves: a note, a rule that was learned, and the list of what is private.
   writeFile(mine.at.home, "memory/10_episodic/a.md", `---\ntitle: ${NOTE}\n---\n`);
@@ -99,8 +101,12 @@ describe("a setup leaves as a folder", () => {
           { id: SKILL, sort: "skill", about: "Γράφει σύντομες σημειώσεις" },
           { id: MODEL, sort: "profile", about: "qwen3-coder 0123abcd" },
         ],
+        problems: [],
       });
+      writeFile(mine.at.home, "profiles/broken.json", "{}");
       const said = await mine.cli(["plugin", "bundle"]);
+      expect(inOne(said.out)).toContain("profiles/broken.json cannot go");
+      rmSync(own(mine, "profiles/broken.json"));
       expect(inOne(said.out)).toContain("Notes, conversations, learned rules and keys never go");
       const to = join(newFolder(), "out");
       for (const name of ["memory", "memory/10_episodic/a.md", "rule.x", "config", "skill.other"]) {
@@ -184,7 +190,7 @@ describe("a setup leaves as a folder", () => {
         expect(said).toContain("skills/σημειώσεις/extra.md:3");
         expect(said).toContain(rule);
         expect(said).toContain("ERR_PRIVATE_FOUND");
-        expect(said).not.toMatch(/Παπαδ|γιατρ|ΓΙΑΤΡ/i);
+        expect(said).not.toMatch(/Παπαδ|δικηγ|ΔΙΚΗΓ/i);
         expect(said).not.toContain(WRITE);
       }
       // A key is seen by the look of a stranger already, and a program is no part of a text.
@@ -230,18 +236,13 @@ describe("a setup of somebody else", () => {
   const take = (place: string, id: string, reply: string | (() => string) = "y") =>
     theirs.cli(["plugin", "add", place, id], {
       isTerminal: true,
-      replies: [
-        ["Copy this one?", reply],
-        ["with these rights?", reply],
-      ],
+      replies: [[id === ID ? "with these rights?" : "Copy this one?", reply]],
     });
   /** A bundle of its own, so that no test waits for what another one has made. */
   async function aBundle(): Promise<string> {
     const to = join(newFolder(), "out");
     for (const name of ["extra.md", "run.sh"])
-      writeFileSync(own(mine, `skills/σημειώσεις/${name}`), "");
-    const { rmSync } = await import("node:fs");
-    for (const name of ["extra.md", "run.sh"]) rmSync(own(mine, `skills/σημειώσεις/${name}`));
+      rmSync(own(mine, `skills/σημειώσεις/${name}`), { force: true });
     const done = await bundle([ID, SKILL, MODEL, "--to", to, "--license", "MIT"]);
     expect(done.exit, done.out + done.err).toBe(0);
     return to;
@@ -296,7 +297,6 @@ describe("a setup of somebody else", () => {
       );
 
       // The same model under another name: two profiles for one model would leave open which one counts.
-      const { rmSync } = await import("node:fs");
       rmSync(own(theirs, "profiles"), { recursive: true, force: true });
       writeFile(theirs.at.home, "profiles/of-mine.json", JSON.stringify(PROFILE));
       const second = await take(place, MODEL);

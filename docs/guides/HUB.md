@@ -10,7 +10,8 @@ sisyphus plugin look FOLDER NAME  # one of them, whole
 sisyphus plugin add FOLDER NAME   # the question, and then the one way that every plugin of a stranger goes
 ```
 
-How a plugin is written stands in [PLUGINS.md](PLUGINS.md).
+A hub can also hold **skills** that are only text and **profiles of models**, and `sisyphus plugin bundle` makes such a folder out of your own
+setup (see "Give your setup to somebody"). How a plugin is written stands in [PLUGINS.md](PLUGINS.md).
 
 ## What you see before you say yes
 
@@ -77,6 +78,34 @@ these needs a new yes of yours:
 | more or fewer rights, another owner, kind or ring | no question: it cannot come in the place of the one in use. Every difference is named, with the way to add it as a new part |
 | the hub has withdrawn the version that you use | nothing happens to it. `plugin look` says so, with the reason of the hub, and `plugin off NAME` puts it away |
 
+## Skills and profiles
+
+`plugin look` shows them below the plugins, and they end at the same steps. A skill here is only text: with a program in it, it has to come as a
+plugin. A profile says how to work with one version of one model.
+
+They have no rights, and neither the kit nor the gate looks at a text, so **read it yourself first**. After your yes, `plugin add PLACE NAME` copies
+exactly what you have read to `skills/` or `profiles/` in the folder of the harness, as `import home` does. The next run can use it. Nothing that you
+have is ever written over: when one with this name is there, or a profile for the same version of the same model, the command says so and ends. A
+profile counts as unproven here, whatever it says about itself.
+
+## Give your setup to somebody
+
+```sh
+sisyphus plugin bundle                                   # what could go. Nothing is written
+sisyphus plugin bundle csv-tools skill.notes profile.my-qwen --to FOLDER --license MIT
+```
+
+- Only what you name goes. A plugin goes as it is in use, with the rights that you have allowed and the licence that it came with. For what is
+  yours you name the licence.
+- A profile of a model is asked for one by one, with the name and the version of the model. That a run of yours has proven it stays here.
+- Notes, conversations, learned rules, settings and keys have no way into it: the command knows only these three kinds.
+- Everything is first looked at as a stranger would (`plugin look`), and then searched for your names, addresses, keys, projects and notes, with the
+  scan of `overlay export`. When something is found nothing is written, and you read the file and the line. What may leave all the same you write
+  into `config/private-words.toml`, with your reason ([OVERLAY.md](OVERLAY.md)).
+- It asks before it writes, and it sends nothing. No program finds everything: read the folder yourself. `git init` makes a repository of it.
+
+Whoever gets it uses `plugin look` and `plugin add PLACE NAME`, and takes only the parts that they choose.
+
 ## Write a hub
 
 ```json
@@ -95,15 +124,35 @@ these needs a new yes of yours:
       "evidence": null
     }
   ],
+  "skills": [
+    {
+      "id": "skill.notes",
+      "folder": "skills/notes",
+      "license": "MIT",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  ],
+  "profiles": [
+    {
+      "id": "profile.my-qwen",
+      "file": "profiles/my-qwen.json",
+      "model_id": "qwen3-coder",
+      "model_version": "0123abcd",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  ],
   "withdrawn": [
     { "id": "csv-tools", "version": "1.1.0", "pin": null, "why": "It loses lines that end with a quote." }
   ]
 }
 ```
 
-- Every member has to be there. `evidence` is null, or has the four numbers of the report of `organ-sdk check`: `negative_refused`,
+- `plugin bundle` writes this file for you.
+- Every member has to be there, and a list can be empty. `evidence` is null, or has the four numbers of the report of `organ-sdk check`: `negative_refused`,
   `negative_total`, `positive_accepted` and `prompt_tokens`.
 - `id`, `version`, `owner`, `kind` and `rights` have to be those of the plugin's own `organ.json`.
 - `pin` is `plugin_sha256` in the `checksums.json` of a packed plugin.
 - A withdrawn entry is about one version, about one pin, or with null for both about every version.
+- `sha256` of a skill is taken over the sorted list of its files, each with its path, its digest and its size, as in the store; of a profile over
+  the bytes of the file.
 - At most 512 plugins, one version of each. Put the text of the licence into each plugin, as a file `LICENSE`.

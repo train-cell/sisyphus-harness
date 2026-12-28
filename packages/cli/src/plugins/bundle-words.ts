@@ -8,6 +8,7 @@ const EN = {
   couldGo: "This could go into a bundle:",
   nothing: "You have no plugin in use, no skill and no profile of your own that could go.",
   sorts: { plugin: "plugin", skill: "skill", profile: "profile of a model" },
+  cannotGo: (path: string, why: string) => `! ${path} cannot go: ${why}`,
   never:
     "Notes, conversations, learned rules and keys never go. Changes of the program itself have their own way: overlay export.",
   howTo: `Name what goes: ${run} plugin bundle NAME NAME --to FOLDER --license TEXT`,
@@ -47,6 +48,7 @@ const EL: typeof EN = {
   couldGo: "Αυτά μπορούν να μπουν σε ένα πακέτο:",
   nothing: "Δεν έχεις πρόσθετο σε χρήση, δεξιότητα ή προφίλ δικό σου που να μπορεί να φύγει.",
   sorts: { plugin: "πρόσθετο", skill: "δεξιότητα", profile: "προφίλ μοντέλου" },
+  cannotGo: (path, why) => `! Το ${path} δεν μπορεί να φύγει: ${why}`,
   never:
     "Σημειώσεις, συνομιλίες, κανόνες που μαθεύτηκαν και κλειδιά δεν φεύγουν ποτέ. Οι αλλαγές του ίδιου του προγράμματος έχουν δικό τους δρόμο: overlay export.",
   howTo: `Πες τι φεύγει: ${run} plugin bundle NAME NAME --to FOLDER --license TEXT`,

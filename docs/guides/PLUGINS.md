@@ -258,6 +258,9 @@ same, another `tools.json` or `cases.json`, another file of settings, and an add
 the gate (`ERR_MORE_RIGHTS`), and that version is a new part too. While a part is in the archive, no version of it is taken: bring it back
 first (`plugin on ID`, or `plugins restore ID`).
 
+A folder with many plugins and an index is a hub: [HUB.md](HUB.md) says how you look at it before you add one (`plugin look PLACE`), how
+`plugin add PLACE NAME` goes this same way, and how you give your own setup to somebody (`plugin bundle`).
+
 ## Try a plugin, and turn it off and on
 
 `plugin try FOLDER GOAL` checks the folder with the kit first (`checkPlugin`, the same check as the one that runs on a plugin before it is
@@ -342,6 +345,5 @@ that means for you who write one:
 | The rights other than files and programs | They can be declared and give nothing (see "Rights") | no card has it |
 | Host code (gateway, backend, surface, search) | A person merges it | M5.3, M8.2 |
 | A cron blueprint that the store has live, shown to you | The cron service lists it as an offer, and no command calls the service's list yet | M5.1 §12, step 4 |
-| Plugins of strangers from a command, and bundles | `plugin add` stores a candidate and `plugin try` tries one; bundles are not made | M8.6 |
 | A list of the programs that may run | The sandbox alone starts `/usr/bin/curl`, which then reaches no address. Node's permissions refuse it before that. The plan asks for a list of what is refused, and that is what the kernel has (Appendix B) | none needed |
 | The rights in the ring of the kernel | The kernel works out the ring from the content alone, by `evals/contracts/rings.json`. That a right makes a plugin 2B is a rule of the check. A change is refused when `organ.json` names another kind or another ring than the change | none needed |

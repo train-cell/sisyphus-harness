@@ -80,14 +80,16 @@ const EVERY_FILE: ReadonlySet<string> = new Set();
 export async function makeBundle(invocation: Invocation): Promise<ExitCode> {
   const { given, io, output, kernel, look } = invocation;
   const words = bundleWords(languageOf(io.env));
-  const all = await partsOf(await kernel.system(), kernel.appHome, words);
+  const { parts: all, problems } = await partsOf(await kernel.system(), kernel.appHome, words);
   if (given.places.length === 0) {
-    output.result({ parts: all.map(({ id, sort, about }) => ({ id, sort, about })) }, () =>
+    const parts = all.map(({ id, sort, about }) => ({ id, sort, about }));
+    output.result({ parts, problems }, () =>
       [
         all.length === 0 ? words.nothing : words.couldGo,
         ...all.map(({ id, sort, about }) =>
           aFact(`${id} · ${words.sorts[sort]} · ${about}`, look.width),
         ),
+        ...problems.map(({ path, why }) => aFact(words.cannotGo(path, why), look.width)),
         ...["", words.never, words.howTo],
       ].join("\n"),
     );
@@ -212,7 +214,11 @@ function chosen(all: readonly Part[], name: string, words: BundleWords): Part {
 }
 
 /** Everything that has a way into a bundle. A part that the harness wrote for itself was learned from the person's work, so it has none. */
-async function partsOf(system: System, appHome: string, words: BundleWords): Promise<Part[]> {
+async function partsOf(
+  system: System,
+  appHome: string,
+  words: BundleWords,
+): Promise<{ readonly parts: Part[]; readonly problems: { path: string; why: string }[] }> {
   const store = await inTheStore(system);
   const parts: Part[] = [];
   for (const id of [...store.live.keys()].sort()) {
@@ -233,13 +239,15 @@ async function partsOf(system: System, appHome: string, words: BundleWords): Pro
       },
     });
   }
-  for (const { name, description, folder } of (await readOwn(appHome)).skills)
+  const own = await readOwn(appHome);
+  for (const { name, description, folder } of own.skills)
     parts.push({
       ...{ id: `skill.${name}`, sort: "skill", about: description, license: null },
       files: async () => below(`skills/${name}`, readFolder(join(appHome, folder), EVERY_FILE)),
     });
   // What a run of this home has proven is left out there already: elsewhere it proves nothing.
-  for (const { path, profile } of (await readProfiles("owner", appHome)).profiles) {
+  const files = await readProfiles("owner", appHome);
+  for (const { path, profile } of files.profiles) {
     const { model_id, model_version } = profile;
     const bytes = Buffer.from(`${JSON.stringify(profile, null, 2)}\n`);
     parts.push({
@@ -249,7 +257,13 @@ async function partsOf(system: System, appHome: string, words: BundleWords): Pro
       files: async () => below("profiles", [{ path: basename(path), bytes }]),
     });
   }
-  return parts;
+  // Whoever misses a part in the list reads here why it is not there.
+  const skills = own.notes.filter(({ path }) => path.startsWith("skills/"));
+  const problems = [
+    ...skills.map(({ path, text }) => ({ path, why: text })),
+    ...files.problems.map(({ path, why }) => ({ path, why })),
+  ];
+  return { parts, problems };
 }
 
 const below = (folder: string, files: readonly BundleFile[]): BundleFile[] =>
