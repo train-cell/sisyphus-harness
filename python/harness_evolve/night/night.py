@@ -178,17 +178,17 @@ class Night:
             return self._book.end(words.after_others(why) if self._book.steps else why)
         if self._book.told["ended_utc"] is None:
             # Whoever worked here was killed between the word of the gate and its sentence.
-            self._book.end(self._said_again())
+            self._book.end(self._said_again() or words.after_others(why))
         return {**self._book.told, "code": why.code, "said": why.text}
 
-    def _said_again(self) -> Said:
+    def _said_again(self) -> Said | None:
+        """None: the kernel has no such change any more, as after the way back to an older state."""
         [*_, last] = [one for one in self._book.steps if one["what"] == PROVE]
         name = last["about"]
-        proposal = next(
-            one
-            for one in self._proposer.candidates_of()
-            if one["candidate"]["candidate_id"] == name
-        )
+        known = self._proposer.candidates_of()
+        proposal = next((one for one in known if one["candidate"]["candidate_id"] == name), None)
+        if proposal is None:
+            return None
         decision = self._system.call("promotion.decision", {"candidate_id": name})
         found = {"decision": decision, "proposal": proposal}
         return self._said_of(found, name, proposal["candidate"]["artifact_id"])

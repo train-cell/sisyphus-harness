@@ -407,6 +407,16 @@ def test_a_kill_between_the_word_of_the_gate_and_its_sentence_loses_no_yes_that_
     assert nights.in_use() == {SETTING: None}
 
 
+def test_a_change_that_the_kernel_has_no_more_does_not_break_the_night(nights: Nights) -> None:
+    """After the way back to an older state of the home the record can name one that is gone."""
+    tried_already(nights, "goes_on", "accept", "cand-that-is-gone", is_over=False)
+    assert at_once(nights, nights.hand())["code"] == "one_a_night"
+    kept = nights.record()
+    assert kept["ended_utc"] is not None
+    # Nothing is said about a change that nobody can look at.
+    assert (kept["code"], "yes" in kept["said"]["en"]) == ("one_a_night", False)
+
+
 @pytest.mark.parametrize("most", [None, -1, float("nan"), "1"])
 def test_hands_that_do_not_say_what_the_critic_may_cost_are_no_hands(
     nights: Nights, most: object

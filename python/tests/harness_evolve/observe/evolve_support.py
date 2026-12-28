@@ -8,11 +8,11 @@ import itertools
 import json
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from harness_evolve.clock import SimClock
+from harness_evolve.clock import SimClock, utc_text
 from harness_evolve.observe import Look, Observer, Overview, open_cases
 from harness_evolve.switches import CORRECTIONS, OBSERVE, PROPOSE
 from harness_protocol.client import KernelClient, Token
@@ -23,6 +23,10 @@ Json = dict[str, Any]
 TEMPLATE: Json = json.loads(CASE_FILE.read_text())["contract_template"]
 PROJECT = TEMPLATE["project"]["project_id"]
 LONG_AGO = "2000-01-01T00:00:00.000Z"
+# When the played runs ended: two days ago, whatever day it is. A case counts for 30 days, so with a
+# date in the code the tests would turn red one morning.
+ENDED = datetime.now(UTC) - timedelta(days=2)
+ENDED_UTC = utc_text(ENDED)
 _numbers = itertools.count(1)
 
 
@@ -57,7 +61,7 @@ class Task:
     # What the worker says that it used. None: it says nothing.
     used: Json | None = None
     # When it ended. A case counts for 30 days from here, so a test that moves its clock says it.
-    ended_utc: str = "2026-12-23T18:00:01.000Z"
+    ended_utc: str = ENDED_UTC
 
 
 MISSED = Task([Call("read", "ERR_FILE_MISSING")], "failed", "repeated_failure")
@@ -208,7 +212,7 @@ def receipt_of(run_id: str, task: Task) -> Json:
         "base_revision": TEMPLATE["base_revision"],
         "approvals": [],
         "outstanding_effects": [],
-        "started_utc": "2026-12-23T18:00:00.000Z",
+        "started_utc": utc_text(ENDED - timedelta(seconds=1)),
         "finished_utc": task.ended_utc,
         "usage": {
             "input_uncached_tokens": task.tokens,
