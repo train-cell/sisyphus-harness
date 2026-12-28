@@ -10,7 +10,9 @@ import { UsageError } from "../errors.ts";
 import { lookAt, realAt } from "../look-at.ts";
 import { writePrivate } from "../private-file.ts";
 
-const FILE = "config/sandbox.json";
+/** The name of the file for `inTurn`: each change of it reads and writes it as a whole, so it is changed in a turn. */
+export const SANDBOX_FILE = "config/sandbox.json";
+const FILE = SANDBOX_FILE;
 const MOST_BYTES = 256 << 10;
 /** What a command has without a word of the person. */
 export const SYSTEM_PATH: readonly string[] = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
