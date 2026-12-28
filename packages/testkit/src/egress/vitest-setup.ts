@@ -9,8 +9,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach } from "vitest";
-import { guardHome } from "../home-guard.ts";
 import { egressChildEnv, installEgressGuard, recordedError } from "./guard.ts";
+import { guardHome } from "./home.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "egress-suite-"));
 const options = {

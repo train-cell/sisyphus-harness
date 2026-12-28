@@ -113,7 +113,7 @@ run fails: `packages/testkit/test/suite-guard.test.ts` and `python/tests/egress/
 **No test works in the home of the person.** `vitest.config.cts`, `apps/web/playwright.config.ts` and the root `conftest.py` name a home (`APP_HOME`)
 in which nobody can make a file. A program that a test starts without a word about its home ends with an error there. A test that wants
 a home makes one in a temporary folder and names it. A program that gets an environment of its own does not inherit that name and would ask the system for
-the home of the person, so in vitest a start of our program without a home in its environment is refused (`packages/testkit/src/home-guard.ts`),
+the home of the person, so in vitest a start of our program without a home in its environment is refused (`packages/testkit/src/egress/home.ts`),
 and the `cli` of the terminal's tests adds the name.
 
 | Who tries it | Seen by the guard |
