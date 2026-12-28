@@ -47,6 +47,7 @@ from harness_evolve.clock import Clock
 from harness_evolve.economics.used import OPEN, ROOM, Spending, folder_for
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.observe.diagnose import unread_in
+from harness_evolve.observe.examples import drafts_for
 from harness_evolve.observe.record import Json
 from harness_evolve.observe.reproduce import about_in
 from harness_evolve.propose.part import built_in, version_files
@@ -476,13 +477,15 @@ class Prover:
 
 def good_for(app_home: Path, case_id: str, economics: Mapping[str, object], has_own: bool) -> str:
     """What the change has to show. What the kernel knows as wrong has to go right, and what brings
-    examples of its own has to solve them. A language that nobody could read has tasks too: no
-    result was wrong there, so the kernel gives no reason, and none of the open tasks asks for it,
-    so a comparison by tokens would never see the gain. Everything else has to save something."""
+    examples of its own has to solve them. A language that nobody could read has tasks too, as far
+    as there are examples for it: no result was wrong there, so the kernel gives no reason, and none
+    of the open tasks asks for it, so a comparison by tokens would never see the gain. Everything
+    else has to save something."""
     if economics.get("exempt_reason") in (SAFETY, CORRECTNESS) or has_own:
         return FIX
     try:
-        opens = unread_in(about_in(app_home, case_id).at) is not None
+        case = about_in(app_home, case_id)
+        opens = unread_in(case.at) is not None and bool(drafts_for(case, 1))
     except EvolveFailure:
         # intentionally ignored: nobody has shown this case, so there are no tasks for it either
         opens = False

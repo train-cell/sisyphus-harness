@@ -48,7 +48,13 @@ def test_what_brings_its_own_examples_has_to_solve_them(home: Path) -> None:
 
 @pytest.mark.parametrize(
     ("cause", "at"),
-    [(MODEL_LIMIT, None), (CAPABILITY_GAP, "tool:unknown"), (CAPABILITY_GAP, None)],
+    [
+        (MODEL_LIMIT, None),
+        (CAPABILITY_GAP, "tool:unknown"),
+        (CAPABILITY_GAP, None),
+        # A language for which there are no examples: a trial of them would have nothing to try.
+        (CAPABILITY_GAP, "language:cobol"),
+    ],
 )
 def test_everything_else_has_to_save_tokens(home: Path, cause: str, at: str | None) -> None:
     _kept(home, cause, at)

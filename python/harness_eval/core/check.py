@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 import secrets
 import time
-from collections.abc import Callable, Collection, Iterable, Mapping, Set
+from collections.abc import Callable, Collection, Iterable, Mapping
 from typing import Final
 
 from harness_eval.core.errors import CoreError
@@ -22,7 +22,7 @@ from harness_eval.core.finding import Finding
 from harness_eval.core.known import Known, is_old_test, leave_the_count, near
 from harness_eval.core.knows import asks_for_a_test
 from harness_eval.core.lost import NothingLost
-from harness_eval.core.lot import KnowsTheRightOne, Lot, could_load
+from harness_eval.core.lot import KnowsTheRightOne, Lot, ask_on, could_load
 from harness_eval.core.objects import Entry, blob_id
 from harness_eval.core.person import person_in
 from harness_eval.core.place import misplaced
@@ -55,8 +55,6 @@ RUST_STEPS: Final = ("lint-rust", "build-rust")
 # So many of so many mistakes have to be noticed. Some small ones change nothing at all.
 MOST: Final = 4
 OF: Final = 5
-# So often more mistakes are drawn for a refusal that has not said no to any of the first ones.
-MORE_DRAWS: Final = 3
 # Two of the versions that are wrong. The others have the words of their mistake as a name.
 OLD, HOLLOW = "the code as it was", "functions without anything in them"
 # How the name of a test begins when it is about something that the code must not do.
@@ -244,7 +242,8 @@ class Check:
             # In Rust an empty function ends the test, whatever that has asked. That proves nothing.
             noes = {name for name in red if SAYS_NO in (old.get(name), on_hollow.get(name))}
             noticed = sure | noes
-            noticed |= self._heard_later(made.values(), set(negative) - noticed)
+            silent = set(negative) - noticed
+            noticed |= ask_on(self._lot, self._mistakes, made.values(), silent, self.clock.left)
         except KnowsTheRightOne as error:
             why = [f"{name} says no to the same code in other words" for name in error.names]
             return self.found.add("asks_the_code", why)
@@ -282,22 +281,6 @@ class Check:
         """The new tests in these files. The others are not started, so they say nothing."""
         tests = {name for name in self.new if file_of(name) in files}
         return Lot(lambda code: self._on(self.variant, code, files), self.code, tests)
-
-    def _heard_later(self, first: Iterable[Change], silent: Set[str]) -> set[str]:
-        """Who of the silent ones says no to a mistake that is not one of the first ones. A long
-        file has many more than are drawn, so a good refusal can miss its own by bad luck. How many
-        mistakes the tests notice is counted with the first ones alone. Half of the time that is
-        left stays for the old tests."""
-        heard, tried, until = set[str](), list(first), self.clock.left() / 2
-        for _ in range(MORE_DRAWS):
-            left = silent - heard
-            more = self._mistakes(tried) if left and self.clock.left() > until else {}
-            if not more:
-                break
-            tried += more.values()
-            lot = self._lot(sorted(set(map(file_of, left))))
-            heard |= silent & lot.ask_twice({}, more, left)[1]
-        return heard
 
     def _on(self, stand: Stand, code: Change, files: Collection[str]) -> Results:
         """These tests on this code in other words, and then the base is there again."""
