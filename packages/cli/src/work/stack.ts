@@ -26,19 +26,21 @@ export async function stackOf(git: GitRunner, named: string | null): Promise<Sta
   await commitOf(git, base);
   const top = await commitOf(git, "HEAD");
   const listed = await git([
-    ...["for-each-ref", "--format=%(objectname) %(refname:short)", "--merged=HEAD"],
+    ...["for-each-ref", "--format=%(objectname)%(HEAD)%(refname:short)", "--merged=HEAD"],
     ...[`--no-merged=${base}`, "refs/heads"],
   ]);
   const branches = listed
     .split("\n")
     .filter((line) => line !== "")
-    .map((line) => ({
-      hash: line.slice(0, line.indexOf(" ")),
-      branch: line.slice(line.indexOf(" ") + 1),
-    }));
+    .flatMap((line) => {
+      const [, hash = "", here = "", branch = ""] = /^([0-9a-f]+)([* ])(.+)$/u.exec(line) ?? [];
+      return hash === "" ? [] : [{ hash, branch, isHere: here === "*" }];
+    })
+    // Of two names for one commit the person knows the one better that they have checked out.
+    .toSorted((a, b) => Number(b.isHere) - Number(a.isHere));
   // Without a branch the commit that is checked out is the top.
   if (!branches.some(({ hash }) => hash === top) && !(await isIn(git, top, base)))
-    branches.push({ hash: top, branch: "HEAD" });
+    branches.push({ hash: top, branch: "HEAD", isHere: true });
   const counted = await Promise.all(
     branches.map(async (one) => ({
       ...one,

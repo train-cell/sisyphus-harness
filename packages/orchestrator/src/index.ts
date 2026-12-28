@@ -16,10 +16,11 @@ export type { Ended, Errand, Hands, Listening, Role } from "./crew/hands.ts";
 export { helperStep, questionIn } from "./crew/helper.ts";
 export { type Leave, Room } from "./crew/room.ts";
 export { titleOf } from "./crew/words.ts";
-export { criticStep, ownChangesQuestion } from "./critic/critic.ts";
+export { criticStep, ownChangesQuestion, withoutMentions } from "./critic/critic.ts";
 export {
   type Finding,
   findingsIn,
+  onOneLine,
   SEVERITIES,
   type Severity,
   type Shown,
