@@ -187,6 +187,7 @@ describe("the sound and the text of one answer, from the gateway command", () =>
       });
     const both = await startFakeChannel();
     try {
+      await shop.scene([says(text("It is noon by the played clock."))]);
       both.media("note-both", new Uint8Array([4, 5, 6]));
       const gateway = await startGatewayProcess(shop, {
         APP_GATEWAY_MODE: "mock",
@@ -194,7 +195,11 @@ describe("the sound and the text of one answer, from the gateway command", () =>
         // stands in: the speech program that the owner installs (python/harness_voice); it hears and says the words it is given.
         APP_VOICE_PROGRAM: JSON.stringify({
           command: [process.execPath, SPEECH_STAND_IN],
-          env: { STAND_IN_MODE: "hear", STAND_IN_TEXT: "/status", STAND_IN_LANGUAGE: "en" },
+          env: {
+            STAND_IN_MODE: "hear",
+            STAND_IN_TEXT: "tell me the time",
+            STAND_IN_LANGUAGE: "en",
+          },
         }),
         ...NUMBERS,
       });
@@ -207,6 +212,10 @@ describe("the sound and the text of one answer, from the gateway command", () =>
           timeout: 90_000,
         })
         .toBeGreaterThanOrEqual(2);
+      // One of them is the answer itself. A word that the core has given up is an answer in its own way, and it would prove nothing here.
+      const texts = both.arrived().map((message) => message.text);
+      expect(texts.join("\n")).toContain("It is noon by the played clock.");
+      expect(texts.join("\n")).toContain("tell me the time");
       await expect.poll(() => both.sounds().length, { timeout: 90_000 }).toBeGreaterThan(0);
       await gateway.stop();
     } finally {
