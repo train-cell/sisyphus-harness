@@ -96,21 +96,22 @@ describe("the screen with /details", () => {
   afterEach(closeScreens);
 
   it("draws the hour before a message as soon as the level is more, and without it again when it is less", async () => {
+    // The clock is the test's own, so a second costs nothing, and on a busy computer the screen draws at longer intervals.
     const at = await opened();
     at.view.begins({ runId: "run-1", goal: "Γεια σου", contextWindow: null, startedAt: MOMENT });
     at.screen.changed();
-    await settle(50);
+    await settle(1_000);
     const hourLines = () =>
       at.terminal.screen.text.split("\n").filter((line) => /^\s*\d\d:\d\d\s*$/.test(line));
     expect(hourLines()).toHaveLength(0);
     at.view.details = "more";
     at.screen.changed();
-    await settle(50);
+    await settle(1_000);
     expect(hourLines()).toHaveLength(1);
     expect(at.terminal.screen.text).toContain("❯ Γεια σου");
     at.view.details = "less";
     at.screen.changed();
-    await settle(50);
+    await settle(1_000);
     expect(hourLines()).toHaveLength(0);
   });
 });
