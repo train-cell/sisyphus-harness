@@ -25,13 +25,13 @@ import { originIn } from "./origin.ts";
 import { type Chosen, type Routed, recordOfChoice } from "./route.ts";
 import { scopeOf } from "./scope.ts";
 
-/** What a worker needs. It goes to another process as text, and its token is worth the run. */
 /** Where the last answer goes: an absolute path, and whether it may be written over a file that is there. */
 export interface AnswerFile {
   readonly path: string;
   readonly force: boolean;
 }
 
+/** What a worker needs. It goes to another process as text, and its token is worth the run. */
 export interface Job {
   readonly grant: RunGrant;
   /** `provider/model`. */

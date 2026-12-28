@@ -1,6 +1,6 @@
 /** `run GOAL`: a task from its goal to its receipt (plan H12). The same run can be watched, answered and stopped from any other terminal. */
-import { stat } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { realpath, stat } from "node:fs/promises";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { readOwn, readProject } from "@harness/importers";
 import { BRAND } from "@harness/protocol";
 import { EFFORTS, PREFERENCES, type Preference, TASK_CLASSES } from "@harness/router";
@@ -136,7 +136,8 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const origin = given.options.origin === "test" ? ("test" as const) : undefined;
   // Only an editor says so, which knows its conversation by this ID before the first run is there.
   const newSessionId = textOf(given, "conversation");
-  const typed = await withImage(await goalOf(invocation), given, io.cwd);
+  const typed = await goalOf(invocation);
+  const image = await imageOf(given, io.cwd);
   const found = await chooseProject(invocation, textOf(given, "project"), typed);
   const isDetached = given.options.detach === true;
   const patienceMs = patienceOf(given, isDetached);
@@ -154,7 +155,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
       `there is no MCP server named ${unknown} here. See: ${BRAND.command} servers`,
     );
   const { goal: words, from } = await spelledOut(
-    typed,
+    image === null ? typed : `${typed} ${nameWithAt(image, found.ref.root)}`,
     { name: "project", root: found.ref.root, setup },
     { name: "own", root: kernel.appHome, setup: own },
   );
@@ -498,20 +499,31 @@ async function answerFileOf(given: Given, cwd: string): Promise<AnswerFile | nul
 
 /**
  * `--image FILE`: the picture goes along with the goal, as `@FILE` does. Only a PNG or JPEG is named, and a file that is not there is refused
- * before anything begins. The file is looked for from the folder you are in.
+ * before anything begins. The file is looked for from the folder you are in, and here is its whole place. Null without the option.
  */
-async function withImage(goal: string, given: Given, cwd: string): Promise<string> {
+async function imageOf(given: Given, cwd: string): Promise<string | null> {
   const typed = textOf(given, "image");
-  if (typed === undefined) return goal;
+  if (typed === undefined) return null;
   if (given.options["no-attachments"] === true)
     throw new UsageError("--image goes with attachments: leave out --no-attachments");
   if (!/\.(png|jpe?g)$/i.test(typed))
     throw new UsageError(`--image takes a PNG or JPEG file, and ${typed} is none`);
+  // The words with `@` end at such a sign, so another file would be meant.
+  if (/["\n]/.test(typed))
+    throw new UsageError("--image takes a name without quotes and line breaks. Rename the file");
+  const place = resolve(cwd, typed);
   // intentionally ignored: whatever the reason, there is no such picture, and that is said below
-  const found = await stat(resolve(cwd, typed)).catch(() => null);
+  const found = await stat(place).catch(() => null);
   if (found?.isFile() !== true) throw new UsageError(`--image: there is no file ${typed}`);
-  const named = /^[\p{L}\p{N}._/-]+$/u.test(typed) ? typed : `"${typed}"`;
-  return `${goal} @${named}`;
+  // The project has the name of its folder without links, so the place in it needs the same.
+  return join(await realpath(dirname(place)), basename(place));
+}
+
+/** What `@` names is looked for where the project begins. A file outside of it has its whole place as a name. */
+function nameWithAt(place: string, root: string): string {
+  const inside = relative(root, place);
+  const name = inside === ".." || inside.startsWith(`..${sep}`) ? place : inside;
+  return /^[\p{L}\p{N}._/-]+$/u.test(name) ? `@${name}` : `@"${name}"`;
 }
 
 /** `--web` searches with the service that the person has written into config/search.json. Without one there is nothing to search with, and that is said before anything begins. */
@@ -530,7 +542,7 @@ function nextOf(given: Given, said: Followed, mode: Mode): Given | null {
   const { goesTo, readOnly, wantsChange } = said;
   if (goesTo === null && wantsChange && isReading && typed === undefined) mustGiveRight();
   if (goesTo === null && (!readOnly || isReading)) return null;
-  const { continue: _, session: __, project: ___, image: ____, ...rest } = given.options;
+  const { continue: _, session: __, project: ___, ...rest } = given.options;
   const kept = goesTo === null ? given.options : { ...rest, project: goesTo };
   return { ...given, options: readOnly ? { ...kept, mode: "plan" } : kept };
 }
