@@ -860,6 +860,9 @@ Your own table lies in `config/router.json`. It is used as a whole or not at all
 The same table as `config/router-trial.json` is on trial. It decides nothing, and no request is made for it. The record keeps what it would
 have chosen, so that both can be compared later.
 
+A request that the provider says is too large (HTTP 413, or a 400 about the context window) is sent once more, with every tool result
+cut to its first 1,024 characters; the cut says so. A second refusal ends the run with the reason `request_too_large`.
+
 ### What a task costs
 
 `sisyphus costs` adds up the tasks of this month for each kind of task: how many were tried and finished, what was read and written, the

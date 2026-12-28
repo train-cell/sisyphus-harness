@@ -49,6 +49,14 @@ const PERMANENT_LIMIT = /insufficient_quota|billing|credit balance/i;
 const NOT_ITS_THINKING = /thinking[\s\S]*(?:bound to|signature|cannot be modified)/i;
 export const THINKING_NOT_TAKEN = "thinking_not_taken";
 
+/**
+ * A request that is longer than the model takes: HTTP 413, or a 400 whose words say so (the wording of the providers we talk to).
+ * It is shortened once and sent again; the second refusal ends the run with `TOO_LARGE_REASON`.
+ */
+const TOO_LARGE =
+  /context_length_exceeded|maximum context length|prompt is too long|request_too_large|too many tokens/i;
+export const TOO_LARGE_REASON = "request_too_large";
+
 /** How the receipt of a run names a failure that ended it. */
 const REASONS = {
   rate_limit: "provider_rate_limit",
@@ -97,6 +105,9 @@ export function classify(
   if (OVERLOADED.includes(status)) return broken("overloaded");
   if (status >= 500) return broken("server_error");
   if (status === 400 && NOT_ITS_THINKING.test(errorText)) return of(null, THINKING_NOT_TAKEN);
+  if (status === 413 || (status === 400 && TOO_LARGE.test(errorText))) {
+    return of(null, TOO_LARGE_REASON);
+  }
   return of(null, "provider_refused");
 }
 
