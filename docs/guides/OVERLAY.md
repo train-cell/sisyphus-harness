@@ -62,7 +62,7 @@ is never taken for a release.
    release from a place that you trust. The question says that too.
 4. **The change of your files.** Only now, in one go of a few seconds, with a journal. Ctrl-C waits until it is through. When the program is killed in
    that moment, the next `overlay` command finishes the change or takes it back, and says so. A file that you save in the middle is never written over:
-   it stays as you have written it, and everything else goes back. Something that git does not hold and that stands where a new file would come is
+   it stays as you have written it, and everything else goes back. When it stands where a folder was, the files of that folder cannot come back: they are named, and git has them. Something that git does not hold and that stands where a new file would come is
    named before the checks begin. When a run of the harness works at the moment in which the checks end, the command waits for it, for an hour at most.
 5. **The kernel that runs is still the one from before.** The command says how you build and start the one that belongs to the files of now.
 
