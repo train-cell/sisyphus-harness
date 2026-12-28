@@ -18,6 +18,7 @@ from harness_evolve.observe.diagnose import (
     OWN_FAULTS,
     gaps_of,
     has_failed,
+    unread_in,
 )
 from harness_evolve.observe.record import Check, Counted, Step
 
@@ -247,6 +248,17 @@ def test_a_gap_is_told_once_by_its_signature() -> None:
         step("bash_run", "ERR_TOOL_UNKNOWN"),
     )
     assert gaps_of(run) == ["code:ERR_CODE_SERVER_NONE", "tool:send_fax"]
+
+
+def test_a_language_that_nobody_reads_is_one_gap_for_each_kind_of_project() -> None:
+    """Whoever asks and however often: the index does not read this kind of project."""
+    run = ends(step("code_impact", "ERR_CODE_LANGUAGE", times=2), step("code", "ERR_CODE_LANGUAGE"))
+    assert diagnose(run) == Diagnosis("capability_gap", "code_impact", "ERR_CODE_LANGUAGE")
+    assert gaps_of(replace(run, project_type="go")) == ["language:go"]
+    assert unread_in("language:go") == "go"
+    assert gaps_of(replace(run, project_type=None)) == ["language:none"]
+    for at in (None, "tool:send_fax", "code:ERR_CODE_SERVER_NONE", "go"):
+        assert unread_in(at) is None
 
 
 def test_a_greek_name_of_a_tool_that_is_there_is_no_gap_however_it_is_written() -> None:

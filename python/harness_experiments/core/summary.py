@@ -4,6 +4,7 @@ the Arena have written down about it. Small, and without a path of the computer.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Final
 
@@ -11,7 +12,7 @@ from harness_experiments.core.cases import Case, Cases
 from harness_experiments.core.quality import LANGUAGES
 from harness_experiments.pilot.person import Json
 from harness_experiments.pilot.stories import Story
-from harness_experiments.pilot.summary import STAGED, of_story
+from harness_experiments.pilot.summary import AFTER, SAID_YES, STAGED, of_story
 
 B3: Final = "b3"
 # The files of a whole bundle (docs/guides/CORE-CHANGES.md).
@@ -36,6 +37,7 @@ def of_repair(case: Case, end: Json, folder: Path) -> Json:
     steps = folder / "steps"
     judged = word_of_the_judge(folder)
     is_accepted = expect.get("decision") == "accept"
+    early = _needed(steps, "too-early")
     bundle = end["bundle"]
     found |= {
         "broken": case.broken,
@@ -45,30 +47,60 @@ def of_repair(case: Case, end: Json, folder: Path) -> Json:
         "bundle": bundle,
         "patch": _text(_for_the_person(folder) / "change.patch"),
         "merged": _step(steps, "merge"),
+        "early": early["code"],
     }
-    if not case.is_compared:
-        found |= {"wanted": dict(expect), "got": {"judge": "passed" if judged else "none"}}
-        found["quality"] = {
-            name: _needed(steps, f"quality-{name}") for name in ("first", "broken", "repaired")
+    # Before anybody has judged and tried a change there is no folder of it.
+    is_right = early["code"] == "ERR_NOT_ACCEPTED" and not early["is_there"]
+    is_quick = case.is_compared and _step(steps, "word") is None
+    if is_quick:
+        expect = _of_a_quick_look(expect)
+    if "judge" in expect:
+        ends = {
+            "judge": "none" if judged is None else "passed" if judged["passed"] else "refused",
+            "because": _because(judged, expect.get("because")),
+            "status": found["got"]["status"],
         }
-        if judged is not None and not judged["passed"]:
-            found["got"]["judge"] = "refused"
-        found["ok"] = (
-            found["got"] == found["wanted"]
-            and _is_restored(found["quality"])
-            and _works_again(found["talks"], is_accepted=True)
-        )
+        found |= {"wanted": dict(expect), "got": {name: ends[name] for name in expect}}
+        is_right &= found["got"] == found["wanted"] and bundle is None
+        # What nobody has merged changes no work of the person.
+        is_accepted = expect["judge"] == "passed" and not is_quick
+        found["ok"] = is_right and _works_again(found["talks"], is_accepted)
+        if not case.is_compared:
+            found["quality"] = {
+                name: _needed(steps, f"quality-{name}") for name in ("first", "broken", "repaired")
+            }
+            found["ok"] = found["ok"] and _is_restored(found["quality"])
     elif found["checks"]:
-        # A change that the gate refuses leaves nothing that somebody could merge.
-        is_right = bundle == list(BUNDLE) if is_accepted else bundle is None
-        found["ok"] = found["ok"] and is_right and _works_again(found["talks"], is_accepted)
+        # A change that the gate refuses leaves nothing that somebody could merge. A yes stands on
+        # every check, and the person has to say it too.
+        is_right &= found["got"] == found["wanted"] and not found["left_out"]
+        is_right &= bundle == list(BUNDLE) if is_accepted else bundle is None
+        is_right &= found[SAID_YES] is (True if is_accepted else None)
+        is_right &= not is_accepted or _is_heard(end.get(AFTER) or [], case)
+        found["ok"] = is_right and _works_again(found["talks"], is_accepted)
     return found
 
 
+def _of_a_quick_look(expect: Mapping[str, str]) -> Mapping[str, str]:
+    """It ends with the word of the judge. The gate is asked only after a yes of the judge, so a
+    change that the gate has to refuse needs that yes as well."""
+    if "judge" not in expect:
+        return {"judge": "passed"}
+    return {name: word for name, word in expect.items() if name != "status"}
+
+
+def _because(judged: Json | None, wanted: str | None) -> str:
+    """The check that has said no. A judge that refuses for another reason has not seen what the
+    case is about."""
+    failed = [one["check_id"] for one in (judged or {}).get("failed", ())]
+    return wanted if wanted is not None and wanted in failed else ", ".join(failed) or "nothing"
+
+
 def word_of_the_judge(folder: Path) -> Json | None:
-    """Its receipt. After a comparison only the folder for the person has it, and after a no of the
-    gate nobody: the kernel gives it out no more."""
-    judged = _step(folder / "steps", "judged")
+    """Its receipt. An older program has kept it only in the folder for the person after a
+    comparison, and after a no of the gate nowhere: the kernel gives it out no more."""
+    steps = folder / "steps"
+    judged = _step(steps, "judged") or (_step(steps, "word") or {}).get("kit")
     bundle = _text(_for_the_person(folder) / "bundle.json")
     if judged is None and bundle is not None:
         judged = json.loads(bundle)["checks"]
@@ -77,6 +109,14 @@ def word_of_the_judge(folder: Path) -> Json | None:
 
 def _for_the_person(folder: Path) -> Path:
     return folder / "home/store/prs" / _name(folder / "steps")
+
+
+def _is_heard(after: Sequence[Json], case: Case) -> bool:
+    """Every conversation after the merge hears what is new, and its work is done. A new language
+    has something to say only where the work is about code."""
+    asks = [one for one in after if not case.language or one["work"] == "weak"]
+    is_told = bool(asks) and all(one["is_told"] for one in asks)
+    return is_told and all(one["state"] == "succeeded" for one in after)
 
 
 def _works_again(talks: Json, is_accepted: bool) -> bool:

@@ -58,7 +58,7 @@ function searchTool(code: CodeAccess): Tool {
     toolClass: "search",
     changes: false,
     description:
-      "Finds functions, classes and other symbols of the project by a part of their name (Python, TypeScript, Rust), with file and line.",
+      "Finds functions, classes and other symbols of the project by a part of their name, with file and line.",
     parameters: {
       type: "object",
       properties: { text, limit: { type: "integer", minimum: 1, maximum: 200 } },
@@ -71,11 +71,13 @@ function searchTool(code: CodeAccess): Tool {
       effects: [],
       async run({ signal }) {
         const limit = typeof values.limit === "number" ? values.limit : 30;
-        const { found } = await code.search(String(values.text), limit, signal);
+        const { found, reads } = await code.search(String(values.text), limit, signal);
         const lines = found.map(
           ({ path, line, kind, symbol }) => `${path}:${line} ${kind} ${symbol}`,
         );
-        const said = lines.length === 0 ? "no symbol has this name" : lines.join("\n");
+        // In a project of another language nothing is found either.
+        const none = `no symbol in a file that the index reads has this name. It reads ${reads.join(", ")}`;
+        const said = lines.length === 0 ? none : lines.join("\n");
         return { ok: true, text: said, value: asJson({ found }) };
       },
     }),

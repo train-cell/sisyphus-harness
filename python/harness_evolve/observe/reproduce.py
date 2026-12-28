@@ -37,7 +37,8 @@ from harness_memory.distill.trial import STARTS, in_the_arena
 from harness_protocol.client import KernelClient
 
 from harness_evolve.errors import EvolveFailure
-from harness_evolve.observe.cases import CHANGE, CHECK_INPUT, Case
+from harness_evolve.observe.cases import CHANGE, CHECK_INPUT, GROW, Case
+from harness_evolve.observe.diagnose import unread_in
 from harness_evolve.observe.examples import About, drafts_for, tasks_for
 from harness_evolve.observe.record import Json
 from harness_evolve.suites import OPEN_SUITE
@@ -93,13 +94,14 @@ def reproduce(
     person twice: here and in its permitted route. Called again after a stop it goes on."""
     if not is_on(system, PROPOSE):
         raise EvolveFailure("ERR_EVOLVE_OFF", f"{PROPOSE} is off, so nothing is tried")
-    if case.next_step not in (CHANGE, CHECK_INPUT):
+    is_new = case.next_step == GROW and unread_in(case.at) is not None and bool(drafts_for(case))
+    if case.next_step not in (CHANGE, CHECK_INPUT) and not is_new:
         raise EvolveFailure("ERR_CASE_NOT_FOR_TRIAL", f"what follows this case: {case.next_step}")
     if CASE_ID.fullmatch(case.case_id) is None:
         raise EvolveFailure("ERR_CASE", "this is no ID of a case")
     folder = app_home / "evals" / "cases" / case.case_id
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    about = About(case.case_id, case.cause, case.language, case.project_type)
+    about = About(case.case_id, case.cause, case.language, case.project_type, case.at)
     try:
         with locked(folder):
             # The case can be gone when its change is tried.

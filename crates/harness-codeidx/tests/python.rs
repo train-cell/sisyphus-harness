@@ -355,3 +355,11 @@ fn a_use_that_leads_to_too_many_leads_to_none_of_them() {
     assert_eq!(common::short(&impact.callers), Vec::<String>::new());
     assert_eq!(impact.gaps[0].kind, GapKind::CommonName);
 }
+
+#[test]
+fn the_name_of_a_class_is_no_value_that_hides_it() {
+    let text = "class Door:\n    def open(self): ...\n\nclass Vault:\n    def open(self): ...\n\ndef use():\n    Door.open(1)\n";
+    let project = Project::of(&[("a.py", text)]);
+    assert_eq!(project.callers("Door.open"), ["a.py use"]);
+    assert_eq!(project.callers("Vault.open"), [""; 0]);
+}

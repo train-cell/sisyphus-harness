@@ -8,7 +8,8 @@ libraries are those of this checkout, as links, and the programs that Rust has b
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+import subprocess
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Final
 
@@ -17,15 +18,17 @@ from harness_eval.core.room import NAMED, give_packages, give_programs, tools_of
 from harness_eval.core.tree import lay
 from harness_evolve.core.workplace import programs_of
 
-from harness_experiments.core.cases import Edit, edited
+from harness_experiments.core.cases import Case, edited
+from harness_experiments.errors import ExperimentError
 from harness_experiments.kernel import ROOT
 
-BUILT: Final = ".cache/target/debug"
+TARGET: Final = ".cache/target"
+BUILT: Final = f"{TARGET}/debug"
 # What stands in it and belongs to no commit.
 BESIDE: Final = (".venv", ".cache", "node_modules")
 
 
-def make_checkout(place: Path, mistake: tuple[Edit, ...]) -> str:
+def make_checkout(place: Path, case: Case) -> str:
     """Lays it out and answers with the commit in which the mistake stands."""
     of_ours = Git(ROOT)
     lay(of_ours, of_ours.entries(of_ours.commit()), place)
@@ -37,9 +40,30 @@ def make_checkout(place: Path, mistake: tuple[Edit, ...]) -> str:
     give_programs(programs, place / BUILT)
     # The judge looks for the libraries of Rust beside the first checkout, and that is this one.
     (place / ".cache/cargo").symlink_to(tools_of(ROOT, programs).cache / "cargo")
-    for path, text in edited(mistake, place).items():
+    mistake = edited(case.mistake, place)
+    for path, text in mistake.items():
         (place / path).write_text(text, encoding="utf-8")
+    for path in case.gone:
+        (place / path).unlink()
+    if is_compiled(mistake):
+        build(place)
     return commit(place, "The mistake")
+
+
+def is_compiled(paths: Iterable[str]) -> bool:
+    return any(path.startswith("crates/") for path in paths)
+
+
+def build(place: Path) -> None:
+    """The programs of this checkout, from its own sources. A few minutes, the first time."""
+    words = ["cargo", "build", "--offline", "--locked", "--workspace", "--quiet"]
+    cache = {"CARGO_HOME": str(place / ".cache/cargo"), "CARGO_TARGET_DIR": str(place / TARGET)}
+    done = subprocess.run(
+        words, cwd=place, env={**os.environ, **cache}, capture_output=True, text=True, check=False
+    )
+    if done.returncode != 0:
+        why = done.stderr.strip()[-600:]
+        raise ExperimentError("ERR_CORE_BUILD", f"the copy cannot be built: {why}")
 
 
 def commit(place: Path, words: str) -> str:

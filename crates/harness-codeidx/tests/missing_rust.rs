@@ -8,7 +8,7 @@ use common::{Case, open};
 
 const LIB: (&str, &str) = ("Cargo.toml", "[package]\nname = \"shop\"\n");
 
-const RUST: [Case; 21] = [
+const RUST: [Case; 22] = [
     (
         "make",
         "src/lib.rs",
@@ -293,6 +293,23 @@ const RUST: [Case; 21] = [
             (
                 "src/b.rs",
                 "use crate::a::{Money, Tag};\npub fn y<T: Tag>() { T::tag(); }\npub fn x() { y::<Money>(); }\n",
+            ),
+        ],
+    ),
+    // The type of the call has the function from a trait, and another type with its name has one of its own.
+    (
+        "Tag.tag",
+        "src/b.rs",
+        &[
+            LIB,
+            ("src/lib.rs", "pub mod a;\npub mod b;\n"),
+            (
+                "src/a.rs",
+                "pub struct Money;\nimpl Money { pub fn tag() {} }\npub trait Tag { fn tag() {} }\n",
+            ),
+            (
+                "src/b.rs",
+                "use crate::a::Tag;\npub struct Money;\nimpl Tag for Money {}\npub fn x() { Money::tag(); }\n",
             ),
         ],
     ),

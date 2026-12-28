@@ -20,6 +20,7 @@ BASE = {
     "python/tests/harness_memory/test_a.py": 0,
     "scripts/harness_dev/check.py": 0,
     "crates/harness-edit/Cargo.toml": 0,
+    "apps/desktop/src-tauri/tauri.conf.json": 0,
 }
 
 
@@ -65,6 +66,18 @@ def test_what_a_right_change_brings_has_its_place(path: str) -> None:
         ("python/json/__init__.py", "is a new name in python/"),
         ("json.py", "is a new name in the top folder"),
         ("crates/harness-edit/build.rs", "would run while the programs are built"),
+        # This disk takes a small letter for its capital, and `ſ` for an s. So do the tools here.
+        ("crates/harness-edit/Build.rs", "would run while the programs are built"),
+        ("crates/harness-edit/build.r\u017f", "would run while the programs are built"),
+        ("evals/Frozen/tasks/a.toml", "what a change is measured with"),
+        ("packages/context/Node_Modules/.bin/a", "lies in a folder of the tools"),
+        ("packages/context/Vitest.config.ts", "settings of a tool"),
+        ("packages/context/PostCSS.config.cjs", "settings of a tool"),
+        ("packages/context/TSConfig.json", "settings of a tool"),
+        ("python/harness_memory/PyProject.toml", "settings of a tool"),
+        ("apps/desktop/src-tauri/gen/schemas/capabilities.json", "is written by a build"),
+        ("apps/desktop/src-tauri/GEN/a.rs", "is written by a build"),
+        ("apps/desktop/src-tauri/gen", "is written by a build"),
     ],
 )
 def test_never_a_file_that_a_tool_loads_by_its_place(path: str, words: str) -> None:
@@ -97,8 +110,9 @@ PACKAGE = '[package]\nname = "harness-edit"\n'
     ],
 )
 def test_never_a_package_whose_code_runs_while_it_is_built(manifest: str, words: str) -> None:
-    path = "crates/harness-edit/Cargo.toml"
-    assert why(path, text(PACKAGE + manifest)) == [f"{path} has {words}"]
+    for name in ("Cargo.toml", "cargo.toml", "CARGO.TOML"):
+        path = f"crates/harness-edit/{name}"
+        assert why(path, text(PACKAGE + manifest)) == [f"{path} has {words}"]
 
 
 def test_a_package_may_take_another_library() -> None:

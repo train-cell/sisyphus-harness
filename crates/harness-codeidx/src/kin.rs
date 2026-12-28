@@ -45,15 +45,19 @@ fn is_quiet(base: &str) -> bool {
         || base.ends_with("Enum")
 }
 
+fn last_of(whole: &str) -> &str {
+    whole.rsplit('.').next().unwrap_or(whole)
+}
+
 impl<'a> Meaning<'a> {
-    /// The names of the types that `before::last` means.
+    /// The types that `before::last` means, each with its file and all that it stands in.
     pub(crate) fn type_behind(
         &self,
         at: usize,
         one: &Use,
         before: &str,
         last: &str,
-    ) -> Vec<&'a str> {
+    ) -> BTreeSet<(usize, String)> {
         let types = if before.is_empty() {
             self.alone(at, last)
         } else {
@@ -65,36 +69,56 @@ impl<'a> Meaning<'a> {
             };
             self.behind(at, &whole)
         };
-        let types = types.sure.into_iter().map(|id| self.symbol(id));
-        let names = types.filter(|symbol| is_type(symbol));
-        let names: BTreeSet<&str> = names.map(|symbol| symbol.name.as_str()).collect();
-        names.into_iter().collect()
+        let types = types.sure.into_iter().map(|id| (id.0, self.symbol(id)));
+        let types = types.filter(|(_, symbol)| is_type(symbol));
+        types
+            .map(|(at, symbol)| (at, symbol.whole_name()))
+            .collect()
     }
 
-    /// The type in whose body a symbol stands.
-    pub(crate) fn own_type(&self, at: usize, from: Option<u32>) -> Option<&'a str> {
+    /// The type in whose body a symbol stands, with all that it stands in: `Outer.Inner`.
+    pub(crate) fn own_type(&self, at: usize, from: Option<u32>) -> Option<String> {
         let symbol = self.symbol((at, from?));
         if is_type(symbol) {
-            return Some(symbol.name.as_str());
+            return Some(symbol.whole_name());
         }
-        let mut around = symbol.container.rsplit('.');
-        around.find(|name| self.has_type(at, name))
+        let mut around = symbol.container.as_str();
+        while !self.has_type(at, last_of(around)) {
+            around = around.rsplit_once('.')?.0;
+        }
+        Some(around.to_owned())
     }
 
-    /// Adds what stands in the types above, when the type itself has nothing, and what stands in those below.
-    pub(crate) fn with_family(
-        &self,
-        done: &mut Meant,
-        language: Language,
-        own: &'a str,
-        name: &str,
-    ) {
-        if done.sure.is_empty() {
+    /// Adds what `name` is in the type `whole` of the file `at`: what stands in it, or else in the types above, and what stands in those
+    /// below. True when only another type with its last name has it, so that nobody knows what is meant.
+    pub(crate) fn in_type(&self, done: &mut Meant, at: usize, whole: &str, name: &str) -> bool {
+        let language = self.files[at].language;
+        let Some((own, _)) = self.names.all.get_key_value(last_of(whole)) else {
+            return false;
+        };
+        let mut sure = self.members(std::iter::once(*own), language, name);
+        let is_here = |id: &Id| self.is_beside(at, id.0) && self.symbol(*id).container == whole;
+        let is_elsewhere =
+            !sure.is_empty() && !sure.iter().any(is_here) && self.has_twin(at, whole);
+        if sure.is_empty() {
             let above = self.family(&self.above, language, own);
-            done.sure = self.members(above, language, name);
+            sure = self.members(above, language, name);
         }
+        done.sure.append(&mut sure);
         let below = self.family(&self.below, language, own);
         done.guesses.extend(self.members(below, language, name));
+        is_elsewhere
+    }
+
+    /// Whether the project has another type with this last name. In Rust a part of a type can stand anywhere, and it makes none.
+    fn has_twin(&self, at: usize, whole: &str) -> bool {
+        let language = self.files[at].language;
+        let is_other = |(id, symbol): (Id, &Symbol)| {
+            let is_whole = is_type(symbol) && language != Language::Rust;
+            (is_whole || symbol.kind == Kind::Class)
+                && (!self.is_beside(at, id.0) || symbol.whole_name() != whole)
+        };
+        self.named(language, last_of(whole)).any(is_other)
     }
 
     /// Everything above or below a type. It is looked for step by step, because the first ones can be enough.
@@ -128,14 +152,10 @@ impl<'a> Meaning<'a> {
     /// The type that a constructor makes.
     pub(crate) fn made_by(&self, of: Id) -> Option<&'a str> {
         let symbol = self.symbol(of);
-        let is_constructor = match self.files[of.0].language {
-            Language::Python => {
-                ["__init__", "__new__", "__post_init__"].contains(&symbol.name.as_str())
-            }
-            Language::TypeScript => symbol.name == "constructor",
-            Language::Rust => false,
-        };
-        symbol.own_type().filter(|_| is_constructor)
+        let names = self.files[of.0].language.rules().constructors;
+        symbol
+            .own_type()
+            .filter(|_| names.contains(&symbol.name.as_str()))
     }
 
     /// The types that a call of the constructor `of` can name: its own one, and those made from it. What `seen` has gone through is left out,
@@ -189,30 +209,40 @@ impl<'a> Meaning<'a> {
         found
     }
 
-    /// Whether the language or code of others can use a method without its name: an operator, a conversion, the end of a value.
+    /// What asks for a symbol (`Facts::given`).
+    fn given_to(&self, of: Id) -> impl Iterator<Item = &'a (u32, String)> {
+        // They stand in the order of the symbols.
+        let given = &self.files[of.0].facts.given;
+        let first = given.partition_point(|(own, _)| *own < of.1);
+        given[first..]
+            .iter()
+            .take_while(move |(own, _)| *own == of.1)
+    }
+
+    /// Whether a method has no body, and every type can have one that is meant, without a word about it.
+    pub(crate) fn is_asked_of_any(&self, of: Id) -> bool {
+        let container = &self.symbol(of).container;
+        self.given_to(of).any(|(_, asked_by)| asked_by == container)
+    }
+
+    /// Whether the language or code of others can use it without its name: an operator, a conversion, the end of a value.
     pub(crate) fn is_implicit(&self, of: Id) -> bool {
         let (symbol, language) = (self.symbol(of), self.files[of.0].language);
+        let rules = language.rules();
+        let is_ours = |base: &str| self.is_type_of_ours(language, base);
+        let mut given = self.given_to(of);
+        if given.any(|(_, asked_by)| *asked_by != symbol.container && !is_ours(asked_by)) {
+            return true;
+        }
         if symbol.kind != Kind::Method {
             return false;
         }
-        let name = symbol.name.as_str();
-        let is_ours = |base: &str| self.is_type_of_ours(language, base);
-        if language == Language::Rust {
-            // They stand in the order of the symbols.
-            let given = &self.files[of.0].facts.given;
-            let first = given.partition_point(|(own, _)| *own < of.1);
-            let mut given = given[first..].iter().take_while(|(own, _)| *own == of.1);
-            return given.any(|(_, asked_by)| !is_ours(asked_by));
-        }
-        let is_special = match language {
-            Language::Python => name.starts_with("__") && name.ends_with("__"),
-            _ => ["toString", "valueOf", "toJSON", "then"].contains(&name) || name.starts_with('['),
-        };
+        let is_special = (rules.is_special)(&symbol.name);
         let own = symbol.container.rsplit('.').next().unwrap_or_default();
         let is_foreign_base = |base: &&str| !is_ours(base) && !is_quiet(base);
         let mut above = self.above.get(&(language, own)).into_iter().flatten();
         let made = self.made_by(of);
         let is_maker = made.is_some_and(|own| self.has_type(of.0, own));
-        (is_special && !is_maker) || above.any(is_foreign_base)
+        (is_special && !is_maker) || (rules.calls_from_above && above.any(is_foreign_base))
     }
 }

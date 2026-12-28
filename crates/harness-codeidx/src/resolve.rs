@@ -2,32 +2,38 @@
 
 use crate::facts::Language;
 use crate::index::Index;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// Where a name is to be looked for.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Target {
-    /// Numbers of files. More than one when the project has several that fit.
-    pub(crate) files: Vec<usize>,
-    /// What of the path is inside of the file: modules and types of Rust.
-    pub(crate) inside: Vec<String>,
-    /// The path does not say it, and only the last parts of it fit.
+    /// Numbers of files, each with what of the path is inside of it: modules and types of Rust. More than one when the project has several
+    /// that fit.
+    pub(crate) places: Vec<(usize, Vec<String>)>,
+    /// The path does not say it, and only the last parts of it fit, or several fit and only one of them is meant.
     pub(crate) is_guess: bool,
 }
 
 impl Target {
-    pub(crate) fn file(at: usize) -> Self {
+    pub(crate) fn of(files: impl IntoIterator<Item = usize>, is_guess: bool) -> Self {
         Self {
-            files: vec![at],
-            ..Self::default()
+            places: files.into_iter().map(|file| (file, Vec::new())).collect(),
+            is_guess,
         }
     }
 
+    pub(crate) fn files(&self) -> impl Iterator<Item = usize> {
+        self.places.iter().map(|(file, _)| *file)
+    }
+
     /// True when the path does not lead to a file as a whole.
-    pub(crate) const fn is_no_file(&self) -> bool {
-        self.files.is_empty() || !self.inside.is_empty()
+    pub(crate) fn is_no_file(&self) -> bool {
+        self.places.iter().all(|(_, inside)| !inside.is_empty())
     }
 }
+
+/// The folder of a package, and its entries.
+type Place<'a> = (&'a str, &'a BTreeMap<String, String>);
 
 #[derive(Debug)]
 pub(crate) struct Resolver<'a> {
@@ -35,14 +41,16 @@ pub(crate) struct Resolver<'a> {
     by_path: HashMap<&'a str, usize>,
     /// Python files by the last part of their module name.
     python: HashMap<&'a str, Vec<usize>>,
-    /// Folder and entries of each package of npm, and the folder of each crate.
-    npm: HashMap<&'a str, (&'a str, &'a std::collections::BTreeMap<String, String>)>,
-    crates: HashMap<&'a str, &'a str>,
+    /// The packages of the project by their names. Two folders can have the same one: a copy, or an example.
+    packages: HashMap<(Language, &'a str), Vec<Place<'a>>>,
+    /// The folders that have a manifest.
+    homes: HashSet<(Language, &'a str)>,
+    /// The files of each folder, in a language in which a folder is one module.
+    folders: HashMap<&'a str, Vec<usize>>,
     /// Scripts by the last part of their path without its ending.
     scripts: HashMap<&'a str, Vec<usize>>,
-    /// What the packages and crates of the project need, by the name in the code.
-    npm_needs: HashSet<&'a str>,
-    crate_needs: HashMap<&'a str, &'a str>,
+    /// What the packages of the project need: the whole names by the one in the code.
+    needs: HashMap<(Language, &'a str), BTreeSet<&'a str>>,
     /// Rust: the file of a module that `#[path = "…"]` names.
     placed: HashMap<(usize, &'a str), usize>,
 }
@@ -81,6 +89,12 @@ const OF_NODE: [&str; 30] = [
     "zlib",
 ];
 const OF_RUST: [&str; 5] = ["std", "core", "alloc", "proc_macro", "test"];
+
+/// What is left of a path below this one.
+fn below<'p>(path: &'p str, name: &str) -> Option<&'p str> {
+    let rest = path.strip_prefix(name)?;
+    (rest.is_empty() || rest.starts_with('/')).then(|| rest.trim_start_matches('/'))
+}
 
 fn folder_of(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(folder, _)| folder)
@@ -145,7 +159,11 @@ impl<'a> Resolver<'a> {
         }
         let mut scripts: HashMap<&str, Vec<usize>> = HashMap::new();
         let mut placed = HashMap::new();
+        let mut folders: HashMap<&str, Vec<usize>> = HashMap::new();
         for (at, (path, language, facts)) in index.code().enumerate() {
+            if language.rules().is_folder_whole {
+                folders.entry(folder_of(path)).or_default().push(at);
+            }
             if language == Language::TypeScript {
                 scripts.entry(last_name(stem(path))).or_default().push(at);
             }
@@ -155,62 +173,69 @@ impl<'a> Resolver<'a> {
                 placed.extend(to.map(|to| ((at, module.as_str()), to)));
             }
         }
-        let (mut npm, mut crates) = (HashMap::new(), HashMap::new());
-        let (mut npm_needs, mut crate_needs) = (HashSet::new(), HashMap::new());
+        let mut packages: HashMap<_, Vec<Place>> = HashMap::new();
+        let mut needs: HashMap<_, BTreeSet<&str>> = HashMap::new();
+        let mut homes = HashSet::new();
         for (path, package) in index.packages() {
-            let needs = package.needs.iter();
-            let needs = needs.map(|(name, whole)| (name.as_str(), whole.as_str()));
-            if path.ends_with("package.json") {
-                npm_needs.extend(needs.map(|(name, _)| name));
-            } else {
-                crate_needs.extend(needs);
-            }
-            if package.name.is_empty() {
+            let Some((language, _)) = Language::of_manifest(last_name(path)) else {
                 continue;
+            };
+            for (name, whole) in &package.needs {
+                let known = needs.entry((language, name.as_str())).or_default();
+                known.insert(whole);
             }
-            if path.ends_with("package.json") {
-                npm.insert(package.name.as_str(), (folder_of(path), &package.entries));
-            } else {
-                crates.insert(package.name.as_str(), folder_of(path));
-            }
+            homes.insert((language, folder_of(path)));
+            let all = packages.entry((language, package.name.as_str()));
+            let all = all.or_default();
+            all.push((folder_of(path), &package.entries));
         }
         Self {
             paths,
             by_path,
             python,
-            npm,
-            crates,
+            packages,
+            homes,
+            folders,
             scripts,
-            npm_needs,
-            crate_needs,
+            needs,
             placed,
         }
     }
 
     /// The files that `module` means when it stands in the file `at`.
     pub(crate) fn module(&self, at: usize, language: Language, module: &str) -> Target {
-        let files = match language {
-            Language::Python => self.python(at, module),
-            Language::TypeScript => {
-                let found: Vec<usize> = self.typescript(at, module).into_iter().collect();
-                if found.is_empty()
-                    && !module.starts_with('.')
-                    && !self.is_foreign(language, module, "")
-                {
-                    return Target {
-                        files: self.by_last_parts(module),
-                        is_guess: true,
-                        ..Target::default()
-                    };
-                }
-                found
-            }
-            Language::Rust => return self.rust(at, module),
-        };
-        Target {
-            files,
-            ..Target::default()
+        (language.rules().module)(self, at, module)
+    }
+
+    /// True for a module that surely comes from outside of the project. `name` is what is taken from it.
+    pub(crate) fn is_foreign(
+        &self,
+        at: usize,
+        language: Language,
+        module: &str,
+        name: &str,
+    ) -> bool {
+        (language.rules().is_foreign)(self, at, module, name)
+    }
+
+    fn has_package(&self, language: Language, name: &str) -> bool {
+        !name.is_empty() && self.packages.contains_key(&(language, name))
+    }
+
+    /// The packages that a name means in the file `at`. One that stands in a package of this name means that one. When there are more, nobody
+    /// here knows which.
+    fn packages_of(&self, at: usize, language: Language, name: &str) -> Vec<Place<'a>> {
+        let all = self
+            .packages
+            .get(&(language, name))
+            .filter(|_| !name.is_empty());
+        let all = all.map_or(&[][..], Vec::as_slice);
+        let mut home = folder_of(self.paths[at]);
+        while all.len() > 1 && !home.is_empty() && !self.homes.contains(&(language, home)) {
+            home = folder_of(home);
         }
+        let own = all.iter().find(|(folder, _)| *folder == home);
+        own.map_or_else(|| all.to_vec(), |own| vec![*own])
     }
 
     /// `@/a/b` and `components/b`: the settings of a tool say which folder this means, and nobody reads them here.
@@ -230,36 +255,34 @@ impl<'a> Resolver<'a> {
         named.flatten().copied().filter(fits).collect()
     }
 
-    /// True for a module that surely comes from outside of the project. `name` is what is taken from it.
-    pub(crate) fn is_foreign(&self, language: Language, module: &str, name: &str) -> bool {
-        match language {
-            Language::TypeScript => {
-                let mut parts = module.split('/');
-                let first = parts.next().unwrap_or_default();
-                let scoped = parts.next().map(|second| format!("{first}/{second}"));
-                let is_ours = |name: &str| self.npm.contains_key(name);
-                let is_needed = |name: &str| self.npm_needs.contains(name) && !is_ours(name);
-                module.starts_with("node:")
-                    || (OF_NODE.contains(&first) && !is_ours(first))
-                    || is_needed(first)
-                    || scoped.is_some_and(|name| first.starts_with('@') && is_needed(&name))
-            }
-            Language::Python => {
-                let last = module.rsplit('.').next().unwrap_or(module);
-                let has = |name: &str| self.python.contains_key(name);
-                !module.starts_with('.') && !has(last) && !has(name)
-            }
-            Language::Rust => {
-                let path = if module.is_empty() { name } else { module };
-                let root = path.split("::").next().unwrap_or(path);
-                let needed = self.crate_needs.get(root);
-                OF_RUST.contains(&root)
-                    || needed.is_some_and(|whole| !self.crates.contains_key(whole))
-            }
-        }
+    pub(crate) fn is_foreign_typescript(&self, module: &str) -> bool {
+        let mut parts = module.split('/');
+        let first = parts.next().unwrap_or_default();
+        let scoped = parts.next().map(|second| format!("{first}/{second}"));
+        let language = Language::TypeScript;
+        let is_ours = |name: &str| self.has_package(language, name);
+        let is_needed = |name: &str| self.needs.contains_key(&(language, name)) && !is_ours(name);
+        module.starts_with("node:")
+            || (OF_NODE.contains(&first) && !is_ours(first))
+            || is_needed(first)
+            || scoped.is_some_and(|name| first.starts_with('@') && is_needed(&name))
     }
 
-    fn python(&self, at: usize, module: &str) -> Vec<usize> {
+    pub(crate) fn is_foreign_python(&self, module: &str, name: &str) -> bool {
+        let last = module.rsplit('.').next().unwrap_or(module);
+        let has = |name: &str| self.python.contains_key(name);
+        !module.starts_with('.') && !has(last) && !has(name)
+    }
+
+    pub(crate) fn is_foreign_rust(&self, module: &str, name: &str) -> bool {
+        let path = if module.is_empty() { name } else { module };
+        let root = path.split("::").next().unwrap_or(path);
+        let is_ours = |whole: &&str| self.has_package(Language::Rust, whole);
+        let needed = self.needs.get(&(Language::Rust, root));
+        OF_RUST.contains(&root) || needed.is_some_and(|all| !all.iter().any(is_ours))
+    }
+
+    pub(crate) fn python(&self, at: usize, module: &str) -> Vec<usize> {
         let dots = module.len() - module.trim_start_matches('.').len();
         let rest = module[dots..].replace('.', "/");
         if dots > 0 {
@@ -294,23 +317,92 @@ impl<'a> Resolver<'a> {
         .collect()
     }
 
-    fn typescript(&self, at: usize, module: &str) -> Option<usize> {
+    pub(crate) fn typescript(&self, at: usize, module: &str) -> Target {
+        let found = self.of_npm(at, module);
+        let is_open = found.places.is_empty() && !module.starts_with('.');
+        if is_open && !self.is_foreign_typescript(module) {
+            return Target::of(self.by_last_parts(module), true);
+        }
+        found
+    }
+
+    /// The name and the place of each module of Go.
+    fn go_modules(&self) -> impl Iterator<Item = (&str, &Place<'a>)> {
+        let all = self
+            .packages
+            .iter()
+            .filter(|((of, _), _)| *of == Language::Go);
+        all.flat_map(|((_, name), all)| all.iter().map(|place| (*name, place)))
+    }
+
+    /// The folders in which this package has to be: below its module, or where `replace` says.
+    fn go_folders(&self, at: usize, path: &str) -> BTreeSet<String> {
+        let mut found = BTreeSet::new();
+        for (name, (folder, replaced)) in self.go_modules() {
+            let meant = self.packages_of(at, Language::Go, name);
+            let own = meant
+                .iter()
+                .any(|(own, _)| own == folder)
+                .then_some((name, ""));
+            let all = replaced
+                .iter()
+                .map(|(old, new)| (old.as_str(), new.as_str()));
+            let place = |(name, to)| tidy(&format!("{folder}/{to}/{}", below(path, name)?));
+            found.extend(all.chain(own).filter_map(place));
+        }
+        found
+    }
+
+    /// All files of the package. A project can have copies of the modules that it needs, in `vendor`.
+    pub(crate) fn go(&self, at: usize, path: &str) -> Target {
+        let mut places = self.go_folders(at, path);
+        let copy = |(_, (folder, _)): (_, &Place)| join(folder, &format!("vendor/{path}"));
+        places.extend(self.go_modules().map(copy));
+        let is_named = self.go_modules().any(|(name, _)| !name.is_empty());
+        if !is_named {
+            // Nothing says from which folder the names begin.
+            let ends = |folder: &&&str| format!("/{folder}").ends_with(&format!("/{path}"));
+            places.extend(self.folders.keys().filter(ends).map(ToString::to_string));
+        }
+        let found = places
+            .iter()
+            .filter_map(|place| self.folders.get(place.as_str()));
+        let found: Vec<usize> = found.flatten().copied().collect();
+        let folders: BTreeSet<&str> = found.iter().map(|at| folder_of(self.paths[*at])).collect();
+        Target::of(found, !is_named || folders.len() > 1)
+    }
+
+    pub(crate) fn is_foreign_go(&self, at: usize, path: &str) -> bool {
+        let mut names = self.go_modules().map(|(name, _)| name);
+        // The path of a module of the language itself begins without a dot.
+        let first = path.split('/').next().unwrap_or_default();
+        let is_away = names.any(|name| !name.is_empty()) || !first.contains('.');
+        is_away && self.go_folders(at, path).is_empty() && self.go(at, path).places.is_empty()
+    }
+
+    fn of_npm(&self, at: usize, module: &str) -> Target {
         if module.starts_with('.') {
-            let whole = tidy(&join(folder_of(self.paths[at]), module))?;
-            return self.script(&whole);
+            let whole = tidy(&join(folder_of(self.paths[at]), module));
+            return Target::of(whole.and_then(|whole| self.script(&whole)), false);
         }
         // `@scope/name/sub/path`: the longest name of a package that fits.
         let mut name = module;
         loop {
-            if let Some((folder, entries)) = self.npm.get(name) {
+            let packages = self.packages_of(at, Language::TypeScript, name);
+            if !packages.is_empty() {
                 let below = module[name.len()..].trim_start_matches('/');
-                let entry = entries.get(below).map(|entry| join(folder, entry));
-                let guess = || join(folder, if below.is_empty() { "src/index" } else { below });
-                return self
-                    .script(&entry.unwrap_or_else(guess))
-                    .or_else(|| self.script(&join(folder, "index")));
+                let files = packages.iter().filter_map(|(folder, entries)| {
+                    let entry = entries.get(below).map(|entry| join(folder, entry));
+                    let guess = || join(folder, if below.is_empty() { "src/index" } else { below });
+                    self.script(&entry.unwrap_or_else(guess))
+                        .or_else(|| self.script(&join(folder, "index")))
+                });
+                return Target::of(files, packages.len() > 1);
             }
-            name = name.rsplit_once('/')?.0;
+            let Some((rest, _)) = name.rsplit_once('/') else {
+                return Target::default();
+            };
+            name = rest;
         }
     }
 
@@ -372,14 +464,17 @@ impl<'a> Resolver<'a> {
         }
     }
 
-    fn rust(&self, at: usize, module: &str) -> Target {
+    pub(crate) fn rust(&self, at: usize, module: &str) -> Target {
         let mut parts: Vec<&str> = module
             .split("::")
             .map(str::trim)
             .filter(|part| !part.is_empty())
             .collect();
         let path = self.paths[at];
-        let (mut folder, mut file) = match parts.first().copied() {
+        let crates = parts
+            .first()
+            .map_or_else(Vec::new, |name| self.crates_named(at, name));
+        let start = match parts.first().copied() {
             Some("crate") => {
                 parts.remove(0);
                 self.crate_of(at)
@@ -393,11 +488,18 @@ impl<'a> Resolver<'a> {
                 let file = self.module_file(&folder);
                 (folder, file)
             }
-            Some(name) if self.crate_named(name).is_some() => {
-                parts.remove(0);
-                let folder = join(self.crate_named(name).unwrap_or_default(), "src");
-                let file = self.by_path.get(join(&folder, "lib.rs").as_str()).copied();
-                (folder, file)
+            _ if !crates.is_empty() => {
+                let roots = crates.iter().map(|folder| {
+                    let folder = join(folder, "src");
+                    let file = self.by_path.get(join(&folder, "lib.rs").as_str());
+                    (folder, file.copied())
+                });
+                return Target {
+                    places: roots
+                        .filter_map(|root| self.through_files(root, &parts[1..]))
+                        .collect(),
+                    is_guess: crates.len() > 1,
+                };
             }
             first => {
                 if first == Some("self") {
@@ -406,32 +508,46 @@ impl<'a> Resolver<'a> {
                 (Self::below(path), Some(at))
             }
         };
-        // As far as the path leads through files. What is left stands inside of the last one.
-        while let Some(part) = parts.first() {
-            let placed = file.and_then(|file| self.placed.get(&(file, *part)));
-            if let Some(place) = placed {
-                (folder, file) = (folder_of(self.paths[*place]).to_owned(), Some(*place));
-                parts.remove(0);
-                continue;
-            }
-            let next = join(&folder, part);
-            let Some(found) = self.module_file(&next) else {
-                break;
-            };
-            (folder, file) = (next, Some(found));
-            parts.remove(0);
-        }
         Target {
-            files: file.into_iter().collect(),
-            inside: parts.into_iter().map(str::to_owned).collect(),
+            places: self.through_files(start, &parts).into_iter().collect(),
             is_guess: false,
         }
     }
 
-    /// The folder of a crate of the project, by its own name or by the one that another crate gives it.
-    fn crate_named(&self, name: &str) -> Option<&'a str> {
-        let whole = self.crate_needs.get(name).copied().unwrap_or(name);
-        self.crates.get(whole).copied()
+    /// As far as the path leads through files. What is left stands inside of the last one.
+    fn through_files(
+        &self,
+        (mut folder, mut file): (String, Option<usize>),
+        mut parts: &[&str],
+    ) -> Option<(usize, Vec<String>)> {
+        while let [part, rest @ ..] = parts {
+            if let Some(place) = file.and_then(|file| self.placed.get(&(file, *part))) {
+                (folder, file) = (folder_of(self.paths[*place]).to_owned(), Some(*place));
+            } else {
+                let next = join(&folder, part);
+                let Some(found) = self.module_file(&next) else {
+                    break;
+                };
+                (folder, file) = (next, Some(found));
+            }
+            parts = rest;
+        }
+        file.map(|file| (file, parts.iter().map(ToString::to_string).collect()))
+    }
+
+    /// The folders of the crates of the project with a name, which is their own or the one that another crate gives them.
+    fn crates_named(&self, at: usize, name: &str) -> Vec<&'a str> {
+        let mut wholes = BTreeSet::from([name]);
+        wholes.extend(
+            self.needs
+                .get(&(Language::Rust, name))
+                .into_iter()
+                .flatten(),
+        );
+        let all = wholes
+            .iter()
+            .flat_map(|whole| self.packages_of(at, Language::Rust, whole));
+        all.map(|(folder, _)| folder).collect()
     }
 
     fn module_file(&self, place: &str) -> Option<usize> {

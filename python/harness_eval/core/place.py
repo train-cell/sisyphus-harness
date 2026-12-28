@@ -2,7 +2,8 @@
 
 A file can speak for a whole step of the check without one line in it that anybody runs: a tool
 loads it by its name and its place. So the name and the place are looked at before anything of a
-change is started.
+change is started. They are compared as the disk of a Mac does it, which finds `Build.rs` for
+somebody who asks for `build.rs`: that is what `casefold` does.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from collections.abc import Collection, Iterator
 from typing import Any, Final
 
 from harness_eval.core.room import CALLED_A_TEST, PROOF, Change, is_a_measure
+from harness_eval.core.steps import GENERATED
 
 # No change of the code has a file in the folders of the tools: no step reads one, and no person.
 _TOOLS: Final = frozenset({".git", ".cache", ".venv", "node_modules", "__pycache__"})
@@ -31,10 +33,13 @@ def misplaced(change: Change, base: Collection[str]) -> list[str]:
 
 def _by_name(change: Change, base: Collection[str]) -> Iterator[str]:
     for path in sorted(change):
-        parts = path.split("/")
-        if not _TOOLS.isdisjoint(path.casefold().split("/")):
+        plain = path.casefold()
+        parts = plain.split("/")
+        if not _TOOLS.isdisjoint(parts):
             yield f"{path} lies in a folder of the tools"
-        elif is_a_measure(path):
+        elif f"{plain}/".startswith(f"{GENERATED}/"):
+            yield f"{path} is written by a build"
+        elif is_a_measure(plain):
             yield f"{path} belongs to what a change is measured with"
         elif path not in base and any(part.startswith(".") for part in parts):
             yield f"{path} is hidden, and tools take such files for their settings"
@@ -62,10 +67,10 @@ def _while_building(change: Change) -> Iterator[str]:
     for path, file in sorted(change.items()):
         if file is None:
             continue
-        name = path.rsplit("/", 1)[-1]
+        name = path.casefold().rsplit("/", 1)[-1]
         if name == "build.rs":
             yield f"{path} would run while the programs are built"
-        elif name == "Cargo.toml":
+        elif name == "cargo.toml":
             yield from (f"{path} has {what}" for what in _of_a_manifest(file.data))
 
 

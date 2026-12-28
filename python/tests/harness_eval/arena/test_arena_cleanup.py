@@ -62,6 +62,31 @@ def test_folders_deeper_than_any_path_may_be_are_removed(tmp_path: Path) -> None
     assert not root.exists()
 
 
+@pytest.mark.parametrize(
+    ("step", "deep", "name"),
+    [("a" * 50, 10, "ά" * 250), ("ά" * 60, 30, "ω" * 255), ("界" * 150, 6, "界" * 250)],
+    ids=["a Greek name in deep folders", "Greek folders", "Chinese folders"],
+)
+def test_a_name_of_many_bytes_in_a_deep_folder_is_removed(
+    tmp_path: Path, step: str, deep: int, name: str
+) -> None:
+    """A name has at most 255 letters, and a Greek letter is two bytes. So a folder that a path
+    still reaches can hold a name that none reaches."""
+    root = full(tmp_path)
+    here = os.open(root, os.O_RDONLY)
+    for _ in range(deep):
+        os.mkdir(step, dir_fd=here)
+        inner = os.open(step, os.O_RDONLY, dir_fd=here)
+        os.close(here)
+        here = inner
+        os.close(os.open(name, os.O_CREAT | os.O_WRONLY, 0o400, dir_fd=here))
+    os.close(here)
+
+    remove_tree(root)
+
+    assert not root.exists()
+
+
 def test_links_are_removed_and_never_followed(tmp_path: Path) -> None:
     outside = tmp_path / "outside"
     outside.mkdir()

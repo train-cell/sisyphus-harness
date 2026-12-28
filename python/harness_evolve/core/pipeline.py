@@ -21,7 +21,7 @@ from typing import Final
 from harness_eval.core.check import is_refusal
 from harness_eval.core.errors import CoreError
 from harness_eval.core.objects import PROGRAM, Git, Tree
-from harness_eval.core.room import Stand
+from harness_eval.core.room import File, Stand
 from harness_eval.core.tests import PASSED, Results, Why, because, language_of, run_tests
 from harness_eval.core.tree import entry_of
 from harness_eval.gate.policy import load as load_policy
@@ -268,7 +268,7 @@ def _used(said: list[Written]) -> tuple[int | None, float | None]:
     return sum(known) if is_known else None, sum(paid) if is_paid else None
 
 
-def _lines(before: Mapping[str, bytes], code: Files) -> int:
+def _lines(before: Mapping[str, bytes], code: Mapping[str, File | None]) -> int:
     """How many lines came or went."""
     count = 0
     for path, file in code.items():

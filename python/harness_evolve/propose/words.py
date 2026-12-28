@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Final
 
 from harness_evolve.observe.cases import Case
+from harness_evolve.observe.diagnose import unread_in
 from harness_evolve.observe.record import Json
 from harness_evolve.propose.operators import Say, say
 from harness_evolve.propose.part import Part
@@ -103,6 +104,10 @@ _CAUSES: Final[dict[str, Say]] = {
         "το μοντέλο έφτασε σε ένα όριο χωρίς αποτέλεσμα",
     ),
 }
+_UNREAD: Final[Say] = (
+    "the code index reads no file of the language of these projects ({name})",
+    "το ευρετήριο κώδικα δεν διαβάζει τη γλώσσα αυτών των έργων ({name})",
+)
 SOLVED: Final[Say] = ("goes wrong now and is solved", "τώρα πάει λάθος και θα λύνεται")
 RISK: Final[Say] = (
     "goes right now, and the change could distract from it",
@@ -157,7 +162,9 @@ def weakness(case: Case) -> str:
         return say(_SWITCHES, case.language)
     if case.cause == LESSON:
         return say(_TAUGHT, case.language)
-    cause = say(_CAUSES[case.cause], case.language)
+    unread = unread_in(case.at)
+    known = _CAUSES[case.cause] if unread is None else _UNREAD
+    cause = say(known, case.language).format(name=unread)
     return say(_WEAKNESS, case.language).format(independent=case.independent, cause=cause)
 
 

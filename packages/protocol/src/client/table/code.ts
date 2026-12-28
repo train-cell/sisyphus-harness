@@ -239,9 +239,11 @@ const codeSymbol = object<CodeSymbol>({ path: str, symbol: str, kind: str, line:
 
 export interface CodeFound {
   readonly found: CodeSymbol[];
+  /** The endings of all files that the index reads. */
+  readonly reads: string[];
 }
 
-const codeFound = object<CodeFound>({ found: list(codeSymbol) });
+const codeFound = object<CodeFound>({ found: list(codeSymbol), reads: list(str) });
 
 export interface ServerRequest {
   readonly run_id: string;
