@@ -274,3 +274,112 @@ fn home_of_two(provider: &Provider) -> Home {
     home.config("models.json", &file.to_string());
     home
 }
+
+/// The data of a picture, as long as this. The broker reads no picture: a number of its owner says what one costs.
+fn picture(data: &str) -> Value {
+    json!({"type": "image_url", "image_url": {"url": format!("data:image/png;base64,{data}")}})
+}
+
+/// `most_tokens_per_picture` in `config/models.json`. The kernel reads the file again for each request.
+#[test]
+fn a_picture_goes_only_to_a_model_of_which_its_owner_has_said_what_one_costs() {
+    const EACH: usize = 1_600;
+    let provider = Provider::saying(answer("200 OK", "", "{}"));
+    let home = home_with(&provider.address());
+    let _kernel = start(&home);
+    keep_key(&home);
+    let token = submit(&mut system(&home), RUN, json!({}));
+    let mut mine = worker(&home, &token);
+    let say = |cost: Value| {
+        let mut file = models(&provider.address());
+        if !cost.is_null() {
+            file["providers"][0]["models"][0]["most_tokens_per_picture"] = cost;
+        }
+        home.config("models.json", &file.to_string());
+    };
+    let data = "QUJD".repeat(5_000);
+    let text = json!({"type": "text", "text": "Τι δείχνει;"});
+    let of_the_person = |count: usize| {
+        let mut parts = vec![text.clone()];
+        parts.extend((0..count).map(|_| picture(&data)));
+        with(
+            question("a"),
+            "messages",
+            json!([{"role": "user", "content": parts}]),
+        )
+    };
+    let of_a_tool = with(
+        question("a"),
+        "messages",
+        json!([
+            {"role": "user", "content": "Δες το."},
+            {"role": "assistant", "content": null, "tool_calls": [
+                {"id": "c1", "type": "function", "function": {"name": "read", "arguments": "{}"}}]},
+            {"role": "tool", "tool_call_id": "c1", "content": [text.clone(), picture(&data)]},
+        ]),
+    );
+    let mut sent = |body: &Value, tokens: usize| {
+        let entry = reserve(&home, RUN, json!({"tokens_high": tokens}));
+        let wish = with(ask(RUN, &entry), "body", body.clone());
+        let begun = mine.call("provider.open_request", wish);
+        if begun.get("error").is_some() {
+            return (None, begun.to_string());
+        }
+        end_of(&mut mine, RUN, begun)
+    };
+
+    // As the file is today: nobody has said it.
+    let (status, why) = sent(&of_the_person(1), 1_000_000);
+    assert_eq!(status, None, "{why}");
+    assert!(why.contains("has no price for a picture"), "{why}");
+
+    // Its data costs nothing by its length, and each picture what the owner has written.
+    say(json!(EACH));
+    for (body, count) in [
+        (of_the_person(1), 1),
+        (of_the_person(10), 10),
+        (of_a_tool, 1),
+    ] {
+        let words = body.to_string().len() - count * data.len();
+        let exact = words.div_ceil(3) + count * EACH + 100;
+        let (status, why) = sent(&body, exact - 1);
+        assert_eq!(status, None, "{count}");
+        assert!(
+            why.contains("ERR_DENIED") && why.contains("are allowed"),
+            "{why}"
+        );
+        assert_eq!(sent(&body, exact).0, Some(200), "{count}");
+        let got: Value = serde_json::from_slice(&provider.got().pop().unwrap().body).unwrap();
+        assert_eq!(got, body, "{count}");
+    }
+    assert_eq!(provider.got().len(), 3);
+
+    // One that the provider would have to fetch, and one that can hold a program, go to nobody.
+    for url in [
+        "https://pictures.example/a.png",
+        "data:image/svg+xml;base64,QUJD",
+        "data:image/png,QUJD",
+    ] {
+        let strange = json!([{"type": "image_url", "image_url": {"url": url}}]);
+        let body = with(
+            question("a"),
+            "messages",
+            json!([{"role": "user", "content": strange}]),
+        );
+        let (status, why) = sent(&body, 1_000_000);
+        assert_eq!(status, None, "{url}");
+        assert!(why.contains("a picture must be inline"), "{url}: {why}");
+    }
+
+    // A number that is none closes the whole file, as every wrong setting does.
+    for wrong in [json!(0), json!(-1), json!(1.5), json!("1600"), json!(true)] {
+        say(wrong.clone());
+        let (status, why) = sent(&question("a"), 1_000_000);
+        assert_eq!(status, None, "{wrong}");
+        assert!(why.contains("ERR_SETTINGS_INVALID"), "{wrong}: {why}");
+    }
+    say(Value::Null);
+    let (status, why) = sent(&of_the_person(1), 1_000_000);
+    assert_eq!(status, None, "{why}");
+    assert_eq!(provider.got().len(), 3);
+}
