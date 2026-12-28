@@ -26,24 +26,29 @@ asks before it starts one.
   run: list,
 };
 
-interface Row {
+export interface Row {
   readonly name: string;
   readonly kind: "program" | "address";
   readonly where: "your own" | "of the project";
   readonly origin?: string;
 }
 
-async function list(invocation: Invocation): Promise<ExitCode> {
-  const { given, output, kernel, look } = invocation;
-  const found = await chooseProject(invocation, textOf(given, "project"), "");
-  const [setup, own] = [await readProject(found.ref.root), await readOwn(kernel.appHome)];
+/** The servers that a run of the project would start, in the order of a run, each as a person may see it. */
+export async function serverRowsOf(projectRoot: string, appHome: string): Promise<Row[]> {
+  const [setup, own] = [await readProject(projectRoot), await readOwn(appHome)];
   const mine = new Set(own.servers.map(({ settings }) => settings.name));
-  const rows: Row[] = [
+  return [
     ...own.servers.map(({ settings }) => rowOf(settings, "your own")),
     ...setup.servers
       .filter(({ settings }) => !mine.has(settings.name))
       .map(({ settings }) => rowOf(settings, "of the project")),
   ];
+}
+
+async function list(invocation: Invocation): Promise<ExitCode> {
+  const { given, output, kernel, look } = invocation;
+  const found = await chooseProject(invocation, textOf(given, "project"), "");
+  const rows = await serverRowsOf(found.ref.root, kernel.appHome);
   output.result({ servers: rows }, () => text(rows, look));
   return EXIT.success;
 }
@@ -54,7 +59,7 @@ function rowOf(settings: ServerSettings, where: Row["where"]): Row {
   return { name: settings.name, kind: "address", where, origin: new URL(settings.url).origin };
 }
 
-function text(rows: readonly Row[], look: Look): string {
+export function text(rows: readonly Row[], look: Look): string {
   if (rows.length === 0)
     return "No MCP server is set up. Your own are in config/mcp.json of the app folder, the project's in .mcp.json.";
   const lines = rows.map(({ name, kind, where, origin }) =>
