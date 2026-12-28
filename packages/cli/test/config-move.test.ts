@@ -102,6 +102,19 @@ describe("config export", () => {
     expect(has(room, "mine.json")).not.toContain("Όλυμπος");
   });
 
+  it("takes your themes and styles along, and not which conversation has which style", async () => {
+    put(old, "config/themes/paper.json", '{ "background": "light" }');
+    put(old, "config/styles/letter.md", "Γράψε σαν γράμμα.\n");
+    put(old, "config/chosen-styles/standard", "letter\n");
+    put(old, "config/chosen-styles/session-1", "short\n");
+    const { files } = (await pack("--json")).json() as { files: string[] };
+    expect(files).toEqual([
+      "config/chosen-styles/standard",
+      "config/styles/letter.md",
+      "config/themes/paper.json",
+    ]);
+  });
+
   it("leaves out a file with what looks like a key, a link and what is no text, and names each", async () => {
     used();
     const key = ["sk", "live", "4f9aQ2mZx81LpT7vB3nK"].join("-");

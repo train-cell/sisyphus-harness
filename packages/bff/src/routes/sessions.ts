@@ -2,6 +2,7 @@
  * Sessions: the list, one session, a new one, a message to it, and a stop of its run (plan Appendix C). The kernel keeps the sessions
  * in its ledger, which belongs to the system principal. A server without that connection, or without the port for a message, says so.
  */
+import { NO_MODEL } from "../accounts.ts";
 import { textIn } from "../body.ts";
 import { namesOf } from "../conversation-names.ts";
 import { ApiError, badRequest, notFound } from "../errors.ts";
@@ -40,12 +41,13 @@ export function sessionRoutes(app: App, server: Server): void {
         const { sessions } = await read(systemOf(server), (kernel) =>
           kernel.call("ledger.session_list", asked),
         );
-        // Nobody has talked in the session of a trial, so it takes no place of one that a person knows. Only the job works in the
+        // Nobody has talked in the session of a trial or of an account, so it takes no place of one that a person knows. Only the job works in the
         // conversation of a job: a message there is refused, and what a job does is not for a phone. A question beside a task (`/aside` in
         // the terminal) has such an ID.
         return sessions.filter(
-          ({ surface, session_id }) =>
+          ({ surface, session_id, model_profile }) =>
             surface !== "eval" &&
+            model_profile !== NO_MODEL &&
             !session_id.startsWith("aside-") &&
             !out.has(session_id) &&
             (session.device === null || surface !== "cron"),

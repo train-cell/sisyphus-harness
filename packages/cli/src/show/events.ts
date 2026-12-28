@@ -10,6 +10,7 @@ import { duration, fit, hung, type Look } from "./look.ts";
 import { nearIn, nearText } from "./near.ts";
 import { checkLine } from "./receipt.ts";
 import { reviewLine } from "./reviewed.ts";
+import { exact } from "./spoken.ts";
 import { boardLine, helperLine } from "./team.ts";
 
 export type RunEvent = ContractTypes["RunEvent"];
@@ -68,8 +69,11 @@ export class EventLines {
     const payload = said as Payload;
     const { width, bad, warn, quiet } = this.#look;
     switch (type) {
-      case "tool_start":
-        return fit(`· ${textOf(payload.summary) || textOf(payload.tool)}`, width);
+      case "tool_start": {
+        const call = fit(textOf(payload.summary) || textOf(payload.tool), width - 2);
+        // What a command is, a screen reader reads sign by sign.
+        return `· ${this.#look.speaks === true ? exact(call) : call}`;
+      }
       case "tool_result": {
         if (payload.ok === true) return null;
         if (this.#told > 0 && NOBODY_ALLOWED.has(textOf(payload.code))) {

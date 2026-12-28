@@ -59,7 +59,7 @@ export const WORDS: Readonly<Record<Language, Words>> = {
       },
     },
     tooLarge:
-      "the editor has sent a message of more than 1 MB, and nothing after it can be read. Start it again, and name a large file instead of putting it into the prompt",
+      "the editor has sent a message of more than 16 MB, and nothing after it can be read. Start it again, and name a large file instead of putting it into the prompt",
   },
   el: {
     done: "Η δουλειά ολοκληρώθηκε",
@@ -90,6 +90,6 @@ export const WORDS: Readonly<Record<Language, Words>> = {
       },
     },
     tooLarge:
-      "ο επεξεργαστής έστειλε μήνυμα πάνω από 1 MB και τίποτα μετά από αυτό δεν διαβάζεται. Ξεκίνα τον ξανά, και γράψε το όνομα ενός μεγάλου αρχείου αντί να το βάλεις στο μήνυμα",
+      "ο επεξεργαστής έστειλε μήνυμα πάνω από 16 MB και τίποτα μετά από αυτό δεν διαβάζεται. Ξεκίνα τον ξανά, και γράψε το όνομα ενός μεγάλου αρχείου αντί να το βάλεις στο μήνυμα",
   },
 };

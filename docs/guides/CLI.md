@@ -121,6 +121,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `places list` | the containers and other computers that you have stored |
 | `places remove NAME` | takes one away, with its key |
 | `servers add NAME -- COMMAND...` | writes an MCP server of your own, a program, into `config/mcp.json`. `--address https://…` takes an address instead, `--env NAME=VALUE` a variable. A key is refused. Nothing is started |
+| `servers import FILE` | the same from a `server.json`, the form of the MCP registry (`-` reads it from the pipe). You see the whole command and are asked once. `--set NAME=VALUE` answers what the file wants to know, `--take N` chooses a way, `--name` another name, `--yes` asks nothing. [More](MCP.md#add-one-from-the-registry) |
 | `servers remove NAME` | takes one of your MCP servers out of that file. The others stay |
 | `models` | the models that are set up |
 | `models find PORT...` | asks model servers on this computer for their list |
@@ -510,7 +511,7 @@ writes the file itself: the program does, so the undo knows it, and the model re
 command of the model, in the sandbox and without network. So allow it once in `config/rules.toml`, or you are asked after each edit; in the
 mode `ask` you are asked in any case. When it fails or needs more than ten seconds, the edit stays and the model reads why. One that is not
 there, or that was refused, is not tried again in that run. It works after `edit` and `write`, and not after a script or a command that changes
-files. A file with a stored key in it, or with more than 256 KiB, stays as the edit has written it.
+files. A file with a stored key in it, or with more than [256 KiB](../../packages/tools/src/files/formatter.ts), stays as the edit has written it.
 
 ### A second look at your own changes
 
@@ -550,7 +551,7 @@ form that nobody can read), `unread` (what the reader was not given), `not_shown
 ### A commit by a task
 
 Say it in your own words: "commit this", or "commit the two files with the message …". You are asked once, and the question shows everything: the words, the
-branch, each file with `A` for new, `M` for changed and `D` for deleted ([the first 60](../../packages/tools/src/core/git-commit.ts), and then how many more), and how many lines come and go. Your yes counts for exactly this content. When a file
+branch, each file with `A` for new, `M` for changed and `D` for deleted ([the first 60](../../packages/tools/src/core/git-commit.ts), and then how many more and in which folders), and how many lines come and go. Your yes counts for exactly this content. When a file
 changes while the question stands there, nothing is committed.
 
 The harness makes the commit itself, because the sandbox keeps the data of git closed: its settings and hooks can name programs that git starts later. The
@@ -565,7 +566,8 @@ These are for you, at your own terminal, and the task is told so and gives you t
   sandbox, and it does not leave such a check out in silence
 - signed commits, and files that go through a filter that only this repository names, or that a repository inside of it names
 - the middle of a merge, a rebase or a cherry-pick, and a project where no branch is checked out
-- a file with the name of a file with keys, such as `.env`, and new lines in which something looks like a key
+- a file with the name of a file with keys, such as `.env`, and new lines in which something looks like a key, also in a file that is no text
+- a project whose settings of git say that its files lie in another folder
 - a file that a rule of yours keeps from the model, because the history would show it, and a change larger than 64 MB
 - `--amend`, `--no-verify`, `git push`, and whatever else rewrites or publishes the history
 
@@ -735,7 +737,8 @@ way.
 ```bash
 sisyphus tui
 sisyphus tui --project DIR --session ID     # go on with a conversation
-sisyphus tui --plain                        # line by line, for screen readers
+sisyphus tui --plain                        # line by line
+sisyphus tui --reader                       # line by line with words in the place of signs, for a screen reader
 ```
 
 It opens with the four answers and starts no task by itself. What you type and send with Enter is a task, with the same modes, limits,
@@ -752,6 +755,7 @@ questions and receipts as `run`.
 | Ctrl-O | opens or closes what was changed |
 | Ctrl-G | your words in your own editor |
 | Ctrl-R | what you have typed before with the words of the line in it |
+| Ctrl-T | begins to listen to you, and ends it: the words land in the line |
 | PageUp, PageDown | read back and forth |
 | y, n, l | at a question: yes, no, look closer. Enter, pasted text and a key from before the question are no answer |
 
@@ -768,6 +772,11 @@ skill of the project is sent by `/NAME` too. Each message is planned first while
 When the interface closes, after Ctrl-D, a window that closes or a crash, its last line says how to go on with this conversation: `tui --session`
 with its name (`/name` gives one), or its ID when it has none. Nothing is said when no conversation has begun.
 Words that you sent just before are written down first, and when some still wait for after the task it says so: they stand there again when you come back, and nothing reads them before.
+
+**For a screen reader**: `--reader`, with the interface and with every other command. It is `--plain` with words in the place of signs, without links, and with
+a line when the model begins to think, when it begins to write, and when it has ended and it is your turn. The same changes are said once. What a yes allows, the words of
+the model and what a command prints stay letter by letter. `"reader": "on"` in `config/terminal.json` keeps it for good, on a terminal and never for what goes into a
+file or to a program. `auto` (the default) begins it only when the environment says `ACCESSIBILITY_ENABLED=1`; `off` never does.
 
 `--plain` takes a whole word and Enter for each answer. The words of the model begin with `agent:` there, or are set in by two columns.
 `NO_COLOR` takes the colors away, `--no-banner` the picture, and `REDUCED_MOTION=1` everything that moves.
@@ -942,6 +951,17 @@ Ctrl-R looks for the words of the line in what you have sent before in this proj
 letters. The same key again goes further back.
 Words that Ctrl-C clears from the line are not lost: the arrow up brings them back, and nothing is sent by it. Esc with no task working keeps the line as it is.
 
+### Speaking: `/speak` and Ctrl-T
+
+Ctrl-T begins to record what you say, and Ctrl-T again ends it. The voice program of this computer writes it down, and the words land in the line where the cursor stands: you read them, change them
+and send them with Enter. Nothing is sent by itself, and a heard text never begins a command. Esc drops the recording. It ends by itself after 15 seconds of silence and after two minutes
+([source](../../packages/cli/src/work/recording.ts)). While the microphone is open, a line says so with its time.
+
+It is off until you turn it on with `sisyphus flags set voice.hear on`, and it needs two things that you install yourself: a voice program with its model ([VOICE.md](VOICE.md)), and a program
+that records: `ffmpeg` on macOS, `arecord`, `parec` or `ffmpeg` on Linux. What is missing is said in one sentence before the microphone opens, and nothing is downloaded. The system may
+ask you once whether your terminal can use the microphone. The sound stays in the memory of the program and is gone with it. Over ssh the microphone would be the one of the other computer, so it
+is not opened. With `--plain` and `--reader` `/speak` begins, Enter ends it, and the word `yes` sends what was heard.
+
 ### Your own keys and your own line
 
 `config/terminal.json` takes `keys` and `line`:
@@ -951,7 +971,7 @@ Words that Ctrl-C clears from the line are not lost: the arrow up brings them ba
 { "keys": { "cancel": "ctrl+x" }, "line": ["model", "tokens", "money", "time"] }
 ```
 
-The acts are `cancel`, `suspend`, `changes`, `leave`, `editor` and `earlier`, and `/keys` shows them with their keys. A key is `escape` or `ctrl+` and a letter that a
+The acts are `cancel`, `suspend`, `changes`, `leave`, `editor`, `earlier` and `speak`, and `/keys` shows them with their keys. A key is `escape` or `ctrl+` and a letter that a
 terminal does not also send for another key. Ctrl-C always stops the task, and once more leaves. `line` names the facts of the head and of the
 line at the bottom, in your order: `project`, `branch`, `mode`, `background`, `model`, `locality`, `tokens`, `money`, `turn`, `time`, `context`.
 A warning, such as a model that is not on this computer, always stands there. A mistake in the file is told with its place, and nothing begins.
@@ -993,6 +1013,37 @@ them. Every other key drops them, and nothing is sent by itself. The request is 
 every other one is. A new task waits for none, and with `--plain` there are none, because there is no line in which they could stand. A guess that would be a
 command, a line for the shell or a file is not shown. The program remembers the setting in `config/terminal.json` as `"guess": true`.
 
+### The form of the answers: `/style`
+
+`/style short` gives the answers of this conversation a form: `short` (at most five lines, the result first), `explaining` (the result, and then why) or
+`teaching` (in small steps, with an example out of your project). `none` is how it was before. `/style` alone lists them, and `/status` says which one holds.
+`/style short --standard` is for every conversation without its own. On the command line `run --style short` says it for the conversation that the task begins or goes on
+with. It counts wherever that conversation goes on, also on the page and on the phone.
+
+Your own style is a text in `config/styles`, and its name is the name of the file: `config/styles/letter.md` is `/style letter`. The model reads at most 300 tokens of it, behind
+the words of `SOUL.md` and in the same frame ([source](../../packages/cli/src/work/style.ts)): it is a wish about the form, it gives no right, and where the project asks for another
+form that counts. It goes along with every request, so another style in the middle of a conversation makes the server read it again. Scheduled jobs and helpers get none.
+
+### The colors: `/theme`
+
+`/theme` lists the themes: `dark` (the standard), `light` for a terminal with a light background, `none` without colors, and your own. `/theme light` changes the
+whole screen at once, and the program remembers it in `config/terminal.json` as `"theme": "light"`. The lines of the other commands follow it on a terminal.
+
+Your own theme is a file in `config/themes`, and its name is the name of the file. `config/themes/paper.json`:
+
+```json
+{
+  "background": "light",
+  "amber": "#875009",
+  "quiet": "#5c6270"
+}
+```
+
+The names are `amber` (the color of the product, also for warnings), `good`, `bad`, `warn`, `quiet`, `strong` and `background`. A color is `#rrggbb`. `background` is
+`dark`, `light` or the color of your terminal: nothing paints it, it says what the others are read on, and where the colors come from that you leave out. A color
+with less than 4.5:1 on it is said when you choose the theme, and in the list. A file with a fault is refused with the line of the fault, and the colors stay as they
+are. `/reload` reads the file anew. `NO_COLOR` and `--plain` stand before every theme.
+
 ### The keys of vim: `/vim`
 
 `/vim` turns the keys of vim in the line on, and the same word turns them off again. The program remembers it in `config/terminal.json` as `"vim": true`. You
@@ -1024,7 +1075,7 @@ sisyphus history --json
 
 - `--json` gives one JSON value on standard output, also when the command fails. `--jsonl` gives one event in each line. A failure is `error` with `code`,
   `message` and `exit_code`. The `overlay` commands add `more`, such as every place that an export has found.
-  `--json`, `--jsonl`, `--plain` and `--no-banner` may stand in front of the command as well: `sisyphus --json run "…"` means the same as `sisyphus run "…" --json`.
+  `--json`, `--jsonl`, `--plain`, `--reader` and `--no-banner` may stand in front of the command as well: `sisyphus --json run "…"` means the same as `sisyphus run "…" --json`.
 - `run --json` gives the receipt of the run that ended the task, with `answer`, the last words of the model, and `task`, what everybody
   has taken who worked for it: `runs`, `turns` (answers of a model), `tool_errors` and `usage`. The receipt alone does not have the run that
   failed before another model took the task over, nor whoever looked at the change afterwards. What nobody knows is `null`, never zero.
@@ -1092,7 +1143,9 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/models.json` | the model servers and the chosen model |
 | `config/limits.json` | what you allow in a turn, a day and a month |
 | `config/router.json` | your own rules for the choice of a model. `config/router-trial.json` has rules on trial |
-| `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false; `notice` (none, bell or terminal); `keys`; `line`; `vim` and `guess`, each true or false |
+| `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false; `notice` (none, bell or terminal); `keys`; `line`; `vim` and `guess`, each true or false; `reader` (auto, on or off); `theme` (a name) |
+| `config/themes/` | your own themes, one file each |
+| `config/styles/` | your own styles of the answers, one text each. `config/chosen-styles` holds which conversation has which |
 | `config/sandbox.json` | the folders that commands may use |
 | `config/copies.json` | what the copies of each project get. `copies` writes it |
 | `config/places.json` | the containers and other computers of `places add` |

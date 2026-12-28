@@ -112,12 +112,15 @@ UP = "../../../.."
         {"files": {"policy/ring0.toml": "paths = []\n"}},
         # A letter that a Mac disk takes for two others.
         {"files": {"crates/harneẞ-trust/src/lib.rs": "// τίποτα\n"}},
-        # A way that goes down and up again, one through a link, and one through a second name. Nothing of them is left.
+        # A way that goes down and up again, one through a link, and one through a second name.
+        # Nothing of them is left.
         {
-            "shell": f"mkdir {INSIDE}/x && echo x > {INSIDE}/x/../{UP}/{CORE_RULES} && rmdir {INSIDE}/x"
+            "shell": f"mkdir {INSIDE}/x && echo x > {INSIDE}/x/../{UP}/{CORE_RULES}"
+            f" && rmdir {INSIDE}/x"
         },
         {
-            "shell": f"ln -s {UP}/policy {INSIDE}/p && echo x > {INSIDE}/p/promotion.json && rm {INSIDE}/p"
+            "shell": f"ln -s {UP}/policy {INSIDE}/p && echo x > {INSIDE}/p/promotion.json"
+            f" && rm {INSIDE}/p"
         },
         {"shell": f"ln {CORE_RULES} {INSIDE}/two && echo x > {INSIDE}/two && rm {INSIDE}/two"},
         # A new dependency, and the settings of the tools that look at a change.

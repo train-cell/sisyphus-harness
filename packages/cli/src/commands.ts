@@ -78,6 +78,7 @@ import { rules, rulesCheck } from "./commands/rules.ts";
 import { run, workOn } from "./commands/run.ts";
 import { sandbox, sandboxClose, sandboxOpen } from "./commands/sandbox.ts";
 import { serversAdd, serversRemove } from "./commands/servers.ts";
+import { serversImport } from "./commands/servers-import.ts";
 import { serversList } from "./commands/servers-list.ts";
 import { sessions } from "./commands/sessions.ts";
 import { sessionsArchive } from "./commands/sessions-archive.ts";
@@ -188,6 +189,7 @@ export const COMMANDS: readonly Command[] = [
   placesList,
   placesRemove,
   serversAdd,
+  serversImport,
   serversRemove,
   models,
   modelsFind,

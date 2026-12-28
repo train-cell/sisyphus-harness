@@ -5,6 +5,7 @@
  */
 import { byForm, oneLine } from "@harness/tools";
 import { type Language, languageOf } from "../history/language.ts";
+import { type Palette, TONES, type ToneName } from "../show/palette.ts";
 import type { Desk } from "./desk.ts";
 import { keyName, type TerminalSettings } from "./settings.ts";
 import type { OwnText } from "./slash.ts";
@@ -17,7 +18,7 @@ export interface Changed {
   readonly isLater: boolean;
 }
 
-const LATER: ReadonlySet<string> = new Set(["mouse", "banner"]);
+const LATER: ReadonlySet<string> = new Set(["mouse", "banner", "reader"]);
 
 export function changesOf(before: TerminalSettings, now: TerminalSettings): Changed[] {
   const [old, fresh] = [flat(before), flat(now)];
@@ -33,6 +34,18 @@ const flat = ({ keys, line, ...rest }: TerminalSettings): Record<string, string>
   ...Object.fromEntries(Object.entries(keys).map(([act, key]) => [`keys.${act}`, keyName(key)])),
   line: line.join(" "),
 });
+
+/** A theme keeps its name when its file gets other colors. */
+export function colorChanges(before: Palette | null, now: Palette | null): Changed[] {
+  if (before === null || now === null || before.name !== now.name) return [];
+  const text = (palette: Palette, name: ToneName) => `${name} ${palette[name]?.hex ?? "–"}`;
+  return TONES.filter((name) => before[name]?.hex !== now[name]?.hex).map((name) => ({
+    name: `theme ${now.name}`,
+    before: text(before, name),
+    now: text(now, name),
+    isLater: false,
+  }));
+}
 
 const WORDS = {
   en: {

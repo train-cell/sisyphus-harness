@@ -65,12 +65,16 @@ export async function signIn(page: Page, url: string, code: string): Promise<voi
 /** The choices of a person who was here before. */
 export async function prefers(
   context: BrowserContext,
-  { theme = "dark", language = "en" }: { theme?: string; language?: string },
+  {
+    theme = "dark",
+    language = "en",
+    ...more
+  }: { theme?: string; language?: string; order?: "name" | "weight" },
 ): Promise<void> {
   await context.addInitScript(
     // The empty page before the first one has no place to keep anything, and neither has a preview.
     (kept) => location.protocol === "http:" && self === top && localStorage.setItem("layout", kept),
-    JSON.stringify({ theme, language }),
+    JSON.stringify({ theme, language, ...more }),
   );
 }
 

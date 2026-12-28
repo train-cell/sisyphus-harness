@@ -2,9 +2,11 @@
  * A commit that a task makes (plan Appendix B, sandbox: "The kernel makes the commit"; D164). The project, git, the kernel and the run are real,
  * and the model is played. The sandbox keeps the data of git closed, so the harness itself makes a plain commit, after the yes of a person.
  */
+import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { GitCommits } from "../src/work/commit.ts";
 import { bash, Workshop } from "./support/workshop.ts";
 
 let shop: Workshop;
@@ -254,23 +256,33 @@ describe("a commit of a task", () => {
     expect(git("status", "--porcelain")).toBe("?? new.txt");
   });
 
-  it("is asked about again when the person has taken it back: a yes counts for one commit", async () => {
-    const same = "git add -A && git commit -m same";
-    await scene(same, ["git tag x", same]);
-    put("a.txt", "δύο\n");
-    const before = git("rev-parse", "HEAD");
-    const takenBack = () => {
-      expect(git("log", "-1", "--format=%s")).toBe("same");
-      shop.git("reset", "--quiet", "--soft", before);
-      return "y";
-    };
-    await run(sits([ASKS, "y"], [ASKS, takenBack], [ASKS, "n"]));
-    expect(git("reflog", "--format=%gs", "main").split("\n").slice(0, 2)).toEqual([
-      expect.stringContaining("reset"),
-      "commit: same",
-    ]);
-    expect(git("rev-parse", "HEAD")).toBe(before);
-  });
+  it.each(["true", "false"])(
+    "is asked about again when the person has taken it back: a yes counts for one commit (a record of the moves: %s)",
+    async (kept) => {
+      const same = "git add -A && git commit -m same";
+      await scene(same, ["git tag x", same]);
+      shop.git("config", "core.logAllRefUpdates", kept);
+      if (kept === "false") rmSync(shop.inProject(".git/logs"), { recursive: true });
+      put("a.txt", "δύο\n");
+      const before = git("rev-parse", "HEAD");
+      const takenBack = () => {
+        expect(git("log", "-1", "--format=%s")).toBe("same");
+        shop.git("reset", "--quiet", "--soft", before);
+        return "y";
+      };
+      let third = 0;
+      const no = () => {
+        third += 1;
+        return "n";
+      };
+      await run(sits([ASKS, "y"], [ASKS, takenBack], [ASKS, no]));
+      expect(third).toBe(1);
+      expect(git("reflog", "--format=%gs", "main").split("\n").slice(0, 2)).toEqual(
+        kept === "true" ? [expect.stringContaining("reset"), "commit: same"] : [""],
+      );
+      expect(git("rev-parse", "HEAD")).toBe(before);
+    },
+  );
 
   it("takes a file with keys out of git, which is no reason to refuse", async () => {
     await scene("git add -A && git commit -m 'without the keys'");
@@ -422,12 +434,85 @@ describe("a commit of a task", () => {
     }
   });
 
-  it("finds a key in each new line, whatever the line begins with", async () => {
+  it("starts no program of a repository that only one of its own steps makes a part of the project", async () => {
+    const server = await scene("git add inside && git add -u && git commit -m x");
+    mkdirSync(shop.inProject("inside"));
+    const at = ["-C", shop.inProject("inside")];
+    shop.git(...at, "init", "--quiet", "-b", "main");
+    shop.git(...at, "config", "user.name", "x");
+    shop.git(...at, "config", "user.email", "x@example.org");
+    put("inside/.gitattributes", "*.txt filter=evil\n");
+    put("inside/s.txt", "1\n");
+    shop.git(...at, "add", "-A");
+    shop.git(...at, "commit", "--quiet", "-m", "x");
+    const ran = shop.inProject("../ran-new");
+    shop.git(...at, "config", "filter.evil.clean", `touch '${ran}'; cat`);
+    put("inside/s.txt", "2\n");
+    put("a.txt", "δύο\n");
+    await run(sits([ASKS, "n"]));
+    expect(existsSync(ran)).toBe(false);
+    expect(heard(server)).toMatch(/inside.*names a program.*user.*terminal/su);
+    expect(git("status", "--porcelain")).toBe("M a.txt\n?? inside/");
+  });
+
+  it("takes no files of another folder, whatever the settings of git say about their place", async () => {
     const server = await scene("git add -A && git commit -m x");
-    put("b.txt", `one\n++ key = "sk-ant-api03-${"aB3".repeat(31)}AA"\n`);
+    mkdirSync(shop.inProject("../letters"));
+    put("../letters/private.txt", "mine\n");
+    shop.git("config", "core.worktree", shop.inProject("../letters"));
+    await run(sits([ASKS, "n"]));
+    shop.git("config", "--unset", "core.worktree");
+    expect(heard(server)).toMatch(/another folder.*user.*terminal/su);
+    expect(heard(server)).not.toContain("private.txt");
+  });
+
+  it("goes by the filters of the whole repository when the project is a folder in it", async () => {
+    await scene("true");
+    mkdirSync(shop.inProject("part"));
+    put(".gitattributes", "part/plain.txt filter=crypt\n");
+    shop.git("config", "filter.crypt.clean", "tr a-z n-za-m");
+    put("part/plain.txt", "words that must be hidden\n");
+    const plan = { adds: [["plain.txt"]], message: "x", place: null, left: [] };
+    const looked = new GitCommits(shop.inProject("part")).look(
+      plan,
+      ".",
+      AbortSignal.timeout(60_000),
+    );
+    await expect(looked).rejects.toThrow(/plain\.txt goes through a filter/u);
+  });
+
+  it.each([
+    ["whatever the line begins with", {}, "one\n++ "],
+    [
+      "also when the project says that the file is no text",
+      { ".gitattributes": "*.txt -diff\n" },
+      "",
+    ],
+    ["also in a file that looks like no text", {}, "\0\n"],
+    ["also when two bytes make each letter", {}, null],
+  ])("finds a key in each new line, %s", async (_when, more, before) => {
+    const server = await scene("git add -A && git commit -m x");
+    for (const [name, content] of Object.entries(more)) put(name, content);
+    const line = `key = "sk-ant-api03-${"aB3".repeat(31)}AA"\n`;
+    if (before === null) writeFileSync(shop.inProject("b.txt"), line, "utf16le");
+    else put("b.txt", `${before}${line}`);
     await run(sits([ASKS, "n"]));
     expect(heard(server)).toMatch(/b\.txt.*key/su);
     expect(git("log", "-1", "--format=%s")).toBe("first");
+  });
+
+  it("takes a picture, in which any bytes stand beside each other", async () => {
+    await scene("git add -A && git commit -m picture");
+    // The same bytes each time, and as mixed as those of a picture: each digest is made of the one before it.
+    const parts: Buffer[] = [];
+    let last = Buffer.from("a picture");
+    for (let at = 0; at < 60_000; at += 1) {
+      last = createHash("sha256").update(last).digest();
+      parts.push(last);
+    }
+    writeFileSync(shop.inProject("picture.png"), Buffer.concat(parts));
+    expect((await run()).exit).toBe(0);
+    expect(git("show", "--format=%s", "--name-only")).toBe("picture\n\npicture.png");
   });
 
   it("takes no file that the rules of the person close to a task, also when nobody would see its name among many", async () => {

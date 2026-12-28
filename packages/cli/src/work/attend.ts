@@ -1,5 +1,6 @@
 /** Works on a run that has begun, and shows it: at the terminal of a person, for a program, or for nobody but the record. */
 import { stripVTControlCharacters } from "node:util";
+import type { Brought } from "@harness/acp";
 import { readOwn, readProject } from "@harness/importers";
 import { Cancelled } from "@harness/runtime";
 import { Person } from "../ask.ts";
@@ -30,6 +31,7 @@ import { LimitWaits } from "./limit-wait.ts";
 import { personaFileFor } from "./persona.ts";
 import { chooseModel, type KnownModel, meet } from "./provider.ts";
 import { tellOfRise } from "./rise.ts";
+import { styleFor } from "./style.ts";
 import { goesOverAtLimit, takeoverAfter } from "./takeover.ts";
 import { TaskServers } from "./task-servers.ts";
 import { useOfTask } from "./task-use.ts";
@@ -52,6 +54,8 @@ export interface Stage extends Lines {
   readonly sitting: Sitting;
   /** The run whose words stand in the line of the person again. */
   readonly takenBack?: string | null;
+  /** What the editor of the person has sent along with their words. */
+  readonly brought?: readonly Brought[];
 }
 
 /** What the surface of a task says about the one before it. The command line says nothing: its words were never in a line of ours. */
@@ -253,10 +257,12 @@ export async function oneRun(
       ...{ ...around, grant: job.grant, model, signal: stop.signal },
       // Only the run that speaks with the person has it. It is not a part of `around`, which each agent below the run gets too.
       persona: await personaFileFor(appHome, io.env),
+      style: await styleFor(appHome, io.env, run.session_id, note),
       setup: job.hasServers ? setup : { ...setup, servers: [] },
       own: job.hasServers ? own : { ...own, servers: [] },
       snapshots: job.snapshots !== false,
       attachments: job.attachments !== false,
+      ...(stage?.brought === undefined ? {} : { brought: stage.brought }),
       helpers: (own) => new Helpers(own, { around, env: io.env, worker: model.name }),
       goal: goalOf({ around, env: io.env, system, job }, model.name),
       ...(job.answerSchema === undefined ? {} : { answerSchema: job.answerSchema }),

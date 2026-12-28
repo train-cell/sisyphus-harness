@@ -25,8 +25,21 @@ const MOST_IN_ONE = 1 << 20;
 const MOST_LETTERS = 300;
 
 /** Words for the model and the look of the interface. They give no right: the rules, the sandbox and the questions are the same with them. */
-const FOLDERS = ["commands", "instructions", "memory", "profiles", "skills"];
-const WORDS = ["SOUL.md", "config/aliases.json", "config/terminal.json"];
+const FOLDERS = [
+  "commands",
+  "config/styles",
+  "config/themes",
+  "instructions",
+  "memory",
+  "profiles",
+  "skills",
+];
+const WORDS = [
+  "SOUL.md",
+  "config/aliases.json",
+  "config/chosen-styles/standard",
+  "config/terminal.json",
+];
 /** What allows something, names an address or starts a program. */
 const RIGHTS = [
   ...[

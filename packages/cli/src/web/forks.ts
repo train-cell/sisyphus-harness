@@ -7,6 +7,7 @@ import { kernelFor } from "../kernel.ts";
 import { carryAim } from "../work/aim.ts";
 import { askCommand } from "../work/ask-for-run.ts";
 import { lookAtFork, turnAt } from "../work/fork-look.ts";
+import { carryStyle } from "../work/style.ts";
 
 interface Said extends Omit<ForkedFiles, "copy"> {
   readonly copy: {
@@ -20,7 +21,11 @@ export function forksOf(io: Pick<Io, "env" | "interrupted">): Forks {
   const withKernel = kernelFor(io.env);
   return {
     look: (at) => withKernel((kernel) => lookAtFork(kernel, io.env, at)),
-    carry: (from, to) => withKernel(({ appHome }) => carryAim(appHome, from, to)),
+    carry: (from, to) =>
+      withKernel(async ({ appHome }) => {
+        await carryAim(appHome, from, to);
+        await carryStyle(appHome, from, to);
+      }),
     withFiles: async (at) => {
       const found = await withKernel(async (kernel) => turnAt(await kernel.system(), at));
       if (found === null) throw new UsageError("nothing of this turn was kept");
