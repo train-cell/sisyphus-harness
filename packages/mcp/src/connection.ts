@@ -271,6 +271,9 @@ export class McpConnection {
     }
     const stop = AbortSignal.any([signal, this.#closed.signal, this.#turn.signal]);
     const carried = await stoppable(this.#place.wayTo?.() ?? Promise.resolve(null), stop);
+    // Nobody is asked about a key that then would not go along.
+    if (this.settings.kind === "http" && this.settings.key !== undefined && carried === null)
+      throw new ToolError("ERR_MCP_KEY", "it wants a key, and only the kernel can add one", "none");
     const start = { isAgain: this.#hasRun, isSignedIn: carried !== null };
     const decision = await stoppable(this.#place.mayStart(start, stop), stop);
     if (!decision.allow) throw new NotAllowed(decision.code, decision.reason, "none");
@@ -303,7 +306,7 @@ export class McpConnection {
       }
       const why =
         this.#trouble ??
-        (error instanceof ToolError && error.code === "ERR_MCP_SIGN_IN"
+        (error instanceof ToolError && ["ERR_MCP_SIGN_IN", "ERR_MCP_KEY"].includes(error.code)
           ? error.message
           : `the server gives no usable answer: ${wordsOf(error)}`);
       this.#trouble = words === "" ? why : `${why}. Its last words: ${wordsOf(words.slice(-300))}`;
@@ -321,7 +324,7 @@ export class McpConnection {
       return new StreamableHttpTransport({
         url: settings.url,
         headers: { ...settings.headers },
-        fetch: boundTo(settings.name, send, onFlood),
+        fetch: boundTo(settings, send, onFlood),
         maxMessageBytes: limits.messageBytes,
       });
     }

@@ -50,7 +50,10 @@ export interface McpServersOptions extends Judges {
   readonly homes: string;
   /** Servers that are off from the beginning. The person can switch one on while the run works. */
   readonly off?: readonly string[];
-  /** The way to a server with an address when it is not the direct one: the kernel carries the messages where the person has signed in. */
+  /**
+   * The way to a server with an address when it is not the direct one: the kernel carries the messages where the person has signed in, or has
+   * named a key.
+   */
   readonly wayTo?: (settings: HttpSettings) => Promise<Fetch | null>;
   /** How a message leaves this program where the person has not signed in. Absent: directly. */
   readonly send?: Fetch;
@@ -170,9 +173,17 @@ export class McpServers {
     }
     // The same address again. Nothing of it is here, so nothing can have changed here.
     if (isAgain) return { allow: true };
-    const how = isSignedIn ? " with your sign-in" : "";
-    const summary = `Connect to the MCP server ${settings.name}${how}: ${settings.url}`;
-    return mayHappen(this.#options, { ...about, summary }, signal);
+    const { key, name, url } = settings;
+    const how =
+      key === undefined
+        ? isSignedIn
+          ? " with your sign-in"
+          : ""
+        : ` with your key ${JSON.stringify(key.name)} in the header ${key.header ?? "Authorization"}`;
+    const summary = `Connect to the MCP server ${name}${how}: ${url}`;
+    // Where a key goes is only for the person to say, and for no other model.
+    const whom = key === undefined ? undefined : "person";
+    return mayHappen(this.#options, { ...about, summary }, signal, whom);
   }
 
   status(): readonly ServerStatus[] {

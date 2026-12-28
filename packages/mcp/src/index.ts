@@ -14,6 +14,7 @@ export {
   DEFAULT_SERVER_LIMITS,
   type HttpSettings,
   isSecretName,
+  type NamedKey,
   type ProgramSettings,
   type ServerLimits,
   type ServerSettings,

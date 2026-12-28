@@ -62,6 +62,14 @@ export interface HttpSettings extends CommonSettings {
   readonly headers?: Readonly<Record<string, string>>;
   /** For a sign-in there: what the person would else say to `mcp signin` each time. */
   readonly signIn?: SignInSettings;
+  /** A stored key of the person. Its messages go through the kernel, which adds it. */
+  readonly key?: NamedKey;
+}
+
+/** The name of a stored key, and the header in which it goes. Without a header: `Authorization: Bearer`. Never the key itself. */
+export interface NamedKey {
+  readonly name: string;
+  readonly header?: string;
 }
 
 export interface SignInSettings {
@@ -72,6 +80,14 @@ export interface SignInSettings {
 
 export type ServerSettings = ProgramSettings | HttpSettings;
 
+/** As the kernel takes the name of a key. */
+const KEY_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+/** Headers that say where a message goes or where it ends, and those that each message has. The kernel refuses them too, and it decides. */
+const NOT_FOR_KEYS = [
+  ...["connection", "content-length", "content-type", "cookie", "expect", "host", "te"],
+  ...["proxy-authorization", "transfer-encoding", "upgrade", "accept", "last-event-id"],
+  ...["mcp-protocol-version", "mcp-session-id"],
+];
 const NAME = /^[A-Za-z0-9](?:[A-Za-z0-9_-]{0,30}[A-Za-z0-9])?$/;
 /** Whether a variable, a header or a part of an address with this name may hold a credential. `KEYBOARD` counts too: it costs little. */
 export const isSecretName = (name: string): boolean =>
@@ -164,9 +180,12 @@ export function settingsFrom(name: string, entry: unknown): ServerSettings | nul
   if (found.kind === "invalid") return refuse(`has wrong settings: ${found.error}`);
   if (found.config.enabled === false) return null;
   const { timeout } = found.config;
+  // A member of our own. The library keeps what it does not know.
+  const given = found.config as { readonly key?: unknown };
   const limits = typeof timeout === "number" ? { limits: { callMs: timeout } } : {};
   if (found.kind === "stdio") {
     const { command, args, env, cwd } = found.config;
+    if (given.key !== undefined) refuse("is a program, and `key` is for one with an address");
     if (cwd !== undefined) refuse("wants a folder of its own. It starts in the project");
     const settings: ServerSettings = {
       kind: "stdio",
@@ -181,16 +200,39 @@ export function settingsFrom(name: string, entry: unknown): ServerSettings | nul
   }
   const { url, headers, oauth } = found.config;
   const signIn = oauth === undefined ? null : signInOf(oauth, refuse);
+  const key = given.key === undefined ? null : keyOf(given.key, refuse);
+  if (key !== null && signIn !== null)
+    refuse("has a key and a sign-in in its file. It gets one of them");
   const settings: ServerSettings = {
     kind: "http",
     name,
     url,
     ...(headers === undefined ? {} : { headers }),
     ...(signIn === null ? {} : { signIn }),
+    ...(key === null ? {} : { key }),
     ...limits,
   };
   checkSettings(settings);
   return settings;
+}
+
+/** The member `key`. Whatever is wrong with it is not repeated: somebody can have written the key itself there. */
+function keyOf(given: unknown, refuse: (why: string) => never): NamedKey {
+  const { name, header, ...others } = (
+    typeof given === "object" && given !== null ? given : {}
+  ) as Partial<Record<string, unknown>>;
+  if (typeof name !== "string" || !KEY_NAME.test(name) || byForm(name) !== name)
+    return refuse("has no NAME of a stored key in key.name. The key itself never goes there");
+  if (Object.keys(others).length > 0) return refuse("has more in key than a name and a header");
+  if (header === undefined) return { name };
+  if (
+    typeof header !== "string" ||
+    !/^[A-Za-z0-9-]{1,64}$/.test(header) ||
+    byForm(header) !== header ||
+    NOT_FOR_KEYS.includes(header.toLowerCase())
+  )
+    return refuse("has a header in key.header that is none for a key, such as X-API-Key");
+  return { name, header };
 }
 
 /** The member `oauth`, as other clients have it too. */

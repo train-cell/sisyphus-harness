@@ -1,9 +1,9 @@
 /**
- * The MCP servers with an address at which the person has signed in (plan M8.2, H12). Their messages go through the kernel, which has the
- * token: this process never sees it.
+ * The MCP servers with an address at which the person has signed in (plan M8.2, H12), or for which they have named a stored key (D212). Their
+ * messages go through the kernel, which has the token and the key: this process never sees them.
  */
 import { readOwn, readProject } from "@harness/importers";
-import type { Fetch, HttpSettings } from "@harness/mcp";
+import type { Fetch, HttpSettings, NamedKey } from "@harness/mcp";
 import { BRAND, type KernelClient } from "@harness/protocol";
 import { carriedMessage, type RunGrant } from "@harness/runtime";
 import { ToolError } from "@harness/tools";
@@ -28,11 +28,23 @@ interface WayOptions {
 /** How a run reaches a server. It is asked at each connection, so a sign-in counts from the next one on. Null: directly, as nobody. */
 export const wayOfRun =
   ({ system, note, ...run }: WayOptions) =>
-  async ({ name, url, headers = {} }: HttpSettings): Promise<Fetch | null> => {
+  async ({ name, url, headers = {}, key }: HttpSettings): Promise<Fetch | null> => {
+    const alone = (what: string) => {
+      if (Object.keys(headers).length > 0)
+        note(`the headers of the server ${name} in its file do not go along with your ${what}`);
+    };
+    if (key !== undefined) {
+      const { is_set } = await system.call("trust.secret_status", { name: key.name });
+      if (!is_set) {
+        const why = `the server ${name} wants your key ${key.name}, and none is stored under this name: ${BRAND.command} key set ${key.name}`;
+        throw new ToolError("ERR_MCP_KEY", why, "none");
+      }
+      alone("key");
+      return throughKernel(run, name, url, key);
+    }
     const { servers } = await system.call("mcp.sign_ins", {});
     if (!servers.some(({ server, resource }) => server === name && resource === url)) return null;
-    if (Object.keys(headers).length > 0)
-      note(`the headers of the server ${name} in its file do not go along with your sign-in there`);
+    alone("sign-in there");
     return throughKernel(run, name, url);
   };
 
@@ -43,10 +55,11 @@ function throughKernel(
   run: { readonly appHome: string; readonly grant: RunGrant },
   server: string,
   resource: string,
+  key?: NamedKey,
 ): Fetch {
   return async (input, init = {}) => {
     const url = input instanceof Request ? input.url : String(input);
-    // The token is for one address, and the connection asks for no other one.
+    // The token and the key are for one address, and the connection asks for no other one.
     if (new URL(url).href !== new URL(resource).href)
       throw new ToolError("ERR_MCP_ADDRESS", "this is not the address of the server", "none");
     const { method = "GET", body = null, signal } = init;
@@ -59,7 +72,10 @@ function throughKernel(
       return await carriedMessage({
         ...run,
         ...(signal == null ? {} : { signal }),
-        message: { server, resource, way: method, headers, body: body ?? "" },
+        message: {
+          ...{ server, resource, way: method, headers, body: body ?? "" },
+          ...(key === undefined ? {} : { key }),
+        },
       });
     } catch (error) {
       if (codeOf(error) !== "ERR_SIGN_IN_NEEDED") throw error;

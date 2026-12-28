@@ -113,16 +113,20 @@ interface About {
   readonly request: ActionRequest;
 }
 
-/** Whether something may happen that is no call of a tool, for example a connection. */
+/**
+ * Whether something may happen that is no call of a tool, for example a connection. `whom`: only this one may answer, also when the rules would
+ * ask nobody.
+ */
 export async function mayHappen(
   judges: Judges,
   about: About,
   signal: AbortSignal,
+  whom?: "person",
 ): Promise<Decision> {
   const answer = await judges.kernel.check(about.request, signal);
   if (answer.verdict === "deny") return denied(answer);
-  if (answer.verdict === "allow") return { allow: true };
-  return askNow(judges, about, answer, signal);
+  if (answer.verdict === "allow" && whom === undefined) return { allow: true };
+  return askNow(judges, about, answer, signal, whom);
 }
 
 /**

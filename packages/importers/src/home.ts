@@ -568,8 +568,13 @@ function entryOf(settings: ServerSettings): object {
   const timeout = settings.limits?.callMs;
   const more = timeout === undefined ? {} : { timeout };
   if (settings.kind === "http") {
-    const { url, headers } = settings;
-    return { type: "http", url, ...(headers === undefined ? {} : { headers }), ...more };
+    const { url, headers, key } = settings;
+    return {
+      ...{ type: "http", url },
+      ...(headers === undefined ? {} : { headers }),
+      ...(key === undefined ? {} : { key }),
+      ...more,
+    };
   }
   const { command, args, env } = settings;
   return {

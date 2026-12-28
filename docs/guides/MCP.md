@@ -96,6 +96,33 @@ there within five minutes. For that time the program listens on `127.0.0.1`, on 
 - In the network of a company the messages of a run go through its proxy ([PROVIDERS.md](PROVIDERS.md)), and so do the steps of the sign-in.
 - `mcp signout` forgets the token here. The place that gave it still knows it: end it in the settings of your account there too.
 
+## Give a server your key
+
+Some servers want a key and know no sign-in. The key stays in the kernel, and the file has only its name:
+
+<!-- check: help it wants a key of yours -->
+```bash
+sisyphus key set tickets                                                  # asks for the key and shows nothing
+sisyphus servers add tickets --address https://tickets.example.com/mcp --key tickets
+sisyphus servers add tickets --address https://tickets.example.com/mcp --key tickets --header X-API-Key
+```
+
+<!-- check: parse -->
+```json
+{ "mcpServers": { "tickets": { "url": "https://tickets.example.com/mcp", "key": { "name": "tickets", "header": "X-API-Key" } } } }
+```
+
+- Without `header` the key goes as `Authorization: Bearer …`. A header with another meaning, such as `Host` or `Cookie`, takes no key.
+- **The kernel adds the key to messages to exactly this address.** For each message it reads your file again. No run, no model, no file and no record
+  has the key, and it is taken out of what the server answers.
+- **You are asked first**, and the question names the key, the header and the address. Only a person can answer it. Another key, another header or
+  another address is another question. A run that asks for something else than your file says sends nothing.
+- When no key with this name is stored, you read that before anybody is asked and before anything is sent. When the server does not take it, you read
+  that too, with the line that stores another one.
+- **Only your own file can name a key.** A server of a project (`.mcp.json`) that names one is left out, and `servers` says so.
+- A server has a key or a sign-in, and not both.
+- The server gets the key, and what it does with it is its own matter. Give it one that can do no more than you need there.
+
 ## Give tasks to this program from another agent
 
 `mcp serve` turns it around: another agent starts this program as an MCP server and gives it tasks in one project. It is off until you switch it on.
@@ -134,7 +161,7 @@ Then put the command into the MCP settings of that agent. Most of them read this
 
 ## What does not work
 
-- A server that wants a key of its own, and not a sign-in, cannot be used: these files are plain text, so a key in them is refused.
+- A key itself never stands in these files, because they are plain text: it is refused there. They have [its name](#give-a-server-your-key).
 - A sign-in is for a server with an address. A program gets none.
 - A task in the background, or in another program, keeps its servers as they were when it began.
 - Without the shelf (`tools.deferral` off) a tool that is new since the beginning of a run counts from the next one on.
