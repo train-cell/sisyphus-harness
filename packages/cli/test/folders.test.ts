@@ -13,10 +13,14 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import type { Approver, KernelAccess } from "@harness/tools";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { contractOf } from "../../runtime/test/support/contract.ts";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
-import { UNASKED } from "../src/work/checks.ts";
+import { CommandChecks, TESTS, UNASKED } from "../src/work/checks.ts";
+import { folderWord } from "../src/work/folder-gate.ts";
 import { folderWordsOf } from "../src/work/folder-words.ts";
+import { actsOf, keepAnswer } from "../src/work/folders.ts";
 import { flat } from "./support/team.ts";
 import type { Reply } from "./support/terminal.ts";
 import { Workshop, writes } from "./support/workshop.ts";
@@ -244,6 +248,79 @@ describe("the question about a folder", () => {
     };
     const silent = commands.filter(({ verdict }) => verdict === "allow");
     expect(Object.fromEntries(silent.map((one) => [one.command, one.rule_id]))).toEqual(UNASKED);
+  });
+});
+
+describe("a task that has the tests among its checks already", () => {
+  const signal = new AbortController().signal;
+  const rule_id = UNASKED["npm test"] ?? "";
+  const checkOf = (check_id: string) => ({
+    ...{ check_id, kind: "command" as const, target: "npm test" },
+    ...{ required: true, description: "tests" },
+  });
+  const taskWith = (...ids: string[]) =>
+    contractOf({
+      project: { project_id: "proj", root: shop.root, display_name: "proj" },
+      acceptance_checks: ids.map(checkOf),
+    });
+  // stands in: a person who says yes to everything. What counts here is whether they are asked at all.
+  const willing = () => {
+    let asked = 0;
+    const ask = async () => {
+      asked += 1;
+      return { yes: true } as const;
+    };
+    return { approver: { ask } satisfies Approver, times: () => asked };
+  };
+  const wordOn = (...ids: string[]) =>
+    folderWord({
+      ...{ appHome: shop.at.home, root: shop.root, language: "en" },
+      contract: taskWith(...ids),
+    });
+
+  it("hears a no that came later, and nobody is asked again", async () => {
+    await projectWith({ "package.json": PACKAGE });
+    const acts = await actsOf(shop.root);
+    await keepAnswer(shop.at.home, { root: shop.root, answer: "no", acts });
+    const { gate } = await wordOn(TESTS);
+    const { approver, times } = willing();
+    for (const verdict of ["allow", "ask"] as const)
+      expect(await gate("npm test", { verdict, rule_id }, approver, signal)).toBe(EN.saidNo);
+    expect(times()).toBe(0);
+  });
+
+  it("asks nothing when the person has named the same command", async () => {
+    await projectWith({ "package.json": PACKAGE });
+    const allowed = { verdict: "allow", rule_id } as const;
+    const { approver, times } = willing();
+    const named = await wordOn(TESTS, "named-1");
+    expect(await named.gate("npm test", allowed, approver, signal)).toBeNull();
+    expect(times()).toBe(0);
+    const { gate } = await wordOn(TESTS);
+    expect(await gate("npm test", allowed, approver, signal)).toBeNull();
+    expect(times()).toBe(1);
+  });
+
+  it("does not start them where the code has forgotten to ask", async () => {
+    await projectWith({ "package.json": PACKAGE });
+    const started: string[] = [];
+    // stands in: the kernel, whose rules allow the command. What counts here is whether it is told to start it.
+    const kernel = {
+      check: async () => ({ verdict: "allow", rule_id, reason: "a test", ring: null }),
+      command: async () => {
+        started.push("npm test");
+        throw new Error("it was started");
+      },
+    } as unknown as KernelAccess;
+    const checks = new CommandChecks({
+      ...{ contract: taskWith(TESTS), kernel, approver: willing().approver },
+      ...{ hasChanged: async () => true, triage: null, goal: null },
+    });
+    expect(await checks.run(checkOf(TESTS), signal)).toMatchObject({
+      outcome: "missing",
+      detail: expect.stringContaining("nobody has looked"),
+    });
+    expect(started).toEqual([]);
   });
 });
 
