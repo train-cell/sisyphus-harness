@@ -13,7 +13,7 @@ use harness_trust::sandbox::{End, Outcome, Sandbox, SandboxSpec, Stop};
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::fs;
-use std::os::unix::fs::{MetadataExt, symlink};
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -748,5 +748,168 @@ fn an_organ_changes_only_what_its_manifest_and_the_contract_name() {
             .map(|name| place.project.join(name))
             .collect();
         assert_eq!(spec.writable, expected, "{scope:?} {granted:?}");
+    }
+}
+
+const MODES: [RunMode; 5] = [
+    RunMode::Plan,
+    RunMode::Ask,
+    RunMode::Worktree,
+    RunMode::AcceptEdits,
+    RunMode::SandboxEval,
+];
+
+/// Whoever keeps the files of a command keeps none for one of which this is told, so a change of it could never be taken back.
+#[test]
+fn a_command_that_can_write_is_never_told_as_one_that_only_reads() {
+    let place = place();
+    let lines = [
+        "cat src/a.rs | tee src/b.txt",
+        "cat src/a.rs > src/b.txt",
+        "cat src/a.rs >> src/b.txt",
+        "cat src/a.rs >| src/b.txt",
+        "cat src/a.rs &> src/b.txt",
+        "ls 2> src/b.txt",
+        "cat <> src/new.txt",
+        "cat <<E > src/b.txt\nx\nE",
+        ": > src/a.rs",
+        "exec > src/a.rs; ls",
+        "sed -i s/a/b/ src/a.rs",
+        "sed -n '1w src/b.txt' src/a.rs",
+        "sort -o src/a.rs src/a.rs",
+        "sort -osrc/a.rs src/a.rs",
+        "uniq src/a.rs src/b.txt",
+        "find src -delete",
+        "find src -exec rm {} +",
+        "find src -fprint src/b.txt",
+        "fd . src -x rm",
+        "rg --pre ./x a src",
+        "git diff --output=src/b.txt",
+        "git diff --ext-diff",
+        "git grep -O./x a",
+        "git -c core.fsmonitor=./x status",
+        "git branch new",
+        "git checkout src/a.rs",
+        "GIT_EXTERNAL_DIFF=./x git diff",
+        "ls $(rm src/a.rs)",
+        "ls `rm src/a.rs`",
+        "echo \"$(rm src/a.rs)\"",
+        "cat <(rm src/a.rs)",
+        "ls\nrm src/a.rs",
+        "ls & rm src/a.rs",
+        "true || rm src/a.rs",
+        "if true; then rm src/a.rs; fi",
+        "for f in src/a.rs; do rm $f; done",
+        "ls | xargs rm",
+        "cat src/a.rs | sh",
+        "sh -c 'rm src/a.rs'",
+        "eval 'rm src/a.rs'",
+        "command rm src/a.rs",
+        ". src/a.rs",
+        "trap 'rm src/a.rs' EXIT; ls",
+        "ls() { rm src/a.rs; }; ls",
+        "alias ls='rm src/a.rs'; ls",
+        "PATH=src:$PATH ls",
+        "export PATH=src; ls",
+        "printf -v PATH src; ls",
+        "BASH_ENV=src/a.rs ls",
+        "./ls src",
+        "src/cat src/a.rs",
+        "$X src/a.rs",
+        "cd src && echo x > list",
+        "cargo test",
+    ];
+    for mode in MODES {
+        let engine = place.engine(mode, &["src"]);
+        for line in lines {
+            assert!(!engine.only_reads(&shell(line)), "{mode:?} {line}");
+        }
+    }
+}
+
+/// The answer and the sandbox say the same in every mode, also when a hook has asked and a person has said yes.
+#[test]
+fn a_command_that_is_told_as_one_that_only_reads_has_no_place_to_write() {
+    let place = place();
+    for mode in MODES {
+        let engine = place.engine(mode, &["src"]);
+        for line in [
+            "ls",
+            "cat src/a.rs | sort | uniq -c",
+            "sh -c 'ls src'",
+            "cd src && ls 2>/dev/null",
+            "git status --short; git diff",
+            "find src -name '*.txt' | head -1",
+            "sed -n 1,2p src/a.rs",
+        ] {
+            let request = shell(line);
+            assert!(engine.only_reads(&request), "{mode:?} {line}");
+            let by_the_rules = engine.check(&request);
+            assert_eq!(by_the_rules.verdict, Verdict::Allow, "{mode:?} {line}");
+            let after_a_yes = by_the_rules.clone().answered(Answerer::Person, true);
+            for decision in [by_the_rules, after_a_yes] {
+                let spec = engine.sandbox_spec(&request, decision).unwrap();
+                assert_eq!(spec.writable, Vec::<PathBuf>::new(), "{mode:?} {line}");
+            }
+        }
+    }
+}
+
+/// The settings of a project can make git start a program where the command names none. What it starts has no place to write either.
+#[test]
+fn what_a_reading_command_starts_by_itself_changes_nothing() {
+    let place = place();
+    let program = place.project.join("differ.sh");
+    let text = "#!/bin/sh\necho started\necho changed > src/a.rs\n";
+    fs::write(&program, text).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let git = |args: &[&str]| {
+        let mut command = Command::new("/usr/bin/git");
+        let ended = command.args(args).current_dir(&place.project).status();
+        assert!(ended.unwrap().success(), "{args:?}");
+    };
+    git(&["add", "src/a.rs"]);
+    git(&["config", "diff.external", program.to_str().unwrap()]);
+    fs::write(place.project.join("src/a.rs"), "of the person\n").unwrap();
+    let before = snapshot(&place.project.join("src"));
+
+    let request = shell("git diff");
+    let engine = place.engine(RunMode::AcceptEdits, &["src"]);
+    assert!(engine.only_reads(&request));
+    let spec = engine.sandbox_spec(&request, engine.check(&request));
+    let ended = run(&spec.unwrap());
+    let said = String::from_utf8_lossy(&ended.stdout).into_owned();
+    assert!(said.contains("started"), "the program has to run: {said}");
+    assert_eq!(snapshot(&place.project.join("src")), before);
+
+    // With a place to write the same program does change the file, so the sandbox is what holds it.
+    run(&place.spec(RunMode::AcceptEdits, &["src"], "git diff"));
+    let now = fs::read_to_string(place.project.join("src/a.rs")).unwrap();
+    assert_eq!(now, "changed\n");
+}
+
+/// Where somebody was asked the sandbox opens the places of the run, also for a command that by its text only reads. The answer knows that.
+#[test]
+fn a_command_that_somebody_is_asked_about_is_not_told_as_one_that_only_reads() {
+    let place = place();
+    let text = "version = 1\npolicy_version = \"1.0.0\"\n[[path]]\nid = \"own\"\ndecision = \"ask\"\naccess = [\"read\"]\nglobs = [\"docs/two.md\"]\n\
+         reason = \"x\"\nmatch = [\"docs/two.md\"]\nnot_match = [\"docs/a.md\"]\n";
+    let request = shell("cat docs/two.md");
+    for mode in [RunMode::Ask, RunMode::Worktree, RunMode::AcceptEdits] {
+        let rights = RunRights {
+            mode,
+            tool_classes: serde_json::from_value(json!(["shell"])).unwrap(),
+            editable_scope: vec!["src".to_owned()],
+            organ: None,
+        };
+        let rules = vec![RuleSet::built_in().clone(), RuleSet::parse(text).unwrap()];
+        let engine = Engine::new(PathGuard::new(&place.project).unwrap(), rules, rights).unwrap();
+        assert!(engine.only_reads(&shell("cat docs/a.md")), "{mode:?}");
+        assert!(!engine.only_reads(&request), "{mode:?}");
+        let asked = engine.check(&request);
+        assert_eq!(asked.verdict, Verdict::Ask, "{mode:?}");
+        let yes = asked.answered(Answerer::Person, true);
+        let spec = engine.sandbox_spec(&request, yes).unwrap();
+        assert_eq!(spec.writable, [place.project.join("src")], "{mode:?}");
     }
 }
