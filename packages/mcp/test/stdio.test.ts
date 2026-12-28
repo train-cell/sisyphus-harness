@@ -99,7 +99,7 @@ describe("a server that behaves", () => {
     const before = JSON.stringify(at.tools.tools);
     expect((await use(at, "grow")).ok).toBe(true);
     const steering = at.tools.steering();
-    let heard: readonly string[] = [];
+    let heard: readonly unknown[] = [];
     for (let tries = 0; heard.length === 0 && tries < 100; tries += 1) {
       await pause(50);
       heard = await steering();

@@ -7,6 +7,7 @@ import type {
   AssistantMessage,
   AssistantMessageEvent,
   AssistantMessageEventStream,
+  Message,
   ToolCall,
   TranscriptContext,
 } from "@earendil-works/pi-ai";
@@ -62,6 +63,8 @@ export interface ModelCall {
    * budget, so that nobody holds back money while others work. False when the run is over meanwhile.
    */
   readonly mayBegin: () => Promise<boolean>;
+  /** The conversation as it goes out: the record has only the names of its pictures. */
+  readonly filled: (messages: readonly Message[]) => Promise<Message[]>;
   /** For every attempt, when its body is written: takes the budget for it. Null when a limit leaves none, and then the run is over. */
   readonly admit: ModelRequest["admit"];
   /** Gives each attempt somebody who reads along. True: nobody wants the rest of the answer, and what came of it is taken back. */
@@ -86,8 +89,9 @@ export function streamAnswer(
   const out = createAssistantMessageEventStream();
   let last: AssistantMessage | null = null;
   // The loop puts the answer into its list while it comes in. A repeat must ask with the list as it was before.
-  const asked: TranscriptContext = { ...context, messages: [...context.messages] };
+  const before = [...context.messages];
   const work = async () => {
+    const asked: TranscriptContext = { ...context, messages: await call.filled(before) };
     let started = false;
     for (let made = 1; ; made += 1) {
       const hasPlace = !signal.aborted && (await call.mayBegin());

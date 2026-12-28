@@ -14,6 +14,7 @@ import { NOT_STOPPED, withGrace } from "./grace.ts";
 import type { ToolResultNote } from "./journal.ts";
 import { CallOrder } from "./order.ts";
 import { shorten } from "./output.ts";
+import { kept } from "./pictures.ts";
 import type {
   GateDecision,
   Inbox,
@@ -322,6 +323,7 @@ export class ToolRunner {
       content: [{ type: "text", text }],
       isError: !outcome.ok,
       timestamp: this.#options.clock.now(),
+      ...(await kept(outcome.pictures, (content) => store.keep(content))),
     };
     batch.recorded.set(callId, message);
     await journal.result(message, note);

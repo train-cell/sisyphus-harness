@@ -176,7 +176,8 @@ export function runContext(options: RunContextOptions): RunContext {
     const known = sizes.get(message);
     if (known !== undefined) return known;
     const counted = await count(JSON.stringify(message.content));
-    const size = { ...counted, tokens: counted.tokens + AROUND };
+    const pictures = (message.pictures?.length ?? 0) * (model.mostTokensPerPicture ?? 0);
+    const size = { ...counted, tokens: counted.tokens + pictures + AROUND };
     sizes.set(message, size);
     return size;
   };

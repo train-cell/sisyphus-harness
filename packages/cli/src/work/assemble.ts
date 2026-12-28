@@ -63,6 +63,7 @@ import {
   type HelperDesk,
   KernelTools,
   oncePerHost,
+  preparePicture,
   problems,
   RunTools,
   type Schema,
@@ -294,7 +295,9 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const hosts = new RunHosts();
   const around = { appHome, contract, note, hosts, hasPerson: mayAllow(options.asking.sitting) };
   const isSwitchedOn = (flag: string) => isOn(flag, model.info.id, rows);
-  const browser = await browserOf({ ...around, system }, isSwitchedOn);
+  const pictureTokens = model.info.mostTokensPerPicture;
+  const sees = pictureTokens !== undefined;
+  const browser = await browserOf({ ...around, system, sees }, isSwitchedOn);
   const web = await webOf(around, isSwitchedOn);
   const reviewed = reviewedBy(
     {
@@ -432,6 +435,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     watch: code.watch,
     onFiles: (paths) => folderRules.saw(paths),
     ...(reader === undefined ? {} : { documents: reader }),
+    ...(sees ? { pictures: preparePicture } : {}),
     ...(filters === null ? {} : { shorten: (stored, room) => filters.shorten(stored, room) }),
     ...(hooks === null ? {} : { hooks: toolHooks(hooks.hooks) }),
   });
@@ -601,6 +605,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
                 count: (text) => sizeOf(counter, text),
                 mostTokens: Math.floor(model.info.contextWindow * ATTACHED_SHARE),
                 mostBytes: settings.outputBytes,
+                ...(sees ? { pictureTokens } : {}),
               }),
             ),
           ),

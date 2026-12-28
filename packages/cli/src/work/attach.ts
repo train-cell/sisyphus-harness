@@ -11,6 +11,7 @@ import {
   type Inbox,
   SessionTrees,
   type Steering,
+  type Told,
   type ToolOutcome,
   type Values,
 } from "@harness/runtime";
@@ -80,12 +81,14 @@ export interface AttachOptions {
   readonly mostTokens: number;
   /** For one of them. */
   readonly mostBytes: number;
+  /** What one picture costs the model at most. Without it no picture goes along. */
+  readonly pictureTokens?: number;
   readonly signal: AbortSignal;
 }
 
 export interface Attached {
   /** For the model. */
-  readonly notices: readonly string[];
+  readonly notices: readonly Told[];
   /** For the person. */
   readonly said: readonly string[];
 }
@@ -112,13 +115,13 @@ export function attachedSteering(
 ): Steering {
   const looked = new Set<string>();
   let isGoalDone = goal === null;
-  const attach = async (words: string): Promise<readonly string[]> => {
+  const attach = async (words: string): Promise<readonly Told[]> => {
     const { notices, said } = await attachmentsOf(words, options);
     for (const line of said) options.note(line);
     return notices;
   };
   return async () => {
-    const told: string[] = [];
+    const told: Told[] = [];
     if (!isGoalDone && goal !== null) {
       isGoalDone = true;
       told.push(...(await attach(goal)));
@@ -141,7 +144,7 @@ export function withSteering(first: Steering | undefined, second: Steering): Ste
 
 export async function attachmentsOf(words: string, options: AttachOptions): Promise<Attached> {
   const mentions = mentionsIn(words);
-  const notices: string[] = [];
+  const notices: Told[] = [];
   const said: string[] = [];
   let left = options.mostTokens;
   let count = 0;
@@ -160,9 +163,10 @@ export async function attachmentsOf(words: string, options: AttachOptions): Prom
       continue;
     }
     const notice = noticeOf(`${HEAD}\n${found.text}`);
-    const tokens = await options.count(notice);
+    const { pictures = [] } = found;
+    const tokens = (await options.count(notice)) + pictures.length * (options.pictureTokens ?? 0);
     left -= tokens;
-    notices.push(notice);
+    notices.push(pictures.length === 0 ? notice : { text: notice, pictures });
     said.push(`attached ${found.said}, about ${tokens.toLocaleString("en")} tokens`);
   }
   return { notices, said };
@@ -172,6 +176,7 @@ export async function attachmentsOf(words: string, options: AttachOptions): Prom
 interface Found {
   readonly text: string | null;
   readonly said: string;
+  readonly pictures?: ToolOutcome["pictures"];
 }
 
 const only = (said: string): Found => ({ text: null, said });
@@ -203,7 +208,10 @@ async function lookedAt(
 
 const closed = (name: string) => `${name} is not attached: a rule closes it`;
 /** These say what the file is. The model may hear it, because it may read the file. */
-const NO_TEXT = ["ERR_FILE_BINARY", "ERR_FILE_TOO_LARGE", "ERR_PATH_KIND"];
+const NO_TEXT = [
+  ...["ERR_FILE_BINARY", "ERR_FILE_TOO_LARGE", "ERR_PATH_KIND"],
+  ...["ERR_PICTURE", "ERR_PICTURE_UNSEEN"],
+];
 /** These say to the person what is in the way, and it is no rule. */
 const NO_RULE = ["ERR_LINE_MISSING", "ERR_TOOL_UNAVAILABLE"];
 
@@ -218,11 +226,12 @@ async function file(
   let most = wanted;
   for (;;) {
     const asked = most === null ? values : { ...values, from, lines: most };
-    const { ok, code = "", text } = await options.shows(asked, options.signal);
+    const { ok, code = "", text, pictures } = await options.shows(asked, options.signal);
     if (!ok && NO_TEXT.includes(code))
       return { text: `${name}: ${text}`, said: `${name} by its name only: ${text}` };
     if (!ok)
       return only(NO_RULE.includes(code) ? `${name} is not attached: ${text}` : closed(name));
+    if (pictures !== undefined) return { text, pictures, said: `${name} (a picture)` };
     const head = /: lines (\d+)-(\d+) of (\d+)$/u.exec(text.split("\n", 1)[0] ?? "");
     const shown = head === null ? 0 : Number(head[2]) - Number(head[1]) + 1;
     const tokens = await options.count(text);

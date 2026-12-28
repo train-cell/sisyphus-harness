@@ -11,6 +11,13 @@ import {
   shortDigest,
 } from "../files/edit-format.ts";
 import type { EditWatch } from "../files/edit-watch.ts";
+import {
+  isPicture,
+  MAX_PICTURE_BYTES,
+  type PictureMaker,
+  shownOf,
+  unseen,
+} from "../files/picture.ts";
 import { judgedPlace, type Place, placeOf } from "../files/place.ts";
 import { couldReplace, removeParts, replaceFile, stale } from "../files/replace.ts";
 import {
@@ -46,6 +53,12 @@ const FRAME_BYTES = 400;
 
 const path = { type: "string", minLength: 1 };
 
+/** What `read` can do beyond text files, when the parts for it are here and the model can take it. */
+export interface ReadsMore {
+  readonly documents?: DocumentReader;
+  readonly pictures?: PictureMaker;
+}
+
 /**
  * `outputBytes`: what the model reads of one result. `read` ends its page at a whole line before that. Without `documents` a document is a
  * file that is no text.
@@ -54,15 +67,16 @@ export function readTool(
   kernel: KernelAccess,
   format: EditFormat,
   outputBytes: number,
-  documents?: DocumentReader,
+  { documents, pictures }: ReadsMore = {},
 ): Tool {
   const office = documents === undefined ? "" : "the text of a PDF or office document, ";
+  const seen = pictures === undefined ? "" : "a picture (PNG, JPEG), ";
   return {
     name: READ,
     source: CORE,
     toolClass: "read",
     changes: false,
-    description: `Shows a text file with ${format.shows} and its digest, ${office}or stored output behind an evidence:// handle. A long one comes in pages.`,
+    description: `Shows a text file with ${format.shows} and its digest, ${office}${seen}or stored output behind an evidence:// handle. A long one comes in pages.`,
     parameters: {
       type: "object",
       properties: {
@@ -90,6 +104,7 @@ export function readTool(
                 const text = await textOfDocument(place, documents, signal);
                 return page(text, values, context, outputBytes);
               }
+              if (isPicture(place.relative)) return pictureAt(place, pictures, context, signal);
               const file = await readTextFile(place);
               if (file === null) throw missing(place);
               const shown: Shown = {
@@ -114,6 +129,27 @@ export function readTool(
     },
   };
 }
+
+/** The picture itself goes beside the words, and only to a model that sees. */
+async function pictureAt(
+  place: Place,
+  pictures: PictureMaker | undefined,
+  { reader }: CallContext,
+  signal: AbortSignal,
+): Promise<Outcome> {
+  if (pictures === undefined) throw unseen();
+  if (reader === "script")
+    throw new ToolError("ERR_PICTURE", "a script sees no picture: call read by itself", "none");
+  const bytes = await readFileBytes(place, MAX_PICTURE_BYTES);
+  if (bytes === null) throw missing(place);
+  const made = await pictures(bytes, signal);
+  const from = made.was.width === made.width ? "" : `, ${sizeOf(made.was)} in the file`;
+  const text = `${place.relative}: a picture, ${sizeOf(made)} points${from}. You see it beside these words.`;
+  return { ok: true, text, pictures: [shownOf(made)] };
+}
+
+const sizeOf = ({ width, height }: { readonly width: number; readonly height: number }) =>
+  `${width} × ${height}`;
 
 /** The text of a document. It is not what stands in the file, so it has no digest and nobody can edit it. */
 async function textOfDocument(

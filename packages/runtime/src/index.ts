@@ -106,6 +106,7 @@ export {
   leadTask,
   TaskOver,
 } from "./loop/lead-task.ts";
+export type { Picture, ShownPicture } from "./loop/pictures.ts";
 export type {
   AcceptanceCheck,
   AnswerWatcher,
@@ -120,6 +121,7 @@ export type {
   StreamPiece,
   StreamWatch,
   TaskContract,
+  Told,
   ToolCall,
   ToolGate,
   ToolHost,

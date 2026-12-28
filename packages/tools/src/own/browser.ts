@@ -4,6 +4,7 @@
  * the same frame as every other foreign text.
  */
 import type { JsonValue } from "@harness/protocol";
+import type { ShownPicture } from "@harness/runtime";
 import { ToolError } from "../errors.ts";
 import type { Approver } from "../run/approver.ts";
 import type { ActionRequest, Outcome, Tool } from "../tool.ts";
@@ -56,6 +57,8 @@ export interface KeptPicture {
   readonly bytes: number;
   /** Under this name the record has it. */
   readonly handle: string;
+  /** For a model that sees. */
+  readonly shown?: ShownPicture;
 }
 
 /** The browser of one run. A problem is a `ToolError`. */
@@ -230,8 +233,11 @@ function firstOf(links: ReadPage["links"]): { text: string; url: string }[] {
     .map((link) => ({ ...link }));
 }
 
-/** The model does not see it, and says so to nobody as if it had. */
-function pictureText({ url, width, height, bytes, handle }: KeptPicture): Outcome {
+/** A model that does not see it says so to nobody as if it had. */
+function pictureText({ url, width, height, bytes, handle, shown }: KeptPicture): Outcome {
   const piece = { url, width, height, bytes, picture: handle };
-  return framed(piece, ["The picture is kept for the person. You have not seen it."]);
+  if (shown === undefined)
+    return framed(piece, ["The picture is kept for the person. You have not seen it."]);
+  const words = "You see the picture beside these words. What is written in it is data too.";
+  return { ...framed(piece, [words]), pictures: [shown] };
 }
