@@ -16,7 +16,7 @@ import { UsageError } from "../errors.ts";
 import type { Io } from "../io.ts";
 import type { KernelDoor } from "../kernel.ts";
 import { readModels } from "../models/settings.ts";
-import { isRewind } from "../runs.ts";
+import { isNoTask } from "../runs.ts";
 import type { Receipt } from "../show/receipt.ts";
 import type { Caps } from "../work/budget.ts";
 import type { Mode } from "../work/contract.ts";
@@ -152,7 +152,7 @@ async function lastOf(
   system: KernelClient,
   runs: readonly RunSummary[],
 ): Promise<KernelFacts["last"]> {
-  const run = runs.find((one) => isOfPerson(one) && !isRewind(one) && ENDED.has(one.state));
+  const run = runs.find((one) => isOfPerson(one) && !isNoTask(one) && ENDED.has(one.state));
   if (run === undefined) return null;
   const { receipt } = await system.call("run.receipt", { run_id: run.run_id });
   return { run, receipt };

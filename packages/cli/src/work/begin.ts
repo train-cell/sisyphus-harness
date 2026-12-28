@@ -18,7 +18,7 @@ import {
 } from "@harness/runtime";
 import { codeOf } from "../cause.ts";
 import { UsageError } from "../errors.ts";
-import { isRewind, limitsOf, taskOf } from "../runs.ts";
+import { isNoTask, limitsOf, taskOf } from "../runs.ts";
 import { type ContractParts, contractOf } from "./contract.ts";
 import { maySchedule } from "./flags.ts";
 import { originIn } from "./origin.ts";
@@ -250,7 +250,7 @@ export async function earlier(
   }
   const { runs } = await system.call("run.list", { session_id: session.session_id, limit: 500 });
   // A rewind has no scope, no limits and no checks that a task could go on with.
-  const works = runs.filter((run) => !isRewind(run));
+  const works = runs.filter((run) => !isNoTask(run));
   const last = works[0]?.run_id ?? (await runBefore(system, session));
   if (last === null)
     throw new UsageError("this conversation has no run, so there is nothing to go on with");

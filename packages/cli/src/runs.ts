@@ -23,6 +23,14 @@ const REWIND = "Rewind of run ";
 export const rewindGoal = (run: Pick<RunSummary, "run_id">): string => `${REWIND}${shortId(run)}`;
 export const isRewind = ({ goal }: Pick<RunSummary, "goal">): boolean => goal.startsWith(REWIND);
 
+/** A command that the person runs with `!` is a run of its own too, as a rewind is, and its goal says so (M1.9, point 2). */
+const COMMAND = "! ";
+export const isCommandOfPerson = ({ goal }: Pick<RunSummary, "goal">): boolean =>
+  goal.startsWith(COMMAND);
+/** A run that is no task of the person: a rewind, or a command that the person ran with `!`. A task goes on from a task, never from these. */
+export const isNoTask = (run: Pick<RunSummary, "goal">): boolean =>
+  isRewind(run) || isCommandOfPerson(run);
+
 const HAS_ENDED: ReadonlySet<string> = new Set([
   "succeeded",
   "failed",
@@ -77,7 +85,7 @@ export async function withoutLostAccounts<One extends Pick<RunSummary, "session_
 export async function findRun(
   kernel: KernelClient,
   typed: string,
-  wanted: (run: RunSummary) => boolean = (run) => !isRewind(run),
+  wanted: (run: RunSummary) => boolean = (run) => !isNoTask(run),
 ): Promise<string> {
   if (typed === "last") {
     // Work of the harness itself is not what a person means, however much of it came after.

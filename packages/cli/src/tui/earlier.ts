@@ -1,6 +1,6 @@
 /** Ctrl-R: what the person has typed before in this project, newest first, and what of it has the words of the line in it (extras 3). */
 import type { KernelClient } from "@harness/protocol";
-import { isRewind } from "../runs.ts";
+import { isNoTask } from "../runs.ts";
 
 const MOST = 500;
 
@@ -10,7 +10,7 @@ export async function typedBefore(
   project_id: string,
 ): Promise<readonly string[]> {
   const { runs } = await system.call("run.list", { project_id, origin_id: "user", limit: MOST });
-  return runs.filter((run) => run.parent_run_id === null && !isRewind(run)).map(({ goal }) => goal);
+  return runs.filter((run) => run.parent_run_id === null && !isNoTask(run)).map(({ goal }) => goal);
 }
 
 /** Without accents and without a difference between large and small letters. */

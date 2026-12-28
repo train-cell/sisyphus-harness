@@ -314,8 +314,8 @@ def _database(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Par
     # One that writes into a second file first cannot be opened in memory. Two numbers say so.
     whole = data[:18] + (b"\1\1" if data[18:20] == b"\2\2" else data[18:20]) + data[20:]
     with closing(sqlite3.connect(":memory:")) as held:
-        # Some builds of Python leave `deserialize` out. Then it cannot be read here, and that counts
-        # as unreadable, as a damaged database does.
+        # Some builds of Python leave `deserialize` out. Then it cannot be read here, and that
+        # counts as unreadable, as a damaged database does.
         if not hasattr(held, "deserialize"):
             raise _Closed("this Python cannot read a database in memory")
         held.deserialize(whole)

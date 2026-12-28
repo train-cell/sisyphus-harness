@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { type AcpOptions, INVALID_PARAMS, type Listed } from "@harness/acp";
 import { RequestError } from "@harness/acp/protocol";
 import type { KernelClient } from "@harness/protocol";
-import { isRewind } from "../runs.ts";
+import { isNoTask } from "../runs.ts";
 import { scopeOf } from "../work/scope.ts";
 
 /** So many at once. */
@@ -46,7 +46,7 @@ async function wordsOf(
   root: string,
 ): Promise<Omit<Listed, "sessionId"> | null> {
   const page = await system.call("run.list", { session_id, limit: MOST });
-  const runs = page.runs.filter((one) => !isRewind(one));
+  const runs = page.runs.filter((one) => !isNoTask(one));
   const [last, first] = [runs[0], runs.at(-1)];
   if (last === undefined || first === undefined) return null;
   const { contract } = await system.call("run.get", { run_id: last.run_id });

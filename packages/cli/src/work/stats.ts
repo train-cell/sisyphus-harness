@@ -6,7 +6,7 @@ import { basename } from "node:path";
 import type { ContractTypes, KernelClient, RouteRecord } from "@harness/protocol";
 import type { Counted } from "@harness/router";
 import { ASIDE } from "@harness/runtime";
-import { everyRun, hasEnded, isRewind } from "../runs.ts";
+import { everyRun, hasEnded, isNoTask } from "../runs.ts";
 import { chosenIn } from "./split.ts";
 
 type Receipt = ContractTypes["ResultReceipt"];
@@ -157,7 +157,7 @@ export async function summaryOf(
   since: string,
 ): Promise<Summary> {
   const listed = await everyRun(system, { origin_id: "user", since, limit: RUNS_AT_ONCE });
-  const own = listed.filter((run) => !isRewind(run) && !run.session_id.startsWith(ASIDE));
+  const own = listed.filter((run) => !isNoTask(run) && !run.session_id.startsWith(ASIDE));
 
   const receipts = new Map<string, Receipt>();
   for (const run of own) {

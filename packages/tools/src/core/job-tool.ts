@@ -9,18 +9,39 @@ import { visible, wholePiece } from "../text.ts";
 import type { Outcome, Tool } from "../tool.ts";
 import { CORE, JOB } from "./names.ts";
 
-const ACTIONS = ["list", "read", "stop"] as const;
+const ACTIONS = ["list", "read", "stop", "watch"] as const;
 /** A letter has at most four bytes, so a read can always give one whole letter. */
 const LEAST_READ = 4;
+const MOST_WATCH_CHARS = 500;
+
+/**
+ * What a run does with a job that the model watches: it keeps the words, and the lines of the job that have them reach the model between
+ * two of its calls. It is the run that has the messages, so a run without one cannot watch a job.
+ */
+export interface JobWatching {
+  watch(
+    jobId: string,
+    words: readonly string[],
+  ): Promise<{ readonly ok: boolean; readonly text: string }>;
+}
+
+/** The words of a watch: separated by commas, trimmed, the empty ones left out. */
+const wordsOf = (given: unknown): string[] =>
+  typeof given === "string"
+    ? given
+        .split(",")
+        .map((word) => word.trim())
+        .filter((word) => word !== "")
+    : [];
 
 /** `outputBytes` is what one result of a tool may carry, as bash has it: a read gives no more than that. */
-export function jobTool(kernel: KernelAccess, outputBytes: number): Tool {
+export function jobTool(kernel: KernelAccess, outputBytes: number, watching?: JobWatching): Tool {
   return {
     name: JOB,
     source: CORE,
     toolClass: "shell",
     changes: false,
-    description: `Lists the background jobs of this session, reads a part of the output of one (from offset, at most limit bytes and at most ${outputBytes}; the reply says where the next read begins), or stops one. Start a job with bash and background set to true.`,
+    description: `Lists the background jobs of this session, reads a part of the output of one (from offset, at most limit bytes and at most ${outputBytes}; the reply says where the next read begins), stops one, or watches one for words: watch takes the words separated by commas, and from then on the new lines of the job that have one of them reach you between your calls. Start a job with bash and background set to true.`,
     parameters: {
       type: "object",
       properties: {
@@ -28,6 +49,7 @@ export function jobTool(kernel: KernelAccess, outputBytes: number): Tool {
         job_id: { type: "string", minLength: 1 },
         offset: { type: "integer", minimum: 0 },
         limit: { type: "integer", minimum: LEAST_READ, maximum: outputBytes },
+        watch: { type: "string", maxLength: MOST_WATCH_CHARS },
       },
       required: ["action"],
       additionalProperties: false,
@@ -38,6 +60,14 @@ export function jobTool(kernel: KernelAccess, outputBytes: number): Tool {
       const jobId = typeof values.job_id === "string" ? values.job_id : null;
       if (action !== "list" && jobId === null) {
         throw new ToolError("ERR_TOOL_ARGUMENTS", `${action} needs the job_id of the job`, "none");
+      }
+      const words = action === "watch" ? wordsOf(values.watch) : [];
+      if (action === "watch" && words.length === 0) {
+        throw new ToolError(
+          "ERR_TOOL_ARGUMENTS",
+          "a watch needs at least one word, separated by commas",
+          "none",
+        );
       }
       const limit = typeof values.limit === "number" ? values.limit : outputBytes;
       if (action === "read" && limit > outputBytes) {
@@ -89,6 +119,15 @@ export function jobTool(kernel: KernelAccess, outputBytes: number): Tool {
               data: piece.text,
             };
             return { ok: true, text: `${head}\n${visible(piece.text)}`, value };
+          }
+          if (action === "watch") {
+            if (watching === undefined) {
+              return {
+                ok: false,
+                text: `job ${jobId} cannot be watched in this run: the run does not read its messages`,
+              };
+            }
+            return watching.watch(String(jobId), words);
           }
           const stopped = await kernel.jobStop(String(jobId));
           return {

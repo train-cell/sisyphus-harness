@@ -7,7 +7,7 @@ import type { ContractTypes, KernelClient, RunSummary } from "@harness/protocol"
 import { ASIDE, SessionTrees } from "@harness/runtime";
 import { UsageError } from "../errors.ts";
 import type { Language } from "../history/language.ts";
-import { findRun, isRewind } from "../runs.ts";
+import { findRun, isNoTask } from "../runs.ts";
 import { fit, type Look, localTime } from "./look.ts";
 import { receiptText } from "./receipt.ts";
 import { oddSignInLines } from "./signs.ts";
@@ -51,7 +51,7 @@ const MOST_AT_ONCE = 500_000;
 export async function sessionNamed(system: KernelClient, typed: string): Promise<string> {
   if (typed === "last") {
     // A question beside a task (`/aside`) is no conversation that a person goes back to.
-    const isTalk = (run: RunSummary) => !isRewind(run) && !run.session_id.startsWith(ASIDE);
+    const isTalk = (run: RunSummary) => !isNoTask(run) && !run.session_id.startsWith(ASIDE);
     const run_id = await findRun(system, typed, isTalk);
     return (await system.call("run.get", { run_id })).session_id;
   }

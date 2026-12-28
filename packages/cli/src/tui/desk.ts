@@ -4,7 +4,7 @@
  */
 import { resolve } from "node:path";
 import { SessionMessages } from "@harness/runtime";
-import { oneLine } from "@harness/tools/text";
+import { oneLine, visible } from "@harness/tools/text";
 import { readArguments } from "../arguments.ts";
 import { codeOf } from "../cause.ts";
 import type { Invocation } from "../command.ts";
@@ -17,13 +17,15 @@ import { giveName, idIn, readNames, takeName } from "../names.ts";
 import { type Form, withoutHome } from "../output.ts";
 import { findRun, hasEnded, shortId } from "../runs.ts";
 import type { Look } from "../show/look.ts";
+import type { Asked } from "../work/approver.ts";
 import type { Afterwards, Stage } from "../work/attend.ts";
 import type { Caps } from "../work/budget.ts";
 import { goOn, patienceOf } from "../work/go-on.ts";
+import { type Bang, bangOf, personCommand } from "../work/person-command.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
 import { Aftermath } from "./aftermath.ts";
 import { Again, againIn, clockPauses, type Pauses, pauseText } from "./again.ts";
-import { Choices } from "./choices.ts";
+import { Choices, type Last } from "./choices.ts";
 import type { Copied } from "./clipboard.ts";
 import { findConversation } from "./conversation.ts";
 import { typedBefore } from "./earlier.ts";
@@ -33,6 +35,7 @@ import type { Turn } from "./notice.ts";
 import { whyOf } from "./once-more.ts";
 import { Outlook } from "./outlook.ts";
 import { Paper } from "./paper.ts";
+import { rowsOfAsk, type Shown } from "./question.ts";
 import { type Act, DEFAULTS } from "./settings.ts";
 import { asTyped, type Completion, completionsOf, slashIn } from "./slash.ts";
 import type { Place } from "./strip.ts";
@@ -267,11 +270,54 @@ export class Desk {
   /** Enter: words for the task that works, a command, or a new task. */
   async submit(text: string): Promise<void> {
     if (text.trim() === "" || (this.#opening !== null && !(await this.#isOpen()))) return;
+    const bang = bangOf(text);
+    if (bang !== null) return this.safely(() => this.#bang(bang));
     const called = slashIn(text);
     if (called !== null)
       return this.safely(async () => called.command.run(this, called.words, called.rest));
     if (this.#task !== null) return this.#send(text, "steer");
     return this.#begin(text);
+  }
+
+  /**
+   * `! COMMAND` and `!! COMMAND` (M1.9): what the person runs in the project by themselves, as a run of its own in the conversation. Esc stops
+   * it. It waits while a task works here, because two runs in one folder would write beside each other.
+   */
+  async #bang(bang: Bang): Promise<void> {
+    if (bang.command === "") return this.say("say which command goes after the bang: ! COMMAND");
+    if (this.#task !== null) return this.say("a task works here: the command goes after it");
+    const { last } = this.choices;
+    const sessionId = this.#sessionId;
+    if (sessionId === null || last === null)
+      return this.say("a command of yours goes into a conversation: send a task first");
+    this.view.note(`${bang.tell ? "!" : "!!"} ${visible(bang.command)}`, "quiet");
+    if (!bang.tell) this.view.note(NOT_TOLD, "quiet");
+    await this.command((stop) => this.#runBang(bang, { sessionId, last }, stop));
+  }
+
+  async #runBang(
+    { command, tell }: Bang,
+    { sessionId, last }: { readonly sessionId: string; readonly last: Last },
+    stop: AbortSignal,
+  ): Promise<void> {
+    const done = await personCommand({
+      system: await this.kernel.system(),
+      owner: () => this.kernel.owner(),
+      appHome: this.kernel.appHome,
+      sessionId,
+      project: last.contract.project,
+      mode: last.contract.mode,
+      scope: last.scope,
+      command,
+      tell,
+      // The rules ask the person here, as they ask for a task. A question is shown with the scope of the conversation.
+      sitting: { ask: (_text, signal, asked) => this.ask(questionOf(asked, last), signal) },
+      look: this.front.look(),
+      note: (text) => this.say(text),
+      patienceMs: 0,
+      signal: stop,
+    });
+    this.view.note(done.text, done.ok ? "good" : "bad");
   }
 
   /** False when the screen closed before the conversation was there. */
@@ -692,6 +738,17 @@ export class Desk {
 }
 
 const STILL_WAITS = "a message still waits: /next begins it, /back takes it back";
+
+/** What the screen says of a command with two bangs: the model does not hear of it. */
+const NOT_TOLD = "the model does not hear of this command";
+
+/** The question of a command of the person, as the screen shows a question of the rules: what it asks, where, and why. */
+const questionOf = ({ question }: Asked, last: Last): Shown => ({
+  runId: last.contract.run_id,
+  rows: () => rowsOfAsk(question, last.scope),
+  change: null,
+  text: null,
+});
 
 /** `run`, `resume` and `goOn` hand on what they are called with, so the stage comes to `attend`. */
 const staged = (on: Invocation, stage: Stage): Invocation & { readonly stage: Stage } => ({

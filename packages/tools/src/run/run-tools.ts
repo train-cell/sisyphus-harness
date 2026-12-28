@@ -19,8 +19,8 @@ import type {
 import { bashTool, type ShortenOutput } from "../core/bash-tool.ts";
 import { codeTool, SCRIPT_EFFECT, SCRIPT_LIMITS } from "../core/code-tool.ts";
 import { editTool, readTool, writeTool } from "../core/file-tools.ts";
-import { jobTool } from "../core/job-tool.ts";
-import { CODE, CORE, READ, TOOL_SEARCH } from "../core/names.ts";
+import { type JobWatching, jobTool } from "../core/job-tool.ts";
+import { BASH, CODE, CORE, READ, TOOL_SEARCH } from "../core/names.ts";
 import { runStatusTool } from "../core/run-status.ts";
 import type { ScriptLimits } from "../core/sandbox.ts";
 import { ShownLines } from "../core/shown-lines.ts";
@@ -56,6 +56,8 @@ export interface RunToolsOptions extends PipelineOptions {
   readonly shorten?: ShortenOutput;
   readonly insideLimits?: Partial<InsideLimits>;
   readonly scriptLimits?: Partial<ScriptLimits>;
+  /** Watches a background job for words, for the lines that come to the model between its calls. Without it the job cannot be watched. */
+  readonly jobWatch?: JobWatching;
 }
 
 const INSIDE_LIMITS: InsideLimits = { calls: 200, width: 4 };
@@ -94,7 +96,7 @@ export class RunTools implements ToolHost, ToolGate {
       writeTool(options.watch, reads),
       { ...bashTool(kernel, settings.outputBytes, options.shorten), changes },
       runStatusTool(kernel),
-      jobTool(kernel, settings.outputBytes),
+      jobTool(kernel, settings.outputBytes, options.jobWatch),
     ]);
     this.shelf = new Shelf(registry, contract, settings);
     const { tool_classes } = contract;
@@ -186,6 +188,26 @@ export class RunTools implements ToolHost, ToolGate {
       if (seen !== undefined && seen !== "unknown") return seen;
     }
     return "unknown";
+  }
+
+  /**
+   * The command that the person typed with `!` (M1.9): the tool `bash` as a call of the model has it, with the same sandbox, rules, hooks and
+   * questions. No model asks for it, and its outcome is what the person reads. A run with no right to `bash` refuses it, as it refuses the model.
+   */
+  async ofPerson(values: Values, signal: AbortSignal): Promise<ToolOutcome> {
+    try {
+      const prepared = await this.#pipeline.prepare(this.shelf.find(BASH), values, "model", signal);
+      const decision = await this.#pipeline.judge(prepared, signal);
+      if (!decision.allow) return { ok: false, code: decision.code, text: decision.reason };
+      const { value: _data, ...outcome } = await this.#pipeline.act(prepared, signal, async () => {
+        throw new ToolError("ERR_TOOL_HOST", "this tool cannot call others", "none");
+      });
+      return outcome;
+    } catch (error) {
+      // A refusal before the command began has done nothing. The person reads it on the screen, as the model reads its own.
+      if (!(error instanceof ToolError)) throw error;
+      return { ok: false, code: error.code, text: error.message, effect: "none" };
+    }
   }
 
   /**

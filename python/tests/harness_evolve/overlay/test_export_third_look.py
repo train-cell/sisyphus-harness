@@ -191,6 +191,7 @@ def test_a_build_of_python_without_deserialize_counts_a_database_as_unreadable(
                 raise AttributeError("'sqlite3.Connection' object has no attribute 'deserialize'")
             return getattr(self._held, name)
 
+    # stands in: a build of Python without this method. Everything else is the real one.
     monkeypatch.setattr(sqlite3, "connect", lambda *args, **kwargs: Without(real(*args, **kwargs)))
     assert "unreadable" in {one.rule for one in looked(data, path="assets/a.db")}
 
