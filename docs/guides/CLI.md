@@ -67,6 +67,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `context [RUN]` | what fills the window of the model in the newest request of a run: the rules and tools, your words, the answers, what the tools answered, and what is still free |
 | `sessions export SESSION [FILE]` | one conversation as Markdown to read: what you said, the answers, the names of the calls, and how each task ended. `SESSION` is the beginning of an ID or `last`. It goes to standard output, or into a new file that only you can read; nothing is written over a file. Stored secrets and what has the form of a key are taken out, and what the tools answered is not in it. With `--json` it is data |
 | `sessions name SESSION NAME` | gives a conversation a name. `sessions` shows it, and `--session NAME` finds the conversation by it. `--remove` takes it away |
+| `sessions find WORDS` | looks for words in the names, goals and messages of all conversations of this computer, newest first, one line each, accents and capitals aside. An `/aside` is in no list, so it is not found. `--limit N` |
 | `init` | shows an `AGENTS.md` out of what the files of the project say, and writes it after a yes. No model is asked |
 | `import [FOLDER]` | shows what a project has for agents. Nothing is written or started |
 | `import home` | takes over your own instructions, skills and commands of other agents, item by item |
@@ -590,6 +591,7 @@ here, stop it first with `/stop`, or let it work on in the background.
 has no tool for it and can change nothing. The question and its answer do not enter the conversation, and no list shows them; `history` has the
 run with what it cost. It is a request of its own, which reads the whole conversation.
 `/recap` asks the same way for what has happened so far, in at most ten lines: what was asked, what was done, what is still open. It changes nothing either.
+`/find WORDS` shows what `sessions find` finds, in this window.
 `/warnings` shows the warnings of this conversation once more, for example "there is no answer", when the screen has scrolled past them. A new conversation has none.
 
 ### Back, and once more: `/rewind`, `/retry`

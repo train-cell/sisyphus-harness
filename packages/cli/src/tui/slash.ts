@@ -19,6 +19,7 @@ import { modelsAdd } from "../commands/models-add.ts";
 import { review } from "../commands/review.ts";
 import { sandbox } from "../commands/sandbox.ts";
 import { sessions } from "../commands/sessions.ts";
+import { sessionsFind } from "../commands/sessions-find.ts";
 import { COMMANDS } from "../commands.ts";
 import { grow } from "../grow/grow.ts";
 import { evolve, evolveApprove, evolveReject, evolveShow, undo } from "../history/commands.ts";
@@ -237,6 +238,7 @@ export const SLASH: readonly Slash[] = [
     summary: "what has happened so far, in at most 10 lines, beside the task: nothing changes",
     run: (desk) => recap(desk),
   },
+  page(sessionsFind, "find"),
   {
     name: "warnings",
     takes: "",

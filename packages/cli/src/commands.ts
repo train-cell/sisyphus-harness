@@ -58,6 +58,7 @@ import { sandbox, sandboxClose, sandboxOpen } from "./commands/sandbox.ts";
 import { serversAdd, serversRemove } from "./commands/servers.ts";
 import { sessions } from "./commands/sessions.ts";
 import { sessionsExport } from "./commands/sessions-export.ts";
+import { sessionsFind } from "./commands/sessions-find.ts";
 import { sessionsName } from "./commands/sessions-name.ts";
 import { traceExport } from "./commands/trace.ts";
 import { watch } from "./commands/watch.ts";
@@ -94,6 +95,7 @@ export const COMMANDS: readonly Command[] = [
   sessionsExport,
   init,
   sessionsName,
+  sessionsFind,
   importProject,
   importHome,
   hooks,
