@@ -144,7 +144,8 @@ fn never_complete_when_a_name_is_made_at_run_time() {
         let (_, more) = language.sample();
         let impact = project(sample, |text| format!("{text}{more}")).impact("Omega.Theta", 1);
         let is_open = !impact.is_complete && kinds(&impact).contains(&GapKind::DynamicCall);
-        let is_wrong = !more.is_empty() && !is_open;
+        // Only Rust has no way to ask for a name while it runs.
+        let is_wrong = !is_open && !(more.is_empty() && language == Language::Rust);
         let wrong = is_wrong.then(|| format!("silent about {more:?}: {:?}", impact.gaps));
         wrong.into_iter().collect()
     });

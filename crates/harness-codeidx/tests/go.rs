@@ -154,8 +154,10 @@ fn never_silent_about_a_template_that_calls_methods() {
     let start = JOB.1.replace("start", "Start");
     let files = [MODULE, ("jobs/job.go", start.as_str()), ("main.go", main)];
     assert!(!of(&files, "Job.Start").1);
-    let page = ("page.tmpl", "{{.Start}}\n");
-    assert!(!of(&[MODULE, JOB, page], "Job.start").1);
+    for name in ["page.tmpl", "page.gotmpl", "page.gohtml"] {
+        let page = (name, "{{.Start}}\n");
+        assert!(!of(&[MODULE, JOB, page], "Job.start").1, "{name}");
+    }
 }
 
 #[test]
@@ -432,7 +434,7 @@ fn never_blind_for_a_package_whose_name_looks_like_a_version() {
 
 #[test]
 fn only_a_function_that_the_language_runs_as_a_test_is_a_test() {
-    let text = "package jobs\n\nfunc TestRun() {}\n\nfunc Test_run() {}\n\nfunc Example() {}\n\nfunc Testing() {}\n";
+    let text = "package jobs\n\nfunc TestRun() {}\n\nfunc Test_run() {}\n\nfunc Example() {}\n\nfunc Testing() {}\n\nfunc helper() {}\n";
     let project = Project::of(&[MODULE, ("jobs/a_test.go", text), ("jobs/b.go", text)]);
     let graph = Graph::of(&project.index);
     let mut tests: Vec<String> = graph
@@ -822,4 +824,154 @@ fn an_interface_without_a_name_leaves_no_gap() {
     let project = Project::of(&[MODULE, ("jobs/use.go", text)]);
     let impact = project.impact("jobs/use.go", 1);
     assert!(impact.is_complete, "{:?}", impact.gaps);
+}
+
+#[test]
+fn never_blind_for_a_package_whose_name_begins_like_a_version() {
+    for folder in ["vault", "v2x", "vx2", "v٢"] {
+        let place = format!("{folder}/a.go");
+        let package = format!("package {folder}\n\nfunc Run() {{}}\n");
+        let main = format!(
+            "package main\n\nimport \"example.com/bank/{folder}\"\n\nfunc main() {{ {folder}.Run() }}\n"
+        );
+        let files = [
+            MODULE,
+            (place.as_str(), package.as_str()),
+            ("main.go", main.as_str()),
+        ];
+        assert_eq!(of(&files, "Run").0, ["main.go main"], "{folder}");
+    }
+}
+
+#[test]
+fn never_blind_for_a_name_beside_a_new_one() {
+    for body in ["f := help\n\tf()", "f, g := 1, help", "f := any(help)"] {
+        let text = format!("package main\n\nfunc help() {{}}\n\nfunc main() {{\n\t{body}\n}}\n");
+        let found = of(&[MODULE, ("main.go", &text)], "help").0;
+        assert_eq!(found, ["main.go main"], "{body}");
+    }
+}
+
+#[test]
+fn never_silent_about_a_plugin_beside_other_packages() {
+    let main = "package main\n\nimport (\n\t\"fmt\"\n\t\"plugin\"\n)\n\nfunc main() {\n\topened, _ := plugin.Open(\"a\")\n\tfmt.Println(opened.Lookup(name()))\n}\n";
+    let (_, is_complete, gaps) = callers("Run", main);
+    assert!(!is_complete && gaps.contains(&GapKind::DynamicCall));
+}
+
+#[test]
+fn never_blind_for_a_module_with_single_words_below_its_name() {
+    let module = (
+        "go.mod",
+        "module example.com/bank\n\ngodebug (\n\tdefault=go1.21\n)\n\nexclude (\n\tx/y\n)\n",
+    );
+    let main = "package main\n\nimport \"example.com/bank/jobs\"\n\nfunc main() { jobs.Run() }\n";
+    let found = of(&[module, RUN, ("main.go", main)], "Run");
+    assert_eq!(found, (vec!["main.go main".to_owned()], true, Vec::new()));
+}
+
+/// The value to which a method belongs ends with the method, and where another value takes its name.
+#[test]
+fn never_sure_about_a_value_that_is_called_like_the_receiver_somewhere_else() {
+    for (user, code) in [
+        ("run", "func run() { j.start() }"),
+        ("run", "func run() { x.start() }"),
+        ("done", "var done = j.start()"),
+        ("done", "var done = x.start()"),
+        (
+            "Job.all",
+            "func (j Job) all() { for _, j := range many { x.start() } }",
+        ),
+    ] {
+        let text =
+            format!("package main\n\nfunc (j Job) start() {{}}\n\n{code}\n\ntype Job struct{{}}\n");
+        let values =
+            "package main\n\nvar j, x Other\n\ntype Other struct{}\n\nfunc (o Other) start() {}\n";
+        for asked in ["Job.start", "Other.start"] {
+            let files = [MODULE, ("a.go", values), ("main.go", text.as_str())];
+            assert_eq!(
+                of(&files, asked).0,
+                [format!("main.go {user}?")],
+                "{asked}: {code}"
+            );
+        }
+    }
+    let first =
+        "package main\n\nvar done = x.start()\n\ntype Job struct{}\n\nfunc (j Job) start() {}\n";
+    let found = of(&[MODULE, ("main.go", first)], "Job.start").0;
+    assert_eq!(found, ["main.go done?"]);
+}
+
+/// What stands in a type inside of a function belongs to that type.
+#[test]
+fn never_blind_for_what_a_type_inside_of_a_function_has_in_it() {
+    let text = "package jobs\n\nfunc make() {\n\ttype Big struct{ Job }\n\tBig.start(made())\n}\n";
+    let found = of(&[MODULE, JOB, ("jobs/big.go", text)], "Job.start").0;
+    assert_eq!(found, ["jobs/big.go make"]);
+}
+
+#[test]
+fn never_blind_for_a_type_that_an_interface_asks_for() {
+    let text = "package jobs\n\ntype keeper interface{ put(one Job) }\n";
+    let found = of(
+        &[
+            MODULE,
+            ("jobs/job.go", "package jobs\n\ntype Job int\n"),
+            ("jobs/keep.go", text),
+        ],
+        "Job",
+    )
+    .0;
+    assert_eq!(found, ["jobs/keep.go keeper.put"]);
+}
+
+/// `one.limit` is a field as a rule, and `one.limit()` can be the function that a variable of the package keeps.
+#[test]
+fn a_variable_can_be_what_is_called_on_a_value() {
+    let limit = ("jobs/limit.go", "package jobs\n\nvar limit = many\n");
+    let using = |body: &str| format!("package jobs\n\nfunc use(one other) {{ {body} }}\n");
+    for (body, wanted) in [
+        ("take(one.limit)", &[][..]),
+        ("one.limit()", &["jobs/use.go use?"][..]),
+        ("one.Lookup(\"limit\")", &["jobs/use.go use?"][..]),
+    ] {
+        let text = using(body);
+        let (found, is_complete, _) = of(&[MODULE, limit, ("jobs/use.go", &text)], "limit");
+        assert_eq!(found, wanted, "{body}");
+        assert!(!is_complete || !wanted.is_empty(), "{body}");
+    }
+}
+
+/// A package can only call the methods of others that begin with a large letter.
+#[test]
+fn a_type_from_outside_cannot_ask_for_a_small_method() {
+    let text = "package jobs\n\nimport \"sync\"\n\ntype Job struct{ sync.Mutex }\n\nfunc (j Job) start() {}\n";
+    let found = of(&[MODULE, ("jobs/job.go", text)], "Job.start");
+    assert_eq!(found, (Vec::new(), true, Vec::new()));
+}
+
+#[test]
+fn never_sure_that_a_value_is_a_package() {
+    for import in [
+        "\"example.com/bank/go-jobs\"",
+        ". \"example.com/bank/go-jobs\"",
+    ] {
+        for value in ["x", "jobs"] {
+            let main =
+                format!("package main\n\nimport {import}\n\nfunc main() {{ {value}.Run() }}\n");
+            let run = ("go-jobs/jobs.go", "package jobs\n\nfunc Run() {}\n");
+            let found = of(&[MODULE, run, ("main.go", &main)], "Run").0;
+            assert_eq!(found, ["main.go main?"], "{import} {value}");
+        }
+    }
+}
+
+#[test]
+fn never_blind_for_a_module_whose_name_ends_with_a_sign() {
+    let module = ("go.mod", "module example.com/bank_\n");
+    let main = "package main\n\nimport \"example.com/bank_/jobs\"\n\nfunc main() { jobs.Run() }\n";
+    assert_eq!(
+        of(&[module, RUN, ("main.go", main)], "Run").0,
+        ["main.go main"]
+    );
 }

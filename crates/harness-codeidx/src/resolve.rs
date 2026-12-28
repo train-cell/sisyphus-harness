@@ -343,7 +343,7 @@ impl<'a> Resolver<'a> {
             let own = meant
                 .iter()
                 .any(|(own, _)| own == folder)
-                .then_some((name, "."));
+                .then_some((name, ""));
             let all = replaced
                 .iter()
                 .map(|(old, new)| (old.as_str(), new.as_str()));

@@ -66,10 +66,7 @@ fn module(text: &str) -> Package {
 
 fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
     match node.kind() {
-        "import_spec" => {
-            import(reader, node);
-            false
-        }
+        "import_spec" => import(reader, node),
         "comment" => {
             // The function has another name for the linker, or for C.
             let text = reader.text(node);
@@ -77,7 +74,6 @@ fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
             if marks.iter().any(|mark| text.starts_with(mark)) {
                 reader.gap(GapKind::DynamicCall, node);
             }
-            false
         }
         "function_declaration" => {
             reader.own = "";
@@ -92,7 +88,6 @@ fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
             if ["init", "main"].contains(&name) {
                 reader.facts.given.push((own, "go".to_owned()));
             }
-            true
         }
         "method_declaration" => {
             let taken = node
@@ -104,14 +99,12 @@ fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
             reader.own = part("name").unwrap_or_default();
             let name = reader.field(node, "name").unwrap_or_default();
             reader.define(node, name, Kind::Method, holder, true);
-            true
         }
         "method_elem" => {
             let name = reader.field(node, "name").unwrap_or_default();
             let container = reader.container();
             let own = reader.define(node, name, Kind::Method, container.clone(), true);
             reader.facts.given.push((own, container));
-            true
         }
         "type_spec" | "type_alias" => {
             let name = reader.field(node, "name").unwrap_or_default();
@@ -123,7 +116,6 @@ fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
             if let Some(made_of) = made_of.filter(|_| node.kind() == "type_alias") {
                 reader.base(own, made_of);
             }
-            true
         }
         // A type without a name in another one: its methods are methods of both.
         "field_declaration" | "type_elem" => {
@@ -139,7 +131,6 @@ fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
             {
                 reader.base(own, base);
             }
-            true
         }
         "const_spec" | "var_spec" => {
             names(reader, node, "name");
@@ -153,11 +144,9 @@ fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
                     reader.define(node, text, Kind::Variable, String::new(), nth == 0);
                 }
             }
-            true
         }
         "short_var_declaration" | "range_clause" | "receive_statement" if makes(node) => {
             names(reader, node, "left");
-            true
         }
         // One for several values is none of them: it has no method, and no name stands behind it.
         "parameter_declaration" => {
@@ -170,32 +159,18 @@ fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
             {
                 reader.own = own;
             }
-            true
         }
-        "type_switch_statement" => {
-            names(reader, node, "alias");
-            true
+        "type_switch_statement" => names(reader, node, "alias"),
+        "call_expression" => by_text(reader, node),
+        "selector_expression" => selected(reader, node, "operand", "field"),
+        "qualified_type" => selected(reader, node, "package", "name"),
+        "identifier" | "type_identifier" if reader.part != "name" && !is_new(reader) => {
+            reader.uses(node, reader.text(node), "", reader.is_called());
         }
-        "call_expression" => {
-            if let Some(callee) = node.child_by_field_name("function") {
-                called(reader, node, callee);
-            }
-            true
-        }
-        "selector_expression" | "qualified_type" => {
-            if !reader.is_called() {
-                selected(reader, node, node, false);
-            }
-            node.kind() == "selector_expression"
-        }
-        "identifier" | "type_identifier" => {
-            if !reader.is_called() && reader.part != "name" && !is_new(reader) {
-                reader.uses(node, reader.text(node), "", false);
-            }
-            false
-        }
-        _ => true,
+        _ => {}
     }
+    // Both names of it are kept already.
+    node.kind() != "qualified_type"
 }
 
 /// `TestX`, `Test_x` and `Test`, and no `Testing`.
@@ -258,50 +233,30 @@ fn names<'a>(reader: &mut Reader<'a>, node: Node<'a>, field: &str) {
 
 /// `(*Money)` and `&money` are Money and money.
 fn bare(text: &str) -> &str {
-    let short = text
-        .trim_start_matches(['(', '*', '&', ' '])
-        .trim_end_matches([')', ' ']);
-    if short.contains(['(', ')', ' ']) {
-        text
-    } else {
-        short
-    }
+    text.trim_start_matches(['(', '*', '&', ' '])
+        .trim_end_matches([')', ' '])
 }
 
-fn called<'a>(reader: &mut Reader<'a>, node: Node<'a>, callee: Node<'a>) {
-    match callee.kind() {
-        "identifier" => reader.uses(node, reader.text(callee), "", true),
-        "selector_expression" => {
-            selected(reader, node, callee, true);
-            by_text(reader, node, callee);
-        }
-        _ => {}
-    }
-}
-
-/// `before.name`
-fn selected<'a>(reader: &mut Reader<'a>, node: Node<'a>, whole: Node<'a>, is_call: bool) {
-    let (before, name) = if whole.kind() == "qualified_type" {
-        ("package", "name")
-    } else {
-        ("operand", "field")
-    };
-    let before = bare(reader.field(whole, before).unwrap_or_default());
-    let name = reader.field(whole, name).unwrap_or_default();
+/// `before.name`. Nothing stands before it only where the file is broken, and that leaves a gap.
+fn selected<'a>(reader: &mut Reader<'a>, node: Node<'a>, before: &str, name: &str) {
+    let before = bare(reader.field(node, before).unwrap_or_default());
+    let name = reader.field(node, name).unwrap_or_default();
     let before = match before {
-        own if !own.is_empty() && own == reader.own => "self",
+        own if own == reader.own => "self",
         // Here it is a name like any other.
         other if is_self(other) => "?",
         other => other,
     };
-    reader.uses(node, name, before, is_call);
+    reader.uses(node, name, before, reader.is_called());
 }
 
 /// `value.MethodByName("Run")`, `plugin.Lookup("Run")`: here a text says what is called. A template and `Method(0)` need no word: they find
 /// only what everybody outside can ask for.
-fn by_text<'a>(reader: &mut Reader<'a>, node: Node<'a>, callee: Node<'a>) {
+fn by_text<'a>(reader: &mut Reader<'a>, node: Node<'a>) {
     let mut imports = reader.facts.imports.iter();
-    let is_open = match reader.field(callee, "field").unwrap_or_default() {
+    let callee = node.child_by_field_name("function");
+    let method = callee.and_then(|callee| reader.field(callee, "field"));
+    let is_open = match method.unwrap_or_default() {
         "MethodByName" | "FieldByName" => true,
         "Lookup" => imports.any(|import| import.module == "plugin"),
         _ => return,
