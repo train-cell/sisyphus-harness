@@ -265,8 +265,7 @@ async function folder(
       }
       if (entry.name === ".git" || !(await options.mayRead(join(path, entry.name)))) continue;
       const isFolder = entry.isDirectory();
-      const full = `${before}${entry.name}${isFolder ? "/" : ""}`;
-      names.push(oneLine(full, 1_000) === full ? byForm(full) : quoted(full));
+      names.push(byForm(`${before}${entry.name}${isFolder ? "/" : ""}`));
       if (isFolder && depth > 1)
         await add(join(path, entry.name), `${before}${entry.name}/`, depth - 1);
     }
