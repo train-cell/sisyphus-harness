@@ -279,6 +279,22 @@ def test_a_server_that_answers_everybody_with_an_error_stops_the_proof_after_thr
     stop(night)
 
 
+def test_a_server_that_breaks_after_the_first_attempt_pauses_the_proof(
+    nights: Nights,
+) -> None:
+    """The server answers the first attempt, and then it answers everybody with an error before the
+    old version alone has been measured. Those losses are attempts of the old version too, so three
+    in a row pause the proof, and no trial ends with a verdict about lost attempts."""
+    shown_and_proposed(nights)
+    night = nights.started("--hands", str(nights.hands(nights.hand())))
+    nights.waits_until(lambda: nights.attempts() >= 1, "the first attempt", night)
+    (nights.folder / "broken").touch()
+    problem = ends_soon(nights, night, "the errors after the first attempt")
+    assert "ERR_PAUSED" in problem and "errors" in problem, problem
+    assert lost_to_it(nights) >= 3
+    (nights.folder / "broken").unlink()
+
+
 def repairs(trial: Path) -> bool:
     """Whether the versions take turns on the examples of the weakness already."""
     return any('"end"' in one.read_text("utf-8") for one in trial.glob("repair-*/attempts.jsonl"))
