@@ -20,6 +20,8 @@ export type Names = ReadonlyMap<string, string>;
 const folderOf = (appHome: string) => join(appHome, "config", "names");
 /** Two names that a person takes for one are one: in other case, and without accents, as Greek capitals are written. */
 export const sameAs = (name: string) => name.normalize("NFD").toLowerCase().replace(/\p{M}/gu, "");
+/** The form in which words that a person takes for one are the same: in other case, and without accents. `sessions WORDS` compares by it. */
+export const foldedWords = sameAs;
 
 /** One line without signs that nobody sees. */
 const cleaned = (words: string) => visible(words.normalize("NFC")).replace(/\s+/gu, " ").trim();

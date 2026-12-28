@@ -65,7 +65,8 @@ export type Need =
   | "site"
   | "forks"
   | "costs"
-  | "review";
+  | "review"
+  | "names";
 
 const NONE: readonly string[] = [];
 const NOTHING: readonly Need[] = [];
@@ -132,6 +133,8 @@ export const NEEDS: Readonly<Record<Need, string>> = {
   review: "this server cannot read the lines of a change; the command that starts it gives a way",
   forks:
     "this server cannot look at the files of a conversation; the command that starts it gives a way",
+  names:
+    "this server keeps no names of conversations; the command that starts it gives a way to keep them",
 };
 
 /**
@@ -152,6 +155,7 @@ export function missingOf(
     readonly forks?: unknown;
     readonly costsOf?: unknown;
     readonly review?: unknown;
+    readonly names?: unknown;
   },
 ): string | null {
   if (entry.missing !== null) return entry.missing;
@@ -164,6 +168,7 @@ export function missingOf(
     if (need === "project" && (!ports.project || !ports.root)) return NEEDS.project;
     if (need === "site" && ports.site === undefined) return NEEDS.site;
     if (need === "forks" && ports.forks === undefined) return NEEDS.forks;
+    if (need === "names" && ports.names === undefined) return NEEDS.names;
     if (need === "costs" && ports.costsOf === undefined) return NEEDS.costs;
     if (need === "review" && ports.review === undefined) return NEEDS.review;
   }
@@ -471,9 +476,18 @@ export const TABLE: readonly Entry[] = [
   }),
   row("GET", "/api/v1/sessions/:id", "sessions", "session", {
     scope: "project",
-    answer: "Session",
+    answer: "Session with its name",
     needs: ["system"],
     via: ["ledger.session_get"],
+  }),
+  // The name that the person gives a conversation at the computer, as `sessions name` gives it in the terminal. A phone is refused.
+  row("PUT", "/api/v1/sessions/:id/name", "sessions", "session", {
+    scope: "project",
+    body: ["name"],
+    answer: "the name as it is kept, or null when it is taken away",
+    needs: ["names"],
+    inPlan: false,
+    why: "the names of conversations are not in the plan; they are kept on this computer, as `sessions name` keeps them",
   }),
   // The chat sends a message from the phone. The kernel checks the right of the device for it, as for every action.
   row("POST", "/api/v1/sessions/:id/messages", "sessions", "session", {

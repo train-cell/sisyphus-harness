@@ -258,6 +258,12 @@ export const SLASH: readonly Slash[] = [
     run: acts.status,
   },
   {
+    name: "tree",
+    takes: "",
+    summary: "where this conversation forked or went back, and how to go on from each",
+    run: acts.tree,
+  },
+  {
     name: "session",
     takes: "NAME | ID",
     summary: "go on with another conversation: /sessions shows them",

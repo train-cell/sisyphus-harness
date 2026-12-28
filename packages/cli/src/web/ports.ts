@@ -7,9 +7,10 @@ import type { Ports, Site } from "@harness/bff";
 import type { ReviewPort } from "@harness/gateways/whatsapp";
 import { isForOutside } from "@harness/orchestrator";
 import { BRAND, KernelClient, Token } from "@harness/protocol";
-import { NotAvailable } from "../errors.ts";
+import { NotAvailable, UsageError } from "../errors.ts";
 import type { Io } from "../io.ts";
 import { appHomeOf, KernelDoor, kernelFor } from "../kernel.ts";
+import { giveName, readNames, takeName } from "../names.ts";
 import { askForRun } from "../work/ask-for-run.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
 import { forksOf } from "./forks.ts";
@@ -66,6 +67,19 @@ export function portsOf(
     // The setup of the person (models, providers, persona), read and written with the command's own rules.
     site,
     branch: ({ session_id }) => branchOf(io, session_id),
+    // The names that the person gives conversations, kept where `sessions name` keeps them. A refused name answers with its reason.
+    names: {
+      read: () => readNames(appHomeOf(io.env)),
+      give: async (session_id, words) => {
+        try {
+          return { name: await giveName(appHomeOf(io.env), session_id, words) };
+        } catch (failure) {
+          if (failure instanceof UsageError) return { refused: failure.message };
+          throw failure;
+        }
+      },
+      take: (session_id) => takeName(appHomeOf(io.env), session_id),
+    },
     needsTerminal: ({ contract }) => isForOutside(contract.privacy),
     // The system connection is the runtime of this person. The page reads and writes the ledger through it.
     openSystem: () => new KernelDoor(io.env).system(),

@@ -3,7 +3,7 @@
  * in its ledger, which belongs to the system principal. A server without that connection, or without the port for a message, says so.
  */
 import { textIn } from "../body.ts";
-import { ApiError, notFound } from "../errors.ts";
+import { ApiError, badRequest, notFound } from "../errors.ts";
 import { change, idOf, read, runFor } from "../kernel.ts";
 import { phoneSession } from "../phone-view.ts";
 import { ProjectNames } from "../project-names.ts";
@@ -11,7 +11,7 @@ import { limitIn, newestOf, optional, queryText, USUAL_LISTED } from "../query.t
 import { allows, type KernelLine, type Session } from "../sessions.ts";
 import { cursorIn } from "../stream/sse.ts";
 import { NEEDS } from "../table.ts";
-import type { PhoneSessions, SessionList } from "../wire.ts";
+import type { NamedSession, PhoneSessions, SessionList } from "../wire.ts";
 import { actsNow } from "./acting.ts";
 import { idIn, messageModeIn, modeIn, reasonIn, requireRevision, stream, talkOf } from "./runs.ts";
 import { type App, answer, route, type Server } from "./web.ts";
@@ -30,7 +30,7 @@ export function sessionRoutes(app: App, server: Server): void {
         project: queryText(c, "project_id"),
         limit: limitIn(c.req.query("limit")) ?? USUAL_LISTED,
       },
-      (one: SessionList["sessions"][number]) => one.updated_at,
+      (one: { readonly updated_at: string }) => one.updated_at,
       async (project) => {
         const asked = { limit: MOST_LISTED, ...optional("project_id", project) };
         const { sessions } = await read(systemOf(server), (kernel) =>
@@ -47,14 +47,19 @@ export function sessionRoutes(app: App, server: Server): void {
         );
       },
     );
+    const names = await namesOf(server);
+    const named: NamedSession[] = shown.map((one) => ({
+      ...one,
+      name: names.get(one.session_id) ?? null,
+    }));
     if (session.device !== null) {
-      const named = [];
-      for (const one of shown)
-        named.push(phoneSession(one, await projects.ofConversation(session, one)));
-      const known: PhoneSessions = { sessions: named, has_more };
+      const phone = [];
+      for (const one of named)
+        phone.push(phoneSession(one, await projects.ofConversation(session, one)));
+      const known: PhoneSessions = { sessions: phone, has_more };
       return answer(c, known);
     }
-    const list: SessionList = { sessions: shown, has_more };
+    const list: SessionList = { sessions: named, has_more };
     return answer(c, list);
   });
 
@@ -78,9 +83,42 @@ export function sessionRoutes(app: App, server: Server): void {
     return answer(c, created, 201);
   });
 
-  route(app, server, "GET", "/api/v1/sessions/:id", async (c, session) =>
-    answer(c, await sessionFor(server, session, idOf(idIn(c)))),
-  );
+  route(app, server, "GET", "/api/v1/sessions/:id", async (c, session) => {
+    const record = await sessionFor(server, session, idOf(idIn(c)));
+    const names = await namesOf(server);
+    const named: NamedSession = { ...record, name: names.get(record.session_id) ?? null };
+    return answer(c, named);
+  });
+
+  // A name is the person's own, and the person gives it at the computer. A phone only reads, so it may not change one.
+  route(app, server, "PUT", "/api/v1/sessions/:id/name", async (c, session, input) => {
+    const record = await sessionFor(server, session, idOf(idIn(c)));
+    if (session.device !== null)
+      throw new ApiError(
+        403,
+        "ERR_DENIED",
+        "this phone only reads. A name is given at the computer",
+      );
+    const names = server.ports.names;
+    if (names === undefined)
+      throw new ApiError(
+        501,
+        "ERR_UNAVAILABLE",
+        "this server keeps no names of conversations; the command that starts it gives one",
+      );
+    const { session_id } = record;
+    // An empty name takes the name away, as `sessions name --remove` does in the terminal.
+    if (input.fields.name === "") {
+      await names.take(session_id);
+      return answer(c, { session_id, name: null });
+    }
+    const given = await names.give(
+      session_id,
+      textIn(input.fields, "name", LONGEST_CONVERSATION_NAME),
+    );
+    if ("refused" in given) throw badRequest(given.refused);
+    return answer(c, { session_id, name: given.name });
+  });
 
   route(app, server, "GET", "/api/v1/sessions/:id/events", async (c, session) => {
     const record = await sessionFor(server, session, idOf(idIn(c)));
@@ -248,6 +286,14 @@ export function systemOf(server: Server): KernelLine {
 }
 
 /** A session that this session may see. For every other one the answer is the one for a session that does not exist. */
+/** The longest name of a conversation, in letters. The terminal refuses a longer one as well (`MOST_LETTERS` in the names of the CLI). */
+const LONGEST_CONVERSATION_NAME = 60;
+
+/** The names of the conversations, as the port keeps them. Without the port there are none. */
+async function namesOf(server: Server): Promise<ReadonlyMap<string, string>> {
+  return (await server.ports.names?.read()) ?? new Map();
+}
+
 export async function sessionFor(server: Server, session: Session, session_id: string) {
   const record = await read(systemOf(server), (kernel) =>
     kernel.call("ledger.session_get", { session_id }),

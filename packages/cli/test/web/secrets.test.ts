@@ -361,6 +361,12 @@ const CHANGES: Readonly<Record<string, () => Wish | string | Promise<Wish>>> = {
     body: { project_id: placed.project_id, mode: "ask", model_profile: `profile-${WORD}` },
     ...{ status: 201, repeats: true },
   }),
+  // The name is the person's own, given at the computer: a plain word here, so the answer only says the name that was kept.
+  "PUT /sessions/:id/name": () => ({
+    at: `/sessions/${placed.session_id}/name`,
+    body: { name: "Ταξίδι" },
+    status: 200,
+  }),
   "POST /sessions/:id/messages": async () => {
     await othersEnd();
     await shop.modelSays([says(text(`Πάλι ${WORD}.`))]);

@@ -180,7 +180,8 @@ async function cleaned(system: KernelClient, given: readonly string[]): Promise<
   return clean.map((text) => oddSignInLines(text).trim());
 }
 
-const WORDS = {
+/** The words of the page, in each language: the Markdown and the web page say the same things. */
+export const WORDS = {
   en: {
     title: "Conversation",
     you: "You",
