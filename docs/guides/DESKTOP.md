@@ -73,7 +73,8 @@ before you press, and no setting is changed. The last step leads to the page whe
   too: `localhost` and every other name of this computer are refused, and a download is stopped before anything is asked for.
 - One kind of link can be called from outside, by any program and any page: `sisyphus://session/ID`. It shows that conversation in the window and
   does nothing else: it starts no task, answers no question and types nothing. The ID stands in the list of `sisyphus sessions`. A link that was
-  cut, or that asks for anything else, opens nothing and says so, and the window stays where it was. In a browser the same place is `/s/ID` of the
+  cut, or that asks for anything else, opens nothing and says so, and the window stays where it was. The page that is open goes there without being
+  loaded again, so a task or a word to a run that you were writing is still there when you go back. In a browser the same place is `/s/ID` of the
   Studio, after the usual sign-in.
 - The page can call nothing of the system. The table of native commands (`core/src/bridge.rs`) is empty, no part of the window library is
   opened for the page, and the developer tools are not in the released program.
