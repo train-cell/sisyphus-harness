@@ -95,6 +95,7 @@ of the receipt.
 - Useful work: every request that is in no other row.
 - Planning: the requests of a run in `plan` mode, and of an agent that plans or splits the task.
 - Retries: a request that failed, one whose answer was refused, and what comes after a failed check.
+- A refused answer: when one of its calls is wrong, none runs. The wrong one has its code, and the others have `ERR_ANSWER_REFUSED`.
 - Checks: the requests of an agent that reviews. The commands that check a task run without a model. They are counted
   beside the rows, with their time.
 - Learning: a run that the harness makes for its own learning.

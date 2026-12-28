@@ -134,7 +134,9 @@ export class ToolRunner {
     if (written !== undefined) return written;
     const index = batch.ids.indexOf(message.toolCallId);
     const call = batch.checked.calls[index];
-    const code = call?.defect?.code ?? batch.checked.defect?.code ?? "ERR_RUN_STOPPED";
+    // A call that is right in itself is not told by the mistake of another one.
+    const why = batch.checked.defect === null ? "ERR_RUN_STOPPED" : "ERR_ANSWER_REFUSED";
+    const code = call?.defect?.code ?? why;
     const key = call === undefined ? callKey(message.toolName, "") : refusedCallKey(call);
     const own = call?.defect ?? null;
     batch.recorded.set(message.toolCallId, message);
