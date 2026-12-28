@@ -67,7 +67,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `trace export RUN` | sends the steps of one run to your own collector (OTLP), after it has shown what goes and you have said yes. Off until you set an address. `--dry-run` writes the bytes and sends nothing. [More](TRACES.md#to-your-own-collector) |
 | `fork RUN` | another way from an earlier turn: `--turn N` chooses it. It gets no approval of the first way. With `--files` the files of that turn go into a copy of the project, on a branch of its own, and the new conversation works there |
 | `history` | the runs of this computer and what the harness has changed in itself. `--changes` shows only the changes, also the ones that did not come into use, and `--nights` what it has tried for itself at night |
-| `sessions` | the conversations of this computer. Those that wait for you come first, each with its question and the code of it, then those whose program is gone, each with the command that goes on with it. `--watch` keeps the list new. `--archived` shows only those that you have taken out of the list. `sessions WORDS` shows only the conversations whose name, or whose questions to the agent, contain each of the words, in any case and without accents; when none does, it says so |
+| `sessions` | the conversations of this computer. Those that wait for you come first, each with its question and the code of it, or with what the model asks you in words and the `tell` that answers it, then those whose program is gone, each with the command that goes on with it. `--watch` keeps the list new. `--archived` shows only those that you have taken out of the list. `sessions WORDS` shows only the conversations whose name, or whose questions to the agent, contain each of the words, in any case and without accents; when none does, it says so |
 | `context [RUN]` | what fills the window of the model in the newest request of a run: the rules and tools, your words, the answers, what the tools answered, and what is still free |
 | `sessions export SESSION [FILE]` | one conversation as Markdown to read: what you said, the answers, the names of the calls, and how each task ended. `SESSION` is the beginning of an ID, its name, or `last` for the conversation of your last task. It goes to standard output, or into a new file that only you can read; nothing is written over a file, and a write that fails halfway leaves no file behind. Stored secrets and what has the form of a key are taken out, and so is the thinking of the model. Of what the tools answered it has only the last words of a check that failed. With `--json` it is data. With `--html` it is one web page in FILE, which is needed: no script, nothing loaded from outside, a light and a dark look, and the same words |
 | `sessions import FILE` | brings in a conversation of another computer, out of the file that `sessions export SESSION FILE --json` has written there. Only the words come, with an ID of their own: nothing that was allowed there is allowed here, and the files are not in it. `--name NAME` gives it a name, else its first words are one |
@@ -404,8 +404,15 @@ sisyphus copies --remove node_modules
 
 A name without a slash is meant in every folder of the project, as in `.gitignore`. What a run changes in its copy changes nothing in your project. On a
 disk that can do that, as that of a Mac, the bytes are shared until somebody changes them. What a commit has of such a folder stays as the commit has it.
-Files with the names of keys, such as `.env`, never go into a copy. The names stand in `config/copies.json` in the folder of the program and never in the
-project, because that one can be written by a stranger.
+The names stand in `config/copies.json` in the folder of the program and never in the project, because that one can be written by a stranger.
+
+Files with the names of keys, such as `.env`, never go into a copy, also when they lie inside of a folder that you have named. You read which ones stayed
+out. Only what lies in `node_modules`, `site-packages` or `vendor` belongs to a package and comes along. What git keeps of another repository in there
+(`.git`) stays out too. A folder that the commit of the copy does not leave out is not brought: put the `.gitignore` that does into a commit first.
+
+A virtual environment knows its own place, and a package of your project that is installed for editing knows the place of your project. Both name the copy
+after they were brought, so a test there runs the files of the copy. Other tools can keep whole paths as well, for example in `target` or `build`: such a
+folder is better made anew in the copy, with the command in `config/worktrees.json`.
 
 ### Several tasks from a file: `run --batch`
 
@@ -464,13 +471,14 @@ conversation of its own, with its receipt, and one works at a time: what you sav
 change files without asking, `--once` ends after the first one with its exit code, and with `--json` each task gives one line.
 
 Whoever can write into your project could give orders with such a comment, so only what you write while the command waits counts
-([source](../../packages/cli/src/work/marked-files.ts)). These begin nothing: what stood there before, what git brings in (a pull, another branch, a merge that is not
-finished), what a task has written itself, and files that git ignores or that may hold keys, such as `.env`. A program of somebody else that writes
+([source](../../packages/cli/src/work/marked-files.ts)). These begin nothing: what stood there before, what git brings in (a pull, another branch, a stash, a merge that is not
+finished), what a task has written, here or in another terminal, and files that git ignores or that may hold keys, such as `.env`. A program of somebody else that writes
 a new file into the project while the command waits looks like you: unpack strange things elsewhere, and stay with the mode `ask`, which asks
 before each change. Without git nobody knows which words are new, so the command needs it.
 
 It asks git about once a second, and where that takes long less often, at least every five seconds
-([source](../../packages/cli/src/commands/watch-files.ts)). No model hears anything before you save a mark.
+([source](../../packages/cli/src/commands/watch-files.ts)). When more than 2,000 files are changed at once it looks only at the first ones, and says so. No model
+hears anything before you save a mark.
 
 ### A second look at your own changes
 
@@ -1512,7 +1520,7 @@ off  orchestration.external …
 | `tools.recall` | gives the model a search in the notes of the project. It never sees a private one, one with `ai: no` or one that waits for your yes |
 | `tools.past` | gives the model a search in earlier conversations about the project. What was said to a model on this computer is not shown to one on another computer, unless you go on with that same conversation there |
 | `tools.note` | lets the model keep a note for the project. A fact, a way to do something and a correction wait for your yes, and until then nobody finds them. A note of the day counts at once |
-| `tools.ask` | lets the model ask you one question with choices in the middle of its work, at most three times in a run. You answer at the terminal, or with a message from the page or the phone, by the number of a choice or in your own words. It is offered only when you sit at the terminal or the run waits for you (`--wait-minutes`, `--detach`). Without an answer the run goes on and says what it has assumed. An answer is words and never a permission |
+| `tools.ask` | lets the model ask you one question with choices in the middle of its work, at most three times in a run. You answer at the terminal, or with a message from the page or the phone, by the number of a choice or in your own words. It is offered only when you sit at the terminal or the run waits for you (`--wait-minutes`, `--detach`), and never to a job of the calendar or to a run that WhatsApp or the local API has begun, where nobody would see it. What you have written before it comes is read first, and then it is not asked. Without an answer the run goes on and says what it has assumed. An answer is words and never a permission |
 | `tools.schedule` | lets the model propose a reminder or a job for later. You see what it does, its next moments and its rights, and only your yes (`approve CODE`) puts it into the calendar |
 | `tools.helper` | lets the model ask another agent one question about the project. The helper reads and changes nothing, two can work at once, and each may use at most a quarter of what the run has left. The model can wait for the answer or go on beside it: then it hears the answer between two of its calls, up to four helpers are at work or in line, and the run ends only when it has heard them. At a limit it does not wait, and they stop with it |
 | `trust.auto_review` | another model answers simple questions about commands in your place. Only for all models at once |

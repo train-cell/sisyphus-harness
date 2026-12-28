@@ -20,7 +20,9 @@ export function wordsOfProvider(errorText: string): string | null {
     .replace(/^endpoint:\S+ API error \(\d+\): /, "")
     .replace(/^\d{3}:? /, "")
     .replace(/\s+/g, " ")
-    .trim();
+    .trim()
+    // The body can end in the middle of a sign, and the record takes no half of one.
+    .toWellFormed();
   if (words === "" || PAGE.test(words) || NO_BODY.test(words)) return null;
   const letters = [...words];
   return letters.length <= MOST_LETTERS ? words : `${letters.slice(0, MOST_LETTERS - 1).join("")}…`;

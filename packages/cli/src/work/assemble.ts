@@ -105,7 +105,7 @@ import {
   namesAnything,
   withSteering,
 } from "./attach.ts";
-import { askedByPerson } from "./begin.ts";
+import { askedByPerson, JOB_SURFACE } from "./begin.ts";
 import { browserOf } from "./browser.ts";
 import { CommandChecks } from "./checks.ts";
 import { runContext } from "./context.ts";
@@ -161,6 +161,8 @@ export interface WorkOptions {
   readonly observe?: Observer;
   readonly history?: History;
   readonly goalMessage?: string;
+  /** Whoever began the run sees no question of its model, so it gets no tool for one. */
+  readonly asksNobody?: true;
   readonly preference?: Preference;
   /** How much the model works on each answer. Absent: what its profile says for this kind of task. */
   readonly effort?: Effort;
@@ -367,9 +369,9 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     new OwnTools({
       ...{ appHome, modelId: model.info.id, isLocal: model.isLocal },
       ...{ flags: isTrial ? [] : rows, system, helpers, browser, web },
-      // A helper answers its run, and only that run speaks with the person.
+      // A helper answers its run, and only that run speaks with the person. The conversation of a job takes no words, so there nobody can answer.
       asker:
-        options.helpers === undefined
+        options.helpers === undefined || options.asksNobody === true || surface === JOB_SURFACE
           ? null
           : askerOf({ ...options.asking, runId: run.run_id, messages, tell }),
       // The contract says whether the run may, and it says so only for a run of a person (`begin`).

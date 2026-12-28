@@ -8,10 +8,11 @@ import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode, exitOfError } from "../exit.ts";
 import { readModels } from "../models/settings.ts";
 import { Output } from "../output.ts";
+import { hasEnded } from "../runs.ts";
 import { newRunId } from "../work/begin.ts";
 import { BUDGET_HELP, BUDGET_OPTIONS } from "../work/budget.ts";
 import { chooseProject } from "../work/choose.ts";
-import { MarkedFiles, type Ours } from "../work/marked-files.ts";
+import { MarkedFiles, NOTHING, type Ours } from "../work/marked-files.ts";
 import { foundText, goalOf, type Placed } from "../work/marks.ts";
 import { chooseModel, mustBeUsable } from "../work/provider.ts";
 import { recordsFrom } from "./rewind.ts";
@@ -44,7 +45,7 @@ to know for the task that comes next:
 
 The task takes the comment out of the file when it is done. A question is answered here, and changes nothing. One task works at a time, each
 is a conversation of its own, and a comment that you save meanwhile is the next one. Ctrl-C ends the task that works, or the wait.
-Only what you write while this command waits counts: not what was there before, not what git brings in, not what a task has written itself,
+Only what you write while this command waits counts: not what was there before, not what git brings in, not what a task has written, here or elsewhere,
 and nothing in a file that git ignores or that may hold keys, such as .env.
 
   -m, --mode MODE     ask (asks before each change) or accept-edits (changes files without asking). Without it: ask
@@ -79,20 +80,32 @@ async function start(invocation: Invocation): Promise<ExitCode> {
         `· waits for a comment that ends in AI! (do it) or AI? (answer it). Ctrl-C ends it`,
       ),
     );
+  let toldMany = false;
   waits();
   let ours: Ours | undefined;
   for (let took = 0; ; ) {
+    const many = files.tooMany;
+    if (many !== null && !toldMany)
+      output.note(
+        look.warn(
+          `! ${many.toLocaleString("en")} files are changed, and it looks only at the first 2,000 of them. Commit what is yours, and let git ignore what a program has made`,
+        ),
+      );
+    toldMany = many !== null;
     // Right after a task it is looked at once: the person can have written the next one meanwhile.
     if (ours === undefined && !(await pause(took, io.interrupted))) return EXIT.success;
     const began = performance.now();
-    const { fresh, notes, left } = await files.look(ours);
+    const { fresh, notes, left } = await files.look(ours, (since) =>
+      writtenLately(invocation, root, since),
+    );
     took = performance.now() - began;
     ours = undefined;
     for (const { mark, why } of left)
       output.note(look.warn(`! ${foundText(mark)}\n  begins nothing: ${why}`));
     if (fresh.length === 0) continue;
     for (const mark of fresh) output.note(look.strong(foundText(mark)));
-    const done = await oneTask(invocation, { root, mode, marks: [...fresh, ...notes] });
+    const run_id = newRunId();
+    const done = await oneTask(invocation, { root, mode, marks: [...fresh, ...notes], run_id });
     if (io.interrupted.aborted) return EXIT.interrupted;
     if (given.options.once === true) return done.exit;
     ours = done.ours;
@@ -129,11 +142,12 @@ interface Task {
   readonly root: string;
   readonly mode: string;
   readonly marks: readonly Placed[];
+  readonly run_id: string;
 }
 
 async function oneTask(
   invocation: Invocation,
-  { root, mode, marks }: Task,
+  { root, mode, marks, run_id }: Task,
 ): Promise<{ readonly exit: ExitCode; readonly ours: Ours }> {
   const { given, io, output } = invocation;
   const isQuestion = marks.every(({ kind }) => kind !== "do");
@@ -156,7 +170,6 @@ async function oneTask(
     }),
     ...(given.options["local-only"] === true ? ["--local-only"] : []),
   ];
-  const run_id = newRunId();
   // Each task has its one result, so with `--json` there is one line for each.
   const paper = new Output(output.form, io.stdout, io.stderr, io.env.HOME);
   let exit: ExitCode;
@@ -176,8 +189,6 @@ async function oneTask(
   return { exit, ours: io.interrupted.aborted ? NOTHING : await writtenBy(invocation, run_id) };
 }
 
-const NOTHING: Ours = { paths: new Set(), isUnsure: false };
-
 /** The files that the task has written, as its record names them. A command in it can have written more than anybody has seen. */
 async function writtenBy({ kernel }: Invocation, run_id: string): Promise<Ours> {
   const [owner, system] = [await kernel.owner(), await kernel.system()];
@@ -187,5 +198,20 @@ async function writtenBy({ kernel }: Invocation, run_id: string): Promise<Ours> 
   const where = { session: found.session_id, root: found.contract.project.root };
   const log = new FileLog();
   for (const { runId, events } of await recordsFrom(owner, system, where)) log.add(runId, events);
+  return { paths: new Set(log.paths), isUnsure: log.unknown.length > 0 };
+}
+
+/**
+ * The same for every task in this folder that worked since the last look, whoever has begun it: one in another terminal, a job, one from a phone. Its
+ * marks are words of a model, and a model gives no orders here. A task of before that is no more at work: what is new in its files is of the person.
+ */
+async function writtenLately({ kernel }: Invocation, root: string, since: number): Promise<Ours> {
+  const [owner, system] = [await kernel.owner(), await kernel.system()];
+  const { runs } = await system.call("run.list", { limit: 500 });
+  const late = runs.filter((run) => !hasEnded(run) || Date.parse(run.updated_at) >= since);
+  const log = new FileLog();
+  for (const session of new Set(late.map(({ session_id }) => session_id)))
+    for (const { runId, events } of await recordsFrom(owner, system, { session, root }))
+      if (late.some(({ run_id }) => run_id === runId)) log.add(runId, events);
   return { paths: new Set(log.paths), isUnsure: log.unknown.length > 0 };
 }

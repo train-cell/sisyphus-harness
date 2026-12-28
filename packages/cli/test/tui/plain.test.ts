@@ -32,7 +32,7 @@ function opened() {
       isBackground: false,
     },
     submit: async (words: string) => void said.push(`submit ${words}`),
-    answerAsked: async (words: string | null) => void said.push(`answers ${words}`),
+    answerAsked: async (words: string | null) => said.push(`answers ${words}`) > 0,
     queue: async (words: string) => void said.push(`queue ${words}`),
     stop: () => (desk.task === null ? "nothing" : (stops.shift() ?? "leave")),
     completions: async () => [],
@@ -369,10 +369,22 @@ describe("a question of the model", () => {
     expect(at.said).toEqual([said]);
   });
 
-  it("is over with the result of its call", async () => {
+  it("takes the next words as the answer when the first ones did not arrive", async () => {
     const at = await asked();
-    const over = { turn: 1, call: 0, tool: "ask", ok: true, code: null };
-    at.view.show(told()("tool_result", over));
+    const { answerAsked } = at.desk;
+    // stands in: a kernel that does not answer in this moment, so the words do not arrive.
+    at.desk.answerAsked = async () => false;
+    at.type("1\n");
+    await settle();
+    at.desk.answerAsked = answerAsked;
+    at.type("2\n");
+    await settle();
+    expect(at.said).toEqual(["answers PostgreSQL"]);
+  });
+
+  it("is over when the record says so, before the result of its call", async () => {
+    const at = await asked();
+    at.view.show(told()("status", { phase: "asks_over", answer: "answered" }));
     at.type("2\n");
     await settle();
     expect(at.said).toEqual(["submit 2"]);

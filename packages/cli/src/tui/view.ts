@@ -7,7 +7,7 @@ import type { NearLimit } from "@harness/runtime";
 import type { AskedWords } from "@harness/tools";
 import { oneLine, visible } from "@harness/tools/text";
 import type { Language } from "../history/language.ts";
-import { ASKS, askedIn } from "../show/asked.ts";
+import { ASKS, ASKS_OVER, askedIn } from "../show/asked.ts";
 import { nextStep, refusalLine, waitLine } from "../show/ended.ts";
 import { limitText, type RunEvent, textOf } from "../show/events.ts";
 import { formText } from "../show/form.ts";
@@ -299,8 +299,6 @@ export class View {
         this.#starts(keyOf(payload), payload, false, event.ts_utc);
         break;
       case "tool_result":
-        // Its question is over, however it has ended.
-        if (payload.tool === "ask") this.asks = null;
         this.#stops(keyOf(payload), payload, event.ts_utc);
         break;
       case "status":
@@ -333,6 +331,10 @@ export class View {
         this.#closeText();
         this.asks = askedIn(payload);
         this.#activity = "waits for your answer";
+        break;
+      case ASKS_OVER:
+        this.asks = null;
+        this.#activity = "works";
         break;
       case "resumed":
         // Whoever goes on with the run asks again if it still wants to know.

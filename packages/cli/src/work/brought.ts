@@ -11,6 +11,10 @@ import type { FoundProject } from "./project.ts";
 
 /** So much of a conversation is brought in: enough to go on with it, and little enough for a small model. The newest tasks count. */
 const MOST_LETTERS = 60_000;
+/** So much is looked through for it. A file can have a thousand times as much, and nothing of the rest could stay. */
+const MOST_LOOKED_AT = 4 * MOST_LETTERS;
+/** Of the first words, for a name. */
+const MOST_FIRST = 2_000;
 
 export type Told = Pick<Task, "said" | "steps" | "state">;
 
@@ -62,6 +66,25 @@ export interface Brought {
   readonly left_out: number;
 }
 
+/** The last tasks, as text. Half a sign is a picture of one from here on: nobody could keep it. */
+function newest(told: readonly Told[]): readonly string[] {
+  const texts: string[] = [];
+  for (let size = 0, at = told.length - 1; at >= 0 && size < MOST_LOOKED_AT; at -= 1) {
+    const text = textOf(told[at] as Told)
+      .slice(-MOST_LOOKED_AT)
+      .toWellFormed();
+    texts.unshift(text);
+    size += text.length;
+  }
+  return texts;
+}
+
+/** The first words of the person, as they may stand in a list. */
+export async function firstWords(system: KernelClient, told: readonly Told[]): Promise<string> {
+  const words = (told[0]?.said ?? "").slice(0, MOST_FIRST).toWellFormed();
+  return byForm((await cleaned(system, [words]))[0] ?? "");
+}
+
 /** Makes the conversation. A task goes on from it as from every other one. */
 export async function bringIn(
   system: KernelClient,
@@ -69,7 +92,7 @@ export async function bringIn(
   told: readonly Told[],
 ): Promise<Brought> {
   // Another program can have written the file, so its words are looked through here once more.
-  const clean = (await cleaned(system, told.map(textOf))).map((text) =>
+  const clean = (await cleaned(system, newest(told))).map((text) =>
     byForm(text).replaceAll("<", "\\u003c"),
   );
   const kept: string[] = [];
@@ -77,7 +100,7 @@ export async function bringIn(
   for (const text of clean.toReversed()) {
     if (text.length > room) {
       // Of one that is too long by itself the end counts: there stands what came of it.
-      if (kept.length === 0) kept.unshift(`(…)${text.slice(-room)}`);
+      if (kept.length === 0) kept.unshift(`(…)${text.slice(-room).toWellFormed()}`);
       break;
     }
     kept.unshift(text);

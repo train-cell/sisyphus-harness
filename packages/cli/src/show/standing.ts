@@ -2,10 +2,12 @@
 
 import type { ApprovalQuestion, KernelClient, MethodResults, RunSummary } from "@harness/protocol";
 import { ASIDE } from "@harness/runtime";
+import type { AskedWords } from "@harness/tools";
 import { readTakenOut, type TakenOut } from "../archive.ts";
 import type { Names } from "../names.ts";
 import { hasEnded, isNoTask, NO_MODEL } from "../runs.ts";
 import { TRIAL_SURFACE } from "../work/begin.ts";
+import { openAsk } from "./asked.ts";
 
 type Session = MethodResults["ledger.session_list"]["sessions"][number];
 
@@ -24,6 +26,8 @@ export interface Standing {
   /** The newest task of the conversation. */
   readonly run: RunSummary | null;
   readonly questions: readonly OpenQuestion[];
+  /** What the model asks in words. Whatever a person says to the conversation is the answer. */
+  readonly asks: AskedWords | null;
 }
 
 export interface Conversations {
@@ -95,19 +99,22 @@ export async function conversations(
       if (project_id === undefined) loose.push(openQuestion(question));
     } else waiting.set(session, [...(waiting.get(session) ?? []), openQuestion(question)]);
   }
-  const listed = sessions
+  const talks = sessions
     // Nobody has talked in the conversation of a trial, nor in that of an agent that helps another one.
     .filter(({ surface, session_id }) => surface !== TRIAL_SURFACE && !session_id.startsWith(ASIDE))
     .filter(({ session_id }) => tasks.has(session_id) || !helped.has(session_id))
     // No program was ever at work there, so none is gone, and there is nothing to go on with. A question would still be one.
     .filter(
       ({ model_profile, session_id }) => model_profile !== NO_MODEL || waiting.has(session_id),
-    )
-    .map((session) => {
+    );
+  const listed = await Promise.all(
+    talks.map(async (session) => {
       const { session_id } = session;
-      const now = standingOf(tasks.get(session_id) ?? [], waiting.get(session_id) ?? [], nowMs);
+      const stands = standingOf(tasks.get(session_id) ?? [], waiting.get(session_id) ?? [], nowMs);
+      const now = await withAsk(system, stands);
       return { ...session, now, name: names.get(session_id) ?? null };
-    });
+    }),
+  );
   const back = await workedSince(system, archive.taken, shown, recent.runs);
   const isOut = ({ session_id, now }: (typeof listed)[number]) =>
     archive.taken.has(session_id) && !back.has(session_id) && now.state !== "waits";
@@ -174,6 +181,13 @@ const openQuestion = ({ approval, short_code }: ApprovalQuestion): OpenQuestion 
   expires_at_utc: approval.expires_at_utc,
 });
 
+/** A run whose model waits for words is at work for the kernel. Only its record says that it waits for the person. */
+async function withAsk(system: Pick<KernelClient, "call">, now: Standing): Promise<Standing> {
+  if (now.run === null || (now.state !== "works" && now.state !== "quiet")) return now;
+  const asks = await openAsk(system, now.run.run_id);
+  return asks === null ? now : { ...now, state: "waits", asks };
+}
+
 function standingOf(
   runs: readonly RunSummary[],
   questions: readonly OpenQuestion[],
@@ -181,7 +195,7 @@ function standingOf(
 ): Standing {
   const newest = runs.toSorted((a, b) => (a.created_at < b.created_at ? 1 : -1));
   const run = newest.find((one) => !hasEnded(one)) ?? newest[0] ?? null;
-  const told = (state: Standing["state"]): Standing => ({ state, run, questions });
+  const told = (state: Standing["state"]): Standing => ({ state, run, questions, asks: null });
   if (questions.length > 0) return told("waits");
   if (run === null) return told("empty");
   if (hasEnded(run)) return told("ended");

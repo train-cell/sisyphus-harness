@@ -213,6 +213,17 @@ describe("a job that works by itself", () => {
     expect(contract.project.root.startsWith(jobFolders(home))).toBe(true);
   });
 
+  it("has no tool to ask the person in words: a conversation of a job takes no message, so nobody could answer", async () => {
+    const model = await shop.scene([says(text("Έτοιμο."))]);
+    expect(await shop.cli(["flags", "set", "tools.ask", "on"])).toMatchObject({ exit: 0 });
+    daemon = await startDaemon(shop.env);
+    const job_id = await task("every day at 5", "Πες μου τι άλλαξε");
+    await runNow(job_id);
+    expect(await endOf(job_id)).toMatchObject({ status: "succeeded" });
+    const [first] = model.player.requests;
+    expect(first?.request.tools.map(({ name }) => name)).not.toContain("ask");
+  });
+
   it("a question of it waits for the person at another place, and their yes lets it go on", async () => {
     await shop.scene([bash("curl --version"), says(text("Τη ρώτησα και την έτρεξα."))]);
     daemon = await startDaemon(shop.env);

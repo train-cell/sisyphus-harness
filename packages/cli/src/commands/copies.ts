@@ -5,7 +5,8 @@ import type { Command } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT } from "../exit.ts";
 import { inTurn } from "../in-turn.ts";
-import { COPIES_FILE, missingIn, nameIn, placesOf, readCopies, setCopies } from "../work/bring.ts";
+import { missingIn, placesOf } from "../work/bring.ts";
+import { COPIES_FILE, nameIn, readCopies, setCopies } from "../work/copy-names.ts";
 import { projectAt } from "../work/project.ts";
 
 export const copies: Command = {
@@ -31,7 +32,7 @@ Files with the names of keys, such as .env, never go into a copy. It is kept in 
       if (first !== undefined)
         throw new UsageError(`${first[0]} cannot go into a copy: ${first[1]}`);
     }
-    const kept = async () => (await readCopies(kernel.appHome))[root] ?? [];
+    const kept = async () => (await readCopies(kernel.appHome, root, io.env)).names;
     // Read and written in a turn of the file, so that a name that is given meanwhile stays in it.
     const change = async () => {
       const before = await kept();
@@ -41,7 +42,7 @@ Files with the names of keys, such as .env, never go into a copy. It is kept in 
       const next = isRemoved
         ? before.filter((name) => !named.includes(name))
         : [...new Set([...before, ...named])];
-      await setCopies(kernel.appHome, root, next);
+      await setCopies(kernel.appHome, root, next, io.env);
       return next;
     };
     const names = named.length === 0 ? await kept() : await inTurn(kernel, COPIES_FILE, change);
