@@ -181,12 +181,16 @@ def _is_in(inner: Path, outer: Path) -> bool:
     return any(is_same(folder, outer) for folder in (inner, *inner.parents))
 
 
+# A removal that was cut off can have taken the data already, and then the program is left.
+ALONE = ". To remove the program alone, run it again without --remove-data"
+
+
 def check_removable(app_home: Path, place: Path) -> Path:
     """Stops unless `app_home` is a home of ours that may be removed. Returns its real path."""
     if app_home.is_symlink():
         raise Refused("ERR_NOT_HOME", f"{app_home} is a link: nothing is removed through a link")
     if not app_home.is_dir():
-        raise Refused("ERR_NOT_HOME", f"{app_home} is not a folder")
+        raise Refused("ERR_NOT_HOME", f"{app_home} is not a folder{ALONE}")
     real = app_home.resolve()
     if len(real.parts) < 3:
         raise Refused("ERR_NOT_HOME", f"{real} is too high in the folders to be a home")
@@ -197,7 +201,7 @@ def check_removable(app_home: Path, place: Path) -> Path:
     if inside or _is_in(real, place.resolve()):
         raise Refused("ERR_NOT_HOME", f"{real} and the program are not apart")
     if not is_ours(real):
-        raise Refused("ERR_NOT_HOME", f"{real} was not made by this program: it is kept")
+        raise Refused("ERR_NOT_HOME", f"{real} was not made by this program: it is kept{ALONE}")
     return real
 
 

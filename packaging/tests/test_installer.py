@@ -407,6 +407,19 @@ def test_a_folder_that_is_not_our_home_is_never_removed(
     assert life.version() == "0.1.0"
 
 
+def test_a_removal_that_was_cut_off_after_the_data_says_how_it_goes_on(
+    life: Life, release: Archive
+) -> None:
+    """The home is gone and the program is there, so the same command has nothing to look at. It
+    does not guess: with a slip in the name the data of the person would stay without a word."""
+    assert life.install(release).code == 0
+    assert not life.app_home.exists()
+    again = life.uninstall("--app-home", life.app_home, "--remove-data", "--yes")
+    assert again.code == 2 and "without --remove-data" in again.err and life.version() == "0.1.0"
+    assert life.uninstall("--app-home", life.app_home).code == 0
+    assert not life.place.exists()
+
+
 def test_the_persons_home_and_a_folder_above_it_are_never_removed(
     life: Life, release: Archive, tmp_path: Path
 ) -> None:
