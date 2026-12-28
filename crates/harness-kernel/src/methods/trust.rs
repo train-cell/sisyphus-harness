@@ -508,6 +508,7 @@ pub fn secret_command(context: &Context<'_>, params: &Value) -> Result<Value, Ke
     let ask: SecretCommand = decode(params)?;
     let name = SecretName::new(&ask.name)?;
     let command = KeyCommand::new(ask.command)?;
+    command.check_apart(&project_folder::of_every_run(context.app)?)?;
     let secrets = &context.app.trust.secrets;
     // Before the act: it can wait for a finger on a sensor, and the acts of the others do not wait with it.
     let printed = secrets.try_out(&name, &command)?;

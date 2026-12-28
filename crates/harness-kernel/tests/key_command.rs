@@ -16,7 +16,11 @@ use std::time::{Duration, Instant};
 
 /// A program that notes each start beside itself and then does what these lines say.
 fn program(home: &Home, lines: &str) -> PathBuf {
-    let path = home.path().join("manager");
+    program_in(&home.path(), home, lines)
+}
+
+fn program_in(folder: &Path, home: &Home, lines: &str) -> PathBuf {
+    let path = folder.join("manager");
     let text = format!(
         "#!/bin/sh\necho x >> '{}'\n{lines}\n",
         starts(home).display()
@@ -46,8 +50,18 @@ fn wish(program: &Path) -> Value {
 }
 
 fn submit(home: &Home, run_id: &str, session: &str, surface: &str) -> String {
+    submit_with(home, run_id, (session, surface), |_| {})
+}
+
+fn submit_with(
+    home: &Home,
+    run_id: &str,
+    (session, surface): (&str, &str),
+    change: impl FnOnce(&mut Value),
+) -> String {
     let mut system = system(home);
     let mut contract = contract(run_id);
+    change(&mut contract);
     contract["session_id"] = json!(session);
     contract["privacy"] = json!({"local_only": false, "allowed_providers": ["cloud"]});
     system.call(
@@ -199,6 +213,56 @@ fn only_the_owner_names_a_program_and_one_that_prints_no_key_is_not_kept() {
     let line = json!({"command_id": "cmd-3", "name": "cloud-key", "command": ["op read x"]});
     let typed = home.owner().call("trust.secret_command", line);
     assert_eq!(code_of(&typed), "ERR_SECRET_COMMAND");
+}
+
+/// A model that works in a project writes there, and the kernel starts this program outside of every sandbox.
+#[test]
+fn a_program_in_the_folder_of_a_project_is_not_started() {
+    let provider = Provider::saying(answer("200 OK", "", "{}"));
+    let home = home_with(&provider.address());
+    let _kernel = start(&home);
+    let project = tempfile::tempdir().unwrap();
+    let program = program_in(project.path(), &home, &prints_the_key());
+    // Nobody has worked in its folder yet.
+    ok(home.owner().call("trust.secret_command", wish(&program)));
+    assert_eq!(count(&home), 1);
+    let token = submit_with(&home, "run-1", ("sess-1", "tui"), |contract| {
+        contract["project"]["root"] = json!(project.path().canonicalize().unwrap());
+    });
+    let mut one = worker(&home, &token);
+    let elsewhere = submit(&home, "run-2", "sess-1", "tui");
+    let mut two = worker(&home, &elsewhere);
+    for (worker, run_id) in [(&mut one, "run-1"), (&mut two, "run-2")] {
+        let entry_id = reserve(&home, run_id, json!({}));
+        let refused = worker.call(
+            "provider.open_request",
+            json!({"run_id": run_id, "entry_id": entry_id, "provider": "cloud", "path": "chat/completions", "body": question("Γεια")}),
+        );
+        assert_eq!(code_of(&refused), "ERR_SECRET_COMMAND", "{refused}");
+    }
+
+    // The words behind a program of the system can lead there too, and so can a link. One that stands there can be turned.
+    let (link, turned) = (home.path().join("link"), project.path().join("turned"));
+    std::os::unix::fs::symlink(&program, &link).unwrap();
+    let outside = self::program(&home, &prints_the_key());
+    std::os::unix::fs::symlink(outside, &turned).unwrap();
+    let text = |path: &Path| path.to_str().unwrap().to_owned();
+    for (number, words) in [
+        vec![text(&program)],
+        vec![text(&link)],
+        vec![text(&turned)],
+        vec!["/bin/sh".to_owned(), text(&program)],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let line =
+            json!({"command_id": format!("again-{number}"), "name": "other-key", "command": words});
+        let refused = home.owner().call("trust.secret_command", line);
+        assert_eq!(code_of(&refused), "ERR_SECRET_COMMAND", "{refused}");
+    }
+    assert_eq!(count(&home), 1);
+    assert!(provider.got().is_empty());
 }
 
 #[test]

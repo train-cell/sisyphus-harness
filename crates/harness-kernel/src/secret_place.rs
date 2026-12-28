@@ -228,13 +228,16 @@ impl SecretPlace {
     }
 
     /// The store for a request to a provider, with the key of this name. A program prints it when the owner has said so, and with `may_run`
-    /// false none starts. It is asked when the request is sent, because it can wait for a person.
+    /// false none starts. It is asked when the request is sent, because it can wait for a person. `closed`: the folders in which a model can
+    /// write. It is asked for them only when there is a program.
     pub fn open_for_request(
         &self,
         name: &SecretName,
         may_run: bool,
     ) -> Result<Arc<dyn SecretStore>> {
-        self.fetched.store_for(self.open_for(name)?, name, may_run)
+        self.fetched
+            .store_for(self.open_for(name)?, name, may_run, closed)
+        closed: &dyn Fn() -> Result<Vec<PathBuf>>,
     }
 
     /// The keys that programs have printed to this kernel. They stand in no store, and no text may show them either.

@@ -666,6 +666,8 @@ the keys, beside no key: one name has a key or a command, and the later one take
 - **No shell reads the words.** The program is a file of this user or of the system that nobody else can write, and so are the folders above it: none of
   them is open to everybody, but for one with the sticky bit. A folder that a group can write is taken, because package managers give theirs to the
   administrators. All of it is looked at when the program is stored and again before each start, behind every link.
+- **It lies in no project.** A model can write in the folder of every project, and no sandbox is around this program. So it does not start when its file,
+  a link to it or a file in its words lies in a folder in which a run works or has worked. That is asked when it is stored and for each request.
 - **It gets little.** `HOME`, `USER`, `LOGNAME` and a fixed `PATH`, the folder `/`, no input, a process group of its own and 30 seconds. At the end
   its whole group is stopped. A program that leaves its group on purpose is not found again: it is one that the owner has chosen.
 - **One line comes back**, of at most 4096 bytes. Everything else is `ERR_SECRET_COMMAND`, and no message, record or log has any of what it printed
