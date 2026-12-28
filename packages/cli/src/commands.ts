@@ -12,7 +12,10 @@ import { ciFile } from "./commands/ci-file.ts";
 import { commitWords } from "./commands/commit-words.ts";
 import { evalCompare } from "./commands/compare.ts";
 import { completion } from "./commands/completion.ts";
+import { config, configSet } from "./commands/config.ts";
+import { configExport, configImport } from "./commands/config-move.ts";
 import { context } from "./commands/context.ts";
+import { copies } from "./commands/copies.ts";
 import { costs } from "./commands/costs.ts";
 import { evolveCritic } from "./commands/critic.ts";
 import { cron, cronAdd, cronHistory, cronPause, cronResume, cronRun } from "./commands/cron.ts";
@@ -32,17 +35,28 @@ import { gatewayHook, gatewayHooks, gatewayUnhook } from "./commands/gateway-hoo
 import { gatewayAnswer, gatewayQuestions } from "./commands/gateway-questions.ts";
 import { gatewayRevoke, gatewayToken, gatewayTokens } from "./commands/gateway-tokens.ts";
 import { gatewayWhatsapp } from "./commands/gateway-whatsapp.ts";
+import { goal } from "./commands/goal.ts";
 import { history } from "./commands/history.ts";
 import { hooks, hooksApprove, hooksWithdraw } from "./commands/hooks.ts";
 import { importHome, importProject } from "./commands/import.ts";
 import { init } from "./commands/init.ts";
 import { explain, inspect } from "./commands/inspect.ts";
+import { instructions } from "./commands/instructions.ts";
 import { jobs, jobsRead, jobsStop } from "./commands/jobs.ts";
 import { keyDelete, keySet, keyStatus } from "./commands/key.ts";
 import { learn, learnOff, learnOn, learnYes } from "./commands/learn.ts";
+import {
+  memory,
+  memoryConfirm,
+  memoryFind,
+  memoryForget,
+  memoryRefuse,
+  memoryShow,
+} from "./commands/memory.ts";
 import { models, modelsAlias, modelsFind, modelsTokens, modelsUse } from "./commands/models.ts";
 import { modelsAdd } from "./commands/models-add.ts";
 import { modelsCheck } from "./commands/models-check.ts";
+import { modelsPrices } from "./commands/models-prices.ts";
 import { evalPilot } from "./commands/pilot.ts";
 import { placesAdd, placesList, placesRemove } from "./commands/places.ts";
 import {
@@ -53,10 +67,12 @@ import {
   pluginOn,
   pluginTry,
 } from "./commands/plugin.ts";
+import { report } from "./commands/report.ts";
 import { resume } from "./commands/resume.ts";
 import { review } from "./commands/review.ts";
 import { rewind } from "./commands/rewind.ts";
 import { rollback } from "./commands/rollback.ts";
+import { rules, rulesCheck } from "./commands/rules.ts";
 import { run, workOn } from "./commands/run.ts";
 import { sandbox, sandboxClose, sandboxOpen } from "./commands/sandbox.ts";
 import { serversAdd, serversRemove } from "./commands/servers.ts";
@@ -65,9 +81,12 @@ import { sessions } from "./commands/sessions.ts";
 import { sessionsArchive } from "./commands/sessions-archive.ts";
 import { sessionsExport } from "./commands/sessions-export.ts";
 import { sessionsFind } from "./commands/sessions-find.ts";
+import { sessionsImport } from "./commands/sessions-import.ts";
 import { sessionsName } from "./commands/sessions-name.ts";
 import { sessionsStats } from "./commands/sessions-stats.ts";
 import { sessionsTree } from "./commands/sessions-tree.ts";
+import { skills, skillsList, skillsLock, skillsUnlock } from "./commands/skills.ts";
+import { tell } from "./commands/tell.ts";
 import { traceExport } from "./commands/trace.ts";
 import { watch } from "./commands/watch.ts";
 import { watchFiles } from "./commands/watch-files.ts";
@@ -92,6 +111,7 @@ export const COMMANDS: readonly Command[] = [
   checkChanges,
   commitWords,
   ciFile,
+  copies,
   approve,
   deny,
   cancel,
@@ -108,6 +128,8 @@ export const COMMANDS: readonly Command[] = [
   sessions,
   sessionsExport,
   init,
+  instructions,
+  sessionsImport,
   sessionsName,
   sessionsArchive,
   sessionsFind,
@@ -146,6 +168,14 @@ export const COMMANDS: readonly Command[] = [
   learnYes,
   learnOn,
   learnOff,
+  goal,
+  tell,
+  memory,
+  memoryShow,
+  memoryFind,
+  memoryConfirm,
+  memoryRefuse,
+  memoryForget,
   sandbox,
   sandboxOpen,
   sandboxClose,
@@ -157,6 +187,7 @@ export const COMMANDS: readonly Command[] = [
   models,
   modelsFind,
   modelsAdd,
+  modelsPrices,
   modelsCheck,
   modelsTokens,
   modelsUse,
@@ -195,7 +226,18 @@ export const COMMANDS: readonly Command[] = [
   evalCompare,
   evalExperiment,
   evalPilot,
+  rules,
+  rulesCheck,
+  skills,
+  skillsList,
+  skillsLock,
+  skillsUnlock,
+  config,
+  configSet,
+  configExport,
+  configImport,
   doctor,
+  report,
   demo,
   workOn,
   evolveCritic,

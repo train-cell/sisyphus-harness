@@ -75,7 +75,7 @@ export function storyText(told: Told, look: Look): string {
   parts.push(
     run.receipt === undefined
       ? openStateText({ ...run, is_lost: told.is_lost === true })
-      : receiptText(run.receipt, look),
+      : receiptText(run.receipt, look, story.near_limits),
   );
   if (next_run_id !== null)
     parts.push(

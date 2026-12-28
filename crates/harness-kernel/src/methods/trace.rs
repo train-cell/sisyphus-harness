@@ -4,6 +4,7 @@
 use super::{Context, command_key, decode};
 use crate::errors::KernelError;
 use crate::otlp::{self, Parcel};
+use crate::provider::company;
 use crate::provider::grants::is_here;
 use crate::provider::transport::{Http, Posted};
 use crate::{fault, logs};
@@ -181,11 +182,7 @@ pub fn export_run(context: &Context<'_>, params: &Value) -> Result<Value, Kernel
         let text = "what would go is not what was shown any more. Look at it again";
         return Err(KernelError::new(-32002, "ERR_STALE_EXPORT", text));
     }
-    let http = if place.url.starts_with("https://") {
-        Http::of_the_system(brand::COMMAND)?
-    } else {
-        Http::with_roots(brand::COMMAND, &[])
-    };
+    let http = company::way_to(brand::COMMAND, &place.url, app.home.root())?;
     let decision = json!({"run_id": ask.run_id, "host": place.host, "spans": parcel.spans});
     if let Begun::Replayed(answer) =
         app.ledger

@@ -1,6 +1,7 @@
 /** `run --batch FILE`: several tasks with one budget, a line for each, and the same command goes on where the last one stopped. */
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { BRAND } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
@@ -108,6 +109,56 @@ describe("the tasks of a file", () => {
       false,
     );
     expect(server.player.requests).toHaveLength(6);
+  });
+
+  it("end at the first one without success when the person wants it, and the next command does the rest", async () => {
+    const server = await shop.scene([
+      ...answers("ένα"),
+      ...Array.from({ length: 12 }, () => says(text("Δεν μπορώ."))),
+    ]);
+    file(
+      "Πες ένα",
+      { goal: "Γράψε το c.txt", mode: "accept-edits", checks: ["test -f c.txt"] },
+      "Πες τρία",
+    );
+    const first = await told("--stop-at-first");
+    expect(first.exit, first.err).toBe(1);
+    expect(states(first.all)).toEqual(["succeeded", expect.not.stringMatching(/left/), "left"]);
+    expect(first.all.left).toBe(1);
+    const asked = server.player.requests.length;
+    await shop.modelSays(answers("τρία"));
+    const next = await told("--stop-at-first");
+    // The one that failed has its result, so it does not stop the ones after it again.
+    expect(states(next.all).at(-1)).toBe("succeeded");
+    expect(next.all.left).toBe(0);
+    expect(asked).toBeGreaterThan(1);
+  });
+
+  it("can each have a project and a model of their own", async () => {
+    const server = await shop.scene([
+      ...[writes("b.txt", "εδώ\n"), ...answers("Έγινε.")],
+      ...[writes("b.txt", "εκεί\n"), ...answers("Έγινε.")],
+    ]);
+    const other = `${shop.root}-άλλο`;
+    mkdirSync(other);
+    execFileSync("git", ["-C", other, "init", "--quiet", "-b", "main"]);
+    writeFileSync(join(other, "a.txt"), "ένα\n");
+    const place = join(shop.at.home, "config", "models.json");
+    const models = JSON.parse(readFileSync(place, "utf8"));
+    const [provider] = models.providers;
+    provider.models.push({ ...provider.models[0], id: "second-model" });
+    shop.models(models);
+    const task = { goal: "Γράψε το b.txt", mode: "accept-edits" };
+    file(task, { ...task, project: `../${basename(other)}`, model: "replay/second-model" });
+    const done = await told("--no-check");
+    expect(done.exit, done.err).toBe(0);
+    expect(readFileSync(shop.inProject("b.txt"), "utf8")).toBe("εδώ\n");
+    expect(readFileSync(join(other, "b.txt"), "utf8")).toBe("εκεί\n");
+    const asked = server.player.requests.map(({ request }) => request.model);
+    expect(new Set(asked.slice(0, 2))).toEqual(new Set(["replay-model"]));
+    expect(new Set(asked.slice(2))).toEqual(new Set(["second-model"]));
+    // Again: both have their result, though their words are the same.
+    expect((await told("--no-check")).all.tasks.every(({ before }) => before)).toBe(true);
   });
 
   it("are told to a program as they end, one JSON line for each and one for all", async () => {
@@ -369,6 +420,10 @@ describe("what is refused before anything begins", () => {
     expect((await batch()).err).toContain(
       'line 3: --mode is ask, plan, worktree, accept-edits, not "fast"',
     );
+    file("Πες ένα", { goal: "Πες δύο", project: "nowhere" });
+    expect((await batch()).err).toMatch(/line 2: .*nowhere/);
+    file("Πες ένα", { goal: "Πες δύο", model: "nobody/there" });
+    expect((await batch()).err).toMatch(/line 2: .*nobody/);
     const none = await shop.cli(["run", "--batch", "nothing.txt"]);
     expect([none.exit, none.err]).toEqual([2, expect.stringContaining("cannot be read")]);
     const alone = await shop.cli(["run", "--at-once", "2", "Πες ένα"]);

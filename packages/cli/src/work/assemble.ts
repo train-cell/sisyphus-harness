@@ -27,7 +27,7 @@ import {
   runWithHooks,
   toolHooks,
 } from "@harness/hooks";
-import { type FoundSkill, instructionText, type ProjectSetup, Source } from "@harness/importers";
+import { instructionText, type ProjectSetup, Source } from "@harness/importers";
 import { McpServers } from "@harness/mcp";
 import { REVIEW_FLAG } from "@harness/orchestrator";
 import { type JsonValue, KernelClient } from "@harness/protocol";
@@ -76,7 +76,6 @@ import {
   problems,
   RunTools,
   type Schema,
-  type SkillLine,
   skillList,
   systemPrompt,
   type Tool,
@@ -93,7 +92,9 @@ import { reviewedBy, reviewIsOn } from "../review/desk.ts";
 import { asksForOpinion, type GoalAround, goalFor, isGoal, ROUNDS } from "../review/goal.ts";
 import { usesBelow, wishOf } from "../runs.ts";
 import type { HelpersRun } from "../team/helpers.ts";
-import { type Added, addedBy } from "./adds.ts";
+import { type Added, addedBy, skillLine } from "./adds.ts";
+import { aimWords, readAim } from "./aim.ts";
+import { type AnswerSchema, formOf, schemaWords } from "./answer-schema.ts";
 import { mayAllow, RunApprover, type RunApproverOptions } from "./approver.ts";
 import { askerOf } from "./asker.ts";
 import {
@@ -126,6 +127,7 @@ import { scopeOfRead } from "./read-scope.ts";
 import { PROMPT_VERSION } from "./route.ts";
 import { ruleWatch } from "./rules.ts";
 import { SCRATCH, sweepScratch } from "./scratch.ts";
+import type { SetOnce } from "./set-once.ts";
 import { AT_HOME, type Setup, setupOfRun } from "./story.ts";
 import { Triage } from "./triage.ts";
 import { usedIn } from "./used.ts";
@@ -171,6 +173,10 @@ export interface WorkOptions {
   readonly lineOf?: (model: KnownModel) => Promise<Line>;
   /** `provider/model` of whoever answers for the person. Absent when it is the model of the run. */
   readonly reviewer?: string;
+  /** What the person has set for this run only (`--set`). */
+  readonly setOnce?: SetOnce;
+  /** What the last answer fits (`--schema`). Only the run that answers the person has it. */
+  readonly answerSchema?: AnswerSchema;
   /** For a run with an end condition. */
   readonly goal?: GoalAround;
   /** For a run below another one: the questions of this one, for whoever follows the other. */
@@ -491,12 +497,17 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     isNew && !isCall(contract.goal) && isOn(SKILLS_FLAG.flag_id, model.info.id, rows);
   const skill = isWanted ? await parts.skill() : null;
   const learned = await parts.words(profile);
+  // The goal is the person's word to whoever answers them. A helper of a run has its own order, and whoever takes a task over goes on with it.
+  const isForPerson = run.parent_run_id === undefined || options.from !== undefined;
+  const aim = isForPerson ? await readAim(appHome, contract.session_id) : null;
+  const { answerSchema, setOnce } = options;
+  const manner = setOnce?.manner === undefined ? effort.words : EFFORTS[setOnce.manner].words;
   // The skills of the person lie where no run can read. They reach a run by their name, in the words of the person.
   const skills = setup.skills.filter((one) => !one.isOnlyByName).map(skillLine);
   const prefix = buildPrefix({
     version: PROMPT_VERSION,
     system: systemPrompt({
-      ...{ contract, skills, manner: effort.words },
+      ...{ contract, skills, manner },
       deferred: tools.shelf.deferred(),
     }),
     tools: tools.tools.map(({ name, description, parameters }) => ({
@@ -505,17 +516,25 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       parameters,
     })),
     ...(persona?.kind === "given" ? { persona: persona.text } : {}),
-    projectFiles: wordsFor(options),
+    projectFiles: [
+      ...wordsFor(options),
+      ...(aim === null ? [] : [aimWords(aim)]),
+      ...(answerSchema === undefined ? [] : [schemaWords(answerSchema)]),
+    ],
     memory: learned,
   });
   const adds = addedBy({
-    core: `${corePrompt({ contract })}\n\n${effort.words}`,
+    core: `${corePrompt({ contract })}\n\n${manner}`,
     tools: tools.tools.flatMap(({ name }) => registry.get(name) ?? []),
     deferred: tools.shelf.deferred(),
     skills,
     words: [
       { source: "own words", text: instructionText(options.own.instructions) },
       { source: "project words", text: instructionText(setup.instructions) },
+      ...(aim === null ? [] : [{ source: "goal of the conversation", text: aimWords(aim).text }]),
+      ...(answerSchema === undefined
+        ? []
+        : [{ source: "form of the answer", text: schemaWords(answerSchema).text }]),
       { source: "learned rules", text: learned.map(({ text }) => text).join("\n") },
     ],
   });
@@ -656,6 +675,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       ...settingsOf(profile.settings),
       maxToolOutputBytes: settings.outputBytes,
       sharedRetries: effort.sharedRetries,
+      ...(setOnce?.parallelism === undefined ? {} : { parallelism: setOnce.parallelism }),
       ...(thinks === undefined ? {} : { effort: thinks }),
     },
     observe,
@@ -663,6 +683,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     redact: byForm,
     ...(options.waits === undefined ? {} : { mayWait: waitsIn(options, person) }),
     ...(options.history === undefined ? {} : { history: options.history }),
+    ...(answerSchema === undefined ? {} : { answerForm: formOf(answerSchema) }),
     ...(options.goalMessage === undefined ? {} : { goalMessage: options.goalMessage }),
     ...(asked === null ? {} : { goalOfPerson: asked }),
   };
@@ -743,6 +764,8 @@ function setupOf(
     attachments,
     snapshots,
     parts: folder,
+    answerSchema,
+    setOnce,
   }: WorkOptions,
   thinks: TakenEffort | undefined,
   tools: RunTools,
@@ -771,6 +794,8 @@ function setupOf(
     ...(attachments === false ? { no_attachments: true } : {}),
     ...(snapshots === false ? { no_snapshots: true } : {}),
     ...(folder === undefined ? {} : { parts_trial: true }),
+    ...(answerSchema === undefined ? {} : { answer_schema: answerSchema }),
+    ...(setOnce === undefined ? {} : { set_once: setOnce }),
   };
   return { ...given } as unknown as { [name: string]: JsonValue };
 }
@@ -782,11 +807,6 @@ function wordsFor({ own, setup }: WorkOptions): { path: string; text: string }[]
     { path: "(of this project)", text: instructionText(setup.instructions) },
   ].filter(({ text }) => text !== "");
 }
-
-const skillLine = ({ name, description, folder }: FoundSkill): SkillLine => ({
-  name,
-  trigger: `${description} (read ${folder}/SKILL.md first)`,
-});
 
 /** What is wrong with arguments that a hook has changed, by the schema of the tool. */
 function misfitOf(tool: Tool | undefined, values: unknown): string | null {

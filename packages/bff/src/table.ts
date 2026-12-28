@@ -459,7 +459,7 @@ export const TABLE: readonly Entry[] = [
     query: ["project_id", "limit"],
     scope: "project",
     answer:
-      "SessionList: the last changed first; has_more says that there are others. A phone gets PhoneSessions: no folder and no model",
+      "SessionList: the last changed first; has_more says that there are others. What `sessions archive` has taken out of the lists is not in it. A phone gets PhoneSessions: no folder and no model",
     mobile: true,
     needs: ["system"],
     via: ["ledger.session_list"],

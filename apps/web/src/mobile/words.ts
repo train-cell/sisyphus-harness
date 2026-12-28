@@ -351,6 +351,10 @@ export const en = {
   remarks: {
     resumed: "The run goes on from its record.",
     retry: "The answer of the model did not come through, so it is asked again.",
+    near_run: "This run has used most of its budget.",
+    near_provider: "Most of what you allow this provider for a day is used.",
+    near_day: "Most of what you allow for a day is used.",
+    near_month: "Most of what you allow for a month is used.",
     refused: "The answer of the model was refused.",
     message_refused: "A check of yours (hook) has refused your message. No model has read it.",
     run_refused: "A check of yours (hook) did not let the run go on.",
@@ -717,6 +721,11 @@ export const el: Words = {
   remarks: {
     resumed: "Η εκτέλεση συνεχίζει από το αρχείο της.",
     retry: "Η απάντηση του μοντέλου δεν έφτασε, οπότε το ρωτά ξανά.",
+    near_run: "Η εκτέλεση έχει χρησιμοποιήσει το μεγαλύτερο μέρος του ορίου της.",
+    near_provider:
+      "Έχει χρησιμοποιηθεί το μεγαλύτερο μέρος όσων επιτρέπεις σε αυτόν τον πάροχο για μια μέρα.",
+    near_day: "Έχει χρησιμοποιηθεί το μεγαλύτερο μέρος όσων επιτρέπεις για μια μέρα.",
+    near_month: "Έχει χρησιμοποιηθεί το μεγαλύτερο μέρος όσων επιτρέπεις για έναν μήνα.",
     refused: "Η απάντηση του μοντέλου δεν έγινε δεκτή.",
     message_refused:
       "Ένας δικός σου έλεγχος (hook) δεν δέχτηκε το μήνυμά σου. Κανένα μοντέλο δεν το διάβασε.",

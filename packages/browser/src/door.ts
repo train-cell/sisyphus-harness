@@ -4,6 +4,9 @@
  * host, asks whether somebody has allowed it for this run, resolves the name once, judges every address that it stands for, and connects to
  * exactly the address that it has judged. What it refuses is written down. Of an https page it sees the host and nothing more.
  *
+ * With the proxy of a company the last step is another one: the proxy is asked for exactly that address. Every judgement stays before it, and an
+ * address of this computer never goes there.
+ *
  * It listens on this computer only, at a random port, and knows its own browser by a secret of the run.
  */
 import { randomBytes, timingSafeEqual } from "node:crypto";
@@ -17,7 +20,8 @@ import {
 } from "node:http";
 import { type AddressInfo, connect, isIP, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
-import { type Allowed, decideAddress, decideHost, hostOf } from "./policy.ts";
+import { askWay, type CompanyProxy } from "./onward.ts";
+import { type Allowed, decideAddress, decideHost, hostOf, isHere } from "./policy.ts";
 
 /** Every address that a name stands for. */
 export type Resolve = (host: string) => Promise<readonly string[]>;
@@ -55,6 +59,8 @@ export interface DoorOptions {
   readonly refused: (refusal: Refusal) => void;
   readonly resolve?: Resolve;
   readonly limits?: Partial<DoorLimits>;
+  /** The proxy that the person has named. Nobody goes around it to another computer. */
+  readonly proxy?: CompanyProxy;
 }
 
 const bySystem: Resolve = async (host) =>
@@ -244,7 +250,7 @@ export class Door {
         if (!answer.allowed) throw this.#refuse(target, `${host}: ${answer.reason}`);
       }
       for (const address of addresses) {
-        const socket = await this.#dial(address, port);
+        const socket = await this.#reach(address, port, target);
         if (socket !== null) return this.#counted(socket, target);
       }
       throw new NotThere(target);
@@ -267,6 +273,18 @@ export class Door {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /** Directly, or through the proxy. Null when nobody answers there. */
+  async #reach(address: string, port: number, target: string): Promise<Socket | null> {
+    const { proxy } = this.#options;
+    if (proxy === undefined || isHere(address)) return this.#dial(address, port);
+    const socket = await this.#dial(proxy.host, proxy.port);
+    if (socket === null)
+      throw this.#refuse(target, "the proxy of config/network.json does not answer");
+    const why = await askWay(socket, { address, port }, this.#limits.connectMs);
+    if (why !== null) throw this.#refuse(target, why);
+    return socket;
   }
 
   /** Null when nobody answers there, and once the door has closed: the answer for a name can come after that. */

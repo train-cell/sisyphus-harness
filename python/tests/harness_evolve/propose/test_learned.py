@@ -21,6 +21,8 @@ from tests.harness_evolve.propose.propose_support import (
     a_case,
     goes_live,
     held_tokens,
+    locked,
+    runs_of,
     shown,
     stored,
 )
@@ -190,6 +192,22 @@ def test_a_skill_goes_through_the_gate_also_when_it_holds_a_lesson(desk: Desk) -
     [again] = answers(desk, SKILL_NAME)
     assert isinstance(again, Proposal), again
     assert again.sha256 == sha256
+
+
+def test_a_lesson_for_a_skill_that_is_locked_waits(desk: Desk) -> None:
+    """The learning has written it before its person locked the skill."""
+    free(desk)
+    sha256 = skill_waits(desk)
+    locked(desk, SKILL_NAME, True)
+    [held] = answers(desk, SKILL_NAME)
+    assert isinstance(held, NoProposal), held
+    assert held.code == "locked"
+    assert SKILL_NAME in held.reason
+    assert (desk.candidates(), runs_of(desk)) == ([], {})
+    locked(desk, SKILL_NAME, False)
+    [made] = answers(desk, SKILL_NAME)
+    assert isinstance(made, Proposal), made
+    assert made.sha256 == sha256
 
 
 @pytest.mark.parametrize("closed", ["learning.corrections", "evolve.propose"])

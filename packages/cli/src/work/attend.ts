@@ -43,7 +43,13 @@ export interface Stage extends Lines {
   /** The task has its result, and this is what the harness still does of its own. Whatever the person does next ends it. */
   afterwards(work: Afterwards): void;
   readonly sitting: Sitting;
+  /** The run whose words stand in the line of the person again. */
+  readonly takenBack?: string | null;
 }
+
+/** What the surface of a task says about the one before it. The command line says nothing: its words were never in a line of ours. */
+export const takenBackIn = (on: object): string | null =>
+  (on as { readonly stage?: Stage }).stage?.takenBack ?? null;
 
 export type Afterwards = (signal: AbortSignal) => Promise<void>;
 
@@ -94,7 +100,8 @@ export async function attend(
     // The receipt of a run that is not the last one is no result of the command, and its record keeps it.
     if (stage !== undefined) await stage.goesOver(next.notice);
     else {
-      if (output.form === "human") output.text(receiptText(result.receipt, look));
+      if (output.form === "human")
+        output.text(receiptText(result.receipt, look, result.nearLimits));
       output.note(look.warn(`→ ${next.notice}`));
     }
     await pause(next.waitMs, io.interrupted);
@@ -126,12 +133,13 @@ async function aroundOf(
   { word, waits }: { readonly word: PersonsWord; readonly waits: LimitWaits },
   lines?: Lines,
 ): Promise<Around> {
-  const { io, output, kernel, look, stage } = surface;
+  const { output, kernel, look, stage } = surface;
   const { appHome } = kernel;
   const { preference, effort, patienceMs, reviewer, parts, allOff, webNow, staysHome, origin } =
     job;
+  const { setOnce } = job;
   const shown = lines ?? stage ?? new EventLines(output, look, false);
-  const sitting = stage?.sitting ?? (hasPerson(io) ? sittingAt(surface, shown) : null);
+  const sitting = sittingIn(surface, shown);
   return {
     ...{
       appHome,
@@ -143,6 +151,7 @@ async function aroundOf(
     waits,
     ...(preference === undefined ? {} : { preference }),
     ...(effort === undefined ? {} : { effort }),
+    ...(setOnce === undefined ? {} : { setOnce }),
     ...(reviewer === undefined ? {} : { reviewer }),
     ...(parts === undefined ? {} : { parts }),
     ...(allOff === undefined ? {} : { allOff }),
@@ -200,7 +209,7 @@ export async function oneRun(
   const setup = await readProject(contract.project.root);
   const { own } = around;
   for (const { path, text } of [...setup.notes, ...own.notes]) note(`${path}: ${text}`);
-  const history = await historyOf(system, contract.session_id, job.after);
+  const history = await historyOf(system, job.grant.run, job);
 
   const stop = new AbortController();
   const cancel = () => stop.abort(new Cancelled("user_cancelled"));
@@ -231,6 +240,7 @@ export async function oneRun(
         : { withoutServers: job.withoutServers }),
       helpers: (own) => new Helpers(own, { around, env: io.env, worker: model.name }),
       goal: goalOf({ around, env: io.env, system, job }, model.name),
+      ...(job.answerSchema === undefined ? {} : { answerSchema: job.answerSchema }),
       ...(history === null ? {} : { history }),
       ...(job.goalMessage === undefined ? {} : { goalMessage: job.goalMessage }),
       ...(job.route?.from === undefined ? {} : { from: job.route.from }),
@@ -252,8 +262,13 @@ export async function oneRun(
   return { result, model };
 }
 
+/** Whoever sits at this surface, or null. `lines` are what a question comes between. */
+export function sittingIn(surface: Surface, lines: Pick<Lines, "endText">): Sitting | null {
+  return surface.stage?.sitting ?? (hasPerson(surface.io) ? sittingAt(surface, lines) : null);
+}
+
 /** One question after the other at this terminal. Between them the keyboard belongs to the terminal, so Ctrl-C stops the run. */
-function sittingAt({ io, output, look }: Surface, lines: Lines): Sitting {
+function sittingAt({ io, output, look }: Surface, lines: Pick<Lines, "endText">): Sitting {
   return {
     async ask(text, signal) {
       const person = new Person(io);
@@ -289,15 +304,16 @@ async function tell(
     answerTo,
   }: { readonly timeoutMs: number | undefined; readonly answerTo: AnswerFile | undefined },
 ): Promise<ExitCode> {
-  const { receipt, unanswered, refused, answer } = result;
+  const { receipt, unanswered, refused, answer, nearLimits } = result;
   const system = await kernel.system();
   const run = await system.call("run.get", { run_id });
   if (output.form !== "jsonl") {
     // For a program the answer is in the same value. A person has read it while it came.
     const second_look = seen === null ? {} : { second_look: seen };
     const task = output.form === "json" ? { task: await useOfTask(system, run_id) } : {};
-    output.result({ ...receipt, answer, ...task, ...more, ...second_look }, () =>
-      receiptText(receipt, look),
+    const near = { near_limits: nearLimits };
+    output.result({ ...receipt, answer, ...near, ...task, ...more, ...second_look }, () =>
+      receiptText(receipt, look, nearLimits),
     );
   }
   if (answerTo !== undefined) await writeAnswer(answerTo, answer, { output, look });

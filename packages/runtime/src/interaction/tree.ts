@@ -75,6 +75,9 @@ export class SessionTree {
   }
 }
 
+/** The conversation up to an entry that is there. */
+type Placed = History & { readonly entry: string };
+
 /** The ID of a conversation in which somebody has only asked something beside another one begins so. No list of conversations shows it. */
 export const ASIDE = "aside-";
 
@@ -105,7 +108,7 @@ export class SessionTrees {
    * The place from which the next run goes on. `summary` tells the model in a few words what happened on the branch that is
    * left. It becomes an entry of its own behind the target, so the branch and the target stay as they were.
    */
-  async goTo(tree: SessionTree, entryId: string, summary?: string): Promise<History> {
+  async goTo(tree: SessionTree, entryId: string, summary?: string): Promise<Placed> {
     const { entry } = tree.get(entryId);
     if (summary === undefined) return this.#place(tree, entryId);
     if (summary.trim() === "" || summary.length > MAX_SUMMARY_CHARS) {
@@ -170,7 +173,7 @@ export class SessionTrees {
     return said;
   }
 
-  async #place(tree: SessionTree, entryId: string): Promise<History> {
+  async #place(tree: SessionTree, entryId: string): Promise<Placed> {
     const messages = (await this.said(tree, entryId)).map(({ message }) => message);
     return {
       entry: entryId,

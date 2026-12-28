@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { broken } from "../art/card.ts";
 import { cells, count, duration, fit, type Look, lettersOf } from "../show/look.ts";
-import { type Receipt, usageText } from "../show/receipt.ts";
+import { usageText } from "../show/receipt.ts";
 import type { DiffLine, FileChange } from "./changes.ts";
 import type { Details } from "./settings.ts";
 import { asSigns } from "./signs.ts";
@@ -34,7 +34,7 @@ export function blockLines(
     case "changes":
       return changesLines(block.files, theme, isOpen, block.root);
     case "receipt":
-      return receiptLines(block.receipt, theme);
+      return receiptLines(block, theme);
     case "text":
     case "page":
       return block.text.split("\n").flatMap((line) => broken(asSigns(line), theme.width));
@@ -119,7 +119,7 @@ function callLines(
 }
 
 /** The same words as `receiptText`, and here a long line goes on below itself. */
-function receiptLines(receipt: Receipt, theme: Theme): string[] {
+function receiptLines({ receipt, near = [] }: Of<"receipt">, theme: Theme): string[] {
   const { terminal_state, state_reason: reason, checks, approvals } = receipt;
   const isGood = terminal_state === "succeeded";
   const why = reason === undefined ? "" : `: ${reason.replaceAll("_", " ")}`;
@@ -137,6 +137,7 @@ function receiptLines(receipt: Receipt, theme: Theme): string[] {
     ...broken(`${duration(time)} · ${usageText(receipt.usage)}${used}`, below.width).map(
       theme.quiet,
     ),
+    ...near.flatMap((line) => hanging(theme.warn("! "), line, below, theme.warn)),
   ];
   return [
     ...hanging(

@@ -168,3 +168,7 @@ export function decideAddress(
   if (kind === null) return refuse(`${address} is not a written address`);
   return judge(kind, address, allowed);
 }
+
+/** Whether an address is this computer itself, also by an address of one of its cards. */
+export const isHere = (address: string, here: Here = networkInterfaces()): boolean =>
+  kindOf(address, here) === "loopback";

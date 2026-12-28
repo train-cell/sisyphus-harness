@@ -35,6 +35,7 @@ from tests.harness_evolve.propose.propose_support import (
     a_case,
     dollars_of_the_day,
     held_tokens,
+    locked,
     runs_of,
     shown,
     taught,
@@ -391,6 +392,30 @@ def test_checks_that_fail_ask_first_for_the_skill(desk: Desk) -> None:
     )
     stored = desk.home / "store" / "artifacts" / made.artifact_id
     assert stored.is_dir()
+
+
+def test_a_skill_that_its_person_has_locked_is_left_alone_until_it_is_let_go(desk: Desk) -> None:
+    desk.work.switch(FITTING)
+    case = a_case(FAILED_VERIFICATION)
+    locked(desk, "skill.fix-failing-test", True)
+    held = desk.propose(case, artifact_id="skill.fix-failing-test")
+    assert isinstance(held, NoProposal)
+    assert "το skill.fix-failing-test είναι κλειδωμένο" in held.reason
+    # Nothing was tried for it and nothing was paid.
+    assert (desk.candidates(), runs_of(desk)) == ([], {})
+
+    locked(desk, "skill.fix-failing-test", False)
+    made = desk.propose(case, artifact_id="skill.fix-failing-test")
+    assert isinstance(made, Proposal)
+    assert made.artifact_id == "skill.fix-failing-test"
+
+
+def test_beside_a_locked_skill_the_next_part_gets_its_turn(desk: Desk) -> None:
+    desk.work.switch(FITTING)
+    locked(desk, "skill.fix-failing-test", True)
+    made = desk.propose(a_case(FAILED_VERIFICATION))
+    assert isinstance(made, Proposal)
+    assert made.artifact_id.startswith("rule.for-")
 
 
 def test_a_task_that_nobody_has_counted_is_not_free(desk: Desk) -> None:
