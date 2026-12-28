@@ -726,7 +726,8 @@ program writes it on a terminal only, takes its own title back when it ends, and
 same words are `δουλεύει`, `περιμένει εσένα` and `τελείωσε`.
 
 The file names in the list of changed files (`/changes`) are links that a click opens, in a terminal that can show them: iTerm2, WezTerm, VS Code,
-Ghostty, Kitty, Windows Terminal and the terminals of VTE from version 0.50. `"links": "auto"` (the default) asks the terminal; `"on"` and `"off"` say
+Ghostty, Kitty, Windows Terminal and the terminals of VTE from version 0.50
+([`settings.ts`](../../packages/cli/src/tui/settings.ts) decides it). `"links": "auto"` (the default) asks the terminal; `"on"` and `"off"` say
 it. Only the file names of the program's own lines are links. The text that a model writes never is, and the program writes no other address as a link yet.
 
 ## Scripts and CI
