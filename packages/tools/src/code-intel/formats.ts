@@ -14,7 +14,7 @@ import {
   type ShownLine,
   wrong,
 } from "../files/edit-format.ts";
-import { bytesOf, sha256Of, type TextFile } from "../files/text-file.ts";
+import { bytesOf, linesOf, sha256Of, type TextFile } from "../files/text-file.ts";
 import type { CodeAccess, PatchProposal } from "./access.ts";
 
 type Code = Pick<CodeAccess, "read" | "propose">;
@@ -80,7 +80,13 @@ function anchored(code: Code): EditFormat {
       return shown;
     },
     async apply(file, values, signal) {
-      const edits = values.edits as readonly Values[];
+      const given = values.edits as readonly Values[];
+      const edits = given.some(hasLine)
+        ? withoutLines(
+            given,
+            await this.lines(file, { from: 1, to: linesOf(file.text).length }, signal),
+          )
+        : given;
       const marks = edits.flatMap(({ from, to, after }) => [from, to, after]).filter(isText);
       // Old text that stands in the file once is a place in any version of it. An anchor is one in the version that was read.
       if (values.digest !== undefined) mustBeFor(file, values.digest);
@@ -96,6 +102,22 @@ function anchored(code: Code): EditFormat {
       );
     },
   };
+}
+
+/** Before the text of a line, as `read` shows it. */
+const BAR = "|";
+const MARKS = ["from", "to", "after"] as const;
+const hasLine = (edit: Values): boolean =>
+  MARKS.some((name) => String(edit[name] ?? "").includes(BAR));
+
+/** Models copy the whole line that `read` has shown. When its text is the one of this anchor, nothing else can be meant. */
+function withoutLines(edits: readonly Values[], shown: readonly ShownLine[]): Values[] {
+  const marks = new Map(shown.map(({ mark, text }) => [`${mark}${BAR}${text}`.trimEnd(), mark]));
+  const short = (given: Given) => (isText(given) ? (marks.get(given.trimEnd()) ?? given) : given);
+  return edits.map((edit) => {
+    const own = MARKS.flatMap((name) => (name in edit ? [[name, short(edit[name])]] : []));
+    return { ...edit, ...Object.fromEntries(own) };
+  });
 }
 
 /** What `read` shows while the program does not answer: the number of each line. The digest says that they are still true. */

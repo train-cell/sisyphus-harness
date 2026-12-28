@@ -11,6 +11,7 @@ import {
   shortDigest,
 } from "../files/edit-format.ts";
 import type { EditWatch } from "../files/edit-watch.ts";
+import { goneNote } from "../files/gone.ts";
 import {
   isPicture,
   MAX_PICTURE_BYTES,
@@ -282,11 +283,12 @@ export function editTool(format: EditFormat, watch?: EditWatch): Tool {
         const same = `${place.relative} has this content already. Nothing was written.`;
         throw new ToolError("ERR_EDIT_NO_CHANGE", same, "none");
       }
+      const gone = goneNote(file.text, text);
       const answer = [
         `${place.relative} is changed. Around the change it is now:`,
         `digest ${shortDigest(version.after)}`,
         ...near.map(asRead),
-        ...remarks.map((remark) => `[${remark}]`),
+        ...[...remarks, ...(gone === null ? [] : [gone])].map((remark) => `[${remark}]`),
       ];
       return written("edit", [version], answer.join("\n"), watch);
     },

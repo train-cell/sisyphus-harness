@@ -118,6 +118,47 @@ describe("edit", () => {
     expect([next.ok, read(root, "a.ts")]).toEqual([true, "one\nδύο\nκαι μισό\n"]);
   });
 
+  // Seen live on 2026-12-28: a model named the last line of a function as the place for a new one, and the function lost it.
+  it("says which line is gone when something new took the place of one", async () => {
+    const before = "def a():\n    return 1\n";
+    const { call, root } = await world({ files: { "a.py": before } });
+    const added = "\n\n# Why.\ndef b():\n    x = 2\n    return x";
+    const lost = await call("edit", {
+      path: "a.py",
+      digest: digest(before),
+      edits: [{ from: 2, text: added }],
+    });
+    const now = read(root, "a.py");
+    expect(now).toBe(`def a():\n${added}\n`);
+    expect(lost.text.split("\n").at(-1)).toBe(
+      "[gone from the file: `    return 1`. If it should stay, put it back]",
+    );
+  });
+
+  it.each<[string, string, number?]>([
+    ["the line stands in the new text", "    return 1\n\n\ndef b():\n    x = 2\n    return x"],
+    ["the line is only written in another way", "    x = 1\n    y = x\n    return y"],
+    ["it was only moved in", "    if True:\n        # Why.\n        x = 1\n        return 1"],
+    ["the lines are taken away", ""],
+    ["the lines of a whole part are written anew", "1\n2\n3\n4\n5\n6\n7\n8", 5],
+  ])("says nothing about it when %s", async (_, text, to = 2) => {
+    const before = "def a():\n    return 1\nb\nc\nd\n";
+    const { call } = await world({ files: { "a.py": before } });
+    const edits = [{ from: 2, to, text }];
+    const done = await call("edit", { path: "a.py", digest: digest(before), edits });
+    expect([done.ok, done.text.includes("gone")]).toEqual([true, false]);
+  });
+
+  it("keeps the note about lost lines short, whatever they hold", async () => {
+    const before = `a\n${"`x` ".repeat(400)}\nb\n`;
+    const { call } = await world({ files: { "a.txt": before } });
+    const edits = [{ from: 2, text: "1\n2\n3\n4\n5" }];
+    const done = await call("edit", { path: "a.txt", digest: digest(before), edits });
+    const note = done.text.split("\n").at(-1) ?? "";
+    expect(note.startsWith("[gone from the file: `")).toBe(true);
+    expect(Buffer.byteLength(note)).toBeLessThan(260);
+  });
+
   it("writes nothing for a stale digest, for no change, for a missing file and for wrong arguments", async () => {
     const { call, root } = await world({ files: { "a.ts": "one\n" } });
     const good = digest("one\n");
