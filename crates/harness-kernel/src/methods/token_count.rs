@@ -204,6 +204,11 @@ pub fn weigh_request(context: &Context<'_>, params: &Value) -> Result<Value, Ker
     if ask.refusal.is_some() {
         flights.begun_by_run(whose, &ask.entry_id);
     }
+    // A settlement that came after the first question has found nothing to take out.
+    if !is_unsent(&context.app.ledger, &sending)? {
+        flights.settled(&ask.entry_id);
+        return Ok(json!({ "is_weighed": false }));
+    }
     let call = Call {
         run_id: &lease.run_id,
         entry_id: &ask.entry_id,

@@ -147,6 +147,7 @@ fn is_lines(text: &str) -> bool {
 fn is_pattern(word: &Word) -> bool {
     let text = word.text.as_str();
     !word.home
+        && !word.masked
         && text.contains(['*', '?', '['])
         && !text.contains(['$', '`', '{', '}', '(', ')', '~', '\\'])
         && (text.starts_with("--") || !text.contains('='))
@@ -201,8 +202,8 @@ pub(super) fn has_option(words: &[Word], option: &str) -> bool {
     if long {
         return words.iter().any(|word| {
             let name = word.text.split('=').next().unwrap_or(&word.text);
-            // `--` alone ends the options and names none.
-            name.len() > 3 && name.starts_with("--") && option.starts_with(name)
+            // `--` alone ends the options and names none. One letter behind it is enough for GNU: `sed --e 'w x'`.
+            name.len() > 2 && name.starts_with("--") && option.starts_with(name)
         });
     }
     if letters.chars().count() > 3 {

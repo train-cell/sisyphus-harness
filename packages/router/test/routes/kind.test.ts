@@ -35,6 +35,15 @@ const GOALS: readonly (readonly [string, (typeof TASK_CLASSES)[number]])[] = [
   ["Βρες το λάθος χωρίς να αλλάξεις κανένα αρχείο", "research"],
   ["Fix the crash. Do not change the tests", "bug_fix"],
   ["Διόρθωσε το σφάλμα και μην αλλάξεις τα τεστ", "bug_fix"],
+  // Whoever leaves everything else as it is wants this one change.
+  ["Fix the typo in the README, don't change anything else", "bug_fix"],
+  ["In the README fix the title and do not touch anything else", "bug_fix"],
+  ["Fix the login. Do not change any files outside src", "bug_fix"],
+  ["Διόρθωσε το σφάλμα και μην αλλάξεις τίποτα άλλο", "bug_fix"],
+  ["Στο a.ts διόρθωσε το λάθος χωρίς να αλλάξεις κανένα αρχείο εκτός από αυτό", "bug_fix"],
+  ["Rename getUser to findUser without touching anything else", "refactor"],
+  ["Add a dark theme without changing any files in lib", "feature"],
+  ["Write down what is wrong here, without changing any file", "research"],
   // Whoever begins with something new says in it what may go wrong. A repair is named as one.
   [
     "Write a small to-do program: wrong use says in one line what is wrong and ends with exit code 2",

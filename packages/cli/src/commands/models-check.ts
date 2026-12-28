@@ -47,6 +47,11 @@ async function check({ given, io, output, kernel, look }: Invocation): Promise<E
   output.note(
     `${name} gets about ten small requests. The first one may take long: its server may have to load it. On a slow computer all of them can take some minutes.`,
   );
+  // Nobody but the person knows whether a server with a key passes the words on. Whoever has written a price down is refused above.
+  if (secret !== null)
+    output.note(
+      `If its server passes them on to one that takes money, they cost some. Then stop this, and write the price down: ${BRAND.command} models add ${provider.id} ${info.id} --price IN,CACHED,OUT`,
+    );
   const findings: ConformanceFinding[] = [];
   const ask = async (adapter: ProviderAdapter) => {
     for await (const one of conformanceOf(adapter, info, signal)) findings.push(one);

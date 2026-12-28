@@ -13,6 +13,7 @@ export {
 export { instructionOf, type LineComment } from "./interaction/comment.ts";
 export { BEGIN, END, FileLog } from "./interaction/file-log.ts";
 export { type FileState, MAX_KEPT_BYTES, type MaybeFile } from "./interaction/files.ts";
+export { type HeldFolder, heldFolders } from "./interaction/held-folder.ts";
 export { JOIN_TURN, JoinLog } from "./interaction/join-log.ts";
 export {
   MAX_MESSAGE_CHARS,

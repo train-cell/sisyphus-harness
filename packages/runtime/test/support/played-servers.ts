@@ -169,6 +169,8 @@ export interface Faults {
   readonly key?: string;
   /** Its list says how much the model reads at once, in the way of vLLM and oMLX. */
   readonly window?: number;
+  /** What another model reads that stands behind it in the list. */
+  readonly windowOfOther?: number;
   /** What it says to one question in the place of what its model would say. Null: as always. */
   readonly instead?: (question: string, sent: Sent) => Partial<Said> | Refusal | "hangs up" | null;
 }
@@ -206,7 +208,12 @@ export async function played(kind: Kind, faults: Faults = {}): Promise<PlayedSer
         status: 200,
         body: {
           object: "list",
-          data: [{ id, ...(faults.window === undefined ? {} : { max_model_len: faults.window }) }],
+          data: [
+            { id, ...(faults.window === undefined ? {} : { max_model_len: faults.window }) },
+            ...(faults.windowOfOther === undefined
+              ? []
+              : [{ id: "a-larger-model", max_model_len: faults.windowOfOther }]),
+          ],
         },
       });
     }

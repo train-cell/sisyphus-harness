@@ -422,6 +422,10 @@ fn a_pattern_that_can_mean_a_protected_name_is_for_a_person() {
         "cp src/[!a]env out/x",
         "cp 'src/{.env,a}' out/x",
         "cp 'src/.e*' out/x",
+        // A quoted `[` is a letter for the shell, so the word does not say which files these are.
+        "npx eslint --fix src/\"[\"a]*",
+        // `..` is a name in each folder.
+        "cp src/.?/.?/b.ts out/x",
         "cp deploy/service-acc*.json out/x",
         "chmod +x '.githook?/pre-commit'",
         "chmod -x '.githook?/pre-commit'",

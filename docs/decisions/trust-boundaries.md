@@ -20,7 +20,9 @@ without it.
   `python3 --version`, and where nobody sat it did without them. So a rule can say `patterns` (its words may be patterns for files), `most_words` and
   `{lines}`, and all of it only for an allowance; `patterns` only with `reads_only`, whose sandbox has no place to write. A pattern is looked at
   twice: its letters may not spell a name that nobody may read, whether such a file is there or not, and each file that it means now is judged by its
-  own name, links too. What comes a moment later meets the sandbox. Not for `file`, `find`, `sort`, `git`: the name of a file can look like an option
+  own name, links too. What comes a moment later meets the sandbox. A pattern that a shell reads in another way than its letters say is a question:
+  one that can mean `..` (`.?/x`, which `/bin/sh` finds in each folder), one with a sign behind quotes or a `\` (`"["a]*`), and one that finds a file
+  with the name of an option. `--version` is not for `cargo`, `rustc` and `yarn`, because a file of the project can say which program answers. Not for `file`, `find`, `sort`, `git`: the name of a file can look like an option
   of theirs that writes. Rejected: braces, variables and `~` in a pattern (the shell does more with them than put in names), and an allowance for `jq`
   and `awk`, whose programs can show the environment or start others.
 - **The sandbox holds what the rules keep, and not only the judge.** `npm test` is allowed without a question, and its text says nothing about

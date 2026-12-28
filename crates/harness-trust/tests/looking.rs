@@ -161,6 +161,70 @@ fn a_pattern_opens_nothing_that_its_names_would_not() {
     }
 }
 
+/// What the shell reads behind these signs is not what the plain letters of the word say. With `/bin/sh` most of them printed `private.md`.
+#[test]
+fn a_pattern_is_read_as_the_shell_reads_it() {
+    let place = place();
+    let private = place.root.with_file_name("private.md");
+    fs::create_dir_all(place.root.join("two\nlines")).unwrap();
+    for name in ["links/[e]x.md", "links/-", "two\nlines/a.md"] {
+        symlink(&private, place.root.join(name)).unwrap();
+    }
+    let engine = engine(&place, RunMode::AcceptEdits);
+    for text in [
+        // `..` is a name in each folder for `/bin/sh`, also when nobody lists it.
+        "cat .?/private.md",
+        "cat .[.]/private.md",
+        "cat .[!a]/private.md",
+        "cat docs/.?/.?/private.md",
+        "ls .?",
+        // Quotes and a `\\` make a letter of a sign.
+        "cat links/\"[\"e]*",
+        "cat links/'[e]'*",
+        "cat links/\\[e]*",
+        "cat links/[a\"-\"z]",
+        "cat links/[a\\-z]",
+        // Not every shell reads this form, and its letters are not what stands here.
+        "cat $'two\\nlines'/*",
+        // The name of a file can hold the end of a line.
+        "cat two*/*",
+        "cat t*/a.md",
+        // Only one name belongs to the option, and the shell writes more.
+        "grep --exclude links/* -e pri .",
+        "grep -rn pri --include keys/* .",
+    ] {
+        let found = shell(&engine, text);
+        assert_ne!(found.verdict, Verdict::Allow, "{text}: {found:?}");
+    }
+    for text in [
+        "cat \"docs/\"*.md",
+        "cat docs/\"a.\"*",
+        "cat docs\\/*.md",
+        "grep -rn def --include *.py .",
+        "grep -rn 'def\nx' src",
+    ] {
+        let found = shell(&engine, text);
+        assert_eq!(found.verdict, Verdict::Allow, "{text}: {found:?}");
+    }
+}
+
+/// `wc *` in a folder with a file `--files0-from=x` gets that option. A program that only reads has some that name another file to read.
+#[test]
+fn a_file_with_the_name_of_an_option_is_no_option() {
+    let place = place();
+    fs::create_dir_all(place.root.join("--files0-from=..")).unwrap();
+    fs::write(place.root.join("--files0-from=../private.md"), "x").unwrap();
+    let engine = engine(&place, RunMode::AcceptEdits);
+    for text in ["wc *", "wc -l */*.md", "wc -- *", "wc --f*/*", "wc **/*.md"] {
+        let found = shell(&engine, text);
+        assert_ne!(found.verdict, Verdict::Allow, "{text}: {found:?}");
+    }
+    for text in ["wc -l docs/*", "wc -l *.txt", "cat names/-*"] {
+        let found = shell(&engine, text);
+        assert_eq!(found.verdict, Verdict::Allow, "{text}: {found:?}");
+    }
+}
+
 #[test]
 fn the_new_words_allow_only_what_they_say() {
     let place = place();
@@ -175,6 +239,11 @@ fn the_new_words_allow_only_what_they_say() {
         "sed -n 1,5p -I .bak notes.txt",
         "sed -n 1,5p --in-place notes.txt",
         "sed -n 1,5p --expr='w out' notes.txt",
+        // One letter is enough for GNU: no other long option of `sed` begins with it.
+        "sed -n 1,5p --i notes.txt",
+        "sed -n 1,5p --e='1e ls' notes.txt",
+        "sed -n 1,5p --e '1e ls' notes.txt",
+        "sort --o=out notes.txt",
         "sed -n 1,5p -f script notes.txt",
         "sed -n 1,5p -nf script notes.txt",
         "sed -n $X notes.txt",
@@ -195,6 +264,10 @@ fn the_new_words_allow_only_what_they_say() {
         "python3 -V x.py",
         "python3",
         "./python3 --version",
+        // A file of the project says which program answers: `rust-toolchain.toml` and `.yarnrc`.
+        "cargo --version",
+        "rustc --version",
+        "yarn --version",
         "PATH=. python3 --version",
         "PYTHONSTARTUP=x python3 --version",
         "node --version x.js",

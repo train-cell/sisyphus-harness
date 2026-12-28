@@ -17,6 +17,7 @@ use crate::permission::engine::strictest;
 use crate::rules::command::{Part, Word};
 use crate::rules::{Pattern, RuleSet};
 use std::cell::LazyCell;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 /// So many names in folders are compared for the stars of a whole command. `**/*.{ts,tsx,js,css}` goes through a project four times. A file that is
@@ -33,6 +34,10 @@ impl Judge<'_> {
         if !word.text.contains(SIGNS) {
             return Ok(());
         }
+        self.unless(
+            word.masked && !word.fixed,
+            "quotes in a pattern hide which files it means; quote the whole word or nothing of it",
+        )?;
         let names = spelled(&word.text)
             .ok_or_else(|| self.person("it has more names in braces than anybody compares"))?;
         for name in names {
@@ -53,7 +58,7 @@ impl Judge<'_> {
                         self.is_over(),
                         "it took too long to look at the files that it means",
                     )?;
-                    let decision = self.look_at(part, &file.to_string_lossy(), Touch::Changes);
+                    let decision = self.look_at(part, self.written(&file)?, Touch::Changes);
                     unless_for_a_person(decision)?;
                 }
             }
@@ -70,6 +75,8 @@ impl Judge<'_> {
 
     fn all_meant(&self, part: &Part, text: &str) -> Result<Option<Decision>, Decision> {
         let mut all = Vec::new();
+        // The first letter of the word is for the shell to say, so it can be a `-`.
+        let is_open = text.starts_with(SIGNS) || text.starts_with('-');
         for place in self.places_of(part, text)? {
             let found = self.found(&place)?;
             let closed = self.effects.closed.get_or_init(|| self.all_closed());
@@ -82,10 +89,22 @@ impl Judge<'_> {
                     self.is_over(),
                     "it took too long to look at the files that it means",
                 )?;
-                all.extend(self.look_at(part, &file.to_string_lossy(), Touch::Reads));
+                let below = file.strip_prefix(self.engine.guard.root()).unwrap_or(&file);
+                let is_option = |name: &OsStr| name.as_encoded_bytes().starts_with(b"-");
+                self.unless(
+                    is_open && below.iter().any(is_option),
+                    "a file that it means has the name of an option; write ./ before the pattern",
+                )?;
+                all.extend(self.look_at(part, self.written(&file)?, Touch::Reads));
             }
         }
         Ok(strictest(all.into_iter()))
+    }
+
+    /// The name of a file as text. One that is no text would be looked at under another name.
+    fn written<'a>(&self, file: &'a Path) -> Result<&'a str, Decision> {
+        file.to_str()
+            .ok_or_else(|| self.person("a file that it means has a name that is no text"))
     }
 
     fn is_kept(&self, path: &Path) -> bool {
@@ -132,6 +151,11 @@ impl Judge<'_> {
             if name.is_deep {
                 is_deep = true;
             } else if is_deep || text.contains(SIGNS) {
+                // Many shells find `..` in each folder, and no list of a folder has it.
+                self.unless(
+                    text.starts_with('.') && name.fits(&Name::plain(".."))[0],
+                    "a pattern in it can mean the folder above",
+                )?;
                 places = self.listed(places, is_deep, text)?;
                 is_deep = false;
             } else {

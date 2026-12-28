@@ -27,6 +27,9 @@ pub struct Word {
     pub fixed: bool,
     /// The word begins with an unquoted `~`, so it is a place in the home folder.
     pub home: bool,
+    /// Quotes or a `\` have made a letter of a sign that `text` still shows (`"["a]*`), or `$'…'` stands in it. When the shell looks for files
+    /// with such a word, `text` does not say for which.
+    pub masked: bool,
 }
 
 impl Word {
@@ -35,6 +38,7 @@ impl Word {
             text: text.to_owned(),
             fixed: true,
             home: false,
+            masked: false,
         }
     }
 }
