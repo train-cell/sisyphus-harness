@@ -14,7 +14,13 @@ Whatever is cut off after it goes on from there. `rollback` takes an unfinished 
 The home is locked from the first check until the new kernel starts, so no kernel starts between.
 """
 
+# ruff: noqa: E402
 from __future__ import annotations
+
+import sys
+
+# As in installer.py: nothing is left in the folder in which the files of the release lie.
+sys.dont_write_bytecode = True
 
 import argparse
 import os

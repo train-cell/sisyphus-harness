@@ -58,4 +58,4 @@ limit in [GOVERNANCE.md](GOVERNANCE.md).
 
 ## Deprecations
 
-A feature is deprecated in a release, and the release names its replacement with one example of the form: `old thing` stays for one release and prints `use new thing instead`. Only the next major version removes it. Versions are semantic. The plugin SDK and the JSON output of the commands are public contracts, so a change to them is a deprecation first. The rule is also in `CHANGELOG.md`.
+What goes away is announced first: a release names it with its replacement and one example of the form: `old thing` works on and prints `use new thing instead`. It works on for two more minor versions at least, and `--version --json` lists it under `deprecated`. Today nothing is deprecated. Versions are semantic. The plugin SDK and the JSON output of the commands are public contracts, so a change to them is a deprecation first. The rule is also in `CHANGELOG.md`.

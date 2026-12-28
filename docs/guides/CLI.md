@@ -35,6 +35,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `tui` | the interface in this terminal. `sisyphus` without a command opens it too |
 | `run GOAL...` | does a task. With `-` the goal comes from standard input |
 | `watch RUN` | follows a run live, or reads again what it did. Ctrl-C leaves the run alone |
+| `watch-files` | begins a task when you save a comment that ends in `AI!` in your own editor. Ctrl-C ends it |
 | `web [RUN]` | the page in the browser: follow, review and approve a run, on this computer only |
 | `devices` | the phones that are paired with this computer, and whether one may answer for you ([STUDIO.md](STUDIO.md)) |
 | `devices allow ID` | lets a paired phone answer questions for you, from the next question on. To a change of the harness it can say no at the page, and you say yes here |
@@ -366,8 +367,38 @@ When a provider takes nothing more, no other task is begun. With `--wait-for-lim
 6 when something was not there, 3 when only a person was missing, 130 after Ctrl-C, and 1 for any other end ([source](../../packages/cli/src/work/batch.ts)). `--json` gives one value with `tasks` and `left`, `--jsonl` a line for each task as it ends. The answer
 of a task that was done before stands in its record: `sisyphus watch RUN` shows it.
 
+### From your own editor: `watch-files`
+
+`watch-files` waits in a terminal while you write in your editor. Save a comment that ends in one of three marks:
+
+| The comment ends in | What happens |
+|---|---|
+| `AI!` | a task begins: it does what the comment says, and takes the comment out of the file |
+| `AI?` | a question: it is answered in the terminal, with tools that only read. The comment stays |
+| `AI` | nothing yet. The next task gets it to know |
+
+```python
+# Read this file once,
+# and keep it for the day. AI!
+def prices():
+```
+
+The lines of the same comment above the mark belong to it, up to 10 ([source](../../packages/cli/src/work/marks.ts)). A mark can stand behind code too. Every task is a
+conversation of its own, with its receipt, and one works at a time: what you save meanwhile comes next. `--mode accept-edits` lets the tasks
+change files without asking, `--once` ends after the first one with its exit code, and with `--json` each task gives one line.
+
+Whoever can write into your project could give orders with such a comment, so only what you write while the command waits counts
+([source](../../packages/cli/src/work/marked-files.ts)). These begin nothing: what stood there before, what git brings in (a pull, another branch, a merge that is not
+finished), what a task has written itself, and files that git ignores or that may hold keys, such as `.env`. A program of somebody else that writes
+a new file into the project while the command waits looks like you: unpack strange things elsewhere, and stay with the mode `ask`, which asks
+before each change. Without git nobody knows which words are new, so the command needs it.
+
+It asks git about once a second, and where that takes long less often, at least every five seconds
+([source](../../packages/cli/src/commands/watch-files.ts)). No model hears anything before you save a mark.
+
 ### A second look at your own changes
 
+<!-- check: help it asks a model that is set up -->
 ```bash
 sisyphus check-changes
 sisyphus check-changes main --path "src/**"
@@ -497,6 +528,7 @@ gets the same one, so the same script has to make the same calls.
 longer, costs more and is slower. Say once which levels a model takes, as its provider names them, and then the profile of the model
 [decides by the kind of task](#profiles), or you do:
 
+<!-- check: help it changes the models of the reader, and asks one -->
 ```bash
 sisyphus models add anthropic MODEL --efforts low,medium,high,xhigh,max --answer 32000
 sisyphus run --effort high "Why does the login fail now and then?"
@@ -642,7 +674,8 @@ row by row.
 `read`, and `@` with it, shows a PNG or JPEG of the project to a model that sees. So does the browser of a run with what it takes a picture of.
 A model gets pictures when you have said what one costs at most, in `config/models.json` or with the command:
 
-```sh skip reason="it changes the model of the reader"
+<!-- check: help it changes the models of the reader -->
+```bash
 sisyphus models add cloud big-model --picture 3200
 ```
 
@@ -754,6 +787,7 @@ Words that Ctrl-C clears from the line are not lost: the arrow up brings them ba
 
 `config/terminal.json` takes `keys` and `line`:
 
+<!-- check: parse -->
 ```json
 { "keys": { "cancel": "ctrl+x" }, "line": ["model", "tokens", "money", "time"] }
 ```
@@ -815,6 +849,7 @@ What will go is announced first, in the field `deprecated` of the same answer an
 more minor versions at least. Today the list is empty. This is how one entry would look, for an option `--count N` of `history` that is
 renamed to `--limit N` (an example, there was never such an option):
 
+<!-- check: parse -->
 ```json deprecated
 [
   {
@@ -899,8 +934,9 @@ a file that git has, one that it does not have yet, and one that it ignores (the
 
 "Is lost" is about `rewind`: a file that git has as you committed it comes back with git. A test, a build and a job in the background are not
 asked about although they can lose a file: a question before each of them would be answered without a look. When you do not want that, take the
-mode `ask`, or `worktree`, which works in a copy. In a project with more than 20,000 files only those come back that a command or a tool has
-named, and `rewind` says that the rest is not known. With `--no-snapshots` nothing comes back.
+mode `ask`, or `worktree`, which works in a copy. In a project with more than 20,000 files
+([source](../../packages/runtime/src/interaction/work-tree.ts)) only those come back that a command or a tool has named, and `rewind` says that the rest is
+not known. With `--no-snapshots` nothing comes back.
 
 The next task of the conversation goes on with the scope, the limits and the checks of the task before the rewind. After `fork RUN --files` it works in the copy.
 
@@ -1113,6 +1149,7 @@ keeps its level after these days, until it is measured again.
 
 A level can go down, never up. `bench lower` takes it away from a model, and the reason that you give is kept with the level:
 
+<!-- check: help it takes a level away from a model that is set up -->
 ```sh
 sisyphus bench lower work/big-model 1 --reason "it changes files that it should not touch"
 sisyphus bench lower local-11434/qwen3:8b 0 --reason "stop until it is measured again"

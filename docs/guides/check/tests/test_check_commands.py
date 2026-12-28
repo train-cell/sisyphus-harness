@@ -50,6 +50,14 @@ def test_comments_and_blank_lines_are_skipped(tmp_path: Path) -> None:
     assert check_help(f"# first\n\n{NAME} doctor\n", PROGRAM, tmp_path) == []
 
 
+def test_a_line_that_goes_on_below_is_one_line(tmp_path: Path) -> None:
+    good = f"{NAME} run --mode plan \\\n  --project . > said.txt\n{NAME} doctor\n"
+    assert check_help(good, PROGRAM, tmp_path) == []
+
+    [problem] = check_help(f"{NAME} run --mode plan \\\n  --no-such-thing x\n", PROGRAM, tmp_path)
+    assert "--no-such-thing" in problem
+
+
 def test_a_pipe_checks_the_part_that_is_the_program(tmp_path: Path) -> None:
     assert check_help(f'echo "hi" | {NAME} run --json -\n', PROGRAM, tmp_path) == []
 

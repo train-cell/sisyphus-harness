@@ -54,8 +54,9 @@ def _parts(line: str) -> list[list[str]]:
 
 
 def _lines(body: str) -> list[str]:
-    """The lines of a block that a person would type."""
-    lines = (line.strip().removeprefix("$ ").strip() for line in body.split("\n"))
+    """The lines of a block that a person would type. One that ends with `\\` goes on below."""
+    whole = re.sub(r"[ \t]*\\\n[ \t]*", " ", body)
+    lines = (line.strip().removeprefix("$ ").strip() for line in whole.split("\n"))
     return [line for line in lines if line and not line.startswith("#")]
 
 

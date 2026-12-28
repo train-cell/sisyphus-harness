@@ -12,6 +12,7 @@ went with the home in which they were made.
 
 To add the ledger of a new tag:
 
+<!-- check: reason it builds the kernel of an older tag, which takes minutes -->
 ```bash
 git archive TAG | tar -x -C EMPTY_FOLDER
 (cd EMPTY_FOLDER && cargo build --offline --locked -p harness-kernel --bin harness-kernel)

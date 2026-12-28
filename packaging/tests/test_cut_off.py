@@ -6,6 +6,8 @@ what a person does: look, work on, run it again (plan section 16.6, card M8.1, r
 from __future__ import annotations
 
 import shutil
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -15,6 +17,8 @@ from installed import INSTALLER, LIFECYCLE, Archive, Life, newest, old_ledger, s
 from place import strangers
 
 NOW = program_schema(ROOT)
+# Every kill has a computer of its own, so a few people can have one at the same time.
+AT_ONCE = 4
 
 
 @pytest.fixture(scope="module")
@@ -72,13 +76,23 @@ def throw_away(life: Life) -> None:
     shutil.rmtree(life.person.parent)
 
 
+def at_each(steps: list[str], killed: Callable[[int, str], None]) -> None:
+    """One after the other they take three times as long. The first one that is wrong ends it."""
+    pool = ThreadPoolExecutor(AT_ONCE)
+    try:
+        assert len(list(pool.map(killed, range(len(steps)), steps))) == len(steps)
+    finally:
+        pool.shutdown(cancel_futures=True)
+
+
 def test_a_kill_before_each_step_of_an_upgrade(before: Life, releases: dict[str, Archive]) -> None:
     archive = releases["0.1.1"]
     listed = before.copy()
     steps = steps_of(listed, LIFECYCLE, *upgrade_words(listed, archive))
     assert any("copyfile" in step for step in steps) and len(steps) > 30
     throw_away(listed)
-    for number, step in enumerate(steps):
+
+    def killed(number: int, step: str) -> None:
         life = before.copy()
         said = life.run(LIFECYCLE, *upgrade_words(life, archive), cut=("kill", number))
         assert said.code == -9, (step, said)
@@ -108,6 +122,8 @@ def test_a_kill_before_each_step_of_an_upgrade(before: Life, releases: dict[str,
         assert life.sessions() == done, step
         throw_away(life)
 
+    at_each(steps, killed)
+
 
 def test_a_kill_before_each_step_of_a_rollback(before: Life, releases: dict[str, Archive]) -> None:
     after = before.copy()
@@ -117,7 +133,8 @@ def test_a_kill_before_each_step_of_a_rollback(before: Life, releases: dict[str,
     steps = steps_of(listed, LIFECYCLE, "rollback", "--place", listed.place, "--yes")
     assert len(steps) > 15
     throw_away(listed)
-    for number, step in enumerate(steps):
+
+    def killed(number: int, step: str) -> None:
         life = after.copy()
         said = life.rollback("--yes", cut=("kill", number))
         assert said.code == -9, (step, said)
@@ -136,6 +153,8 @@ def test_a_kill_before_each_step_of_a_rollback(before: Life, releases: dict[str,
         nothing_left(life, step, {"0.1.0"}, copies=1 + len(kept))
         throw_away(life)
 
+    at_each(steps, killed)
+
 
 def test_a_kill_before_each_step_of_an_install(
     tmp_path: Path, releases: dict[str, Archive]
@@ -145,7 +164,8 @@ def test_a_kill_before_each_step_of_an_install(
     words = ("install", "--archive", archive[0], "--sums", archive[1], "--place")
     steps = steps_of(listed, INSTALLER, *words, listed.place)
     assert len(steps) > 10
-    for number, step in enumerate(steps):
+
+    def killed(number: int, step: str) -> None:
         life = Life.begin(tmp_path / str(number))
         assert life.run(INSTALLER, *words, life.place, cut=("kill", number)).code == -9, step
         again = life.install(archive)
@@ -155,6 +175,8 @@ def test_a_kill_before_each_step_of_an_install(
         assert [path.name for path in (life.place / "versions").iterdir()] == ["0.1.0"], step
         life.open_home()
         throw_away(life)
+
+    at_each(steps, killed)
 
 
 def test_a_kill_before_each_step_of_an_uninstall_with_the_data(
@@ -173,7 +195,8 @@ def test_a_kill_before_each_step_of_an_uninstall_with_the_data(
     steps = steps_of(listed, INSTALLER, *words(listed))
     assert len(steps) > 8 and not listed.ledger.exists()
     throw_away(listed)
-    for number, step in enumerate(steps):
+
+    def killed(number: int, step: str) -> None:
         life = with_a_photo()
         assert life.run(INSTALLER, *words(life), cut=("kill", number)).code == -9, step
         assert (life.app_home / "my photo.jpg").is_file(), step
@@ -187,3 +210,5 @@ def test_a_kill_before_each_step_of_an_uninstall_with_the_data(
         assert not life.ledger.exists(), step
         assert (life.app_home / "my photo.jpg").is_file(), step
         throw_away(life)
+
+    at_each(steps, killed)

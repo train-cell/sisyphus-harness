@@ -464,7 +464,7 @@ hand, one after the other, and the tests around each were run. Two were missed b
 | Checks, packaging and the setup of the tests | `92d75fbf4` `6817ea089` `2609b9041` `bc00278c0` `7cfef4129` `6feaefe19` `bedc277f4` `8c8380f8c` `20c73321f` `2acc6ca7e` `b6d212362` | nothing. A check that was silent says no now | in order. No test of the core has lost an assertion since main (three were written anew, and ask the same or more) | `scripts/tests` |
 | Tests only | `f4c79ed00` `bf4a8d040` `e8fc2a998` | nothing | in order | |
 
-**Protected changes whose title does not say so.** Of the 157 titles 124 have no "(Ring 0)" in them. Most belong to the judge (`M5.3`), where
+**Protected changes whose title does not say so.** Of the 157 titles 124 do not name Ring 0. Most belong to the judge (`M5.3`), where
 nobody looks for anything else. These a reader of the titles would pass over:
 
 | Commit | What it changes on the list | Verdict |

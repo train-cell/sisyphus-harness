@@ -46,8 +46,10 @@ trees = [
   "schemas", "defaults", "policy", "templates", "docs/guides",
   "evals/arena", "evals/dev", "evals/experiments/lib", "evals/frozen", "evals/generator",
 ]
-# What lies below one of them and stays in the checkout: the program that checks the guides, with its tests.
-not_of_trees = ["docs/guides/check/"]
+# What lies below one of them, or in a Python package, and stays in the checkout: the program that checks the guides, with its
+# tests; the overlay, which works on the branches of a checkout with the tools of `scripts/`; and the two programs that run the
+# tests of the project for the judge of a core change.
+not_of_trees = ["docs/guides/check/", "python/harness_evolve/overlay/", "python/harness_eval/core/behind/"]
 # The folders of a package that ship. `organ` holds plugins that the program brings along, as their source.
 package_folders = ["src", "organ"]
 # Files in them that only the tests of the checkout load. They need programs that do not ship.
@@ -90,8 +92,13 @@ license = "MIT"
 
 [home]
 # What the program makes at the top of its home. A removal of the data takes these and nothing else: somebody may keep
-# more in that folder, and only that person knows what it is.
-names = ["run", "state", "store", "logs", "config", "secrets", "memory", "evals", "cache", "candidates", "handoffs", "hooks", "plugins", "recordings", "try", "SOUL.md", ".DS_Store"]
+# more in that folder, and only that person knows what it is. The own instructions, skills, commands and profiles of models
+# are not here, because a person writes them. `packaging/tests/test_home_names.py` compares the names with the code.
+names = [
+  "run", "state", "store", "logs", "config", "secrets", "memory", "evals", "cache", "candidates", "handoffs", "hooks",
+  "hooks-live", "blueprints-live", "daemon", "evolve", "gateways", "grow", "plugins", "recordings", "scratch", "try", "SOUL.md",
+  "SOUL.previous.md", ".DS_Store",
+]
 
 [limits]
 # Limits of an archive that is read: files, one file, all files, and one small member read whole (bytes).
