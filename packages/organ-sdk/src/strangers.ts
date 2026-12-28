@@ -5,9 +5,10 @@
  */
 import { canonicalSha256 } from "@harness/protocol";
 import { OrganError } from "./errors.ts";
-import { sha256Of } from "./files.ts";
+import { MANIFEST_FILE, sha256Of } from "./files.ts";
 import type { PermissionName } from "./kinds.ts";
 import { loadSource, type OrganManifest, type Plugin } from "./plugin.ts";
+import { refuseFindings, scanValue } from "./scan.ts";
 
 export type Origin = "human" | "harness" | "imported" | "upstream";
 
@@ -32,6 +33,7 @@ export interface AdmitOptions {
 export function admitStranger(folder: string, options: AdmitOptions): Admission {
   // The scan and the content checks run inside loadSource, before the pin is compared.
   const plugin = loadSource(folder);
+  refuseFindings(scanValue(MANIFEST_FILE, plugin.manifest));
   const license = options.license?.trim() ?? "";
   if (options.origin === "imported" && license === "")
     throw new OrganError(

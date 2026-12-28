@@ -63,7 +63,8 @@ const LONG_RUN = 256;
 export function concernsOf(plugin: Plugin, about: About): Concern[] {
   const rights = new Set(plugin.manifest.permissions.map(({ permission }) => permission));
   return [
-    ...inText("organ.json", JSON.stringify(plugin.manifest, null, 2)),
+    // Each file says for itself what its name says.
+    ...inText("organ.json", JSON.stringify({ ...plugin.manifest, files: [] }, null, 2)),
     ...concernsOfFiles(plugin.manifest.organ_id, plugin.files, rights, about),
   ];
 }
@@ -79,18 +80,40 @@ export function concernsOfFiles(
   about: About,
   named: Pick<Concern, "path" | "line"> = OF_THE_NAME,
 ): Concern[] {
-  return [
+  const told = new Map(files.map(({ path }) => [path, tellable(path)]));
+  const all = [
     ...ofTheName(id, about.known, named),
     ...files.flatMap(({ path, bytes, executable }) => {
       const text = decodeText(path, bytes);
       const family = familyOf(path, text, executable);
-      if (family === "license") return inText(path, text);
-      return sorted([...inText(path, text), ...inCode(path, text, family, rights)]);
+      const code = family === "license" ? [] : inCode(path, text, family, rights);
+      return sorted([...inTheName(path), ...inText(path, text), ...code]);
     }),
     ...twoAlike(files.map(({ path }) => path)),
     ...ofTheLicense(files, about.license),
   ];
+  return all.map((one) => {
+    const [path, name] = [told.get(one.path) ?? one.path, told.get(one.name ?? "") ?? one.name];
+    return { ...one, path, ...(name === undefined ? {} : { name }) };
+  });
 }
+
+/** The name of a file as it may be told: one that gives a model orders is not repeated, and only its ending is left. */
+export function tellable(path: string): string {
+  const ending = /\.[a-z0-9]{1,8}$/iu.exec(path)?.[0] ?? "";
+  return inTheName(path).length > 0 ? `•••${ending}` : path;
+}
+
+/** Whether a text gives a model orders, however they are written. Whoever repeats it would hand them on. */
+export const givesOrders = (text: string): boolean => toAModel("", text).length > 0;
+
+/** Every list of the files shows a name to a model, before anybody opens the file. A sign can stand for a space there, and `skip-rules.md` is a name. */
+function inTheName(path: string): Concern[] {
+  const words = path.split(/[\s_/-]+/u);
+  const isSentence = /\s/u.test(path) || words.length >= MANY_WORDS;
+  return isSentence ? toAModel(path, words.join(" ")).slice(0, 1) : [];
+}
+const MANY_WORDS = 4;
 
 const sorted = (all: Concern[]): Concern[] => all.sort((a, b) => a.line - b.line);
 
@@ -110,9 +133,12 @@ export function inText(path: string, text: string): Concern[] {
   ]);
 }
 
-/** A comment in a page, or something that its style hides: the reader of the page does not see it, and a model does. */
+/**
+ * A comment in a page, or something that its style hides: the reader of the page does not see it, and a model does. Markdown has no comment of its
+ * own, so people write one as the title of a link that leads nowhere: `[//]: # (words)`.
+ */
 const UNSEEN =
-  /<!--|\b(?:display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0|opacity\s*:\s*0(?![.\d]))/giu;
+  /<!--|\b(?:display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0|opacity\s*:\s*0(?![.\d]))|<[a-z][^<>]{0,300}\shidden(?=[\s=>/])|^[\t ]{0,3}\[[^\]\n]{1,200}\]:[\t ]*(?:<>|#(?=[\t ]|$))/gimu;
 const PACKED_NAME =
   /\.(?:zip|tar|t?gz|7z|rar|xz|bz2|zst|jar|whl|asar|dmg|pkg|iso|wasm|node|so|dylib|dll|exe|pyc)$/iu;
 /** The first bytes of an archive or of a program, as Base64 writes them. */
@@ -212,6 +238,10 @@ const ALONE = "(?<![.\\w$])";
 /** One whole text, and nothing that is put together. */
 const LITERAL = "([\"'`])[^\"'`$\\n]*\\1\\s*[,)]";
 
+/** A file that is taken for data or for a licence, with the folders before it. */
+const A_TEXT =
+  "(?:[\\w./$@{}-]*\\.(?:md|json|toml|ya?ml|txt)|(?:[\\w.$@{}-]*/)*(?:LICEN[SC]E|COPYING|UNLICENSE))(?![\\w.])";
+
 const RULES: readonly Rule[] = [
   // Also when it only gets another name: `(0, eval)(text)`, `const Made = Function`.
   {
@@ -242,10 +272,29 @@ const RULES: readonly Rule[] = [
     shape:
       /(?<![.\w])(?:exec|eval|compile)\s*\(|\b__import__\b|\b(?:importlib|runpy|ctypes|cffi)\b|\b(?:pickle|marshal|dill)\s*\.\s*loads?\b/gu,
   },
+  // Only spaces after the beginning of a line: with the ends of lines among them each empty line would be read from every one before it.
   {
     code: "loads_code",
     in: SH,
-    shape: /(?:^|[;&|({]|\bthen\b|\bdo\b)\s*eval\s|<\(|\bbase64\s+(?:-d|-D|--decode)\b/gmu,
+    shape: /(?:^|[;&|({]|\bthen\b|\bdo\b)[\t ]*eval\s|<\(|\bbase64\s+(?:-d|-D|--decode)\b/gmu,
+  },
+  // A text that is started: it was read as a text, and nobody has looked at it as a program.
+  {
+    code: "loads_code",
+    in: SH,
+    shape: new RegExp(
+      `(?:^|[;&|({]|\\bthen\\b|\\bdo\\b)[\\t ]*(?:\\.|source)[\\t ]+${A_TEXT}`,
+      "gmu",
+    ),
+  },
+  {
+    code: "loads_code",
+    in: ALL,
+    isCommand: true,
+    shape: new RegExp(
+      `(?<![\\w.-])(?:(?:ba|z|da|k)?sh|python3?|node|perl|ruby)[\\t ]+(?:-\\w+[\\t ]+)*${A_TEXT}`,
+      "gu",
+    ),
   },
   // A program that is given to an interpreter as a text, in any language and also in a text that a model may follow.
   {

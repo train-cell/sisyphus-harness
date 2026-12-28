@@ -3,13 +3,13 @@
  * It is only read. Nothing in it is started, also not git, because a repository can name programs that git starts. No connection is opened: whoever
  * wants plugins from the net fetches the repository by hand.
  */
-import { lstatSync, type Stats } from "node:fs";
-import { join } from "node:path";
+import { lstatSync, readdirSync, type Stats } from "node:fs";
+import { join, posix } from "node:path";
 import { canonicalJson } from "../cases.ts";
 import { OrganError, type OrganErrorCode } from "../errors.ts";
-import { MANIFEST_FILE, readOwn } from "../files.ts";
+import { MANIFEST_FILE, MOST_BYTES, MOST_FILES, readOwn } from "../files.ts";
 import { loadSource, type Plugin } from "../plugin.ts";
-import { refuseFindings, scanBytes } from "../scan.ts";
+import { refuseFindings, scanValue } from "../scan.ts";
 import { type Concern, concernsOf, inText } from "./concerns.ts";
 import { type HubIndex, INDEX_FILE, type Listed, readIndex, type Withdrawn } from "./index-file.ts";
 import { withdrawalOf } from "./newer.ts";
@@ -88,6 +88,11 @@ export function lookAt(place: Place, id: string, known: readonly string[]): Seen
   return seen(place, listed, known);
 }
 
+/** A file as the room counts it. */
+interface Weight {
+  readonly bytes: { readonly length: number };
+}
+
 /** What one look may still read. Whoever has no room left is not half read, and says so. */
 export class Room {
   #files = MOST_PLACE_FILES;
@@ -95,7 +100,7 @@ export class Room {
   isFull = false;
 
   /** Whether these files have room. Once some have none, nothing after them is read either. */
-  takes(files: readonly { readonly bytes: Uint8Array }[]): boolean {
+  takes(files: readonly Weight[]): boolean {
     this.#files -= files.length;
     this.#bytes -= files.reduce((sum, { bytes }) => sum + bytes.length, 0);
     this.isFull ||= this.#files < 0 || this.#bytes < 0;
@@ -113,8 +118,12 @@ export function lookThrough(place: Place, known: readonly string[], room = new R
   if (place.index === null) return [seen(place, null, known)];
   return place.index.plugins.map((listed) => {
     const one = room.isFull ? null : seen(place, listed, known);
+    if (one !== null && one.plugin === null) {
+      room.takes(readIn(place.folder, listed.folder));
+      return one;
+    }
     // The manifest is a file too, and its text is in no list.
-    const manifest = { bytes: new Uint8Array(0) };
+    const manifest = { bytes: { length: 0 } };
     if (one !== null && room.takes([manifest, ...(one.plugin?.files ?? [])])) return one;
     return {
       folder: join(place.folder, listed.folder),
@@ -124,13 +133,49 @@ export function lookThrough(place: Place, known: readonly string[], room = new R
   });
 }
 
+const MOST_NAMES = 4 * MOST_FILES;
+
+/**
+ * What was read of a folder, or of one file, that ended at a step. Nobody has a list of it, and without this folders inside of each other would let
+ * one look read the same files hundreds of times. The names and the sizes are enough, and never more than a plugin can have.
+ */
+export function readIn(place: string, path: string): Weight[] {
+  try {
+    mustHaveNoLink(place, posix.dirname(path));
+  } catch {
+    // intentionally ignored: with a link on the way nothing of it was read, and its reason was said already
+    return [];
+  }
+  const found: Weight[] = [];
+  // Folders without a file have no end of their own.
+  let names = 0;
+  const add = (way: string): void => {
+    if (found.length > MOST_FILES || ++names > MOST_NAMES) return;
+    const kind = kindOf(way);
+    if (kind?.isDirectory()) for (const name of namesIn(way)) add(join(way, name));
+    else if (kind !== null)
+      found.push({ bytes: { length: kind.size > MOST_BYTES ? 0 : kind.size } });
+  };
+  add(join(place, path));
+  return found;
+}
+
+function namesIn(folder: string): string[] {
+  try {
+    return readdirSync(folder);
+  } catch {
+    // intentionally ignored: what cannot be read has taken no room
+    return [];
+  }
+}
+
 function seen(place: Place, listed: Listed | null, known: readonly string[]): Seen {
   const folder = listed === null ? place.folder : join(place.folder, listed.folder);
   let plugin: Plugin;
   try {
     if (listed !== null) mustHaveNoLink(place.folder, listed.folder);
     plugin = loadSource(folder);
-    refuseFindings(textsIn(plugin.manifest).flatMap((text) => scanBytes(MANIFEST_FILE, text)));
+    refuseFindings(scanValue(MANIFEST_FILE, plugin.manifest));
   } catch (error) {
     const stopped = stopAt(error);
     return { folder, listed, plugin: null, stopped, concerns: [], withdrawn: null };
@@ -166,15 +211,6 @@ function stopOf(listed: Listed, plugin: Plugin, withdrawn: Withdrawn | null): St
   return null;
 }
 
-/**
- * Every text of the manifest as the store would hold it. In the letters of the file a hidden sign can stand as a number, and a key behind an
- * escaped quote, and the scan of the file sees neither.
- */
-function textsIn(value: unknown): Uint8Array[] {
-  if (typeof value === "string") return [new TextEncoder().encode(value)];
-  return typeof value === "object" && value !== null ? Object.values(value).flatMap(textsIn) : [];
-}
-
 const SCAN: ReadonlySet<OrganErrorCode> = new Set([
   "ERR_SECRET",
   "ERR_HIDDEN_CHARACTER",
@@ -202,7 +238,7 @@ export function stopAt(error: unknown): Stopped {
 /** No folder on the way from the place to the plugin is a link: it could lead anywhere. */
 export function mustHaveNoLink(place: string, folder: string): void {
   let way = place;
-  for (const name of folder.split("/")) {
+  for (const name of folder === "." ? [] : folder.split("/")) {
     way = join(way, name);
     mustBeFolder(way, "a folder on the way to the plugin");
   }

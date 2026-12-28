@@ -125,6 +125,17 @@ export function scanBytes(path: string, bytes: Uint8Array): Finding[] {
 }
 
 /**
+ * The same for every text in a value of JSON, as the store would hold it. In the letters of the file a hidden sign can stand as a number, and a key
+ * behind an escaped quote, and the scan of the file sees neither.
+ */
+export function scanValue(path: string, value: unknown): Finding[] {
+  if (typeof value === "string") return scanBytes(path, new TextEncoder().encode(value));
+  return typeof value === "object" && value !== null
+    ? Object.values(value).flatMap((one) => scanValue(path, one))
+    : [];
+}
+
+/**
  * The text of a file. A file that has a NUL byte or is not UTF-8 is refused with ERR_ENCODING: it cannot be read as text, so it cannot
  * be scanned, and nothing is skipped in silence.
  */

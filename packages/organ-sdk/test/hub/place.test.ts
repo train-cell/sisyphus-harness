@@ -268,4 +268,27 @@ describe("how much one look reads", () => {
       ["room", "ERR_TOO_LARGE"],
     ]);
   });
+
+  it("what ends at a step was read too: folders inside of each other do not make one look read them again and again", () => {
+    // Nobody has the files of such a plugin, so for a long time nobody has counted them.
+    const place = newFolder();
+    const folders = Array.from({ length: 6 }, (_, at) =>
+      Array(at + 1)
+        .fill("a")
+        .join("/"),
+    );
+    for (const [at, folder] of folders.entries())
+      writePlugin(join(place, folder), {}, { organ_id: `${"kmnpqr"[at]}-tools` });
+    writeFile(place, `${folders.at(-1)}/a.md`, "ένα δύο τρία\n".repeat(140_000));
+    writeFile(place, `${folders.at(-1)}/b.md`, `token = "${"k".repeat(24)}"\n`);
+    const entry = { ...entryOf(newPlace({ x: plugin("x-tools") }), "x") };
+    writeIndex(
+      place,
+      folders.map((folder, at) => ({ ...entry, folder, id: `${"kmnpqr"[at]}-tools` })),
+    );
+    // Each of the first ones has read more than 3 MiB. What has ended says where, also the one that has filled the room.
+    expect(lookThrough(openPlace(place), []).map(({ stopped }) => stopped?.step)).toEqual([
+      ...["scan", "scan", "scan", "room", "room", "room"],
+    ]);
+  });
 });

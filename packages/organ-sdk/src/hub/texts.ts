@@ -13,7 +13,7 @@ import { findingsOf, refuseFindings } from "../scan.ts";
 import { type Concern, concernsOfFiles, inText } from "./concerns.ts";
 import type { ListedProfile, ListedSkill, Withdrawn } from "./index-file.ts";
 import { noteAbout } from "./newer.ts";
-import { mustHaveNoLink, type Place, type Room, type Stopped, stopAt } from "./place.ts";
+import { mustHaveNoLink, type Place, type Room, readIn, type Stopped, stopAt } from "./place.ts";
 
 export type ModelProfile = ContractTypes["ModelProfile"];
 
@@ -61,13 +61,16 @@ export function lookThroughTexts(place: Place, known: readonly string[], room: R
   return [
     ...skills.map((listed): SeenSkill => {
       const seen = room.isFull ? null : skillIn(place, listed, known);
-      if (seen !== null && room.takes(seen.files)) return seen;
+      if (seen !== null && seen.files.length === 0) room.takes(readIn(place.folder, listed.folder));
+      if (seen !== null && (seen.files.length === 0 || room.takes(seen.files))) return seen;
       return { sort: "skill", listed, files: [], stopped: full(), ...none };
     }),
     ...profiles.map((listed): SeenProfile => {
       const seen = room.isFull ? null : profileIn(place, listed);
+      const isRead = seen !== null && seen.text !== null;
+      if (seen !== null && !isRead) room.takes(readIn(place.folder, listed.file));
       const bytes = new TextEncoder().encode(seen?.text ?? "");
-      if (seen !== null && room.takes([{ bytes }])) return seen;
+      if (seen !== null && (!isRead || room.takes([{ bytes }]))) return seen;
       return { sort: "profile", listed, text: null, profile: null, stopped: full(), ...none };
     }),
   ];
@@ -118,7 +121,7 @@ function nameIn(files: readonly PluginFile[]): { path: string; line: number } {
 function profileIn(place: Place, listed: ListedProfile): SeenProfile {
   const [folder, name] = [posix.dirname(listed.file), posix.basename(listed.file)];
   try {
-    if (folder !== ".") mustHaveNoLink(place.folder, folder);
+    mustHaveNoLink(place.folder, folder);
     const text = readOwn(join(place.folder, folder), name);
     if (text === null) throw new OrganError("ERR_NOT_A_FILE", `there is no file ${listed.file}`);
     const bytes = new TextEncoder().encode(text);

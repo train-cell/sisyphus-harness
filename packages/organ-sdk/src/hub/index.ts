@@ -3,8 +3,10 @@ export {
   type Concern,
   type ConcernCode,
   concernsOf,
+  givesOrders,
   looksLike,
   MOST_PLACES,
+  tellable,
 } from "./concerns.ts";
 export { type Compared, compared, EVIDENCE, type Evidence } from "./evidence.ts";
 export type { How } from "./forms.ts";
@@ -28,6 +30,7 @@ export {
   type InUse,
   type News,
   newsOf,
+  noteAbout,
   type Step,
   withdrawalOf,
 } from "./newer.ts";

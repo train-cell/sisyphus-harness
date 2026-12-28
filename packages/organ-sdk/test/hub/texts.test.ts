@@ -121,4 +121,35 @@ describe("skills and profiles of a place", () => {
       ...["room", "room"],
     ]);
   });
+
+  it("one that ends at a step has taken its room too", () => {
+    const large = "ένα δύο τρία\n".repeat(140_000);
+    const place = placeOf({ files: { "a.md": large, "b.md": `token = "${"k".repeat(24)}"\n` } });
+    const listed = JSON.parse(readFileSync(join(place, "hub.json"), "utf8"));
+    writeFile(place, "profiles/x.json", `${" ".repeat(3 << 20)}{}`);
+    const [skill, profile] = [listed.skills[0], listed.profiles[0]];
+    const folders = ["ax", "by", "cz"].map((id) => ({ ...skill, id: `skill.${id}`, folder: id }));
+    for (const { folder } of folders)
+      for (const name of ["SKILL.md", "a.md", "b.md"])
+        writeFile(place, `${folder}/${name}`, readFileSync(join(place, "skills/notes", name)));
+    const steps = (index: object) => {
+      writeFile(place, "hub.json", JSON.stringify({ ...listed, ...index }));
+      return lookThroughTexts(openPlace(place), [], new Room()).map(({ stopped }) => stopped?.step);
+    };
+    const wrong = { ...profile, id: "profile.x", file: "profiles/x.json" };
+    expect(steps({ skills: folders, profiles: [profile] })).toEqual([
+      ...["scan", "scan", "scan", "room"],
+    ]);
+    expect(steps({ skills: folders.slice(0, 2), profiles: [wrong, profile] })).toEqual([
+      ...["scan", "scan", "manifest", "room"],
+    ]);
+    // A link on the way to it is not followed to find out how much lies there.
+    symlinkSync(join(place, "ax"), join(place, "way"));
+    const linked = Array.from({ length: 5 }, (_, at) => ({
+      ...{ ...skill, id: `skill.${"kmnpq"[at]}x`, folder: `way/${at}` },
+    }));
+    expect(steps({ skills: linked, profiles: [profile] })).toEqual([
+      ...["read", "read", "read", "read", "read", undefined],
+    ]);
+  });
 });
