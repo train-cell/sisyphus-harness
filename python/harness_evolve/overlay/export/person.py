@@ -223,12 +223,38 @@ class Person:
         return self._all.loose_in(plain_of(text))
 
 
+# `ay` and `ae` are `αι` as well (`Ayvalioti`, `Michaelidou`), while `ay` is `αυ` too. `y` is `γ`
+# before `ε` (`Karayeorgou`) and between two vowels (`Kaloyannis`), where `oy` would be `ου`.
+_OTHERWISE: Final = tuple(
+    (re.compile(old), new)
+    for old, new in (
+        ("ay", "ai"),
+        ("ae", "ai"),
+        ("ye", "ge"),
+        ("(?<=o)y(?=[aio])", "gi"),
+    )
+)
+
+
+# How older passports and other countries write what is `mp`, `nt`, `tz` and `ch` in one of today.
+_TODAY: Final = tuple(
+    (re.compile(old), new)
+    for old, new in (
+        ("mb", "mp"),
+        ("nd", "nt"),
+        ("d[jz]", "tz"),
+        (r"(?<![^\W_])h(?=[aeiouyr])", "ch"),
+    )
+)
+# `Gikas` and `Ghikas` can be `Γκίκας`, while `gi` alone is `γι`.
+_HARD: Final = re.compile(r"(?<![^\W_])gh?(?=[ie])")
+
+
 def _read_otherwise(plain: str) -> Iterator[str]:
-    """What has two readings in a passport is looked for in both: `ay` and `ae` are `αι` as well
-    (`Ayvalioti`, `Michaelidou`), while `ay` is `αυ` too, and `ye` is `γε` (`Karayeorgou`)."""
-    for old, new in (("ay", "ai"), ("ae", "ai"), ("ye", "ge")):
-        if old in plain:
-            yield plain.replace(old, new)
+    """What has two readings in a passport is looked for in both."""
+    for old, new in _OTHERWISE:
+        if (other := old.sub(new, plain)) != plain:
+            yield other
 
 
 def _as_written(words: Mapping[str, str]) -> _Forms:
@@ -236,7 +262,8 @@ def _as_written(words: Mapping[str, str]) -> _Forms:
     for word, kind in words.items():
         # What the public project finds of a person is found here too.
         yield from ((form, kind) for form in forms_of(word, kind))
-        yield from ((form, kind) for form in _cases(word, kind, skeleton, re.escape))
+        for reading in _readings(word, kind):
+            yield from ((form, kind) for form in _cases(reading, kind, skeleton, re.escape))
         if kind == LISTED and _letters_in(word) < SHORTEST:
             yield re.escape(skeleton(word)), kind
 
@@ -244,8 +271,24 @@ def _as_written(words: Mapping[str, str]) -> _Forms:
 def _as_heard(words: Mapping[str, str]) -> _Forms:
     """In the letters of `sound`."""
     for word, kind in words.items():
-        yield from ((form, kind) for form in forms_of(sound(word), kind))
-        yield from ((form, kind) for form in _cases(word, kind, sound, re.escape))
+        for reading in _readings(word, kind):
+            yield from ((form, kind) for form in forms_of(sound(reading), kind))
+            yield from ((form, kind) for form in _cases(reading, kind, sound, re.escape))
+
+
+def _readings(word: str, kind: str) -> Iterable[str]:
+    """Git mostly has the own name in Latin letters, and a Greek text has it in every case. So a
+    name is also looked for as a passport of today would write it (ELOT 743)."""
+    if kind not in _FINDS_MORE:
+        return (word,)
+    plain = every = skeleton(word)
+    for old, new in _OTHERWISE:
+        every = old.sub(new, every)
+    today = every
+    for old, new in _TODAY:
+        today = old.sub(new, today)
+    hard = (_HARD.sub("gk", one) for one in (plain, today))
+    return dict.fromkeys((word, *_read_otherwise(plain), every, today, *hard))
 
 
 def _as_typed(words: Mapping[str, str]) -> _Forms:

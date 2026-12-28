@@ -32,6 +32,7 @@ from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 from typing import Final
 
+from harness_eval.arena.errors import ArenaError
 from harness_eval.core.errors import CoreError
 from harness_protocol.client import KernelClient, KernelError
 
@@ -53,7 +54,7 @@ def main(arguments: Sequence[str]) -> int:
     try:
         with _kernel(given) as kernel:
             found = _run(Overlay(given.checkout, given.app_home, kernel, says), given)
-    except (EvolveFailure, KernelError, CoreError) as failure:
+    except (ArenaError, CoreError, EvolveFailure, KernelError) as failure:
         known = failure if isinstance(failure, Refused) else None
         told: Json = {"code": failure.code, "message": failure.message}
         # Git and the kernel say it in one sentence, and the terminal says who has said it.
