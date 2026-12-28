@@ -16,7 +16,10 @@ export const repeatIn =
   (text: string): string =>
     givesOrders(text) ? INSTEAD[language] : text;
 
-/** The same for `--json`: every text of the answer. It keeps its form, so a program finds each member where it was. */
+/**
+ * The same for `--json`: every text of the answer. It keeps its form, so a program finds each member where it was. The `id` stays as it is, because
+ * whoever adds or refuses it has to name it. It has no spaces, and one that gives orders has a concern of its own.
+ */
 export function withoutOrders<T>(answer: T): T {
   const known = new Map<string, string>();
   const said = (text: string): string => {
@@ -24,7 +27,7 @@ export function withoutOrders<T>(answer: T): T {
     known.set(text, told);
     return told;
   };
-  return JSON.parse(JSON.stringify(answer), (_, value: unknown) =>
-    typeof value === "string" ? said(value) : value,
+  return JSON.parse(JSON.stringify(answer), (member, value: unknown) =>
+    typeof value === "string" && member !== "id" ? said(value) : value,
   ) as T;
 }
