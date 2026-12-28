@@ -19,8 +19,8 @@ sisyphus overlay take CHANGE     # puts an accepted change on it, as one commit
 sisyphus overlay drop CHANGE     # takes it back with a new commit
 ```
 
-- `begin` names what is not committed yet and stops. `--with-edits` puts it into a first commit, "Manual changes". When you have commits of your own
-  already, `--release COMMIT` says where you come from.
+- `begin` names what is not committed yet and stops. `--with-edits` puts it into a first commit, "Manual changes", also new files. What your git leaves
+  out, here or in every repository, stays out of it. When you have commits of your own already, `--release COMMIT` says where you come from.
 - `take` wants three things: the gate has accepted the change, you have said yes to it (`evolve approve`), and the program is still the one that it was
   measured with. Afterwards the record of the harness says that the change is in use.
 - `drop` leaves alone what came later. When later changes are in the same lines, nothing happens and the files are named.
@@ -38,7 +38,8 @@ sisyphus overlay back
 
 `PATH` is a folder with a repository of the project on this computer, or a file of `git bundle`. The command opens no address: get the release with your
 own git first. Only its commits and files come in. No tag, no branch and no setting of that folder does, and no hook, filter or driver that it names is
-started. When you have fetched the release into this very checkout, say which one it is with `--release`: the checkout stands on your overlay, and that
+started. A clone made with `git clone --depth` has no history, so nobody can say whether its release comes after yours: `git fetch --unshallow` in that
+folder brings the rest. When you have fetched the release into this very checkout, say which one it is with `--release`: the checkout stands on your overlay, and that
 is never taken for a release.
 
 1. **Joined beside your files.** The release and your commits are merged as objects of git. When both have changed the same lines, nothing happens. You read
@@ -55,7 +56,7 @@ is never taken for a release.
 4. **The change of your files.** Only now, in one go of a few seconds, with a journal. Ctrl-C waits until it is through. When the program is killed in
    that moment, the next `overlay` command finishes the change or takes it back, and says so. A file that you save in the middle is never written over:
    it stays as you have written it, and everything else goes back. Something that git does not hold and that stands where a new file would come is
-   named before the checks begin.
+   named before the checks begin. When a run of the harness works at the moment in which the checks end, the command waits for it, for an hour at most.
 5. **The kernel that runs is still the one from before.** The command says how you build and start the one that belongs to the files of now.
 
 `back` brings the state before the last update. The last three are kept. What you have done since then is not lost: it stays below a name of git that the
@@ -67,12 +68,16 @@ This is about `kill -9` or a power cut inside of those few seconds. `sisyphus ov
 though, so it can happen that it does not start any more. Then your own git helps, in the checkout:
 
 ```sh
-git switch --force overlay       # or the branch that you were on, when this was "overlay begin"
+git switch --force overlay
 sisyphus overlay                 # ends what is left, and says what it was
 ```
 
-That throws away what was not committed, and an update begins only when there is nothing like that. The folder `.harness-switch` in the checkout and
-`$APP_HOME/state/overlay-switch.json` belong to the change. The command removes both.
+That throws away what was not committed, and an update begins only when there is nothing like that. After `overlay begin` you do not need it: that command
+changes no file, so `sisyphus overlay` starts. When you go to another branch instead, you stay there, and its files stay as they are.
+
+The folder `.harness-switch` in the checkout and `$APP_HOME/state/overlay-switch.json` belong to the change. The command removes both. When only the folder
+is there, another home of the harness has begun the change, and every command here says so. When that home does not exist any more, bring the files back with
+`git switch --force overlay` and delete the folder.
 
 ## A change for the public project
 
