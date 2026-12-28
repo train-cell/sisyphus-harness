@@ -110,6 +110,10 @@ and it fails the test that tried it, also when the test hid the error.
 Loopback and Unix sockets work. Both set `APP_GATEWAY_MODE=mock`. Planted attempts prove that a real
 run fails: `packages/testkit/test/suite-guard.test.ts` and `python/tests/egress/test_egress_guard.py`.
 
+**No test works in the home of the person.** `vitest.config.cts`, `apps/web/playwright.config.ts` and the root `conftest.py` name a home (`APP_HOME`)
+in which nobody can make a file. A program that a test starts without a word about its home ends with an error there. A test that wants
+a home makes one in a temporary folder and names it.
+
 | Who tries it | Seen by the guard |
 |---|---|
 | Node: `net`, `tls`, `dns`, `dgram`, `http`, `http2`, `fetch` in the test process and its worker threads | yes |

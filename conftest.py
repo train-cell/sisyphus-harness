@@ -1,4 +1,5 @@
-"""Shared test setup: a fixed clock zone, a machine-readable list of results and the egress guard.
+"""Shared test setup: a fixed clock zone, a home where nobody can make a file, a machine-readable
+list of results and the egress guard.
 
 The guard (plan §13) stops every connection and name lookup of this process that would leave the
 machine. It fails the test that tried it, also when the test hid the error. Loopback addresses and
@@ -22,6 +23,9 @@ import pytest
 
 os.environ["TZ"] = "UTC"
 os.environ["APP_GATEWAY_MODE"] = "mock"
+# As in `vitest.config.cts`: a program that a test starts without a word about its home would work
+# in that of the person. In this one nobody can make a file.
+os.environ["APP_HOME"] = "/dev/null/this-test-has-named-no-home"
 time.tzset()
 if signal.getsignal(signal.SIGINT) is signal.SIG_IGN:
     # A shell script that starts a command with `&` makes it ignore Ctrl-C, and every program below
