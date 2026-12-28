@@ -15,6 +15,8 @@ import type { ExitCode } from "../exit.ts";
 import type { Language } from "../history/language.ts";
 import type { Io } from "../io.ts";
 import { main } from "../main.ts";
+import { actsOf, keepAnswer } from "../work/folders.ts";
+import { projectAt } from "../work/project.ts";
 import { openScene, type Scene } from "./scene.ts";
 import * as tasks from "./trial-tasks.ts";
 
@@ -87,6 +89,8 @@ class Trial {
     this.#git(ledger.root, "checkout", "-q", "-b", tasks.OTHER_BRANCH);
     this.#addFiles(archiveNotes.root, { "old-exports/2024.csv": "day;note\n2024-01-05;first\n" });
     this.#addFiles(diary.root, { [tasks.DIARY_FILE]: tasks.DIARY });
+    const known = [archiveDiary, ledger, workNotes, diary, archiveNotes].map(({ root }) => root);
+    for (const root of [...known, prices]) await this.#isKnown(root);
     // Each project has one task, so the changes that the page shows are those of that task alone.
     const all = [
       () => this.#play(archiveDiary.root, goals.rightBranch),
@@ -116,6 +120,13 @@ class Trial {
     }
     this.#git(root, "add", "-A");
     this.#git(root, "commit", "-q", "-m", "Add the files of the project");
+  }
+
+  /** The person of this home has worked here before, so they have said long ago that the tests of the project may start. */
+  async #isKnown(cwd: string): Promise<void> {
+    const { root } = (await projectAt(cwd, this.#env)).ref;
+    const acts = await actsOf(root);
+    if (acts.length > 0) await keepAnswer(this.#env.APP_HOME ?? "", { root, answer: "yes", acts });
   }
 
   #git(cwd: string, ...words: string[]): void {

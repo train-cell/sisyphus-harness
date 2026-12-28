@@ -98,6 +98,7 @@ This names 2 projects here:
 1 archive/notes-api
 2 work/notes-api
 Which one? (1 to 2) 2
+Let this folder start these, as they are now? [y/N] y
 · run … · notes-api on fix/pagination-bug · accept edits: it changes
 files in its scope without asking · may change the whole project · only on this
 computer · 60 turns · 1,000,000 tokens · $1 · 45 min 0 s
