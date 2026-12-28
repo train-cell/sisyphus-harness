@@ -169,7 +169,7 @@ def diagnose(run: Run) -> Diagnosis:
                 is_own_fault = cause == UNKNOWN
                 return Diagnosis(cause, step.tool, step.code, is_own_fault=is_own_fault)
     if end == "check_failed":
-        failed = [check for check in run.checks if check.is_required and check.outcome == "failed"]
+        failed = [check for check in run.checks if check.outcome == "failed"]
         return Diagnosis(FAILED_VERIFICATION, failed[0].kind if failed else None, end)
     if run.refused_answers:
         most = max(run.refused_answers, key=lambda answer: answer.times)

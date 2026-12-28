@@ -12,7 +12,6 @@ import {
   KernelCounter,
   KernelEvidence,
   Notices,
-  readGit,
   SharedLook,
   withEvidence,
   withFilters,
@@ -125,6 +124,7 @@ import { scheduleDesk } from "./job-wish.ts";
 import type { LimitWaits } from "./limit-wait.ts";
 import { withLook } from "./look.ts";
 import { isCall } from "./named.ts";
+import { OwnChange } from "./own-change.ts";
 import { OwnTools } from "./own-tools.ts";
 import { readPasted, sweepPasted } from "./pasted.ts";
 import type { PersonaFile } from "./persona.ts";
@@ -250,6 +250,8 @@ interface RunHelpers extends HelperDesk, Beside {
 export interface WorkResult extends RunResult {
   /** Questions that nobody has answered, so the result may be another one than with a person. */
   readonly unanswered: number;
+  /** Questions had no answer, and no file of the project is another one because of this run. */
+  readonly didNothing: boolean;
   /** Why a hook has refused the goal, or null. */
   readonly refused: string | null;
 }
@@ -606,13 +608,15 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   await sweepScratch(system, appHome);
   await sweepPasted(appHome);
   // The files before and after each change of the tools are kept, so that a rewind can bring them back: unless the person switched that off.
-  const recorded: ToolHost =
+  const changed = new OwnChange(contract, git, { isTakenOver: !isNew });
+  const recorded: ToolHost = changed.around(
     options.snapshots === false
       ? tools
       : opened.add(
           withSnapshots({ host: tools, store, scratch: join(appHome, SCRATCH, run.run_id) }),
           close,
-        );
+        ),
+  );
   const cached = withReadCache({
     host: withEvidence({
       host:
@@ -639,7 +643,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     kernel,
     approver,
     ...(options.folder === undefined ? {} : { folder: options.folder.gate }),
-    hasChanged: async () => ((await readGit(git))?.changed.length ?? 1) > 0,
+    hasChanged: () => changed.has(),
     goal: await goalFor(store, system, contract, options.goal),
   });
   const context = opened.add(
@@ -805,7 +809,13 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
           },
         });
   const flagsFired = Object.fromEntries(Object.entries(fired()).filter(([, times]) => times > 0));
-  return { ...result, flagsFired, unanswered: person.unanswered };
+  const { unanswered } = person;
+  return {
+    ...result,
+    flagsFired,
+    unanswered,
+    didNothing: unanswered > 0 && !(await changed.has()),
+  };
 }
 
 /** The question about a wait goes to the person who sits here, and to no reviewer: it is their time. */
