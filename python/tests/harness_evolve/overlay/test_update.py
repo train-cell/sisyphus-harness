@@ -229,6 +229,23 @@ def test_a_red_check_changes_nothing_and_says_what_failed(place: Place) -> None:
     place.is_whole(place.updates()["commit"])
 
 
+def test_a_release_whose_program_does_not_start_changes_nothing(place: Place) -> None:
+    """Its own check is green, but no command of a person would work. So the demo is asked."""
+    place.repo.commit({"docs/δικό-μου.md": "κάτι\n"}, "Δικό μου")
+    broken = "throw new Error('nobody can start this');\n"
+    place.releases("v2", {TEXT: text(_1="νέα πρώτη"), "packages/cli/src/bin.ts": broken})
+    failure = place.refuses("ERR_UPDATE_RED")
+    step, folder, *_ = failure.about
+    assert step == "demo"
+    said = (Path(folder) / "logs/demo/stderr").read_text(encoding="utf-8")
+    assert "nobody can start this" in said
+    # The next release starts, and comes in the ordinary way.
+    program = (place.repo.root / "packages/cli/src/bin.ts").read_text(encoding="utf-8")
+    place.releases("v3", {"packages/cli/src/bin.ts": program})
+    place.is_whole(place.updates()["commit"])
+    assert (place.repo.root / "docs/δικό-μου.md").read_text(encoding="utf-8") == "κάτι\n"
+
+
 def leaves_one(pid_file: Path) -> str:
     """What a check runs: a program in a session of its own, with its output closed, that goes on
     after the check has ended. Its number is written down for the test."""
