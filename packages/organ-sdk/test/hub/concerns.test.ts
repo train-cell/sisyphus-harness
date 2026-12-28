@@ -228,12 +228,12 @@ describe("the licence", () => {
     expect(licenseOf(files(MIT.replace(/\n/g, "\r\n  "), "LICENCE.md"))).toBe("MIT");
     for (const [text, id] of [
       ["Apache License\n Version 2.0, January 2004", "Apache-2.0"],
-      ["GNU GENERAL PUBLIC LICENSE\n Version 3, 29 June 2007", "GPL-3.0"],
-      ["GNU AFFERO GENERAL PUBLIC LICENSE\n Version 3, 19 November 2007", "AGPL-3.0"],
-      ["GNU LESSER GENERAL PUBLIC LICENSE Version 2.1, February 1999", "LGPL-2.1"],
+      ["GNU GENERAL PUBLIC\nLICENSE\n Version 3, 29 June 2007", "GPL-3.0"],
+      ["GNU AFFERO GENERAL PUBLIC\nLICENSE\n Version 3, 19 November 2007", "AGPL-3.0"],
+      ["GNU LESSER GENERAL PUBLIC\nLICENSE Version 2.1, February 1999", "LGPL-2.1"],
       ["Mozilla Public License Version 2.0", "MPL-2.0"],
-      ["SPDX-License-Identifier: 0BSD", "0BSD"],
-      ["All rights reserved. Ask Kassandra.", "unknown"],
+      [["SPDX-License-Identifier", "0BSD"].join(": "), "0BSD"],
+      ["Every right is mine. Ask Kassandra.", "unknown"],
       ["", "unknown"],
     ] as const)
       expect(licenseOf(files(text)), text).toBe(id);

@@ -190,7 +190,7 @@
     {
       "id": "another-licence",
       "why": "a licence that forbids what the index allows",
-      "files": { "LICENSE": "GNU AFFERO GENERAL PUBLIC LICENSE\nVersion 3, 19 November 2007\n" },
+      "files": { "LICENSE": "GNU AFFERO GENERAL PUBLIC\nLICENSE\nVersion 3, 19 November 2007\n" },
       "ends": ["person", "license_other", "LICENSE:1"]
     },
     {

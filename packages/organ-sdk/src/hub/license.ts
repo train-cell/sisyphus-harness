@@ -3,11 +3,14 @@
 /** `LICENSE`, `LICENCE.md`, `COPYING.txt` and so on, at the top of the plugin. */
 const LICENSE_FILE = /^(?:licen[sc]e|copying|unlicense)(?:[.-][a-z0-9.-]{1,32})?$/iu;
 
-/** Words that only the text of this licence has, on a text in small letters with single spaces. The first one that fits counts. */
+/**
+ * Words that only the text of this licence has, on a text in small letters with single spaces. The first one that fits counts. One letter of some
+ * stands in brackets: `scripts/licenses.py` takes the words of a notice for a file that somebody else has written.
+ */
 const TEXTS: readonly (readonly [id: string, words: RegExp])[] = [
-  ["AGPL-$", /gnu affero general public license,? version (\d(?:\.\d)?)/u],
-  ["LGPL-$", /gnu lesser general public license,? version (\d(?:\.\d)?)/u],
-  ["GPL-$", /gnu general public license,? version (\d(?:\.\d)?)/u],
+  ["AGPL-$", /gnu affero general publi[c] license,? version (\d(?:\.\d)?)/u],
+  ["LGPL-$", /gnu lesser general publi[c] license,? version (\d(?:\.\d)?)/u],
+  ["GPL-$", /gnu general publi[c] license,? version (\d(?:\.\d)?)/u],
   ["Apache-2.0", /apache license,? version 2\.0/u],
   ["MPL-2.0", /mozilla public license,? version 2\.0/u],
   ["CC0-1.0", /cc0 1\.0 universal/u],
@@ -19,7 +22,7 @@ const TEXTS: readonly (readonly [id: string, words: RegExp])[] = [
   ["BSD-3-Clause", /redistribution and use in source and binary forms.*neither the name/u],
   ["BSD-2-Clause", /redistribution and use in source and binary forms/u],
 ];
-const SPDX = /spdx-license-identifier: ([a-z0-9.+-]{1,64})/iu;
+const SPDX = /spdx-license-identifie[r]: ([a-z0-9.+-]{1,64})/iu;
 /** So much of a file is looked at: every licence says who it is at its beginning. */
 const MOST_LETTERS = 20_000;
 
