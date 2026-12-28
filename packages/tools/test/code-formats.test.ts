@@ -8,6 +8,7 @@ import { sha256Of } from "../src/files/text-file.ts";
 import { CORE_TOKENS, measure } from "../src/prompt/budget.ts";
 import { ALL_OFF } from "../src/settings.ts";
 import { type CodeWorldOptions, codeWorld } from "./support/code-world.ts";
+import { keyOf } from "./support/made-up-key.ts";
 import { read, removeFolders } from "./support/world.ts";
 
 afterEach(removeFolders);
@@ -303,6 +304,43 @@ describe("anchors", () => {
     const last = /\n\S+\|γραμμή (\d+)\n\[more: read from (\d+)\]$/.exec(page.text);
     // The words begin with 0 and the lines with 1.
     expect(Number(last?.[2])).toBe(Number(last?.[1]) + 2);
+  });
+});
+
+describe("a private key beside the lines that somebody wants", () => {
+  const key = keyOf();
+  const TEXT = ["a", ...key, "b", "c", "d", ""].join("\n");
+  const showsNone = (text: string) => {
+    for (const line of key.slice(1, -1)) expect(text).not.toContain(line);
+  };
+
+  it("is shown neither to a script nor behind anchors, and no edit shows it", async () => {
+    const { call } = await edited("anchored", TEXT, { settings: { ...ALL_OFF, codeMode: true } });
+    const script = 'return await tools.read({ path: "a.txt", from: 6 })';
+    const given = await call("code", { script });
+    expect(given.ok).toBe(true);
+    expect(given.text).toContain("b\\nc\\nd");
+    showsNone(given.text);
+    const page = await call("read", { path: "a.txt", from: 6 });
+    showsNone(page.text);
+    const [mark = ""] = /\S+(?=\|b$)/m.exec(page.text) ?? [];
+    const edits = [{ from: mark, text: "B" }];
+    const done = await call("edit", { path: "a.txt", digest: digest(TEXT), edits });
+    expect(done.text).toContain("|B");
+    showsNone(done.text);
+  });
+
+  it("is not shown after a patch, or after a text that takes the place of another", async () => {
+    const patched = await edited("patch", TEXT);
+    const patch = "@@ -16,2 +16,2 @@\n-c\n+C\n d\n";
+    const one = await patched.call("edit", { path: "a.txt", patch });
+    const replaced = await edited("replace", TEXT);
+    const other = await replaced.call("edit", {
+      path: "a.txt",
+      edits: [{ old: "b\nc", text: "x" }],
+    });
+    for (const { text } of [one, other]) showsNone(text);
+    expect([one.ok, one.text.includes("|C")]).toEqual([true, true]);
   });
 });
 

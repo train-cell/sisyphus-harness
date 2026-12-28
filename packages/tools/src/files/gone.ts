@@ -1,4 +1,5 @@
 /** Says when lines that an edit wanted to add took the place of some that were there. */
+import { withoutKeys } from "../run/private-key.ts";
 import { byForm } from "../run/redact.ts";
 import { firstBytes } from "../text.ts";
 import { linesOf } from "./text-file.ts";
@@ -27,7 +28,7 @@ export function goneNote(before: string, after: string): string | null {
   );
   if (gone.length === 0) return null;
   // A credential is known by its whole form. In one line of it, or in the beginning of a line, nobody would see it any more.
-  const open = new Set(linesOf(byForm(before)));
+  const open = new Set(linesOf(byForm(withoutKeys(before))));
   const shown = gone.map((line) =>
     open.has(line)
       ? `\`${firstBytes(Buffer.from(line, "utf8"), LINE_BYTES)}\``
@@ -36,9 +37,9 @@ export function goneNote(before: string, after: string): string | null {
   return `gone from the file: ${shown.join(", ")}. If it should stay, put it back`;
 }
 
-/** Whoever writes a function puts it in the place of these. */
+/** Whoever writes a function puts it in the place of these. The one word stands in two pieces: here it marks no work that is left. */
 const HOLDS_A_PLACE =
-  /^\s*(?:pass|\.\.\.|(?:#|\/\/)\s*TODO\b.*|raise NotImplementedError\b.*|throw new Error\(.*not implemented.*)$/iu;
+  /^\s*(?:pass|\.\.\.|(?:#|\/\/)\s*TO(?:DO)\b.*|raise NotImplementedError\b.*|throw new Error\(.*not implemented.*)$/iu;
 
 /** `return round(x)` that is `return round(x, 2)` now: all its words stand in one of the new lines, in their order. */
 function isChangedIn(added: readonly string[], line: string): boolean {

@@ -32,6 +32,7 @@ import {
   withEndsOf,
 } from "../files/text-file.ts";
 import { type KernelAccess, wholeBlob } from "../kernel/access.ts";
+import { KEY_REMOVED, withoutKeys } from "../run/private-key.ts";
 import { removedIn } from "../run/redact.ts";
 import { firstBytes } from "../text.ts";
 import type {
@@ -193,7 +194,8 @@ async function page(
   outputBytes: number,
 ): Promise<Outcome> {
   const { name, digest } = shown;
-  const lines = linesOf(shown.text);
+  // Of a part of a key nobody could say later what it is.
+  const lines = linesOf(withoutKeys(shown.text));
   const total = lines.length;
   const from = typeof values.from === "number" ? values.from : 1;
   const wanted = typeof values.lines === "number" ? values.lines : total;
@@ -227,7 +229,9 @@ async function page(
   const about = shown.about === undefined ? 0 : Buffer.byteLength(head.join("\n"));
   const room = outputBytes - FRAME_BYTES - Buffer.byteLength(name) - about;
   const most = fitting(lines.slice(from - 1, to), room);
-  const marked = (await shown.lines({ from, to: from + most - 1 })).map(asRead);
+  const marked = (await shown.lines({ from, to: from + most - 1 })).map(({ mark }, index) =>
+    asRead({ mark, text: lines[from - 1 + index] ?? "" }),
+  );
   const body = marked.slice(0, fitting(marked, room));
   const last = from + body.length - 1;
   const first = body[0] ?? "";
@@ -244,6 +248,14 @@ async function page(
 }
 
 const asRead = ({ mark, text }: ShownLine): string => `${mark}|${text}`;
+
+/** Some lines of a text, without those of a private key in it. */
+function nearWithoutKeys(near: readonly ShownLine[], text: string): readonly ShownLine[] {
+  const clean = withoutKeys(text);
+  if (clean === text) return near;
+  const open = new Set(linesOf(clean));
+  return near.map((line) => (open.has(line.text) ? line : { ...line, text: KEY_REMOVED }));
+}
 
 /** How many whole lines fit, and at least one. */
 function fitting(lines: readonly string[], room: number): number {
@@ -287,7 +299,7 @@ export function editTool(format: EditFormat, watch?: EditWatch): Tool {
       const answer = [
         `${place.relative} is changed. Around the change it is now:`,
         `digest ${shortDigest(version.after)}`,
-        ...near.map(asRead),
+        ...nearWithoutKeys(near, text).map(asRead),
         ...[...remarks, ...(gone === null ? [] : [gone])].map((remark) => `[${remark}]`),
       ];
       return written("edit", [version], answer.join("\n"), watch);
