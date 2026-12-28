@@ -97,6 +97,24 @@ describe("a question of the model", () => {
     expect(heard(server)[1]?.[1]).toContain("Η πρώτη");
   });
 
+  it("is not answered by words for another run of the conversation", async () => {
+    await shop.scene([DONE]);
+    await run({});
+    const { run_id: runId, session_id } = await newest();
+    const messages = new SessionMessages(shop.at.system, session_id);
+    const { id } = await messages.steer(runId, "Για την παλιά εκτέλεση");
+    const tell = async () => undefined;
+    const given = { sitting: null, patienceMs: 900, messages, tell };
+    const { signal } = new AbortController();
+    try {
+      const other = askerOf({ ...given, runId: "run-another-one" });
+      expect(await other?.ask(WHICH, signal)).toBe("nobody");
+      expect(await askerOf({ ...given, runId })?.ask(WHICH, signal)).toBe("answered");
+    } finally {
+      await messages.withdraw(id);
+    }
+  });
+
   it("goes on without an answer when the time for one is over", async () => {
     await shop.scene([DONE]);
     await run({});
@@ -139,6 +157,21 @@ describe("the tool", () => {
       expect(await names(off)).not.toContain("ask");
     } finally {
       await switched("on");
+    }
+  });
+
+  it("is not there for a helper, which answers its run and not the person", async () => {
+    expect((await shop.cli(["flags", "set", "tools.helper", "on"])).exit).toBe(0);
+    try {
+      const helper = calls(call("h1", "helper"), args({ question: "Τι γράφει το a.txt;" }));
+      const server = await shop.scene([helper, says(text("Ένα.")), DONE]);
+      expect((await run(seated())).exit).toBe(0);
+      const offered = requestsOf(server).map(({ tools }) =>
+        tools.some(({ name }) => name === "ask"),
+      );
+      expect(offered).toEqual([true, false, true]);
+    } finally {
+      await shop.cli(["flags", "set", "tools.helper", "off"]);
     }
   });
 
