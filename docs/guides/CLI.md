@@ -527,8 +527,9 @@ what the tools have answered, what is kept for the next answer, and what is free
 for the newest request; the shares inside the conversation are about right.
 
 The harness shortens a conversation by itself when it is nearly full. `/compact` does it before the next request, however full it is: a summary
-takes the place of the oldest messages, and the task, its limits and your decisions stay word for word. The record keeps every message. The
-page has the same button.
+takes the place of the oldest messages, and the task, its limits and your decisions stay word for word. Of what you wrote before, the summary
+has the newest messages, each with its first 400 letters. It holds for the task that works or comes next: the record keeps every message, and
+the task after that begins with all of them again. The page has the same button.
 
 ### An answer or the whole talk outside of the screen: `/copy`, `/export`
 

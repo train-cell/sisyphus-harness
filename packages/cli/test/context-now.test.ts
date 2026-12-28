@@ -1,7 +1,9 @@
 /** `context` and `/context`: what fills the window of the model, and `/compact`: room for more. Real program, kernel and runs, a played model. */
 import { writeFileSync } from "node:fs";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { ShortenWishes } from "../../runtime/src/interaction/shorten.ts";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { writePng } from "../../tools/src/files/picture/png.ts";
 import { type ContextNow, contextNowText } from "../src/show/context-now.ts";
 import { plainLook } from "../src/show/look.ts";
 import { Workshop } from "./support/workshop.ts";
@@ -49,6 +51,22 @@ describe("context", () => {
     expect(out).toMatch(/free\s+[\d,]+/u);
   });
 
+  it("counts a picture to whoever has shown it", async () => {
+    await shop.scene([
+      calls(call("c1", "read"), args({ path: "shot.png" })),
+      says(text("Είναι άσπρο.")),
+    ]);
+    shop.sees(2_000);
+    const [width, height] = [40, 30];
+    const data = new Uint8Array(width * height * 4).fill(255);
+    writeFileSync(shop.inProject("shot.png"), writePng({ width, height, data }));
+    const long = "Τι δείχνει το shot.png; ".repeat(40);
+    expect((await shop.cli(["run", long])).exit).toBe(0);
+    const of = Object.fromEntries((await now()).parts.map(({ name, tokens }) => [name, tokens]));
+    // The words of the person are longer than those of the tool, and the picture is more than both.
+    expect(of.tools).toBeGreaterThan(2 * (of.person ?? 0));
+  });
+
   it("names the largest part with a way out, only when it takes a large share", () => {
     const base = { run_id: "0123456789abcdef", session_id: "session-1", was_shortened: false };
     const parts = [
@@ -73,11 +91,40 @@ describe("context", () => {
   });
 });
 
+describe("context after a conversation was made shorter", () => {
+  it("speaks of a summary only where the newest request of that run had one", async () => {
+    await shop.scene([
+      calls(call("c1", "read"), args({ path: "a.txt" })),
+      says(text("Ένα. ".repeat(4_000))),
+      ...["Δύο.", "Τρία.", "Τέσσερα."].map((words) => says(text(words))),
+    ]);
+    await shop.cli(["run", "Διάβασε το a.txt"]);
+    await shop.cli(["run", "--continue", "Και τώρα;"]);
+    const [{ session_id = "" } = {}] = (
+      await shop.at.system.call("run.list", { origin_id: "user", limit: 1 })
+    ).runs;
+    await new ShortenWishes(shop.at.system, session_id).ask("test");
+    const ran = await shop.cli(["run", "--continue", "Και πάλι;"]);
+    expect(ran.err).toContain("the conversation was shortened");
+    // Each task begins with all that the record has, so the one after it has the whole conversation again.
+    await shop.cli(["run", "--continue", "Και μετά;"]);
+    const { runs } = await shop.at.system.call("run.list", { session_id, limit: 9 });
+    const found = [];
+    for (const { run_id } of runs.toReversed()) found.push(await now(run_id));
+    expect(found.map((one) => one.was_shortened)).toEqual([false, false, true, false]);
+    const talk = found.map(({ parts }) =>
+      parts.reduce((all, { name, tokens }) => all + (name === "prompt" ? 0 : tokens), 0),
+    );
+    expect(talk[2]).toBeLessThan(talk[1] ?? 0);
+    expect(talk[3]).toBeGreaterThan(talk[1] ?? 0);
+  });
+});
+
 describe("/context and /compact in the interface", () => {
   it("show what fills the window of this conversation, and shorten it before the next request", async () => {
     await shop.scene([
       calls(call("c1", "read"), args({ path: "a.txt" })),
-      says(text("Ένα. ".repeat(400))),
+      says(text("Ένα. ".repeat(4_000))),
       says(text("Δύο.")),
       says(text("Τρία.")),
     ]);
@@ -98,8 +145,6 @@ describe("/context and /compact in the interface", () => {
     expect(one.lines.at(-1)).toContain("before the next request");
     await one.desk.submit("Και πάλι;");
     await ended(one, 3);
-    expect(one.lines.join("\n")).toMatch(
-      /the conversation (?:was shortened|could not be shortened)/u,
-    );
+    expect(one.lines.join("\n")).toContain("the conversation was shortened");
   });
 });
