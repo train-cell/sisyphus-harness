@@ -97,7 +97,8 @@ const COPY = {
   en: {
     takes: "/copy takes the number of an answer, counted from the last one: /copy 2",
     none: "there is no answer yet",
-    only: (count: number) => `this conversation has ${count} answers`,
+    only: (count: number) =>
+      `this conversation has only ${count === 1 ? "one answer" : `${count} answers`}`,
     program: "the answer is in the clipboard",
     terminal:
       "the terminal has the answer for its clipboard. If nothing comes when you paste, it does not allow that: /export FILE",
@@ -107,7 +108,8 @@ const COPY = {
   el: {
     takes: "το /copy παίρνει τον αριθμό μιας απάντησης, από την τελευταία προς τα πίσω: /copy 2",
     none: "δεν υπάρχει απάντηση ακόμη",
-    only: (count: number) => `αυτή η συνομιλία έχει ${count} απαντήσεις`,
+    only: (count: number) =>
+      `αυτή η συνομιλία έχει μόνο ${count === 1 ? "μία απάντηση" : `${count} απαντήσεις`}`,
     program: "η απάντηση είναι στο πρόχειρο",
     terminal:
       "το τερματικό πήρε την απάντηση για το πρόχειρό του. Αν δεν βγαίνει στην επικόλληση, δεν το επιτρέπει: /export FILE",

@@ -239,13 +239,16 @@ describe("the clipboard", () => {
     ] as const) {
       await desk.submit(goal);
       await until(() => desk.task === null && answers(one) === count);
+      await desk.submit("/copy 9");
+      const all = count === 1 ? "only one answer" : "only 2 answers";
+      expect(one.lines.at(-1)).toContain(`this conversation has ${all}`);
     }
     await desk.submit("/copy");
     await desk.submit("/copy 2");
     expect(copies).toEqual(["Δεύτερη␇: ***", "Πρώτη απάντηση."]);
     expect(one.lines.at(-1)).toContain("the answer is in the clipboard");
     await desk.submit("/copy 3");
-    expect(one.lines.at(-1)).toContain("this conversation has 2 answers");
+    expect(one.lines.at(-1)).toContain("this conversation has only 2 answers");
     await desk.submit("/copy x");
     expect(one.lines.at(-1)).toContain("/copy 2");
     expect(copies).toHaveLength(2);
