@@ -59,6 +59,7 @@ import { sessions } from "./commands/sessions.ts";
 import { sessionsExport } from "./commands/sessions-export.ts";
 import { sessionsName } from "./commands/sessions-name.ts";
 import { sessionsStats } from "./commands/sessions-stats.ts";
+import { sessionsTree } from "./commands/sessions-tree.ts";
 import { traceExport } from "./commands/trace.ts";
 import { watch } from "./commands/watch.ts";
 import { web } from "./commands/web.ts";
@@ -95,6 +96,7 @@ export const COMMANDS: readonly Command[] = [
   init,
   sessionsName,
   sessionsStats,
+  sessionsTree,
   importProject,
   importHome,
   hooks,

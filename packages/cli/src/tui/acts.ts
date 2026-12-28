@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { type ChangeKind, changeNotice } from "@harness/context";
 import { askedChange } from "@harness/protocol";
 import type { Preference } from "@harness/router";
-import { effortFor, ShortenWishes } from "@harness/runtime";
+import { effortFor, SessionTrees, ShortenWishes } from "@harness/runtime";
 import { type Given, readArguments } from "../arguments.ts";
 import type { Command } from "../command.ts";
 import { context } from "../commands/context.ts";
@@ -17,6 +17,7 @@ import { languageOf } from "../history/language.ts";
 import { shortId } from "../runs.ts";
 import { contractText } from "../show/contract.ts";
 import { proposedJob } from "../show/proposed-job.ts";
+import { placeLines, placesOf } from "../show/tree.ts";
 import { answersOf, talkOf } from "../show/talk.ts";
 import { effortIn, effortNote, effortWords } from "../work/effort.ts";
 import { taskWordsOf } from "../work/job-words.ts";
@@ -332,6 +333,15 @@ export async function forkOf(desk: Desk, words: Words): Promise<void> {
 
 export async function status(desk: Desk): Promise<void> {
   desk.view.page("status", await statusOf(desk));
+}
+
+/** `/tree`: the places where this conversation forked or went back, one line each, with the way on from each. Nothing is changed. */
+export async function tree(desk: Desk): Promise<void> {
+  const session_id = desk.sessionId;
+  if (session_id === null)
+    throw new UsageError("there is no conversation here yet. Give a task first");
+  const places = placesOf(await new SessionTrees(await desk.kernel.system()).read(session_id));
+  for (const line of placeLines(places)) desk.say(line);
 }
 
 export async function goTo(desk: Desk, typed: string): Promise<void> {
