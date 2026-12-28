@@ -391,9 +391,11 @@ read and can change after the yes.
 ### What a copy of the project has
 
 With `--mode worktree`, in the parts of a task, in a fork with `--files` and when a lesson is tried, the work is done in a copy of the project that begins
-with a commit. What git leaves out is not in it, and a run has no network to fetch it. So a test that needs `node_modules` or `.venv` fails there, and
-you read a line about it. Name such a folder once, and each new copy gets its own:
+with a commit. Git answers there whatever it only reads (`status`, `log`, `diff`, `blame`), as in the project. What git leaves out is not in it, and a
+run has no network to fetch it. So a test that needs `node_modules` or `.venv` fails there, and you read a line about it. Name such a folder once, and
+each new copy gets its own:
 
+<!-- check: help it needs a project with this folder -->
 ```bash
 sisyphus copies node_modules
 sisyphus copies                          # what the copies of this project get
@@ -1571,8 +1573,8 @@ A proposal prints its own command: `sisyphus learn yes ARTIFACT DIGEST`. In the 
   (`docs/guides/PROMOTION.md`). A skill from a hard task needs `evolve.propose` already for the proposal, and a model that `bench model` has found good
   enough to write it.
 - **When there is no try.** A project without a commit has nothing to copy. When the computer has no room, or the budget of the day or the month is used up,
-  the try does not begin and you read why, at once. `learn` with the same words tries again later. A lesson about a git command cannot be shown to help, because
-  git does not work in a copy yet: the sandbox does not open what a copy shares with the project.
+  the try does not begin and you read why, at once. `learn` with the same words tries again later. A lesson about a git command that writes, such as
+  `git commit`, cannot be shown to help, because no command of a run can write in `.git`.
 
 ## What the harness changes in itself
 
