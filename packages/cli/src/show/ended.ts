@@ -54,6 +54,20 @@ export const waitLine = (
 ): string =>
   `${holdsText(Date.parse(String(until)), Number(wait_ms), language)}. ${WAITS[language]}`;
 
+const LEAVE = {
+  en: (count: number) =>
+    `the request was too large: ${count === 1 ? "1 picture has" : `${count} pictures have`} left the conversation, and it goes out once more`,
+  el: (count: number) =>
+    `το αίτημα ήταν πολύ μεγάλο: ${count === 1 ? "1 εικόνα έφυγε" : `${count} εικόνες έφυγαν`} από τη συνομιλία, και ξαναστέλνεται`,
+};
+
+/** The event `retry` of a request out of which pictures have left. Null for any other one. */
+export const leftLine = (
+  { pictures_left }: { readonly [name: string]: JsonValue | undefined },
+  language: Language = "en",
+): string | null =>
+  typeof pictures_left === "number" && pictures_left > 0 ? LEAVE[language](pictures_left) : null;
+
 const MOST_LETTERS = 400;
 const SAID = {
   en: {

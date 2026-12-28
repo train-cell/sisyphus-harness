@@ -674,6 +674,12 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
               inputCheck({ flags, goal: contract.goal, root, kernel, signal }),
               attachedSteering(isAsked ? words : null, {
                 ...{ root, git, signal, note, inbox: messages.inboxOf(run.run_id, watches) },
+                record: async (attached) => {
+                  await store.append({
+                    type: "status",
+                    payload: { ...attached, phase: "attached" },
+                  });
+                },
                 ...(servers === null ? {} : { servers }),
                 shows: (values, stop) => tools.shows(values, stop),
                 mayShow: (path) => tools.mayShow(path, signal),

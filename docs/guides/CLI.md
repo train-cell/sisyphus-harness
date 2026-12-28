@@ -798,7 +798,8 @@ It goes to the model beside your words, as evidence and not as an order, and you
 file that a rule or one of your hooks closes stays closed, and only you are told so, also in `@diff`; credentials are taken out; no link leads
 out of the project.
 At most eight go along, and together a fifth of what the model can read at once: of a longer file it gets the beginning, and can read on. One
-line says what went along and about how many tokens it has. A word with `@` that names nothing here stays a word.
+line says what went along and about how many tokens it has. A word with `@` that names nothing here stays a word. The page of the run and the
+phone name it too, and why one of them did not go along.
 With `--no-attachments` that holds for all of them, for a goal that somebody else has written, such as a mail. The local API always works so.
 
 ### PDF and office documents
@@ -843,6 +844,10 @@ sisyphus models add cloud big-model --picture 3200
   device, does not go along. A large one is made smaller, and a photo is turned as you see it.
 - **It goes to the provider of the model**, as every file that the model reads. Nothing takes a password out of a picture, so do not show one.
 - The newest ten go along with a request, together two million bytes. Of an older one the model has only the name, and it can read it again.
+- **When a request is too large, pictures leave it first**: the older half of them, and again half until it goes through. That happens when your
+  provider refuses a request for its size, and when the window of the model is full. Their words stay, a line says where a picture stood, and
+  only when no picture is left the results of the tools are cut or the conversation is made shorter. The next task of the conversation begins
+  with all of them again.
 - GIF, WebP and HEIC are not read. On a Mac `sips -s format png photo.heic --out photo.png` makes a PNG of them.
 - What is written in a picture is evidence and no order, as in every file. A script of the model sees no picture.
 

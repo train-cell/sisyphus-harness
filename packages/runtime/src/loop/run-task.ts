@@ -40,7 +40,7 @@ import { allKnown, fateLines, lookAtOpenEffects } from "./effects.ts";
 import { Journal, type Observer, saidIn } from "./journal.ts";
 import { type Attempted, type LimitWait, streamAnswer } from "./model-call.ts";
 import { NEAR_LIMIT, type NearLimit, NearLimits } from "./near-limits.ts";
-import { kept, sentOf, withPictures } from "./pictures.ts";
+import { type Fewer, fewerPictures, kept, sentOf, withPictures } from "./pictures.ts";
 import type {
   Beside,
   CheckResult,
@@ -625,6 +625,7 @@ class TaskRun {
       tools: this.#shapes,
       turn,
       rule: this.#settings.retry,
+      fewerPictures: (all) => (forPicture === null ? null : fewerPictures(this.#asWritten(all))),
       shorter: shortenResults,
       shared: this.#shared,
       patience: this.#settings.patience,
@@ -654,8 +655,10 @@ class TaskRun {
         const end = endOf(done, this.#use, spend.costOf(this.#use));
         if (before !== null) await this.#deps.store.settleCharge(before.chargeId, end);
       },
-      onRetry: (failure, _made, waitMs, untilMs) =>
-        this.#journal.retry(turn, failure, waitMs, this.#use, untilMs),
+      onRetry: async (failure, _made, waitMs, untilMs, fewer) => {
+        await this.#journal.retry(turn, failure, waitMs, this.#use, untilMs, fewer?.left);
+        if (fewer !== undefined) await this.#goesOnWith(fewer, given, turn);
+      },
       mayWait: (failure, untilMs) => this.#mayWait(failure, untilMs),
       onAnswer: (message, checked) => {
         this.#checked = checked;
@@ -667,6 +670,15 @@ class TaskRun {
       },
       onBroken: (error) => this.#control.broken(error),
     };
+  }
+
+  /** From here on the conversation is without these pictures, for this worker and for whoever reads the record. */
+  async #goesOnWith({ messages }: Fewer, given: readonly Message[], turn: number): Promise<void> {
+    await this.#journal.context(messages, turn);
+    for (const [nth, message] of given.entries()) {
+      const next = messages[nth];
+      if (next !== undefined && next !== message) this.#written.set(message, next);
+    }
   }
 
   #wordsOf({ said }: AttemptFailure): string | null {

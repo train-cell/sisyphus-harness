@@ -8,7 +8,7 @@ import type { AskedWords } from "@harness/tools";
 import { oneLine, visible } from "@harness/tools/text";
 import type { Language } from "../history/language.ts";
 import { ASKS, ASKS_OVER, askedIn } from "../show/asked.ts";
-import { nextStep, refusalLine, waitLine } from "../show/ended.ts";
+import { leftLine, nextStep, refusalLine, waitLine } from "../show/ended.ts";
 import { limitText, type RunEvent, textOf } from "../show/events.ts";
 import { formText } from "../show/form.ts";
 import { jobLine } from "../show/job.ts";
@@ -412,9 +412,10 @@ export class View {
         }
         this.#say(
           "warn",
-          `the answer did not come through (${textOf(payload.reason).replaceAll("_", " ")}), once more${
-            typeof payload.wait_ms === "number" ? ` in ${duration(payload.wait_ms)}` : ""
-          }`,
+          leftLine(payload, this.language) ??
+            `the answer did not come through (${textOf(payload.reason).replaceAll("_", " ")}), once more${
+              typeof payload.wait_ms === "number" ? ` in ${duration(payload.wait_ms)}` : ""
+            }`,
         );
         break;
       case "takeover":
