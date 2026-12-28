@@ -1,7 +1,7 @@
 //! `$APP_HOME/config/network.json`: the proxy that the network of a company wants, and the certificates with which such a network signs. Only
 //! the owner writes it. Nothing of it comes from the environment, an address on this computer never goes through a proxy, and a file that is
 //! wrong stops every request to another computer: nobody goes around a proxy that the owner has named. A password is never in the file: it
-//! stands under the name of a stored key (decision D165).
+//! stands under the name of a stored key (decision D176).
 
 use super::transport::{Http, certificates};
 use crate::errors::KernelError;

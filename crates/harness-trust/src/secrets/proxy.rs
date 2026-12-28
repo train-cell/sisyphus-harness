@@ -1,4 +1,4 @@
-//! The password with which a request passes the proxy of a company (decision D165). The owner names a stored key in `config/network.json`, and
+//! The password with which a request passes the proxy of a company (decision D176). The owner names a stored key in `config/network.json`, and
 //! only the kernel reads that file for it.
 
 use super::{SecretName, SecretStore, needed};
