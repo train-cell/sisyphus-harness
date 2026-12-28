@@ -240,6 +240,29 @@ describe("a lesson counts from its yes on", () => {
     );
   });
 
+  it("a yes that has waited for room hears at once when the part had its trial today", async () => {
+    const first = await waits(IN_GREEK);
+    expect((await yes(IN_GREEK, first)).exit).toBe(0);
+    const [artifact, digest] = await correctsAgain();
+    await batteryOf(shop.at, 7);
+    const notes: string[] = [];
+    const invocation = {
+      io: { env: { ...shop.env, ...IN_GREEK.env }, interrupted: new AbortController().signal },
+      // stands in: the door of the command line, with the connection of the test to the same real kernel.
+      kernel: { appHome: shop.at.home, owner: async () => shop.at.owner },
+      output: { note: (text: string) => notes.push(text) },
+    } as unknown as Invocation;
+    const asked = proposalOf(invocation, artifact, digest, 25_000).catch((error: Error) => error);
+    await vi.waitFor(() => expect(notes).toHaveLength(1), MOST);
+    await batteryOf(shop.at, 90);
+    const began = performance.now();
+    const answer = await asked;
+    // Nothing that a minute could change, and the battery is not the reason any more.
+    expect((answer as Error).message).toContain("Τώρα δεν επιτρέπεται δοκιμή:");
+    expect((answer as Error).message).not.toContain("μπαταρία");
+    expect(performance.now() - began).toBeLessThan(15_000);
+  });
+
   it("two that say yes at once bring it into use once, and none of them hears an error", async () => {
     const words = await waits(IN_GREEK);
     const both = [1, 2].map(

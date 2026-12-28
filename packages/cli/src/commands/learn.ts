@@ -238,9 +238,11 @@ export async function proposalOf(
   const words = wordsIn(language);
   const owner = await kernel.owner();
   const isAsked = ({ candidate }: Proposal) => candidate.candidate_sha256 === digest;
+  // No clock on the wall: somebody can set that one back while this waits.
+  let busyEnd = performance.now() + BUSY_MS;
   let roomEnd: number | undefined;
-  let missing: readonly string[] = [];
-  for (const end = Date.now() + BUSY_MS; ; await pause(LOOK_MS, null, { signal: io.interrupted })) {
+  let isAskedInQuiet = false;
+  for (; ; await pause(LOOK_MS, null, { signal: io.interrupted })) {
     const found = (await changesOf(owner, artifact_id)).find(isAsked);
     if (found !== undefined) {
       await mustBeOpen(owner, artifact_id, words.learn);
@@ -252,20 +254,26 @@ export async function proposalOf(
     const after = await changesOf(owner, artifact_id);
     const made = after.find(isAsked);
     if (made !== undefined) return made;
-    if (why?.code === "busy" && Date.now() < end) continue;
+    if (why?.code === "busy" && performance.now() < busyEnd) continue;
     if (why?.code === "rests") {
       const reasons = await reasonsToWait(owner);
-      if (reasons.length > 0 && missing.length === 0)
-        output.note(words.learn.waitsForRoom(roomIn(reasons, language)));
-      if (reasons.length > 0) missing = reasons;
-      // A part that had its trial today rests too, on the quietest computer. That is no matter of a minute, and the engine says it.
-      if (missing.length > 0) {
-        roomEnd ??= Date.now() + roomMs;
+      if (reasons.length > 0) {
+        if (roomEnd === undefined) output.note(words.learn.waitsForRoom(roomIn(reasons, language)));
+        roomEnd ??= performance.now() + roomMs;
         // The engine is a program of its own, so it is started again only when the kernel says that there is room.
-        while (Date.now() < roomEnd && (await reasonsToWait(owner)).length > 0)
+        while (performance.now() < roomEnd && (await reasonsToWait(owner)).length > 0)
           await pause(ROOM_LOOK_MS, null, { signal: io.interrupted });
-        if (Date.now() < roomEnd) continue;
-        throw new UsageError(words.learn.noRoom(roomIn(missing, language)));
+        if (performance.now() >= roomEnd)
+          throw new UsageError(words.learn.noRoom(roomIn(reasons, language)));
+        busyEnd = performance.now() + BUSY_MS;
+        isAskedInQuiet = false;
+        continue;
+      }
+      // The room may have come between the two looks, so the engine is asked once more. When it still says no on a quiet computer, the part had
+      // its trial today. That is no matter of a minute, and the engine says it.
+      if (roomEnd !== undefined && !isAskedInQuiet) {
+        isAskedInQuiet = true;
+        continue;
       }
     }
     if (why?.code === "off") await mustBeOpen(owner, artifact_id, words.learn);
