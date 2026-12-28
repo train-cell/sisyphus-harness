@@ -31,6 +31,8 @@ const EN = {
   different: (to: string) =>
     `${to} is there with another content, and nothing is written over what is yours. Move it away first, if you want this one. Nothing was copied.`,
   kept: (id: string) => `${id} comes with the harness. Nothing was copied.`,
+  inTheStore: (id: string) =>
+    `${id} is the name of a part that you have in the store. Nothing was copied.`,
   changed: "What lies there is not what you have read. Nothing was copied.",
   copied: (id: string, to: string) =>
     `${id} is copied to ${to}, and the next run can use it. To take it away again, remove ${to} from the folder of the harness.`,
@@ -66,6 +68,8 @@ const EL: typeof EN = {
   different: (to) =>
     `Το ${to} υπάρχει με άλλο περιεχόμενο, και τίποτα δικό σου δεν αντικαθίσταται. Μετακίνησέ το πρώτα, αν θέλεις αυτό εδώ. Δεν αντιγράφηκε τίποτα.`,
   kept: (id) => `Το ${id} έρχεται μαζί με το πρόγραμμα. Δεν αντιγράφηκε τίποτα.`,
+  inTheStore: (id) =>
+    `Το ${id} είναι το όνομα ενός κομματιού που έχεις στην αποθήκη. Δεν αντιγράφηκε τίποτα.`,
   changed: "Αυτό που υπάρχει εκεί δεν είναι αυτό που διάβασες. Δεν αντιγράφηκε τίποτα.",
   copied: (id, to) =>
     `Το ${id} αντιγράφηκε στο ${to}, και η επόμενη εκτέλεση μπορεί να το χρησιμοποιήσει. Για να φύγει, σβήσε το ${to} από τον φάκελο του προγράμματος.`,

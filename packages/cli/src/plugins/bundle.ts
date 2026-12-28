@@ -35,6 +35,7 @@ import type { Leaving } from "../overlay/engine.ts";
 import { explained } from "../overlay/export.ts";
 import { exportWords } from "../overlay/export-words.ts";
 import { asked, notesText, wordsFor } from "../overlay/say.ts";
+import { wrapped } from "../show/look.ts";
 import { everySignInALine } from "../show/signs.ts";
 import { aFact } from "./add-words.ts";
 import { type BundleWords, bundleWords } from "./bundle-words.ts";
@@ -80,7 +81,10 @@ export async function makeBundle(invocation: Invocation): Promise<ExitCode> {
   const { given, io, output, kernel, look } = invocation;
   const words = bundleWords(languageOf(io.env));
   const { parts: all, problems } = await partsOf(await kernel.system(), kernel.appHome, words);
+  const to = textOf(given, "to") ?? "";
   if (given.places.length === 0) {
+    // Whoever says where, and not what, would take the list for a folder that was written.
+    if (to !== "") throw new UsageError(words.howTo);
     const parts = all.map(({ id, sort, about }) => ({ id, sort, about }));
     output.result({ parts, problems }, () =>
       [
@@ -94,7 +98,6 @@ export async function makeBundle(invocation: Invocation): Promise<ExitCode> {
     );
     return EXIT.success;
   }
-  const to = textOf(given, "to") ?? "";
   if (to === "") throw new UsageError(words.needsTo);
   const place = resolve(io.cwd, to);
   try {
@@ -166,6 +169,8 @@ async function written(
         ]),
         words.files(files.length),
         ...pictureLines(words, told, look.width),
+        ...(told.known > 0 ? [aFact(own.known(told.known), look.width)] : []),
+        look.warn(wrapped(own.nobodyFinds, look.width)),
         ...notesText(told.notes, wordsFor(invocation), look),
       ].join("\n"),
     );
@@ -220,8 +225,10 @@ async function partsOf(
 ): Promise<{ readonly parts: Part[]; readonly problems: { path: string; why: string }[] }> {
   const store = await inTheStore(system);
   const parts: Part[] = [];
+  const damaged: string[] = [];
   for (const id of [...store.live.keys()].sort()) {
     const standing = await standingIn(store, system, appHome, id);
+    if (standing.is === "damaged") damaged.push(id);
     if (standing.is !== "live") continue;
     const { sha256, manifest } = standing;
     const kept = await system.call("store.get_manifest", { artifact_id: id, sha256 });
@@ -258,6 +265,7 @@ async function partsOf(
   // Whoever misses a part in the list reads here why it is not there.
   const skills = own.notes.filter(({ path }) => path.startsWith("skills/"));
   const problems = [
+    ...damaged.map((path) => ({ path, why: "its files in the store cannot be read" })),
     ...skills.map(({ path, text }) => ({ path, why: text })),
     ...files.problems.map(({ path, why }) => ({ path, why })),
   ];

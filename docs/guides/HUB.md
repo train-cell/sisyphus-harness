@@ -3,6 +3,7 @@
 A hub is a folder. It can be a git repository, it lies on your computer, and a file in it, `hub.json`, says which plugins it holds. There is no
 account, no server of ours and no download: whoever has a hub in the net gives you an address, and you fetch the folder yourself.
 
+<!-- check: reason ADDRESS, FOLDER and NAME are yours, and the first line needs the net -->
 ```sh
 git clone ADDRESS FOLDER          # by you. The harness opens no connection for a hub
 sisyphus plugin look FOLDER       # every plugin of it, only read
@@ -85,11 +86,12 @@ plugin. A profile says how to work with one version of one model.
 
 They have no rights, and neither the kit nor the gate looks at a text, so **read it yourself first**. After your yes, `plugin add PLACE NAME` copies
 exactly what you have read to `skills/` or `profiles/` in the folder of the harness, as `import home` does. The next run can use it. Nothing that you
-have is ever written over: when one with this name is there, or a profile for the same version of the same model, the command says so and ends. A
-profile counts as unproven here, whatever it says about itself.
+have is ever written over: when one with this name is there, also in the store or among the skills of the harness, or a profile for the same version
+of the same model, the command says so and ends. A profile counts as unproven here, whatever it says about itself.
 
 ## Give your setup to somebody
 
+<!-- check: reason the names and FOLDER are yours, and a person has to say yes -->
 ```sh
 sisyphus plugin bundle                                   # what could go. Nothing is written
 sisyphus plugin bundle csv-tools skill.notes profile.my-qwen --to FOLDER --license MIT
@@ -102,12 +104,14 @@ sisyphus plugin bundle csv-tools skill.notes profile.my-qwen --to FOLDER --licen
 - Everything is first looked at as a stranger would (`plugin look`), and then searched for your names, addresses, keys, projects and notes, with the
   scan of `overlay export`. When something is found nothing is written, and you read the file and the line. What may leave all the same you write
   into `config/private-words.toml`, with your reason ([OVERLAY.md](OVERLAY.md)).
+- A name of a project that stands in the files of the harness too is public, so nobody looks for it. The command says how many there are.
 - It asks before it writes, and it sends nothing. No program finds everything: read the folder yourself. `git init` makes a repository of it.
 
 Whoever gets it uses `plugin look` and `plugin add PLACE NAME`, and takes only the parts that they choose.
 
 ## Write a hub
 
+<!-- check: parse -->
 ```json
 {
   "format": "plugin_hub/1",

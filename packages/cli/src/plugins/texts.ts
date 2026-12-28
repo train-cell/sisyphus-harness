@@ -205,6 +205,8 @@ export async function takeText(
       stopped === null ? "" : hub.ends(hub.step(stopped.step), stopped.code, stopped.detail),
     );
   if (isKeptName(id)) return refuse("ERR_PART_NAME", own.kept(id));
+  // Two skills with one name are both refused by that name, so this copy would take the use of the other one away.
+  if (known.includes(id)) return refuse("ERR_PART_NAME", own.inTheStore(id));
   if (item.state === "same") return refuse("ERR_SAME_VERSION", own.same(item.to));
   if (item.state === "different") return refuse("ERR_ALREADY_THERE", own.different(item.to));
   if (other !== null)

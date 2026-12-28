@@ -11,6 +11,7 @@ import {
   entryOf,
   LICENSE_TEXT,
   PROFILE,
+  skillEntry,
   writeIndex,
 } from "../../../organ-sdk/test/support/place.ts";
 import { Changes, ruleOf } from "../support/changes.ts";
@@ -46,6 +47,8 @@ const bundle = (
 ) =>
   mine.cli(["plugin", "bundle", ...words], {
     isTerminal: true,
+    // A question that never comes would keep the ones after it waiting.
+    interrupted: AbortSignal.timeout(120_000),
     // They are typed one after the other, so each has to belong to a question that comes.
     replies: [
       ...(words.includes(MODEL) ? [[EACH, answers.each ?? "y"] as const] : []),
@@ -61,7 +64,9 @@ beforeAll(async () => {
   ];
   const changes = await Changes.in(mine);
   // The person there has switched new parts on.
-  await Changes.in(theirs);
+  const there = await Changes.in(theirs);
+  const learned = { "SKILL.md": PAGE.replace("σημειώσεις", "learned-notes") };
+  await there.tried("cand-notes", "skill.learned-notes", learned);
   const place = newFolder();
   const folder = strangers.folder(ECHO, ID, (organ) => {
     organ.prompt_cost_tokens = 800;
@@ -152,6 +157,7 @@ describe("a setup leaves as a folder", () => {
       expect(JSON.parse(profile)).toEqual(PROFILE);
       const screen = inOne(done.err);
       expect(screen).toContain("for the model qwen3-coder, version 0123abcd");
+      expect(screen).toContain("No program finds these, so read everything yourself");
       expect(screen.indexOf(EACH)).toBeLessThan(screen.indexOf(WRITE));
       expect(inOne(done.out)).toContain("Nothing was sent");
 
@@ -237,6 +243,8 @@ describe("a setup leaves as a folder", () => {
         expect(done.out, words.join(" ")).toContain(code);
       }
       expect((await bundle([MODEL])).exit).toBe(2);
+      const what = await mine.cli(["plugin", "bundle", "--to", join(folder, "out")]);
+      expect([what.exit, what.err.includes("Name what goes")]).toEqual([2, true]);
       expect(filesIn(folder)).toEqual([]);
     },
     LONG,
@@ -247,6 +255,7 @@ describe("a setup of somebody else", () => {
   const take = (place: string, id: string, reply: string | (() => string) = "y") =>
     theirs.cli(["plugin", "add", place, id], {
       isTerminal: true,
+      interrupted: AbortSignal.timeout(300_000),
       replies: [[id === ID ? "with these rights?" : "Copy this one?", reply]],
     });
   /** A bundle of its own, so that no test waits for what another one has made. */
@@ -334,6 +343,20 @@ describe("a setup of somebody else", () => {
       expect([changed.exit, changed.out.includes("is not what you have read")]).toEqual([2, true]);
       expect(existsSync(own(theirs, "profiles/my-qwen.json"))).toBe(false);
       expect((await take(place, "skill.none")).out).toContain("ERR_NOT_LISTED");
+
+      // The name of a skill that comes with the harness, and the name of a part in the store: a copy would take the use of both away.
+      const kept = join(newFolder(), "kept");
+      mkdirSync(kept);
+      const names = ["review-diff", "learned-notes"];
+      for (const name of names)
+        writeFile(kept, `skills/${name}/SKILL.md`, PAGE.replace("σημειώσεις", name));
+      const skills = names.map((name) => skillEntry(kept, `skill.${name}`, `skills/${name}`));
+      writeIndex(kept, [], [], { skills });
+      for (const name of names) {
+        const refused = await take(kept, `skill.${name}`);
+        expect([refused.exit, refused.screen.includes("Copy this one?")], name).toEqual([2, false]);
+        expect(existsSync(own(theirs, `skills/${name}`)), name).toBe(false);
+      }
     },
     LONG,
   );
