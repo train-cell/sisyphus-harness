@@ -63,7 +63,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `cancel RUN` | stops a run |
 | `resume RUN` | goes on with a run that was cut off. No call is made twice |
 | `explain RUN` | why a run went as it did: model, context, limits, what it left out, cost |
-| `inspect RUN` | what a run did, turn by turn, and who has asked for it: you in the terminal, on the page or in WhatsApp, or a job. `--turn N` shows one turn, and `--check NAME` everything that a check has written, because the receipt keeps only the end of it |
+| `inspect RUN` | what a run did, turn by turn, and who has asked for it: you in the terminal, on the page or in WhatsApp, or a job. `--turn N` shows one turn, and `--check NAME` everything that a check has written, because the receipt keeps only the end of it. Below the turns stand the files that the run itself wrote, new or changed, with their size (`files` in `--json`). What a command wrote is not among them |
 | `costs` | what the tasks of this month have cost, by kind of task. `--run RUN` says of one task what its requests were for, and names each request that read less from the provider's cache than the one before it, with what changed in front of it. What the record does not know is not guessed, and a pause is shown as a fact, not as the cause |
 | `trace export RUN` | sends the steps of one run to your own collector (OTLP), after it has shown what goes and you have said yes. Off until you set an address. `--dry-run` writes the bytes and sends nothing. [More](TRACES.md#to-your-own-collector) |
 | `fork RUN` | another way from an earlier turn: `--turn N` chooses it. It gets no approval of the first way. With `--files` the files of that turn go into a copy of the project, on a branch of its own, and the new conversation works there |
@@ -490,6 +490,26 @@ It asks git about once a second, and where that takes long less often, at least 
 ([source](../../packages/cli/src/commands/watch-files.ts)). When more than 2,000 files are changed at once it looks only at the first ones, and says so. No model
 hears anything before you save a mark.
 
+### Your formatter after each edit
+
+Name a command for a kind of file, and it puts a file into its form each time a model has edited or written one:
+
+<!-- check: parse -->
+```json config/formatters.json
+{
+  ".ts": "node_modules/.bin/prettier --stdin-filepath {file}",
+  ".py": "ruff format --stdin-filename {file} -",
+  ".go": "gofmt"
+}
+```
+
+The command reads the file on its input and prints the formatted text; `{file}` is the path of the file, and it stands without quotes. It never
+writes the file itself: the program does, so the undo knows it, and the model reads the lines as they are then. The command runs like every
+command of the model, in the sandbox and without network. So allow it once in `config/rules.toml`, or you are asked after each edit; in the
+mode `ask` you are asked in any case. When it fails or needs more than ten seconds, the edit stays and the model reads why. One that is not
+there, or that was refused, is not tried again in that run. It works after `edit` and `write`, and not after a script or a command that changes
+files. A file with a stored key in it, or with more than 256 KiB, stays as the edit has written it.
+
 ### A second look at your own changes
 
 <!-- check: help it asks a model that is set up -->
@@ -528,7 +548,7 @@ form that nobody can read), `unread` (what the reader was not given), `not_shown
 ### A commit by a task
 
 Say it in your own words: "commit this", or "commit the two files with the message …". You are asked once, and the question shows everything: the words, the
-branch, each file with `A` for new, `M` for changed and `D` for deleted, and how many lines come and go. Your yes counts for exactly this content. When a file
+branch, each file with `A` for new, `M` for changed and `D` for deleted ([the first 60](../../packages/tools/src/core/git-commit.ts), and then how many more), and how many lines come and go. Your yes counts for exactly this content. When a file
 changes while the question stands there, nothing is committed.
 
 The harness makes the commit itself, because the sandbox keeps the data of git closed: its settings and hooks can name programs that git starts later. The
@@ -541,9 +561,10 @@ These are for you, at your own terminal, and the task is told so and gives you t
 
 - a project that looks at each commit with a program of its own (`pre-commit`, `commit-msg`): the harness starts no program of a project outside of the
   sandbox, and it does not leave such a check out in silence
-- signed commits, and files that go through a filter that only this repository names
+- signed commits, and files that go through a filter that only this repository names, or that a repository inside of it names
 - the middle of a merge, a rebase or a cherry-pick, and a project where no branch is checked out
 - a file with the name of a file with keys, such as `.env`, and new lines in which something looks like a key
+- a file that a rule of yours keeps from the model, because the history would show it, and a change larger than 64 MB
 - `--amend`, `--no-verify`, `git push`, and whatever else rewrites or publishes the history
 
 A `post-commit` program of the project does not run after such a commit, and the task says so. With `--mode worktree` the commit goes to the branch of the
@@ -1076,6 +1097,7 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/network.json` | the proxy and the certificates of a company |
 | `config/worktrees.json` | the command of a project that gets each new copy of it ready |
 | `config/line.json` | your own command for a line at the bottom of the interface |
+| `config/formatters.json` | [your formatter](#your-formatter-after-each-edit) for each kind of file |
 | `config/mcp.json` | your own MCP servers |
 | `config/external.json` | the programs of others that you have switched on. `external on` writes it |
 | `config/hooks.json` | which hooks you have approved. The program writes it |
@@ -1551,6 +1573,7 @@ off  orchestration.external …
 | `tools.code_mode` | gives the model one tool that runs a short script over the other tools |
 | `tools.deferral` | shows rare tools with one line only, until the model asks for them |
 | `tools.shortlist` | with `tools.deferral`: gives the few tools whose words fit the task at once |
+| `tools.long_commands` | a command that takes longer than its call waits (120 seconds, or what the model says, up to 600) goes on in the background as a job, for 30 minutes at most, instead of being ended. The model hears its end once. What a command prints and its errors stand together then, in their order |
 | `learning.corrections` | makes a test and a proposal of a correction you make in a conversation, and waits for your yes |
 | `learning.experience` | makes a skill draft of a hard task that worked in the end, after at least two failed attempts. Only while `skills.fitting` is on |
 | `tools.recall` | gives the model a search in the notes of the project. It never sees a private one, one with `ai: no` or one that waits for your yes |

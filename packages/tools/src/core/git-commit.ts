@@ -6,6 +6,8 @@
  */
 import type { Values } from "@harness/runtime";
 import { ToolError } from "../errors.ts";
+import type { KernelAccess } from "../kernel/access.ts";
+import { oneLine } from "../text.ts";
 import type { ActionRequest, CallContext, Outcome, Tool } from "../tool.ts";
 
 /** `all`: every change of the project. `tracked`: what git knows. Else the places as they were written. */
@@ -33,6 +35,8 @@ export interface CommitLook {
   /** The digest of git over everything that the commit has. */
   readonly tree: string;
   readonly files: readonly { readonly how: string; readonly path: string }[];
+  /** Where the files of the project lie whose content the commit has. Whoever reads the history afterwards reads them there. */
+  readonly reads: readonly string[];
   readonly added: number;
   readonly removed: number;
   /** Programs of the project that a commit at the terminal starts afterwards, and this one does not. */
@@ -236,8 +240,36 @@ export function askedCommit(look: CommitLook): string {
   return `git commit -m ${quoted(plan.message)} # ${about}: ${[...names, ...more].join(", ")}`;
 }
 
+/** So many places stand in one question to the kernel. */
+const AT_ONCE = 50;
+
+/**
+ * The first file that a rule of the person keeps from the model, or null. The sandbox hides such a file from every command. A commit is made
+ * outside of it, and `git show` would give the file to whoever may not read it. The question is that of a command: a run that has no other tool,
+ * like the one of a command of the person, has no right to `read`.
+ */
+async function closedOf(
+  reads: readonly string[],
+  kernel: Pick<KernelAccess, "check">,
+  signal: AbortSignal,
+): Promise<string | null> {
+  const isOpen = async (paths: readonly string[]) =>
+    (await kernel.check({ permission: "fs_read", tool_class: "shell", paths: [...paths] }, signal))
+      .verdict === "allow";
+  for (let at = 0; at < reads.length; at += AT_ONCE) {
+    const some = reads.slice(at, at + AT_ONCE);
+    if (await isOpen(some)) continue;
+    for (const one of some) if (!(await isOpen([one]))) return one;
+  }
+  return null;
+}
+
 /** The tool for commands, which gives a plain commit to these hands and everything else to the sandbox. */
-export function commitsThrough(bash: Tool, hands: CommitHands): Tool {
+export function commitsThrough(
+  bash: Tool,
+  hands: CommitHands,
+  kernel: Pick<KernelAccess, "check">,
+): Tool {
   const looks = new WeakMap<ActionRequest, CommitLook>();
   return {
     ...bash,
@@ -251,6 +283,11 @@ export function commitsThrough(bash: Tool, hands: CommitHands): Tool {
       if (folder === null) return bash.asks(values, context);
       if ("why" in found) throw refusedCommit(found.why);
       const look = await hands.look(found.plan, folder, context.signal);
+      const closed = await closedOf(look.reads, kernel, context.signal);
+      if (closed !== null)
+        throw refusedCommit(
+          `a rule of the user decides who reads ${oneLine(closed, 300)}, so the harness commits it for nobody. Name the other files`,
+        );
       const request: ActionRequest = {
         permission: "process_exec",
         tool_class: "shell",

@@ -19,6 +19,8 @@ const FORMAT = "harness-config";
 const VERSION = 1;
 const MOST_FILES = 5_000;
 const MOST_BYTES = 32 << 20;
+/** The file itself, in which a sign takes up to six letters. */
+export const MOST_FILE_BYTES = 64 << 20;
 const MOST_IN_ONE = 1 << 20;
 const MOST_LETTERS = 300;
 
@@ -31,6 +33,7 @@ const RIGHTS = [
     "browser",
     "code",
     "copies",
+    "formatters",
     "limits",
     "line",
     "mcp",
@@ -80,11 +83,20 @@ function whyNotPlace(path: string): string | null {
   return isKnown ? null : "no export has such a place";
 }
 
-const homeOf = (env: Readonly<Record<string, string | undefined>>): string => env.HOME ?? homedir();
+/** Without a slash at its end, so the whole disk is an empty name. */
+const homeOf = (env: Readonly<Record<string, string | undefined>>): string =>
+  (env.HOME || homedir()).replace(/\/+$/u, "");
 
-/** The home folder of the person in a setting, as a folder of its own and not as the beginning of a longer name. */
+/** The home folder of the person in a setting, as a folder of its own and not as the beginning of a longer name. The whole disk is none. */
 const homeIn = (home: string): RegExp =>
-  new RegExp(`${home.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}(?=[/"'\\s]|$)`, "gu");
+  home === ""
+    ? /(?!)/gu
+    : new RegExp(`${home.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}(?=[/"'\\s]|$)`, "gu");
+
+const tooMuch = (): UsageError =>
+  new UsageError(
+    `there is more than ${count(MOST_FILES, "file")} or ${MOST_BYTES >> 20} MiB: copy the folders memory and skills by yourself`,
+  );
 
 export async function pack(
   appHome: string,
@@ -104,10 +116,7 @@ export async function pack(
       continue;
     }
     bytes += found.text.length;
-    if (files.length >= MOST_FILES || bytes > MOST_BYTES)
-      throw new UsageError(
-        `there is more than ${count(MOST_FILES, "file")} or ${MOST_BYTES >> 20} MiB: copy the folders memory and skills by yourself`,
-      );
+    if (files.length >= MOST_FILES || bytes > MOST_BYTES) throw tooMuch();
     const isSetting = path.startsWith("config/");
     const text = isSetting ? found.text.replace(homeIn(homeOf(env)), HOME_MARK) : found.text;
     files.push({ path, text, ...(found.runs ? { runs: true as const } : {}) });
@@ -165,8 +174,12 @@ async function textAt(
   return { text, runs: (Number(seen.mode) & 0o100) !== 0 };
 }
 
-export const fileOf = (files: readonly Packed[], day: string): string =>
-  `${JSON.stringify({ format: FORMAT, version: VERSION, day, files }, null, 1)}\n`;
+/** The text of the file. A letter can be longer in it than it is on the disk, and what no import would read is not written. */
+export function fileOf(files: readonly Packed[], day: string): string {
+  const text = `${JSON.stringify({ format: FORMAT, version: VERSION, day, files }, null, 1)}\n`;
+  if (Buffer.byteLength(text) > MOST_FILE_BYTES) throw tooMuch();
+  return text;
+}
 
 /** What stands in such a file. One place that is wrong refuses all of it: whoever has written that has not used an export. */
 export function filesIn(
@@ -176,7 +189,7 @@ export function filesIn(
   const wrong = (why: string) => new UsageError(`this is no file of \`config export\`: ${why}`);
   let value: unknown;
   try {
-    value = parseStrict(text, MOST_BYTES * 2);
+    value = parseStrict(text, MOST_FILE_BYTES);
   } catch (error) {
     throw wrong(messageOf(error));
   }

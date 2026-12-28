@@ -8,6 +8,7 @@ use super::Context;
 use crate::errors::KernelError;
 use crate::named_files::ResultsFolder;
 use crate::places::{Closed, real_or_new};
+use crate::project_folder;
 use harness_guards::{Fault, Settings};
 use harness_ledger::runs::{self, HOME_PROJECT, RunRecord};
 use harness_protocol::canonical::canonical_sha256;
@@ -57,12 +58,8 @@ fn invalid(why: &str) -> KernelError {
 fn closed_places(context: &Context<'_>, run: &RunRecord) -> Result<Closed, KernelError> {
     let app = context.app;
     let mut closed = Closed::default();
-    for folder in runs::folders_of_projects(&app.ledger)? {
-        let folder = real_or_new(Path::new(&folder));
-        // No run works in a home as a whole (`PathGuard`), and everything that the owner has lies below it.
-        if folder.is_absolute() && !holds_a_home(&folder) {
-            closed.close(folder);
-        }
+    for folder in project_folder::of_every_run(app)? {
+        closed.close(folder);
     }
     for folder in runs::open_folders(&app.ledger)? {
         if !holds_a_home(Path::new(&folder.path)) {

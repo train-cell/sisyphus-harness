@@ -6,14 +6,16 @@ mod common;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use common::machine::start_with_vault;
+use common::machine::{start_calm, start_with_vault};
 use common::provider::{Got, Provider, answer};
 use common::work::{code_of, contract, ok, system, token_of, worker};
 use common::{Client, Home, start};
 use serde_json::{Value, json};
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::Path;
+use std::sync::Mutex;
+use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
 /// Put together at run time, and in no file of the test.
@@ -57,6 +59,16 @@ fn server(takes: &'static str) -> Provider {
 
 /// The rules are those of a project, so its folder has to be there.
 fn submit(home: &Home, project: &Path, run_id: &str, change: impl FnOnce(&mut Value)) -> String {
+    submit_as("user", home, project, run_id, change)
+}
+
+fn submit_as(
+    origin: &str,
+    home: &Home,
+    project: &Path,
+    run_id: &str,
+    change: impl FnOnce(&mut Value),
+) -> String {
     let mut system = system(home);
     let mut contract = contract(run_id);
     contract["privacy"] = json!({"local_only": false, "allowed_providers": []});
@@ -69,7 +81,7 @@ fn submit(home: &Home, project: &Path, run_id: &str, change: impl FnOnce(&mut Va
     );
     token_of(&system.call(
         "run.submit",
-        json!({"command_id": format!("submit-{run_id}"), "contract": contract}),
+        json!({"command_id": format!("submit-{run_id}"), "contract": contract, "origin_id": origin}),
     ))
 }
 
@@ -259,6 +271,145 @@ fn a_run_reaches_only_a_server_at_which_the_owner_has_signed_in_and_only_when_it
     assert_eq!(served.got().len(), 1);
 }
 
+/// The renewal goes on, because its new token is for the next run too. The message of the stopped run does not go after it.
+#[test]
+fn a_run_that_is_stopped_while_its_token_is_renewed_sends_nothing_any_more() {
+    let (may_go, waits) = channel::<()>();
+    let waits = Mutex::new(waits);
+    let served = Provider::new(move |got: &Got, mut stream| {
+        if got.line.starts_with("POST /token ") {
+            waits.lock().unwrap().recv().unwrap();
+        }
+        let new = json!({"access_token": token("second"), "expires_in": 3600});
+        // The kernel can have ended the request.
+        let _ = stream.write_all(answer("200 OK", "", &new.to_string()).as_bytes());
+    });
+    let address = served.address();
+    let (home, project) = (Home::new(), tempfile::tempdir().unwrap());
+    let _kernel = start(&home);
+    let mut given = sign_in(&address);
+    given["expires_in"] = json!(0);
+    ok(home.owner().call("mcp.sign_in", given));
+    let token_of_run = submit(&home, project.path(), "run-1", |_| {});
+    let mut worker = worker(&home, &token_of_run);
+    let begun = ok(worker.call("mcp.open_request", message("run-1", &address)));
+    let until = Instant::now() + Duration::from_secs(20);
+    while served.got().is_empty() {
+        assert!(Instant::now() < until, "nobody renews the token");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let stop = json!({"run_id": "run-1", "request_id": begun["request_id"], "stop": true});
+    ok(worker.call("mcp.read_answer", stop));
+    may_go.send(()).unwrap();
+    let (piece, _) = all_of(&mut worker, "run-1", json!({"result": begun}));
+    assert!(piece["failed"].to_string().contains("stopped"), "{piece}");
+    let lines: Vec<_> = served.got().iter().map(|got| got.line.clone()).collect();
+    assert_eq!(lines, ["POST /token HTTP/1.1"]);
+    // The next message goes with the new token, and nobody renews it once more.
+    let begun = worker.call("mcp.open_request", message("run-1", &address));
+    assert_eq!(all_of(&mut worker, "run-1", begun).0["status"], json!(200));
+    let bearer = format!("Bearer {}", token("second"));
+    let last = served.got().pop().unwrap();
+    assert_eq!(
+        (last.line.as_str(), last.header("authorization")),
+        ("POST /mcp HTTP/1.1", Some(bearer.as_str()))
+    );
+    assert_eq!(served.got().len(), 2);
+}
+
+/// A server can keep the stream open in which it speaks by itself. It ends with its run, and nobody has to ask for that.
+#[test]
+fn a_stream_of_a_server_ends_with_its_run() {
+    let (tell, gone) = channel();
+    let served = Provider::new(move |_, mut stream| {
+        let head = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n: here\n\n";
+        stream.write_all(head.as_bytes()).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(60)))
+            .unwrap();
+        // The kernel says nothing more, so this ends with the connection.
+        if !matches!(stream.read(&mut [0; 8]), Ok(1..)) {
+            // intentionally ignored: a test that has ended listens no more
+            let _ = tell.send(());
+        }
+    });
+    let address = served.address();
+    let (home, project) = (Home::new(), tempfile::tempdir().unwrap());
+    let _kernel = start(&home);
+    ok(home.owner().call("mcp.sign_in", sign_in(&address)));
+    let token_of_run = submit(&home, project.path(), "run-1", |_| {});
+    let mut worker = worker(&home, &token_of_run);
+    let mut wish = message("run-1", &address);
+    (wish["way"], wish["body"]) = (json!("GET"), json!(""));
+    let id = ok(worker.call("mcp.open_request", wish))["request_id"].clone();
+    let read = json!({"run_id": "run-1", "request_id": id, "wait_ms": 20_000});
+    let piece = ok(worker.call("mcp.read_answer", read));
+    assert_eq!(
+        (&piece["status"], &piece["has_ended"]),
+        (&json!(200), &json!(false))
+    );
+    assert!(gone.recv_timeout(Duration::from_millis(1_500)).is_err());
+    let stop = json!({"command_id": "stop-1", "run_id": "run-1", "reason": "enough"});
+    ok(home.owner().call("run.cancel", stop));
+    gone.recv_timeout(Duration::from_secs(20))
+        .expect("the end with the run");
+}
+
+#[test]
+fn a_trial_sends_no_message_when_its_switch_is_off() {
+    let served = server("first");
+    let address = served.address();
+    let (home, project) = (Home::new(), tempfile::tempdir().unwrap());
+    let _kernel = start_calm(&home);
+    home.switches(true, true);
+    ok(home.owner().call("mcp.sign_in", sign_in(&address)));
+    let token_of_run = submit_as("evolve_trial", &home, project.path(), "run-1", |contract| {
+        contract["caps"] = json!({"max_tokens": 1000});
+    });
+    let mut worker = worker(&home, &token_of_run);
+    let begun = worker.call("mcp.open_request", message("run-1", &address));
+    assert_eq!(all_of(&mut worker, "run-1", begun).0["status"], json!(200));
+    home.switches(false, true);
+    let refused = worker.call("mcp.open_request", message("run-1", &address));
+    assert_eq!(code_of(&refused), "ERR_EVOLUTION_OFF");
+    assert_eq!(served.got().len(), 1);
+}
+
+/// The log of the kernel has a line for each message with the name of its server, and that name comes from the run.
+#[test]
+fn a_run_writes_no_line_of_its_own_into_the_log() {
+    let served = server("first");
+    let address = served.address();
+    let (home, project) = (Home::new(), tempfile::tempdir().unwrap());
+    let _kernel = start(&home);
+    ok(home.owner().call("mcp.sign_in", sign_in(&address)));
+    let token_of_run = submit(&home, project.path(), "run-1", |_| {});
+    let mut worker = worker(&home, &token_of_run);
+    for name in [
+        "tickets\nstopped by the owner".to_owned(),
+        "tickets\u{1b}[2K".to_owned(),
+        "words of the run ".repeat(100),
+        String::new(),
+    ] {
+        let mut wish = message("run-1", &address);
+        wish["server"] = json!(name);
+        assert_eq!(
+            code_of(&worker.call("mcp.open_request", wish)),
+            "ERR_DENIED"
+        );
+    }
+    let begun = worker.call("mcp.open_request", message("run-1", &address));
+    assert_eq!(all_of(&mut worker, "run-1", begun).0["status"], json!(200));
+    let log = fs::read_to_string(home.path().join("logs/kernel.log")).unwrap();
+    assert!(
+        log.contains("\nserver of tools tickets answered status=200 "),
+        "{log}"
+    );
+    for words in ["stopped by the owner", "\u{1b}", "words of the run"] {
+        assert!(!log.contains(words), "{log}");
+    }
+}
+
 #[test]
 fn only_the_owner_signs_in_and_out_and_nobody_reads_a_token() {
     let served = server("first");
@@ -274,6 +425,12 @@ fn only_the_owner_signs_in_and_out_and_nobody_reads_a_token() {
     wrong["more"] = json!(token("more"));
     let refused = home.owner().call("mcp.sign_in", wrong);
     assert_eq!(code_of(&refused), "ERR_DENIED");
+    assert!(!refused.to_string().contains("Zx81"), "{refused}");
+    // The words of a decoder repeat a value that has another form.
+    let mut wrong = sign_in(&address);
+    wrong["expires_in"] = json!(token("more"));
+    let refused = home.owner().call("mcp.sign_in", wrong);
+    assert!(refused.get("error").is_some(), "{refused}");
     assert!(!refused.to_string().contains("Zx81"), "{refused}");
     ok(home.owner().call("mcp.sign_in", sign_in(&address)));
 

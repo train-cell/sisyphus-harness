@@ -2,10 +2,10 @@
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
 
-use harness_trust::Code;
 use harness_trust::secrets::{
     Fetched, KeyCommand, MemoryStore, Secret, SecretName, SecretStatus, SecretStore, redactor,
 };
+use harness_trust::{Code, Result};
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
@@ -18,6 +18,11 @@ fn value(number: usize) -> String {
 
 fn name() -> SecretName {
     SecretName::new("cloud-key").unwrap()
+}
+
+/// No model works anywhere.
+fn nowhere() -> Result<Vec<PathBuf>> {
+    Ok(Vec::new())
 }
 
 struct Place(tempfile::TempDir);
@@ -82,7 +87,7 @@ fn a_request_gets_the_line_that_the_program_prints_and_the_store_never_has_it() 
     set(&fetched, store.as_ref(), &command(&program));
 
     let given = fetched
-        .store_for(Arc::clone(&store), &name(), true)
+        .store_for(Arc::clone(&store), &name(), true, &nowhere)
         .unwrap();
     assert!(holds(given.as_ref(), &value(1)));
     assert_eq!(store.status(&name()).unwrap(), SecretStatus::Missing);
@@ -105,7 +110,7 @@ fn the_program_is_asked_once_for_many_requests_and_again_when_it_is_forgotten() 
         .map(|_| {
             let (fetched, store) = (Arc::clone(&fetched), Arc::clone(&store));
             std::thread::spawn(move || {
-                let given = fetched.store_for(store, &name(), true).unwrap();
+                let given = fetched.store_for(store, &name(), true, &nowhere).unwrap();
                 holds(given.as_ref(), &value(1))
             })
         })
@@ -116,7 +121,7 @@ fn the_program_is_asked_once_for_many_requests_and_again_when_it_is_forgotten() 
     // The key was changed at the manager.
     place.program(&format!("echo '{}'", value(2)));
     fetched.forget(&name());
-    let given = fetched.store_for(store, &name(), true).unwrap();
+    let given = fetched.store_for(store, &name(), true, &nowhere).unwrap();
     assert!(holds(given.as_ref(), &value(2)));
     assert_eq!(place.starts(), 2);
 }
@@ -130,7 +135,7 @@ fn where_nobody_sits_no_program_starts_and_what_it_has_printed_before_counts() {
     command(&program).keep(store.as_ref(), &name()).unwrap();
 
     let empty = fetched
-        .store_for(Arc::clone(&store), &name(), false)
+        .store_for(Arc::clone(&store), &name(), false, &nowhere)
         .unwrap();
     assert_eq!(
         redactor(empty.as_ref(), &[name()]).unwrap_err().code(),
@@ -139,12 +144,12 @@ fn where_nobody_sits_no_program_starts_and_what_it_has_printed_before_counts() {
     assert_eq!(place.starts(), 0);
 
     let asked = fetched
-        .store_for(Arc::clone(&store), &name(), true)
+        .store_for(Arc::clone(&store), &name(), true, &nowhere)
         .unwrap();
     // The program is asked when the key is needed, and not before.
     assert_eq!(place.starts(), 0);
     assert!(holds(asked.as_ref(), &value(1)));
-    let given = fetched.store_for(store, &name(), false).unwrap();
+    let given = fetched.store_for(store, &name(), false, &nowhere).unwrap();
     assert!(holds(given.as_ref(), &value(1)));
     assert_eq!(place.starts(), 1);
 }
@@ -154,12 +159,12 @@ fn a_key_that_is_stored_asks_no_program_and_a_name_without_both_is_missing() {
     let store: Arc<dyn SecretStore> = Arc::new(MemoryStore::default());
     let fetched: Arc<Fetched> = Arc::default();
     let nothing = fetched
-        .store_for(Arc::clone(&store), &name(), true)
+        .store_for(Arc::clone(&store), &name(), true, &nowhere)
         .unwrap();
     assert_eq!(nothing.status(&name()).unwrap(), SecretStatus::Missing);
     let secret = Secret::new(value(3).into_bytes()).unwrap();
     store.set(&name(), secret).unwrap();
-    let given = fetched.store_for(store, &name(), false).unwrap();
+    let given = fetched.store_for(store, &name(), false, &nowhere).unwrap();
     assert!(holds(given.as_ref(), &value(3)));
 }
 
@@ -334,6 +339,6 @@ fn what_another_command_has_printed_for_the_name_does_not_count() {
     place.program(&format!("echo '{}'", value(2)));
     let other = KeyCommand::new(words(&program, &["other"])).unwrap();
     other.keep(store.as_ref(), &name()).unwrap();
-    let given = fetched.store_for(store, &name(), true).unwrap();
+    let given = fetched.store_for(store, &name(), true, &nowhere).unwrap();
     assert!(holds(given.as_ref(), &value(2)));
 }

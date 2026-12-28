@@ -41,6 +41,8 @@ import {
 import { SKILLS_FLAG } from "../../src/parts/skill.ts";
 import { TOOLPACKS_FLAG } from "../../src/parts/toolpacks.ts";
 import { reviewIsOn } from "../../src/review/desk.ts";
+import { MCP_SERVE_FLAG } from "../../src/serve/flag.ts";
+import { mustServe } from "../../src/serve/tasks.ts";
 import { RunBrowser } from "../../src/work/browser.ts";
 import {
   EVOLVE_FLAGS,
@@ -151,6 +153,7 @@ const readersOf = <Name extends string>(
 const TOOL_FIELDS = {
   code_mode: "codeMode",
   deferral: "deferral",
+  long_commands: "longCommands",
   shortlist: "shortlist",
 } as const satisfies Record<keyof typeof TOOL_FLAGS, string>;
 
@@ -213,6 +216,18 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
     },
   ],
   [ACP_FLAG.flag_id, fromRows((rows) => isOn(ACP_FLAG.flag_id, MODEL, rows))],
+  // `mcp serve` begins with this question to the kernel, and does nothing after a no.
+  [
+    MCP_SERVE_FLAG.flag_id,
+    () =>
+      mustServe(shop.at.system).then(
+        () => true,
+        (error: unknown) => {
+          if (String(error).includes(MCP_SERVE_FLAG.flag_id)) return false;
+          throw error;
+        },
+      ),
+  ],
   [HOOKS_FLAG.flag_id, fromRows((rows) => hooksAreOn(MODEL, rows))],
   [RECIPES_FLAG.flag_id, fromRows((rows) => hasRecipes(MODEL, rows))],
   [REVIEW_FLAG.flag_id, fromRows(reviewIsOn)],

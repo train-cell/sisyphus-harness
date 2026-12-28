@@ -3,6 +3,7 @@
  * in its ledger, which belongs to the system principal. A server without that connection, or without the port for a message, says so.
  */
 import { textIn } from "../body.ts";
+import { namesOf } from "../conversation-names.ts";
 import { ApiError, badRequest, notFound } from "../errors.ts";
 import { change, idOf, read, runFor } from "../kernel.ts";
 import { phoneSession } from "../phone-view.ts";
@@ -20,6 +21,8 @@ import { type App, answer, route, type Server } from "./web.ts";
 const MOST_LISTED = 500;
 const LONGEST_TEXT = 200_000;
 const LONGEST_NAME = 200;
+/** The longest name of a conversation, in letters. The terminal refuses a longer one as well (`MOST_LETTERS` in the names of the CLI). */
+const LONGEST_CONVERSATION_NAME = 60;
 
 export function sessionRoutes(app: App, server: Server): void {
   const projects = new ProjectNames();
@@ -295,14 +298,6 @@ export function systemOf(server: Server): KernelLine {
 }
 
 /** A session that this session may see. For every other one the answer is the one for a session that does not exist. */
-/** The longest name of a conversation, in letters. The terminal refuses a longer one as well (`MOST_LETTERS` in the names of the CLI). */
-const LONGEST_CONVERSATION_NAME = 60;
-
-/** The names of the conversations, as the port keeps them. Without the port there are none. */
-async function namesOf(server: Server): Promise<ReadonlyMap<string, string>> {
-  return (await server.ports.names?.read()) ?? new Map();
-}
-
 export async function sessionFor(server: Server, session: Session, session_id: string) {
   const record = await read(systemOf(server), (kernel) =>
     kernel.call("ledger.session_get", { session_id }),

@@ -58,7 +58,7 @@ export function bashTool(
   const mostSeconds = asJob === "to its end" ? BACKGROUND_MOST_SECONDS : MAX_SECONDS;
   const ends =
     asJob === "may go on"
-      ? `The call waits ${DEFAULT_SECONDS} seconds unless seconds says more (${MAX_SECONDS} at most); a command that takes longer goes on as a job.`
+      ? `The call waits ${DEFAULT_SECONDS} seconds unless seconds says more (${MAX_SECONDS} at most); a command that takes longer goes on as a job. What it prints and its errors stand together, in their order.`
       : `Ends after ${DEFAULT_SECONDS} seconds unless seconds says more (${MAX_SECONDS} at most).`;
   return {
     name: BASH,
@@ -114,7 +114,15 @@ export function bashTool(
           }
           if (awaitedAs !== undefined) {
             const patienceMs = awaitedAs === "may go on" ? seconds * 1_000 : undefined;
-            return throughJob(kernel, ask, { signal, says, patienceMs }, outputBytes, shorten);
+            const waiting = { signal, says, patienceMs };
+            const through = await throughJob(kernel, ask, waiting, outputBytes, shorten);
+            if (through !== null) return through;
+            const inFront = { ...ask, wallMs: Math.min(seconds, MAX_SECONDS) * 1_000 };
+            const ended = await kernel.command(inFront, signal);
+            const outcome = await forModel(kernel, ended, outputBytes, shorten);
+            const printed = outcome.text.slice(headline(ended).length + 1);
+            if (printed !== "") says?.(`${printed}\n`);
+            return outcome;
           }
           const end = await kernel.command(ask, signal);
           return reader === "script"
@@ -131,15 +139,23 @@ function started(jobId: string): string {
   return `[job ${jobId} started in the background. Its end comes to you once, when it has ended; the job tool lists, reads and stops it.]`;
 }
 
-/** The command as a job that is waited for: to its end, or until nobody waits any more and it goes on. */
+/**
+ * The command as a job that is waited for: to its end, or until nobody waits any more and it goes on. Null when all places for jobs are taken:
+ * then nothing has happened, and the command can run as one of its own. A yes of the person is for a job, so with one it cannot.
+ */
 async function throughJob(
   kernel: KernelAccess,
   ask: CommandAsk,
   waiting: Waiting,
   outputBytes: number,
   shorten: ShortenOutput | undefined,
-): Promise<Outcome> {
-  const { job_id } = await kernel.job(ask, waiting.signal);
+): Promise<Outcome | null> {
+  const begun = await kernel.job(ask, waiting.signal).catch((error: unknown) => {
+    if (ask.approvalId === undefined && isFull(error)) return null;
+    throw error;
+  });
+  if (begun === null) return null;
+  const { job_id } = begun;
   const { job, total } = await awaited(kernel, job_id, waiting);
   const room = Math.max(1_000, outputBytes - FRAME_BYTES);
   const printed = await printedBy(kernel, { job, total }, room, shorten);
@@ -173,6 +189,10 @@ async function throughJob(
   };
   return { ...verdict(ended), text: withPrinted(headline(ended), printed), facts };
 }
+
+/** The kernel runs only so many jobs at once, for all projects together. */
+const isFull = (error: unknown): boolean =>
+  error instanceof ToolError && error.code === "ERR_PAUSED" && error.effect === "none";
 
 const withPrinted = (head: string, printed: string): string =>
   printed === "" ? head : `${head}\n${printed}`;
@@ -283,7 +303,11 @@ async function forScript(kernel: KernelAccess, end: CommandEnd): Promise<Outcome
       ? ""
       : firstBytes((await wholeBlob(kernel, stream.sha256, SCRIPT_BYTES)).bytes, SCRIPT_BYTES);
   const [stdout, stderr] = [await read(end.stdout), await read(end.stderr)];
-  const value = { end: end.end, code: end.code, stdout, stderr, ms: end.duration_ms };
+  const value = {
+    ...{ end: end.end, code: end.code, stdout, stderr, ms: end.duration_ms },
+    // Written into a file, the signs in the place of a secret would be the end of it.
+    ...(end.stdout.is_redacted ? { hidden: true } : {}),
+  };
   return { ...verdict(end), text: headline(end), value, facts: factsOf(end, false) };
 }
 

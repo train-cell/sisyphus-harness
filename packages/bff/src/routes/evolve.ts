@@ -10,6 +10,7 @@ import {
   type MethodResults,
 } from "@harness/protocol";
 import { boolIn, boolOptionalIn, type Fields, numberIn, textIn } from "../body.ts";
+import { withConversation } from "../conversation-names.ts";
 import { ApiError, badRequest } from "../errors.ts";
 import { change, idOf, read } from "../kernel.ts";
 import { oneOf, optional, pageOf, queryText, timeIn, wordOf } from "../query.ts";
@@ -441,7 +442,10 @@ export function evolveRoutes(app: App, server: Server): void {
     );
     // A hit of another project is not shown, whatever the kernel found.
     return answer(c, {
-      items: page.items.filter((hit) => allows(session.grant, hit.project_id)),
+      items: await withConversation(
+        server,
+        page.items.filter((hit) => allows(session.grant, hit.project_id)),
+      ),
       next_cursor: page.next_cursor,
     });
   });

@@ -22,7 +22,7 @@ export function Sessions({
   const where = (one: PhoneSession): string =>
     `${projectIn(one, words)}${one.git_branch ? ` · ${exposedName(one.git_branch)}` : ""}`;
   const nameOf = (one: PhoneSession): string =>
-    one.name === null ? where(one) : `${one.name} · ${where(one)}`;
+    one.name === null ? where(one) : `${exposedName(one.name)} · ${where(one)}`;
   const line = (one: PhoneSession) => (
     <>
       <span>{nameOf(one)}</span>

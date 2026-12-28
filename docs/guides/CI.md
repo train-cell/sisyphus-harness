@@ -35,6 +35,7 @@ costs more of them than Linux: see the prices of that place.
 - A pull request from a fork is not read. It gets no secrets there, so nobody from outside can spend your money.
 - Whoever may push a branch to the repository can change this file in their pull request, and so use the key. That is so for every secret of
   a repository.
+- What a model writes into the log at GitHub is text and no order: the script switches the orders of a log (`::`) off while it runs.
 - `AGENTS.md` and `REVIEW.md` come from the pull request itself. When it changes them, the log says so.
 - At the end the key is taken out of the kernel again, also when the look has failed. On a runner of your own the program and its folder stay in
   the temporary folder until you empty it.
