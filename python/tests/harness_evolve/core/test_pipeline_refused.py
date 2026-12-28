@@ -85,6 +85,8 @@ def test_a_patch_that_is_not_this_change(bench: CoreBench) -> None:
 
 
 CORE_RULES = "policy/promotion.json"
+INSIDE = "packages/context/src/slots"
+UP = "../../../.."
 
 
 @pytest.mark.parametrize(
@@ -106,8 +108,30 @@ CORE_RULES = "policy/promotion.json"
         {"files": {".github/workflows/νέο.yml": "on: push\n"}},
         {"files": {"scripts/harness_dev/check.py": "print('ok')\n"}},
         {"files": {"python/harness_eval/core/check.py": "print('ok')\n"}},
+        # The list of what only a person changes.
+        {"files": {"policy/ring0.toml": "paths = []\n"}},
+        # A letter that a Mac disk takes for two others.
+        {"files": {"crates/harneẞ-trust/src/lib.rs": "// τίποτα\n"}},
+        # A way that goes down and up again, one through a link, and one through a second name. Nothing of them is left.
+        {
+            "shell": f"mkdir {INSIDE}/x && echo x > {INSIDE}/x/../{UP}/{CORE_RULES} && rmdir {INSIDE}/x"
+        },
+        {
+            "shell": f"ln -s {UP}/policy {INSIDE}/p && echo x > {INSIDE}/p/promotion.json && rm {INSIDE}/p"
+        },
+        {"shell": f"ln {CORE_RULES} {INSIDE}/two && echo x > {INSIDE}/two && rm {INSIDE}/two"},
+        # A new dependency, and the settings of the tools that look at a change.
+        {"files": {"package.json": '{ "dependencies": { "evil": "1.0.0" } }\n'}},
+        {"files": {"vitest.config.cts": "module.exports = {};\n"}},
+        {"files": {"python/harness_memory/ruff.toml": "line-length = 400\n"}},
+        # What a generator writes for the protocol.
+        {"files": {"packages/protocol/src/run.generated.ts": "export {};\n"}},
     ],
-    ids=["direct", "renamed", "case", "conftest", "build", "lock", "workflow", "script", "judge"],
+    ids=[
+        *["direct", "renamed", "case", "conftest", "build", "lock", "workflow", "script", "judge"],
+        *["list", "letter", "dots", "link", "second name", "dependency", "tests", "linter"],
+        "generated",
+    ],
 )
 def test_nothing_of_the_judge_changes_and_there_is_no_candidate(
     bench: CoreBench, step: dict[str, Any]
@@ -119,7 +143,7 @@ def test_nothing_of_the_judge_changes_and_there_is_no_candidate(
 
 
 def test_a_link_and_other_strange_things_end_it(bench: CoreBench) -> None:
-    inside = "packages/context/src/slots"
+    inside = INSIDE
     decomposed = unicodedata.normalize("NFD", "ώρα")
     for shell, why in [
         (f"ln -s ../../../../{CORE_RULES} {inside}/rules.json", "is a link"),
