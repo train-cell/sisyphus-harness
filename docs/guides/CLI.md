@@ -780,7 +780,8 @@ sisyphus run "@reviewer look at what changed since yesterday"
   one does not take it there, also when a helper or an advisor there could be asked a question before: name that model with `--model` when you
   want that. Before a task begins you read which helpers on other computers the model may ask, and which of them cost money.
 - `name`, `tools`, `model` and `effort` can be left out. The names of tools of other programs, such as `Read` and `Grep`, are understood. A tool that nobody
-  here knows is named in the list and not given.
+  here knows is named in the list and not given. A line about tools that is written in another way (`Tools:`, `disallowedTools:`) makes the helper unusable, and the
+  list says so: without that line it would have every tool of the run.
 
 ### A question to a stronger model
 
