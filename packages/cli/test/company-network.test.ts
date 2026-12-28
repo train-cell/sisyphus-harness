@@ -5,12 +5,14 @@
  */
 import { chmodSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createSecure } from "node:https";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, connect } from "node:net";
 import { join } from "node:path";
+import { createServer as createTls } from "node:tls";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { testCertificate } from "../../bff/test/support/home.ts";
-import { closeProxies, closing, proxyTo } from "../../browser/test/support/proxy.ts";
+import { closeProxies, closing, listening, proxyTo } from "../../browser/test/support/proxy.ts";
 import { html, type World, worldWith } from "../../browser/test/support/world.ts";
+import { closeServers, overHttp } from "../../mcp/test/support/servers.ts";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { readCompany } from "../src/work/company.ts";
 import { flat } from "./support/team.ts";
@@ -50,6 +52,7 @@ afterEach(closeProxies);
 afterAll(async () => {
   await closeReplays();
   await shop.close();
+  await closeServers();
   await world.close();
 });
 
@@ -139,6 +142,64 @@ describe("the proxy of a company", () => {
     expect((await run()).exit).toBe(0);
     expect(told(page)).toMatch(/wants a password.*only the kernel has it/s);
     expect(heard).toEqual([]);
+  });
+
+  it("gets the messages to a server of tools and the first step of a sign-in there", async () => {
+    const behind = await overHttp();
+    const { cert, key } = testCertificate(OUTSIDE);
+    // stands in: a server of tools on the internet. Behind its certificate the real one of the other tests answers.
+    const front = createTls({ cert, key }, (client) => {
+      const inner = connect(Number(new URL(behind.settings.url).port), "127.0.0.1");
+      client.on("error", () => inner.destroy()).pipe(inner);
+      inner.on("error", () => client.destroy()).pipe(client);
+    });
+    const { heard, proxy } = await proxyTo(await listening(front));
+    writeFileSync(place("company.pem"), cert, { mode: 0o644 });
+    network({ proxy: `http://${proxy.host}:${proxy.port}`, certificates: "company.pem" });
+    writeFileSync(
+      place("mcp.json"),
+      JSON.stringify({ mcpServers: { far: { type: "http", url: `https://${OUTSIDE}/mcp` } } }),
+    );
+    closing(() => rmSync(place("mcp.json")));
+    const server = await shop.scene([
+      calls(call("c1", "tool_search"), args({ load: ["mcp__far__echo"] })),
+      calls(call("c2", "mcp__far__echo"), args({ text: "γεια" })),
+      DONE,
+    ]);
+    const ran = await shop.cli(["run", "Ρώτα τον server"], {
+      isTerminal: true,
+      replies: Array.from({ length: 9 }, () => ["[y", "y"] as const),
+    });
+    expect(ran.exit, flat(ran)).toBe(0);
+    expect(JSON.stringify(server.player.requests)).toContain("Είπες: γεια");
+    const asked = heard.length;
+    expect(asked).toBeGreaterThan(0);
+    expect(new Set(heard.map((head) => head.split("\r\n")[0]))).toEqual(
+      new Set([`CONNECT ${OUTSIDE}:443 HTTP/1.1`]),
+    );
+
+    const signIn = await shop.cli(["mcp", "signin", "far"], { isTerminal: true });
+    expect(flat(signIn)).toContain("far takes messages without a sign-in");
+    expect(heard).toHaveLength(asked + 1);
+
+    // Both say what is wrong with the proxy, and neither goes around it.
+    network({
+      ...{ proxy: `http://${proxy.host}:${proxy.port}`, certificates: "company.pem" },
+      ...{ user: "me", password_key: "corp-proxy" },
+    });
+    const locked = await shop.cli(["mcp", "signin", "far"], { isTerminal: true });
+    expect([locked.exit === 0, flat(locked)]).toEqual([
+      false,
+      expect.stringMatching(/wants a password.*only the kernel/),
+    ]);
+    await shop.scene([DONE]);
+    const without = await shop.cli(["run", "Ρώτα τον server"], {
+      isTerminal: true,
+      replies: Array.from({ length: 3 }, () => ["[y", "y"] as const),
+    });
+    expect(without.exit, flat(without)).toBe(0);
+    expect(flat(without)).toMatch(/server far is not there.*wants a password/);
+    expect(heard).toHaveLength(asked + 1);
   });
 
   it("is not passed by when its file is wrong or others can change it: the run does not begin", async () => {

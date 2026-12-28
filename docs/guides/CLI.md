@@ -121,6 +121,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `places list` | the containers and other computers that you have stored |
 | `places remove NAME` | takes one away, with its key |
 | `servers add NAME -- COMMAND...` | writes an MCP server of your own, a program, into `config/mcp.json`. `--address https://…` takes an address instead, `--env NAME=VALUE` a variable. A key is refused. Nothing is started |
+| `servers import FILE` | the same from a `server.json`, the form of the MCP registry (`-` reads it from the pipe). You see the whole command and are asked once. `--set NAME=VALUE` answers what the file wants to know, `--take N` chooses a way, `--name` another name, `--yes` asks nothing. [More](MCP.md#add-one-from-the-registry) |
 | `servers remove NAME` | takes one of your MCP servers out of that file. The others stay |
 | `models` | the models that are set up |
 | `models find PORT...` | asks model servers on this computer for their list |
@@ -508,7 +509,7 @@ writes the file itself: the program does, so the undo knows it, and the model re
 command of the model, in the sandbox and without network. So allow it once in `config/rules.toml`, or you are asked after each edit; in the
 mode `ask` you are asked in any case. When it fails or needs more than ten seconds, the edit stays and the model reads why. One that is not
 there, or that was refused, is not tried again in that run. It works after `edit` and `write`, and not after a script or a command that changes
-files. A file with a stored key in it, or with more than 256 KiB, stays as the edit has written it.
+files. A file with a stored key in it, or with more than [256 KiB](../../packages/tools/src/files/formatter.ts), stays as the edit has written it.
 
 ### A second look at your own changes
 
