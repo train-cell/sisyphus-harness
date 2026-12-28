@@ -351,6 +351,9 @@ mod tests {
             "packages/protocol/node_modules/zod",
             "packages/organ-sdk/node_modules/@harness/protocol",
             "packages/testkit/src/egress/guard.ts",
+            // What builds the wall around a document of a stranger.
+            "python/harness_documents/wall.py",
+            "python/harness_documents/__main__.py",
             "Packages/hooks/Node_module\u{17f}/a.js",
         ] {
             assert!(list.contains(name), "{name} must be protected");
@@ -369,6 +372,7 @@ mod tests {
             ".cache/own-target/debug/harness-kernel",
             ".cache/target/debug/deps/a.o",
             ".cache/scratch/a.txt",
+            "python/harness_documents/pdf.py",
             "packages/hooks/src/runner.ts",
             "examples/one/node_modules/a.js",
         ] {

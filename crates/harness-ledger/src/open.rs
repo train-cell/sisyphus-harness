@@ -2,7 +2,7 @@
 //! after a crash (decision 0002, "Durable changes" and "Fault points").
 
 use crate::clock::Clock;
-use crate::error::{LedgerError, Result};
+use crate::error::{LedgerError, NOT_OPENED, Result};
 use crate::ids::IdSource;
 use crate::ledger::{Ledger, Space};
 use crate::migrate::{self, Migration};
@@ -41,9 +41,10 @@ pub(crate) fn open_with(
         .ok_or_else(|| LedgerError::Internal("the ledger path has no folder".into()))?;
     migrate::create_private_dir(state_dir)?;
     let marker = state_dir.join(MARKER);
-    let marker_present = marker
-        .try_exists()
-        .map_err(|error| LedgerError::Internal(format!("cannot read the marker: {error}")))?;
+    let marker_present = marker.try_exists().map_err(|error| match error.kind() {
+        std::io::ErrorKind::PermissionDenied => LedgerError::FileClosed(NOT_OPENED),
+        _ => LedgerError::Internal(format!("cannot read the marker: {error}")),
+    })?;
     let had_bytes = match std::fs::metadata(path) {
         Ok(metadata) if metadata.len() == 0 && marker_present => {
             return Err(LedgerError::Corrupt(

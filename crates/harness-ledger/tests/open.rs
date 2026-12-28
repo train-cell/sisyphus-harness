@@ -5,8 +5,13 @@
 mod common;
 
 use common::{Home, fresh, open_at};
+use harness_ledger::flags::{self, FlagSetting};
+use harness_ledger::{Ledger, RandomIds, SystemClock};
 use rusqlite::Connection;
+use std::fs::Permissions;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// Makes a file that is a valid SQLite database with no tables: the version-0 fixture.
 /// The newest schema version of this build.
@@ -240,4 +245,61 @@ fn restore_from_a_copy_brings_the_ledger_back_with_its_data() {
         .query_row("SELECT session_id FROM sessions", [], |row| row.get(0))
         .unwrap();
     assert_eq!(session, "keep-me");
+}
+
+/// Runs this while the file or folder has these rights, and gives the old ones back.
+fn with_mode<T>(path: &Path, mode: u32, act: impl FnOnce() -> T) -> T {
+    let set = |rights: Permissions| std::fs::set_permissions(path, rights).unwrap();
+    let before = std::fs::metadata(path).unwrap().permissions();
+    set(Permissions::from_mode(mode));
+    let done = act();
+    set(before);
+    done
+}
+
+/// A disk that was mounted again only for reading, or a copy that came back with other rights. A person reads these words.
+#[test]
+fn a_ledger_that_is_closed_for_writing_can_be_read_and_says_why_it_takes_nothing() {
+    let (home, ledger) = fresh();
+    drop(ledger);
+    let on = |value: bool| serde_json::json!({"kind": "switch", "value": value});
+    let setting = FlagSetting {
+        flag_id: "stream".into(),
+        model_id: "*".into(),
+        value: on(true),
+        default_value: on(false),
+        expected: None,
+        proven_benefit: false,
+        evidence_run_id: None,
+    };
+    let said = with_mode(&home.ledger_path(), 0o400, || {
+        let ledger = open_at(&home.ledger_path());
+        assert_eq!(ledger.schema_version().unwrap(), newest());
+        flags::set(&ledger, &setting).unwrap_err()
+    });
+    assert_eq!(said.code(), "ERR_FILE_CLOSED");
+    assert_eq!(said.rpc_code(), -32005);
+    assert_eq!(
+        said.to_string(),
+        "the ledger cannot be written: state/ledger.sqlite or its folder is closed for this program, or the disk only reads"
+    );
+}
+
+#[test]
+fn a_ledger_that_cannot_be_opened_says_which_file_it_is_without_the_place_of_the_home() {
+    let (home, ledger) = fresh();
+    drop(ledger);
+    let said = with_mode(&home.ledger_path(), 0o000, || {
+        let opened = Ledger::open(
+            &home.ledger_path(),
+            Arc::new(SystemClock),
+            Arc::new(RandomIds),
+        );
+        opened.err().unwrap()
+    });
+    assert_eq!(said.code(), "ERR_FILE_CLOSED");
+    assert_eq!(
+        said.to_string(),
+        "the ledger cannot be opened: look whether state/ledger.sqlite and its folder are open for this program"
+    );
 }

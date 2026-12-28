@@ -27,6 +27,7 @@ fn from_ledger(error: LedgerError) -> StoreError {
         "ERR_NOT_FOUND" => StoreError::new(ErrorCode::NotFound, "not found"),
         "ERR_LOCKED" => StoreError::new(ErrorCode::Locked, "the ledger is locked"),
         "ERR_LOW_DISK" => StoreError::new(ErrorCode::LowDisk, "the free disk space is low"),
+        "ERR_FILE_CLOSED" => StoreError::new(ErrorCode::FileClosed, error.to_string()),
         // The store puts a switch back when its change may not come into use any more.
         "ERR_INVALID_TRANSITION" => StoreError::new(
             ErrorCode::InvalidTransition,
@@ -338,4 +339,24 @@ fn from_row(row: JournalRow) -> Result<PromotionJournal, StoreError> {
             "a journal row does not have the store's shape",
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The store asks the ledger for each content that it keeps, so this is the way of most writes. A person can open a closed file again.
+    #[test]
+    fn what_a_person_can_repair_keeps_its_code_and_words_on_the_way_through_the_store() {
+        let closed = from_ledger(LedgerError::FileClosed("the ledger cannot be written"));
+        assert_eq!(
+            (closed.code(), closed.message()),
+            (ErrorCode::FileClosed, "the ledger cannot be written")
+        );
+        let secret = from_ledger(LedgerError::Internal("SELECT one FROM two".into()));
+        assert_eq!(
+            (secret.code(), secret.message()),
+            (ErrorCode::Internal, "the ledger could not do this")
+        );
+    }
 }

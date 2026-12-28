@@ -713,6 +713,8 @@ run with what it cost. It is a request of its own, which reads the whole convers
 
 `/rewind` names the files that the task on the screen has changed, and changes nothing yet. `/rewind --yes` brings them back as they were before
 it, and `--turn N` from turn N on. It is the command `rewind`, with [the same limits](#bring-back-what-the-harness-changed).
+When that task changed no file, for example a question after a change, `/rewind` names the newest earlier task that did, and brings nothing of it
+back by itself: `/rewind RUN` names the files of that one, and `/rewind RUN --yes` brings them back.
 
 `/retry` sends the same words once more, from before that task. The first try stays in the conversation in which it was, and the model does not
 hear of it. When the first try has changed files, they are named first: `/retry --yes` brings them back and begins, `/retry --keep` begins with the
@@ -766,7 +768,8 @@ program writes it on a terminal only, takes its own title back when it ends, and
 same words are `δουλεύει`, `περιμένει εσένα` and `τελείωσε`.
 
 The file names in the list of changed files (`/changes`) are links that a click opens, in a terminal that can show them: iTerm2, WezTerm, VS Code,
-Ghostty, Kitty, Windows Terminal and the terminals of VTE from version 0.50. `"links": "auto"` (the default) asks the terminal; `"on"` and `"off"` say
+Ghostty, Kitty, Windows Terminal and the terminals of VTE from version 0.50
+([`settings.ts`](../../packages/cli/src/tui/settings.ts) decides it). `"links": "auto"` (the default) asks the terminal; `"on"` and `"off"` say
 it. Only the file names of the program's own lines are links. The text that a model writes never is, and the program writes no other address as a link yet.
 
 ## Scripts and CI
@@ -839,7 +842,7 @@ in time. The rule for these versions is in [version.ts](../../packages/cli/src/v
 | 130 | interrupted |
 
 A number never gets another meaning. 7 means that nobody knows whether an action has happened. Look with `review`, then `resume`. The meanings are in [`exit.ts`](../../packages/cli/src/exit.ts).
-On a full disk the command ends with 6 and says the words of the kernel with its code, `ERR_LOW_DISK`; nothing new begins. A ledger that the system does not let it write is refused as `ERR_INTERNAL`, and ends with 6 as well.
+On a full disk the command ends with 6 and says the words of the kernel with its code, `ERR_LOW_DISK`; nothing new begins. A ledger, or another part of the app folder, that the system does not let it write ends with 6 as well: `ERR_FILE_CLOSED`, or `ERR_KERNEL_START` when the kernel cannot start for it. The words name the part, and `doctor` gives the command that opens it. Reading goes on over a ledger that is only closed for writing.
 
 ## Files
 
@@ -879,6 +882,25 @@ Bring these files back? [y/N] y
 At a terminal it names the first 40 files. Without one, and without `--yes`, it names all of them and does nothing ([source](../../packages/cli/src/commands/rewind.ts)).
 
 A file that git ignores comes back when a tool, or a command that can change files, has named it (`echo x > config.local.json`). A command that only reads (`tail server.log`) keeps nothing of it, so what a server writes there meanwhile stays; what somebody writes there while a command that can change files runs counts as done by the command, as with every file. What it does not cover: other files that git ignores (one that a script writes by itself, a command within a script of the model, a folder, a link or a pattern such as `rm -rf out`, one that an earlier task took away and a later one wrote again) and new ones (and `node_modules` where there is no git), the content of a file of more than 16 MiB ([source](../../packages/cli/src/commands/rewind.ts)), and what a job in the background has changed. It names the last two. A change of only the letters of a name (`a.txt` to `A.txt`) stays where the disk takes both for one name, and it says so.
+
+Under `accept-edits` nobody asks you about a change of a file in the project, because a rewind brings it back. What each kind of command does, for
+a file that git has, one that it does not have yet, and one that it ignores (the rows are the ones of
+[the test](../../packages/cli/test/accept-edits.test.ts)):
+
+| What changes FILE | asks you | git has it | new to git | git ignores it |
+|---|---|---|---|---|
+| the tools `write` and `edit` | no | comes back | comes back | comes back |
+| `echo x > FILE`, `>>` | no | comes back | comes back | comes back |
+| `sed -i …`, `rm`, `mv`, `cp`, and every command that is not on the list | yes | comes back | comes back | comes back |
+| a test or a build of the list, such as `python3 -m unittest`, that writes FILE by itself | no | comes back | comes back | is lost |
+| a script that writes FILE by itself: `sh write.sh` | yes | comes back | comes back | is lost |
+| `echo x > FILE`, when FILE has more than 16 MiB | yes | is lost | is lost | is lost |
+| `echo x > FILE` as a job in the background | no | is lost | is lost | is lost |
+
+"Is lost" is about `rewind`: a file that git has as you committed it comes back with git. A test, a build and a job in the background are not
+asked about although they can lose a file: a question before each of them would be answered without a look. When you do not want that, take the
+mode `ask`, or `worktree`, which works in a copy. In a project with more than 20,000 files only those come back that a command or a tool has
+named, and `rewind` says that the rest is not known. With `--no-snapshots` nothing comes back.
 
 The next task of the conversation goes on with the scope, the limits and the checks of the task before the rewind. After `fork RUN --files` it works in the copy.
 
@@ -1286,6 +1308,7 @@ off  orchestration.external …
 | `tools.recall` | gives the model a search in the notes of the project. It never sees a private one, one with `ai: no` or one that waits for your yes |
 | `tools.past` | gives the model a search in earlier conversations about the project. What was said to a model on this computer is not shown to one on another computer, unless you go on with that same conversation there |
 | `tools.note` | lets the model keep a note for the project. A fact, a way to do something and a correction wait for your yes, and until then nobody finds them. A note of the day counts at once |
+| `tools.ask` | lets the model ask you one question with choices in the middle of its work, at most three times in a run. You answer at the terminal, or with a message from the page or the phone, by the number of a choice or in your own words. It is offered only when you sit at the terminal or the run waits for you (`--wait-minutes`, `--detach`). Without an answer the run goes on and says what it has assumed. An answer is words and never a permission |
 | `tools.schedule` | lets the model propose a reminder or a job for later. You see what it does, its next moments and its rights, and only your yes (`approve CODE`) puts it into the calendar |
 | `tools.helper` | lets the model ask another agent one question about the project. The helper reads and changes nothing, two can work at once, and each may use at most a quarter of what the run has left |
 | `trust.auto_review` | another model answers simple questions about commands in your place. Only for all models at once |
@@ -1334,7 +1357,7 @@ A proposal prints its own command: `sisyphus learn yes ARTIFACT DIGEST`. In the 
   without the lesson, or goes wrong with it, nothing is proposed. One try of each kind is a hint and no proof, and the proposal says so.
   A git that does not answer within half a minute is ended, and the copy of the try is taken away without it: what git could not take away goes with the next look. A copy of the work that git does not make within five minutes is not made, and the error says so.
 - **What a try may do.** It is a run of its own with the model that went wrong. It asks nobody, so a command that would need your yes does not run. It counts
-  as what the model has chosen, and the proposal lists it. A try has none of the tools that `tools.note`, `tools.past`, `tools.recall`, `tools.schedule` and `tools.helper` give.
+  as what the model has chosen, and the proposal lists it. A try has none of the tools that `tools.ask`, `tools.note`, `tools.past`, `tools.recall`, `tools.schedule` and `tools.helper` give.
   Your hooks that can say no are asked, and those that only watch hear nothing. It is in no list of conversations, and `--continue` does not go on with it.
   What it used is in `costs` of the month and in no task. When the program is killed, the next task takes away what the try has left.
 - **Nothing counts before your yes.** `learn yes` shows the lines that will count, letter by letter, and asks. They count from the next conversation on, and

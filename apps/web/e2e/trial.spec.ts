@@ -111,12 +111,16 @@ for (const [language, sheet, words] of [
       expect(sheet).toContain(`**${words.question.deny}**`);
       await page.setViewportSize({ width: 1440, height: 900 });
 
-      // 5. The page does not know that nobody works on it, and the terminal goes on.
+      // 5. The page knows that its program is gone and names the way on, and the terminal goes on.
       const cut = trial.runWith(goals.cutOff);
       await page.goto(`${trial.url}/history`);
       const row = page.getByRole("main").getByRole("listitem").filter({ hasText: goals.cutOff });
-      await expect(row.last()).toContainText(words.states.running ?? "");
-      expect(sheet).toContain(`**${words.states.running}**`);
+      const { gone = "the word for a task whose program is gone" } = words.states;
+      await expect(row.last()).toContainText(gone);
+      expect(sheet).toContain(`**${gone}**`);
+      await page.goto(`${trial.url}/runs/${cut}`);
+      await expect(bar.getByText(words.say.waits)).toBeVisible();
+      await expect(bar.getByText(`${command} resume ${cut}`, { exact: true })).toBeVisible();
       const goesOn = trial.types(`${command} resume ${cut}`);
       expect(goesOn.exit, goesOn.screen).toBe(0);
       const last = goesOn.screen

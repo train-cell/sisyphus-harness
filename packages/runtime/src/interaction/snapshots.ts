@@ -58,11 +58,18 @@ export function withSnapshots(options: SnapshotOptions): SnapshotHost {
 
 const NONE: NamedFiles = { paths: [], isAll: true };
 
-/** What a call began with: the files that it names, or the whole project. Null: too many files. "job": it goes on after its end. */
+/** What a call began with: the files that it names, or the whole project. "job": it goes on after its end. */
 type Before =
   | "job"
   | { readonly named: ReadonlyMap<string, MaybeFile> }
-  | { readonly tree: Tree | null; readonly work: WorkTree; readonly names: readonly string[] };
+  | {
+      readonly tree: Tree;
+      readonly work: WorkTree;
+      readonly names: readonly string[];
+      /** The project has too many files, so the tree holds only those that the command names. */
+      readonly isOnlyNamed: boolean;
+      readonly leftOut: readonly string[];
+    };
 
 class Snapshots {
   readonly #options: SnapshotOptions;
@@ -130,10 +137,13 @@ class Snapshots {
     }
     this.#work ??= new WorkTree(root, this.#options.scratch, this.#options.maxFiles);
     const { paths: names, isAll } = (await call.plan.named?.(signal)) ?? NONE;
-    const tree = await this.#work.look(names);
-    const covered = tree !== null && this.#work.isWhole && isAll;
+    const work = this.#work;
+    const whole = await work.look(names);
+    const tree = whole ?? (await work.lookAt(names));
+    const { leftOut } = work;
+    const covered = whole !== null && leftOut.length === 0 && isAll;
     await this.#write({ ...payload, files: null, covered });
-    return { tree, work: this.#work, names };
+    return { tree, work, names, isOnlyNamed: whole === null, leftOut };
   }
 
   async #end(call: PlannedCall, root: string, before: Before): Promise<void> {
@@ -146,13 +156,14 @@ class Snapshots {
         if (!isSame(was, after)) changes.push({ path, before: was, after });
       }
     } else {
-      if (before.tree === null) return;
-      const after = await before.work.look([
-        ...before.names,
-        ...(await this.#cameBack(call, root)),
-      ]);
+      const { work, isOnlyNamed } = before;
+      const names = [...before.names, ...(await this.#cameBack(call, root))];
+      const after = isOnlyNamed ? await work.lookAt(names) : await work.look(names);
       if (after === null) return;
-      changes.push(...(await this.#between(before.tree, after, before.work)));
+      // What the look before the command has left out is not new now. A rewind would take the files of the person away.
+      const isSeen = (path: string) =>
+        names.includes(path) || !before.leftOut.some((folder) => path.startsWith(`${folder}/`));
+      changes.push(...(await this.#between(before.tree, after, work, isSeen)));
       if (changes.length > 0) {
         const keyOf = await this.#keysOn(root);
         for (const { path, after } of changes)
@@ -190,7 +201,12 @@ class Snapshots {
     return this.#keyOf;
   }
 
-  async #between(before: Tree, after: Tree, work: WorkTree): Promise<FileChange[]> {
+  async #between(
+    before: Tree,
+    after: Tree,
+    work: WorkTree,
+    isSeen: (path: string) => boolean,
+  ): Promise<FileChange[]> {
     const changes: FileChange[] = [];
     const kept = async (state: FileState | undefined): Promise<MaybeFile> => {
       if (state === undefined) return null;
@@ -199,7 +215,7 @@ class Snapshots {
     };
     for (const path of new Set([...before.keys(), ...after.keys()])) {
       const [was, is] = [before.get(path), after.get(path)];
-      if (isSame(was ?? null, is ?? null)) continue;
+      if (isSame(was ?? null, is ?? null) || !isSeen(path)) continue;
       changes.push({ path, before: await kept(was), after: await kept(is) });
     }
     return changes;

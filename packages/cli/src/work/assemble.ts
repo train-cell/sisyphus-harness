@@ -95,6 +95,7 @@ import { usesBelow, wishOf } from "../runs.ts";
 import type { HelpersRun } from "../team/helpers.ts";
 import { type Added, addedBy } from "./adds.ts";
 import { mayAllow, RunApprover, type RunApproverOptions } from "./approver.ts";
+import { askerOf } from "./asker.ts";
 import {
   ATTACHED_SHARE,
   attachedSteering,
@@ -310,6 +311,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     await options.tellAbove?.(event);
   };
   const person = new RunApprover({ ...options.asking, system, run, note, tell });
+  const messages = new SessionMessages(system, contract.session_id, byForm);
   const { reviewer, lineOf } = options;
   const hosts = new RunHosts();
   const around = { appHome, contract, note, hosts, hasPerson: mayAllow(options.asking.sitting) };
@@ -354,6 +356,11 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     new OwnTools({
       ...{ appHome, modelId: model.info.id, isLocal: model.isLocal },
       ...{ flags: isTrial ? [] : rows, system, helpers, browser, web },
+      // A helper answers its run, and only that run speaks with the person.
+      asker:
+        options.helpers === undefined
+          ? null
+          : askerOf({ ...options.asking, runId: run.run_id, messages, tell }),
       // The contract says whether the run may, and it says so only for a run of a person (`begin`).
       calendar: contract.tool_classes.includes("cron")
         ? scheduleDesk({
@@ -447,7 +454,6 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   });
   const reader = documents();
   // The words of the run wait in its session, and the lines that a job of the run has with its words come to it from the same place.
-  const messages = new SessionMessages(system, contract.session_id, byForm);
   const watches = messages.watchesOf(run.run_id);
   const tools = new RunTools({
     contract,

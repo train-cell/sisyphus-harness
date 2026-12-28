@@ -1358,6 +1358,8 @@ pub const SHAPES: &[Shape] = &[
             ("reason", "string|null"),
             ("keeps_awake", "boolean"),
             ("ended", "string|null"),
+            // An answer that a kernel from before 2026-12-28 has kept for a repeat does not have it.
+            ("ended_utc", "?string|null"),
         ],
     },
     Shape {

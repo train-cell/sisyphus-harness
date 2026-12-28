@@ -26,6 +26,10 @@ LEFT_OUT: Final[Mapping[str, Say]] = {
         ("daemon", "runtime.check_repair"),
         ("it is a number and no switch", "είναι αριθμός και όχι διακόπτης"),
     ),
+    "tools.ask": (
+        "it asks a person in the middle of the work, and nobody is there in the lab to answer",
+        "ρωτά έναν άνθρωπο μέσα στη δουλειά, και στο εργαστήριο δεν είναι κανείς να απαντήσει",
+    ),
     "tools.schedule": (
         "it proposes a job to a person, and nobody is there in the lab to say yes",
         "προτείνει μια δουλειά σε έναν άνθρωπο, και στο εργαστήριο δεν είναι κανείς να πει ναι",

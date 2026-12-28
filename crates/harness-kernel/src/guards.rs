@@ -570,8 +570,8 @@ impl Guards {
     }
 
     /// The end of the kernel: no command of it stays behind, and the machine may sleep again. False when a command did not end.
-    pub fn close(&self) -> bool {
-        self.away.end();
+    pub fn close(&self, ledger: &Ledger) -> bool {
+        self.away.end(self.moment(ledger));
         let deadline = Instant::now() + SANDBOX_END;
         loop {
             let mut commands = locked(&self.commands);

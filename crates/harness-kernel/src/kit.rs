@@ -60,6 +60,8 @@ const OF_THE_CORE: Judge = Judge {
     program: CORE,
     rules: &[
         "python/harness_eval",
+        // The judge loads the contracts with its own parts, before any wall stands.
+        "python/harness_protocol",
         "scripts",
         "policy",
         // The settings and the libraries of the tests and of the steps that read, and what each test loads first.

@@ -28,7 +28,8 @@ running: no
   `/settings/away` uses the same method, and so does `/away on` or `/away off` in your own WhatsApp chat ([WhatsApp](WHATSAPP.md)) and the Status tab of a phone that may act
   ([phone](MOBILE.md)), each for ten hours.
 - It ends at its time, with `away off`, with the kernel, and below 20 % of battery. A battery that cannot be read is unknown and never full: away
-  mode is refused with it, and ends with it. More charge does not bring it back. When the battery has ended it, the lasting program tells you once
+  mode is refused with it, and ends with it. More charge does not bring it back. Neither does an `/away on` that you sent before the end and that
+  arrives late: `ended_utc` in `away --json` says when the last one ended, until the next one begins or the kernel ends. When the battery has ended it, the lasting program tells you once
   in the channel that is on.
 - The kernel reads the battery itself: from IOKit on macOS and from `/sys/class/power_supply` on Linux. No text of `pmset` is read.
 - It gives no right to anything: approvals, budgets and quiet hours stay as they were. `--may-run` names what may begin meanwhile: the jobs that you

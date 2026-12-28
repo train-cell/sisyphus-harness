@@ -18,6 +18,9 @@ const PLAN_WHY: &str = "this run only plans and changes nothing";
 /// The scope of every program and every target, in the row of a scheduled job.
 pub(super) const EVERY: &str = "*";
 
+/// Before a change the runtime keeps a file up to this size (`MAX_KEPT_BYTES` in `packages/runtime/src/interaction/files.ts`). No undo brings a larger one back.
+const MOST_KEPT: u64 = 16 << 20;
+
 /// Decides for one run in one project.
 #[derive(Debug, Clone)]
 pub struct Engine {
@@ -240,6 +243,12 @@ impl Engine {
             );
         }
         by_rule.unwrap_or_else(|| match self.rights.mode {
+            // The other modes that ask nobody work in a copy of the project.
+            RunMode::AcceptEdits if is_too_large_to_keep(&found.path) => Decision::ask_person(
+                "core:not-kept",
+                "the file is larger than 16 MiB, so no undo would bring it back",
+                None,
+            ),
             RunMode::Worktree | RunMode::AcceptEdits | RunMode::SandboxEval => {
                 Decision::allow("core:write", "the contract lets this run change this place")
             }
@@ -332,6 +341,12 @@ impl Engine {
     pub(super) fn plan_refusal() -> Decision {
         Decision::deny(PLAN, PLAN_WHY)
     }
+}
+
+fn is_too_large_to_keep(path: &Path) -> bool {
+    // One that is not there, or that nobody can look at, has nothing to lose here: the write itself says what is wrong.
+    path.metadata()
+        .is_ok_and(|found| found.is_file() && found.len() > MOST_KEPT)
 }
 
 /// Nobody can answer this one: the owner said yes to the job as its row stands, and only another job has other rights.

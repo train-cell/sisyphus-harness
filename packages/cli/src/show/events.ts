@@ -2,6 +2,7 @@
 import type { ContractTypes, JsonValue } from "@harness/protocol";
 import { oneLine, visible } from "@harness/tools/text";
 import type { Output } from "../output.ts";
+import { ASKS, askedIn, askedText } from "./asked.ts";
 import { refusalLine, waitLine } from "./ended.ts";
 import { jobLine } from "./job.ts";
 import { duration, fit, hung, type Look } from "./look.ts";
@@ -125,6 +126,11 @@ export class EventLines {
         const line = jobLine(payload, this.#look.language ?? "en");
         if (line === null) return null;
         return (line.tone === "warn" ? warn : quiet)(hung(`· ${line.text}`, width));
+      }
+      case ASKS: {
+        // Whoever sits at the run reads the question there.
+        const asked = this.#isElsewhere ? askedIn(payload) : null;
+        return asked === null ? null : warn(askedText(asked, this.#look));
       }
       case "no_budget":
         return bad(fit(`✗ ${limitText(textOf(payload.limit))}`, width));
