@@ -353,9 +353,9 @@ def test_a_stop_that_belongs_to_another_home_is_not_ended_by_this_one(
     repo, state, old, new = at
     assert killed_at(4, repo, state, to_overlay(old, new))
     other = folder(tmp_path / "other")
-    assert Switch(repo.root, other).recover() is None
-    with pytest.raises(EvolveFailure, match="ERR_RECONCILE_SWITCH"):
-        Switch(repo.root, other).go(to_overlay(old, new))
+    for act in (Switch.recover, lambda switch: switch.go(to_overlay(old, new))):
+        with pytest.raises(EvolveFailure, match="ERR_RECONCILE_SWITCH"):
+            act(Switch(repo.root, other))
     assert Switch(repo.root, state).recover() is not None
     repo.is_whole(new, BRANCH, state)
 

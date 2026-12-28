@@ -196,9 +196,19 @@ class Switch:
     def recover(self) -> Ended | None:
         """Ends what a stop has left. None: there was nothing."""
         if not self.journal.exists():
+            if os.path.lexists(self._folder):
+                self._is_of_another_home()
             return None
         with self._alone(), _undisturbed():
             return self._ended()
+
+    def _is_of_another_home(self) -> None:
+        """Without the journal nobody here knows which files are new. They are no work of the
+        person, and to call them "not committed yet" would be wrong."""
+        with self._alone():
+            # It may have come to its end in this moment.
+            if os.path.lexists(self._folder):
+                raise Refused("ERR_RECONCILE_SWITCH", FOLDER)
 
     def _ended(self) -> Ended:
         told = read(self.journal, self.checkout)
