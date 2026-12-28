@@ -123,6 +123,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `models add PROVIDER MODEL` | sets up a model of a provider on the internet, or of any other server, with `--price IN,CACHED,OUT`. A model of OpenAI that takes tools only at `/v1/responses` gets `--form responses`. [More](PROVIDERS.md) |
 | `models check PROVIDER/MODEL` | asks a model server on this computer whether it does all that a run needs |
 | `models tokens PROVIDER/MODEL` | how well the tokens of a model are counted, what was learned about it, and whether it would have helped. Without a name: all models. [More](EVOLVE.md#counting-tokens) |
+| `models prices FILE` | prices, windows and longest answers of the models that are set up, out of the list of models.dev that you have fetched (`curl -o list.json https://models.dev/api.json`). It shows what would change and writes it after a yes or with `--yes`. This program connects to nobody for it |
 | `models use PROVIDER/MODEL` | chooses the model for the next runs |
 | `models alias NAME PROVIDER/MODEL` | a second name for a model that is set up: `--model NAME`, `models use NAME` and `models tokens NAME` take the model it stands for. A name has no slash and stands for a model only, never for another name. When its model goes, the name waits for it: `models` shows that, and only a use of the name is refused. `--remove` takes a name away. The names are kept in `config/aliases.json`, which the kernel does not read |
 | `key set NAME` | keeps a key in the kernel, under a name |
@@ -266,7 +267,8 @@ budget ([the codes](../../packages/cli/src/exit.ts)).
 all at most so many hours (6 without a number, 720 at most), and goes on by itself with the same model, the same conversation and the same
 budget. Its usual time grows by these hours; a time that you name with `--timeout` or `--max-minutes` is the whole time, with the wait in it. Everybody who looks at
 the run reads until when it waits, and `Ctrl+C` or `sisyphus cancel` ends the wait at once. Without the option nothing waits by itself: at a terminal the run asks you,
-and elsewhere it ends with exit code 6 and says until when the limit holds. A limit whose end the provider does not say is never waited for. `resume` takes the option too.
+and elsewhere it ends with exit code 6 and says until when the limit holds. A limit whose end the provider does not say is never waited for. `resume` takes the option too. The
+hours stand in [limit-wait.ts](../../packages/cli/src/work/limit-wait.ts), and the code in [exit.ts](../../packages/cli/src/exit.ts).
 
 **How much it may cost.** `--prefer economy` takes the cheapest model that is good enough, reads little and repeats little.
 `--prefer balanced` is the usual way: the fastest right result within the limits. `--prefer thorough` checks more widely, within a
@@ -364,7 +366,7 @@ killed goes on from its record. What was ended with Ctrl-C, waited for a person,
 have used still counts, so a file whose budget is used up needs a larger one. `--from-start` forgets all of it. A task without success keeps no other one from its turn, unless you say `--stop-at-first`. Two terminals never work on one file at the same time.
 
 **Several at once.** `--at-once N` (at most 8) divides the rest of the budget among the tasks that begin together. They must not change the same folder, so each needs `--mode plan` or
-`--mode worktree`. Nobody is asked at the terminal then; `--wait-minutes` leaves you the time to answer from another one.
+`--mode worktree` ([source](../../packages/cli/src/work/batch.ts)). Nobody is asked at the terminal then; `--wait-minutes` leaves you the time to answer from another one.
 
 When a provider takes nothing more, no other task is begun. With `--wait-for-limit` all tasks together wait at most so long. The exit code is 0 when every task has succeeded, 5 when the budget is used up,
 6 when something was not there, 3 when only a person was missing, 130 after Ctrl-C, and 1 for any other end ([source](../../packages/cli/src/work/batch.ts)). `--json` gives one value with `tasks` and `left`, `--jsonl` a line for each task as it ends. The answer
@@ -1060,7 +1062,7 @@ cut to its first 1,024 characters ([`shorter.ts`](../../packages/runtime/src/loo
 
 When a provider ends a run, the program shows the words of the provider with the number of its answer, and below the result what helps now: a
 shorter conversation, another model, the key, or only some time. The words are kept in the record as the event `refused`, cleaned of
-credentials and at most 400 letters long. A page for a browser, as a server in between sends it, is left out.
+credentials and at most 400 letters long ([source](../../packages/runtime/src/retry/provider-words.ts)). A page for a browser, as a server in between sends it, is left out.
 
 ### What a task costs
 

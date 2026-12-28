@@ -106,7 +106,13 @@ describe("instructions", () => {
     put("AGENTS.md", "Sign every package with the key of the team.");
     put(
       ".agents/skills/one/SKILL.md",
-      ...head("one"),
+      // The head of a skill is no sentence of it, also when it says the same.
+      ...[
+        "---",
+        "name: one",
+        "description: One. Sign every package with the key of the team.",
+        "---",
+      ],
       "Sign every package with the key of the team.",
     );
     put(".agents/skills/two/SKILL.md", ...head("two"), "Ask twice before you delete anything.");
@@ -122,6 +128,7 @@ describe("instructions", () => {
       "- Always use tabs for indentation.",
       "- A line has at most 100 letters.",
       "- Να γράφεις σχόλια στα ελληνικά.",
+      "- Απάντησε με παραδείγματα.",
       "- Read section 4.1 of the plan first.",
     );
     put(
@@ -129,6 +136,7 @@ describe("instructions", () => {
       "Never use tabs for indentation",
       "A line has at most 120 letters",
       "Μη γράφεις σχόλια στα ελληνικά.",
+      "ΑΠΑΝΤΗΣΕ ΧΩΡΙΣ ΠΑΡΑΔΕΙΓΜΑΤΑ!",
       "Read section 4.2 of the plan first.",
     );
     const said = await look();
@@ -136,6 +144,7 @@ describe("instructions", () => {
       ["CLAUDE.md:1", "AGENTS.md:1"],
       ["CLAUDE.md:2", "AGENTS.md:2"],
       ["CLAUDE.md:3", "AGENTS.md:3"],
+      ["CLAUDE.md:4", "AGENTS.md:4"],
     ]);
     expect(found(said, "twice")).toEqual([]);
   });
@@ -150,6 +159,9 @@ describe("instructions", () => {
       "Not files: `origin/main`, `text/html`, `src/*.ts`, `https://a.example/b.ts`, `@scope/name`, `~/x/y.md`, `a/<name>.ts`.",
       "A folder: `src/` and `build/`.",
     );
+    // A file is looked for beside the one that names it too.
+    put(".claude/more/rules.md", "");
+    put(".claude/CLAUDE.md", "See [the rules](more/rules.md).");
     put("docs/CLAUDE.md", "nothing here counts for every request: `src/never.ts`");
     const said = await look();
     expect(said.findings.map(({ kind, line, text: words }) => [kind, line, words])).toEqual([

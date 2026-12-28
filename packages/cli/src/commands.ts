@@ -44,6 +44,7 @@ import { learn, learnOff, learnOn, learnYes } from "./commands/learn.ts";
 import { models, modelsAlias, modelsFind, modelsTokens, modelsUse } from "./commands/models.ts";
 import { modelsAdd } from "./commands/models-add.ts";
 import { modelsCheck } from "./commands/models-check.ts";
+import { modelsPrices } from "./commands/models-prices.ts";
 import { evalPilot } from "./commands/pilot.ts";
 import { placesAdd, placesList, placesRemove } from "./commands/places.ts";
 import {
@@ -161,6 +162,7 @@ export const COMMANDS: readonly Command[] = [
   models,
   modelsFind,
   modelsAdd,
+  modelsPrices,
   modelsCheck,
   modelsTokens,
   modelsUse,

@@ -78,7 +78,6 @@ function sentencesOf({ path, text, isAlways }: WordsFile): Sentence[] {
 
 const wordsOf = (text: string): string[] =>
   sameAs(text)
-    .replace(/ς/gu, "σ")
     .replace(/['’]/gu, "")
     .split(/[^\p{L}\p{N}]+/u)
     .filter((word) => word !== "");
@@ -108,13 +107,13 @@ function twiceIn(all: readonly Sentence[]): WordsFinding[] {
 }
 
 const NO = new Set(
-  "never not dont doesnt no avoid without cannot cant mustnt ποτε μη μην δεν οχι αποφευγε χωρισ".split(
+  "never not dont doesnt no avoid without cannot cant mustnt ποτε μη μην δεν οχι αποφευγε χωρις".split(
     " ",
   ),
 );
 /** They make an order stronger or are its beginning, and change nothing of what it is about. */
 const ROUND = new Set(
-  "always must should shall please do does you we to be the a an παντα πρεπει να θα το τα η ο οι τη την τον".split(
+  "always must should shall please do does you we to be the a an with με παντα πρεπει να θα το τα η ο οι τη την τον".split(
     " ",
   ),
 );
