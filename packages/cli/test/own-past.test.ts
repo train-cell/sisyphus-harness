@@ -5,6 +5,7 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { insideOfKey } from "../../tools/test/support/made-up-key.ts";
 import { cutOff } from "./support/cut-off.ts";
 import { heardOf } from "./support/heard.ts";
 import { FAR, MODEL, TwoPlaces } from "./support/two-places.ts";
@@ -179,6 +180,21 @@ it("shows no stored secret, neither among the places nor in one that is opened",
   } finally {
     await shop.at.owner.call("trust.secret_delete", { name });
   }
+});
+
+it("shows no part of a private key, whose ends lie outside of what it shows", async () => {
+  // The record took them for ordinary words: this model wrote the lines of a key without the first and the last one.
+  const lines = insideOfKey(40);
+  const long = `${"Αρχή. ".repeat(1_400)}Εδώ είναι η αμμουδιά:\n${lines.join("\n")}\n${"Τέλος. ".repeat(1_400)}`;
+  await talked("Τι είναι στο αρχείο;", long);
+  const { told } = await answersTo([past({ query: "αμμουδιά" })]);
+  const [found] = placesIn(told[0]);
+  const opened = await answersTo([past({ open: found?.link ?? "" })]);
+  const [place] = placesIn(opened.told[0]);
+  expect(place?.text).toContain("Εδώ είναι η αμμουδιά:");
+  expect(place?.text).toContain("[private key removed]");
+  for (const line of lines)
+    for (const shown of [told[0], opened.told[0]]) expect(shown).not.toContain(line.slice(0, 20));
 });
 
 describe("what was said to a model on this computer", () => {

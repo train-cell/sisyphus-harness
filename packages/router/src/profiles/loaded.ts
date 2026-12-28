@@ -4,6 +4,7 @@
  * whose list does not say what is loaded says so. What a server says is taken as far as it is sane, and no further.
  */
 
+import { thisComputer } from "@harness/runtime";
 import type { ModelPlace } from "./facts.ts";
 import { type Ask, asker, type Values } from "./facts.ts";
 import { families } from "./families.ts";
@@ -37,11 +38,11 @@ const MOST_BYTES = 2 ** 50;
 const EARLIEST_MS = Date.parse("2000-01-01T00:00:00Z");
 const LATEST_MS = Date.parse("2100-01-01T00:00:00Z");
 /** The same two addresses as the kernel's own rule: a name can lead elsewhere, so only these count as this computer. */
-const HERE = /^(?:127\.0\.0\.1|\[::1\])$/;
+const isHere = (url: URL): boolean => thisComputer(url.hostname) === "number";
 
 export async function loadedOn(place: ModelPlace, signal: AbortSignal): Promise<LoadedOn> {
   const url = new URL(place.baseUrl);
-  if (!HERE.test(url.hostname)) return { state: "not_asked" };
+  if (!isHere(url)) return { state: "not_asked" };
   let status = 0;
   const ask = asker(url.origin, signal, WAIT_MS, (told) => {
     status = told;

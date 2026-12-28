@@ -172,6 +172,7 @@ export {
   isEffort,
   type TakenEffort,
 } from "./providers/effort.ts";
+export { type HereAs, isLoopback, thisComputer, WRITE_IT_SO } from "./providers/this-computer.ts";
 export type { Effort, ModelInfo, Price, ProviderAdapter } from "./providers/types.ts";
 export {
   BYTES_PER_TOKEN,

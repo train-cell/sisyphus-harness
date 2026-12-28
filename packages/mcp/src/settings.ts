@@ -3,6 +3,7 @@
  * which tools the run may use, and which of them only read. What a server says about itself changes nothing of that.
  */
 import { type McpOAuthConfig, validateMcpServerConfig } from "@earendil-works/pi-mcp";
+import { isLoopback, thisComputer, WRITE_IT_SO } from "@harness/runtime";
 import { type ActionRequest, byForm, ToolError } from "@harness/tools";
 
 export interface ServerLimits {
@@ -78,7 +79,6 @@ export const isSecretName = (name: string): boolean =>
 /** An argument whose value is a credential: `--token=x`, or `--token` with the value after it. */
 const SECRET_ARGUMENT =
   /^--?(?:[a-z0-9-]+-)?(?:token|secret|password|passwd|credentials?|(?:api-?)?key)(=.+)?$/i;
-const LOOPBACK = /^(localhost|127(\.\d{1,3}){3}|\[::1\])$/;
 
 /** Throws `ERR_MCP_SETTINGS` with the reason, before anything is started. */
 export function checkSettings(settings: ServerSettings): void {
@@ -131,7 +131,9 @@ function addressProblem(address: string): string | null {
   if (url.username !== "" || url.password !== "") return "has a password in its address";
   if ([...url.searchParams.keys()].some((name) => isSecretName(name)))
     return "has a credential in its address. It would be stored as plain text";
-  const isOpen = url.protocol === "http:" && !LOOPBACK.test(url.hostname);
+  if (thisComputer(url.hostname) === "other")
+    return `has an address that not everybody reads the same way: ${WRITE_IT_SO}`;
+  const isOpen = url.protocol === "http:" && !isLoopback(url.hostname);
   return isOpen ? "is on another computer and needs https" : null;
 }
 

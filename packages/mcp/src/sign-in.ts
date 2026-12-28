@@ -19,6 +19,7 @@ import {
   startMcpSignIn,
   waitForLoopbackSignIn,
 } from "@earendil-works/pi-mcp/oauth";
+import { isLoopback, thisComputer } from "@harness/runtime";
 import { ToolError } from "@harness/tools";
 import type { Fetch } from "./http.ts";
 
@@ -76,16 +77,18 @@ export interface SignInResult {
 const refused = (why: string) => new ToolError("ERR_MCP_SIGN_IN", why);
 
 const isHere = ({ protocol, hostname }: URL): boolean =>
-  protocol === "http:" && /^(?:localhost|127\.0\.0\.1|\[::1\])$/.test(hostname);
+  protocol === "http:" && isLoopback(hostname);
 
 /** An address of the internet names none on this computer: a page there could else reach what listens only here. */
-function mayBeAsked(address: string | URL, server: URL): URL {
+export function mayBeAsked(address: string | URL, server: URL): URL {
   const url = URL.canParse(String(address)) ? new URL(address) : null;
   const isFit =
     url !== null &&
     url.username === "" &&
     url.password === "" &&
-    (url.protocol === "https:" || (isHere(url) && isHere(server)));
+    (thisComputer(url.hostname) === null
+      ? url.protocol === "https:"
+      : thisComputer(server.hostname) !== null && (url.protocol === "https:" || isHere(url)));
   if (!isFit) throw refused("an address of this sign-in is no https address");
   return url;
 }
