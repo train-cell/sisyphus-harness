@@ -405,3 +405,50 @@ describe("how it looks to those who want it otherwise", () => {
     expect(await newest()).toBe(before);
   });
 });
+
+describe("the way back to a conversation, at the end", () => {
+  /** A task that ends at once, so that there is a conversation to go on with. */
+  async function talked(given: Given = {}): Promise<Terminal> {
+    await shop.scene([says(text("Έτοιμο."))]);
+    const at = start(given);
+    await at.sees("no run yet");
+    at.type("Πες κάτι", KEY.enter);
+    await at.sees("Έτοιμο.");
+    await pause(300);
+    return at;
+  }
+
+  it("says how to go on after Ctrl-D, with the name of the conversation", async () => {
+    const at = await talked();
+    at.type("/name Το σχέδιο", KEY.enter);
+    await at.sees("Το σχέδιο");
+    at.type(KEY.ctrlD);
+    expect(await givenBack(at)).toBe(0);
+    expect(at.text).toContain('tui --session "Το σχέδιο"');
+  });
+
+  it("says how to go on after a crash of the interface too", async () => {
+    // As the crash tests above: a task that works, and a word that breaks the drawing while it waits.
+    await shop.scene([bash("sleep 20; touch late"), says(text("Δεν φτάνω εδώ."))]);
+    const preload = resolve(import.meta.dirname, "support/breaking.ts");
+    const at = start({ env: { NODE_OPTIONS: `--import ${preload}` } });
+    await at.sees("no run yet");
+    at.type("Κάνε κάτι πολύ αργό", KEY.enter);
+    await asks(at);
+    at.type("y");
+    await at.seesNot("look closer");
+    await pause(300);
+    at.type(IN_DRAWING, KEY.enter);
+    expect(await givenBack(at)).toBe(1);
+    expect(at.text).toContain("tui --session");
+  });
+
+  it("says nothing of it when no conversation has begun", async () => {
+    await shop.scene([says(text("–"))]);
+    const at = start();
+    await at.sees("no run yet");
+    at.type("/quit", KEY.enter);
+    expect(await givenBack(at)).toBe(0);
+    expect(at.text).not.toContain("tui --session");
+  });
+});

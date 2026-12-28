@@ -7,6 +7,7 @@ import type { Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { languageOf } from "../history/language.ts";
+import { readNames } from "../names.ts";
 import { shortId } from "../runs.ts";
 import { copied, copyProgram } from "./clipboard.ts";
 import { Desk, type Front, type SeenDesk } from "./desk.ts";
@@ -156,9 +157,15 @@ function suspend(again: () => void): void {
   setTimeout(again, AWAKE_MS);
 }
 
+/** The name of the conversation when it is one that can be typed without quotes, else its ID. */
+export function wayBack(name: string | undefined, sessionId: string): string {
+  if (name === undefined || !/^[\p{L}\p{N}][\p{L}\p{N} .\-_]*$/u.test(name)) return sessionId;
+  return name.includes(" ") ? `"${name}"` : name;
+}
+
 /** The terminal is the one of the shell again. What works here comes to its end, and the last lines say how to go on. */
 async function close(
-  { output }: Invocation,
+  { output, kernel }: Invocation,
   desk: Desk,
   ending: End,
   isHurried: Promise<false>,
@@ -183,8 +190,10 @@ async function close(
   } else if (task !== null && id === null) output.note("· nothing was begun");
   else if (task !== null && !isCut)
     output.note(`· the run goes on without this screen: ${BRAND.command} watch ${id}`);
-  if (sessionId !== null)
-    output.note(`· to go on with this conversation: ${BRAND.command} tui --session ${sessionId}`);
+  if (sessionId !== null) {
+    const how = wayBack((await readNames(kernel.appHome)).get(sessionId), sessionId);
+    output.note(`· to go on with this conversation: ${BRAND.command} tui --session ${how}`);
+  }
   if (ending.why === "broken") throw ending.error;
   return isCut || ending.why !== "left" ? EXIT.interrupted : EXIT.success;
 }
