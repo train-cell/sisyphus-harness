@@ -56,6 +56,7 @@ the flag `skills.fitting` is on and its words fit the task: then its text is sen
 
 ## In the terminal
 
+<!-- check: help the lock needs a skill of that name -->
 ```bash
 sisyphus skills                  # where each is from, what its line costs, when it was last used
 sisyphus skills lock greek-text  # the harness proposes no change of this one

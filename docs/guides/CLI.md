@@ -213,6 +213,7 @@ not on the list of known harmless ones is asked about, and key files stay closed
 **A copy that is ready to work in.** A copy of `--mode worktree` has only what stands in a commit, so installed packages are missing. Name a command for
 your project in `config/worktrees.json` of the app folder, and it runs in every new copy before the run begins, also for `fork --files`:
 
+<!-- check: parse -->
 ```json config/worktrees.json
 { "~/code/shop": "ln -s ~/code/shop/node_modules node_modules" }
 ```
