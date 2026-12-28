@@ -330,7 +330,7 @@ fn check_account(tx: &Transaction<'_>, record: &RunRecord, receipt: &ResultRecei
     Ok(())
 }
 
-/// The rules of success: every required check passed, no effect open and no approval pending. What a run below did counts too, because
+/// The rules of success: every required check passed, no other one failed, no effect open and no approval pending. What a run below did counts too, because
 /// it is a part of the task that is called done here.
 fn check_success(
     tx: &Transaction<'_>,
@@ -338,20 +338,18 @@ fn check_success(
     receipt: &ResultReceipt,
     now: &str,
 ) -> Result<()> {
-    for check in record
-        .contract
-        .acceptance_checks
-        .iter()
-        .filter(|check| check.required)
-    {
-        let passed = receipt.checks.iter().any(|result| {
-            result.check_id == check.check_id
-                && text_of(&result.outcome).is_ok_and(|text| text == "passed")
-        });
-        if !passed {
+    for check in &record.contract.acceptance_checks {
+        let ended = |wanted: &str| {
+            receipt.checks.iter().any(|result| {
+                result.check_id == check.check_id
+                    && text_of(&result.outcome).is_ok_and(|text| text == wanted)
+            })
+        };
+        // One that is not required may be left out. When it was made and is red, that counts.
+        if ended("failed") || check.required && !ended("passed") {
             return Err(LedgerError::ContractRule {
                 path: "/checks".into(),
-                message: format!("required check {} did not pass", check.check_id.0),
+                message: format!("check {} did not pass", check.check_id.0),
             });
         }
     }

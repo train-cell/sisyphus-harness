@@ -28,6 +28,7 @@ SAY_NOTHING = {
     # The answer of the model was no use as a whole. The run counts such answers by themselves.
     *("ERR_ANSWER_EMPTY", "ERR_ANSWER_LENGTH", "ERR_ANSWER_TOO_LARGE", "ERR_CALLS_TOO_MANY"),
     *("ERR_CALL_CUT", "ERR_CALL_ID_DUPLICATE", "ERR_CALL_ID_MISSING", "ERR_CALL_MIXED"),
+    "ERR_ANSWER_REFUSED",
     *("ERR_ARGUMENTS_NOT_OBJECT", "ERR_JSON_DEPTH", "ERR_JSON_DUPLICATE_KEY", "ERR_JSON_NUMBER"),
     *("ERR_JSON_SIZE", "ERR_JSON_SYNTAX", "ERR_JSON_UNICODE"),
     # A command of the project or a server of somebody else did not do what was asked.
@@ -46,6 +47,8 @@ SAY_NOTHING = {
     *("ERR_EDIT_IO", "ERR_EDIT_ENCODING", "ERR_FILE_UNREADABLE", "ERR_FILE_UNWRITABLE"),
     *("ERR_SANDBOX_SPEC", "ERR_SANDBOX_TEARDOWN", "ERR_SANDBOX_UNAVAILABLE", "ERR_VAULT_LOCKED"),
     *("ERR_SECRET_INVALID", "ERR_SECRET_MISSING", "ERR_SECRET_STORE", "ERR_TOO_MANY_TRIES"),
+    # A key or a sign-in that only the person can give, and a harness that the person has paused.
+    *("ERR_SECRET_COMMAND", "ERR_MCP_KEY", "ERR_MCP_SIGN_IN", "ERR_SIGN_IN_NEEDED", "ERR_PAUSED"),
     *("ERR_SETTINGS_INVALID", "ERR_FLAG_VALUE", "ERR_RULES_EXAMPLE", "ERR_RULES_INVALID"),
     *("ERR_SKILL_HEAD", "ERR_TOOL_NAME_TAKEN", "ERR_INVALID_INPUT"),
     # A page of somebody else did not open, or the browser of this computer is not there or ended.
@@ -211,6 +214,9 @@ def test_a_failed_check_names_the_kind_of_the_check() -> None:
     )
     run = replace(ends(step("bash", None), reason="check_failed"), checks=checks)
     assert diagnose(run) == Diagnosis("failed_verification", "test", "check_failed")
+    # In the mode ask no check is required, and a red one ends the run all the same (D219).
+    alone = replace(run, checks=checks[:2])
+    assert diagnose(alone) == Diagnosis("failed_verification", "lint", "check_failed")
     assert diagnose(replace(run, checks=())).at is None
     # The test cannot pass when the file that it needs was never there.
     missing = replace(run, steps=(step("read", "ERR_FILE_MISSING"),))

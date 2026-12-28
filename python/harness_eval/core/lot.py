@@ -16,21 +16,38 @@ from __future__ import annotations
 
 import secrets
 from collections.abc import Callable, Collection, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final
 
 from harness_eval.core.errors import CoreError
 from harness_eval.core.room import Change
-from harness_eval.core.tests import BROKEN, NOT_LOADED, PASSED, SAYS_NO, Results, file_of
+from harness_eval.core.tests import (
+    BROKEN,
+    NOT_LOADED,
+    PASSED,
+    RUST,
+    SAYS_NO,
+    Results,
+    file_of,
+    language_of,
+)
 
 # So often the right version comes among the wrong ones, and so often when some of them come again.
 RIGHT_ONES: Final = 3
 RIGHT_AGAIN: Final = 2
 # So many of the mistakes that were noticed come again.
 MISTAKES_AGAIN: Final = 8
+# So often more mistakes are drawn for a refusal that has not said no to any of the first ones.
+MORE_DRAWS: Final = 3
+# So often the mistake that shows such a refusal comes again then, and so often the right version.
+ALONE: Final = 4
 
 _LOT: Final = secrets.SystemRandom()
 _NOTHING_SAID: Final = frozenset({"ERR_TESTS", "ERR_RUN"})
+
+
+class _TimeIsOver(Exception):
+    """Nobody asks about more mistakes now."""
 
 
 class KnowsTheRightOne(Exception):
@@ -118,17 +135,89 @@ class Lot:
             chosen = set() if is_sure else noticed - twice
         return said, set[str]().union(*(self.noes(said[what]) for what in twice & noticed))
 
+    def hears(self, mistakes: Mapping[str, Change], silent: Collection[str]) -> set[str]:
+        """Who of the silent ones says no to one of these mistakes. Nobody else stands beside them
+        here, so whoever counts the runs could choose alone what comes again. So the mistake that
+        shows it comes a few times more, among as many right ones: there are 70 ways to put them,
+        and it has to say no to exactly the wrong ones."""
+        said = self.ask(mistakes)
+        against = {what: self._clear_noes(found) for what, found in said.items()}
+        chosen = _enough_for(set(silent), against)
+        turns = {
+            f"{turn} {what}": (what, mistakes[what]) for what in chosen for turn in range(ALONE)
+        }
+        if not turns:
+            return set()
+        again = self.ask({name: code for name, (_, code) in turns.items()}, ALONE)
+        for name, (what, _) in turns.items():
+            against[what] &= self._clear_noes(again[name])
+        return set(silent) & set[str]().union(*(against[what] for what in chosen))
+
+    def _clear_noes(self, said: Results) -> set[str]:
+        """A test that asks nothing ends with an error too, as soon as a mistake lets the code go
+        wrong, and among many mistakes there is such a one. Only in Rust nobody can tell the two
+        apart."""
+        return {
+            name
+            for name in self.noes(said)
+            if said[name] == SAYS_NO or language_of(file_of(name)) == RUST
+        }
+
     def _with_a_no_of(
         self, needed: set[str], said: Mapping[str, Results], chosen: Collection[str]
     ) -> set[str]:
         """A few more of these versions, until each test that says no to one of them does it to one
         that was chosen."""
-        against = {what: self.noes(found) & needed for what, found in said.items()}
-        missing = set[str]().union(*against.values())
-        missing -= set[str]().union(*(against.get(what, ()) for what in chosen))
-        more = set[str]()
-        while missing:
-            best = max(sorted(against), key=lambda what: len(against[what] & missing))
-            more.add(best)
-            missing -= against[best]
-        return more
+        against = {what: self.noes(found) for what, found in said.items()}
+        there = set[str]().union(*(against.get(what, ()) for what in chosen))
+        return _enough_for(needed - there, against)
+
+
+def _enough_for(needed: Collection[str], against: Mapping[str, Collection[str]]) -> set[str]:
+    """A few of these versions, until each `needed` test that says no to one of them does it to one
+    that is chosen."""
+    missing = set(needed) & set[str]().union(*against.values())
+    chosen = set[str]()
+    while missing:
+        best = max(sorted(against), key=lambda what: len(missing.intersection(against[what])))
+        chosen.add(best)
+        missing.difference_update(against[best])
+    return chosen
+
+
+def ask_on(
+    lot_of: Callable[[Collection[str]], Lot],
+    draw: Callable[[Collection[Change]], Mapping[str, Change]],
+    first: Iterable[Change],
+    silent: Collection[str],
+    left: Callable[[], float],
+) -> set[str]:
+    """Who of the silent ones says no to a mistake that is not one of the `first` ones. A long file
+    has many more than are drawn, so a good refusal can miss its own by bad luck. `draw` gives some
+    that were not tried yet, and `lot_of` the tests in some files. Half of the time that is `left`
+    stays for the old tests, also when it is over in the middle of a draw."""
+    heard, tried, until = set[str](), list(first), left() / 2
+    for _ in range(MORE_DRAWS):
+        still = set(silent) - heard
+        more = draw(tried) if still else {}
+        if not more:
+            break
+        tried += more.values()
+        lot = lot_of(sorted(set(map(file_of, still))))
+        try:
+            heard |= replace(lot, asks=_in_time(lot.asks, left, until)).hears(more, still)
+        except _TimeIsOver:
+            # intentionally ignored: who has said no to nothing until now stays silent
+            break
+    return heard
+
+
+def _in_time(
+    asks: Callable[[Change], Results], left: Callable[[], float], until: float
+) -> Callable[[Change], Results]:
+    def ask(code: Change) -> Results:
+        if left() <= until:
+            raise _TimeIsOver
+        return asks(code)
+
+    return ask

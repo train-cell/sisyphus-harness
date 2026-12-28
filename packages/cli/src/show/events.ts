@@ -204,7 +204,7 @@ export class EventLines {
         if (outcome === "missing" && payload.required !== true) return null;
         const text = checkLine({ check_id, outcome, detail: textOf(payload.detail) }, width);
         if (outcome === "passed") return good(text);
-        return (payload.required === true ? bad : quiet)(text);
+        return (outcome === "failed" || payload.required === true ? bad : quiet)(text);
       }
       default:
         return this.#stateLine(payload);

@@ -534,3 +534,11 @@ What the reader looked for: the question names every key and is bound to the wor
 the yes is used once, after the keys are there; what the program says loses stored and printed keys; it ends with the run, the file and the kernel.
 So the sentence above about `--file=/a/project/x` is no longer true: a path behind `=`, `:`, `,`, `;` or a space is looked at. A path right behind a quote
 in the text of `sh -c` is still not seen.
+
+**The judge asks again about a test that refuses.** `98ca7bbec` (a new test that said no to none of the drawn mistakes is asked about others) and
+`f119dd72e` have two readers, each of whom wrote only one of them. The first alone was not in order: a refusal that stands alone in its file could count
+its runs and guess which one is a mistake, and it got through in 43 of 100 trials with the real drawing. `f119dd72e` lets the mistake that shows a refusal
+come again among four right versions, so that this way gets through in about 1 of 100, looks at the time before each run and not only before each draw,
+and takes an error for no "no" there, except in Rust, where nobody can tell the two apart. Both are in order together. 13 breaks by hand, one of them
+unnoticed and with a test now. The runs of the stories B1 to B4 were judged before these two commits, G2 after them.
+
