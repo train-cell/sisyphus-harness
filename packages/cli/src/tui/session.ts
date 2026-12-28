@@ -12,6 +12,7 @@ import { copied, copyProgram } from "./clipboard.ts";
 import { Desk, type Front, type SeenDesk } from "./desk.ts";
 import { type Ending, guard } from "./guard.ts";
 import { noticeOf } from "./notice.ts";
+import { edited } from "./own-editor.ts";
 import {
   type Preferences,
   preferencesOf,
@@ -142,6 +143,7 @@ const screenOf: Opens = async ({ io }, preferences, own, view, end) => {
     own,
     onLeave: () => end({ why: "left" }),
     suspend,
+    edit: (draft, signal) => edited(draft, io.env, signal),
     onCrash: (error) => end({ why: "broken", error }),
   });
 };

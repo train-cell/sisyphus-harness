@@ -26,6 +26,7 @@ import { Again, againIn, clockPauses, type Pauses, pauseText } from "./again.ts"
 import { Choices } from "./choices.ts";
 import type { Copied } from "./clipboard.ts";
 import { findConversation } from "./conversation.ts";
+import { typedBefore } from "./earlier.ts";
 import type { Facts } from "./facts.ts";
 import { startNext } from "./next.ts";
 import type { Turn } from "./notice.ts";
@@ -59,7 +60,7 @@ export interface Front {
 /** What a front reads of the desk, and what its keys do there. */
 export type SeenDesk = Pick<
   Desk,
-  "facts" | "place" | "caps" | "submit" | "queue" | "stop" | "completions"
+  "facts" | "place" | "caps" | "submit" | "queue" | "stop" | "completions" | "typed"
 > & {
   readonly task: Pick<Task, "how" | "isStopping" | "known"> | null;
   readonly again?: Desk["again"];
@@ -659,6 +660,13 @@ export class Desk {
   async completions(): Promise<Completion[]> {
     const texts = await textsOf(this.facts?.project?.ref.root, this.kernel.appHome);
     return completionsOf(texts);
+  }
+
+  /** What was typed before in this project, newest first. */
+  async typed(): Promise<readonly string[]> {
+    const project = this.facts?.project?.ref.project_id;
+    if (project === undefined || !this.kernel.hasHome) return [];
+    return typedBefore(await this.kernel.system(), project);
   }
 
   async safely(act: () => Promise<void> | void): Promise<void> {

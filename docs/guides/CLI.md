@@ -450,6 +450,8 @@ questions and receipts as `run`.
 | Esc, Ctrl-C | stops the task. Once more: leaves |
 | Ctrl-Z | back to the shell, when no task works here. `fg` brings the interface back |
 | Ctrl-O | opens or closes what was changed |
+| Ctrl-G | your words in your own editor |
+| Ctrl-R | what you have typed before with the words of the line in it |
 | PageUp, PageDown | read back and forth |
 | y, n, l | at a question: yes, no, look closer. Enter, pasted text and a key from before the question are no answer |
 
@@ -576,6 +578,15 @@ rights of any other task. The line at the bottom says when the next one begins. 
 another conversation or another project, when the interface closes, after three failures in a row, and when the money or the tokens are used
 up. Nothing goes on in the background: for that there is `cron`.
 
+### Your own editor, and what you have typed before
+
+Ctrl-G gives the terminal to the program that `VISUAL` or `EDITOR` of your shell names, with the words of the line in a file that only you can
+read. When it ends, they stand in the line again and the file is gone. A task goes on meanwhile, and a question of it waits until you are back.
+Without one of the two variables it only says how to set them.
+
+Ctrl-R looks for the words of the line in what you have sent before in this project, newest first and without regard to accents or capital
+letters. The same key again goes further back.
+
 ### Your own keys and your own line
 
 `config/terminal.json` takes `keys` and `line`:
@@ -584,7 +595,7 @@ up. Nothing goes on in the background: for that there is `cron`.
 { "keys": { "cancel": "ctrl+x" }, "line": ["model", "tokens", "money", "time"] }
 ```
 
-The acts are `cancel`, `suspend`, `changes` and `leave`, and `/keys` shows them with their keys. A key is `escape` or `ctrl+` and a letter that a
+The acts are `cancel`, `suspend`, `changes`, `leave`, `editor` and `earlier`, and `/keys` shows them with their keys. A key is `escape` or `ctrl+` and a letter that a
 terminal does not also send for another key. Ctrl-C always stops the task, and once more leaves. `line` names the facts of the head and of the
 line at the bottom, in your order: `project`, `branch`, `mode`, `background`, `model`, `locality`, `tokens`, `money`, `turn`, `time`, `context`.
 A warning, such as a model that is not on this computer, always stands there. A mistake in the file is told with its place, and nothing begins.

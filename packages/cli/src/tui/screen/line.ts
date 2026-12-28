@@ -28,6 +28,10 @@ export interface KeyMeanings {
   leave(): void;
   /** Gives the terminal back to the shell for a while. */
   suspend(): void;
+  /** Gives the words of the line to the person's own editor. */
+  write(): void;
+  /** Puts something that was typed before into the line. */
+  earlier(): void;
   say(text: string | null): void;
   /** Asks the question for its answer when no other key has followed. */
   hold(question: OpenQuestion): void;
@@ -86,9 +90,17 @@ export class MessageLine implements Component, Focusable {
     else if (matchesKey(data, this.#keys.suspend as KeyId)) this.#means.suspend();
     else if (matchesKey(data, this.#keys.changes as KeyId)) this.#means.toggleChanges();
     else if (matchesKey(data, this.#keys.leave as KeyId) && !this.hasDraft) this.#means.leave();
+    else if (this.#is(data, "editor")) this.#means.write();
+    else if (this.#is(data, "earlier")) this.#means.earlier();
     else if (question !== null) this.#atQuestion(question, data);
     else this.#words(data);
     this.lastKeyAt = Date.now();
+  }
+
+  /** An act without a key is never meant. */
+  #is(data: string, act: Act): boolean {
+    const key = this.#keys[act];
+    return key !== "" && matchesKey(data, key as KeyId);
   }
 
   #words(data: string): void {

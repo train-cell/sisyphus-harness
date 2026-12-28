@@ -49,6 +49,8 @@ const ACT_WORDS: Readonly<Record<Act, string>> = {
   suspend: "back to the shell, when no task works here",
   changes: "opens or closes what was changed",
   leave: "leaves, when the line is empty",
+  editor: "opens your words in your own editor (VISUAL or EDITOR)",
+  earlier: "looks for the words of the line in what you have typed before",
 };
 
 function keysText(keys: Readonly<Record<Act, string>>): string {

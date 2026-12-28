@@ -9,8 +9,10 @@ import type { NoticeSetting } from "./notice.ts";
 export const TERMINAL_FILE = "config/terminal.json";
 
 /** The acts that have a key today, in the order of the screen. */
-export const ACTS = ["cancel", "suspend", "changes", "leave"] as const;
+export const ACTS = ["cancel", "suspend", "changes", "leave", "editor", "earlier"] as const;
 export type Act = (typeof ACTS)[number];
+/** Acts that came later. A file from before may have their key for another act, so they give way and have none then. */
+const LATER: readonly Act[] = ["editor", "earlier"];
 
 /** The facts that the lines around the conversation can show today, in the order they have. */
 export const FACTS = [
@@ -46,7 +48,10 @@ export const DEFAULTS: TerminalSettings = {
   reduced_motion: false,
   mouse: true,
   notice: "bell",
-  keys: { cancel: "escape", suspend: "ctrl+z", changes: "ctrl+o", leave: "ctrl+d" },
+  keys: {
+    ...{ cancel: "escape", suspend: "ctrl+z", changes: "ctrl+o", leave: "ctrl+d" },
+    ...{ editor: "ctrl+g", earlier: "ctrl+r" },
+  },
   line: [...FACTS],
 };
 
@@ -77,7 +82,9 @@ const TAKEN: Readonly<Record<string, string>> = {
 export const keyName = (key: string): string =>
   key === "escape"
     ? "Esc"
-    : key.replace(/^ctrl\+(.)$/, (_all, sign: string) => `Ctrl-${sign.toUpperCase()}`);
+    : key === ""
+      ? "no key"
+      : key.replace(/^ctrl\+(.)$/, (_all, sign: string) => `Ctrl-${sign.toUpperCase()}`);
 
 function settingsIn(text: string): TerminalSettings {
   let value: unknown;
@@ -122,8 +129,13 @@ function keysIn(value: unknown): Readonly<Record<Act, string>> {
     if (why !== undefined) throw wrong(`${key} cannot be the key for ${act}: ${why}`);
     keys[act as Act] = key;
   }
+  for (const act of LATER)
+    if (!Object.hasOwn(given, act) && ACTS.some((one) => one !== act && keys[one] === keys[act]))
+      keys[act] = "";
   for (const [index, act] of ACTS.entries()) {
-    const other = ACTS.find((name, at) => at > index && keys[name] === keys[act]);
+    const other = ACTS.find(
+      (name, at) => at > index && keys[act] !== "" && keys[name] === keys[act],
+    );
     if (other !== undefined) throw wrong(`${act} and ${other} both have ${keys[act]}`);
   }
   return keys;

@@ -2,6 +2,7 @@
 import { vi } from "vitest";
 import type { Row } from "../../../src/art/card.ts";
 import type { SeenDesk } from "../../../src/tui/desk.ts";
+import type { Edited } from "../../../src/tui/own-editor.ts";
 import type { Shown } from "../../../src/tui/question.ts";
 import { Screen } from "../../../src/tui/screen/screen.ts";
 import type { Colors } from "../../../src/tui/theme.ts";
@@ -60,6 +61,7 @@ export function fakeDesk(said: string[]): FakeDesk {
       { name: "mode", takes: "[ask | plan]", summary: "what may be done" },
       { name: "έκδοση", takes: "", summary: "a text of the project" },
     ],
+    typed: async () => ["Διόρθωσε τον έλεγχο", "Fix the build", "Τι κάνει ο Έλεγχος;"],
   };
   return desk;
 }
@@ -72,6 +74,8 @@ export interface Opened {
   readonly said: string[];
   /** The shell gives the terminal back. */
   wakes(): void;
+  /** The person's own editor comes to its end. */
+  wrote(end: Edited): void;
 }
 const open: Screen[] = [];
 
@@ -87,6 +91,7 @@ export async function opened(
   const view = new View();
   const desk = fakeDesk(said);
   let again: () => void = () => undefined;
+  let wrote: (end: Edited) => void = () => undefined;
   const screen = new Screen({
     terminal,
     view,
@@ -97,6 +102,14 @@ export async function opened(
       said.push("suspend");
       again = then;
     },
+    // stands in: the person's own editor. `own-editor.test.ts` has a real program in a real terminal.
+    edit: (draft, signal) => {
+      said.push(`edit ${draft}`);
+      signal.addEventListener("abort", () => said.push("the editor is ended"));
+      return new Promise((done) => {
+        wrote = done;
+      });
+    },
     onCrash: (error) => said.push(`crash ${(error as Error).message}`),
   });
   open.push(screen);
@@ -104,7 +117,7 @@ export async function opened(
   screen.start();
   await screen.offer(root);
   await settle(100);
-  return { terminal, screen, view, desk, said, wakes: () => again() };
+  return { terminal, screen, view, desk, said, wakes: () => again(), wrote: (end) => wrote(end) };
 }
 export const settle = (ms = 100) => vi.advanceTimersByTimeAsync(ms);
 

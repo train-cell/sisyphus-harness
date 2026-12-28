@@ -14,8 +14,10 @@ import { startLines } from "../../art/start.ts";
 import { fit, type Look } from "../../show/look.ts";
 import { Answering, HOLD_MS } from "../answering.ts";
 import type { Front, SeenDesk } from "../desk.ts";
+import { Earlier } from "../earlier.ts";
 import type { Facts } from "../facts.ts";
 import { answersOf, vitalsOf } from "../first.ts";
+import type { Edited } from "../own-editor.ts";
 import type { Shown } from "../question.ts";
 import { DEFAULTS, keyName, type Preferences, type TerminalSettings } from "../settings.ts";
 import { activityLine, budgetLine, headLine } from "../strip.ts";
@@ -37,6 +39,8 @@ export interface ScreenOptions {
   readonly onLeave: () => void;
   /** Lets the shell have the terminal, and calls `again` when this program is in front once more. */
   readonly suspend: (again: () => void) => void;
+  /** Lets the person's own editor have the terminal, and gives back what they have written there. */
+  readonly edit: (draft: string, signal: AbortSignal) => Promise<Edited>;
   /** The drawing itself is broken. The terminal has been given back already. */
   readonly onCrash: (error: unknown) => void;
 }
@@ -66,6 +70,13 @@ export class Screen implements Front {
   #isRunning = false;
   /** The shell has the terminal until somebody brings this program back. */
   #isAsleep = false;
+  /** The person's own editor has the terminal. */
+  #editing: { readonly stop: AbortController; readonly over: Promise<void> } | null = null;
+  readonly #sent: string[] = [];
+  readonly #earlier = new Earlier(async () => [
+    ...this.#sent.toReversed(),
+    ...((await this.#desk?.typed()) ?? []),
+  ]);
   #timer: NodeJS.Timeout | null = null;
   #said: string | null = null;
   /** The first screen says how things were when the conversation began. */
@@ -92,6 +103,8 @@ export class Screen implements Front {
         toggleChanges: () => this.toggleChanges(null),
         leave: options.onLeave,
         suspend: () => this.#suspend(),
+        write: () => this.#write(),
+        earlier: () => void this.#recall(),
         say: (text) => {
           this.#said = text;
         },
@@ -121,6 +134,8 @@ export class Screen implements Front {
     this.#startedAt = Date.now();
     this.#isRunning = true;
     this.#tui.start();
+    // A picture that was asked for while the terminal was away is still on the library's list, and with it no other one is drawn.
+    this.#tui.requestRender(true);
     this.#tui.setFocus(this.#line);
     this.changed();
   }
@@ -135,6 +150,8 @@ export class Screen implements Front {
   /** Gives the terminal back as it was. */
   stop(): void {
     this.#isAsleep = false;
+    this.#editing?.stop.abort();
+    this.#editing = null;
     this.#letGo();
     this.#question?.end(null);
   }
@@ -166,6 +183,39 @@ export class Screen implements Front {
     });
   }
 
+  /** A task that works here goes on meanwhile. A question of it waits until the screen is back. */
+  #write(): void {
+    if (!this.#isRunning) return;
+    if (this.#question !== null) {
+      this.#said = "answer the question first";
+      this.changed();
+      return;
+    }
+    const draft = this.#editor.getExpandedText();
+    this.#letGo();
+    const stop = new AbortController();
+    const over = this.#options.edit(draft, stop.signal).then((end) => {
+      // Whoever has ended the program meanwhile does not get the screen back.
+      if (this.#editing?.stop !== stop) return;
+      this.#editing = null;
+      if ("text" in end) this.#editor.setText(visible(end.text));
+      this.start();
+      this.#said = "text" in end ? null : end.why;
+      this.changed();
+    });
+    this.#editing = { stop, over };
+  }
+
+  async #recall(): Promise<void> {
+    const line = this.#editor.getExpandedText();
+    const { text, say } = await this.#earlier.next(line);
+    // Whoever has typed on meanwhile keeps their words.
+    if (this.#editor.getExpandedText() !== line) return;
+    if (text !== null) this.#editor.setText(visible(text));
+    this.#said = say;
+    this.changed();
+  }
+
   /** Names for Tab. They are read again when a project may have other ones. */
   async offer(root: string): Promise<void> {
     const known = (await this.#desk?.completions()) ?? [];
@@ -181,7 +231,9 @@ export class Screen implements Front {
   }
 
   ask = (shown: Shown, signal: AbortSignal): Promise<boolean | null> => {
-    const mine = this.#asked.then(() => this.#askNow(shown, signal));
+    const mine = this.#asked
+      .then(() => this.#editing?.over)
+      .then(() => this.#askNow(shown, signal));
     this.#asked = mine;
     return mine;
   };
@@ -234,6 +286,8 @@ export class Screen implements Front {
 
   /** Ctrl-C from outside: the terminal hands on the key itself. */
   interrupt(): void {
+    // The terminal sends it to every program of this group, and it was typed for the editor.
+    if (this.#editing !== null) return;
     if (!this.#stopTask()) this.#options.onLeave();
   }
 
@@ -248,6 +302,7 @@ export class Screen implements Front {
   #send(text: string, act: (desk: SeenDesk) => Promise<void>): void {
     if (text.trim() === "" || this.#desk === null) return;
     this.#editor.addToHistory(text);
+    this.#sent.push(text);
     this.#scroll.scrollToEnd();
     void act(this.#desk).finally(() => this.changed());
   }
