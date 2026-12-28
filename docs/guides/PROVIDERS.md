@@ -160,6 +160,23 @@ Some networks let nothing out but through a proxy, and sign what comes back with
 `certificates` is a file with certificates (PEM): a whole path, or a name in `config/`. They count beside those of the system. Only you may be able to
 change the two files.
 
+When the proxy wants a password, store it in the kernel under a name of your choice, and write the name into the file, never the password itself:
+
+<!-- check: help it asks for a password -->
+```bash
+sisyphus key set corp-proxy
+```
+
+<!-- check: parse -->
+```json
+{ "proxy": "http://proxy.company.example:3128", "user": "maria", "password_key": "corp-proxy" }
+```
+
+The kernel sends it to the proxy with each request (`Basic`), in the clear, as every such proxy wants it: whoever can listen between you and the proxy
+can read it, so take no password that opens anything else. Requests to providers and the export of a trace work with it. Pages, searches and the radar
+do not: they come from programs that never get a key, so they ask nothing of such a proxy and say why. A password that a program prints
+(`key command`) does not count here, and other ways to sign in at a proxy (NTLM, Kerberos) are not there.
+
 - **What goes through it:** every request to a provider on another computer, an [export of a trace](TRACES.md), the pages and searches of the tool
   [`web`](WEB.md), the pages of the [browser](BROWSER.md) and the release pages of the [radar](EVOLVE.md#ideas-from-outside). A way is asked for with `CONNECT`, so the proxy hears where a request goes and, with
   https, nothing of what is said. Chromium asks the system which certificates count, and not this file.
@@ -168,7 +185,7 @@ change the two files.
 - **The rules for pages stay.** The name of a page is looked up here, every address behind it is judged as always, and the proxy is asked for exactly that
   address. In a network that cannot look up names of the outside no page opens. Providers and the radar work there, because their addresses are ones that
   you have written yourself or that stand in a list of the program, and the proxy gets them by name.
-- **Not there yet:** a proxy that wants a password, and one for tool servers over HTTP (`config/mcp.json`). These go out directly.
+- **Not there yet:** tool servers over HTTP (`config/mcp.json`) at which you have not signed in. These go out directly.
 
 `HTTPS_PROXY` and its relatives in your environment are not used. `sisyphus doctor` says when one of them is set, or what your file does.
 

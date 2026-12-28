@@ -101,6 +101,14 @@ def test_a_proxy_that_never_answers_is_not_waited_for_without_an_end(home: Path)
         "[]",
         '{"proxy": "http://127.0.0.1:1", "proxy": "http://127.0.0.1:2"}',
         {"proxy": "http://127.0.0.1:1", "user": "me"},
+        {"proxy": "http://127.0.0.1:1", "password_key": "corp-proxy"},
+        {"user": "me", "password_key": "corp-proxy"},
+        {"proxy": "http://127.0.0.1:1", "user": "me:tide", "password_key": "corp-proxy"},
+        {"proxy": "http://127.0.0.1:1", "user": "me\ntide", "password_key": "corp-proxy"},
+        {"proxy": "http://127.0.0.1:1", "user": "", "password_key": "corp-proxy"},
+        {"proxy": "http://127.0.0.1:1", "user": "\u03bc" * 129, "password_key": "corp-proxy"},
+        {"proxy": "http://127.0.0.1:1", "user": "me", "password_key": "The tide!"},
+        {"proxy": "http://127.0.0.1:1", "names": "nobody"},
         {"proxy": "http://" + "me:tide" + "@127.0.0.1:1"},
         {"proxy": "https://127.0.0.1:1"},
         {"proxy": "http://127.0.0.1"},
@@ -125,6 +133,17 @@ def test_a_file_that_does_not_count_stops_the_radar(home: Path, file: object) ->
     assert refused.value.code == "ERR_SETTINGS_INVALID"
     assert "config/network.json" in str(refused.value)
     assert "tide" not in str(refused.value)
+
+
+def test_a_proxy_that_wants_a_password_is_not_asked_because_the_radar_has_none(home: Path) -> None:
+    with FeedSite() as site, a_proxy_to(site.port) as proxy:
+        person = {"user": "Μαρία", "password_key": "corp-proxy", "names": "proxy"}
+        network(home, {"proxy": proxy.address, **person})
+        with pytest.raises(EvolveFailure) as refused:
+            read(home)
+        assert refused.value.code == "ERR_FEED_PROXY"
+        assert "only the kernel has it" in str(refused.value)
+        assert proxy.heads == []
 
 
 def test_a_file_that_others_can_change_does_not_count(home: Path) -> None:

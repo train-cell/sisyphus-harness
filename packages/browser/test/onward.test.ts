@@ -131,6 +131,24 @@ it("does not go around a proxy that says no, that is not there or that says noth
   }
 });
 
+it("asks nothing of a proxy that wants a password, and goes to this computer all the same", async () => {
+  const port = await site();
+  const { heard, proxy } = await proxyTo(port);
+  const { door, refused } = await doorWith(
+    { "shop.example": PUBLIC },
+    { proxy: { ...proxy, wantsPassword: true } },
+  );
+  await expect(get(door, "http://shop.example/")).resolves.toMatchObject({ status: 403 });
+  await expect(get(door, `http://127.0.0.1:${port}/`)).resolves.toMatchObject({ status: 200 });
+  expect(heard).toEqual([]);
+  expect(refused).toMatchObject([
+    {
+      target: "shop.example:80",
+      reason: expect.stringMatching(/wants a password.*only the kernel/),
+    },
+  ]);
+});
+
 it("waits neither for a proxy that says a letter now and then nor for one that never stops", async () => {
   const slow = await listening(
     createTcp((client) => {

@@ -7,7 +7,12 @@ import { isIP, type Socket } from "node:net";
 export interface CompanyProxy {
   readonly host: string;
   readonly port: number;
+  /** It wants a password, and this process never has one. So it is not asked, and nobody goes around it. */
+  readonly wantsPassword?: boolean;
 }
+
+export const NO_PASSWORD =
+  "the proxy of config/network.json wants a password, and only the kernel has it, for what it sends itself";
 
 /** An answer to `CONNECT` has a few lines. */
 const MOST_HEAD = 8 << 10;

@@ -20,7 +20,7 @@ import {
 } from "node:http";
 import { type AddressInfo, connect, isIP, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
-import { askWay, type CompanyProxy } from "./onward.ts";
+import { askWay, type CompanyProxy, NO_PASSWORD } from "./onward.ts";
 import { type Allowed, decideAddress, decideHost, hostOf, isHere } from "./policy.ts";
 
 /** Every address that a name stands for. */
@@ -279,6 +279,7 @@ export class Door {
   async #reach(address: string, port: number, target: string): Promise<Socket | null> {
     const { proxy } = this.#options;
     if (proxy === undefined || isHere(address)) return this.#dial(address, port);
+    if (proxy.wantsPassword === true) throw this.#refuse(target, NO_PASSWORD);
     const socket = await this.#dial(proxy.host, proxy.port);
     if (socket === null)
       throw this.#refuse(target, "the proxy of config/network.json does not answer");
