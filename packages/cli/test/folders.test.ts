@@ -145,7 +145,7 @@ describe("the question about a folder", () => {
 
   it("Ctrl-C at the question begins nothing and decides nothing", async () => {
     const model = await projectWith({ "package.json": PACKAGE });
-    const before = await newest().catch(() => null);
+    const before = await newest().catch(() => null); // intentionally ignored: there may be no run yet
     const stop = new AbortController();
     const ran = await shop.cli(EDITS, {
       ...person([
@@ -161,7 +161,8 @@ describe("the question about a folder", () => {
     expect(ran.screen).toContain(EN.nothingBegun);
     expect(mine()).toBeUndefined();
     expect(model.player.requests).toHaveLength(0);
-    expect(await newest().catch(() => null)).toBe(before);
+    const after = await newest().catch(() => null); // intentionally ignored: and none after it
+    expect(after).toBe(before);
   });
 
   it("asks again when a script has changed, and not when something else of the file has", async () => {

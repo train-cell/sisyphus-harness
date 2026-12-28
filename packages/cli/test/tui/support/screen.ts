@@ -2,12 +2,12 @@
 import { vi } from "vitest";
 import type { Row } from "../../../src/art/card.ts";
 import type { Language } from "../../../src/history/language.ts";
+import type { Colors } from "../../../src/show/palette.ts";
 import type { SeenDesk } from "../../../src/tui/desk.ts";
 import type { Edited } from "../../../src/tui/own-editor.ts";
 import type { Said, Shown } from "../../../src/tui/question.ts";
 import { Screen } from "../../../src/tui/screen/screen.ts";
 import { DEFAULTS } from "../../../src/tui/settings.ts";
-import type { Colors } from "../../../src/tui/theme.ts";
 import { View } from "../../../src/tui/view.ts";
 import { columnsOf } from "./emulator.ts";
 import { facts } from "./facts.ts";

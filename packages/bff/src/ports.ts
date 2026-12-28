@@ -15,6 +15,7 @@ import type {
   FileChange,
   MessageMode,
   NewRun,
+  OrderView,
   Run,
   UnreadWords,
 } from "./wire.ts";
@@ -54,6 +55,18 @@ export interface SiteModels {
   readonly providers: readonly SiteProviderView[];
   readonly routing: unknown;
   readonly ask_ports: readonly number[];
+  /** The second names that the person has given models, by their letters. */
+  readonly aliases: readonly SiteAlias[];
+  /** Why the file of the names cannot be read. The models are there all the same. */
+  readonly aliases_problem: string | null;
+}
+
+export interface SiteAlias {
+  readonly name: string;
+  /** `provider/model`. */
+  readonly model: string;
+  /** This model is not set up any more, and the name waits for it. */
+  readonly is_gone: boolean;
 }
 
 export interface SiteProviderWrite {
@@ -195,6 +208,8 @@ export interface SiteNight {
   readonly code: string | null;
   /** One sentence for the person. */
   readonly said: { readonly en: string; readonly el: string };
+  /** What the same night did about unused skills and notes that say something twice, when that is new. */
+  readonly curated?: { readonly en: string; readonly el: string };
   readonly steps: readonly SiteNightStep[];
 }
 
@@ -302,6 +317,7 @@ export interface SiteNetworkRow {
     | "feeds"
     | "allowed_hosts"
     | "stored_computers"
+    | "repository"
     | "home_network"
     | "this_computer";
   readonly canBeOff: boolean;
@@ -956,6 +972,12 @@ export interface Ports {
     written: readonly string[],
     signal: AbortSignal,
   ) => Promise<readonly FileChange[]>;
+  /** In which order a person reads these changes. The first question makes the index of the project, so it can take a while. */
+  readonly order?: (
+    run: Run,
+    files: readonly FileChange[],
+    signal: AbortSignal,
+  ) => Promise<OrderView>;
   /** Only a person at a terminal may allow what this run asks for. A script can sign in here, because it can read a code. */
   readonly needsTerminal: (run: Run) => boolean;
   /** How the program is called in a terminal, for the lines that the page offers to copy. */

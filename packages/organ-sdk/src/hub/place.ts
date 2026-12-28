@@ -9,7 +9,8 @@ import { canonicalJson } from "../cases.ts";
 import { OrganError, type OrganErrorCode } from "../errors.ts";
 import { MANIFEST_FILE, MOST_BYTES, MOST_FILES, readOwn } from "../files.ts";
 import { loadSource, type Plugin } from "../plugin.ts";
-import { refuseFindings, scanValue } from "../scan.ts";
+import { refuseFindings } from "../scan.ts";
+import { unseenIn } from "../strangers.ts";
 import { type Concern, concernsOf, inText } from "./concerns.ts";
 import { type HubIndex, INDEX_FILE, type Listed, readIndex, type Withdrawn } from "./index-file.ts";
 import { withdrawalOf } from "./newer.ts";
@@ -175,7 +176,7 @@ function seen(place: Place, listed: Listed | null, known: readonly string[]): Se
   try {
     if (listed !== null) mustHaveNoLink(place.folder, listed.folder);
     plugin = loadSource(folder);
-    refuseFindings(scanValue(MANIFEST_FILE, plugin.manifest));
+    refuseFindings(unseenIn(plugin));
   } catch (error) {
     const stopped = stopAt(error);
     return { folder, listed, plugin: null, stopped, concerns: [], withdrawn: null };

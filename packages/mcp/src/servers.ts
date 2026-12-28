@@ -52,6 +52,8 @@ export interface McpServersOptions extends Judges {
   readonly off?: readonly string[];
   /** The way to a server with an address when it is not the direct one: the kernel carries the messages where the person has signed in. */
   readonly wayTo?: (settings: HttpSettings) => Promise<Fetch | null>;
+  /** How a message leaves this program where the person has not signed in. Absent: directly. */
+  readonly send?: Fetch;
 }
 
 export interface ServerStatus {
@@ -98,6 +100,7 @@ export class McpServers {
       const place: ConnectionPlace = {
         project: contract.project.root,
         homes,
+        ...(options.send === undefined ? {} : { send: options.send }),
         ...(options.wayTo === undefined || settings.kind !== "http"
           ? {}
           : { wayTo: () => wayTo(settings) }),

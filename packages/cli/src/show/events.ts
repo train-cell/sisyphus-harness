@@ -10,6 +10,7 @@ import { duration, fit, hung, type Look } from "./look.ts";
 import { nearIn, nearText } from "./near.ts";
 import { checkLine } from "./receipt.ts";
 import { reviewLine } from "./reviewed.ts";
+import { exact } from "./spoken.ts";
 import { boardLine, helperLine } from "./team.ts";
 
 export type RunEvent = ContractTypes["RunEvent"];
@@ -18,12 +19,17 @@ type Payload = { readonly [name: string]: JsonValue | undefined };
 /** The kernel has asked, and nobody can answer in time. */
 export const NOT_ALLOWED = "not allowed, because nobody is here";
 
+/** What the result of a call says that nobody was here to allow (`run/ask.ts` of the tools). */
+const NOBODY_ALLOWED: ReadonlySet<string> = new Set(["ERR_APPROVAL_DENIED", "ERR_NOBODY_TO_ASK"]);
+
 export class EventLines {
   readonly #output: Output;
   readonly #look: Look;
   readonly #isElsewhere: boolean;
   /** Text of the model is being written, and its line has no end yet. */
   #isInText = false;
+  /** So many calls have been told with their reason, because nobody is here to allow them. The result of each has only a code. */
+  #told = 0;
 
   /**
    * `isElsewhere` is false for whoever works on the run too. Its notes say already that another model takes the task over, and that nobody
@@ -63,10 +69,17 @@ export class EventLines {
     const payload = said as Payload;
     const { width, bad, warn, quiet } = this.#look;
     switch (type) {
-      case "tool_start":
-        return fit(`· ${textOf(payload.summary) || textOf(payload.tool)}`, width);
+      case "tool_start": {
+        const call = fit(textOf(payload.summary) || textOf(payload.tool), width - 2);
+        // What a command is, a screen reader reads sign by sign.
+        return `· ${this.#look.speaks === true ? exact(call) : call}`;
+      }
       case "tool_result": {
         if (payload.ok === true) return null;
+        if (this.#told > 0 && NOBODY_ALLOWED.has(textOf(payload.code))) {
+          this.#told -= 1;
+          return null;
+        }
         return bad(fit(`✗ ${textOf(payload.tool)}: ${textOf(payload.code) || "failed"}`, width));
       }
       case "diff_preview":
@@ -74,6 +87,7 @@ export class EventLines {
       case "approval_needed":
         // Whole, because a person who wants to allow it the next time needs all of it.
         if (payload.nobody_here === true) {
+          this.#told += 1;
           if (!this.#isElsewhere) return null;
           const by = textOf(payload.asked_by);
           const what = visible(textOf(payload.summary));

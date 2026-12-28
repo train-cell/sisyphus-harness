@@ -49,7 +49,7 @@ export async function guess(desk: Desk, [typed, ...more]: readonly string[]): Pr
   if (more.length > 0 || !["on", "off", undefined].includes(typed))
     throw new UsageError(words.takes);
   const isOn = typed === undefined ? !desk.view.guesses : typed === "on";
-  await rememberTerminal(desk.kernel.appHome, "guess", isOn);
+  await desk.inTurnOfFile(() => rememberTerminal(desk.kernel.appHome, "guess", isOn));
   desk.view.guesses = isOn;
   if (!isOn) desk.dropGuess();
   desk.view.note(isOn ? words.on : words.off);

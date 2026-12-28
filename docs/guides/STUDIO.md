@@ -53,6 +53,10 @@ each one is told in both languages.
 comes out of the record of the run and never out of the words of the model. A file that a command wrote is not in it, because a command does not say what it
 writes: the changes below show it. A helper has a run and a list of its own.
 
+**The order of the changes.** The changes stand in the order of their names. "First what others use" puts the files first that other files of the project
+use, the most used first, because a mistake there reaches the furthest, and last what a program writes, such as a lock file: the same order as
+`check-changes --files` in the terminal. The first time it makes the index of the project, which can take half a minute. The browser keeps the choice.
+
 **Names.** The bar of a run has the name of its conversation, and a button that gives it one, changes it or takes it away. The same name stands in the
 history, in the list of the first page, in the palette, on the phone and in `sessions` of the terminal ([source](../../apps/web/src/run/conversation.tsx)).
 
@@ -219,6 +223,9 @@ lines here: what it does, its default, its cost and the way back. A line with no
 - **Default** (Προεπιλογή): The default model is the one of a run that names none. Without a default, each run has to name its model. — Το προεπιλεγμένο μοντέλο είναι για όποια εκτέλεση δεν λέει μοντέλο. Αν δεν έχεις διαλέξει κανένα, κάθε εκτέλεση πρέπει να λέει το δικό της.
 - **Cost** (Κόστος): A measurement of a model sends real requests, so with a paid model it costs money. The page starts none: it shows the command for the terminal. — Η μέτρηση ενός μοντέλου στέλνει πραγματικά αιτήματα, οπότε με ένα μοντέλο επί πληρωμή κοστίζει χρήματα. Η σελίδα δεν ξεκινά καμία: δείχνει την εντολή για το τερματικό.
 - **Way back** (Πώς γυρίζει πίσω): Make the model from before the default again. After a key is removed, its provider cannot be used until you save a new one. — Κάνε ξανά προεπιλογή το προηγούμενο μοντέλο. Αν σβήσεις ένα κλειδί, ο πάροχός του δεν χρησιμοποιείται ώσπου να αποθηκεύσεις άλλο.
+
+Beside a model stand its second names, which you give it in the terminal with `models alias`. A name whose model is gone is said, and so is a file of names
+that cannot be read: neither takes a model away from the page.
 
 ### Profiles (Προφίλ) — `/settings/profiles`
 - **What it does** (Τι κάνει): Shows the profile of each model: how the harness works best with it, and which run has proved that. — Δείχνει το προφίλ κάθε μοντέλου: πώς δουλεύει καλύτερα το harness μαζί του, και ποια εκτέλεση το απέδειξε.

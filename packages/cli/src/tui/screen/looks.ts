@@ -30,13 +30,17 @@ export function markdownLook(theme: Theme): MarkdownTheme {
   };
 }
 
-export const editorLook = ({ quiet, amber, strong }: Theme): EditorTheme => ({
-  borderColor: quiet,
-  selectList: {
-    selectedPrefix: amber,
-    selectedText: strong,
-    description: quiet,
-    scrollInfo: quiet,
-    noMatch: quiet,
-  },
-});
+/** The line for words lives as long as the screen, and `/theme` can change the colors meanwhile. */
+export function editorLook(now: () => Theme): EditorTheme {
+  const quiet = (text: string) => now().quiet(text);
+  return {
+    borderColor: quiet,
+    selectList: {
+      selectedPrefix: (text) => now().amber(text),
+      selectedText: (text) => now().strong(text),
+      description: quiet,
+      scrollInfo: quiet,
+      noMatch: quiet,
+    },
+  };
+}

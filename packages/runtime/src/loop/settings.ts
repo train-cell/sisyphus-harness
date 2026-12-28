@@ -19,6 +19,8 @@ export interface RunSettings {
   readonly graceMs: number;
   /** Answers in a row that may be refused, each for another reason, before the run gives up. */
   readonly maxRefusedAnswers: number;
+  /** Calls in a row that may be refused by a rule or for want of a yes. Null: somebody is here who can say yes, so there is no end to them. */
+  readonly maxRefusedCalls: number | null;
   /** Answers that a reader (`StreamWatch`) may stop in one run. After that it reads along no more. */
   readonly maxStoppedAnswers: number;
 }
@@ -32,6 +34,7 @@ export const DEFAULT_SETTINGS: RunSettings = {
   patience: DEFAULT_PATIENCE,
   graceMs: 5_000,
   maxRefusedAnswers: 5,
+  maxRefusedCalls: null,
   maxStoppedAnswers: 3,
 };
 

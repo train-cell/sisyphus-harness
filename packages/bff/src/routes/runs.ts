@@ -97,11 +97,12 @@ export function runRoutes(app: App, server: Server): void {
             return runs;
           },
         ).then(({ shown, has_more }) => ({ shown, has_more, next_cursor: null }));
+    const shown = await accounts.mark(page.shown);
     const names: Record<string, string> = {};
-    for (const { project_id: id, run_id } of page.shown)
+    for (const { project_id: id, run_id } of shown)
       names[id] ??= await projects.ofRun(session, id, run_id);
     const list: RunList = {
-      runs: await withConversation(server, await accounts.mark(page.shown)),
+      runs: await withConversation(server, shown),
       has_more: page.has_more,
       next_cursor: page.next_cursor,
       projects: names,

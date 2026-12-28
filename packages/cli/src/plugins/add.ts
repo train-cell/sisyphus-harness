@@ -15,6 +15,7 @@ import {
   OrganError,
   type OrganManifest,
   type PermissionName,
+  type Plugin,
   runnable,
 } from "@harness/organ-sdk";
 import {
@@ -34,13 +35,23 @@ import { EXIT, type ExitCode } from "../exit.ts";
 import { shortChange } from "../history/about.ts";
 import { languageOf } from "../history/language.ts";
 import { hasPerson } from "../io.ts";
+import { wrapped } from "../show/look.ts";
 import { everySignInALine } from "../show/signs.ts";
 import { candidateOf, openChange, proposeAddition } from "./add-gate.ts";
 import { type AddWords, addWords, grantText, shownText } from "./add-words.ts";
+import { changedText } from "./changed-text.ts";
+import { getWords } from "./get-words.ts";
 import { chosenIn, namesLike, whyNoPlace } from "./hub.ts";
 import { concernText, hubWords, numberLines } from "./hub-words.ts";
 import { withoutOrders } from "./repeat.ts";
-import { inTheStore, referenceOf, type Standing, standingIn } from "./standing.ts";
+import {
+  type From,
+  inTheStore,
+  type Live,
+  referenceOf,
+  type Standing,
+  standingIn,
+} from "./standing.ts";
 import { takeText, textIn } from "./texts.ts";
 import {
   checkWithKit,
@@ -49,19 +60,46 @@ import {
   type StoredVersion,
   storedVersion,
 } from "./version.ts";
+import { whatChanged } from "./what-changed.ts";
 
 /** As the manifest of the store takes it: an SPDX expression (`ArtifactOrigin`). */
 const LICENSE = /^[A-Za-z0-9.+() -]{1,128}$/;
 
+/** What is to be added, and from where. */
+export interface Wish {
+  /** As the person has written it. */
+  readonly typed: string;
+  readonly folder: string;
+  /** Which plugin of a place with an index. */
+  readonly name: string | undefined;
+  /** Null: from a folder of the person. */
+  readonly from: From | null;
+  /** The folder is there also afterwards, so the person can try the plugin out of it. */
+  readonly isKept: boolean;
+  /** `plugin update NAME`: only this plugin, with the rights that it has, and with what is different above the question. */
+  readonly update?: { readonly id: string; readonly live: Live };
+}
+
 export async function addFolder(invocation: Invocation): Promise<ExitCode> {
+  const { given, io } = invocation;
+  const [typed = "", said] = given.places;
+  const folder = resolve(io.cwd, typed);
+  const name = said?.normalize("NFC");
+  return addFrom(invocation, { typed, folder, name, from: null, isKept: true });
+}
+
+export async function addFrom(
+  invocation: Invocation,
+  { typed, folder: place, name, from, isKept, update }: Wish,
+): Promise<ExitCode> {
   const { given, io, output, kernel, look } = invocation;
   const [words, hub] = [addWords(languageOf(io.env)), hubWords(languageOf(io.env))];
-  const [typed = "", said] = given.places;
-  const name = said?.normalize("NFC");
-  const place = resolve(io.cwd, typed);
+  const got = getWords(languageOf(io.env));
   let folder = place;
   const refuse = (code: string, text: string): ExitCode => {
-    output.result({ refused: code, folder }, () => look.warn(text));
+    // A folder of a fetch is gone when somebody reads this.
+    const where = from === null ? { folder } : from;
+    output.result({ refused: code, ...where }, () => look.warn(text));
     return EXIT.invalidRequest;
   };
   const no = await whyNoPlace(hub, words, typed, place, kernel.appHome);
@@ -70,6 +108,9 @@ export async function addFolder(invocation: Invocation): Promise<ExitCode> {
   if (name === undefined && existsSync(join(place, INDEX_FILE)))
     return refuse("ERR_NO_NAME", hub.needsName);
   let license = typeof given.options.license === "string" ? given.options.license.trim() : "";
+  // An update of a place without an index stays with the licence that the person has named for it.
+  if (license === "" && update !== undefined && name === undefined)
+    license = update.live.license ?? "";
   // An index names one, and the person sees it above the question. Without an index only the person can.
   if (!LICENSE.test(license) && !(license === "" && name !== undefined))
     return refuse("ERR_LICENSE", words.licence);
@@ -77,7 +118,7 @@ export async function addFolder(invocation: Invocation): Promise<ExitCode> {
   /** The version as the store would take it. The pin is what the look sees: a folder that is another one by then is refused. */
   const admit = (pin: string, rights: readonly PermissionName[]) => {
     const said = approveRights(admitStranger(folder, { pin, origin: "imported", license }), rights);
-    const reference = referenceOf(pin);
+    const reference = referenceOf(pin, from);
     const version = runnable(said);
     return { version, stored: storedVersion(version, { kind: "imported", reference, license }) };
   };
@@ -98,11 +139,22 @@ export async function addFolder(invocation: Invocation): Promise<ExitCode> {
     const { manifest, pin } = plugin;
     if (isKeptName(manifest.organ_id))
       return refuse("ERR_PART_NAME", words.ours(manifest.organ_id));
-    const allowed = rightsAsked(given.options.rights, manifest);
+    if (update !== undefined && manifest.organ_id !== update.id)
+      return refuse("ERR_OTHER_PLUGIN", got.otherName(manifest.organ_id, update.id));
+    const allowed =
+      update !== undefined && given.options.rights === undefined
+        ? rightsKept(update.live.manifest, manifest)
+        : rightsAsked(given.options.rights, manifest);
     const { version, stored } = admit(pin, allowed);
     const standing = await standingIn(store, system, kernel.appHome, manifest.organ_id);
-    const refusal = whyNot(words, standing, stored, version.manifest);
-    if (refusal !== null) return refuse(refusal.code, refusal.text);
+    const changed =
+      update === undefined ? null : whatChanged(update.live, { manifest, files: filesOf(plugin) });
+    const refusal = whyNot(words, standing, stored, version);
+    if (refusal !== null) {
+      if (changed !== null && refusal.code !== "ERR_SAME_VERSION")
+        output.note(changedText(got, words, changed, [], look.width));
+      return refuse(refusal.code, refusal.text);
+    }
     const open = await openChange(system, manifest.organ_id);
     // A command that was killed is gone on with. A change that is on its way already has nothing left that this command does.
     if (open !== null && (open.candidate_id !== candidateOf(stored) || !open.isBeforeTheGate))
@@ -131,10 +183,14 @@ export async function addFolder(invocation: Invocation): Promise<ExitCode> {
     }
 
     const step = live === null ? null : newsOf(live, { manifest, pin }).step;
+    const asksMore = [...new Set(manifest.permissions.map(({ permission }) => permission))].filter(
+      (one) => !allowed.includes(one),
+    );
     output.note(
       [
+        ...(changed === null ? [] : [changedText(got, words, changed, asksMore, look.width), ""]),
         shownText(words, {
-          ...{ manifest, pin, license, allowed },
+          ...{ manifest, pin, license, allowed, from },
           ...{ live: live?.manifest ?? null, width: look.width },
         }),
         // A newer version is what everybody expects here. Any other one is told, because the person decides about that too.
@@ -143,6 +199,7 @@ export async function addFolder(invocation: Invocation): Promise<ExitCode> {
           : [look.warn(`! ${hub.news(step, live.manifest.version)}`)]),
         ...numbers,
         ...concernText(hub, concerns, look.width),
+        ...(update === undefined ? [] : [wrapped(got.wayBack(manifest.organ_id), look.width)]),
       ].join("\n"),
     );
     if (!hasPerson(io)) throw new PersonNeeded(words.nobody);
@@ -153,7 +210,7 @@ export async function addFolder(invocation: Invocation): Promise<ExitCode> {
     const proposed = await proposeAddition(system, kernel.appHome, {
       // The yes is for the folder as it was looked at: if it has changed since, nothing is stored.
       ...{ version: admit(pin, allowed).stored, live: live?.sha256 ?? null },
-      ...{ pin, license, rights: allowed },
+      ...{ pin, license, rights: allowed, from },
     });
     if (!proposed.passed) {
       const { code, reasons } = proposed;
@@ -169,8 +226,10 @@ export async function addFolder(invocation: Invocation): Promise<ExitCode> {
       return EXIT.failedCheck;
     }
     const { candidate_id } = proposed;
-    output.result({ added: true, organ_id, candidate: candidate_id, in_use: false, concerns }, () =>
-      words.stored(organ_id, shortChange(candidate_id), given.options.rights),
+    const told = { added: true, organ_id, candidate: candidate_id, in_use: false, concerns };
+    const more = { ...(from === null ? {} : { from }), ...(changed === null ? {} : { changed }) };
+    output.result(from === null ? told : { ...told, ...withoutOrders(more) }, () =>
+      words.stored(organ_id, shortChange(candidate_id), given.options.rights, isKept ? null : from),
     );
     return EXIT.success;
   } catch (error) {
@@ -179,12 +238,21 @@ export async function addFolder(invocation: Invocation): Promise<ExitCode> {
   }
 }
 
+/** An update gives no right that the version in use does not have. The names come in the order of the new one. */
+const rightsKept = (was: OrganManifest, is: OrganManifest): PermissionName[] => {
+  const had = new Set(was.permissions.map(({ permission }) => permission));
+  return rightsAsked(undefined, is).filter((name) => had.has(name));
+};
+
+const filesOf = ({ files }: Plugin): ReadonlyMap<string, Uint8Array> =>
+  new Map(files.map(({ path, bytes }) => [path, bytes]));
+
 /** What the store and the gate would refuse after a yes. A question whose yes changes nothing is none, so it is said before. */
 function whyNot(
   words: AddWords,
   standing: Standing,
   { manifest: { artifact_id, sha256 } }: StoredVersion,
-  fresh: OrganManifest,
+  version: Plugin,
 ): { readonly code: string; readonly text: string } | null {
   switch (standing.is) {
     case "new":
@@ -198,9 +266,14 @@ function whyNot(
     case "live": {
       if (standing.sha256 === sha256)
         return { code: "ERR_SAME_VERSION", text: words.same(artifact_id) };
+      const fresh = version.manifest;
       const found = differs(standing.manifest, fresh);
       const isOther = found.others.length > 0;
-      if (!isOther && found.more.length === 0 && found.gone.length === 0) return null;
+      const others = otherFiles(standing.files, filesOf(version));
+      if (!isOther && found.more.length === 0 && found.gone.length === 0)
+        return others.length === 0
+          ? null
+          : { code: "ERR_MORE_RIGHTS", text: words.otherFiles(artifact_id, others.join(", ")) };
       return {
         code: isOther ? "ERR_OTHER_PLUGIN" : "ERR_MORE_RIGHTS",
         text: otherText(words, standing.manifest, fresh, found),
@@ -208,6 +281,16 @@ function whyNot(
     }
   }
 }
+
+/** The gate takes a new version only with the same tools and the same cases for its tests (`rights.rs` in the store of the kernel). */
+const SAME_FILES = ["tools.json", "cases.json"];
+const otherFiles = (
+  was: ReadonlyMap<string, Uint8Array>,
+  is: ReadonlyMap<string, Uint8Array>,
+): string[] =>
+  SAME_FILES.filter(
+    (path) => !Buffer.from(was.get(path) ?? []).equals(is.get(path) ?? new Uint8Array()),
+  );
 
 function otherText(
   words: AddWords,

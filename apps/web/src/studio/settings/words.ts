@@ -101,6 +101,12 @@ export const useSettingsWords = wordsOf(
       no: "No",
       profileNote:
         "A profile says how the harness works best with a model, and it comes from measuring the model. A measurement sends real requests, so with a paid model it costs money. Type this in the terminal to measure one:",
+      alsoCalled: (names: string) => `Also called ${names}`,
+      nameWaits: (name: string, model: string) =>
+        `The name ${name} waits for ${model}, which is not here any more`,
+      namesBroken: "The second names cannot be read",
+      namesAbout:
+        "A model can have a second name that is shorter to type. You give it one in the terminal:",
       defaultChoose: "Default model",
       defaultAbout: "The default is used when a run does not name a model.",
       defaultNow: (model: string) => `Now: ${model}`,
@@ -211,6 +217,7 @@ export const useSettingsWords = wordsOf(
           feeds: "Public lists of releases",
           allowed_hosts: "Only the hosts that you allow in a run",
           stored_computers: "Only the computers that you have stored as a place",
+          repository: "Only the address of the repository that you name",
           home_network: "Phones in your home network come to it",
           this_computer: "This computer only",
         },
@@ -252,6 +259,12 @@ export const useSettingsWords = wordsOf(
             sends:
               "The harness sends nothing out here. But such a program is made by somebody else and works like any program of yours: the harness does not hold it back.",
             off: "Take the server out on the page of the tool servers.",
+          },
+          plugin_address: {
+            title: "Plugins from an address",
+            sends:
+              "The address that you name, to its own server, after your yes. Git on this computer asks for it without your settings and passwords. With an address of ssh your agent answers for you. `plugin updates` and `plugin update` ask there again, and only when you call them.",
+            off: "Do not run the command. What has come stays until you take the plugin out.",
           },
           model_facts: {
             title: "Questions about a local model",
@@ -1209,6 +1222,11 @@ export const useSettingsWords = wordsOf(
       no: "Όχι",
       profileNote:
         "Το προφίλ λέει πώς δουλεύει καλύτερα το harness με ένα μοντέλο, και βγαίνει από μια μέτρηση. Η μέτρηση στέλνει πραγματικά αιτήματα, οπότε με ένα μοντέλο επί πληρωμή κοστίζει χρήματα. Για να μετρήσεις ένα, γράψε αυτό στο τερματικό:",
+      alsoCalled: (names) => `Λέγεται και ${names}`,
+      nameWaits: (name, model) => `Το όνομα ${name} περιμένει το ${model}, που δεν είναι πια εδώ`,
+      namesBroken: "Τα δεύτερα ονόματα δεν διαβάζονται",
+      namesAbout:
+        "Ένα μοντέλο μπορεί να έχει και δεύτερο όνομα, πιο σύντομο για το πληκτρολόγιο. Του το δίνεις στο τερματικό:",
       defaultChoose: "Προεπιλεγμένο μοντέλο",
       defaultAbout: "Χρησιμοποιείται όταν μια εκτέλεση δεν λέει ποιο μοντέλο θέλει.",
       defaultNow: (model) => `Τώρα: ${model}`,
@@ -1322,6 +1340,7 @@ export const useSettingsWords = wordsOf(
           feeds: "Δημόσιες λίστες με νέες εκδόσεις",
           allowed_hosts: "Μόνο τους διακομιστές που επιτρέπεις σε μια εκτέλεση",
           stored_computers: "Μόνο τους υπολογιστές που έχεις αποθηκεύσει ως θέση",
+          repository: "Μόνο τη διεύθυνση του αποθετηρίου που ονομάζεις",
           home_network: "Τηλέφωνα στο δίκτυο του σπιτιού σου, που έρχονται σε αυτό",
           this_computer: "Μόνο αυτόν τον υπολογιστή",
         },
@@ -1363,6 +1382,12 @@ export const useSettingsWords = wordsOf(
             sends:
               "Εδώ το harness δεν στέλνει τίποτα έξω. Όμως ένα τέτοιο πρόγραμμα το έφτιαξε κάποιος άλλος και δουλεύει όπως κάθε πρόγραμμά σου: το harness δεν το περιορίζει.",
             off: "Βγάλε τον διακομιστή από τη σελίδα των διακομιστών εργαλείων.",
+          },
+          plugin_address: {
+            title: "Πρόσθετα από μια διεύθυνση",
+            sends:
+              "Τη διεύθυνση που ονομάζεις, στον δικό της διακομιστή, αφού πεις ναι. Τη ζητά το git αυτού του υπολογιστή, χωρίς τις ρυθμίσεις και τους κωδικούς σου. Σε διεύθυνση ssh απαντά για σένα ο agent των κλειδιών σου. Οι εντολές `plugin updates` και `plugin update` ρωτούν ξανά εκεί, και μόνο όταν τις τρέξεις.",
+            off: "Μην τρέξεις την εντολή. Ό,τι έχει έρθει μένει, ώσπου να βγάλεις το πρόσθετο.",
           },
           model_facts: {
             title: "Ερωτήσεις για ένα τοπικό μοντέλο",
@@ -1907,13 +1932,13 @@ export const useSettingsWords = wordsOf(
         "own_parts.trouble": "Κάποιο κομμάτι έχει πρόβλημα.",
         "own_parts.trouble.next": "Δες τις αλλαγές με αυτές τις εντολές.",
         "network.wrong":
-          "Οι ρυθμίσεις για το δίκτυο έχουν λάθος. Ως τότε κανένας πάροχος αλλού, καμία σελίδα και καμία αναζήτηση δεν ρωτιέται.",
+          "Οι ρυθμίσεις για το δίκτυο έχουν λάθος. Ως τότε δεν ρωτιέται κανένας πάροχος αλλού, καμία σελίδα, καμία αναζήτηση και κανένας διακομιστής εργαλείων αλλού.",
         "network.wrong.next":
           "Διόρθωσε το config/network.json στον φάκελο της εφαρμογής, ή βγάλ' το.",
         "network.proxy":
-          "Πάροχοι, σελίδες, αναζητήσεις και το ραντάρ περνούν από τον διαμεσολαβητή (proxy) σου.",
+          "Πάροχοι, σελίδες, αναζητήσεις, το ραντάρ και οι διακομιστές εργαλείων με διεύθυνση περνούν από τον διαμεσολαβητή (proxy) σου.",
         "network.password":
-          "Οι ερωτήσεις προς παρόχους περνούν από τον διαμεσολαβητή (proxy) σου με τον κωδικό του. Σελίδες, αναζητήσεις και το ραντάρ όχι, γιατί τον κωδικό τον έχει μόνο ο πυρήνας.",
+          "Οι ερωτήσεις προς παρόχους περνούν από τον διαμεσολαβητή (proxy) σου με τον κωδικό του. Σελίδες, αναζητήσεις, το ραντάρ και οι διακομιστές εργαλείων χωρίς σύνδεση όχι, γιατί τον κωδικό τον έχει μόνο ο πυρήνας.",
         "network.key":
           "Ο διαμεσολαβητής (proxy) σου θέλει κωδικό, και το κλειδί που ονομάζει το password_key δεν είναι αποθηκευμένο. Ως τότε κανένας πάροχος αλλού δεν ρωτιέται.",
         "network.key.next": "Αποθήκευσε το κλειδί με αυτή την εντολή, με το ίδιο όνομα.",

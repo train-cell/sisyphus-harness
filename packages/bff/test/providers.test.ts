@@ -44,6 +44,7 @@ function homeStandIn(): Site {
     })),
     routing: null,
     ask_ports: [8080],
+    ...{ aliases: [], aliases_problem: null },
   });
   return {
     models: async () => viewOf(),

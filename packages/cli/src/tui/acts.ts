@@ -14,7 +14,6 @@ import { run } from "../commands/run.ts";
 import { sessionsExport } from "../commands/sessions-export.ts";
 import { UsageError } from "../errors.ts";
 import { languageOf } from "../history/language.ts";
-import { inTurn } from "../in-turn.ts";
 import { isGoal } from "../review/goal.ts";
 import { oneMoreIn, statesText } from "../review/until.ts";
 import { shortId } from "../runs.ts";
@@ -28,7 +27,7 @@ import type { ChosenModel } from "../work/provider.ts";
 import * as decide from "./decide.ts";
 import type { Desk } from "./desk.ts";
 import { capsText } from "./first.ts";
-import { DETAILS, type Details, rememberTerminal, TERMINAL_FILE } from "./settings.ts";
+import { DETAILS, type Details, rememberTerminal } from "./settings.ts";
 import { statusOf } from "./status.ts";
 import { MODE_NAMES } from "./strip.ts";
 import { answer } from "./task.ts";
@@ -94,17 +93,13 @@ const DETAILS_WORDS = {
   },
 } as const;
 
-/** Two terminals can remember something in the same moment, and the file is written as a whole. */
-const inTurnOfFile = (desk: Desk, change: () => Promise<void>): Promise<void> =>
-  inTurn(desk.kernel, TERMINAL_FILE, change);
-
 /** `/details`: how much the lines tell. It is remembered in terminal.json; `/details` alone says what it is now. */
 export async function details(desk: Desk, [typed]: Words): Promise<void> {
   const words = DETAILS_WORDS[languageOf(desk.env)];
   if (typed === undefined) return desk.view.note(words.now(desk.view.details));
   if (!(DETAILS as readonly string[]).includes(typed)) throw new UsageError(words.takes);
   const level = typed as Details;
-  await inTurnOfFile(desk, () => rememberTerminal(desk.kernel.appHome, "details", level));
+  await desk.inTurnOfFile(() => rememberTerminal(desk.kernel.appHome, "details", level));
   desk.view.details = level;
   desk.view.note(words.set(level));
 }
@@ -128,7 +123,7 @@ export async function vim(desk: Desk, [typed, ...more]: Words): Promise<void> {
   if (more.length > 0 || !["on", "off", undefined].includes(typed))
     throw new UsageError(words.takes);
   const isOn = typed === undefined ? !desk.view.vim : typed === "on";
-  await inTurnOfFile(desk, () => rememberTerminal(desk.kernel.appHome, "vim", isOn));
+  await desk.inTurnOfFile(() => rememberTerminal(desk.kernel.appHome, "vim", isOn));
   desk.view.vim = isOn;
   desk.view.note(isOn ? words.on : words.off);
 }

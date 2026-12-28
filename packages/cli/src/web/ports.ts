@@ -12,6 +12,7 @@ import type { Io } from "../io.ts";
 import { appHomeOf, KernelDoor, kernelFor } from "../kernel.ts";
 import { giveName, readNames, takeName } from "../names.ts";
 import { askForRun } from "../work/ask-for-run.ts";
+import { oldText } from "../work/own-changes.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
 import { forksOf } from "./forks.ts";
 import { ModelsNowReader } from "./models-now.ts";
@@ -20,6 +21,8 @@ import { alwaysPort } from "./permissions.ts";
 
 /** So long the files are compared for the page, which waits a little longer. */
 const LOOK_MS = 45_000;
+/** The same for the question who uses the changed files. What has no answer by then stands in the order of git. */
+const ORDER_MS = 30_000;
 
 export function portsOf(
   io: Pick<Io, "env" | "interrupted">,
@@ -147,6 +150,30 @@ export function portsOf(
         const why = late.aborted ? `it takes longer than ${LOOK_MS / 1_000} s` : whyOf(error);
         throw new NotAvailable(`the files of the project cannot be read: ${why}`);
       }
+    },
+    order: async ({ contract }, files, signal) => {
+      const [{ weighed }, { gitIn }] = await Promise.all([
+        import("../work/weight.ts"),
+        import("@harness/context"),
+      ]);
+      const { project, base_revision: base } = contract;
+      const git = gitIn(project.root, { signal, timeout: LOOK_MS });
+      const isOld = ({ how }: (typeof files)[number]) => how !== "new" && base !== null;
+      return kernelFor(io.env)(async (kernel) => {
+        const { files: sorted, unknown } = await weighed({
+          ...{ appHome: kernel.appHome, system: await kernel.system(), root: project.root, git },
+          ...{ signal, patience: ORDER_MS },
+          changes: {
+            known: files.filter(isOld).map(({ path }) => path),
+            fresh: files.filter((file) => !isOld(file)).map(({ path }) => path),
+            before: (path) => (base === null ? Promise.resolve(null) : oldText(git, base, path)),
+          },
+        });
+        return {
+          files: sorted.map(({ file, place, users }) => ({ path: file, place, users })),
+          unknown,
+        };
+      });
     },
   };
 }

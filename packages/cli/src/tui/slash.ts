@@ -34,7 +34,13 @@ import { rules, rulesCheck } from "../commands/rules.ts";
 import { sandbox } from "../commands/sandbox.ts";
 import { sessions } from "../commands/sessions.ts";
 import { sessionsFind } from "../commands/sessions-find.ts";
-import { skills, skillsLock, skillsUnlock } from "../commands/skills.ts";
+import {
+  skills,
+  skillsArchive,
+  skillsLock,
+  skillsRestore,
+  skillsUnlock,
+} from "../commands/skills.ts";
 import { COMMANDS } from "../commands.ts";
 import { grow } from "../grow/grow.ts";
 import { evolve, evolveApprove, evolveReject, evolveShow, undo } from "../history/commands.ts";
@@ -52,6 +58,8 @@ import { retry, rewindHere } from "./once-again.ts";
 import { reload } from "./reload.ts";
 import { writeReport } from "./report.ts";
 import { ACTS, type Act, DEFAULTS, keyName } from "./settings.ts";
+import { style } from "./style.ts";
+import { theme } from "./themes.ts";
 
 export interface Slash {
   /** One word, or two. */
@@ -74,6 +82,7 @@ const ACT_WORDS: Readonly<Record<Act, string>> = {
   leave: "leaves, when the line is empty",
   editor: "opens your words in your own editor (VISUAL or EDITOR)",
   earlier: "looks for the words of the line in what you have typed before",
+  speak: "begins to listen to you, and ends it: the words land in the line",
 };
 
 function keysText(keys: Readonly<Record<Act, string>>): string {
@@ -377,6 +386,26 @@ export const SLASH: readonly Slash[] = [
     run: (desk, words) => guess(desk, words),
   },
   {
+    name: "speak",
+    takes: "",
+    summary:
+      "listens to you with the voice program of this computer. Once more ends it, and the words land in the line",
+    run: (desk) => desk.speech.press(),
+  },
+  {
+    name: "style",
+    takes: "[NAME] [--standard]",
+    summary:
+      "the form of the answers: short, explaining, teaching, none or your own. Alone: the list",
+    run: (desk, words) => style(desk, words),
+  },
+  {
+    name: "theme",
+    takes: "[NAME]",
+    summary: "the colors: dark, light, none or your own. Alone: the list of them",
+    run: (desk, words) => theme(desk, words),
+  },
+  {
     name: "vim",
     takes: "[on | off]",
     summary: "the keys of vim in the line for words",
@@ -416,6 +445,8 @@ export const SLASH: readonly Slash[] = [
   page(skills),
   { ...page(skillsLock), takes: "NAME" },
   { ...page(skillsUnlock), takes: "NAME" },
+  { ...page(skillsArchive), takes: "NAME" },
+  { ...page(skillsRestore), takes: "NAME" },
   { ...page(config), takes: "[WORDS]" },
   { ...page(configSet), takes: "KEY VALUE" },
   page(grow),

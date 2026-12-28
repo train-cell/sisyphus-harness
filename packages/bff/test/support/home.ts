@@ -128,6 +128,9 @@ export const typeWords = (
 /** A phone with a session of its own. Everything that it asks goes over HTTPS to the home listener. */
 export class Phone {
   readonly id: string;
+  /** What this phone shows, for a test that shows it at another door. */
+  readonly cookie: string;
+  readonly csrf: string;
   readonly #server: Home;
   readonly #certificate: TestCertificate;
   readonly #shown: Readonly<Record<string, string>>;
@@ -138,11 +141,13 @@ export class Phone {
       csrf_token: string;
     }>(paired);
     this.id = device.device_id;
+    this.cookie = cookieOf(paired).pair;
+    this.csrf = csrf_token;
     this.#server = server;
     this.#certificate = certificate;
     this.#shown = {
-      cookie: cookieOf(paired).pair,
-      "x-csrf-token": csrf_token,
+      cookie: this.cookie,
+      "x-csrf-token": this.csrf,
       origin: server.homeOrigin ?? "",
     };
   }

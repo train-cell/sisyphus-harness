@@ -130,10 +130,11 @@ function Tried({ nights }: { nights: readonly SiteNight[] }) {
   const language = useLayout(({ language }) => language);
   return (
     <ul className="space-y-3">
-      {nights.map(({ night, said, steps }) => (
+      {nights.map(({ night, said, curated, steps }) => (
         <li key={night} className="space-y-1">
           <p className="text-secondary">{words.triedNight(night)}</p>
           <p>{said[language] === "" ? words.triedStopped : exposed(said[language])}</p>
+          {curated !== undefined && <p>{exposed(curated[language])}</p>}
           <ul className="text-secondary">
             {steps.map((step) => (
               <li key={`${step.what} ${step.about} ${step.began_utc}`}>

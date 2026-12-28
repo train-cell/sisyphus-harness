@@ -66,7 +66,8 @@ export type Need =
   | "forks"
   | "costs"
   | "review"
-  | "names";
+  | "names"
+  | "order";
 
 const NONE: readonly string[] = [];
 const NOTHING: readonly Need[] = [];
@@ -128,6 +129,7 @@ export const NEEDS: Readonly<Record<Need, string>> = {
     "this server was not started in a project: the command that starts it names the folder of the project (web --project)",
   site: "this server has no reading of the setup of the person: the command that starts it gives the setup",
   costs: "this server cannot add up what a task has used; the command that starts it gives a way",
+  order: "this server cannot say who uses a file; the command that starts it gives a way",
   review: "this server cannot read the lines of a change; the command that starts it gives a way",
   forks:
     "this server cannot look at the files of a conversation; the command that starts it gives a way",
@@ -153,6 +155,7 @@ export function missingOf(
     readonly forks?: unknown;
     readonly costsOf?: unknown;
     readonly review?: unknown;
+    readonly order?: unknown;
     readonly names?: unknown;
   },
 ): string | null {
@@ -168,6 +171,7 @@ export function missingOf(
     if (need === "forks" && ports.forks === undefined) return NEEDS.forks;
     if (need === "names" && ports.names === undefined) return NEEDS.names;
     if (need === "costs" && ports.costsOf === undefined) return NEEDS.costs;
+    if (need === "order" && ports.order === undefined) return NEEDS.order;
     if (need === "review" && ports.review === undefined) return NEEDS.review;
   }
   return null;
@@ -1337,6 +1341,16 @@ export const TABLE: readonly Entry[] = [
     query: ["run"],
     scope: "project",
     answer: "MadeView",
+    via: ["run.review"],
+    inPlan: false,
+  }),
+
+  // Outside Appendix C: in which order a person reads the changes, asked only when somebody wants it: it can make the index of a project.
+  row("GET", "/api/v1/files/order", "files", "session", {
+    query: ["run"],
+    scope: "project",
+    needs: ["order"],
+    answer: "OrderView",
     via: ["run.review"],
     inPlan: false,
   }),

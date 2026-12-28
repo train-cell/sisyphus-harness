@@ -1,6 +1,7 @@
 /** The scanner: Greek, English and mixed text pass; real-looking secrets, hidden characters and personal data are found by line. */
 import { describe, expect, it } from "vitest";
 import { findingsOf } from "../src/index.ts";
+import { scanValue } from "../src/scan.ts";
 
 const file = (text: string) => ({ path: "SKILL.md", bytes: new TextEncoder().encode(text) });
 const codes = (text: string) =>
@@ -130,5 +131,20 @@ describe("scanner", () => {
       code = (error as { code?: unknown }).code;
     }
     expect(code).toBe("ERR_ENCODING");
+  });
+});
+
+describe("scanValue", () => {
+  const codes = (value: unknown) => scanValue("organ.json", value).map(({ code }) => code);
+
+  it("reads the names of the members too, because a program and a model see them as they see a value", () => {
+    expect(codes({ a: [{ "pa\u200bth": 1 }] })).toEqual(["ERR_HIDDEN_CHARACTER"]);
+    expect(codes({ [["someone", "mail.invalid"].join("@")]: true })).toEqual(["ERR_PERSONAL_DATA"]);
+    expect(codes({ [`token = "${"k".repeat(24)}"`]: {} })).toEqual(["ERR_SECRET"]);
+  });
+
+  it("reads a name together with its text, because only both of them are a key", () => {
+    expect(codes({ outer: { api_key: "k9".repeat(12) } })).toEqual(["ERR_SECRET"]);
+    expect(codes({ purpose: "k9".repeat(12) })).toEqual([]);
   });
 });

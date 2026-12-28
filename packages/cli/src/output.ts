@@ -11,6 +11,7 @@ import { codeOf, messageOf } from "./cause.ts";
 import { Interrupted, Refused } from "./errors.ts";
 import type { ExitCode } from "./exit.ts";
 import { cells } from "./show/look.ts";
+import { spoken } from "./show/spoken.ts";
 
 /** The width of words that come in lines already, such as a refusal of the export. */
 const NOTE_WIDTH = 80;
@@ -68,6 +69,8 @@ export class Output {
   readonly #stdout: Writable;
   readonly #stderr: Writable;
   readonly #home: string | undefined;
+  /** A screen reader reads the lines for people. A piece of a text of the model is its own words, and stays as it is. */
+  speaks = false;
   #hasResult = false;
   /** Whoever read the output has gone. That is no error of the command. */
   readonly closed = new AbortController();
@@ -110,7 +113,8 @@ export class Output {
   /** Lines for people on stdout. */
   text(text: string): void {
     if (this.form !== "human" || text === "") return;
-    this.#write(text.endsWith("\n") ? text : `${text}\n`);
+    const said = this.#said(text);
+    this.#write(said.endsWith("\n") ? said : `${said}\n`);
   }
 
   /** A piece of a line, for text that comes bit by bit. */
@@ -120,8 +124,10 @@ export class Output {
 
   /** Progress and hints, on stderr. */
   note(text: string): void {
-    if (!this.#stderr.destroyed) this.#stderr.write(`${text}\n`);
+    if (!this.#stderr.destroyed) this.#stderr.write(`${this.#said(text)}\n`);
   }
+
+  readonly #said = (text: string): string => (this.speaks ? spoken(text) : text);
 
   /** Why the command failed. A program gets it as its one result. */
   failure(error: unknown, exit: ExitCode): void {

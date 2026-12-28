@@ -250,6 +250,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | `GET /api/v1/files/content` | a signed-in session | no | `path`, `run` | none | no | no | FileText | `run.get` | built |
 | `GET /api/v1/files/diff` | a signed-in session | yes | `run` | none | no | no | DiffView | `run.review` | built |
 | `GET /api/v1/files/made` | a signed-in session | no | `run` | none | no | no | MadeView | `run.review` | built |
+| `GET /api/v1/files/order` | a signed-in session | no | `run` | none | no | no | OrderView | `run.review` | built |
 | `POST /api/v1/files/preview` | a signed-in session | no | none | `kind`, `text`, `path`, `sha256`, `run`, `theme`, `language` | no | no | NewPreview | `run.get`, `store.get_blob` | built |
 | `GET /api/v1/files/preview/:id` | nobody (no session) | no | none | none | no | no | a page that runs in a sandbox, without the origin of this one and without a network | none | built |
 
@@ -302,6 +303,7 @@ The plan of the program does not name these routes. The page uses them, or asks 
 | `GET /api/v1/evolve/candidates/:id/change` | a signed-in session | no | `lines` | none | no | no | The lines of a change, file by file: how each file changes (new, changed or deleted), its lines with a sign, and how many lines are left out. With lines=false the same files and numbers come without any line, for a list of many changes. A file of the store that is not what its manifest says is refused (409 ERR_LEARN_DRIFT) | `promotion.rollout`, `promotion.candidates`, `store.get_manifest` | built |
 | `GET /api/v1/evolve/candidates/:id/bundle` | a signed-in session | no | none | none | no | no | What the engine has written about a change of the program: the REPORT.md of the bundle as text, its folder below the home, and its state (current or outdated, with why). 404 when there is none, and 503 ERR_UNAVAILABLE when the engine cannot compare it, as in an installed program without a checkout | `promotion.candidates`, `promotion.decision`, `promotion.check_part` | built |
 | `GET /api/v1/files/made` | a signed-in session | no | `run` | none | no | no | MadeView | `run.review` | built |
+| `GET /api/v1/files/order` | a signed-in session | no | `run` | none | no | no | OrderView | `run.review` | built |
 | `POST /api/v1/files/preview` | a signed-in session | no | none | `kind`, `text`, `path`, `sha256`, `run`, `theme`, `language` | no | no | NewPreview | `run.get`, `store.get_blob` | built |
 | `GET /api/v1/files/preview/:id` | nobody (no session) | no | none | none | no | no | a page that runs in a sandbox, without the origin of this one and without a network | none | built |
 | `GET /api/v1/capabilities` | a signed-in session | no | none | none | no | no | Capabilities | none | built |

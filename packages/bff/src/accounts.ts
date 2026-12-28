@@ -7,7 +7,7 @@ import type { ListedRun } from "./wire.ts";
 type Told = MethodResults["run.list"]["runs"][number];
 
 /** The harness gives the conversation of an account this word for a model: nobody speaks in it. */
-const NO_MODEL = "none";
+export const NO_MODEL = "none";
 const ENDED: ReadonlySet<string> = new Set([
   "succeeded",
   "failed",
@@ -38,13 +38,21 @@ export class Accounts {
     return isAccount;
   }
 
-  /** The kernel would give an account to whoever asks, and so it tells it as lost. For a person nothing is lost there. */
-  mark(runs: readonly Told[]): Promise<readonly Omit<ListedRun, "conversation">[]> {
-    return Promise.all(
+  /**
+   * The runs of a list for a person. The kernel would give an account to whoever asks, and so it tells it as lost. For a person nothing is lost
+   * there. An account that has ended was no task and is left out, as the terminal leaves it out. So is a question of the harness to the index of
+   * the code, which has no project of the person: it is over after a moment.
+   */
+  async mark(runs: readonly Told[]): Promise<readonly Omit<ListedRun, "conversation">[]> {
+    const marked = await Promise.all(
       runs.map(async (run) => {
-        const is_account = !ENDED.has(run.state) && (await this.holds(run.session_id));
-        return { ...run, is_account, is_lost: run.is_lost && !is_account };
+        // What a person has asked for is work.
+        const holds = run.origin_id !== "user" && (await this.holds(run.session_id));
+        const isOver = ENDED.has(run.state) || run.project_id === run.session_id;
+        if (holds && isOver) return [];
+        return [{ ...run, is_account: holds, is_lost: run.is_lost && !holds }];
       }),
     );
+    return marked.flat();
   }
 }

@@ -504,5 +504,9 @@ together. The first two do not build alone: a parameter of `open_for_request` st
 whoever looks for a mistake commit by commit leaves these two out. One way stays open, on purpose: a word that hides a path in itself, such as
 `--file=/a/project/x` or the text of `sh -c`, is not taken apart, because only the program knows what it means.
 
-**One reader so far, who wrote none of them:** `37e240d75` and `7b32e4b29` (the password of a proxy), in order. **Nobody yet:** `e3b3c927a` (the key of
-a collector of traces).
+**The password of a proxy and the key of a collector of traces.** `37e240d75` and `7b32e4b29` have two readers, `e3b3c927a` has one, who wrote none of
+them. All three are in order. The library that speaks with the proxy prints the first letter of the user at most and never the password, in no error
+either, and `a_proxy_that_wants_a_password_gets_the_stored_one_and_nobody_else_sees_it` holds that. The password goes to the proxy itself without
+encryption, because the address of a proxy is `http`. 15 rules were taken out by hand. Two that no test had missed have one now (`15d97d5df`).
+
+**Nobody yet:** `15d97d5df`, tests alone. The second reader was not asked about `b11a5f294` (the scan of a plugin reads the names too) and has not read it.

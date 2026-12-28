@@ -13,13 +13,13 @@ import { run } from "../commands/run.ts";
 import { Interrupted, PersonNeeded, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { languageOf } from "../history/language.ts";
+import { inTurn } from "../in-turn.ts";
 import type { Io } from "../io.ts";
 import type { KernelDoor } from "../kernel.ts";
 import { giveName, idIn, readNames, takeName } from "../names.ts";
 import { type Form, withoutHome } from "../output.ts";
 import { findRun, hasEnded, isCommandOfPerson, shortId } from "../runs.ts";
 import { NO_ANSWER } from "../show/asked.ts";
-import type { Look } from "../show/look.ts";
 import type { Asked } from "../work/approver.ts";
 import type { Afterwards, Stage } from "../work/attend.ts";
 import type { Caps } from "../work/budget.ts";
@@ -50,20 +50,30 @@ import { Outlook } from "./outlook.ts";
 import { Paper } from "./paper.ts";
 import { rowsOfAsk, type Shown } from "./question.ts";
 import type { Changed, Reloaded } from "./reload.ts";
-import { type Act, DEFAULTS, type Preferences, type TerminalSettings } from "./settings.ts";
+import {
+  type Act,
+  DEFAULTS,
+  type Preferences,
+  TERMINAL_FILE,
+  type TerminalSettings,
+} from "./settings.ts";
 import { asTyped, type Completion, completionsOf, type OwnText, slashIn } from "./slash.ts";
+import { Speech } from "./speech.ts";
 import type { Place } from "./strip.ts";
 import { type Ask, type Begun, type How, Task } from "./task.ts";
+import type { Theme } from "./theme.ts";
 import type { Tone, View } from "./view.ts";
 import { NO_SERVERS, spelledIn, textsOf } from "./words.ts";
 
 /** What the desk needs from whatever draws it. */
 export interface Front {
   /** Columns and colors for the text that a command writes. */
-  look(): Look;
+  look(): Theme;
   readonly ask: Ask;
   /** Gives words back to the line that they were typed in. */
   putBack(text: string): void;
+  /** Words that the person has said: they go where the person writes. Without it they come as `putBack` gives them. */
+  takeWords?(text: string): void;
   /** Opens or closes the changes of one file, or of all. */
   toggleChanges(path: string | null): void;
   /** Something beside the view is another one now. */
@@ -96,6 +106,7 @@ export type SeenDesk = Pick<
 > & {
   readonly task: Pick<Task, "how" | "isStopping" | "known"> | null;
   readonly again?: Desk["again"];
+  readonly speech?: Pick<Speech, "drop" | "now" | "press">;
   readonly leadBack?: Desk["leadBack"];
 };
 
@@ -135,6 +146,8 @@ export class Desk {
   readonly front: Front;
   readonly #io: Io;
   readonly #outlook: Outlook;
+  /** What the person says into the microphone, after `/speak`. */
+  readonly speech: Speech;
   readonly #aftermath = new Aftermath((error) => this.tell(error));
   #guessing: { readonly stop: AbortController; readonly over: Promise<void> } | null = null;
   readonly #inside: Inside;
@@ -171,6 +184,15 @@ export class Desk {
     this.#clock = options.clock ?? Date.now;
     this.#keys = options.keys ?? DEFAULTS.keys;
     this.#reload = options.reload;
+    this.speech = new Speech({
+      ...{ env: options.io.env, kernel: options.kernel },
+      onWords: (text) =>
+        options.front.takeWords === undefined
+          ? options.front.putBack(text)
+          : options.front.takeWords(text),
+      onSay: (text) => this.say(text),
+      onChange: () => options.front.changed(),
+    });
     this.#notify = options.notify;
     this.copy = options.copy ?? (async () => "nowhere");
     this.kernel = options.kernel;
@@ -505,13 +527,15 @@ export class Desk {
     if (goal.trim() === "-") return this.say("say in your own words what you want");
     const words = [...this.choices.words(this.#sessionId), "--", goal];
     const act = (on: Invocation) => run.run({ ...on, given: readArguments(run, words) });
-    const { until, aim } = this.choices;
+    const { until, aim, style } = this.choices;
     this.choices.until = null;
     this.choices.aim = null;
+    this.choices.style = null;
     const onNothing = () => {
       // Nothing has begun, so the condition waits with the words.
       this.choices.until = until;
       this.choices.aim = aim;
+      this.choices.style = style;
       if (isAgain) return;
       this.front.putBack(goal);
       if (goal.startsWith("/")) this.say("/help lists the commands");
@@ -737,7 +761,12 @@ export class Desk {
     // would be lost: the line that they could go back to is gone.
     this.dropGuess();
     const guessed = this.#guessing?.over;
-    const cleaned = Promise.all([this.#aftermath.close(), guessed, ...this.#onTheirWay]);
+    const cleaned = Promise.all([
+      this.#aftermath.close(),
+      guessed,
+      this.speech.close(),
+      ...this.#onTheirWay,
+    ]);
     if (task === null) {
       await Promise.race([cleaned, late]);
       clearTimeout(timer);
@@ -885,6 +914,11 @@ export class Desk {
   async #readTexts(): Promise<readonly OwnText[]> {
     this.#texts = await textsOf(this.facts?.project?.ref.root, this.kernel.appHome);
     return this.#texts;
+  }
+
+  /** Two terminals can remember something in the same moment, and the file is written as a whole. */
+  inTurnOfFile(change: () => Promise<void>): Promise<void> {
+    return inTurn(this.kernel, TERMINAL_FILE, change);
   }
 
   /** A file that is wrong changes nothing: the error is told, and what counted before still does. */

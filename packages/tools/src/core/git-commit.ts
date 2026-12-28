@@ -30,8 +30,8 @@ export interface CommitLook {
   readonly branch: string;
   /** Null: the first commit of the project. */
   readonly head: string | null;
-  /** How often the branch has moved, as git remembers it. A commit that was taken back is another question than the first one. */
-  readonly moves: number;
+  /** What makes this question another one than the same question before: which move of the branch it is, or a mark of its own. */
+  readonly mark: string;
   /** The digest of git over everything that the commit has. */
   readonly tree: string;
   readonly files: readonly { readonly how: string; readonly path: string }[];
@@ -146,7 +146,8 @@ export function plainCommit(
   const left: string[] = [];
   let message: string | null = null;
   for (const words of commandsOf(then) ?? [[]]) {
-    const [program, what, ...rest] = words.filter((word) => word !== "--no-pager");
+    const [program, ...said] = words;
+    const [what, ...rest] = said[0] === "--no-pager" ? said.slice(1) : said;
     if (program === "git" && onlyLooks(what, rest)) {
       left.push(
         words.map((word) => (/^[\w./:=@%+,-]+$/u.test(word) ? word : quoted(word))).join(" "),
@@ -168,10 +169,13 @@ export function plainCommit(
   return { plan: { adds, message, place, left } };
 }
 
+/** Options with which it writes a file, or says no with its end. Git takes the beginning of such a word for the whole. */
+const MORE_THAN_A_LOOK =
+  /^--(?:ou[a-z]*|q[a-z]*|exi[a-z]*(?:-[a-z]*)?|chec[a-z]*|no-ind[a-z]*)(?:=|$)/u;
 /** One that writes a file, or on whose end the commit hangs, is more than a look. */
 const onlyLooks = (what: string | undefined, options: readonly string[]): boolean =>
   ["status", "log", "diff", "show"].includes(what ?? "") &&
-  !options.some((word) => /^--(?:output|quiet|exit-code|check)(?:=|$)/u.test(word));
+  !options.some((word) => MORE_THAN_A_LOOK.test(word));
 
 type Read =
   { readonly adds: readonly Adds[]; readonly message?: string } | { readonly why: string };
@@ -232,12 +236,30 @@ const quoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
  * bound to this text, so it counts for this content alone.
  */
 export function askedCommit(look: CommitLook): string {
-  const { plan, branch, head, moves, tree, files, added, removed } = look;
+  const { plan, branch, head, mark, tree, files, added, removed } = look;
   const names = files.slice(0, MOST_SHOWN).map(({ how, path }) => `${how} ${path}`);
-  const more = files.length > MOST_SHOWN ? [`and ${files.length - MOST_SHOWN} more`] : [];
+  const rest = files.slice(MOST_SHOWN).map(({ path }) => path);
+  const more = rest.length > 0 ? [`and ${rest.length} more (${foldersOf(rest)})`] : [];
   const after = head === null ? "the first commit" : `after ${head.slice(0, 12)}`;
-  const about = `on ${branch}, ${after}, move ${moves + 1}, +${added} -${removed}, tree ${tree.slice(0, 12)}`;
+  const about = `on ${branch}, ${after}, ${mark}, +${added} -${removed}, tree ${tree.slice(0, 12)}`;
   return `git commit -m ${quoted(plan.message)} # ${about}: ${[...names, ...more].join(", ")}`;
+}
+
+const MOST_FOLDERS = 20;
+
+/** Where the files lie whose names have no room: something odd among many is at least seen by its folder. */
+function foldersOf(paths: readonly string[]): string {
+  const counts = new Map<string, number>();
+  for (const path of paths) {
+    const folder = path.includes("/") ? path.slice(0, path.indexOf("/")) : ".";
+    counts.set(folder, (counts.get(folder) ?? 0) + 1);
+  }
+  const all = [...counts];
+  const others = all.slice(MOST_FOLDERS).reduce((sum, [, count]) => sum + count, 0);
+  return [
+    ...all.slice(0, MOST_FOLDERS).map(([folder, count]) => `${count} in ${folder}/`),
+    ...(others === 0 ? [] : [`and ${others} in other folders`]),
+  ].join(", ");
 }
 
 /** So many places stand in one question to the kernel. */

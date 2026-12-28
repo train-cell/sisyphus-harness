@@ -96,9 +96,13 @@ no run of the harness is at work. The night of a day begins at that hour and run
 runs it at the first look after waking. A clock set back, and the hour that comes twice in autumn, give no second night. A night that was written
 down for a day after tomorrow came from a clock that was wrong, and it is not believed.
 
-The steps are those whose switches are on: `observe`, `learned`, `rollout`, `homeostasis review`, `radar`, and at last `improve`, with
+The steps are those whose switches are on: `observe`, `learned`, `rollout`, `homeostasis review`, `skills`, `notes`, `radar`, and at last `improve`, with
 `evolve.propose`: the harness tries one change of itself ([EVOLVE.md](EVOLVE.md), "What the harness tries at night"). A step that fails waits five minutes, then longer, and is tried three times at most; the other steps go on, and a new
 start of the program does not begin again from zero. The ledger is pruned at the end of each night, also when no switch is on.
+
+`skills` is the look at skills that nobody uses, with `evolve.homeostasis`. It puts nothing away that nobody has counted for 30 days ([SKILLS.md](SKILLS.md#the-curator)).
+`notes` tidies the notes, with `tools.note`: it only proposes, and stops when somebody needs the computer or a limit of yours is nearly used up
+([SKILLS.md](SKILLS.md#tidying-the-notes)).
 
 **The time of a night.** All steps of one night together may work for four hours, or for the time that you set with
 `flags set daemon.night_minutes 90` (10 to 720, [source](../../packages/cli/src/daemon/night-settings.ts)). That is the limit of each step too: it gets an equal share of what is left, and what it does not use
@@ -116,7 +120,7 @@ up in the middle of a proof. The other steps are short and come all the same.
 
 `daemon status` shows the last night of `improve`: one sentence, and each step with its time, its tokens and its end. `history --nights` shows all of
 them, and so does the page of away mode. When something was tried, the same sentence goes to your phone, if WhatsApp is on, at eight in the
-morning and not at night.
+morning and not at night. What `skills` and `notes` have done stands there too, in one message with it, and only when it is new.
 
 `daemon status` names the failed steps, the steps that go on in the next night, and the next night. The kernel keeps the state of the night, so a stop
 or a kill goes on at the step that was not done.

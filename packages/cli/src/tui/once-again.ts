@@ -7,6 +7,7 @@ import { firstOf, shortId } from "../runs.ts";
 import { fit } from "../show/look.ts";
 import { everySignInALine } from "../show/signs.ts";
 import { carryAim, readAim } from "../work/aim.ts";
+import { carryStyle, chosenStyle } from "../work/style.ts";
 import type { Desk } from "./desk.ts";
 
 /**
@@ -40,6 +41,7 @@ export async function retry(desk: Desk, words: readonly string[]): Promise<void>
   const { run_id, session_id, contract } = first;
   const { appHome } = desk.kernel;
   const aim = await readAim(appHome, session_id);
+  const style = await chosenStyle(appHome, session_id);
   const said = word === "--keep" ? "" : await broughtBack(desk, [run_id, ...words]);
   if (said === null)
     return desk.say(
@@ -52,9 +54,11 @@ export async function retry(desk: Desk, words: readonly string[]): Promise<void>
     await desk.leaveConversation();
     // Its first task begins the other conversation, and the goal with it.
     desk.choices.aim = aim?.text ?? desk.choices.aim;
+    if (style.isOwn) desk.choices.style = style.name;
   } else {
     const { sessionId } = await trees.fork(tree, before);
     await carryAim(appHome, session_id, sessionId);
+    await carryStyle(appHome, session_id, sessionId);
     await desk.goTo(sessionId);
   }
   desk.view.note(

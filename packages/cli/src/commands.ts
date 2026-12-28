@@ -65,10 +65,13 @@ import { placesAdd, placesList, placesRemove } from "./commands/places.ts";
 import {
   pluginAdd,
   pluginBundle,
+  pluginGet,
   pluginLook,
   pluginOff,
   pluginOn,
   pluginTry,
+  pluginUpdate,
+  pluginUpdates,
 } from "./commands/plugin.ts";
 import { report } from "./commands/report.ts";
 import { resume } from "./commands/resume.ts";
@@ -79,6 +82,7 @@ import { rules, rulesAllow, rulesCheck, rulesWithdraw } from "./commands/rules.t
 import { run, workOn } from "./commands/run.ts";
 import { sandbox, sandboxClose, sandboxOpen } from "./commands/sandbox.ts";
 import { serversAdd, serversRemove } from "./commands/servers.ts";
+import { serversImport } from "./commands/servers-import.ts";
 import { serversList } from "./commands/servers-list.ts";
 import { sessions } from "./commands/sessions.ts";
 import { sessionsArchive } from "./commands/sessions-archive.ts";
@@ -88,7 +92,14 @@ import { sessionsImport } from "./commands/sessions-import.ts";
 import { sessionsName } from "./commands/sessions-name.ts";
 import { sessionsStats } from "./commands/sessions-stats.ts";
 import { sessionsTree } from "./commands/sessions-tree.ts";
-import { skills, skillsList, skillsLock, skillsUnlock } from "./commands/skills.ts";
+import {
+  skills,
+  skillsArchive,
+  skillsList,
+  skillsLock,
+  skillsRestore,
+  skillsUnlock,
+} from "./commands/skills.ts";
 import { tell } from "./commands/tell.ts";
 import { traceExport } from "./commands/trace.ts";
 import { watch } from "./commands/watch.ts";
@@ -148,6 +159,9 @@ export const COMMANDS: readonly Command[] = [
   foldersRefuse,
   foldersWithdraw,
   pluginLook,
+  pluginGet,
+  pluginUpdates,
+  pluginUpdate,
   pluginTry,
   pluginAdd,
   pluginBundle,
@@ -193,6 +207,7 @@ export const COMMANDS: readonly Command[] = [
   placesList,
   placesRemove,
   serversAdd,
+  serversImport,
   serversRemove,
   models,
   modelsFind,
@@ -245,6 +260,8 @@ export const COMMANDS: readonly Command[] = [
   skillsList,
   skillsLock,
   skillsUnlock,
+  skillsArchive,
+  skillsRestore,
   config,
   configSet,
   configExport,

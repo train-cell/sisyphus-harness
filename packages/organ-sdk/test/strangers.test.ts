@@ -88,6 +88,29 @@ describe("strangers", () => {
     }
   });
 
+  it("what a model would read of a tool is refused too: a sign as a number in its description, or in the name of an argument", () => {
+    const tool = {
+      ...{ name: "sum", description: "Adds.", reads_only: true },
+      input_schema: { type: "object", properties: { numbers: { type: "array" } } },
+    };
+    const text = JSON.stringify([tool]);
+    for (const [written, code] of [
+      [text, undefined],
+      [text.replace("Adds.", "Adds.\\u200b"), "ERR_HIDDEN_CHARACTER"],
+      [text.replace('"numbers"', '"numbers\\u202e"'), "ERR_HIDDEN_CHARACTER"],
+      // It is no list of tools, which the kit says.
+      ["[sum", undefined],
+    ] as const) {
+      const folder = goodSkill(projectFolder());
+      writeFileSync(join(folder, "tools.json"), written);
+      const pin = pinOf(folder);
+      expect(
+        codeOf(() => admitStranger(folder, { pin, origin: "human" })),
+        written,
+      ).toBe(code);
+    }
+  });
+
   it("a secret in the stranger's text is refused by the scan, before the pin is compared", () => {
     const folder = goodSkill(projectFolder());
     writeFileSync(join(folder, "SKILL.md"), `token = "${"k".repeat(24)}"\n`);

@@ -44,6 +44,7 @@ describe("the keys of the interface", () => {
       leave: "ctrl+d",
       editor: "ctrl+g",
       earlier: "ctrl+r",
+      speak: "ctrl+t",
     });
   });
 

@@ -72,6 +72,7 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
     () => import("./commands/models.ts"),
   ],
   ["servers add, servers remove", () => import("./commands/servers.ts")],
+  ["servers import", () => import("./commands/servers-import.ts")],
   ["models add", () => import("./commands/models-add.ts")],
   ["models check", () => import("./commands/models-check.ts")],
   ["models prices", () => import("./commands/models-prices.ts")],
@@ -102,7 +103,7 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
     () => import("./plugins/commands.ts"),
   ],
   [
-    "plugin look, plugin add, plugin bundle, plugin try, plugin on, plugin off",
+    "plugin look, plugin get, plugin updates, plugin update, plugin add, plugin bundle, plugin try, plugin on, plugin off",
     () => import("./commands/plugin.ts"),
   ],
   [
@@ -114,7 +115,10 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
   ["eval pilot", () => import("./commands/pilot.ts")],
   ["doctor", () => import("./commands/doctor.ts")],
   ["rules, rules allow, rules check, rules withdraw", () => import("./commands/rules.ts")],
-  ["skills, skills list, skills lock, skills unlock", () => import("./commands/skills.ts")],
+  [
+    "skills, skills list, skills lock, skills unlock, skills archive, skills restore",
+    () => import("./commands/skills.ts"),
+  ],
   ["config, config set", () => import("./commands/config.ts")],
   ["config export, config import", () => import("./commands/config-move.ts")],
   ["goal", () => import("./commands/goal.ts")],

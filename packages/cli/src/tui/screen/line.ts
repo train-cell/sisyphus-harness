@@ -47,6 +47,8 @@ export interface KeyMeanings {
   write(): void;
   /** Puts something that was typed before into the line. */
   earlier(): void;
+  /** Begins to listen to the person, or ends it. */
+  speak?(): void;
   /** The person has the keys of vim in the line. */
   isVim?(): boolean;
   /** What may stand in the empty line in grey, or null. Tab takes it. */
@@ -172,6 +174,7 @@ export class MessageLine implements Component, Focusable {
     else if (matchesKey(data, this.#keys.leave as KeyId) && !this.hasDraft) this.#means.leave();
     else if (this.#is(data, "editor")) this.#means.write();
     else if (this.#is(data, "earlier")) this.#means.earlier();
+    else if (this.#is(data, "speak")) this.#means.speak?.();
     else if (question !== null) this.#atQuestion(question, data);
     else if (choice !== null) this.#atChoice(choice, data);
     else this.#words(data);
