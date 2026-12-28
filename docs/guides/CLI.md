@@ -464,6 +464,29 @@ At most eight go along, and together a fifth of what the model can read at once:
 line says what went along and about how many tokens it has. A word with `@` that names nothing here stays a word.
 With `--no-attachments` that holds for all of them, for a goal that somebody else has written, such as a mail. The local API always works so.
 
+### PDF and office documents
+
+`read`, and `@` with it, gives the text of these files too: PDF, Word (`.docx`, `.docm`), Excel (`.xlsx`, `.xlsm`), PowerPoint (`.pptx`,
+`.pptm`), OpenDocument (`.odt`, `.ods`, `.odp`) and notebooks (`.ipynb`). Pages, sheets, slides and cells have their numbers, and a table is told
+row by row.
+
+- **What the eye does not see is named, where it can be found.** In Word and OpenDocument that is hidden, white and tiny text, in Word also
+  deleted and moved text, in Excel hidden sheets, rows, columns and values, in PowerPoint hidden slides and shapes. It stands in brackets, such
+  as `[hidden: …]`, or behind a name such as `sheet "Q1" (hidden)`. There are more ways to hide words from you, for example behind a picture,
+  outside of the page, or in white in a PDF, a table or a slide. Nobody looks for those, so a document stays the word of a stranger.
+- **What is not in the text is said**: macros and programs (none is run), other files inside, charts, and pages that are only a picture. Nothing
+  reads the letters of a picture. Three things are left out without a word: the address behind a link, the numbers that Word gives to its
+  headings and points by itself (a point begins with `-`), and colors.
+- **Numbers of Excel** come as they are stored, without their currency and without rounding. A date comes as `2026-12-28`, a time as `18:30:00`,
+  a part of a hundred as `24.5%`, and a formula stands before its last result.
+- **The order of a PDF is a guess**: columns can come mixed, and in lines from right to left spaces and numbers can move.
+- **The file is opened behind a wall**: by a program of its own without a network, that can write nothing, start nothing outside of the wall, ask no
+  service of the system and read no file but those of Python and of the system. On Linux that needs `bwrap`. Without a wall no document is
+  opened.
+- A file may have 32 MB, and its text 4 MB. One that is damaged, or asks for a password, is refused in words. So is a PDF that is locked with
+  AES, also when it opens without a password: print it into a new PDF.
+- `edit` does not change such a file, because its lines are not those of the text. A command can.
+
 ### When it is your turn
 
 When a task has worked for more than 30 seconds and then ends or asks, the terminal rings once. `notice` in `config/terminal.json` is `bell`,

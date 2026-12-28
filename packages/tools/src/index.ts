@@ -14,6 +14,8 @@ export {
 } from "./core/sandbox.ts";
 export { define, lineOf } from "./core/tool-search.ts";
 export { type Fate, ToolError } from "./errors.ts";
+export type { DocumentReader, DocumentText } from "./files/document.ts";
+export { documentsBy } from "./files/document-program.ts";
 export {
   type Edited,
   type EditFormat,

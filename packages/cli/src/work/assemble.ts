@@ -96,6 +96,7 @@ import { askedByPerson } from "./begin.ts";
 import { browserOf } from "./browser.ts";
 import { CommandChecks } from "./checks.ts";
 import { runContext } from "./context.ts";
+import { documents } from "./documents.ts";
 import { outputFilters } from "./filters.ts";
 import { EVERY_MODEL, flagsFor, isOn, WHATSAPP } from "./flags.ts";
 import { FolderRules } from "./folder-rules.ts";
@@ -419,6 +420,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     }),
     ...{ git, known: setup.instructions, note },
   });
+  const reader = documents();
   const tools = new RunTools({
     contract,
     kernel,
@@ -429,6 +431,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     editFormat: code.format(options.editFormat ?? profile.settings.edit_format),
     watch: code.watch,
     onFiles: (paths) => folderRules.saw(paths),
+    ...(reader === undefined ? {} : { documents: reader }),
     ...(filters === null ? {} : { shorten: (stored, room) => filters.shorten(stored, room) }),
     ...(hooks === null ? {} : { hooks: toolHooks(hooks.hooks) }),
   });
