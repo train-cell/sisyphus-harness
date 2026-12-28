@@ -29,6 +29,8 @@ export class Interrupted extends Error {
  * names the reason, and the exit codes know it. The message says what to do. */
 export class Refused extends Error {
   readonly code: string;
+  /** What a program needs to go on, such as each place that was found. `--json` gives it beside the message. */
+  readonly more?: object;
 
   constructor(code: string, message: string) {
     super(message);

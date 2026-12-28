@@ -1,7 +1,8 @@
 # Contributing
 
 Thank you for looking. A first contribution can be a public regression case, a translation, a tool
-adapter or a UI journey.
+adapter or a UI journey. Each has
+[an example to copy and one command that says yes or no](docs/guides/CONTRIBUTE.md#first-contribution).
 
 ## Who needs what
 
@@ -22,6 +23,7 @@ No test needs an account, a key, a graphics card or a paid model.
 | Linux                  | Configured in the public check; untested until that has run  |
 | Windows                | Not supported yet; optional, planned after the first release |
 
+How to build, test and write a guide stands in [docs/guides/CONTRIBUTE.md](docs/guides/CONTRIBUTE.md).
 [GOVERNANCE.md](GOVERNANCE.md) lists the roles and what each may decide.
 
 ## The path of a change
@@ -53,3 +55,7 @@ Files listed in `policy/ring0.toml` are protected. A person reviews every change
 
 Pull requests written by a program must say so, link one reproduced problem and stay within the
 limit in [GOVERNANCE.md](GOVERNANCE.md).
+
+## Deprecations
+
+A feature is deprecated in a release, and the release names its replacement with one example of the form: `old thing` stays for one release and prints `use new thing instead`. Only the next major version removes it. Versions are semantic. The plugin SDK and the JSON output of the commands are public contracts, so a change to them is a deprecation first. The rule is also in `CHANGELOG.md`.

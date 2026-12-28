@@ -30,7 +30,7 @@ export interface Setup {
   readonly is_local: boolean;
   /** So many tokens the model reads at once. Null when nobody knows it, absent in the record of an older program. */
   readonly context_window?: number | null;
-  /** How much the model worked on each answer. Absent when it was told nothing about it. */
+  /** How much the model worked on each answer. In a run that leads others what the person has said. Absent when nothing was said about it. */
   readonly effort?: TakenEffort;
   /** `provider/model` of whoever plans and reviews, in the record of a run that leads others. */
   readonly planner?: string;

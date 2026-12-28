@@ -11,7 +11,8 @@ Every step has a name of its own, so after a stop the same call goes on where it
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -51,8 +52,7 @@ from harness_evolve.propose.rank import CORRECTNESS, SAFETY
 from harness_evolve.propose.runs import (
     GONE,
     LAST_STATES,
-    SESSION,
-    candidate_of,
+    asks_for,
     is_late,
     make_room,
     purse_of,
@@ -130,7 +130,9 @@ class Prover:
         *,
         tasks: Tasks | None = None,
         prices: PriceTable | None = None,
+        pauses: Callable[[], str | None] | None = None,
     ) -> None:
+        """`pauses` is asked before each attempt too: why the work stops here for now."""
         self._system = system
         self._home = app_home
         self._clock = clock
@@ -140,6 +142,7 @@ class Prover:
         # The same rules say which tasks there are and how often each of them is done.
         self._policy: Policy = self._tasks.policy
         self._prices = prices
+        self._pauses = pauses
         self._told = Told(system, clock)
         self._spending: Spending | None = None
         # Why the critic gave no answer when it was asked last.
@@ -151,10 +154,7 @@ class Prover:
         `critic` is there only when one was asked and gave no answer, and says why."""
         if not is_on(self._system, PROPOSE):
             raise EvolveFailure("ERR_EVOLVE_OFF", f"{PROPOSE} is off, so nothing is tried")
-        # The kernel opens it again when this connection ends.
-        lock: Json = {"locks": [{"kind": "resource", "name": f"prove {candidate_id}"}]}
-        self._system.call("guards.acquire_lock", {**lock, "owner": "evolve"})
-        try:
+        with self._alone(candidate_id):
             if (last := self._last_word(candidate_id)) is not None:
                 return last
             try:
@@ -176,8 +176,27 @@ class Prover:
             if (last := self._last_word(candidate_id)) is not None:
                 return last
             return self._waiting(candidate_id)
+
+    def leave(self, candidate_id: str, why: str) -> None:
+        """Nobody goes on with this trial, because its runs cannot go on. What it is worth says the
+        gate, from what is there."""
+        with self._alone(candidate_id):
+            if self._last_word(candidate_id) is None:
+                self._stop_here(candidate_id, why)
+                self._last_word(candidate_id)
+
+    @contextmanager
+    def _alone(self, candidate_id: str) -> Iterator[None]:
+        """The kernel opens the lock again when this connection ends."""
+        lock: Json = {"locks": [{"kind": "resource", "name": f"prove {candidate_id}"}]}
+        self._system.call("guards.acquire_lock", {**lock, "owner": "evolve"})
+        try:
+            yield
         finally:
-            self._system.call("guards.release_lock", {**lock, "owner": "evolve"})
+            # intentionally ignored: the lock ends with this connection anyway. When the kernel has
+            # gone in the middle, the first error has to be heard and not this one.
+            with suppress(KernelError):
+                self._system.call("guards.release_lock", {**lock, "owner": "evolve"})
 
     # ---------- what is tried ----------
 
@@ -201,7 +220,7 @@ class Prover:
         is_accepted = decision is not None and decision["decision"] == "accept"
         if status in ("staged", "evaluating") and not is_accepted:
             return None
-        if (asks := self._asks(candidate_id)) is not None:
+        if (asks := asks_for(self._system, candidate_id)) is not None:
             works = run_of(self._system, works_of(asks))
             if works is not None and works["state"] not in LAST_STATES:
                 settle(self._system, self._home, asks, works)
@@ -234,17 +253,10 @@ class Prover:
         asked: Json = {"candidate_id": candidate_id, "experiment_id": folder.name}
         self._system.call("promotion.evaluate", {**asked, "is_last": True})
 
-    def _asks(self, candidate_id: str) -> str | None:
-        """The run that has asked for this trial, as long as it is open."""
-        wish: Json = {"session_id": SESSION, "open": True, "limit": 500}
-        runs = self._system.call("run.list", wish)["runs"]
-        names = [run["run_id"] for run in runs if run["parent_run_id"] is None]
-        return next((asks for asks in names if candidate_of(asks) == candidate_id), None)
-
     def _money(self, candidate_id: str) -> tuple[str, Json]:
         """The run that has the money for the whole comparison. It was set aside with the proposal,
         and asked again it is the same."""
-        asks = self._asks(candidate_id)
+        asks = asks_for(self._system, candidate_id)
         works = None if asks is None else run_of(self._system, works_of(asks))
         if asks is None or works is None or set_aside(purse_of(self._system, works), works):
             raise EvolveFailure("ERR_NO_MONEY", "nothing is set aside for this comparison any more")
@@ -252,7 +264,9 @@ class Prover:
 
     def _before_an_attempt(self, folder: Path, candidate: Json, asks: str) -> str | None:
         self._told.so_far(folder)
-        return self._stops(candidate, asks)
+        if (why := self._stops(candidate, asks)) is not None or self._pauses is None:
+            return why
+        return self._pauses()
 
     def _stops(self, candidate: Json, asks: str) -> str | None:
         """Asked before each attempt: why nobody goes on with this trial now."""

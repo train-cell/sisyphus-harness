@@ -113,20 +113,22 @@ export async function expiredOf(call: Call, asks: readonly OpenAsk[]): Promise<O
 export async function tellPerson(
   call: Call,
   message: {
-    readonly kind: "wake_summary" | "away_ended";
+    readonly kind: "wake_summary" | "away_ended" | "night_summary";
     readonly about: string;
     readonly text: string;
+    /** Nobody is woken up for it: it goes out at this time or later. */
+    readonly at?: Date;
   },
 ): Promise<boolean> {
   if (!(await isOn({ call }, WHATSAPP))) return false;
-  const { kind, about, text } = message;
+  const { kind, about, text, at = new Date() } = message;
   const digest = createHash("sha256").update(`${kind}\n${about}\n${text}`).digest("hex");
   try {
     await call("ledger.outbox_enqueue", {
       target: ALERTS,
       key: `${kind}-${digest.slice(0, 32)}`,
       payload: { kind, text, for_owner: true },
-      next_retry_utc: new Date().toISOString(),
+      next_retry_utc: at.toISOString(),
     });
   } catch (error) {
     // The same message is there, with another time.

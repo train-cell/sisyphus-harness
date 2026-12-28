@@ -5,6 +5,7 @@
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { BRAND } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { newFolder, removeFolders, writeFile } from "../../../organ-sdk/test/support/folder.ts";
 import { entryOf, LICENSE_TEXT, writeIndex } from "../../../organ-sdk/test/support/place.ts";
@@ -335,7 +336,7 @@ describe("a good plugin", () => {
       const looked = await look(other, ID);
       expect([looked.exit, looked.out.includes("plugin add PLACE")]).toEqual([1, false]);
       const shown = inOne(looked.out);
-      expect(shown).toContain(`put the old one away with \`sisyphus plugin off ${ID}\``);
+      expect(shown).toContain(`put the old one away with \`${BRAND.command} plugin off ${ID}\``);
       expect(shown).toContain("in use here with version 0.1.0: this one is newer");
       expect(shown).toContain("* its owner is somebody-else, and it was owner");
       expect(shown).toContain("+ it asks also for this: reads files, in your project");

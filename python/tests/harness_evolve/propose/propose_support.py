@@ -26,6 +26,7 @@ from harness_evolve.propose.writer import CommandWriter, Model
 from harness_protocol.client import KernelClient, Token
 from tests.harness_evolve.observe.evolve_support import (
     CORRECTIONS,
+    ENDED_UTC,
     LONG_AGO,
     OBSERVE,
     PROPOSE,
@@ -72,7 +73,7 @@ def a_case(cause: str = CONTEXT_LOSS, times: int = 2, **more: Any) -> Case:
             seq=number,
             conversation=f"{name}-talk-{number}",
             request_of=f"{name}-run-{number}",
-            ended_utc="2026-12-24T09:00:00.000Z",
+            ended_utc=ENDED_UTC,
             project_id="proj",
             code=None,
             tokens=1_000,

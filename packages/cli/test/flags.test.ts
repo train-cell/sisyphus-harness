@@ -66,6 +66,7 @@ it("lists every flag of the program, all off", async () => {
     "tools.shortlist",
     "tools.web",
     "trust.auto_review",
+    "trust.night_dollars",
     "voice.hear",
     "voice.speak",
   ]);

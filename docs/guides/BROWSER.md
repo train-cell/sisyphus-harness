@@ -1,13 +1,14 @@
 # The browser of a run
 
 A run can open a web page, read it and take a picture of it. It does that with a Chromium of its own, without a window, and with one way to the
-network. The browser is off until you switch it on (plan H9, §6.2, §7.2).
+network. The browser is off until you switch it on.
 
 For the words of a page alone there is a smaller tool that starts no browser: [WEB.md](WEB.md).
 
 ## Use it
 
-```
+<!-- check: help the second one needs a model, a browser and your yes to the host -->
+```bash
 sisyphus flags set browser.enabled on
 sisyphus run "Read https://example.org/guide and tell me what changed" -m accept-edits
 ```
@@ -21,7 +22,7 @@ The model has one tool then, `browser`, with three things to do:
   `evidence://…`. The model has not seen it, and it is told so. In the Studio it stands under the answer of the call, in the page of the run, in a frame
   of its own that has no scripts of the page and no network.
 
-It cannot click, type, sign in, upload or download. The plan asks for none of them.
+It cannot click, type, sign in, upload or download.
 
 With `tools.deferral` on, the tool is one line in the list until the model asks for it. With the switch off, nothing in what a model reads is
 different, byte for byte.
@@ -41,6 +42,7 @@ computer (`--model`); a new conversation is free of it. When only the person is 
 
 Nobody gets there, whoever says yes, until you write it into `config/browser.json` of the app folder:
 
+<!-- check: parse -->
 ```json
 { "loopback": true, "private_networks": false }
 ```
@@ -63,7 +65,7 @@ The run gets one sentence with the command that installs it. The harness downloa
 - **Nothing is kept.** The profile is only in memory: no cookie, no cache and no history is on the disk or in the next run.
 - **It ends.** With the run, with Ctrl-C, and when the program is killed: Chromium ends when the program at the other end of its pipe has gone. The empty
   folder that it leaves is taken away by the next browser of that run or by the next run. The programs of a page work as long as it is open, so a page that
-  the run has asked for nothing for 10 minutes is closed too, for example while a question waits for you. The next `open` starts a new browser.
+  the run has asked for nothing for 10 minutes is closed too ([source](../../packages/cli/src/work/browser.ts)), for example while a question waits for you. The next `open` starts a new browser.
 - **No page stays against your will.** Every address gets a page of its own, and the one before it goes, also one that never stops asking, counting or
   loading itself again.
 - **A page is data.** Its words come in the same frame as every other foreign text, with a sentence that they are no order. Signs that belong to no text

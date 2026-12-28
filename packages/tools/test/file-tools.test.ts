@@ -4,10 +4,118 @@ import { afterEach, describe, expect, it } from "vitest";
 import { shortDigest } from "../src/files/edit-format.ts";
 import { sha256Of } from "../src/files/text-file.ts";
 import { ALL_OFF } from "../src/settings.ts";
+import { keyOf } from "./support/made-up-key.ts";
 import { read, removeFolders, world } from "./support/world.ts";
 
 afterEach(removeFolders);
 const digest = (text: string) => shortDigest(sha256Of(text));
+
+describe("a private key in an ordinary file", () => {
+  const key = keyOf("RSA ");
+  const file = ["# notes", "a: 1", ...key, "b: 2", "c: 3", ""].join("\n");
+  const inKey = key.slice(1, -1);
+  const showsNone = (text: string) => {
+    for (const line of inKey) expect(text).not.toContain(line);
+  };
+
+  it("is not shown by a page that begins inside of it, and the other lines keep their numbers", async () => {
+    const { call } = await world({ files: { "notes.md": file } });
+    for (const from of [3, 4, 9, 15, 16]) {
+      const { ok, text } = await call("read", { path: "notes.md", from });
+      expect(ok).toBe(true);
+      showsNone(text);
+      expect(text).toContain("17|b: 2");
+      expect(text).toContain("private key removed");
+    }
+    const one = await call("read", { path: "notes.md", from: 7, lines: 2 });
+    expect(one.text).toContain("7|[private key removed]\n8|[private key removed]");
+    const after = await call("read", { path: "notes.md", from: 17 });
+    expect(after.text).toContain("17|b: 2\n18|c: 3");
+    expect(after.text).not.toContain("removed");
+  });
+
+  it("is not shown around an edit beside it", async () => {
+    for (const [from, text] of [
+      [17, "b: 3"],
+      [2, "a: 2"],
+    ] as const) {
+      const { call } = await world({ files: { "notes.md": file } });
+      const edits = [{ from, text }];
+      const done = await call("edit", { path: "notes.md", digest: digest(file), edits });
+      expect(done.ok).toBe(true);
+      expect(done.text).toContain(`${from}|${text}`);
+      showsNone(done.text);
+    }
+  });
+
+  it("ends where the text goes on, also when nobody has closed it", async () => {
+    const open = [...key.slice(0, -1), "", "fn main() {", "  run();", "}", ""].join("\n");
+    const { call } = await world({ files: { "a.rs": open } });
+    showsNone((await call("read", { path: "a.rs", from: 5 })).text);
+    const code = await call("read", { path: "a.rs", from: 14 });
+    expect(code.text).toContain("15|fn main() {\n16|  run();\n17|}");
+  });
+
+  it("is looked for in a strange text within a moment", async () => {
+    const text = `${key[0]}\n${"\\n".repeat(200_000)}x${" ".repeat(1_000_000)}x\n`;
+    const { call } = await world({ files: { "a.txt": text } });
+    const began = performance.now();
+    expect((await call("read", { path: "a.txt", from: 2 })).ok).toBe(true);
+    // One that begins anew at each sign needs minutes.
+    expect(performance.now() - began).toBeLessThan(10_000);
+  });
+
+  it("is no reason to hide code that knows both of its lines", async () => {
+    const lines = ["const from = 1;", `const a = "${key[0]}";`, "const to = found(a);"];
+    const code = [...lines, `const b = "${key.at(-1)}";`, "use(a, b);", ""].join("\n");
+    const { call } = await world({ files: { "a.ts": code } });
+    const { text } = await call("read", { path: "a.ts", from: 3 });
+    expect(text).toContain("3|const to = found(a);");
+    expect(text).toContain("5|use(a, b);");
+  });
+
+  it("is no reason to hide what only speaks of one", async () => {
+    const lines = [
+      `if (text.includes("${key[0]}")) stop();`,
+      "const next = 1;",
+      "aVeryLongNameThatLooksLikeAKeyAndIsNone",
+      "",
+    ];
+    const { call } = await world({ files: { "a.ts": lines.join("\n") } });
+    const { text } = await call("read", { path: "a.ts", from: 2 });
+    expect(text).toContain("2|const next = 1;\n3|aVeryLongName");
+  });
+
+  it("is found when several stand one behind the other, also of PGP", async () => {
+    // Without an end after its last line, as `cat a.pem b.pem` puts them together.
+    const [first, second] = [keyOf(), keyOf("EC ", 3)];
+    const both = [...first.slice(0, -1), `${first.at(-1)}${second[0]}`, ...second.slice(1), "x"];
+    const pgp = keyOf("PGP ", 5).map((line) => line.replace("KEY-----", "KEY BLOCK-----"));
+    const { call } = await world({
+      files: { "both.txt": both.join("\n"), "mail.txt": pgp.join("\n") },
+    });
+    const { text } = await call("read", { path: "both.txt", from: 8 });
+    showsNone(text);
+    expect(text.split("\n").at(-1)).toBe(`${both.length}|x`);
+    showsNone((await call("read", { path: "mail.txt", from: 3 })).text);
+    showsNone((await call("read", { path: "mail.txt" })).text);
+  });
+
+  it("is found in a comment, in a text of YAML and with the ends of lines of Windows", async () => {
+    for (const [before, end] of [
+      ["# ", "\n"],
+      ["    ", "\n"],
+      ["", "\r\n"],
+      ["  + ", "\n"],
+    ]) {
+      const lines = ["x: |", ...key.map((line) => `${before}${line}`), "y: 1", ""].join(end);
+      const { call } = await world({ files: { "a.yaml": lines } });
+      const { text } = await call("read", { path: "a.yaml", from: 5 });
+      showsNone(text);
+      expect(text).toContain("16|y: 1");
+    }
+  });
+});
 
 describe("read", () => {
   it("shows line numbers and the digest, whole or a part", async () => {
@@ -147,6 +255,57 @@ describe("edit", () => {
     const edits = [{ from: 2, to, text }];
     const done = await call("edit", { path: "a.py", digest: digest(before), edits });
     expect([done.ok, done.text.includes("gone")]).toEqual([true, false]);
+  });
+
+  // The first one stands in a recorded task of E5: four of its thirty edits were told that a line is gone.
+  it.each([
+    [
+      "    return round(cm / 2.54)",
+      "    return round(cm / 2.54, 2)\n\n\ndef centimetres(inch):\n    x = inch * 2.54\n    y = round(x, 2)\n    return y",
+    ],
+    ["def f(a):", "def f(a, b=None):\n    if b:\n        g(b)\n        h(b)\n        i(b)"],
+    ["    pass", "    x = 1\n    y = 2\n    z = x + y\n    return z"],
+    [`    # TO${"DO"}: write it`, "    x = 1\n    y = 2\n    z = x + y\n    return z"],
+    ['    raise NotImplementedError("later")', "    x = 1\n    y = 2\n    z = x + y\n    return z"],
+  ])("says nothing about a line that was only changed or held a place: %s", async (line, text) => {
+    const before = `a\n${line}\nz\n`;
+    const { call } = await world({ files: { "a.py": before } });
+    const edits = [{ from: 2, text }];
+    const done = await call("edit", { path: "a.py", digest: digest(before), edits });
+    expect([done.ok, done.text.includes("gone")]).toEqual([true, false]);
+  });
+
+  it("still names a line of signs alone, such as the end of a part", async () => {
+    const before = "f() {\n  g();\n}\n";
+    const { call } = await world({ files: { "a.ts": before } });
+    const edits = [{ from: 3, text: "h(1);\ni(2);\nj(3);\nk(4);" }];
+    const done = await call("edit", { path: "a.ts", digest: digest(before), edits });
+    expect(done.text).toContain("[gone from the file: `}`.");
+  });
+
+  it("does not show a credential in the note that read has hidden", async () => {
+    const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    // Longer than the note shows of a line, so its end is cut off, and what is left has not the form of a token any more.
+    const token = `${part({ alg: "none" })}.${part({ sub: "x".repeat(150) })}.${"s".repeat(43)}`;
+    const inside = "MIIEv".repeat(12);
+    const [begin, end] = ["BEGIN", "END"].map((word) => `-----${word} PRIVATE KEY-----`);
+    const key = [begin, inside, end];
+    const before = ["a", `t: ${token}`, "b", "c", "d", ...key, "e", ""].join("\n");
+    for (const [from, hidden] of [
+      [2, token.slice(0, 40)],
+      [7, inside],
+    ] as const) {
+      const { call } = await world({ files: { "a.txt": before } });
+      const shown = await call("read", { path: "a.txt" });
+      expect(shown.text).not.toContain(hidden);
+      const edits = [{ from, text: "1\n2\n3\n4\n5" }];
+      const done = await call("edit", { path: "a.txt", digest: digest(before), edits });
+      expect(done.ok).toBe(true);
+      expect(done.text.split("\n").at(-1)).toBe(
+        "[gone from the file: a line with a credential that is not shown. If it should stay, put it back]",
+      );
+      expect(done.text).not.toContain(hidden);
+    }
   });
 
   it("keeps the note about lost lines short, whatever they hold", async () => {

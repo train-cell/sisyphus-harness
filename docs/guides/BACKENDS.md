@@ -3,7 +3,7 @@
 A command of a run works in the sandbox: it sees the project, has no network and finds the programs of the system. Two other places can be
 added: a Docker container, for a program that is not on this computer, and a folder on another computer over SSH. Both are off. This guide
 says how to switch them on, what they hold and what they do not hold. The editor protocol is in [ACP.md](ACP.md), the browser in
-[BROWSER.md](BROWSER.md). The decision is D71 in [DECISIONS.md](../DECISIONS.md).
+[BROWSER.md](BROWSER.md). Why it is so stands in [the decisions](../DECISIONS.md), number `D71`.
 
 ## What is the same for both
 
@@ -20,16 +20,26 @@ says how to switch them on, what they hold and what they do not hold. The editor
   with `tool_search`. Without that flag there is no search, so the tool stands beside the others in the list of tools that a model gets at once.
 - The output goes the way of every command: secrets are taken out, it is stored, and the record of the run has the command with its outcome.
 
+<!-- check: run -->
 ```bash
 sisyphus places list
+```
+
+<!-- check: help there is no place in a new home -->
+```bash
 sisyphus places remove tests
 ```
 
 ## A container
 
+<!-- check: reason it needs Docker, and the first line downloads an image -->
 ```bash
 docker pull python:3.12-slim                       # you fetch the image; the kernel never downloads anything
 docker image inspect --format '{{index .RepoDigests 0}}' python:3.12-slim
+```
+
+<!-- check: help the digest is the one that Docker has shown to you -->
+```bash
 sisyphus places add tests --image python@sha256:… --write
 sisyphus flags set backend.docker on
 ```
@@ -85,8 +95,13 @@ was still making its container can leave one that never starts, when Docker need
 
 ## Another computer
 
+<!-- check: reason it asks another computer over the network -->
 ```bash
 ssh-keyscan -t ed25519 build.example.com           # compare it with the key that you read on that computer itself
+```
+
+<!-- check: help the key is the one of your other computer -->
+```bash
 sisyphus places add build-box --host build.example.com --user builder --folder /srv/app --host-key "ssh-ed25519 AAAA…"
 sisyphus flags set backend.ssh on
 ```

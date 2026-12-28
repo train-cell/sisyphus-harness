@@ -35,7 +35,7 @@ import { whyAway } from "../models/ask-port.ts";
 import { isLoopback, MODELS_FILE, type ModelsFile } from "../models/settings.ts";
 import type { Caps } from "./budget.ts";
 import { projectTypeOf } from "./checks.ts";
-import { runProfile } from "./profile.ts";
+import { longestAnswerOf, runProfile } from "./profile.ts";
 import { chooseModel, type KnownModel, meet } from "./provider.ts";
 import { readRules } from "./rules-file.ts";
 
@@ -168,9 +168,8 @@ export async function modelOfRun(system: KernelClient, run_id: string): Promise<
 
 /** What the person reads before the run begins: who does it and why, and what it may use at most, when that is not said beside it. */
 export function announced({ choice, model }: Chosen, limits: Caps | null): string {
-  const { estimate } = choice.selected.option;
-  const first = estimate?.cost_usd_high ?? null;
   const caps = limits ?? {};
+  const first = firstCost(choice.selected.option.estimate, model.info, caps);
   const most = [
     ...(caps.max_tokens === undefined ? [] : [`${caps.max_tokens.toLocaleString("en-US")} tokens`]),
     ...(caps.max_turns === undefined ? [] : [`${caps.max_turns} turns`]),
@@ -182,6 +181,21 @@ export function announced({ choice, model }: Chosen, limits: Caps | null): strin
   const cost =
     first === null || first === 0 ? "" : ` The first request can cost $${first.toFixed(4)}.`;
   return `${choice.reason}.${most.length === 0 ? "" : ` At most ${most.join(", ")}.`}${cost}`;
+}
+
+/**
+ * What the first request can cost at most. The choice counts an answer of the usual length. A model that takes an effort may write a longer
+ * one, as far as the money of the run goes: a request is made shorter before it costs more than that.
+ */
+function firstCost(
+  estimate: ContractTypes["UsageEstimate"] | undefined,
+  info: KnownModel["info"],
+  { max_cost_usd = Number.POSITIVE_INFINITY }: Caps,
+): number | null {
+  const usual = estimate?.cost_usd_high ?? null;
+  if (usual === null || info.price === null) return usual;
+  const longer = Math.max(0, longestAnswerOf(info) - (estimate?.output_tokens_high ?? 0));
+  return Math.min(max_cost_usd, usual + (longer * info.price.outputPerMtok) / 1_000_000);
 }
 
 interface Names {

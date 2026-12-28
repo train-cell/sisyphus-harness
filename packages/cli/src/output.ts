@@ -8,7 +8,7 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { Writable } from "node:stream";
 import { visible } from "@harness/tools/text";
 import { codeOf, messageOf } from "./cause.ts";
-import { Interrupted } from "./errors.ts";
+import { Interrupted, Refused } from "./errors.ts";
 import type { ExitCode } from "./exit.ts";
 
 export type Form = "human" | "json" | "jsonl";
@@ -117,7 +117,12 @@ export class Output {
     const message = visible(withoutHome(messageOf(error), this.#home));
     if (this.form !== "human" && !this.#hasResult) {
       this.#hasResult = true;
-      this.#write(`${JSON.stringify({ error: { code, message, exit_code: exit } })}\n`);
+      // What a person reads on the screen beside it, such as each place that a check has found.
+      const more = error instanceof Refused ? error.more : undefined;
+      const told = { error: { code, message, exit_code: exit, more } };
+      const plain = (_: string, value: unknown) =>
+        typeof value === "string" ? withoutHome(value, this.#home) : value;
+      this.#write(`${JSON.stringify(told, plain)}\n`);
     }
     // Whoever has pressed Ctrl-C knows why it ended, and the words can end with a command to type.
     this.note(error instanceof Interrupted ? message : `${message} (${code})`);

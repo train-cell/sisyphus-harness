@@ -122,6 +122,127 @@ describe("sessions export", () => {
     expect([none.exit, none.err]).toEqual([2, expect.stringContaining("nothing-like-this")]);
   });
 
+  it("asks for more of the ID when two conversations begin with the same letters", async () => {
+    const first = await talked();
+    const { project_id } = await shop.at.system.call("ledger.session_get", { session_id: first });
+    const { session_id: second } = await shop.at.system.call("ledger.session_create", {
+      ...{ surface: "eval", mode: "ask", model_profile: "replay/replay-model", project_id },
+      ...{ repo_root: shop.root, worktree_path: null, git_branch: null },
+    });
+    let shared = 0;
+    while (first[shared] === second[shared]) shared += 1;
+    const typed = first.slice(0, shared);
+    expect(typed.length).toBeGreaterThan(0);
+    const ambiguous = await shop.cli(["sessions", "export", typed]);
+    expect([ambiguous.exit, ambiguous.err]).toEqual([
+      2,
+      expect.stringContaining("Type more of it"),
+    ]);
+    expect((await shop.cli(["sessions", "export", first])).exit).toBe(0);
+  });
+
+  it("holds no thinking of the model, in the text, in the data or in the clipboard", async () => {
+    await shop.scene([says({ type: "thinking", text: "ΣΚΕΨΗ", delay_ms: 0 }, text("ναι"))]);
+    expect((await shop.cli(["run", "Πες κάτι"])).exit).toBe(0);
+    const id = await newest();
+    for (const form of [[], ["--json"]]) {
+      const { out, exit } = await shop.cli(["sessions", "export", id, ...form]);
+      expect([exit, out]).toEqual([0, expect.stringContaining("ναι")]);
+      expect(out).not.toContain("ΣΚΕΨΗ");
+    }
+    await shop.modelSays([says({ type: "thinking", text: "ΣΚΕΨΗ", delay_ms: 0 }, text("ναι δύο"))]);
+    const one = await screen();
+    await one.desk.submit("Πες κάτι πάλι");
+    await until(() => one.desk.task === null && answers(one) === 1);
+    await one.desk.submit("/copy");
+    expect(one.copies).toEqual(["ναι δύο"]);
+  });
+
+  it("exports a conversation of several megabytes, in pieces that the kernel takes", async () => {
+    // Eight messages of the person, one after the other in a chain. No model answers: a conversation of this size would not fit its window.
+    const { project_id } = await shop.at.system.call("ledger.session_get", {
+      session_id: await talked(),
+    });
+    const { session_id } = await shop.at.system.call("ledger.session_create", {
+      ...{ surface: "eval", mode: "ask", model_profile: "replay/replay-model", project_id },
+      ...{ repo_root: shop.root, worktree_path: null, git_branch: null },
+    });
+    // 66,666 times nine bytes: about 600 KB of Greek for each message.
+    const body = "Αβγδ ".repeat(66_666);
+    let parent_entry_id: string | null = null;
+    for (let turn = 1; turn <= 8; turn += 1) {
+      const entry: { readonly entry_id: string } = await shop.at.system.call(
+        "ledger.append_entry",
+        {
+          session_id,
+          parent_entry_id,
+          turn_index: turn,
+          role: "user",
+          body: `${turn} ${body}`,
+          project_id,
+        },
+      );
+      parent_entry_id = entry.entry_id;
+    }
+    const { out, exit, err } = await shop.cli(["sessions", "export", session_id]);
+    expect([exit, err]).toEqual([0, ""]);
+    expect(out.length).toBeGreaterThan(2_000_000);
+    expect(out).toContain("8 Αβγδ");
+  });
+
+  it("holds no key in a name of a call, at the cut of a long one or behind an order to a terminal", async () => {
+    const [first, rest] = [STORED.slice(0, 9), STORED.slice(9)];
+    await shop.scene([
+      calls(call("c1", KEY.slice(0, 60)), args({ path: "a.txt" })),
+      // Only the first 160 letters of a call are shown, and there the key is too short to have its form.
+      bash(`echo ${"x".repeat(135)} ${KEY}`, "c2"),
+      says(text(`${first}\u001b[0m${rest} τέλος`)),
+    ]);
+    await shop.cli(["run", "Πες"]);
+    for (const form of [[], ["--json"]]) {
+      const { out } = await shop.cli(["sessions", "export", await newest(), ...form]);
+      expect(out).toContain("τέλος");
+      expect(out).toContain("xxx");
+      expect(out).not.toContain(KEY.slice(0, 16));
+      expect(out).not.toContain(rest);
+    }
+  });
+
+  it("holds nothing of that in how a task ended either, which has the last words of a check", async () => {
+    await shop.scene([says(text("ναι"))]);
+    const check = `echo ${KEY}; printf 'x\\342\\200\\256y'; false`;
+    expect((await shop.cli(["run", "--check", check, "Πες"])).exit).toBe(1);
+    for (const form of [[], ["--json"]]) {
+      const { out } = await shop.cli(["sessions", "export", await newest(), ...form]);
+      expect(out).toContain("[key removed]");
+      expect(out).not.toContain(KEY);
+      expect(out).not.toContain("\u202e");
+    }
+  });
+
+  it("keeps the signs that belong to a text", async () => {
+    const said = "⚠️ Προσοχή 👩‍💻\n\tμε εσοχή, 10\u00a0000 €";
+    await shop.scene([says(text(said))]);
+    await shop.cli(["run", "Πρώτη γραμμή\r\nδεύτερη"]);
+    const { tasks } = (await shop.cli(["sessions", "export", "last", "--json"])).json() as {
+      tasks: { said: string; steps: { text: string }[] }[];
+    };
+    expect(tasks[0]?.steps[0]?.text).toBe(said);
+    expect(tasks[0]?.said).toBe("Πρώτη γραμμή\nδεύτερη");
+  });
+
+  it("last means the last talk of the person, and not one that the harness had with itself", async () => {
+    await talked();
+    const { project_id } = await shop.at.system.call("ledger.session_get", {
+      session_id: await newest(),
+    });
+    await shop.at.system.call("ledger.session_create", {
+      ...{ surface: "eval", mode: "ask", model_profile: "replay/replay-model", project_id },
+      ...{ repo_root: shop.root, worktree_path: null, git_branch: null },
+    });
+    expect((await shop.cli(["sessions", "export", "last"])).out).toContain("Τι λέει το a.txt;");
+  });
+
   it("knows the words that came while a task worked, and a branch that was left", async () => {
     await shop.scene([says(text("Ένα.")), says(text("Δύο.")), says(text("Άλλο δύο."))]);
     await shop.cli(["run", "Πρώτο"]);
@@ -136,6 +257,8 @@ describe("sessions export", () => {
     expect(out).toContain("Πρώτο");
     expect(out).toContain("Άλλο δύο.");
     expect(out).not.toContain("\nΔεύτερο\n");
+    // What a fork has taken from before it has no receipt and no state of its own, and the text says so.
+    expect(out).toContain("State: not known");
   });
 });
 
@@ -159,7 +282,10 @@ describe("the clipboard", () => {
     chmodSync(program, 0o700);
     const sent: string[] = [];
     const write = (piece: string) => sent.push(piece);
-    expect(await copied("Απάντηση", { program, env: {}, write })).toBe("program");
+    // Under load the program may take more than the five seconds of the person's clipboard: this test waits longer for it.
+    expect(await copied("Απάντηση", { program, env: {}, write, patienceMs: 60_000 })).toBe(
+      "program",
+    );
     expect([readFileSync(place, "utf8"), sent]).toEqual(["Απάντηση", []]);
     expect(await copied("Απάντηση", { program, env: { SSH_TTY: "/dev/x" }, write })).toBe(
       "terminal",
@@ -174,6 +300,26 @@ describe("the clipboard", () => {
     expect(sent).toHaveLength(3);
   });
 
+  it("gives the copy program none of the environment of this process, but its language", async () => {
+    const folder = join(shop.at.home, "copy-env");
+    mkdirSync(folder, { recursive: true });
+    const program = join(folder, "takes");
+    const place = join(folder, "taken");
+    writeFileSync(program, `#!/bin/sh\nenv > '${place}'\n`);
+    chmodSync(program, 0o700);
+    const name = "HARNESS_TEST_KEPT_OUT";
+    process.env[name] = `marker-${"ζ".repeat(3)}`;
+    try {
+      expect(await copied("Απάντηση", { program, env: {}, write: null })).toBe("program");
+    } finally {
+      delete process.env[name];
+    }
+    const seen = readFileSync(place, "utf8");
+    // Booleans only: a failing text assertion would print the environment of this process in full.
+    expect(seen.includes("LC_ALL=en_US.UTF-8")).toBe(true);
+    expect(seen.includes(name)).toBe(false);
+  });
+
   it("gets the last answer with /copy, and an earlier one with a number", async () => {
     await shop.scene([says(text("Πρώτη απάντηση.")), says(text(`Δεύτερη\u0007: ${STORED}`))]);
     const one = await screen();
@@ -186,16 +332,31 @@ describe("the clipboard", () => {
     ] as const) {
       await desk.submit(goal);
       await until(() => desk.task === null && answers(one) === count);
+      await desk.submit("/copy 9");
+      const all = count === 1 ? "only one answer" : "only 2 answers";
+      expect(one.lines.at(-1)).toContain(`this conversation has ${all}`);
     }
     await desk.submit("/copy");
     await desk.submit("/copy 2");
     expect(copies).toEqual(["Δεύτερη␇: ***", "Πρώτη απάντηση."]);
     expect(one.lines.at(-1)).toContain("the answer is in the clipboard");
     await desk.submit("/copy 3");
-    expect(one.lines.at(-1)).toContain("this conversation has 2 answers");
+    expect(one.lines.at(-1)).toContain("this conversation has only 2 answers");
     await desk.submit("/copy x");
     expect(one.lines.at(-1)).toContain("/copy 2");
     expect(copies).toHaveLength(2);
+  });
+
+  it("copies the last words of a task, also when a call came between two of them", async () => {
+    await shop.scene([
+      calls(text("Πρώτο κείμενο."), call("c1", "read"), args({ path: "a.txt" })),
+      says(text("Τελευταίο κείμενο.")),
+    ]);
+    const one = await screen();
+    await one.desk.submit("Διάβασε το a.txt");
+    await until(() => one.desk.task === null && answers(one) === 1);
+    await one.desk.submit("/copy");
+    expect(one.copies).toEqual(["Τελευταίο κείμενο."]);
   });
 
   it("and /export writes the conversation on the screen", async () => {
@@ -209,5 +370,8 @@ describe("the clipboard", () => {
     expect(readFileSync(place, "utf8")).toContain("Ερώτηση");
     await one.desk.submit("/export");
     expect(one.of("page").at(-1)?.text).toContain("Απάντηση.");
+    // No shell stands between the person and the name here, so nobody else writes the home in its place.
+    await one.desk.submit("/export ~/από-το-σπίτι.md");
+    await until(() => existsSync(join(shop.env.HOME ?? "", "από-το-σπίτι.md")));
   });
 });

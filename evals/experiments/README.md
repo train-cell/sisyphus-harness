@@ -29,6 +29,7 @@ Suite B is the same for a change of the program's own code. It lies in `core/`, 
 
 ## Run them
 
+<!-- check: reason it runs the experiments with models and costs money; it is run by hand -->
 ```bash
 source scripts/env.sh
 .venv/bin/python -m harness_experiments run e1 --quick           # one task, once with each arm

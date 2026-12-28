@@ -44,9 +44,11 @@ const PERMANENT_LIMIT = /insufficient_quota|billing|credit balance/i;
 
 /**
  * What a provider says of thinking that it does not take back: it is bound to another conversation, its signature is not theirs, or it is not
- * as it was (`providers/bound.ts`). The rest of the conversation is as good as before.
+ * as it was (`providers/bound.ts`). The rest of the conversation is as good as before. The words come in any order: "Invalid `signature` in
+ * `thinking` block" is one of them.
  */
-const NOT_ITS_THINKING = /thinking[\s\S]*(?:bound to|signature|cannot be modified)/i;
+const isNotItsThinking = (errorText: string): boolean =>
+  /thinking/i.test(errorText) && /bound to|signature|cannot be modified/i.test(errorText);
 export const THINKING_NOT_TAKEN = "thinking_not_taken";
 
 /** How the receipt of a run names a failure that ended it. */
@@ -96,7 +98,7 @@ export function classify(
   }
   if (OVERLOADED.includes(status)) return broken("overloaded");
   if (status >= 500) return broken("server_error");
-  if (status === 400 && NOT_ITS_THINKING.test(errorText)) return of(null, THINKING_NOT_TAKEN);
+  if (status === 400 && isNotItsThinking(errorText)) return of(null, THINKING_NOT_TAKEN);
   return of(null, "provider_refused");
 }
 

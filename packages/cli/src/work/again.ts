@@ -30,19 +30,23 @@ const LOOK_EVERY_MS = 500;
 /** So long a person waits who goes on with a run: its program may have been killed a moment ago, or somebody may really work on it. */
 export const JUST_LEFT_MS = 7_000;
 
-/** Asks again while the kernel says that somebody who is gone still holds what is asked for. After that time its refusal is the answer. */
+/**
+ * Asks again while the kernel gives one of these codes: somebody who is gone still holds what is asked for. After that time its refusal is the
+ * answer. The time is not that of the clock on the wall, which can be set back or forward meanwhile.
+ */
 export async function whenGone<T>(
-  code: string,
+  codes: string | readonly string[],
   ask: () => Promise<T>,
   signal: AbortSignal,
   longestMs = GONE_MS,
 ): Promise<T> {
-  const giveUp = Date.now() + longestMs;
+  const began = performance.now();
   for (;;) {
     try {
       return await ask();
     } catch (error) {
-      if (codeOf(error) !== code || Date.now() > giveUp) throw error;
+      const passes = [codes].flat().includes(codeOf(error));
+      if (!passes || performance.now() - began > longestMs) throw error;
     }
     await sleep(LOOK_EVERY_MS, undefined, { signal });
   }

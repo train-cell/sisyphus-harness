@@ -156,6 +156,9 @@ describe("the example of a test", () => {
     ["Call 2110-12-27-55 now.", "Call +1 555 555 0100 now."],
     ["Call 2010-13-45 now.", "Call +1 555 555 0100 now."],
     ["Call 2010-12-20-55 now.", "Call +1 555 555 0100 now."],
+    // Years go forward. Eight digits are a whole number in some countries.
+    ["Call 2055-2010 now.", "Call +1 555 555 0100 now."],
+    ["Call 2012-1999 now.", "Call +1 555 555 0100 now."],
   ])("takes a telephone number away also where it looks like a date: %s", (request, clean) => {
     expect(neutral(request, redact)).toBe(clean);
   });

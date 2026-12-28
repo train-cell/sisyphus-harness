@@ -3,6 +3,8 @@
  * program that keeps a computer awake unless it is told one, so nothing here keeps the computer of whoever runs the tests awake, and the page
  * has to say so.
  */
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { SiteDaemon } from "@harness/bff/wire";
 import type { Page } from "@playwright/test";
 import { submit } from "../../../packages/runtime/test/support/kernel-run.ts";
@@ -171,6 +173,65 @@ test.describe("away mode", () => {
     } finally {
       await shop.cli(["daemon", "stop"]);
     }
+  });
+
+  test("shows what the harness tried for itself at night: one sentence, and each step with its time, its tokens and its end", async ({
+    page,
+    context,
+  }) => {
+    // stands in: the engine, which needs hours for such a night. It is the file that it writes (`python/harness_evolve/night/book.py`).
+    const step = { began_utc: "2026-12-27T01:00:00.000Z", cost_usd: 0, why: null };
+    const part = "context.for-local-small";
+    const night = {
+      ...{ format: "night/1", night: "2026-12-27", began_utc: step.began_utc },
+      ...{ ended_utc: "2026-12-27T04:00:00.000Z", code: "rejected" },
+      said: {
+        en: `A change of ${part} was tried and refused: 129 attempts.`,
+        el: `Μια αλλαγή στο ${part} δοκιμάστηκε και απορρίφθηκε: 129 δοκιμές.`,
+      },
+      steps: [
+        {
+          ...{ ...step, what: "reproduce", about: "case-1", result: "shown" },
+          ...{ seconds: 61, tokens: 2_640 },
+        },
+        {
+          ...{ ...step, what: "prove", about: "cand-1", artifact_id: part, result: "reject" },
+          ...{ why: "REJECT_NOT_FIXED", seconds: 7_260, tokens: 412_800, attempts: 129 },
+          ...{ model: "here/small", critic: "here/small", critic_is_another: false },
+        },
+      ],
+    };
+    const folder = join(stage.shop.at.home, "evals", "nights");
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    writeFileSync(join(folder, "2026-12-27.json"), JSON.stringify(night));
+
+    await prefers(context, { language: "en" });
+    await open(page);
+    const program = page.getByRole("region", { name: "What works without you" });
+    await expect(program.getByText(night.said.en)).toBeVisible();
+    await expect(
+      program.getByText(/^Showed the weakness again \(case-1\): it is there · /),
+    ).toContainText("2,640 tokens");
+    const proof = program.getByText(
+      /^Proof \(context\.for-local-small\): refused, REJECT_NOT_FIXED/,
+    );
+    await expect(proof).toContainText("129 attempts");
+    await expect(proof).toContainText("judged by the same model");
+    // A model on this computer has cost no money, and that is not worth a word.
+    await expect(proof).not.toContainText("$");
+    await isAccessible(page);
+
+    await prefers(context, { language: "el", theme: "dark" });
+    await page.reload();
+    const greek = page.getByRole("region", { name: "Τι δουλεύει χωρίς εσένα" });
+    await expect(greek.getByText(night.said.el)).toBeVisible();
+    await expect(
+      greek.getByText(/^Απόδειξη \(context\.for-local-small\): απορρίφθηκε/),
+    ).toBeVisible();
+    await isAccessible(page);
+    await page.setViewportSize({ width: 320, height: 700 });
+    await fitsIn(page);
+    await picture(page, "away-night-greek-narrow", true);
   });
 
   test("a refusal of the kernel is said, and nothing is shown as done", async ({

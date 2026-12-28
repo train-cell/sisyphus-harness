@@ -38,10 +38,10 @@ def test_only_folders_of_an_update_are_ours(tmp_path: Path) -> None:
     (home / UPDATES).symlink_to(disk)
     old = Trial.new(home)
     # Names that are nearly like ours, and a link that has one.
-    for name in ("20261225T101010Z", "20261225T101010Z-0123456", f"{old.name}-2", f"x{old.name}"):
+    for name in ("20261225T101010Z", "20261225T101010Z-01234567", f"{old.name}-2", f"x{old.name}"):
         (disk / name).mkdir()
-    (disk / "20261225T101010Z-01234567").symlink_to(disk / "άλμπουμ")
-    (disk / "20261225T101010Z-89abcdef").write_text("ένα αρχείο\n", encoding="utf-8")
+    (disk / "20261225T101010Z-0123456701234567").symlink_to(disk / "άλμπουμ")
+    (disk / "20261225T101010Z-89abcdef89abcdef").write_text("ένα αρχείο\n", encoding="utf-8")
     assert left_by_updates(home) == [home / UPDATES / old.name]
     assert left_by_updates(tmp_path / "nobody") == []
 

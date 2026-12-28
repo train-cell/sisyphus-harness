@@ -6,7 +6,8 @@ get back when it was a mistake, and how a change leaves for the public project w
 program does today, and what does not work yet stands at the end.
 
 **The harness never writes to a branch by itself, and it sends nothing.** Each step here is a command that you type. It first shows what would happen
-and asks. `--yes` is the yes for a script; without a person and without `--yes` nothing happens and the exit code is 3.
+and asks. `--yes` is the yes for a script; without a person and without `--yes` nothing happens and the exit code is 3
+([the codes](../../packages/cli/src/exit.ts)).
 
 ## The overlay
 
@@ -19,8 +20,10 @@ sisyphus overlay take CHANGE     # puts an accepted change on it, as one commit
 sisyphus overlay drop CHANGE     # takes it back with a new commit
 ```
 
-- `begin` names what is not committed yet and stops. `--with-edits` puts it into a first commit, "Manual changes". When you have commits of your own
-  already, `--release COMMIT` says where you come from.
+- `begin` names what is not committed yet and stops. `--with-edits` puts it into a first commit, "Manual changes", also new files. What your git leaves
+  out, here or in every repository, stays out of it. When you have commits of your own already, `--release COMMIT` says where you come from.
+  Without it the commit of now counts as the release. When no tag and no branch from elsewhere has that one, the command says so before your yes: it is
+  most likely yours, and whoever does not have it cannot use what you export.
 - `take` wants three things: the gate has accepted the change, you have said yes to it (`evolve approve`), and the program is still the one that it was
   measured with. Afterwards the record of the harness says that the change is in use.
 - `drop` leaves alone what came later. When later changes are in the same lines, nothing happens and the files are named.
@@ -38,7 +41,8 @@ sisyphus overlay back
 
 `PATH` is a folder with a repository of the project on this computer, or a file of `git bundle`. The command opens no address: get the release with your
 own git first. Only its commits and files come in. No tag, no branch and no setting of that folder does, and no hook, filter or driver that it names is
-started. When you have fetched the release into this very checkout, say which one it is with `--release`: the checkout stands on your overlay, and that
+started. A clone made with `git clone --depth` has only the newest commits. When some between your release and that one are missing, nobody can say
+whether it comes after yours, and the command says so: `git fetch --unshallow` in that folder brings the rest. When you have fetched the release into this very checkout, say which one it is with `--release`: the checkout stands on your overlay, and that
 is never taken for a release.
 
 1. **Joined beside your files.** The release and your commits are merged as objects of git. When both have changed the same lines, nothing happens. You read
@@ -55,7 +59,7 @@ is never taken for a release.
 4. **The change of your files.** Only now, in one go of a few seconds, with a journal. Ctrl-C waits until it is through. When the program is killed in
    that moment, the next `overlay` command finishes the change or takes it back, and says so. A file that you save in the middle is never written over:
    it stays as you have written it, and everything else goes back. Something that git does not hold and that stands where a new file would come is
-   named before the checks begin.
+   named before the checks begin. When a run of the harness works at the moment in which the checks end, the command waits for it, for an hour at most.
 5. **The kernel that runs is still the one from before.** The command says how you build and start the one that belongs to the files of now.
 
 `back` brings the state before the last update. The last three are kept. What you have done since then is not lost: it stays below a name of git that the
@@ -67,12 +71,16 @@ This is about `kill -9` or a power cut inside of those few seconds. `sisyphus ov
 though, so it can happen that it does not start any more. Then your own git helps, in the checkout:
 
 ```sh
-git switch --force overlay       # or the branch that you were on, when this was "overlay begin"
+git switch --force overlay
 sisyphus overlay                 # ends what is left, and says what it was
 ```
 
-That throws away what was not committed, and an update begins only when there is nothing like that. The folder `.harness-switch` in the checkout and
-`$APP_HOME/state/overlay-switch.json` belong to the change. The command removes both.
+That throws away what was not committed, and an update begins only when there is nothing like that. After `overlay begin` you do not need it: that command
+changes no file, so `sisyphus overlay` starts. When you go to another branch instead, you stay there, and its files stay as they are.
+
+The folder `.harness-switch` in the checkout and `$APP_HOME/state/overlay-switch.json` belong to the change. The command removes both. When only the folder
+is there, another home of the harness has begun the change, and every command here says so. When that home does not exist any more, bring the files back with
+`git switch --force overlay` and delete the folder.
 
 ## A change for the public project
 
@@ -86,10 +94,11 @@ and for a change of the harness the report of its trial. Sending it is up to you
 
 **What is taken away without a word:** who made the commit and when (every one gets the name that you say and the day at 00:00 UTC), your branches, notes
 and signatures, the lines at the end of a message, and what the change was measured with. The name that git has here is never used by itself.
-A name may have at most 60 letters, or 30 Greek ones, and no `@`: `git am` would write the address in its place.
+A name may have at most 60 letters, or 30 Greek ones, and no `@`: `git am` would write the address in its place
+([source](../../python/harness_evolve/overlay/export/leave.py)).
 
 **What stops it.** Everything that would leave is read: every file as it would be after each single commit, names of files, links, messages, reports,
-and what is inside of archives, office files, notebooks and pictures. When something is found there is no folder, the exit code is 1, and you read the file, the line and
+and what is inside of archives, office files, notebooks and pictures. When something is found there is no folder, the exit code is 1 ([the codes](../../packages/cli/src/exit.ts)), and you read the file, the line and
 the kind. For something in a message you read the commit too. The word itself is never shown, because such a report is soon pasted somewhere. A title or a path with it in it is shown as `•••`, and your home folder as `~`.
 
 | It looks for | From where it knows it |
@@ -103,8 +112,9 @@ the kind. For something in a message you read the commit too. The word itself is
 
 It finds them in Greek and in Latin letters, with and without accents, written as they sound (Γιάννης, Giannis, Yiannis) or as people type Greek on a Latin
 keyboard (8anashs), in every case (του Γιάννη), one of two family names alone, with something right beside it (`giannis2024`), with letters that only look the
-same, with signs in them that nobody sees, over a line end, in the old encodings of Windows, DOS and Mac, and as a program writes them: `%`-signs, base64,
-hexadecimal, HTML, JSON in JSON, a mail, RTF, CSS, Markdown, the address of a site.
+same, with signs in them that nobody sees, over a line end, in the old encodings of Windows, DOS and Mac, also when somebody has saved them with the wrong one
+(`Êáñáôæ…`), and as a program writes them: `%`-signs, base64, hexadecimal, HTML, JSON in JSON, a mail, RTF, CSS, Markdown, the address of a site. In a database
+each value is read for itself. An account that is made of the first letter of one name and of the other name (`gpapadopoulos`) is found too.
 
 What it cannot read counts as found, also when it is small: a PDF, an encrypted file, a key, a 7z or zstd archive, a WOFF2 font, a film, something too large,
 a line that is wrapped in too many ways. Put it into your change as plain text or without a password. If you have looked at it yourself, let it out in your list.
@@ -112,7 +122,9 @@ a line that is wrapped in too many ways. Put it into your change as plain text o
 **What no program finds.** Read everything yourself before you send it. The command says this too, before the two commands:
 
 - a first name alone, a nickname, people who stand in none of your notes, projects or lists
-- a name that is written backwards, with spaces between its letters, or in a secret writing (ROT13, UTF-7, uuencode, UTF-32 without its mark)
+- a name, an account or a project of fewer than five letters. In your own list a short word is looked for
+- a street, the number of a bank account, of an identity card or of a tax office
+- a name that is written backwards, with spaces between its letters, or in a secret writing (ROT13, UTF-7, uuencode, base32)
 - what can be seen on a picture or heard in a recording. Their hidden data is read, among it the place where a photo was taken, and the command names each one
   for you to look at
 
@@ -150,8 +162,20 @@ A name of two or three words that ends like a Greek family name is taken for a p
 
 ### A finding in an old commit
 
-A line that a later commit has removed still leaves with the earlier one. Make that commit anew with your own git, or export only the changes without it.
-A change that needs another one says so.
+A line that a later commit has removed still leaves with the earlier one. Make that commit anew, or export only the changes without it. The command prints this
+with the number of your commit:
+
+```sh
+git rebase --interactive --rebase-merges --empty=drop 1a2b3c4d5e^   # a list opens: write `edit` in the place of `pick` before 1a2b3c4d5e
+git commit --all --amend                                            # after you have taken it out of the file. Its message opens too
+git rebase --continue
+```
+
+With more than one such commit write `edit` before each, and do the last two for each. A change that needs another one says so.
+
+"From before your changes" stands there when the overlay has begun on a commit that no tag and no branch from elsewhere has. A patch takes the lines along that
+it removes, the ones beside a change and sometimes one from above it, so these are looked at too, and nothing in that commit counts as public. The project does
+not have such a commit and cannot use the folder: bring a real release under your overlay first (`overlay update`).
 
 ## What does not work yet
 

@@ -6,7 +6,7 @@ import { afterAll, afterEach, describe, expect, it } from "vitest";
 import type { Round } from "../../src/learning/history.ts";
 import { holds } from "../../src/learning/judge.ts";
 import { digestsBelow, undoneIn } from "../../src/learning/undone.ts";
-import type { ToolSpec } from "../../src/loop/ports.ts";
+import type { ToolOutcome, ToolSpec } from "../../src/loop/ports.ts";
 import { EDIT, run } from "../support/made-up.ts";
 import { args, call, calls, closeReplays, replay } from "../support/replay.ts";
 import { answers, bash, CONTRACT, edit, roundsOfRun, Shop, work } from "./support.ts";
@@ -31,7 +31,50 @@ class EditShop extends Shop {
   ];
 }
 
+/** A tool of a server that somebody has added: it changes files too, with names of its own for the parts of an edit. */
+class ServerShop extends Shop {
+  override readonly tools: readonly ToolSpec[] = [
+    {
+      ...EDIT,
+      name: "files__edit_file",
+      toolClass: "mcp",
+      parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+    },
+  ];
+
+  override act(): ToolOutcome {
+    return { ok: true, text: "ok" };
+  }
+}
+
 describe("the rounds of a run", () => {
+  const OLD = 'run("npm install");';
+  const NEW = 'run("pnpm install");';
+  it.each<[string, { [name: string]: unknown }, string | undefined]>([
+    ["old_string and new_string", { old_string: OLD, new_string: NEW }, OLD],
+    ["oldText and newText in a list", { edits: [{ oldText: OLD, newText: NEW }] }, OLD],
+    ["before and after in a list", { changes: [{ before: OLD, after: NEW }] }, OLD],
+    ["search and replace", { search: OLD, replace: NEW }, OLD],
+    ["the number of a line and after in a list", { edits: [{ before: 3, after: NEW }] }, undefined],
+    ["a patch that is no diff", { patch: NEW }, undefined],
+    ["a diff under its own name", { diff: `@@ -1 +1 @@\n-${OLD}\n+${NEW}` }, OLD],
+  ])("have what a tool of a server has written, with %s", async (_, values, old) => {
+    const ran = await work(
+      "Χρησιμοποίησε pnpm.",
+      [
+        calls(call("c1", "files__edit_file"), args({ path: "a.ts", ...values })),
+        answers("Έτοιμο."),
+      ],
+      { shop: new ServerShop(), contract: { tool_classes: ["read", "mcp", "test"] } },
+    );
+    const [round] = await roundsOfRun(ran);
+    const act = round?.acts.find(({ kind }) => kind !== "check");
+    expect([act?.kind, act?.text, act?.old]).toEqual(["write", NEW, old]);
+    const uses = { kind: "uses", term: "pnpm", places: ["written"] } as const;
+    const avoids = { kind: "avoids", term: "npm", places: ["written"], but: null } as const;
+    expect([holds(uses, round as Round), holds(avoids, round as Round)]).toEqual([true, true]);
+  });
+
   // Seen live on 2026-12-28: an edit that put one lost line back named an old English docstring as its place, and was judged for it.
   it("keep the old text that an edit names beside the new one, so that a line that only stays is not judged", async () => {
     const edits = [
@@ -49,6 +92,24 @@ describe("the rounds of a run", () => {
     const avoids = { kind: "avoids", term: "axios", places: ["written"], but: null } as const;
     expect(holds(avoids, done)).toBe(true);
     expect(holds({ ...avoids, term: "more" }, done)).toBe(false);
+  });
+
+  it("have the new name of a symbol as written, and the old one as what was there", async () => {
+    const [read, rename] = [EDIT, { ...EDIT, name: "rename_symbol" }].map((tool) => ({
+      ...tool,
+      parameters: { type: "object", properties: {}, required: ["path"] },
+    }));
+    class RenameShop extends Shop {
+      override readonly tools = [read, rename] as ToolSpec[];
+    }
+    const values = { path: "a.ts", line: 3, name: "sum", to: "total" };
+    const ran = await work(
+      "Χρησιμοποίησε total.",
+      [calls(call("c1", "rename_symbol"), args(values)), answers("Έτοιμο.")],
+      { shop: new RenameShop() },
+    );
+    const [round] = await roundsOfRun(ran);
+    expect(round?.acts[0]).toMatchObject({ kind: "write", text: "total", old: "sum" });
   });
 
   it("have what was written, and not the old text that an edit names or takes away", async () => {

@@ -4,6 +4,7 @@ The budgets are in plan §7.8. They cover what the harness adds, without the tim
 them on any computer with a release kernel, in a temporary folder, without a model, an account or a network. A miss is shown and does not
 fail the script: a busy computer is slow, and the number stays here instead of being hidden.
 
+<!-- check: reason it builds the kernel in release mode and times five budgets on this machine; it is run by hand -->
 ```bash
 cargo build --release --offline -p harness-kernel -p harness-codeidx
 scripts/bench_local.sh          # the five budgets

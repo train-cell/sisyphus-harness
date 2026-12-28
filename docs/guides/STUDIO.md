@@ -1,11 +1,11 @@
 # The page in the browser (`sisyphus web`)
 
 The Studio: the pages on this computer in which you begin a task, follow it, see what it changed and what proves it, and take your decisions.
-The view of one run was built in M2.7, the frame around it, the panes, the previews and the comments in M7.2 (plan §14, Appendix C, Appendix D,
-H13, H15). The server is `packages/bff`, the page is `apps/web`, and the command is `packages/cli/src/commands/web.ts`.
+The server is `packages/bff`, the page is `apps/web`, and the command is `packages/cli/src/commands/web.ts`.
 
 ## Open it
 
+<!-- check: help each of these serves a page until you stop it -->
 ```bash
 sisyphus web              # the page at http://127.0.0.1:7420, with the code for signing in
 sisyphus web last         # the same, at the newest run
@@ -86,7 +86,7 @@ that a server read again, the time to the first word, and which model was chosen
 **This computer** (at the foot of the side) shows how full the memory is, how busy the processors and the graphics are, the heat, the power, and
 what background work waits for. Below that stand your models: which one each server on this computer has in memory, how large it is and until
 when it stays, how long the last call of each model took to its first word, how many tokens a second it wrote and how long ago that was, and how
-many requests of the harness are under way and wait for a first word. A model that nobody called in the last 24 hours is "not measured today".
+many requests of the harness are under way and wait for a first word. A model that nobody called in the last 24 hours is "not measured today" ([source](../../packages/cli/src/web/numbers.ts)).
 A server that wants a key, or whose list does not say what is loaded, says so. A provider on the internet is never asked. While evolution waits,
 the reason stands above: the computer, or the money of the month. It asks every two seconds, only while it is open and the page is seen.
 
@@ -119,14 +119,18 @@ What it cannot do yet:
 
 ## A phone
 
+<!-- check: help it needs an address, a certificate and a phone of yours -->
 ```bash
 sisyphus web --home-lan ADDRESS --cert FILE --key FILE    # also an HTTPS way in for phones, at an address of your home network
 sisyphus devices                                          # the paired phones, and whether one may answer for you
 sisyphus devices allow ID                                 # or: disallow ID, remove ID
 ```
 
+**The phone has a page of its own, and it is not the Studio.** On the HTTPS address of the home network it serves a small page under `/m/`, and the
+routes that a phone may use. The Studio is not served there. The guide is [MOBILE.md](MOBILE.md). It was tested in a browser, not on a real phone.
+
 You ask for the invitation in a session at this computer: four words, good for one phone and for two minutes. They end when you sign out.
-The phone types them at the HTTPS address. The page at `127.0.0.1` does not take them, and without `--home-lan` none are given.
+The phone gives them at the HTTPS address. The page at `127.0.0.1` does not take them, and without `--home-lan` none are given.
 
 - A phone reads the rows that [API.md](API.md) marks as mobile, and no others. It never gets the switches of this computer, the keys, the
   persona or the list of the devices.
@@ -142,7 +146,7 @@ The phone types them at the HTTPS address. The page at `127.0.0.1` does not take
 The server takes every stored secret out of what it sends, and `***` stands in its place: in answers, streams, files and messages of
 errors. It asks the kernel each time. When the kernel does not answer, no text is shown.
 
-A text with something hidden is not saved over the real one. The page gets `ERR_HAS_SECRET` (409), and the file stays as it is: change it at
+A text with something hidden is not saved over the real one. The page gets `ERR_HAS_SECRET` (409, see [`clean.ts`](../../packages/bff/src/clean.ts)), and the file stays as it is: change it at
 your computer, or write that part anew. A secret is found also with escapes, in hexadecimal and in
 base64. One that a program has turned around or encrypted is not, and seven letters of a secret or fewer stay as they are. In the changes of a
 run each line is looked at alone, so a secret in base64 or hexadecimal that goes on over several lines is hidden there only in its first line.
@@ -177,7 +181,7 @@ A preview shows what a model, a tool or a file has written, so it may want anyth
 4. `Connection-Allowlist: ()` forbids every connection, also the calls between two browsers that no policy knows. A browser that does not know this
    header yet has no such calls in the document instead.
 
-The address of a preview works once, for fifteen seconds, and only for the session that asked. A text above 200,000 signs and a file that cannot be
+The address of a preview works once, for fifteen seconds, and only for the session that asked. A text above 200,000 signs ([source](../../packages/bff/src/wire.ts)) and a file that cannot be
 drawn stand there as text. The tests send many hostile pages through it (`e2e/support/hostile.ts`), and a server beside them listens for
 anything that gets out. Every page is tried twice: without the walls it must get out, or it would prove nothing.
 
@@ -198,10 +202,10 @@ lines here: what it does, its default, its cost and the way back. A line with no
 εδώ ως τέσσερις γραμμές: τι κάνει, τι ισχύει στην αρχή, τι κοστίζει και πώς γυρίζεις πίσω. Όποια δεν έχει κάτι να πει, λείπει.
 
 ### Settings (Ρυθμίσεις) — `/settings`
-- **What it does** (Τι κάνει): Three switches: evolution, growth and automatic promotion. It also shows away mode, what waits for your yes, and what is missing here. The switch for growth is here already, and the growing itself is not built yet. — Τρεις διακόπτες: εξέλιξη, ανάπτυξη και αυτόματη προαγωγή. Δείχνει και τη λειτουργία απουσίας, τι περιμένει το ναι σου και τι λείπει εδώ. Ο διακόπτης της ανάπτυξης υπάρχει ήδη, αλλά η ίδια η ανάπτυξη δεν έχει φτιαχτεί ακόμη.
+- **What it does** (Τι κάνει): Three switches: evolution, growth and automatic promotion. It also shows away mode, what waits for your yes, and what is missing here. While the switch for growth is on, `sisyphus grow` may make a new tool in the terminal. The page has no button for it. — Τρεις διακόπτες: εξέλιξη, ανάπτυξη και αυτόματη προαγωγή. Δείχνει και τη λειτουργία απουσίας, τι περιμένει το ναι σου και τι λείπει εδώ. Όσο ο διακόπτης της ανάπτυξης είναι ανοιχτός, η `sisyphus grow` μπορεί να φτιάξει ένα νέο εργαλείο στο τερματικό. Η σελίδα δεν έχει κουμπί γι' αυτό.
 - **Default** (Προεπιλογή): All three are off. A settings file that is missing or broken counts as off. — Και οι τρεις είναι κλειστοί. Αν το αρχείο της ρύθμισης λείπει ή έχει χαλάσει, μετρούν ως κλειστοί.
 - **Cost** (Κόστος): Not measured yet for evolution and growth. The switch of automatic promotion spends nothing by itself. — Για την εξέλιξη και την ανάπτυξη δεν έχει μετρηθεί ακόμη. Ο διακόπτης της αυτόματης προαγωγής δεν ξοδεύει τίποτα μόνος του.
-- **Way back** (Πώς γυρίζει πίσω): Switch it off again here. Away mode is only shown: there is no button and no command for it yet. — Κλείσε τον διακόπτη ξανά εδώ. Η λειτουργία απουσίας μόνο φαίνεται: δεν υπάρχει ακόμη κουμπί ή εντολή γι' αυτήν.
+- **Way back** (Πώς γυρίζει πίσω): Switch it off again here. Away mode is only shown here: its button is on its own page (`/settings/away`), and its command is `sisyphus away`. — Κλείσε τον διακόπτη ξανά εδώ. Η λειτουργία απουσίας εδώ μόνο φαίνεται: το κουμπί της είναι στη δική της σελίδα (`/settings/away`), και η εντολή της είναι η `sisyphus away`.
 
 ### Models and keys (Μοντέλα και κλειδιά) — `/settings/models`
 - **What it does** (Τι κάνει): Shows the models and their providers, changes the default model, and saves or removes the key of a provider. A key is never shown again. — Δείχνει τα μοντέλα και τους παρόχους τους, αλλάζει το προεπιλεγμένο μοντέλο, και αποθηκεύει ή σβήνει το κλειδί ενός παρόχου. Ένα κλειδί δεν φαίνεται ποτέ ξανά.
@@ -307,6 +311,7 @@ Each area has a file `src/studio/<area>/pages.ts` that lists its pages. An inter
 
 ## Work on it
 
+<!-- check: reason it builds the page and installs a browser for the tests; it needs the network -->
 ```bash
 pnpm --filter @harness/web build                         # the page, into apps/web/dist (not in git)
 pnpm exec playwright install --only-shell chromium       # the browser of the tests, once, into .cache/playwright (needs the network)

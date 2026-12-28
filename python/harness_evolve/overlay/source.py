@@ -65,7 +65,8 @@ class Source:
             said = quiet(self.checkout, **_ONLY_FILES).ask("ls-remote", "--", str(self.place))
         except CoreError as problem:
             raise Refused("ERR_INVALID_SOURCE", str(self.place), problem.message) from None
-        lines = [line.split("\t", 1) for line in os.fsdecode(said).splitlines() if "\t" in line]
+        # Not `splitlines`: Unicode has other letters that end a line, and a name can have one.
+        lines = [line.split("\t", 1) for line in os.fsdecode(said).split("\n") if "\t" in line]
         found = {name: commit for commit, name in lines}
         for name in [name for name in found if name.endswith(_PEELED)]:
             found[name.removesuffix(_PEELED)] = found.pop(name)
@@ -78,17 +79,34 @@ class Source:
         names = self.names()
         theirs = self._releases(names, own)
         wanted = self._default(names, theirs) if release is None else self._named(names, release)
-        git = quiet(self.checkout, **_ONLY_FILES)
         try:
-            git.ask(*_FETCH, "--", str(self.place), f"+{wanted}:{under}")
-            commit = git.commit(under)
+            commit = self._comes(wanted, under)
         except CoreError as problem:
-            raise Refused("ERR_INVALID_SOURCE", str(self.place), problem.message) from None
+            if not self._is_short():
+                raise Refused("ERR_INVALID_SOURCE", str(self.place), problem.message) from None
+            try:
+                # Its objects are here now. When the older commits are too, git takes it.
+                commit = self._comes(wanted, under)
+            except CoreError:
+                raise Refused("ERR_INVALID_SOURCE_SHORT", str(self.place)) from None
         if TIP in names and commit in own and commit not in theirs.values():
             raise self._choose(theirs, "ERR_INVALID_SOURCE_OWN")
         # A bundle of one release says its tag and not to which commit the tag leads.
         chosen = wanted.removeprefix(_TAGS) if wanted.startswith(_TAGS) else None
         return Release(release or chosen or _tag_of(names, commit) or commit[:12], commit)
+
+    def _comes(self, wanted: str, under: str) -> str:
+        git = quiet(self.checkout, **_ONLY_FILES)
+        git.ask(*_FETCH, "--", str(self.place), f"+{wanted}:{under}")
+        return git.commit(under)
+
+    def _is_short(self) -> bool:
+        """`git clone --depth` leaves the older commits out. To take those of it that are there
+        would make the repository of the person a short one too."""
+        try:
+            return quiet(self.place).line("rev-parse", "--is-shallow-repository") == "true"
+        except CoreError:
+            return False  # A file of `git bundle` is no folder.
 
     def _releases(self, names: Mapping[str, str], own: Collection[str]) -> dict[str, str]:
         """What a person can choose here. An own commit is a release when the project has taken it

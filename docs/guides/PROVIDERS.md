@@ -5,6 +5,7 @@ this computer is ever exchanged for one on the internet without your word.
 
 ## On this computer
 
+<!-- check: help it needs a model server -->
 ```bash
 sisyphus models find                          # asks the usual ports
 sisyphus models check ollama/NAME             # does this server do all that a run needs?
@@ -26,19 +27,75 @@ sisyphus run --mode ask "What is in this folder?"
 | `stop` | whether an answer can be stopped, and the next one still comes | `Ctrl+C` would leave a server that is busy |
 | `stranger` | whether it refuses a name that no model has | nobody would notice a wrong name |
 
-It ends with 1 when one of them is ✗, and also when the model has called no tool, because no work goes without one. A server may be as slow
+It ends with 1 ([`exit.ts`](../../packages/cli/src/exit.ts)) when one of them is ✗, and also when the model has called no tool, because no work goes without one. A server may be as slow
 as in a run: up to ten minutes until its first word, and up to two between two pieces. It says nothing about how good the model is:
 `sisyphus bench model PROVIDER/MODEL` measures that.
 
 When the check says that a call comes as text, the server does not know how this model writes its calls. Ollama needs a model whose page
 names tools, an older llama.cpp needs `--jinja`, and vLLM needs `--enable-auto-tool-choice` with the `--tool-call-parser` of the model.
 
+## A server on this computer that wants a key
+
+Some servers on your own computer ask for a key too. oMLX does, and it listens at `http://127.0.0.1:8000/v1` when you change nothing. `models find` sees
+that such a server is there, and prints the next three commands. It asks without a key, so it cannot name the models: put the name that your
+server shows in the place of `MODEL`.
+
+<!-- check: help it needs a model server, and the third line keeps a key in the keychain of this computer -->
+```bash
+sisyphus models find 8000
+sisyphus models add local-8000 MODEL --key local-8000-key
+sisyphus key set local-8000-key               # asks for the key, or takes it from a file: < key.txt
+sisyphus models use local-8000/MODEL
+sisyphus models check                         # does this server do all that a run needs?
+sisyphus run --mode ask "What is in this folder?"
+```
+
+- **The key stands in no command.** `--key` takes only the name under which you keep it. Type the key itself when `key set` asks, or give it
+  from a file with nothing else in it, so that it does not stay in the history of your terminal: `sisyphus key set local-8000-key < key.txt`. Nobody else may
+  read that file (`chmod 600 key.txt`). Delete it afterwards.
+- **`models check` asks through the kernel**, because only the kernel has the key. It does that in a small run of its own, which has no tools. The nine checks are the
+  same as above. The last one stays a ·: the kernel sends only the names that you have set up, so nobody sees what the server does with a wrong one.
+- **How much the model reads at once.** When nobody has said it, a run gives it 32,768 tokens ([source](../../packages/cli/src/work/provider.ts)). When the server says
+  more in its list, or less than you have written, `models check` prints the command that writes it down: `models add local-8000 MODEL --window N`.
+- A model with a price is not checked, also not on this computer, and neither is a server on the internet. Each request there costs money.
+
+**What a real one did.** On 2026-12-27 a model of middle size in oMLX worked on one computer. A small project had tests that did not pass, and nobody sat
+at the terminal. This was the task:
+
+> `sisyphus run --mode accept-edits --check "python3 -m unittest -q" "Τα τεστ δεν περνάνε. Βρες το λάθος στο dates.py και διόρθωσέ το. Μην αλλάξεις τα τεστ."`
+
+It looked into the folder, read `dates.py` and its tests, changed one line and said:
+
+> Το λάθος ήταν στο `dates.py`: η συνάρτηση `greek` τύπωνε τη μορφή `{month}/{day}/{year}` (μήνα πρώτα) αντί για την ελληνική μορφή `{day}/{month}/{year}`.
+
+Then the check of the task ran the tests, and they passed. All of it took 10 seconds, with 14,040 tokens read and 483 written, and no price. On the way the model wanted to run the tests
+with a command that asks a person first. Nobody was there, so that was refused, and the work went on.
+
+What would have helped stands at the end of such a run: [the command line](CLI.md#a-task) says more.
+
+A few small tasks went that way on that day, and they ended well. That shows that the way is open, and it is no measurement: how good a model is here is what
+`sisyphus bench model local-8000/MODEL` measures.
+
 ## On the internet
 
+<!-- check: run -->
 ```bash
 sisyphus models add openai MODEL --price 2.50,0.25,15
-sisyphus key set openai-key
 sisyphus models use openai/MODEL
+```
+
+<!-- check: shows -->
+```text
+✓ openai/MODEL is set up: …
+  It is not on this computer: what a run with it reads is sent to api.openai.com
+  Its key is not stored yet: sisyphus key set openai-key
+  It cannot work yet (today: no money is left). Write how much money you allow into config/limits.json
+✓ openai/MODEL works from the next run on
+```
+
+<!-- check: help the first keeps a key in the keychain of this computer, and the second asks a provider and costs money -->
+```bash
+sisyphus key set openai-key
 sisyphus run --mode ask --max-cost 0.50 "What is in this folder?"
 ```
 
@@ -64,6 +121,7 @@ programs and the history of the shell see it there. `--key` takes only the name 
 Any other server that speaks one of the two forms works with a name of your own, in small letters from a to z, digits and dashes. Its address
 is all that stands before `/chat/completions`, or before `/v1/messages` with `--form anthropic`:
 
+<!-- check: run -->
 ```bash
 sisyphus models add office MODEL --address https://models.example/v1 --key office-key --price 1,1,4
 ```
@@ -76,7 +134,7 @@ All but Anthropic speak the form of OpenAI, and each of them in its own way. Wha
 | Server | What is special |
 |---|---|
 | OpenAI | It alone gets the longest answer as `max_completion_tokens`, because its models that think do not take the older `max_tokens`. It is told not to keep the conversation (`store: false`). |
-| Anthropic | Its models sign their thinking for the place where it was made. In another place they refuse the whole request: after a conversation was made shorter, or in the next task of it, whose instructions are others. So each piece remembers what stood before it and goes back only behind the same (`bound.ts`). When a server refuses one all the same, the request goes out once more without it. |
+| Anthropic | Its models sign their thinking for the place where it was made. In another place they refuse the whole request: after a conversation was made shorter, or in the next task of it, when that one has other instructions. So each piece remembers what stood before it and goes back only behind the same (`bound.ts`). When a server refuses one all the same, the request goes out once more without it. |
 | Claude | The levels of each model stand on its page [Effort](https://platform.claude.com/docs/en/build-with-claude/effort) (read on 2026-12-28): `low`, `medium`, `high`, and for some also `xhigh` and `max`. What a model thinks counts into the length of its answer, so give it a long one, such as `--answer 32000`. |
 | OpenAI, from GPT-5.4 on | At `/chat/completions` these models take tools only with the effort `none`, says its guide "Migrate to the Responses API" (read on 2026-12-28). So set them up with `--efforts none`. Its models that take tools only at `/v1/responses` do not work here yet. |
 | Gemini | It signs each call and refuses the next step without the signature. The signature is kept with the call, also when another process goes on with the run. It gets neither `store` nor `prompt_cache_key`, which its page does not name. |
@@ -97,6 +155,33 @@ in another way:
 3. What fails becomes one row in `habits.ts`, and one line in the table above.
 4. To offer it by name, add it to `packages/cli/src/models/known.ts`.
 
+### An adapter of your own
+
+A provider that needs code of its own gets an adapter: a file with `form` and `adapterTo`, as in [the example](../../templates/provider/adapter.ts). What it has to do
+is this list. Each line is a test with the same name, and each one is held against an adapter that does exactly this wrong:
+
+| What it has to do | Why |
+| --- | --- |
+| **an answer comes in pieces, while it is written** | A person sees at once that something happens, and can stop it. Greek letters arrive whole |
+| **a stop ends the answer at once** | `Ctrl+C` and `sisyphus cancel` end the request, and with it the bill |
+| **it reports the tokens as the server counts them, and says nothing when the server does** | The limits of money live from these counts. A zero that nobody said would make an answer free |
+| **an error is told with its number, and asked for only once** | The run decides whether to ask again, and waits as long as the provider asks. An adapter that repeats by itself spends money that nobody counted |
+| **an answer that breaks off is no answer, and its call is not whole** | Half of a command must never run |
+| **a call of a tool comes as the model wrote it** | The program checks the arguments strictly. Whoever tidies them hides a mistake |
+| **a feature that the provider does not have is an error with its words** | No tools, no list of models: the person reads why. Nothing is left out in silence |
+| **nothing is sent before the limits have said yes** | Without a reservation no request leaves the computer |
+
+This command says yes or no. The server is played, so it needs no key, no account and no network, on your computer and in the public check alike:
+
+<!-- check: reason it runs the tests of a checkout, and the step test-typescript of the check does the same -->
+```sh
+source scripts/env.sh
+ADAPTER=templates/provider/adapter.ts pnpm exec vitest run packages/runtime/test/providers/new-provider.test.ts
+```
+
+Copy the example, change it, and put the path of your file in its place. The played server speaks the form of OpenAI or of Anthropic. For a third form
+somebody has to write a played server first, and there is none yet.
+
 ## What is tested, and what you have to try
 
 The seven kinds of servers in the table above are played: they answer as their own pages and sources say (read on 2026-12-26), and the
@@ -104,5 +189,5 @@ client that asks them is the real one. No page that was read says three things a
 signature stands in the form of OpenAI, that a field which it does not know is refused, and that thinking counts only into the whole.
 Anthropic is played after its page "Prefix checks on thinking blocks" (read on 2026-12-28).
 **No request of these tests went to a real provider**, because that costs money, and none to a model server that was running on the
-computer of the build. A real server can differ from its page. For one on this computer `models check` shows it. For one on the internet
+computer of the build. One such server was asked by hand, once ([above](#a-server-on-this-computer-that-wants-a-key)). A real server can differ from its page. For one on this computer `models check` shows it. For one on the internet
 your first small task shows it: `sisyphus run "…" --model openai/MODEL --max-cost 0.50`.

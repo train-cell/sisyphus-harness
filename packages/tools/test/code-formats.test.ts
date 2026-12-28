@@ -8,6 +8,7 @@ import { sha256Of } from "../src/files/text-file.ts";
 import { CORE_TOKENS, measure } from "../src/prompt/budget.ts";
 import { ALL_OFF } from "../src/settings.ts";
 import { type CodeWorldOptions, codeWorld } from "./support/code-world.ts";
+import { keyOf } from "./support/made-up-key.ts";
 import { read, removeFolders } from "./support/world.ts";
 
 afterEach(removeFolders);
@@ -74,6 +75,64 @@ describe("anchors", () => {
     expect((await call("edit", values(`${two}|${second}`))).ok).toBe(true);
     expect(intel.edits).toEqual([[{ op: "insert_after", at: two, text: "νέα" }]]);
     expect(read(root, "a.txt").split("\n").slice(0, 3)).toEqual([first, second, "νέα"]);
+  });
+
+  it("with their line are looked up by one question for each, however long the file is", async () => {
+    const lines = Array.from({ length: 6_001 }, (_, n) =>
+      n % 5 === 0 ? "}" : `const a${n} = ${n};`,
+    );
+    const long = `${lines.join("\n")}\n`;
+    const { call, intel, root } = await edited("anchored", long);
+    const page = await call("read", { path: "a.txt", from: 5_995 });
+    const [name = "", end = ""] = page.text.split("\n").filter((line) => /a5994|\|\}$/.test(line));
+    let asked = 0;
+    intel.before = (what) => {
+      if (what === "read") asked += 1;
+    };
+    const edits = [
+      { after: name, text: "one" },
+      { after: end, text: "two" },
+    ];
+    const done = await call("edit", { path: "a.txt", digest: digest(long), edits });
+    expect([done.ok, done.ok ? "" : done.text, asked]).toEqual([true, "", 2]);
+    expect(read(root, "a.txt").split("\n").slice(5_994, 5_998)).toEqual([
+      "const a5994 = 5994;",
+      "one",
+      "}",
+      "two",
+    ]);
+  });
+
+  it("may bring any line: one with the same sign in it, an empty one, one of several and one with spaces at its end", async () => {
+    const odd = "a | b\n}\nx\n}\n\nb\nb \n";
+    const { call, root } = await edited("anchored", odd);
+    const shown = (await call("read", { path: "a.txt" })).text.split("\n").slice(2);
+    expect(shown).toHaveLength(7);
+    const edits = shown.map((after, n) => ({ after, text: `after ${n + 1}` }));
+    const done = await call("edit", { path: "a.txt", digest: digest(odd), edits });
+    expect([done.ok, done.ok ? "" : done.text]).toEqual([true, ""]);
+    const now = odd.split("\n").flatMap((line, n) => (n < 7 ? [line, `after ${n + 1}`] : [line]));
+    expect(read(root, "a.txt").split("\n")).toEqual(now);
+  });
+
+  it("with a line that is theirs no more say that it has to be read again", async () => {
+    const { call, root } = await edited("anchored", "}\nx\n}\n");
+    const [, , , , last = ""] = (await call("read", { path: "a.txt" })).text.split("\n");
+    const now = "}\nx\ny\n}\n";
+    writeFileSync(join(root, "a.txt"), now);
+    const values = (after: string) => ({
+      ...{ path: "a.txt", digest: digest(now) },
+      edits: [{ after, text: "z" }],
+    });
+    // The neighbour of the line is another one, so nobody knows which of the two is meant.
+    expect((await call("edit", values(last))).text).toContain("read the lines again");
+    const [one = ""] = (await call("read", { path: "a.txt", from: 2 })).text.split("\n").slice(2);
+    const mixed = await call("edit", values(one.replace("|x", "|y")));
+    expect([mixed.code, mixed.text]).toEqual([
+      "ERR_EDIT_INVALID",
+      expect.stringContaining("after has an anchor and the text of another line"),
+    ]);
+    expect(read(root, "a.txt")).toBe(now);
   });
 
   it("without a clear place write nothing, and the program is not even asked", async () => {
@@ -178,7 +237,7 @@ describe("anchors", () => {
     const shown = await call("read", { path: "a.txt" });
     expect(shown.text).toContain("#1|ένα\n#2|δύο\n#3|τρία");
     const edits = [
-      { from: "#2", to: "#4", text: "2" },
+      { from: "#2|δύο", to: "#4", text: "2" },
       { after: "start", text: "0" },
     ];
     const done = await call("edit", { path: "a.txt", digest: digest(TEXT), edits });
@@ -189,13 +248,16 @@ describe("anchors", () => {
       { from: "#1", to: one, text: "x" },
       { from: "#0", text: "x" },
       { from: "#9", text: "x" },
+      { from: "#2|2", text: "x" },
     ]) {
       const refused = await call("edit", { path: "a.txt", digest: now, edits: [edit] });
       expect([edit, refused.code]).toEqual([edit, "ERR_EDIT_INVALID"]);
     }
-    const old = { path: "a.txt", digest: now, edits: [{ from: one, text: "x" }] };
-    const lost = await call("edit", old);
-    expect([lost.code, read(root, "a.txt")]).toEqual(["ERR_CODE_STOPPED", text]);
+    for (const from of [one, `${one}|ένα`]) {
+      const old = { path: "a.txt", digest: now, edits: [{ from, text: "x" }] };
+      const lost = await call("edit", old);
+      expect([lost.code, read(root, "a.txt")]).toEqual(["ERR_CODE_STOPPED", text]);
+    }
   });
 
   it("of another version of the file are not shown, and a wrong piece is not written", async () => {
@@ -242,6 +304,43 @@ describe("anchors", () => {
     const last = /\n\S+\|γραμμή (\d+)\n\[more: read from (\d+)\]$/.exec(page.text);
     // The words begin with 0 and the lines with 1.
     expect(Number(last?.[2])).toBe(Number(last?.[1]) + 2);
+  });
+});
+
+describe("a private key beside the lines that somebody wants", () => {
+  const key = keyOf();
+  const TEXT = ["a", ...key, "b", "c", "d", ""].join("\n");
+  const showsNone = (text: string) => {
+    for (const line of key.slice(1, -1)) expect(text).not.toContain(line);
+  };
+
+  it("is shown neither to a script nor behind anchors, and no edit shows it", async () => {
+    const { call } = await edited("anchored", TEXT, { settings: { ...ALL_OFF, codeMode: true } });
+    const script = 'return await tools.read({ path: "a.txt", from: 6 })';
+    const given = await call("code", { script });
+    expect(given.ok).toBe(true);
+    expect(given.text).toContain("b\\nc\\nd");
+    showsNone(given.text);
+    const page = await call("read", { path: "a.txt", from: 6 });
+    showsNone(page.text);
+    const [mark = ""] = /\S+(?=\|b$)/m.exec(page.text) ?? [];
+    const edits = [{ from: mark, text: "B" }];
+    const done = await call("edit", { path: "a.txt", digest: digest(TEXT), edits });
+    expect(done.text).toContain("|B");
+    showsNone(done.text);
+  });
+
+  it("is not shown after a patch, or after a text that takes the place of another", async () => {
+    const patched = await edited("patch", TEXT);
+    const patch = "@@ -16,2 +16,2 @@\n-c\n+C\n d\n";
+    const one = await patched.call("edit", { path: "a.txt", patch });
+    const replaced = await edited("replace", TEXT);
+    const other = await replaced.call("edit", {
+      path: "a.txt",
+      edits: [{ old: "b\nc", text: "x" }],
+    });
+    for (const { text } of [one, other]) showsNone(text);
+    expect([one.ok, one.text.includes("|C")]).toEqual([true, true]);
   });
 });
 

@@ -16,7 +16,10 @@ skill on probation (plan §9.2). Until the promotion gate has decided, no AI see
 See it with a recorded file and the real kernel, without any screen (build the kernel first with
 `bash scripts/check.sh --only build-rust`):
 
-    node packages/runtime/test/record/show-record.ts
+<!-- check: run at=checkout timeout=300 -->
+```bash
+node packages/runtime/test/record/show-record.ts
+```
 
 ## What is never kept
 

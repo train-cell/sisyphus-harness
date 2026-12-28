@@ -1,7 +1,9 @@
 /** The lines of `daemon status` for a person, in English or in Greek. The page of the Studio has the same facts in its own words. */
-import type { SiteDaemon } from "@harness/bff";
+import type { SiteDaemon, SiteNight } from "@harness/bff";
 import { oneLine } from "@harness/tools/text";
+import type { Language } from "../history/language.ts";
 import { localTime } from "../show/look.ts";
+import { nightLines } from "./night-lines.ts";
 import type { DaemonWords } from "./words.ts";
 
 const NAME = 80;
@@ -11,7 +13,7 @@ const LINES = 5;
 
 const timeOf = (utc: string | null): string | null => (utc === null ? null : localTime(utc));
 
-export function statusLines(view: SiteDaemon, words: DaemonWords): string[] {
+export function statusLines(view: SiteDaemon, words: DaemonWords, language: Language): string[] {
   return [
     view.running ? words.runningLine(view.pid, timeOf(view.since)) : words.stoppedLine,
     words.lastLook(timeOf(view.last_look_at)),
@@ -26,6 +28,7 @@ export function statusLines(view: SiteDaemon, words: DaemonWords): string[] {
       ...(channel.paired === false ? [words.noPhone] : []),
     ]),
     nightLine(view.nightly, words),
+    ...triedLines(view.nightly.nights[0], words, language),
     ...waitingLines(view.waiting, words),
     ...(view.woken === null
       ? []
@@ -60,6 +63,16 @@ function jobLines(jobs: SiteDaemon["scheduler"], words: DaemonWords): string[] {
 function nightLine(night: SiteDaemon["nightly"], words: DaemonWords): string {
   const next = night.on ? (timeOf(night.next) ?? words.tonight) : null;
   return words.nightly(night.on, timeOf(night.last_end), next, night.failed, night.unfinished);
+}
+
+/** What the harness has tried for itself in the last night. */
+function triedLines(
+  night: SiteNight | undefined,
+  words: DaemonWords,
+  language: Language,
+): string[] {
+  if (night === undefined) return [];
+  return [words.tried(night.night), ...nightLines(night, language).map((line) => `  ${line}`)];
 }
 
 function waitingLines(waiting: SiteDaemon["waiting"], words: DaemonWords): string[] {

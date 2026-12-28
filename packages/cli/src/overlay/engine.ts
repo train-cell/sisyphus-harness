@@ -127,6 +127,8 @@ export interface Found {
   readonly allowed: string | null;
   /** The path for the own list of the person, with `*` for what is hidden. */
   readonly fits: string;
+  /** The own commit with which it leaves. Empty: it is not in one alone. */
+  readonly commit: string;
 }
 
 /** A folder for the public project. */
@@ -154,6 +156,12 @@ export interface More {
   readonly allowed?: readonly Found[];
   /** The own list of the person, in which an exception stands. */
   readonly list?: string;
+  /** The commits out of which something has to go, the oldest first, and how git makes them anew. */
+  readonly anew?: {
+    readonly commits: readonly string[];
+    readonly commands: readonly string[];
+  } | null;
+  readonly notes?: readonly Note[];
   /** The file in which both sides of each conflict stand. */
   readonly report?: string;
   readonly to?: string;
@@ -164,7 +172,7 @@ export interface More {
 /** A refusal of the engine with the names that it is about, so that it can be said in the language of the person. */
 export class OverlayRefused extends Refused {
   readonly about: readonly string[];
-  readonly more: More;
+  override readonly more: More;
 
   constructor(code: string, message: string, about: readonly string[], more: More) {
     super(code, message);

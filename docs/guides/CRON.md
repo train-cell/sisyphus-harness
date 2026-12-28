@@ -9,6 +9,7 @@ without it nothing starts. The WhatsApp channel keeps the reminders and the brie
 
 ## Make a job
 
+<!-- check: reason a fragment of the package's own code, with names that come from the package; it does not run alone -->
 ```ts
 const service = new CronService({ call: client.call.bind(client), clock: new SystemClock(), onChange: () => scheduler.wake() });
 const proposal = service.propose({
@@ -27,7 +28,7 @@ await service.save(proposal);
 was guessed. `save` is the yes to exactly that: when the next moments are not the shown ones any more, it refuses with
 `ERR_CRON_PROPOSAL_OLD`, and the proposal has to be looked at again.
 
-A name is one line of 1 to 64 characters, without control characters or invisible ones, and no two jobs share one. Two ways to write the
+A name is one line of 1 to 64 characters ([source](../../packages/cron/src/service.ts)), without control characters or invisible ones, and no two jobs share one. Two ways to write the
 same accented letter are the same name. The kernel decides this for everybody who registers a job; the service only says it earlier.
 
 There are two kinds of work:
@@ -68,7 +69,7 @@ everything. A job that works by itself needs your yes at the computer, because t
 
 No model reads these words, so the same words always give the same schedule. What cannot be kept exactly is refused with a way on: "every
 45 minutes", "every other day", "the first Monday of the month", "except Sunday", "until Friday". What was guessed is a note, for example
-"You named no time, so I took 09:00".
+"You named no time, so I took 09:00" (the text is in [`explain.ts`](../../packages/cron/src/propose/explain.ts)).
 
 The other form has five fields: minute, hour, day of the month, month, weekday. Names (`MON`, `JAN`), ranges, lists and steps are read and
 stored as numbers. When both the day of the month and the weekday are limited, one of the two is enough, as cron has always done it. A
@@ -86,7 +87,7 @@ write and not the message.
 ## When clocks change
 
 - **Fixed hours follow the clock on the wall.** A time that is left out in spring runs at the first moment after the change (03:30 becomes
-  04:00 in Athens). A time that comes twice in autumn runs the first time only.
+  04:00 in Athens). A time that comes twice in autumn runs the first time only ([test](../../packages/cron/test/schedule/moments.test.ts)).
 - **A job of every hour follows real time.** It runs whenever the clock shows its minute, so no hour is missed and none is crowded.
 - "In 12 hours" is real time. "In 1 day" is the same time on the clock on the wall.
 - A clock that is set forward has missed moments, as after sleep.
@@ -156,7 +157,7 @@ pause was not missed. A run that a person cancels does not count as a failure.
 The list says who paused a job and when: you, the harness on your word from another place such as the chat, or the kernel after five failures.
 A second pause changes nothing of that, and `resume` forgets it. A job that was paused before the harness kept this says nothing about it.
 
-Tokens are written as unknown (`null`), never as 0, when nobody can say how many were used.
+Tokens are written as unknown (`null`), and never as none, when nobody can say how many were used.
 
 ## When a job cannot be read
 

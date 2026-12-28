@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { killKernel } from "../../protocol/test/client/support/real-kernel.ts";
 import { type KernelHome, kernelHome, submit } from "../../runtime/test/support/kernel-run.ts";
@@ -19,8 +20,9 @@ import {
   runEngine,
   type Start,
 } from "../src/daemon/night.ts";
-import { NIGHT_MINUTES } from "../src/daemon/night-settings.ts";
-import { OBSERVE, storedFlags } from "../src/work/flags.ts";
+import { NIGHT_HOUR, NIGHT_MINUTES } from "../src/daemon/night-settings.ts";
+import { type FlagValue, OBSERVE, PROPOSE, storedFlags, WHATSAPP } from "../src/work/flags.ts";
+import { batteryOf } from "./support/battery.ts";
 import { removeOwnHome } from "./support/daemon-home.ts";
 
 const CORRECTIONS = "learning.corrections";
@@ -59,7 +61,8 @@ afterEach(async () => {
   rmSync(folder, { recursive: true, force: true });
 });
 
-const fine = { code: 0, out: "", err: "" };
+/** The last step reads what the engine says: here that there is nothing to try. */
+const fine = { code: 0, out: '{"code":"no_case"}', err: "" };
 const pass = (now: Date, start: Start, more: Partial<NightOptions> = {}) =>
   nightPass(home.home, {
     signal: new AbortController().signal,
@@ -230,6 +233,197 @@ describe("the time that one night may work", () => {
       proven_benefit: false,
     });
     expect((await nightStatus(home.system, night(27))).minutes).toBe(90);
+  });
+});
+
+describe("the step that tries a change of the harness", () => {
+  const propose = () =>
+    home.owner.call("flags.set", {
+      flag_id: PROPOSE,
+      model_id: "*",
+      value: { kind: "switch", value: true },
+      default_value: { kind: "switch", value: false },
+      proven_benefit: false,
+    });
+  /** Only its proof works on, until it is told to end. */
+  const proves = (told: string[], begun: () => unknown = () => undefined): Start => {
+    const [never, atOnce] = [until(told, begun), heard(told)];
+    return (words, signal) => (words[0] === "night" ? never : atOnce)(words, signal);
+  };
+
+  it("comes last, and a proof that is longer than the night is no failed try: it goes on in the next one", async () => {
+    await propose();
+    for (const day of [26, 27, 28, 29]) {
+      const told: string[] = [];
+      expect(await pass(night(day), proves(told), { nightMs: 300 })).toBe("done");
+      expect(told).toEqual(["observe", "learned", "rollout", "night"]);
+      const status = await nightStatus(home.system, night(day, 5));
+      expect(status).toMatchObject({ failed: [], unfinished: ["improve"] });
+      expect((await recordOf("improve")).k ?? 0).toBe(0);
+    }
+  });
+
+  it("waits while the battery is low, also in the middle, and the short steps come all the same", async () => {
+    await propose();
+    const told: string[] = [];
+    const low = () => batteryOf(home, 12);
+    expect(await pass(night(27), proves(told, low), { watchMs: 20 })).toBe("waiting");
+    expect(told.at(-1)).toBe("night");
+    // That is no try and no fault.
+    expect(await recordOf("improve")).toEqual({});
+
+    told.length = 0;
+    expect(await pass(night(28), proves(told), { watchMs: 20 })).toBe("waiting");
+    expect(told).toEqual(["observe", "learned", "rollout"]);
+    await batteryOf(home, 90);
+    const words: string[] = [];
+    expect(await pass(night(28, 4), heard(words))).toBe("done");
+    expect(words).toEqual(["night"]);
+  });
+
+  it("ends after a sleep in the middle of it, because the answer of the model is lost", async () => {
+    await propose();
+    const told: string[] = [];
+    // stands in: the clock of a computer that sleeps for five hours in the middle of the step.
+    let slept = 0;
+    const now = () => new Date(night(27).getTime() + slept);
+    const asleep = () => {
+      setTimeout(() => {
+        slept = 5 * 60 * MINUTE;
+      }, 60);
+    };
+    expect(await pass(night(27), proves(told, asleep), { watchMs: 20, now })).toBe("waiting");
+    expect(told.at(-1)).toBe("night");
+    expect(await recordOf("improve")).toEqual({});
+  });
+
+  it("the engine that pauses it is asked again after a while, and the pruning still comes at the end", async () => {
+    await propose();
+    const words: string[] = [];
+    // stands in: the engine at the moment when the server of its model is away.
+    const paused: Start = async (asked) => {
+      words.push(asked[0] ?? "");
+      return asked[0] === "night"
+        ? { code: 1, out: "", err: "harness_evolve: ERR_PAUSED: local/small does not answer\n" }
+        : fine;
+    };
+    expect(await pass(night(27), paused)).toBe("waiting");
+    expect(await recordOf("improve")).toMatchObject({ s: "wait", k: 0 });
+    expect(await recordOf("prune")).toMatchObject({ s: "done" });
+  });
+});
+
+describe("the night of which day it is", () => {
+  /** The day that the engine gets, and by which it keeps to one new change in a night. */
+  const nightsOf = (days: string[], code: string): Start => {
+    return async (words) => {
+      if (words[0] !== "night") return fine;
+      days.push(words[words.indexOf("--night") + 1] ?? "");
+      return code === "paused" ? { code: 1, out: "", err: "ERR_PAUSED: later\n" } : fine;
+    };
+  };
+  const set = (flag_id: string, value: FlagValue) =>
+    home.owner.call("flags.set", {
+      ...{ flag_id, model_id: "*", proven_benefit: false, value },
+      default_value:
+        value.kind === "number" ? { kind: "number", value: 3 } : { kind: "switch", value: false },
+    });
+
+  it("is one night when it begins before midnight and goes on after it", async () => {
+    await set(PROPOSE, { kind: "switch", value: true });
+    await set(NIGHT_HOUR.flag_id, { kind: "number", value: 23 });
+    const days: string[] = [];
+    expect(await pass(new Date(2026, 11, 27, 23, 30), nightsOf(days, "paused"))).toBe("waiting");
+    expect(await pass(new Date(2026, 11, 28, 0, 40), nightsOf(days, "paused"))).toBe("waiting");
+    expect(await pass(new Date(2026, 11, 28, 2, 0), nightsOf(days, "done"))).toBe("done");
+    // Until eleven of the next evening nothing begins again.
+    expect(await pass(new Date(2026, 11, 28, 22, 59), nightsOf(days, "done"))).toBe("already_done");
+    expect(new Set(days)).toEqual(new Set(["2026-12-27"]));
+    expect(days).toHaveLength(3);
+  });
+
+  it("is one night when the hour comes twice in October", async () => {
+    await set(PROPOSE, { kind: "switch", value: true });
+    const before = process.env.TZ;
+    process.env.TZ = "Europe/Athens";
+    try {
+      const days: string[] = [];
+      // 03:30 of the summer, and an hour later 03:30 of the winter.
+      expect(await pass(new Date("2026-10-25T00:30:00Z"), nightsOf(days, "paused"))).toBe(
+        "waiting",
+      );
+      expect(await pass(new Date("2026-10-25T01:30:00Z"), nightsOf(days, "done"))).toBe("done");
+      expect(await pass(new Date("2026-10-25T02:30:00Z"), nightsOf(days, "done"))).toBe(
+        "already_done",
+      );
+      expect(days).toEqual(["2026-10-25", "2026-10-25"]);
+    } finally {
+      if (before === undefined) delete process.env.TZ;
+      else process.env.TZ = before;
+    }
+  });
+});
+
+describe("what the person hears of it in the morning", () => {
+  /** What waits in the kernel for the channel, with the time at which it goes out. */
+  const messages = (): readonly (readonly [string, string])[] => {
+    const ledger = new DatabaseSync(join(home.home, "state", "ledger.sqlite"), { readOnly: true });
+    try {
+      return ledger
+        .prepare(
+          "SELECT payload_json, next_retry_utc FROM durable_outbox WHERE idempotency_key LIKE 'night_summary-%'",
+        )
+        .all()
+        .map((row) => [
+          (JSON.parse(String(row.payload_json)) as { text: string }).text,
+          String(row.next_retry_utc),
+        ]);
+    } finally {
+      ledger.close();
+    }
+  };
+  /** stands in: the engine, by the record that it writes (`python/harness_evolve/night/book.py`), because a real trial takes hours. */
+  const wrote = (code: string, steps: readonly object[]): Start => {
+    return async (words) => {
+      const day = words[words.indexOf("--night") + 1];
+      if (words[0] !== "night") return fine;
+      const said = { en: `The night says ${code}.`, el: `Η νύχτα λέει ${code}.` };
+      const record = {
+        format: "night/1",
+        night: day,
+        began_utc: "",
+        ended_utc: "",
+        code,
+        said,
+        steps,
+      };
+      mkdirSync(join(home.home, "evals", "nights"), { recursive: true });
+      writeFileSync(join(home.home, "evals", "nights", `${day}.json`), JSON.stringify(record));
+      return fine;
+    };
+  };
+  const switchOn = (flag_id: string) =>
+    home.owner.call("flags.set", {
+      ...{ flag_id, model_id: "*", proven_benefit: false },
+      value: { kind: "switch", value: true },
+      default_value: { kind: "switch", value: false },
+    });
+  const proof = { what: "prove", about: "cand-1", result: "reject" };
+
+  it("is one line at eight, only when something was tried and the channel is on", async () => {
+    await switchOn(PROPOSE);
+    // Without a channel nobody is told, and the status has it all the same.
+    expect(await pass(night(26), wrote("rejected", [proof]))).toBe("done");
+    expect(messages()).toEqual([]);
+
+    await switchOn(WHATSAPP.flag_id);
+    expect(await pass(night(27), wrote("no_case", []))).toBe("done");
+    expect(messages()).toEqual([]);
+    expect(await pass(night(28), wrote("accepted", [proof]))).toBe("done");
+    const [[text, at] = ["", ""], ...others] = messages();
+    expect(text).toMatch(/^(?:The night says|Η νύχτα λέει) accepted\.$/);
+    expect(new Date(at)).toEqual(new Date(2026, 11, 28, 8));
+    expect(others).toEqual([]);
   });
 });
 

@@ -39,6 +39,8 @@ REFUSALS: Final[Mapping[str, str]] = {
     "Fetch it with your own git first, and name that folder",
     "ERR_NOT_FOUND_SOURCE": "there is no {0}",
     "ERR_INVALID_SOURCE": "git cannot read {0}: {1}",
+    "ERR_INVALID_SOURCE_SHORT": "{0} has only the newest part of the history, so nobody can say "
+    "what came before this release. First, in that folder: `git fetch --unshallow`",
     "ERR_INVALID_SOURCE_NAME": "{0} has more than one state. Choose one with --release: {rest}",
     "ERR_INVALID_SOURCE_OWN": "{0} stands on your own overlay, and that is no release. Name the "
     "release with --release. There are: {rest}",
@@ -117,6 +119,13 @@ NOTES: Final[Mapping[str, str]] = {
     "files",
     "older_projects": "names of projects were taken from the {0} newest conversations. Write the "
     "name of an older project into {1}, and it is looked for too",
+    "own_release": "no tag and no branch from elsewhere has the commit {0}, so it looks like one "
+    "of yours. After this it counts as the release: what is in it is no change of yours, and "
+    "whoever does not have it cannot use what you export. When you come from a real release, say "
+    "which one: --release COMMIT",
+    "no_release": "your overlay begins on the commit {0}, and no tag and no branch from elsewhere "
+    "has it. So what stood there before your changes is looked at too, and the project can only "
+    "use the folder when it has this commit. `overlay update` brings a real release under them",
     "not_written_down": "the kernel has not written down yet that {0} is in use: {1}",
 }
 # How many names a sentence has.

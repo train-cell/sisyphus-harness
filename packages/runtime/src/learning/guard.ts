@@ -107,7 +107,12 @@ const KEY =
   /(?<![\p{L}\d_-])(?=[\w-]*[a-z])(?=[\w-]*[A-Z])(?=[\w-]*\d[\w-]*\d)[\w-]{20,}(?![\p{L}\d_-])/u;
 
 const isPhone = (found: string): boolean =>
-  !IS_DATE.test(found) && found.replace(/\D/g, "").length >= MIN_PHONE;
+  !isDate(found) && found.replace(/\D/g, "").length >= MIN_PHONE;
+/** `2019-2026`: the years of a span go forward, and `2012-1999` is a whole number to call in some countries. */
+function isDate(found: string): boolean {
+  const [from, to] = /^(\d{4}) ?- ?(\d{4})$/u.exec(found)?.slice(1).map(Number) ?? [];
+  return IS_DATE.test(found) && (from === undefined || to === undefined || from <= to);
+}
 const isPrivate = (text: string): boolean => PRIVATE.test(text);
 const hasSecret = (text: string, redact: Redact): boolean =>
   redact(text) !== text ||

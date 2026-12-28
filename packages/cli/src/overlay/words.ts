@@ -95,6 +95,8 @@ const EN = {
     setup: "1 of 3: the libraries of the new version",
     check: "2 of 3: all of its checks. This is the long part",
     demo: "3 of 3: a whole task with it",
+    waits:
+      "All of it has passed. A run of the harness works now, and the files change as soon as it has ended. This waits for an hour at most",
   } as Readonly<Record<string, string>>,
   hasUpdated: (release: string) => `Your overlay stands on ${release} now.`,
   newKernel: `The kernel that runs is still the one from before. Build the one that belongs to the files of now with "scripts/setup.sh" and "cargo build --release -p harness-kernel", and close every window of the harness. The one that runs ends by itself half an hour later, and the next command starts the other one: ${run} doctor`,
@@ -185,6 +187,8 @@ const EL: typeof EN = {
     setup: "1 από 3: οι βιβλιοθήκες της νέας έκδοσης",
     check: "2 από 3: όλοι οι έλεγχοί της. Αυτό παίρνει την πιο πολλή ώρα",
     demo: "3 από 3: μια ολόκληρη εργασία με αυτήν",
+    waits:
+      "Πέρασαν όλα. Τώρα δουλεύει μια εργασία του harness, και τα αρχεία θα αλλάξουν μόλις τελειώσει. Περιμένω το πολύ μία ώρα",
   },
   hasUpdated: (release: string) => `Το overlay σου πατάει τώρα στην έκδοση ${release}.`,
   newKernel: `Ο πυρήνας που τρέχει είναι ακόμη αυτός που έτρεχε πριν. Χτίσε εκείνον που ταιριάζει στα τωρινά αρχεία με «scripts/setup.sh» και «cargo build --release -p harness-kernel», και κλείσε όλα τα παράθυρα του harness. Αυτός που τρέχει σταματά μόνος του μισή ώρα μετά, και η επόμενη εντολή ξεκινά τον άλλον: ${run} doctor`,
@@ -205,6 +209,8 @@ const EL: typeof EN = {
       "Η ενημέρωση γίνεται από φάκελο ή αρχείο αυτού του υπολογιστή. Κατέβασέ την πρώτα με το δικό σου git και πες αυτόν τον φάκελο.",
     ERR_NOT_FOUND_SOURCE: ([place]) => `Δεν υπάρχει το ${place}.`,
     ERR_INVALID_SOURCE: ([place, why]) => `Το git δεν μπορεί να διαβάσει το ${place}: ${why}`,
+    ERR_INVALID_SOURCE_SHORT: ([place]) =>
+      `Το ${place} έχει μόνο το τελευταίο κομμάτι της ιστορίας, οπότε δεν φαίνεται τι ήρθε πριν από αυτή την έκδοση. Πρώτα, σε εκείνον τον φάκελο: git fetch --unshallow`,
     ERR_INVALID_SOURCE_NAME: ([place, ...names]) =>
       `Το ${place} έχει πολλές εκδόσεις. Διάλεξε μία με --release: ${some.el(names)}`,
     ERR_INVALID_SOURCE_OWN: ([place, ...names]) =>
@@ -311,6 +317,10 @@ const EL: typeof EN = {
     unreadable: ([id]) => `Δεν διαβάζεται τι είναι η αλλαγή ${id}.`,
     older_projects: ([count, list]) =>
       `Τα ονόματα των project τα πήρα από τις ${count} πιο πρόσφατες συνομιλίες. Αν έχεις παλιότερο project, γράψε το όνομά του στο ${list}, για να το ψάξω και αυτό.`,
+    own_release: ([commit]) =>
+      `Το commit ${commit} δεν το έχει ούτε tag ούτε κλαδί από αλλού, οπότε μοιάζει δικό σου. Μετά θα μετράει ως η έκδοση: όσα έχει μέσα δεν θα είναι δικές σου αλλαγές, και όποιος δεν το έχει δεν μπορεί να βάλει ό,τι θα δώσεις με το export. Αν ξεκινάς από κανονική έκδοση, πες ποια είναι: --release COMMIT`,
+    no_release: ([commit]) =>
+      `Το overlay σου ξεκινά από το commit ${commit}, και δεν το έχει ούτε tag ούτε κλαδί από αλλού. Γι' αυτό κοιτάζω και όσα υπήρχαν πριν από τις αλλαγές σου. Το project μπορεί να βάλει τον φάκελο μόνο αν έχει αυτό το commit. Μια κανονική έκδοση μπαίνει από κάτω τους με το overlay update.`,
     not_written_down: ([id, why]) =>
       `Ο πυρήνας δεν έγραψε ακόμη ότι η αλλαγή ${id} είναι σε χρήση: ${why}`,
   },

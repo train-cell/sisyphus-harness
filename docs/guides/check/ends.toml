@@ -1,0 +1,15 @@
+# The ends of the code blocks whose file nobody may mark by hand (see doc_check/blocks.py).
+# An entry counts for each block of the file in this language that begins with `starts`.
+# An entry that fits no block fails the check.
+
+[[end]]
+path = "docs/BENCHMARKS.md"
+language = "bash"
+starts = ".venv/bin/python -m harness_eval.report baseline"
+end = "reason the page is made by this command, and it writes over the page itself; a test runs the same command with --check"
+
+# The README of the kernel is a part of the protected core.
+[[end]]
+path = "crates/harness-kernel/README.md"
+language = "json"
+end = "parse"

@@ -60,10 +60,11 @@ async function critic({ given, io, output, kernel, look }: Invocation): Promise<
   mustBeUsable(chosen);
   const model = await meet(chosen, signal);
   const { price } = model.info;
-  if (!(model.isLocal && price === null) && given.options.yes !== true)
+  // A price of zero is what a person writes for a server of their own, and the night and the Arena read it so too.
+  const dearest = price === null ? 0 : mostReserved(LIMITS.token_limit, price);
+  if (!(model.isLocal && dearest === 0) && given.options.yes !== true)
     throw new PersonNeeded(`nothing was sent to ${model.name}. Say yes to it with --yes`);
-  const dearest = price === null ? null : mostReserved(LIMITS.token_limit, price);
-  const cost = dearest === null ? null : Math.min(dearest, dollarsIn(given) ?? dearest);
+  const cost = dearest === 0 ? null : Math.min(dearest, dollarsIn(given) ?? dearest);
   const system = await kernel.system();
   const asked = { candidate_id, experiment_id, command_id: randomUUID() };
   const { goal: prompt } = await system.call("promotion.ask_critic", asked);

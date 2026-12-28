@@ -7,7 +7,7 @@ interface Style {
   readonly lines: readonly string[];
   readonly blocks: readonly (readonly [open: string, close: string])[];
   readonly quotes: string;
-  /** A text in three quotes that begins a line explains what stands around it. */
+  /** A text in three quotes at the head of a file, a class or a function explains it. */
   readonly hasDocstrings?: true;
 }
 
@@ -36,6 +36,9 @@ const STYLES: ReadonlyMap<string, Style> = new Map(
   ENDINGS.flatMap(([endings, style]) => endings.split(" ").map((one) => [one, style] as const)),
 );
 
+/** Before a mark in a regular expression such as `/[/*]/`. A comment begins after a space or a sign that ends something. */
+const IN_A_PATTERN = /[^\s({,;=)}>:]/u;
+
 /** Each comment as one line of words. A file whose marks nobody knows here has none, and a text for people has none either. */
 export function commentsIn(path: string, text: string): string[] {
   const name = path.split("/").at(-1)?.toLowerCase() ?? "";
@@ -45,6 +48,8 @@ export function commentsIn(path: string, text: string): string[] {
   /** For each quote the end of the line on which it is never closed, so that no line is searched twice for it. */
   const open = new Map<string, number>();
   let isLineBlank = true;
+  /** The last sign that is no space and in no comment. */
+  let last = "";
   const until = (close: string, from: number): number => {
     const end = text.indexOf(close, from);
     return end < 0 ? text.length : end;
@@ -52,7 +57,7 @@ export function commentsIn(path: string, text: string): string[] {
   for (let at = 0; at < text.length; ) {
     const sign = text[at] as string;
     const block = style.blocks.find(([mark]) => text.startsWith(mark, at));
-    if (block !== undefined) {
+    if (block !== undefined && !IN_A_PATTERN.test(text.slice(Math.max(0, at - 1), at))) {
       const end = until(block[1], at + block[0].length);
       found.push(text.slice(at + block[0].length, end));
       at = end + block[1].length;
@@ -66,20 +71,30 @@ export function commentsIn(path: string, text: string): string[] {
       at = end;
       continue;
     }
+    // `r"""` and `u"""` begin a docstring too.
+    if (style.hasDocstrings && isLineBlank && /^[ru]["']{3}/iu.test(text.slice(at, at + 4))) {
+      at += 1;
+      continue;
+    }
     if (style.quotes.includes(sign)) {
       const three = sign.repeat(3);
       if (style.hasDocstrings && text.startsWith(three, at)) {
         const end = until(three, at + 3);
-        if (isLineBlank) found.push(text.slice(at + 3, end));
+        // In a call or a list it is a value, for example a question to a database.
+        if (isLineBlank && (last === "" || last === ":")) found.push(text.slice(at + 3, end));
         at = end + 3;
       } else {
         at = endOfString(text, at, open);
       }
       isLineBlank = false;
+      last = sign;
       continue;
     }
     if (sign === "\n") isLineBlank = true;
-    else if (!/\s/u.test(sign)) isLineBlank = false;
+    else if (!/\s/u.test(sign)) {
+      isLineBlank = false;
+      last = sign;
+    }
     at += 1;
   }
   return found.flatMap((one) => {

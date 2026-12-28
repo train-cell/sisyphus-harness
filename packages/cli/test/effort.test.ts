@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { ModelFacts } from "@harness/router";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { carefulProfile } from "../../router/src/profiles/careful.ts";
+import { claudeAnswers, type Step, thinkingIn } from "../../runtime/test/support/claude-server.ts";
 import {
   closeRawServers,
   openaiSse,
@@ -65,7 +66,11 @@ async function thinker(
   return server;
 }
 
-type Body = { readonly reasoning_effort?: string; readonly max_tokens?: number };
+type Body = {
+  readonly model: string;
+  readonly reasoning_effort?: string;
+  readonly max_tokens?: number;
+};
 const sent = (server: RawServer): Body[] =>
   server.seen.filter(({ body }) => body !== "").map(({ body }) => JSON.parse(body) as Body);
 const efforts = (server: RawServer) => sent(server).map((body) => body.reasoning_effort);
@@ -120,6 +125,11 @@ describe("the effort of a task", () => {
     expect(said.exit).toBe(0);
     expect(said.err).toContain("far/thinker takes low, medium, high, so it works with high");
     expect(efforts(server)).toEqual(["high"]);
+    // The record says the level that was taken, and not the one that was asked for.
+    const [{ run_id } = { run_id: "" }] = (await shop.at.system.call("run.list", { limit: 1 }))
+      .runs;
+    const { out } = await shop.cli(["inspect", run_id]);
+    expect(out).toMatch(/model far\/thinker · effort high/u);
   });
 
   it("is refused for a model of which nobody has said that it takes one, with the way out", async () => {
@@ -136,7 +146,7 @@ describe("the effort of a task", () => {
     expect(wrong.err).toContain('--effort is low, medium, high, xhigh, max, not "much"');
   });
 
-  it("goes to each agent of a team, also to the one that judges", async () => {
+  it("goes to each agent of a team", async () => {
     await shop.cli(["flags", "set", "orchestration.parallel", "on"]);
     const server = await thinker(THREE);
     const parts = ["--part", "one: write one/x.txt", "--part", "two: write two/x.txt"];
@@ -149,10 +159,142 @@ describe("the effort of a task", () => {
     expect(new Set(said)).toEqual(new Set(["high"]));
   });
 
+  it("becomes for whoever plans and looks at the change a level that their own model takes", async () => {
+    await shop.cli(["flags", "set", "orchestration.planned", "on"]);
+    const calm = { id: "calm", context_window: 128_000, efforts: ["low"] };
+    const write = JSON.stringify({ path: "δ.txt", text: "σωστό\n" });
+    const good = 'Το διάβασα.\n{"verdict": "good", "findings": []}';
+    const server = await thinker(
+      THREE,
+      [
+        openaiSse([{ content: "Γράψε στο δ.txt τη λέξη." }], "stop", USE),
+        openaiSse([piece(0, "c1", "write", write)], "tool_calls", USE),
+        DONE,
+        openaiSse([{ content: good }], "stop", USE),
+      ],
+      [calm],
+    );
+    const words = ["-m", "accept-edits", "--effort", "high", "--check", "true"];
+    const ran = await shop.cli([
+      ...["run", "Γράψε σωστό στο δ.txt", ...words],
+      ...["--plan-first", "--planner", "far/calm"],
+    ]);
+    await shop.cli(["flags", "set", "orchestration.planned", "off"]);
+    expect(ran.exit, ran.err).toBe(0);
+    expect(sent(server).map(({ model, reasoning_effort }) => [model, reasoning_effort])).toEqual([
+      ["calm", "low"],
+      ["thinker", "high"],
+      ["thinker", "high"],
+      ["calm", "low"],
+    ]);
+  });
+
+  it("is one that the new model takes when another one goes on, and the record of that run says which", async () => {
+    const calm = { id: "calm", context_window: 128_000, efforts: ["low"] };
+    const plain = { id: "plain", context_window: 128_000 };
+    const touch = JSON.stringify({ command: "touch ε.txt" });
+    const call = openaiSse([piece(0, "c1", "bash", touch)], "tool_calls", USE);
+    for (const [name, level] of [
+      ["calm", "low"],
+      ["plain", undefined],
+    ] as const) {
+      const server = await thinker(THREE, [call, DONE], [calm, plain]);
+      const run_id = await cutOff(shop, "Φτιάξε το ε.txt", undefined, ["--effort", "high"]);
+      const done = await shop.cli(["resume", run_id, "--model", `far/${name}`]);
+      expect(done.exit, done.err).toBe(0);
+      const all = sent(server).map((body) => [body.model, body.reasoning_effort]);
+      expect(all).toEqual([
+        ["thinker", "high"],
+        [name, level],
+      ]);
+      const { out } = await shop.cli(["inspect", run_id]);
+      expect(out).toContain(
+        `model far/${name}${level === undefined ? "\n" : ` · effort ${level}`}`,
+      );
+    }
+  }, 60_000);
+
+  it("stays the one of a team when its program was killed and another one goes on", async () => {
+    await shop.cli(["flags", "set", "orchestration.parallel", "on"]);
+    const touch = JSON.stringify({ command: "touch γ.txt" });
+    const call = openaiSse([piece(0, "c1", "bash", touch)], "tool_calls", USE);
+    const server = await thinker(THREE, [call, call, DONE]);
+    const parts = ["--part", "one: write one/x.txt", "--part", "two: write two/x.txt"];
+    const words = ["--mode", "accept-edits", "--effort", "max", ...parts];
+    const run_id = await cutOff(shop, "Γράψε δύο", undefined, words);
+    const before = efforts(server).length;
+    await shop.cli(["resume", run_id]);
+    await shop.cli(["flags", "set", "orchestration.parallel", "off"]);
+    expect(efforts(server).length).toBeGreaterThan(before);
+    expect(new Set(efforts(server))).toEqual(new Set(["high"]));
+  }, 60_000);
+
+  it("is the least one for the review that answers a question about a command, and never a silent none", async () => {
+    await shop.cli(["flags", "set", "trust.auto_review", "on"]);
+    const command = JSON.stringify({ command: "sh φτιάξε.sh" });
+    const yes = JSON.stringify({ decision: "allow", reason: "Συνηθισμένο βήμα" });
+    const server = await thinker({ efforts: ["none", "low", "medium", "high"] }, [
+      openaiSse([piece(0, "c1", "bash", command)], "tool_calls", USE),
+      openaiSse([{ content: yes }], "stop", USE),
+      DONE,
+    ]);
+    writeFileSync(shop.inProject("φτιάξε.sh"), "true\n");
+    const words = ["Φτιάξε το", "-m", "accept-edits", "--no-check", "--effort", "high"];
+    const ran = await shop.cli(["run", ...words]);
+    await shop.cli(["flags", "set", "trust.auto_review", "off"]);
+    expect(ran.exit, ran.err).toBe(0);
+    expect(efforts(server)).toEqual(["high", "low", "high"]);
+  });
+
   it("lets a model that thinks answer as long as its owner says, where nobody has measured it", async () => {
     const server = await thinker({ ...THREE, max_output_tokens: 32_000 });
     expect((await shop.cli(["run", "--mode", "plan", "Τι κάνει;"])).exit).toBe(0);
     expect(sent(server)[0]?.max_tokens).toBe(32_000);
+  });
+
+  it("is told before the run with what so long an answer can cost", async () => {
+    const price = { input_per_mtok: 1, cached_input_per_mtok: 1, output_per_mtok: 20 };
+    const long = { max_output_tokens: 32_000, price: { ...price, as_of: "2026-12-28" } };
+    const said = async (more: object) => {
+      await thinker({ ...long, ...more });
+      const { err } = await shop.cli(["run", "--mode", "plan", "Τι κάνει;"]);
+      return Number(/The first request can cost \$([\d.]+)\./u.exec(err)?.[1]);
+    };
+    shop.limits({ day: { max_cost_usd: 1_000 } });
+    const [thinks, plain] = [await said(THREE), await said({})];
+    expect(thinks - plain).toBeCloseTo(((32_000 - 8_192) * 20) / 1_000_000, 3);
+    // It never costs more than the run may.
+    expect(await said({ ...THREE, max_output_tokens: 60_000 })).toBe(1);
+    shop.limits({});
+  });
+
+  // Its requests are what they were before anybody spoke of an effort, and so is the money that is kept for each of them.
+  it("asks a model of which nobody has said that it takes one for no longer answer than before", async () => {
+    const server = await thinker({ max_output_tokens: 32_000 });
+    expect((await shop.cli(["run", "--mode", "plan", "Τι κάνει;"])).exit).toBe(0);
+    expect(sent(server)[0]?.max_tokens).toBe(8_192);
+  });
+
+  it("goes to a model in the form of Anthropic through the kernel, and its signed thinking comes back to it", async () => {
+    const readA = (id: string): Step => ({ call: id, name: "read", input: { path: "a.txt" } });
+    await shop.scene([says(text("—"))]);
+    const steps = [readA("c1"), readA("c2"), { say: "έτοιμο" }];
+    const answers = claudeAnswers(steps, { changedOnTheWay: true });
+    const server = await rawServer((asked) =>
+      asked.url.startsWith("/v1/messages")
+        ? answers(asked)
+        : { headers: { "content-type": "application/json" }, body: '{"data":[{"id":"claude"}]}' },
+    );
+    const model = { id: "claude", context_window: 128_000, efforts: ["low", "high"] };
+    const provider = { id: "near", dialect: "anthropic", base_url: server.url, models: [model] };
+    shop.models({ default: "near/claude", providers: [provider] });
+    expect((await shop.cli(["run", "--effort", "max", "Διάβασε το a.txt"])).exit).toBe(0);
+    const asked = server.seen.filter(({ url }) => url.startsWith("/v1/messages"));
+    // The second one was refused, because somebody on the way had changed it, and went out once more without the thinking.
+    expect(asked.map((one) => thinkingIn(one).length)).toEqual([0, 1, 0, 1]);
+    for (const { body } of asked)
+      expect(JSON.parse(body)).toMatchObject({ output_config: { effort: "high" } });
+    expect((await shop.cli(["inspect", "last"])).out).toContain("asked again: thinking not taken");
   });
 });
 
@@ -231,6 +373,10 @@ describe("/effort and /model in the interface", () => {
     expect(one.lines.at(-1)).toMatch(
       /This changes the effort\. Up to 5020 tokens are read again\. That costs time and no money\./u,
     );
+    // The same level said again changes nothing, so it says no cost either.
+    await one.desk.submit("/effort high");
+    expect(one.lines.at(-1)).toContain("Nothing changes");
+    expect(one.lines.at(-1)).not.toContain("read again");
     await one.desk.submit("Και τώρα;");
     await ended(one, 2);
     expect(efforts(server)).toEqual(["medium", "high"]);
@@ -294,6 +440,43 @@ describe("/effort and /model in the interface", () => {
     await one.desk.submit("Και τώρα;");
     await ended(one, 2);
     expect(efforts(server)).toEqual(["high", undefined]);
+  });
+
+  it("say in one language what they do, also when the model takes only a lower level", async () => {
+    const calm = { id: "calm", context_window: 128_000, efforts: ["low"] };
+    await thinker(THREE, [DONE], [calm]);
+    const said = async (language: string) => {
+      const env = { ...shop.env, LANG: language };
+      const one = new Opened({ env, root: shop.root } as unknown as Workshop);
+      open.push(one);
+      await one.desk.open();
+      await one.desk.submit("Τι κάνει το a.txt;");
+      await ended(one, 1);
+      const lines: string[] = [];
+      for (const words of [
+        "/effort max",
+        "/effort",
+        "/effort auto",
+        "/effort high",
+        "/model far/calm",
+      ]) {
+        await one.desk.submit(words);
+        lines.push(one.lines.at(-1) ?? "");
+      }
+      return lines;
+    };
+    const english = await said("en_US.UTF-8");
+    expect(english[0]).toContain(
+      "the next tasks here are done with the effort high, because far/thinker does not take max. This",
+    );
+    expect(english[1]).toContain("far/thinker takes low, medium, high: now max");
+    for (const line of english) expect(line).not.toMatch(/\p{Script=Greek}/u);
+    for (const line of await said("el_GR.UTF-8")) {
+      expect(line).toMatch(/\p{Script=Greek}/u);
+      // Names, levels and commands stay as they are typed.
+      const rest = line.replace(/^note: |far\/\w+|\/models use|low|medium|high|max|tokens/gu, "");
+      expect(rest).not.toMatch(/[a-z]{3}/u);
+    }
   });
 
   it("tells that a model takes none, and how to say that it does", async () => {

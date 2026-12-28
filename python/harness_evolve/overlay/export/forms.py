@@ -24,6 +24,7 @@ from harness_dev.owner_words import skeleton
 PERCENT, HTML, ESCAPES, MAIL = "percent", "html", "escapes", "mail"
 BASE64, HEX, UNSEEN, ALIKE = "base64", "hex", "unseen", "look-alike"
 SOUND, TWO_LINES, GLUED, TAGS, DOMAIN = "other-spelling", "two-lines", "glued", "tags", "domain"
+MISREAD: Final = "misread"
 
 # So much may be read of one line, in all its forms: this for each letter of it, and this much more.
 # No text of a program comes near it. What is behind it nobody has read, and that is said.
@@ -51,6 +52,12 @@ _AT: Final = re.compile(r"\s*[\[(]\s*(?:at|παπάκι)\s*[\])]\s*", re.IGNOREC
 _DOT: Final = re.compile(r"\s*[\[(]\s*(?:dot|τελεία)\s*[\])]\s*", re.IGNORECASE)
 _PERCENT_U: Final = re.compile(r"(?:%u[0-9a-fA-F]{4})+")
 _DOMAIN: Final = re.compile(r"xn--([a-z0-9-]+)", re.IGNORECASE)
+# What becomes of Greek when a program has read it with the letters of the West: `Ê`, or `Îš`.
+_WEST: Final = re.compile(
+    "[\x80-\xff\u0152\u0153\u0160\u0161\u0178\u017d\u017e\u0192\u02c6\u02dc\u2013-\u203a\u20ac\u2122]{4,}"
+)
+# The same with the Greek ones: `Ξ±`. Every second letter is one of these two.
+_GREEK_TWICE: Final = re.compile("(?:[\u039e\u039f][^ \\n]){4,}")
 # With one of these another word begins. The others can stand in the middle of a word.
 _TAG_BETWEEN: Final = re.compile(
     r"</?(?:\w+:)?(?:p|div|t[dhr]|table|li|[uo]l|h[1-6]|br|tab|si|c|row|text|section|article|option"
@@ -99,6 +106,9 @@ _SOUNDS: Final = tuple(
     (re.compile(old), new)
     for old, new in (
         ("ph", "f"),
+        # `ευ` and `αυ`: a passport has `Eftychia` and `Evangelia`, and people type `eu` and `ey`.
+        # Before a vowel `ay` is `αγι`: `Karayannis`.
+        ("(e)[vfuy]|(a)(?:[vfu]|y(?![aeiouy]))", r"\1\2v"),
         ("ks", "x"),
         ("[ck]h", "h"),
         ("o[uy]", "u"),
@@ -360,6 +370,24 @@ def _from_mail(old: str, found: re.Match[str]) -> str:
     return _letters(bytes.fromhex(found[0].replace("=", "")), old)
 
 
+def _misread(text: str) -> Iterable[str]:
+    """Greek that somebody has saved with the letters of another alphabet by mistake."""
+    if _WEST.search(text):
+        for meant in ("utf-8", "cp1253"):
+            yield _WEST.sub(partial(_read_as, "cp1252", meant), text)
+    if _GREEK_TWICE.search(text):
+        yield _GREEK_TWICE.sub(partial(_read_as, "cp1253", "utf-8"), text)
+
+
+def _read_as(wrong: str, meant: str, found: re.Match[str]) -> str:
+    """Some bytes have no letter there, and a program keeps their number."""
+    data = b"".join(
+        bytes([ord(one)]) if "\x80" <= one < "\xa0" else one.encode(wrong, "replace")
+        for one in found[0]
+    )
+    return data.decode(meant, "replace")
+
+
 def _domain(text: str) -> Iterable[str]:
     """A name in the address of a site, when it is not in Latin letters."""
     if "xn--" in text.casefold():
@@ -469,6 +497,7 @@ _EMPTY: Final = "\u115f\u1160\u3164\uffa0\u2800"
 
 _WAYS: Final[tuple[tuple[str, Callable[[str], Iterable[str]]], ...]] = (
     (UNSEEN, _seen),
+    (MISREAD, _misread),
     (PERCENT, _percent),
     (HTML, _html),
     (TAGS, _tags),

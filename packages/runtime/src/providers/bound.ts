@@ -1,7 +1,7 @@
 /**
  * Thinking that a provider wants back (plan H8, §7.3). A model signs it, and models of today refuse a whole conversation when a piece of
  * thinking comes back behind other instructions, other tools or other messages than those it was made for: after a conversation was made
- * shorter, or in the next task of it, which has its own instructions (platform.claude.com, "Prefix checks on thinking blocks", read on
+ * shorter, or in the next task of it, when that one has other instructions (platform.claude.com, "Prefix checks on thinking blocks", read on
  * 2026-12-28). So each piece remembers what stood before it, and it goes back only behind the same. Without it the answer is still valid.
  */
 import { createHash } from "node:crypto";
@@ -52,9 +52,14 @@ export function without(messages: readonly Message[], refused: ReadonlySet<strin
   });
 }
 
-/** The marks for the cache wander from request to request, and they are no part of what the model reads. */
+/**
+ * The marks for the cache wander from request to request, and they are no part of what the model reads. A tool can have a member with the
+ * same name, which is one.
+ */
 const plain = (value: unknown): string =>
-  JSON.stringify(value, (name, inner) => (name === "cache_control" ? undefined : inner)) ?? "";
+  JSON.stringify(value, (name, inner) =>
+    name === "cache_control" && isFields(inner) && inner.type === "ephemeral" ? undefined : inner,
+  ) ?? "";
 
 const signatureIn = (block: unknown): string | null => {
   if (!isFields(block)) return null;
@@ -87,7 +92,7 @@ export function withBoundThinking(body: Body, conversation: readonly Message[]):
     const blocks = Array.isArray(content) ? content : [{ type: "text", text: content }];
     const signatures = blocks.flatMap((block) => signatureIn(block) ?? []);
     const others = blocks.filter((block) => signatureIn(block) === null);
-    // Without a signature nobody can bind it. Some servers with this form write none, and take it back as it is.
+    // Without a signature nobody can bind it. The vendor client makes words of the answer of thinking that has none.
     const isKept = signatures.every((one) => one === "" || made.get(one) === now());
     if (isKept) add(signatures);
     const kept = isKept ? blocks : others;

@@ -261,6 +261,19 @@ it("asks a slow computer for no more than it needs", async () => {
   expect(most.filter((limit) => limit > 16)).toHaveLength(5);
 });
 
+it("asks a model that takes levels with the least of them, as a run asks", async () => {
+  const server = await played(ollama);
+  const leveled = { ...model, efforts: ["low", "high", "max"] as const };
+  const found: string[] = [];
+  const signal = new AbortController().signal;
+  for await (const one of conformanceOf(adapterTo(ollama, server), leveled, signal))
+    found.push(one.check);
+  expect(found.length).toBeGreaterThan(0);
+  const sent = server.bodies.map(({ reasoning_effort }) => reasoning_effort);
+  expect(sent.length).toBeGreaterThan(0);
+  expect(new Set(sent)).toEqual(new Set(["low"]));
+});
+
 it("asks a server with the form of Anthropic the same", async () => {
   const cache = { cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
   const usage = { input_tokens: 9, output_tokens: 1, ...cache };

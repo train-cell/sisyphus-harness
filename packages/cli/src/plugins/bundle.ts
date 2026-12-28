@@ -156,8 +156,9 @@ async function written(
 
     output.note(look.quiet(words.looks));
     const own = { ...exportWords(languageOf(io.env)), goOn: words.goOn };
-    const told = await explained(invocation, own, () =>
-      asked<Passed>(invocation, wordsFor(invocation), "leaving", "--", scratch),
+    const overlay = wordsFor(invocation);
+    const told = await explained(invocation, own, overlay, () =>
+      asked<Passed>(invocation, overlay, "leaving", "--", scratch),
     );
     const hub = hubWords(languageOf(io.env));
     output.note(
@@ -173,7 +174,7 @@ async function written(
         ...pictureLines(words, told, look.width),
         ...(told.known > 0 ? [aFact(own.known(told.known), look.width)] : []),
         look.warn(wrapped(own.nobodyFinds, look.width)),
-        ...notesText(told.notes, wordsFor(invocation), look),
+        ...notesText(told.notes, overlay, look),
       ].join("\n"),
     );
     if (!(await askYes(io, words.write, words.unchanged))) throw new PersonNeeded(words.unchanged);

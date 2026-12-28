@@ -7,7 +7,9 @@ point the next command knows what was meant, and finishes it or takes it back.
 
 A file may only be what it was or what it becomes. Anything else has been written by somebody in the
 meantime: it stays, it is named, and all the other files go back. A file that is the new one before
-anything begins is nobody's to change: it is left out, and a way back does not touch it either.
+anything begins is nobody's to change, and a way back does not touch it either. When the person goes
+to another branch with their own git after a kill, the files are those of that branch, and the next
+command takes back only what git still holds as the old one there.
 
 A stop (Ctrl-C, SIGTERM) waits until this is through, because the next command would have to start
 out of the very files that are half exchanged. SIGKILL waits for nobody: the guide says what helps.
@@ -30,7 +32,7 @@ from typing import Final, NoReturn
 from harness_eval.arena.cleanup import remove_tree
 from harness_eval.arena.errors import ArenaError
 from harness_eval.core.errors import CoreError
-from harness_eval.core.objects import Entry, Git
+from harness_eval.core.objects import LINK, Entry, Git
 
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.overlay.journal import (
@@ -44,7 +46,7 @@ from harness_evolve.overlay.journal import (
     write_down,
 )
 from harness_evolve.overlay.moves import exchange, move, sync, write, write_synced
-from harness_evolve.overlay.names import IDENTITY
+from harness_evolve.overlay.names import IDENTITY, TIP
 from harness_evolve.overlay.paths import (
     FOLDER,
     is_folder,
@@ -87,12 +89,22 @@ class _Written(Exception):
 
 @contextmanager
 def _undisturbed() -> Iterator[None]:
-    """A stop comes when this is over. It takes seconds."""
+    """A stop comes when this is over. It takes seconds. The mask is for this thread and for every
+    git that it starts, because a terminal tells those too. The client of the kernel has a thread
+    of its own, and what comes to that one is only written down until then."""
+    came: list[int] = []
     before = signal.pthread_sigmask(signal.SIG_BLOCK, _STOPS)
+    handlers = {number: signal.getsignal(number) for number in _STOPS}
     try:
+        for number in _STOPS:
+            signal.signal(number, lambda given, _: came.append(given))
         yield
     finally:
+        for number, handler in handlers.items():
+            signal.signal(number, handler)
         signal.pthread_sigmask(signal.SIG_SETMASK, before)
+        if came:
+            signal.raise_signal(came[0])
 
 
 # intentionally empty: not everybody wants to hear how far it is
@@ -140,7 +152,7 @@ class Switch:
                 raise Disturbed(tuple(sorted(others | there)))
             if there:
                 raise Refused("ERR_HUMAN_DRIFT_WAY", *sorted(there))
-            told["files"] = [one for one in told["files"] if here[one[0]] != new.get(one[0])]
+            told["there"] = [path for path in here if here[path] == new.get(path)]
             write_down(self.journal, told)
             self._tells("journal")
             self._through(understood(told, self.checkout))
@@ -164,7 +176,8 @@ class Switch:
                 return way
         here = self._here(one, told)
         if here is None and is_folder(self.checkout / one.path):
-            return left_in(self.checkout, one.path, gone)
+            is_elsewhere = self._is_behind_a_link(one, told)
+            return None if is_elsewhere else left_in(self.checkout, one.path, gone)
         return None if here in (None, one.new) else one.path
 
     @contextmanager
@@ -183,9 +196,19 @@ class Switch:
     def recover(self) -> Ended | None:
         """Ends what a stop has left. None: there was nothing."""
         if not self.journal.exists():
+            if os.path.lexists(self._folder):
+                self._is_of_another_home()
             return None
         with self._alone(), _undisturbed():
             return self._ended()
+
+    def _is_of_another_home(self) -> None:
+        """Without the journal nobody here knows which files are new. They are no work of the
+        person, and to call them "not committed yet" would be wrong."""
+        with self._alone():
+            # It may have come to its end in this moment.
+            if os.path.lexists(self._folder):
+                raise Refused("ERR_RECONCILE_SWITCH", FOLDER)
 
     def _ended(self) -> Ended:
         told = read(self.journal, self.checkout)
@@ -195,8 +218,8 @@ class Switch:
         if now == [ref.new for ref in wanted.refs]:
             self._end(told)
             return Ended(wanted.kind, FINISHED)
-        self._unhang(told.files)
-        if now == [ref.old for ref in wanted.refs]:
+        self._unhang(self._ours(told))
+        if now == [ref.old for ref in wanted.refs] and not self._has_left(wanted):
             try:
                 self._through(told)
             except EvolveFailure as problem:
@@ -205,8 +228,25 @@ class Switch:
                 kept = problem.kept if isinstance(problem, Disturbed) else ()
                 return Ended(wanted.kind, TAKEN_BACK, kept)
             return Ended(wanted.kind, FINISHED)
-        # Somebody has moved the branch meanwhile, so nobody can say what the new state would be.
+        # Somebody has moved the branch meanwhile, so nobody can say what the new state would be. Or
+        # they stand on another one, and that one is not ours to change.
         return Ended(wanted.kind, TAKEN_BACK, self._back(told))
+
+    def _has_left(self, wanted: Move) -> bool:
+        """The person has gone to another branch with their own git. When this move makes the
+        branch, the checkout stands on another one at first, so then the commit counts."""
+        if branch_of(self._git) == wanted.head:
+            return False
+        makes_it = any(ref.name == TIP and ref.old is None for ref in wanted.refs)
+        return not makes_it or self._git.commit() != wanted.old
+
+    def _ours(self, told: Told) -> list[File]:
+        """The files that a way back may touch. Where the person stands now, some of the new ones
+        can be the right ones: `main` can have the release already."""
+        if not self._has_left(told.move):
+            return told.files
+        held = self._git.entries(self._git.commit())
+        return [one for one in told.files if held.get(one.path) == one.old]
 
     # ---------- there ----------
 
@@ -228,6 +268,8 @@ class Switch:
                     raise _Written(one.path)
             for folder in {(self.checkout / one.path).parent for one in told.files}:
                 sync(folder)
+            if self._has_left(told.move):
+                raise Refused("ERR_STALE_SHOWN")
             self._move_refs(told.move)
         except (_Written, CoreError, OSError, EvolveFailure) as problem:
             raise self._gave_up(told, problem) from None
@@ -347,14 +389,14 @@ class Switch:
             return False
         return True
 
-    def _beside(self, one: File) -> None:
+    def _beside(self, one: File, given: Path | None = None) -> None:
         """Somebody has written two versions of it, and none of them is lost."""
         for number in count(1):
             more = "" if number == 1 else f"-{number}"
             place = self.checkout / f"{one.path}.{SECOND}{more}"
             place.parent.mkdir(parents=True, exist_ok=True)
             try:
-                move(one.spare, place)
+                move(given or one.spare, place)
             except FileExistsError:
                 # intentionally ignored: that name is taken, and the next number is tried
                 continue
@@ -379,11 +421,13 @@ class Switch:
         words = ("rev-parse", "--path-format=absolute", "--git-path", "index")
         return Path(self._git.line(*words))
 
+    def _is_chosen(self, told: Told) -> bool:
+        return self._index() == _index_of(self._git.entries(told.move.new))
+
     def _choose(self, told: Told) -> None:
-        now = self._index()
-        if now == _index_of(self._git.entries(told.move.new)):
+        if self._is_chosen(told):
             return
-        if now != told.index:
+        if self._index() != told.index:
             raise Refused("ERR_HUMAN_DRIFT_INDEX")
         self._git.ask("read-tree", told.move.new)
 
@@ -391,8 +435,10 @@ class Switch:
         """The index of the person comes back byte for byte, in the way of git: under the name of
         its lock first."""
         kept, index = self._folder / INDEX, self._index_file()
-        if self._index() != _index_of(self._git.entries(told.move.new)) or not kept.exists():
+        if not self._is_chosen(told) or not kept.exists():
             return
+        if self._index() == _index_of(self._git.entries(self._git.commit())):
+            return  # It is the one of the commit on which the person stands now.
         lock = _lock_of(index)
         try:
             os.link(kept, lock)
@@ -419,10 +465,12 @@ class Switch:
         self._git.ask("update-ref", "-m", f"overlay {wanted.kind}", "--stdin", given=_raw(lines))
 
     def _end(self, told: Told) -> None:
-        """The branch says the new state, so there is nothing left that could go wrong."""
+        """The branch says the new state, so there is nothing left that could go wrong. The checkout
+        goes on it when it has its files. After a kill the person can have put others there."""
         wanted = told.move
         head = HEADS + wanted.head
-        if branch_of(self._git) != wanted.head:
+        is_there = branch_of(self._git) == wanted.head
+        if not is_there and not self._has_left(wanted) and self._is_chosen(told):
             self._git.ask("symbolic-ref", "-m", f"overlay {wanted.kind}", "HEAD", head)
             self._tells("head")
         self._clean(told)
@@ -441,7 +489,7 @@ class Switch:
     def _back(self, told: Told) -> tuple[str, ...]:
         """Every file that is the new one becomes the old one again. The others are not ours."""
         kept: dict[str, str] = {}
-        for one in reversed(told.files):
+        for one in reversed(self._ours(told)):
             try:
                 if not self._undone(one, told):
                     # Of two names for one file the old one stays: that state is there again.
@@ -455,6 +503,8 @@ class Switch:
 
     def _undone(self, one: File, told: Told) -> bool:
         place, here = self.checkout / one.path, self._here(one, told)
+        if here == one.new and one.path in told.there and _of(one.spare, one.some) is None:
+            return True  # It was that before we came, and we have not touched it.
         if here == one.old:
             if one.old is None:
                 # A folder on the way to it can be there already, in the place of an old file.
@@ -498,10 +548,17 @@ class Switch:
             aside = one.spare.with_name(one.spare.name + ASIDE)
             if not os.path.lexists(aside):
                 continue
-            if os.path.lexists(one.spare):
-                move(aside, self.checkout / one.path)
-            else:
+            if not os.path.lexists(one.spare):
                 aside.rename(one.spare)
+                continue
+            try:
+                move(aside, self.checkout / one.path)
+            except (FileExistsError, FileNotFoundError, NotADirectoryError):
+                # Somebody has written there meanwhile, and theirs stays. What git has goes.
+                if _of(aside, one.some) in (one.old, one.new):
+                    aside.unlink()
+                else:
+                    self._beside(one, aside)
 
     # ---------- small things ----------
 
@@ -511,14 +568,32 @@ class Switch:
             return None  # The disk has shown the other one.
         if found == OTHER and one.path in told.folders and is_folder(self.checkout / one.path):
             return None  # The files in it have a line of their own.
+        if found == OTHER and self._is_behind_a_link(one, told):
+            return None  # It would be a file of the folder to which that link leads.
         return found
+
+    def _is_behind_a_link(self, one: File, told: Told) -> bool:
+        """A folder on the way was a link, or becomes one, and that link stands there now."""
+        ways = {str(way) for way in PurePosixPath(one.path).parents}
+        links = (way for way in told.files if way.path in ways)
+        return any(
+            entry is not None and entry.mode == LINK and entry == self._here(way, told)
+            for way in links
+            for entry in (way.old, way.new)
+        )
 
     def _ref(self, name: str) -> str | None:
         found = self._git.line("for-each-ref", "--format=%(objectname)", name)
         return found or None
 
     def _remove_empty(self, folder: Path) -> None:
-        """Git knows no empty folder, so one that holds nothing any more goes too."""
+        """Git knows no empty folder, so one that holds nothing any more goes too. Behind a link it
+        is a folder of another place."""
+        way = folder
+        while way != self.checkout:
+            if way.is_symlink():
+                return
+            way = way.parent
         while folder != self.checkout:
             try:
                 folder.rmdir()

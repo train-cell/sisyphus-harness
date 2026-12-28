@@ -31,6 +31,8 @@ _ANY_ENDING: Final = r"[^\W_]{0,3}"
 # Some people write their family name first, and only its ending says so.
 _OF_A_FAMILY: Final = ("opoulos", "opoulou", "idis", "idou", "akis", "akos", "oglou", "eas")
 _LONG_NAME: Final = 8
+# So much of a family name stands in no other word: `karatzopoulosdev`.
+_LONG_STEM: Final = 8
 # `Σ.` or `Στ.` between the first name and the family name.
 _INITIAL: Final = rf"(?:[^\W_]{{1,2}}{GAP})?"
 
@@ -38,6 +40,8 @@ _INITIAL: Final = rf"(?:[^\W_]{{1,2}}{GAP})?"
 _TYPED: Final = {
     **dict.fromkeys(("ei", "oi", "i", "y"), "(?:[eo][ihyu]|[ihyu])"),
     **dict.fromkeys(("ai", "e"), "(?:ai|e)"),
+    **dict.fromkeys(("av", "af", "au"), "a[vbfuy]"),
+    **dict.fromkeys(("ev", "ef", "eu"), "e[vbfuy]"),
     **dict.fromkeys(("ks", "x"), "(?:x|ks|3)"),
     **dict.fromkeys(("mp", "b"), "(?:mp|b)"),
     **dict.fromkeys(("nt", "d"), "(?:nt|d)"),
@@ -104,16 +108,33 @@ def of_a_person(
     for part, last in families:
         yield f"{first}{GAP}{_INITIAL}{last}"
         yield f"{last}{GAP}{first}"
-        if len(part) < SHORTEST:
-            # Alone it would be a word. With the first letter of the other name it is a person.
-            yield rf"{written(parts[0][0])}\.\W?{last}"
-    ends = tuple(spelled(ending) for ending in _OF_A_FAMILY)
-    if len(parts[0]) >= _LONG_NAME and parts[0].endswith(ends):
+        initial = written(parts[0][0])
+        # Alone a short one would be a word. With the first letter of the other name it is a person,
+        # and a longer one has that right before it in the name of many an account.
+        yield rf"{initial}\.\W?{last}" if len(part) < SHORTEST else f"{initial}{last}"
+    if _is_a_family(parts[0], spelled):
         families.append((parts[0], first))
     # A first name alone is too common, and often a word.
     for part, last in families:
         if len(part) >= SHORTEST:
             yield _alone(part, last, written, is_by_sound)
+
+
+def inside_of(
+    word: str, spelled: Spelled = skeleton, written: Spelled = re.escape, least: int = _LONG_STEM
+) -> Iterator[str]:
+    """The family names that are found also in the middle of other letters."""
+    parts = _parts(word, spelled)
+    for part in parts if _is_a_family(parts[0], spelled) else parts[1:]:
+        endings = sorted({spelled(one) for one in ENDINGS}, key=len, reverse=True)
+        stem = next((part.removesuffix(one) for one in endings if part.endswith(one)), part)
+        if len(stem) >= least:
+            yield written(stem)
+
+
+def _is_a_family(part: str, spelled: Spelled) -> bool:
+    ends = tuple(spelled(ending) for ending in _OF_A_FAMILY)
+    return len(part) >= _LONG_NAME and part.endswith(ends)
 
 
 def _alone(part: str, cased: str, written: Spelled, is_by_sound: bool) -> str:

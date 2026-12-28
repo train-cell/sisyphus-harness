@@ -200,6 +200,16 @@ class Proposer:
         still_open = tidy(self._system, self._home, self._clock, self.candidates_of)
         forget_others(self._home, map(writes_of, still_open))
 
+    def knows_a_change(self, case: Case) -> bool:
+        """Whether the rules, or the model that writes, have something left for this case. Asked
+        before anybody pays for its examples."""
+        found = next(self._drafts(case, parts_for(case), []), None)
+        return found is not None or self._writer is not None
+
+    def whole_of(self, case: Case) -> Amount:
+        """What would be set aside for its whole comparison."""
+        return self._comparison(case)
+
     # ---------- which change ----------
 
     def _drafts(
@@ -209,6 +219,8 @@ class Proposer:
         least powerful first."""
         for part, tried in self._parts(wanted, left_out, case.language):
             known = {one.sha256 for one in tried} | {one.what for one in tried}
+            if part.sha256 is None:
+                known |= self._known_elsewhere(part.artifact_id)
             for draft in drafts_for(case, part):
                 if not known.isdisjoint((draft.sha256, draft.what)):
                     continue
@@ -246,6 +258,18 @@ class Proposer:
                 if problem.code != EDITED:
                     raise
                 left_out.append(say(BY_HAND, language).format(name=artifact_id))
+
+    def _known_elsewhere(self, artifact_id: str) -> set[str]:
+        """The changes of other parts that the kernel lets nobody try again as a new part: each
+        model has parts of its own, and the same line under another name is the same change."""
+        return {
+            one["contract"]["change"]
+            for one in self.candidates_of()
+            if "contract" in one
+            and one["candidate"]["artifact_id"] != artifact_id
+            and one["candidate"]["status"] != "promoted"
+            and not one.get("is_untried")
+        }
 
     def candidates_of(self, artifact_id: str | None = None) -> Iterator[Json]:
         """The newest first. All of them, or the ones of one part. Of one that the kernel cannot
