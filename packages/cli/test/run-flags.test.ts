@@ -13,6 +13,7 @@ import type { RunSummary } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { killedAtWork } from "./support/cut-off.ts";
+import { switchOff, switchOn } from "./support/team.ts";
 import { Workshop } from "./support/workshop.ts";
 
 let shop: Workshop;
@@ -214,6 +215,14 @@ describe("run --web", () => {
     expect(plan.exit, plan.err).toBe(0);
     expect(plan.err.replace(/\s+/g, " ")).toContain("a plan has no tool web");
     expect(server.player.requests).toHaveLength(1);
+    // With the switch on several agents would do a task that says nothing about it.
+    await switchOn(shop, "planned");
+    const other = await shop.modelSays([says(text("Έτοιμο."))]);
+    const words = ["run", "Ψάξε κάτι", "--web", "--mode", "accept-edits"];
+    const one = await shop.cli(words, { isTerminal: true, columns: 200 });
+    await switchOff(shop, "planned");
+    expect(one.exit, one.err).toBe(0);
+    expect(other.player.requests).toHaveLength(1);
   });
 
   it("goes neither with --all-off", async () => {
