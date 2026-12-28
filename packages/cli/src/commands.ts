@@ -50,6 +50,7 @@ import { sessions } from "./commands/sessions.ts";
 import { traceExport } from "./commands/trace.ts";
 import { watch } from "./commands/watch.ts";
 import { web } from "./commands/web.ts";
+import { evolveWriter } from "./commands/writer.ts";
 import { grow } from "./grow/grow.ts";
 import { EVOLVING } from "./history/commands.ts";
 import { PLUGINS } from "./plugins/commands.ts";
@@ -156,4 +157,5 @@ export const COMMANDS: readonly Command[] = [
   demo,
   workOn,
   evolveCritic,
+  evolveWriter,
 ];

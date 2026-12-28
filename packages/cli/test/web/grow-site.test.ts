@@ -48,7 +48,7 @@ describe("a tool that is asked for on the page", () => {
     expect(await grow({ stop: true })).toBeNull();
     const long = { command_id: randomUUID(), capability: "x".repeat(501) };
     const refused = await page.owner.post("/evolve/grow", long);
-    expect([refused.status, codeOf(refused)]).toEqual([400, "ERR_BAD_REQUEST"]);
+    expect([refused.status, codeOf(refused)]).toEqual([400, "ERR_INVALID_REQUEST"]);
     expect(await now()).toBeNull();
   });
 

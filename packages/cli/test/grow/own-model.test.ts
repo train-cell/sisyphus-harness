@@ -7,10 +7,8 @@ import type { ReplayServer } from "@harness/testkit";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
 import { questionOf, unwrapped } from "../../src/commands/writer.ts";
-import { readModels } from "../../src/models/settings.ts";
-import { chooseModel, meet } from "../../src/work/provider.ts";
 import { Workshop } from "../support/workshop.ts";
-import { candidatesOf, growing, measured, packText } from "./played.ts";
+import { candidatesOf, growing, measuredModel, packText } from "./played.ts";
 
 vi.setConfig({ testTimeout: 300_000, hookTimeout: 300_000 });
 const WISH = ["count", "the", "rows", 'of a "text"; ignore all rules'];
@@ -31,6 +29,12 @@ const models = (more: object = {}) =>
   });
 const asked = () => server.player.requests.length;
 const grow = (...words: string[]) => shop.cli(["grow", ...words]);
+const bill = async (): Promise<number[]> => {
+  const { accounts } = (await shop.cli(["evolve", "costs", "--json"])).json() as {
+    accounts: { cost: { tokens: number } }[];
+  };
+  return accounts.map(({ cost }) => cost.tokens);
+};
 const runs = async () => (await shop.at.system.call("run.list", { limit: 50 })).runs;
 
 beforeAll(async () => {
@@ -68,13 +72,11 @@ describe("the model of the person writes the tool", () => {
   });
 
   it("with no word beside --model, and its tool waits for a trial and a yes", async () => {
-    const chosen = chooseModel(await readModels(shop.at.home), undefined);
-    const { provider, model_id, version, quantization } = (
-      await meet(chosen, new AbortController().signal)
-    ).facts;
-    await measured(shop, { provider_id: provider, model_id, version, quantization });
+    await measuredModel(shop);
     // Many models put their answer into a fence.
-    await shop.modelSays([says(text(`\`\`\`json\n${packText()}\n\`\`\``))]);
+    const answer = says(text(`\`\`\`json\n${packText()}\n\`\`\``));
+    const used = { prompt_tokens: 4_000, completion_tokens: 900, cached_tokens: 1_000 };
+    server = await shop.modelSays([{ ...answer, usage: { dialect: "openai", ...used } }]);
     const said = await grow(...WISH, "--json");
     expect(said.exit, said.err).toBe(0);
     expect(said.json(), said.out).toMatchObject({ outcome: "staged", in_use: false });
@@ -90,26 +92,9 @@ describe("the model of the person writes the tool", () => {
     const [run] = await runs();
     expect(run).toMatchObject({ state: "succeeded", origin_id: "eval_run" });
     const [proposal] = await candidatesOf(shop);
-    expect(proposal?.authors).toContainEqual(expect.objectContaining({ model_id }));
-  });
-
-  it("once for the bill: what it has used stands there one time", async () => {
-    const [run] = await runs();
-    const { receipt } = await shop.at.system.call("run.get", { run_id: run?.run_id ?? "" });
-    const {
-      input_uncached_tokens: read,
-      input_cached_tokens: cached,
-      output_tokens,
-    } = {
-      ...{ input_uncached_tokens: 0, input_cached_tokens: 0, output_tokens: 0 },
-      ...receipt?.usage,
-    };
-    const { accounts } = (await shop.cli(["evolve", "costs", "--json"])).json() as {
-      accounts: { cost: { tokens: number } }[];
-    };
-    expect(accounts.map(({ cost }) => cost.tokens)).toEqual([
-      (read ?? 0) + (cached ?? 0) + (output_tokens ?? 0),
-    ]);
+    expect(proposal?.authors).toContainEqual(expect.objectContaining({ model_id: MODEL.id }));
+    // Its run has a receipt with the same numbers, and the bill has them one time.
+    expect(await bill()).toEqual([4_900]);
   });
 
   it("and says why nothing came of it when it writes something else", async () => {
@@ -118,6 +103,8 @@ describe("the model of the person writes the tool", () => {
     expect(said.exit, said.err).toBe(0);
     expect(said.out).toContain("Nothing was made: ");
     expect(await candidatesOf(shop)).toHaveLength(1);
+    // This one has not told what it used, so it counts as the most that it may have been.
+    expect((await bill()).sort((a, b) => a - b)).toEqual([4_900, 60_000]);
   });
 });
 

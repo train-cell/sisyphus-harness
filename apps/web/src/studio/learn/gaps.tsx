@@ -3,7 +3,7 @@
  * gap is the engine's, and stands as text. Below the list a person asks for a tool that closes one (`grow.tsx`).
  */
 import type { Growing } from "@harness/bff/wire";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRead } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
 import { Empty, Loaded } from "../../ui/loaded.tsx";
@@ -59,6 +59,12 @@ export default function Gaps(_: PageProps) {
   });
   const growing = found.data?.growing ?? null;
   if ((growing?.state === "works") !== isMade) setMade(!isMade);
+  const below = useRef<HTMLDivElement>(null);
+  /** The field may be far below the list, so whoever presses is led to it. */
+  const take = (tool: string) => {
+    setWish(tool);
+    below.current?.querySelector("input")?.focus();
+  };
   return (
     <LearnPage path="/learn/gaps" about={words.gaps.about}>
       <Loaded found={found}>
@@ -94,8 +100,8 @@ export default function Gaps(_: PageProps) {
                   name: words.gaps.column.close,
                   show: (gap) => {
                     const tool = missingTool(gap.gap_signature);
-                    return tool === null ? null : (
-                      <Button isSmall onClick={() => setWish(tool)}>
+                    return tool === null || isMade ? null : (
+                      <Button isSmall onClick={() => take(tool)}>
                         {words.gaps.grow.take}
                       </Button>
                     );
@@ -106,7 +112,9 @@ export default function Gaps(_: PageProps) {
           )
         }
       </Loaded>
-      <Grow growing={growing} wish={wish} onWish={setWish} />
+      <div ref={below}>
+        <Grow growing={growing} wish={wish} onWish={setWish} />
+      </div>
     </LearnPage>
   );
 }

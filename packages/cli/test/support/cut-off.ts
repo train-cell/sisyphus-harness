@@ -9,7 +9,7 @@ const PROGRAM = join(import.meta.dirname, "../../src/bin.ts");
 const LOST_MS = 5_500;
 
 /** A played model that thinks for as long as somebody waits for its answer. */
-const untilNobodyAsks = (_ms: number, asked: AbortSignal | undefined): Promise<void> =>
+export const untilNobodyAsks = (_ms: number, asked: AbortSignal | undefined): Promise<void> =>
   new Promise((done) => asked?.addEventListener("abort", () => done(), { once: true }));
 
 /** A run in a program of its own, which waits long enough for an answer. */

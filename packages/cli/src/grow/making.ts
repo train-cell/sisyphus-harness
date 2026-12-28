@@ -46,6 +46,8 @@ export interface Found {
 
 export interface Wish {
   readonly appHome: string;
+  /** What the engine and the program that writes find in their environment, beside what this program has. */
+  readonly env: Readonly<Record<string, string | undefined>>;
   /** Nothing: the engine looks for a tool that was missing again and again. */
   readonly words: readonly string[];
   /** What was found is not what the person means. */
@@ -101,7 +103,9 @@ export async function make(wish: Wish): Promise<Done> {
   const onLine = (line: string) => {
     if (!line.startsWith("grow: ")) wish.onStep(everySignInALine(line));
   };
-  const said = await askPython({ args, io: { interrupted: signal }, onLine });
+  // The writer is a command of this program that the engine starts. Without a word about the home it would work in that of the person.
+  const env = { ...process.env, ...wish.env, APP_HOME: appHome };
+  const said = await askPython({ args, io: { interrupted: signal }, onLine, env });
   if (signal.aborted) throw new Interrupted(words.stopped);
   if (said.code !== 0) throw whyNot(words, said);
   return JSON.parse(said.out) as Done;

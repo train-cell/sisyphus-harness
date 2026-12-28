@@ -92,10 +92,10 @@ function Work({ growing, isNew, onNew }: { growing: Growing; isNew: boolean; onN
   const [sign, tone] = SIGNS[state];
   return (
     <div className="space-y-2 rounded-md border border-subtle p-3">
+      <p className="font-medium empty:hidden">{exposed(capability)}</p>
       <p role="status">
         <State sign={sign} tone={tone} isAtWork={state === "works"}>
           {words.states[state]}
-          {capability !== "" && `: ${exposed(capability)}`}
         </State>
       </p>
       <ol className="space-y-1 text-sm text-secondary empty:hidden" aria-label={words.steps}>

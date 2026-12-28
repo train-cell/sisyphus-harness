@@ -290,10 +290,11 @@ export const useLearnWords = wordsOf(
 
     /** /learn/gaps (`gaps.tsx`); the growth row is named here, and its address /grow stays later in the plan. */
     gaps: {
-      about: "What was missing when the harness tried to work in the last 30 days, and how often.",
+      about:
+        "What was missing when the harness tried to work in the last 30 days, and how often. It is counted in the night, from the work of the day.",
       none: "Nothing was missing in the last 30 days.",
       noneAbout:
-        "When the harness tries to work and something is missing, the missing thing stands here.",
+        "When something is missing while the harness works, it stands here after the next night.",
       noKindWords: "Something else, by its short name",
       kinds: {
         tool: "A tool that the harness does not have",
@@ -891,9 +892,9 @@ export const useLearnWords = wordsOf(
 
     gaps: {
       about:
-        "Τι έλειψε όταν το harness προσπάθησε να δουλέψει τις τελευταίες 30 μέρες, και πόσες φορές.",
+        "Τι έλειψε όταν το harness προσπάθησε να δουλέψει τις τελευταίες 30 μέρες, και πόσες φορές. Μετριέται τη νύχτα, από τις δουλειές της ημέρας.",
       none: "Δεν έλειψε τίποτα τις τελευταίες 30 μέρες.",
-      noneAbout: "Όταν το harness προσπαθεί να δουλέψει και λείπει κάτι, το κενό στέκει εδώ.",
+      noneAbout: "Ό,τι λείπει όταν δουλεύει το harness φαίνεται εδώ μετά την επόμενη νύχτα.",
       noKindWords: "Κάτι άλλο, με το σύντομο όνομά του",
       kinds: {
         tool: "Ένα εργαλείο που δεν έχει το harness",

@@ -119,7 +119,7 @@ export function siteOf(
   const withKernel = kernelFor(env);
   const voice = voiceSiteOf(appHome, env);
   const channel = whatsAppSiteOf(appHome, env);
-  const growth = growSiteOf(makeFor(appHome));
+  const growth = growSiteOf(makeFor(appHome, env));
   return {
     models: async () => {
       const file = await readModels(appHome);

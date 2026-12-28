@@ -3,7 +3,7 @@
  * the page. The model of the person writes it. One that is paid or not on this computer needs a yes that only the terminal can take.
  */
 import type { Growing, GrowthWish, Site } from "@harness/bff";
-import { type Done, make, writerOf } from "../grow/making.ts";
+import { type Done, type Wish as GrowthOf, make, writerOf } from "../grow/making.ts";
 import { growWords } from "../grow/words.ts";
 import { everySignInALine } from "../show/signs.ts";
 
@@ -17,10 +17,10 @@ export type Make = (
 ) => Promise<Done>;
 
 export const makeFor =
-  (appHome: string): Make =>
+  (appHome: string, env: GrowthOf["env"]): Make =>
   async ({ capability, language, is_new }, signal, onStep) =>
     make({
-      ...{ appHome, language, signal, onStep, isNew: is_new },
+      ...{ appHome, env, language, signal, onStep, isNew: is_new },
       writer: await writerOf({}, appHome, signal),
       words: capability === "" ? [] : [capability],
     });

@@ -8,6 +8,8 @@ import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { expect } from "vitest";
 import { args, call, calls, says, text } from "../../../runtime/test/support/replay.ts";
+import { readModels } from "../../src/models/settings.ts";
+import { chooseModel, meet } from "../../src/work/provider.ts";
 import type { Workshop } from "../support/workshop.ts";
 
 const REPO = resolve(import.meta.dirname, "../../../..");
@@ -68,6 +70,14 @@ export async function measured(shop: Workshop, model: object = SMALL): Promise<v
   expect(code, err).toBe(0);
 }
 
+/** The same for the model with which the person of this home works. */
+export async function measuredModel(shop: Workshop): Promise<void> {
+  const chosen = chooseModel(await readModels(shop.at.home), undefined);
+  const { facts } = await meet(chosen, new AbortController().signal);
+  const { provider: provider_id, model_id, version, quantization } = facts;
+  await measured(shop, { provider_id, model_id, version, quantization });
+}
+
 export const packText = (): string =>
   execFileSync(PYTHON, ["-c", PACK], { cwd: REPO, encoding: "utf8" }).trim();
 
@@ -94,6 +104,14 @@ export async function missed(
     expect(said.exit, said.out + said.err).toBe(0);
   }
 }
+
+/** What the night does first: it looks at the work of the day. */
+export const observed = (shop: Workshop) =>
+  execFileSync(
+    join(REPO, ".venv/bin/python"),
+    ["-m", "harness_evolve", "observe", "--app-home", shop.at.home],
+    { cwd: REPO },
+  );
 
 export const candidatesOf = async (shop: Workshop) =>
   (await shop.at.system.call("promotion.candidates", { limit: 50 })).items;

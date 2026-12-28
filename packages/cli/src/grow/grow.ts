@@ -51,7 +51,7 @@ async function growth({ given, io, output, kernel }: Invocation): Promise<ExitCo
   // Whoever has no kernel is told so here, and not by a program that finds no socket.
   await kernel.system();
   const done = await make({
-    ...{ appHome, writer, language, signal },
+    ...{ appHome, writer, language, signal, env: io.env },
     words: given.places,
     isNew: given.options.new === true,
     onStep: (step) => output.note(`· ${step}`),
