@@ -69,6 +69,83 @@ def test_the_studio_opens_from_the_installed_program(computer: Computer) -> None
     assert server.returncode == 0, (out, err)
 
 
+def test_the_installed_server_reads_the_studio_and_the_phone(computer: Computer) -> None:
+    """The phone's page is a second build beside the Studio's, in its own folder under `m`: the
+    installed server reads both from the folder of the page, and serves what it reads."""
+    script = """
+import { PAGE_FOLDER, PHONE_START, START, readPage } from "./packages/bff/src/page.ts";
+const page = await readPage(PAGE_FOLDER);
+console.log(JSON.stringify({ studio: page.has(START), phone: page.has(PHONE_START) }));
+"""
+    node = computer.version / ".venv" / "bin" / "node"
+    done = subprocess.run(
+        [str(node), "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        env=computer.environment,
+        cwd=computer.version,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == {"studio": True, "phone": True}
+
+
+def test_the_voice_program_of_the_installation_answers_a_status_request(
+    computer: Computer, tmp_path: Path
+) -> None:
+    """`python -m harness_voice` reads one JSON request on each line and answers on the next one. A
+    status starts no model, so it answers on a home without any: the sidecar of the installation
+    works, and says what is missing (M8.1 row 10)."""
+    request = json.dumps({"id": "1", "op": "status"}) + "\n"
+    done = subprocess.run(
+        [
+            str(computer.version / ".venv" / "bin" / "python"),
+            "-m",
+            "harness_voice",
+            "--app-home",
+            str(tmp_path / "voice"),
+        ],
+        input=request,
+        capture_output=True,
+        text=True,
+        env=computer.environment,
+        cwd=computer.life.person,
+        timeout=300,
+        check=False,
+    )
+    assert done.returncode == 0, (done.stdout[-600:], done.stderr[-600:])
+    answer = json.loads(done.stdout.splitlines()[0])
+    assert answer["id"] == "1" and "ok" in answer, answer
+    assert "hearing" in answer["ok"] and "speech" in answer["ok"], answer
+
+
+def test_an_installed_program_says_it_has_no_checkout_before_it_asks_the_kernel(
+    computer: Computer, tmp_path: Path
+) -> None:
+    """`core` and `bundle` need the git checkout of the program. Without one they stop at once with
+    the reason, and the kernel is not asked: its home here has no kernel at all (M8.1-R38)."""
+    home = tmp_path / "home"
+    asked = {
+        "core": [
+            "core",
+            "--case",
+            "c",
+            "--arm",
+            "a.json",
+            "--path",
+            "python",
+            "--author",
+            "w.json",
+        ],
+        "bundle": ["bundle", "--candidate", "c"],
+    }
+    for command, words in asked.items():
+        done = python_of(computer, "-m", "harness_evolve", *words, "--app-home", str(home))
+        assert done.returncode == 1, (command, done.stdout, done.stderr)
+        assert "ERR_NO_CHECKOUT" in done.stderr and "git checkout" in done.stderr, done.stderr
+        assert "connect" not in done.stderr.lower(), done.stderr
+
+
 def test_the_formula_puts_the_same_program_together(
     release_folder: Path, computer: Computer, tmp_path: Path
 ) -> None:

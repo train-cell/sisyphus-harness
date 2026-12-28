@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 from conftest_archive import next_release, whole_release
+from harness_protocol.brand_generated import COMMAND, HOME_DIR
 from home import kernel_running
 from played import played_model, project, says, set_up
 
@@ -56,20 +57,20 @@ def test_a_person_goes_from_the_files_of_a_release_to_the_demo_and_back(
     first = whole_release(release_folder)[1]["archive"].parent
     installed = types(person, first, lines_of("install"))
     assert installed.returncode == 0, (installed.stdout[-1500:], installed.stderr[-1500:])
-    assert "sisyphus-0.1.0-macos-arm64.tar.gz: OK" in installed.stdout
-    program = home / ".sisyphus" / "program"
+    assert f"{COMMAND}-0.1.0-macos-arm64.tar.gz: OK" in installed.stdout
+    program = home / HOME_DIR / "program"
     assert (program / "current").resolve().name == "0.1.0"
     assert "FAILED" not in installed.stdout and "command not found" not in installed.stderr
 
     # A first task, as the page says it. The model is one of this test, and so is its project.
-    ledger = home / ".sisyphus" / "state" / "ledger.sqlite"
+    ledger = home / HOME_DIR / "state" / "ledger.sqlite"
     assert not ledger.exists(), "looking and the demo leave the home alone"
     work = project(tmp_path / "έργο")
     export = re.search(r"^export .*$", lines_of("install"), flags=re.MULTILINE)
-    task = re.search(r"^sisyphus run .*$", lines_of("model"), flags=re.MULTILINE)
+    task = re.search(rf"^{COMMAND} run .*$", lines_of("model"), flags=re.MULTILINE)
     assert export is not None and task is not None
     with played_model(tmp_path, [says("Μια μικρή σημείωση.")]) as address:
-        set_up(home / ".sisyphus", address)
+        set_up(home / HOME_DIR, address)
         told = types(person, work, f"{export.group()}; {task.group()}")
     assert told.returncode == 0 and "Μια μικρή σημείωση." in told.stdout, told.stderr
     # Its kernel stays for half an hour, and the refusal says how to end it.
@@ -93,7 +94,7 @@ def test_a_person_goes_from_the_files_of_a_release_to_the_demo_and_back(
     removed = types(person, second, lines_of("uninstall"))
     assert removed.returncode == 0, removed.stderr
     assert not program.exists() and ledger.is_file(), "the data stays"
-    assert sorted(path.name for path in home.iterdir()) == [".sisyphus"], "no other file was made"
+    assert sorted(path.name for path in home.iterdir()) == [HOME_DIR], "no other file was made"
 
 
 def test_the_guide_lies_beside_the_archive_of_a_release(release_folder: Path) -> None:
