@@ -15,6 +15,7 @@ import {
   isLoopback,
   isProviderId,
   isSecretName,
+  knowsNone,
   levelsOf,
   looksLikeKey,
   type ModelSettings,
@@ -52,10 +53,13 @@ export const modelsAdd: Command = {
   --answer TOKENS        the longest answer. Without it: 4096
   --picture TOKENS       the most that one picture costs with it, as its provider says. Without it the model gets no pictures
   --efforts LEVELS       the levels of effort that it takes, as its provider names them: low,medium,high or more of xhigh and max. Then
-                         run --effort LEVEL works with it. In the form of openai also none, which some of its models need for tools
+                         run --effort LEVEL works with it. In the forms of openai and responses also none, which some of its models need
+                         for tools
   --address URL          of a server that has no name here: all that stands before /chat/completions, so mostly up to /v1. In the form of
                          anthropic all that stands before /v1/messages
-  --form FORM            openai or anthropic: the form in which that server speaks. Without it: openai
+  --form FORM            openai, responses or anthropic: the form in which that server speaks. Without it: openai. responses is the
+                         second form of OpenAI, /v1/responses: some of its models, such as GPT-6 Astra, take tools only there, so write it when a
+                         model of OpenAI does not answer tools. It is a provider of its own: set up under openai, it takes another name
   --key NAME             the name of its key, which you store with: ${run} key set NAME. Never the key itself
 
 Nothing may cost money until you allow it in config/limits.json of the app folder, for example {"day":{"max_cost_usd":5}}.
@@ -120,7 +124,7 @@ const priceOf = (price: PriceSettings | null): string =>
 function effortsGiven(given: Given, { dialect }: ProviderSettings): ModelSettings["efforts"] {
   const typed = textOf(given, "efforts");
   if (typed === undefined) return null;
-  const found = effortsIn(typed.split(","), dialect === "openai");
+  const found = effortsIn(typed.split(","), knowsNone(dialect));
   if (found !== null) return found;
   throw new UsageError(
     `--efforts is a list of ${levelsOf(dialect)}, each once and with commas between, like low,medium,high`,
@@ -182,10 +186,14 @@ function providerFrom(
       throw new UsageError(
         `${id} is ${place.base_url}. A server at another address needs another name`,
       );
-    if (form !== undefined && form !== place.dialect)
-      throw new UsageError(`${id} speaks the form of ${place.dialect}`);
     const { base_url, dialect, secret } = place;
-    return { id, dialect, base_url, secret: key ?? secret, models: there?.models ?? [] };
+    const asked = form === undefined ? dialect : formIn(form);
+    // The second form of OpenAI is offered for a name that is not set up yet. Under a name that speaks another form it would be
+    // one provider with two addresses, so it is refused.
+    const mayTake =
+      there === undefined && known?.responses === true && asked === "openai-responses";
+    if (asked !== dialect && !mayTake) throw formClash(id, place, asked, known);
+    return { id, dialect: asked, base_url, secret: key ?? secret, models: there?.models ?? [] };
   }
   if (address === undefined)
     throw new UsageError(`"${id}" is none of ${NAMES}, so say where it is: --address URL`);
@@ -198,9 +206,33 @@ function providerFrom(
   };
 }
 
+/** What `--form` names. `responses` is the second form of OpenAI. */
+const FORMS: ReadonlyMap<string, Dialect> = new Map([
+  ["openai", "openai"],
+  ["responses", "openai-responses"],
+  ["anthropic", "anthropic"],
+]);
+
 function formIn(form = "openai"): Dialect {
-  if (form === "openai" || form === "anthropic") return form;
-  throw new UsageError(`--form is openai or anthropic, not "${form}"`);
+  const dialect = FORMS.get(form);
+  if (dialect !== undefined) return dialect;
+  throw new UsageError(`--form is openai, responses or anthropic, not "${form}"`);
+}
+
+/** The refusal of a form that a name does not speak. OpenAI's second form is named with a name of its own, which is said here. */
+function formClash(
+  id: string,
+  place: Pick<ProviderSettings, "dialect" | "secret">,
+  asked: Dialect,
+  known: KnownProvider | undefined,
+): UsageError {
+  const why = `${id} speaks the form of ${place.dialect}`;
+  if (known?.responses !== true || asked === "anthropic") return new UsageError(why);
+  const [name, form] =
+    asked === "openai-responses" ? [`${id}-responses`, "responses"] : [`${id}-chat`, "openai"];
+  return new UsageError(
+    `${why}. Its other form is a provider of its own, so it takes another name: models add ${name} MODEL --address ${known.base_url} --form ${form} --key ${place.secret ?? known.secret}`,
+  );
 }
 
 function tokensIn(given: Given, name: string): number | undefined {

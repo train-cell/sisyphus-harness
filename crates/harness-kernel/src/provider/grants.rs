@@ -22,9 +22,11 @@ const MICRO: f64 = 1_000_000.0;
 const MOST_USD: f64 = 1_000_000.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "kebab-case")]
 enum Dialect {
     Openai,
+    /// The second form of OpenAI. A provider has one address for a conversation, so this one is a provider of its own.
+    OpenaiResponses,
     Anthropic,
 }
 
@@ -192,6 +194,14 @@ fn granted(provider: &Provider) -> Result<Granted, KernelError> {
                 endpoint("/models", BodyClass::ModelList),
             ],
         ),
+        Dialect::OpenaiResponses => (
+            AuthHeader::Bearer,
+            Vec::new(),
+            vec![
+                endpoint("/responses", BodyClass::Responses),
+                endpoint("/models", BodyClass::ModelList),
+            ],
+        ),
         Dialect::Anthropic => (
             AuthHeader::Named("x-api-key".to_owned()),
             vec![("anthropic-version".to_owned(), "2023-06-01".to_owned())],
@@ -318,6 +328,56 @@ mod tests {
             std::fs::write(home.path().join("config").join(NAME), text.to_string()).unwrap();
             let found = find(home.path(), "cloud").unwrap().unwrap();
             assert_eq!(found.grant.models[0].model, "big");
+        }
+    }
+
+    /// Which addresses a provider has depends on its form alone, and each of the three has one for a conversation.
+    #[test]
+    fn a_provider_has_the_one_address_of_its_form() {
+        let of_form = |dialect: &str| {
+            let granted = of(remote(&json!({"dialect": dialect}))).unwrap();
+            let endpoints = granted.grant.endpoints.into_iter();
+            let found = endpoints.map(|one| (one.path, one.class));
+            (found.collect::<Vec<_>>(), granted.grant.auth)
+        };
+        let at = |path: &str, class| (format!("/v1{path}"), class);
+        let list = || at("/models", BodyClass::ModelList);
+        assert_eq!(
+            of_form("openai"),
+            (
+                vec![at("/chat/completions", BodyClass::Chat), list()],
+                AuthHeader::Bearer
+            )
+        );
+        assert_eq!(
+            of_form("openai-responses"),
+            (
+                vec![at("/responses", BodyClass::Responses), list()],
+                AuthHeader::Bearer
+            )
+        );
+        let (theirs, auth) = of_form("anthropic");
+        assert_eq!(auth, AuthHeader::Named("x-api-key".to_owned()));
+        assert_eq!(
+            theirs,
+            [
+                at("/v1/messages", BodyClass::Chat),
+                at("/v1/messages/count_tokens", BodyClass::TokenCount),
+                at("/v1/models", BodyClass::ModelList),
+            ]
+        );
+        for other in [
+            "responses",
+            "openairesponses",
+            "OpenAI",
+            "openai_responses",
+            "",
+        ] {
+            let wrong = remote(&json!({"dialect": other}));
+            assert!(
+                serde_json::from_value::<Provider>(wrong).is_err(),
+                "{other}"
+            );
         }
     }
 

@@ -12,6 +12,7 @@ import {
   kernelScale,
   type ModelInfo,
   openAiCompatible,
+  openAiResponses,
   type ProviderAdapter,
   type RunGrant,
 } from "@harness/runtime";
@@ -188,5 +189,6 @@ function adapterFor(
     ...{ id, baseUrl, models: [info] },
     ...way,
   };
+  if (dialect === "openai-responses") return openAiResponses(options);
   return dialect === "openai" ? openAiCompatible(options) : anthropicCompatible(options);
 }

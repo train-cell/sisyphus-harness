@@ -6,26 +6,26 @@
 import type { WireCall, WireReport } from "./types.ts";
 import { anthropicCounts, type Counts, openaiCounts } from "./usage.ts";
 
-type Fields = Readonly<Record<string, unknown>>;
+export type Fields = Readonly<Record<string, unknown>>;
 
-function fields(value: unknown): Fields | null {
+export function fields(value: unknown): Fields | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Fields)
     : null;
 }
 
-function text(value: unknown): string {
+export function text(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
 /** Arguments are text. A server that sends them as JSON instead still said something, and it must not be lost. */
-function argumentText(value: unknown): string {
+export function argumentText(value: unknown): string {
   return value === undefined || value === null || typeof value === "string"
     ? text(value)
     : JSON.stringify(value);
 }
 
-interface OpenCall {
+export interface OpenCall {
   id: string;
   name: string;
   args: string;
@@ -40,7 +40,7 @@ export interface WireReader {
   report(tooLarge: boolean): WireReport;
 }
 
-function calls(open: Iterable<OpenCall>, whole: (call: OpenCall) => boolean): WireCall[] {
+export function calls(open: Iterable<OpenCall>, whole: (call: OpenCall) => boolean): WireCall[] {
   return [...open].map((call) => ({
     // They go into the record and back to the provider, and neither takes a broken letter.
     id: call.id.toWellFormed(),

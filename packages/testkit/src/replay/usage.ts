@@ -4,6 +4,7 @@
  */
 import type { Usage } from "@earendil-works/pi-ai";
 import type { UsageSpec } from "./cassette.ts";
+import type { Endpoint } from "./neutral.ts";
 
 export interface Counts {
   /** All input tokens of the request, cached or not. */
@@ -143,13 +144,26 @@ function knownInput(counts: Counts): number | null {
  * The usage object an endpoint sends, built from the numbers. Unknown counts are left out. Counts that
  * come from the dialect of the endpoint are sent as they were.
  */
-export function wireUsage(
-  endpoint: "openai" | "anthropic",
-  counts: Counts,
-): Record<string, unknown> {
+export function wireUsage(endpoint: Endpoint, counts: Counts): Record<string, unknown> {
+  const total = knownInput(counts);
+  const output = counts.output;
+  if (endpoint === "openai-responses") {
+    const input = dropNulls({
+      cached_tokens: counts.inputCached,
+      cache_write_tokens: counts.cacheWrite,
+    });
+    const reasoning = dropNulls({ reasoning_tokens: counts.reasoning });
+    return {
+      ...dropNulls({
+        input_tokens: total,
+        output_tokens: output,
+        total_tokens: plus(total, output),
+      }),
+      ...(Object.keys(input).length > 0 ? { input_tokens_details: input } : {}),
+      ...(Object.keys(reasoning).length > 0 ? { output_tokens_details: reasoning } : {}),
+    };
+  }
   if (endpoint === "openai") {
-    const total = knownInput(counts);
-    const output = counts.output;
     const body: Record<string, unknown> = dropNulls({
       prompt_tokens: total,
       completion_tokens: output,

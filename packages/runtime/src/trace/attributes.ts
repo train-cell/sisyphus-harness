@@ -14,6 +14,9 @@ const FINISHES: ReadonlySet<string> = new Set([
   ...["stop", "length", "tool_calls", "function_call", "content_filter"],
   ...["end_turn", "max_tokens", "stop_sequence", "tool_use", "pause_turn", "refusal"],
   "model_context_window_exceeded",
+  // The words of `/v1/responses`, which say how an answer ended (its streaming events, as the testkit replays them), and the ends that the harness writes itself when it stops a run.
+  ...["completed", "incomplete", "failed", "max_output_tokens"],
+  ...["max_messages", "steered", "reasoning_deadline_exceeded"],
 ]);
 
 const GREEK = /\p{Script=Greek}/u;

@@ -143,6 +143,69 @@ describe("models add", () => {
     ]);
   });
 
+  // The second form of OpenAI, `/v1/responses`, is a form of its own, and some of its models take tools only there.
+  it("sets up the second form of OpenAI under its name, with the key of OpenAI, and says so", async () => {
+    const at = place();
+    const said = await cli(
+      ["models", "add", "openai", "some/model", "--price", "2.50,0.25,15", "--form", "responses"],
+      at,
+    );
+    expect(said.exit, said.err).toBe(0);
+    expect(said.out).toContain("key set openai-key");
+    expect(setIn(at.appHome).providers).toMatchObject([
+      {
+        id: "openai",
+        dialect: "openai-responses",
+        base_url: "https://api.openai.com/v1",
+        secret: "openai-key",
+        models: [{ id: "some/model" }],
+      },
+    ]);
+  });
+
+  it("keeps the form of a name that is set up when none is asked, and keeps the thinking levels of both forms", async () => {
+    const at = place();
+    await cli(["models", "add", "openai", "m", "--price", "1,1,2", "--form", "responses"], at);
+    const more = await cli(
+      ["models", "add", "openai", "m2", "--price", "1,1,2", "--efforts", "none,high"],
+      at,
+    );
+    expect(more.exit, more.err).toBe(0);
+    const [openai] = setIn(at.appHome).providers;
+    expect(openai?.dialect).toBe("openai-responses");
+    expect(openai?.models[1]?.efforts).toEqual(["none", "high"]);
+  });
+
+  it("does not turn a name that is set up in one form into the other, and names a name of its own for it", async () => {
+    const at = place();
+    await cli(["models", "add", "openai", "m", "--price", "1,1,2"], at);
+    const said = await cli(
+      ["models", "add", "openai", "m2", "--price", "1,1,2", "--form", "responses"],
+      at,
+    );
+    expect(said.exit).toBe(2);
+    expect(said.err).toContain("speaks the form of openai");
+    expect(said.err).toContain("models add openai-responses MODEL");
+    expect(said.err).toContain("--address https://api.openai.com/v1");
+    expect(said.err).toContain("--key openai-key");
+    expect(setIn(at.appHome).providers.map(({ dialect }) => dialect)).toEqual(["openai"]);
+  });
+
+  it.each([
+    ["gemini", "openai"],
+    ["anthropic", "anthropic"],
+  ])("keeps refusing the form of responses for %s, and writes nothing", async (id, form) => {
+    const at = place();
+    const said = await cli(
+      ["models", "add", id, "m", "--price", "1,1,2", "--form", "responses"],
+      at,
+    );
+    expect(said.exit).toBe(2);
+    expect(said.err).toContain(`${id} speaks the form of ${form}`);
+    expect(said.err).not.toContain("models add");
+    expect(() => setIn(at.appHome)).toThrow("ENOENT");
+  });
+
   const far = ["models", "add", "openai", "m"];
   const at = ["--address", "https://models.example/v1"];
   it.each([

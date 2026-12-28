@@ -1,6 +1,6 @@
 /**
- * HTTP front end: an OpenAI-compatible server (/v1/chat/completions, /v1/models) and the Anthropic
- * Messages stream (/v1/messages), both on 127.0.0.1 and a free port (plan §11.3, H11). They serve the
+ * HTTP front end: an OpenAI-compatible server (/v1/chat/completions, /v1/responses, /v1/models) and the Anthropic
+ * Messages stream (/v1/messages), all on 127.0.0.1 and a free port (plan §11.3, H11). They serve the
  * same cassette as the in-process stream, so a real adapter can be tested end to end without a model.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -9,6 +9,7 @@ import { parseStrict } from "@harness/protocol";
 import { TestkitError } from "../errors.ts";
 import type { Cassette, Finish, Turn } from "./cassette.ts";
 import {
+  type Endpoint,
   message,
   type NeutralMessage,
   type NeutralTool,
@@ -16,6 +17,7 @@ import {
   textOf,
 } from "./neutral.ts";
 import { type PlayedTurn, ReplayPlayer } from "./player.ts";
+import { responsesMessages, responsesStream, responsesTools } from "./responses.ts";
 import { anthropicStream, openaiStream, type StreamInput, type WireEvent } from "./sse.ts";
 import { defaultSleep } from "./stream.ts";
 import { normalizeUsage } from "./usage.ts";
@@ -163,17 +165,31 @@ function anthropicTools(raw: unknown): NeutralTool[] {
 }
 
 /** The options that a cassette test may ask about, under the names of the in-process stream. */
-function optionsOf(source: "openai" | "anthropic", body: Json): Record<string, unknown> {
+function optionsOf(source: Endpoint, body: Json): Record<string, unknown> {
+  const effort = isObject(body.reasoning) ? body.reasoning.effort : undefined;
   const found: Record<string, unknown> = {
-    maxTokens: body.max_completion_tokens ?? body.max_tokens,
+    maxTokens: body.max_output_tokens ?? body.max_completion_tokens ?? body.max_tokens,
     temperature: body.temperature,
-    reasoning: source === "openai" ? body.reasoning_effort : body.thinking,
+    reasoning: {
+      openai: body.reasoning_effort,
+      "openai-responses": effort,
+      anthropic: body.thinking,
+    }[source],
   };
   return Object.fromEntries(Object.entries(found).filter(([, value]) => value !== undefined));
 }
 
-function requestFrom(source: "openai" | "anthropic", body: Json): ReplayRequest {
+function requestFrom(source: Endpoint, body: Json): ReplayRequest {
   const messages = Array.isArray(body.messages) ? body.messages : [];
+  if (source === "openai-responses") {
+    return {
+      source,
+      model: String(body.model ?? ""),
+      messages: responsesMessages(body.input),
+      tools: responsesTools(body.tools),
+      options: optionsOf(source, body),
+    };
+  }
   if (source === "openai") {
     return {
       source,
@@ -201,10 +217,7 @@ const ANTHROPIC_ERRORS: Readonly<Record<number, string>> = {
   529: "overloaded_error",
 };
 
-function errorBody(
-  source: "openai" | "anthropic",
-  finish: Extract<Finish, { kind: "error" }>,
-): Json {
+function errorBody(source: Endpoint, finish: Extract<Finish, { kind: "error" }>): Json {
   const { status } = finish;
   // Clients read the type too: a refused key must not look like a fault of the server.
   if (source === "anthropic") {
@@ -225,6 +238,22 @@ function errorHeaders(finish: Extract<Finish, { kind: "error" }>): Record<string
   };
 }
 
+interface Form {
+  readonly path: string;
+  readonly idBegin: string;
+  readonly stream: (input: StreamInput) => WireEvent[];
+}
+const FORMS: Readonly<Record<Endpoint, Form>> = {
+  openai: { path: "/v1/chat/completions", idBegin: "chatcmpl-replay-", stream: openaiStream },
+  "openai-responses": {
+    path: "/v1/responses",
+    idBegin: "resp_replay_",
+    stream: responsesStream,
+  },
+  anthropic: { path: "/v1/messages", idBegin: "msg_replay_", stream: anthropicStream },
+};
+const ENDPOINTS = Object.keys(FORMS) as Endpoint[];
+
 export async function startReplayServer(
   first: Cassette,
   options: ReplayServerOptions = {},
@@ -234,11 +263,7 @@ export async function startReplayServer(
   const now = options.now ?? Date.now;
   const sleep = options.sleep ?? defaultSleep;
 
-  const play = async (
-    source: "openai" | "anthropic",
-    body: Json,
-    response: ServerResponse,
-  ): Promise<void> => {
+  const play = async (source: Endpoint, body: Json, response: ServerResponse): Promise<void> => {
     if (body.stream !== true) {
       sendJson(response, 400, {
         error: { code: "ERR_REPLAY_STREAM_REQUIRED", message: "the replay server streams only" },
@@ -266,20 +291,16 @@ export async function startReplayServer(
       );
       return;
     }
-    const id =
-      source === "openai"
-        ? `chatcmpl-replay-${played.requestNumber}`
-        : `msg_replay_${played.requestNumber}`;
+    const { idBegin, stream } = FORMS[source];
     const input: StreamInput = {
       turn,
-      id,
+      id: `${idBegin}${played.requestNumber}`,
       model: cassette.model.id,
       created: Math.floor(now() / 1000),
       counts: turn.usage === null ? null : normalizeUsage(turn.usage),
       cut: turn.finish.kind === "cut",
     };
-    const events: WireEvent[] = source === "openai" ? openaiStream(input) : anthropicStream(input);
-    await writeEvents(response, events, input.cut, sleep);
+    await writeEvents(response, stream(input), input.cut, sleep);
   };
 
   const server: Server = createServer((request, response) => {
@@ -310,9 +331,8 @@ export async function startReplayServer(
       });
       return;
     }
-    const source =
-      path === "/v1/chat/completions" ? "openai" : path === "/v1/messages" ? "anthropic" : null;
-    if (source === null) {
+    const source = ENDPOINTS.find((one) => FORMS[one].path === path);
+    if (source === undefined) {
       sendJson(response, 404, {
         error: { code: "ERR_REPLAY_NOT_FOUND", message: `no route ${path}` },
       });

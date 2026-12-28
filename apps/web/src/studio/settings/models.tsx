@@ -28,7 +28,7 @@ interface Written {
   readonly default: string;
   readonly providers: readonly {
     readonly id: string;
-    readonly dialect: "openai" | "anthropic";
+    readonly dialect: "openai" | "openai-responses" | "anthropic";
     readonly base_url: string;
     readonly secret: string | null;
     readonly models: readonly {

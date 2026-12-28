@@ -80,7 +80,8 @@ own adapters.
   pi-ai's. It honours abort. It really waits for each `delay_ms`, unless a test gives its own `sleep`.
   A failure is an error event, never a thrown exception.
 - `startReplayServer(cassette, { port? })` listens on `127.0.0.1` on a free port. It serves
-  `GET /v1/models`, `POST /v1/chat/completions` (OpenAI SSE, with usage) and `POST /v1/messages`
+  `GET /v1/models`, `POST /v1/chat/completions` (OpenAI SSE, with usage), `POST /v1/responses` (the events of
+  OpenAI's streaming events, as the tests assume them, with the items that a model keeps closed) and `POST /v1/messages`
   (Anthropic SSE). A request must ask for streaming. A cut stream is closed without a final event.
   A 429 or 500 carries the status and a `Retry-After` header ([source](../../packages/testkit/src/replay/server.ts)). A used-up cassette answers 400, because
   clients try a 5xx again.

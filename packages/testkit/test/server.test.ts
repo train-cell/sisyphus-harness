@@ -477,6 +477,181 @@ describe("replay server: Anthropic Messages stream", () => {
   });
 });
 
+describe("replay server: the responses of OpenAI", () => {
+  const responsesBody = (extra: Record<string, unknown> = {}) => ({
+    model: "replay-model",
+    stream: true,
+    store: false,
+    input: [
+      { role: "system", content: "Είσαι βοηθός." },
+      { role: "user", content: [{ type: "input_text", text: "Τι κάνει το paginate;" }] },
+    ],
+    ...extra,
+  });
+  const askedFor = async (turn: unknown, extra: Record<string, unknown> = {}) => {
+    server = await startReplayServer(cassetteOf([turn]));
+    const events = parseSse(await (await post("/v1/responses", responsesBody(extra))).text());
+    return events.map(({ event, data }) => {
+      const read = JSON.parse(data) as Record<string, unknown> & { type: string };
+      expect(read.type).toBe(event);
+      return read;
+    });
+  };
+
+  // The events and their order: https://developers.openai.com/api/docs/guides/streaming-responses and
+  // https://developers.openai.com/api/reference/resources/responses/streaming-events, read on 2026-12-28.
+  it("streams each item between its beginning and its end, and counts at the last event", async () => {
+    const events = await askedFor({
+      chunks: [
+        { type: "thinking", text: "σκέψη" },
+        { type: "text", text: "Σελι" },
+        { type: "text", text: "δοποιεί." },
+        { type: "tool_call", id: "call_1", name: "read_file" },
+        { type: "tool_args", text: '{"path":"src/' },
+        { type: "tool_args", text: 'a.js"}' },
+      ],
+      finish: "tool_use",
+      usage: {
+        dialect: "openai",
+        prompt_tokens: 100,
+        completion_tokens: 30,
+        cached_tokens: 60,
+        reasoning_tokens: 20,
+      },
+    });
+    expect(events.map(({ type }) => type.replace("response.", ""))).toEqual([
+      "created",
+      "in_progress",
+      "output_item.added",
+      "reasoning_summary_part.added",
+      "reasoning_summary_text.delta",
+      "reasoning_summary_text.done",
+      "reasoning_summary_part.done",
+      "output_item.done",
+      "output_item.added",
+      "content_part.added",
+      "output_text.delta",
+      "output_text.delta",
+      "output_text.done",
+      "content_part.done",
+      "output_item.done",
+      "output_item.added",
+      "function_call_arguments.delta",
+      "function_call_arguments.delta",
+      "function_call_arguments.done",
+      "output_item.done",
+      "completed",
+    ]);
+    expect(events.map(({ sequence_number }) => sequence_number)).toEqual(events.map((_, at) => at));
+    const done = events.filter(({ type }) => type === "response.output_item.done");
+    expect(done.map(({ output_index }) => output_index)).toEqual([0, 1, 2]);
+    const items = done.map(({ item }) => item);
+    expect(items).toMatchObject([
+      {
+        type: "reasoning",
+        summary: [{ type: "summary_text", text: "σκέψη" }],
+        encrypted_content: expect.stringMatching(/./),
+      },
+      {
+        ...{ type: "message", role: "assistant", status: "completed" },
+        content: [{ type: "output_text", text: "Σελιδοποιεί." }],
+      },
+      {
+        ...{ type: "function_call", status: "completed", call_id: "call_1", name: "read_file" },
+        arguments: '{"path":"src/a.js"}',
+      },
+    ]);
+    // Each delta names the item that it belongs to.
+    const deltas = events.filter(({ type }) => type === "response.function_call_arguments.delta");
+    const { id } = items[2] as { id: string };
+    expect(deltas).toMatchObject([
+      { item_id: id, output_index: 2, delta: '{"path":"src/' },
+      { item_id: id, output_index: 2, delta: 'a.js"}' },
+    ]);
+    expect(events.at(-1)?.response).toMatchObject({
+      status: "completed",
+      incomplete_details: null,
+      output: items,
+      usage: {
+        input_tokens: 100,
+        input_tokens_details: { cached_tokens: 60 },
+        output_tokens: 30,
+        output_tokens_details: { reasoning_tokens: 20 },
+        total_tokens: 130,
+      },
+    });
+  });
+
+  it("says that the limit has cut an answer, and leaves unknown counts out", async () => {
+    const chunks = [{ type: "text", text: "μισή" }];
+    const events = await askedFor({ chunks, finish: "length" });
+    const last = events.at(-1);
+    expect(last?.type).toBe("response.incomplete");
+    expect(last?.response).toMatchObject({
+      status: "incomplete",
+      incomplete_details: { reason: "max_output_tokens" },
+      output: [{ type: "message", status: "incomplete" }],
+      usage: null,
+    });
+  });
+
+  it("records the conversation, the tools and the options in the form of the other two", async () => {
+    await askedFor(
+      { chunks: [{ type: "text", text: "ναι" }], finish: "stop" },
+      {
+        input: [
+          { role: "developer", content: "Κανόνες." },
+          {
+            role: "user",
+            content: [
+              { type: "input_text", text: "Κοίτα" },
+              { type: "input_image", image_url: "data:image/png;base64,AAAA" },
+            ],
+          },
+          { type: "reasoning", id: "rs_1", summary: [], encrypted_content: "x" },
+          {
+            ...{ type: "message", role: "assistant", id: "msg_1", status: "completed" },
+            content: [{ type: "output_text", text: "Κοιτάζω.", annotations: [] }],
+          },
+          { type: "function_call", call_id: "c1", name: "read", arguments: '{"path": "α"}' },
+          { type: "function_call", call_id: "c2", name: "read", arguments: "{}" },
+          { type: "function_call_output", call_id: "c1", output: "ένα" },
+          {
+            ...{ type: "function_call_output", call_id: "c2" },
+            output: [{ type: "input_text", text: "δύο" }],
+          },
+          { type: "function_call", call_id: "c3", name: "read", arguments: "{}" },
+          { type: "function_call_output", call_id: "c3", output: "τρία" },
+        ],
+        tools: [{ type: "function", name: "read", description: "Reads", parameters: { a: 1 } }],
+        max_output_tokens: 77,
+        reasoning: { effort: "high" },
+      },
+    );
+    const { request } = server?.player.requests[0] ?? {};
+    const plain = { toolCalls: [], toolCallId: null, toolName: null };
+    const called = (id: string, given = "{}") => ({ id, name: "read", arguments: given });
+    expect(request).toEqual({
+      source: "openai-responses",
+      model: "replay-model",
+      messages: [
+        { role: "system", text: "Κανόνες.", ...plain },
+        { role: "user", text: "Κοίτα\n[image]", ...plain },
+        {
+          ...{ role: "assistant", text: "Κοιτάζω.", ...plain },
+          toolCalls: [called("c1", '{"path": "α"}'), called("c2")],
+        },
+        { role: "tool", text: "ένα", ...plain, toolCallId: "c1" },
+        { role: "tool", text: "δύο", ...plain, toolCallId: "c2" },
+        { role: "assistant", text: "", ...plain, toolCalls: [called("c3")] },
+        { role: "tool", text: "τρία", ...plain, toolCallId: "c3" },
+      ],
+      tools: [{ name: "read", description: "Reads", parameters: { a: 1 } }],
+      options: { maxTokens: 77, reasoning: "high" },
+    });
+  });
+});
+
 describe("replay server: parsed cassette", () => {
   it("loads a cassette value with the same checks as the file loader", () => {
     expect(() =>

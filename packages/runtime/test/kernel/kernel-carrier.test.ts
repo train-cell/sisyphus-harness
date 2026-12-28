@@ -1,4 +1,4 @@
-/** Questions that go through the real kernel, in both dialects: the same answers as without it, and a key that only the provider sees (plan §5.4). */
+/** Questions that go through the real kernel, in each dialect: the same answers as without it, and a key that only the provider sees (plan §5.4). */
 import { mkdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -30,11 +30,17 @@ import {
   testModel,
   text,
 } from "../support/replay.ts";
+import { begun, over, responsesSse, words } from "../support/responses-server.ts";
 
 const KEY = ["sk", "example", "z5".repeat(12)].join("-");
 /** One word and the end, as each dialect says it. */
 const ANSWER = {
   openai: openaiSse([{ role: "assistant", content: "Ναι." }], "stop"),
+  "openai-responses": responsesSse([
+    begun,
+    ...words(0, "Ναι.", "output_text", { id: "msg_1" }),
+    over("completed"),
+  ]),
   anthropic: anthropicSse([
     {
       type: "message_start",
@@ -82,7 +88,7 @@ async function through(
   count += 1;
   const provider = {
     ...{ id: "cloud", dialect, secret: "cloud-key" },
-    base_url: dialect === "openai" ? `${url}/v1` : url,
+    base_url: dialect === "anthropic" ? url : `${url}/v1`,
     models: [
       {
         ...{ id: "replay-model", max_output_tokens: 4_096 },
@@ -174,7 +180,7 @@ describe.each(DIALECTS)("a question through the kernel in %s", (dialect) => {
     const adapter = await through(dialect, server.url);
     expect((await read(adapter.stream(paid("ποιος;")))).message.stopReason).toBe("stop");
     const headers = server.seen[0]?.headers;
-    if (dialect === "openai") expect(headers?.authorization).toBe(`Bearer ${KEY}`);
+    if (dialect !== "anthropic") expect(headers?.authorization).toBe(`Bearer ${KEY}`);
     else {
       expect(headers?.["x-api-key"]).toBe(KEY);
       expect(headers?.authorization).toBeUndefined();

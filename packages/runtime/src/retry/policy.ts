@@ -49,6 +49,13 @@ const PERMANENT_LIMIT = /insufficient_quota|billing|credit balance/i;
  */
 const isNotItsThinking = (errorText: string): boolean =>
   /thinking/i.test(errorText) && /bound to|signature|cannot be modified/i.test(errorText);
+/**
+ * The same from OpenAI at `/v1/responses`, where thinking is a closed text (`invalid_encrypted_content`) and the items of one answer belong
+ * together (`providers/reasoning.ts`). These words are from reports of others: its documentation shows none.
+ */
+const isNotItsItems = (errorText: string): boolean =>
+  /invalid_encrypted_content|without its required/i.test(errorText) ||
+  (/encrypted content/i.test(errorText) && /could not be/i.test(errorText));
 export const THINKING_NOT_TAKEN = "thinking_not_taken";
 
 /** How the receipt of a run names a failure that ended it. */
@@ -98,7 +105,8 @@ export function classify(
   }
   if (OVERLOADED.includes(status)) return broken("overloaded");
   if (status >= 500) return broken("server_error");
-  if (status === 400 && isNotItsThinking(errorText)) return of(null, THINKING_NOT_TAKEN);
+  if (status === 400 && (isNotItsThinking(errorText) || isNotItsItems(errorText)))
+    return of(null, THINKING_NOT_TAKEN);
   return of(null, "provider_refused");
 }
 

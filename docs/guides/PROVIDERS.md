@@ -118,6 +118,17 @@ programs and the history of the shell see it there. `--key` takes only the name 
 | `gemini` | `https://generativelanguage.googleapis.com/v1beta/openai` | `openai` | <https://ai.google.dev/gemini-api/docs/pricing> |
 | `openrouter` | `https://openrouter.ai/api/v1` | `openai` | <https://openrouter.ai/models> |
 
+OpenAI has a second form, `/v1/responses`. From GPT-5.4 on, Chat Completions takes tool calls only at effort `none`, and GPT-6 Astra and GPT-6.1 Sol require `/v1/responses` for tools (OpenAI's guide "Migrate to the Responses API", fetched 2026-12-28). Set such a model up with `--form responses`, under the same name and the same key:
+
+```bash
+sisyphus models add openai MODEL --price 2.50,0.25,15 --form responses
+```
+
+The second form is a provider of its own. If `openai` is already set up in the form of chat completions, the program refuses it under
+that name and says which name to take for the other form. Nothing is sent to the provider to keep a conversation: every request says
+`store: false`, and the thinking of a model comes back only as closed text, to the same model, behind the words it was made for. A tool
+that the provider runs itself (search, code, a connected server) is refused by the kernel, because it lets the provider act for itself.
+
 Any other server that speaks one of the two forms works with a name of your own, in small letters from a to z, digits and dashes. Its address
 is all that stands before `/chat/completions`, or before `/v1/messages` with `--form anthropic`:
 
@@ -133,10 +144,10 @@ All but Anthropic speak the form of OpenAI, and each of them in its own way. Wha
 
 | Server | What is special |
 |---|---|
-| OpenAI | It alone gets the longest answer as `max_completion_tokens`, because its models that think do not take the older `max_tokens`. It is told not to keep the conversation (`store: false`). |
+| OpenAI | It alone gets the longest answer as `max_completion_tokens`, because its models that think do not take the older `max_tokens`. It is told not to keep the conversation (`store: false`). Its second form, `/v1/responses`, is `--form responses`, and it sends no answer shorter than 16 tokens, which OpenAI refuses. |
 | Anthropic | Its models sign their thinking for the place where it was made. In another place they refuse the whole request: after a conversation was made shorter, or in the next task of it, when that one has other instructions. So each piece remembers what stood before it and goes back only behind the same (`bound.ts`). When a server refuses one all the same, the request goes out once more without it. |
-| Claude | The levels of each model stand on its page [Effort](https://platform.claude.com/docs/en/build-with-claude/effort) (read on 2026-12-28): `low`, `medium`, `high`, and for some also `xhigh` and `max`. What a model thinks counts into the length of its answer, so give it a long one, such as `--answer 32000`. |
-| OpenAI, from GPT-5.4 on | At `/chat/completions` these models take tools only with the effort `none`, says its guide "Migrate to the Responses API" (read on 2026-12-28). So set them up with `--efforts none`. Its models that take tools only at `/v1/responses` do not work here yet. |
+| Claude | The levels of each model stand on its page [Effort](https://platform.claude.com/docs/en/build-with-claude/effort): `low`, `medium`, `high`, and for some also `xhigh` and `max`. What a model thinks counts into the length of its answer, so give it a long one, such as `--answer 32000`. |
+| OpenAI, from GPT-5.4 on | At `/chat/completions` these models take tools only with the effort `none` (its guide "Migrate to the Responses API", fetched 2026-12-28; GPT-6 Astra and GPT-6.1 Sol need `/responses` for tools). So set them up with `--efforts none`, or with `--form responses`. A server that knows only `/chat/completions` answers `/responses` with a refusal, and `models check` says then to set it up with `--form openai`. |
 | Gemini | It signs each call and refuses the next step without the signature. The signature is kept with the call, also when another process goes on with the run. It gets neither `store` nor `prompt_cache_key`, which its page does not name. |
 | OpenRouter | It passes requests on to others. Marks for the cache go only to models of Anthropic, and an error in the middle of an answer counts as an error. |
 | Ollama | It gives several calls at once, each of them whole. |
@@ -187,7 +198,9 @@ somebody has to write a played server first, and there is none yet.
 The seven kinds of servers in the table above are played: they answer as their own pages and sources say (read on 2026-12-26), and the
 client that asks them is the real one. No page that was read says three things about Gemini, which are played all the same: where the
 signature stands in the form of OpenAI, that a field which it does not know is refused, and that thinking counts only into the whole.
-Anthropic is played after its page "Prefix checks on thinking blocks" (read on 2026-12-28).
+Anthropic is played after its page "Prefix checks on thinking blocks". The second form of OpenAI is played by the replay
+server of the testkit; its event shapes are the ones the tests assume, and were not checked again against OpenAI's current pages in this change. Thinking is sent back where it was made. The tests of this form have a
+played server and no network: the kernel's fence lets only its address through.
 **No request of these tests went to a real provider**, because that costs money, and none to a model server that was running on the
 computer of the build. One such server was asked by hand, once ([above](#a-server-on-this-computer-that-wants-a-key)). A real server can differ from its page. For one on this computer `models check` shows it. For one on the internet
 your first small task shows it: `sisyphus run "…" --model openai/MODEL --max-cost 0.50`.

@@ -69,16 +69,23 @@ function turnsFrom(random: () => number): unknown[] {
   return [...turns, says(text("Έτοιμο"))];
 }
 
-interface Body {
-  readonly messages: unknown[];
-  readonly [name: string]: unknown;
-}
+/** What a body says of its conversation: `messages` in the two forms of chat, `input` at `/v1/responses`. */
+const CONVERSATION = ["messages", "input"] as const;
+/** The limit of the answer has one name in each form. */
+const ANSWER_LIMITS = ["max_tokens", "max_completion_tokens", "max_output_tokens"] as const;
 
 /** The parts of a body that stand before the new messages: the messages, and everything else but the output limit. */
 function partsOf(body: string, cache: boolean): { rest: string; messages: string[] } {
-  const whole = JSON.parse(body, cache ? withoutMark : undefined) as Body;
-  const { messages, max_tokens: _a, max_completion_tokens: _b, ...rest } = whole;
-  return { rest: JSON.stringify(rest), messages: messages.map((item) => JSON.stringify(item)) };
+  const whole = JSON.parse(body, cache ? withoutMark : undefined) as Record<string, unknown>;
+  const conversation = CONVERSATION.find((name) => Array.isArray(whole[name]));
+  const messages = conversation === undefined ? [] : (whole[conversation] as unknown[]);
+  const rest = Object.entries(whole).filter(
+    ([name]) => name !== conversation && !(ANSWER_LIMITS as readonly string[]).includes(name),
+  );
+  return {
+    rest: JSON.stringify(Object.fromEntries(rest)),
+    messages: messages.map((item) => JSON.stringify(item)),
+  };
 }
 
 /**

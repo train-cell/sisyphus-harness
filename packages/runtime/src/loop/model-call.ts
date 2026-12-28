@@ -34,6 +34,22 @@ export interface Patience {
 }
 export const DEFAULT_PATIENCE: Patience = { firstEventMs: 600_000, betweenEventsMs: 120_000 };
 
+/**
+ * How long a stream may stay quiet after this event. At `/v1/responses`, after a thought has begun (`start` or `thinking_start`), the
+ * first-event wait applies, since a thought may stay silent for longer than a pause between two pieces of an answer (the order of this
+ * form; not checked against OpenAI's docs). Everywhere else the wait between two pieces is the short one.
+ */
+export function waitAfter(
+  event: { readonly type: string },
+  dialects: readonly string[],
+  patience: Patience,
+): number {
+  const beginsThought = event.type === "start" || event.type === "thinking_start";
+  return beginsThought && dialects.includes("openai-responses")
+    ? patience.firstEventMs
+    : patience.betweenEventsMs;
+}
+
 /** When an attempt began and when its pieces came, on the clock of the run (plan §15, `ttft_ms` and `decode_tps`). */
 export interface AttemptTiming {
   readonly startedMs: number;
@@ -134,7 +150,10 @@ export function streamAnswer(
       let isUnwanted = false;
       for await (const event of attempt.events) {
         stopTimer();
-        stopTimer = call.clock.after(call.patience.betweenEventsMs, giveUp);
+        stopTimer = call.clock.after(
+          waitAfter(event, call.adapter.dialects, call.patience),
+          giveUp,
+        );
         if (event.type === "done" || event.type === "error" || isUnwanted) continue;
         // The loop adds a message for each `start`, so only the first attempt may begin one.
         if (event.type === "start" && started) continue;

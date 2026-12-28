@@ -142,6 +142,7 @@ export {
   type AdapterOptions,
   anthropicCompatible,
   openAiCompatible,
+  openAiResponses,
 } from "./providers/adapter.ts";
 export {
   CONFORMANCE_CHECKS,

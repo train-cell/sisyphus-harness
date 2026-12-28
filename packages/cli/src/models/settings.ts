@@ -9,7 +9,11 @@ import { PREFERENCES, type Preference } from "@harness/router";
 import { EFFORT_LEVELS, effortsIn, type TakenEffort } from "@harness/runtime";
 import { UsageError } from "../errors.ts";
 
-export type Dialect = "openai" | "anthropic";
+/**
+ * The forms of a provider. `openai-responses` is the second form of OpenAI, `/v1/responses`: some of its models need it for tools
+ * (GPT-6 Astra, GPT-6.1 Sol, per OpenAI's guide), so it is a provider of its own with its own name.
+ */
+export type Dialect = "openai" | "openai-responses" | "anthropic";
 
 export interface PriceSettings {
   readonly input_per_mtok: number;
@@ -184,8 +188,8 @@ function providerIn(value: unknown): ProviderSettings {
     throw wrong(
       `a provider has no good id${typeof id === "string" && looksLikeKey(id) ? ": it looks like a key" : ""}`,
     );
-  if (dialect !== "openai" && dialect !== "anthropic")
-    throw wrong(`${id}: dialect is "openai" or "anthropic"`);
+  if (dialect !== "openai" && dialect !== "openai-responses" && dialect !== "anthropic")
+    throw wrong(`${id}: dialect is "openai", "openai-responses" or "anthropic"`);
   if (
     secret !== null &&
     (typeof secret !== "string" || !isSecretName(secret) || looksLikeKey(secret))
@@ -255,14 +259,17 @@ function modelIn(value: unknown, provider: string, dialect: Dialect): ModelSetti
 
 function levelsIn(value: unknown, name: string, dialect: Dialect): readonly TakenEffort[] | null {
   if (value === null) return null;
-  const found = Array.isArray(value) ? effortsIn(value, dialect === "openai") : null;
+  const found = Array.isArray(value) ? effortsIn(value, knowsNone(dialect)) : null;
   if (found === null) throw wrong(`${name} is a list of ${levelsOf(dialect)}, each once, or null`);
   return found;
 }
 
+/** Both forms of OpenAI have `none`, which their models need for tools: the server knows the word. */
+export const knowsNone = (dialect: Dialect): boolean => dialect !== "anthropic";
+
 /** The levels that a model of this form can take, for a person. */
 export const levelsOf = (dialect: Dialect): string =>
-  [...(dialect === "openai" ? ["none"] : []), ...EFFORT_LEVELS].join(", ");
+  [...(knowsNone(dialect) ? ["none"] : []), ...EFFORT_LEVELS].join(", ");
 
 function tokens(value: unknown, name: string): number | null {
   if (value === undefined || value === null) return null;

@@ -20,6 +20,13 @@ export const testModel: Model<"openai-completions"> = {
   maxTokens: 4_096,
 };
 
+export const responsesModel: Model<"openai-responses"> = {
+  ...testModel,
+  api: "openai-responses",
+  // What Pi would take from the environment or from the name of a provider is said here.
+  compat: { supportsDeveloperRole: false },
+};
+
 export const anthropicModel: Model<"anthropic-messages"> = {
   id: "replay-model",
   name: "Replay model (test)",
