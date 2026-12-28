@@ -83,8 +83,9 @@ impl Engine {
     }
 
     /// True when a run that only plans could use this command too: every part of it is allowed as one that reads, and no redirection
-    /// writes a file.
-    fn only_reads(&self, request: &Request) -> bool {
+    /// writes a file. Unless somebody was asked about it, its sandbox has no place to write.
+    #[must_use]
+    pub fn only_reads(&self, request: &Request) -> bool {
         let mut planning = self.clone();
         planning.rights.mode = RunMode::Plan;
         planning.check(request).verdict == Verdict::Allow

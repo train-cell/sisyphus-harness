@@ -772,7 +772,8 @@ somebody adds or commits it. The results of a build that `.gitignore` does not n
 them. A script that nobody can see through fails there with "Operation not permitted".
 
 **What a yes is bound to.** `trust.check_permission` with `files` gives every file that the command names or starts, with the SHA-256 of its content;
-`runs` says that the command starts it. The review gives the same list back. `ERR_APPROVAL_DRIFT` says that one of them is another one by now. When
+`runs` says that the command starts it, and `only_reads` beside the list says that the command changes nothing: then the sandbox gives it no place to
+write, unless somebody was asked about it. The review gives the same list back. `ERR_APPROVAL_DRIFT` says that one of them is another one by now. When
 the kernel cannot read one of them, or only the shell knows its name, a person is asked.
 
 **A person has the last word.** `trust.approval_create` voids every unused yes of a review to this command (the same words in the same folder), before
