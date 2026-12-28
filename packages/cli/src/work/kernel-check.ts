@@ -48,9 +48,10 @@ type Work<T> = (provider: ProviderAdapter) => Promise<T>;
 /** A check that was killed has ended nothing, and nobody goes on with it. So the next one closes it. */
 async function closeLost(system: CheckPlace["system"]): Promise<void> {
   const { runs } = await system.call("run.list", { project_id: PROJECT, open: true });
-  // intentionally ignored: the kernel refuses it for a check that is at work in another window
-  for (const { run_id } of runs)
-    await system.call("run.close", { run_id, command_id: randomUUID() }).catch(() => undefined);
+  for (const { run_id } of runs) {
+    const closing = system.call("run.close", { run_id, command_id: randomUUID() });
+    await closing.catch(() => undefined); // intentionally ignored: a check that is at work elsewhere stays open
+  }
 }
 
 async function inRun<T>(
