@@ -192,6 +192,23 @@ describe("what is no picture for a message", () => {
     expect(kept()).toEqual([]);
   });
 
+  it("is made one at a time for each session, and the one that was refused may come again", async () => {
+    const { studio, phoneOf } = await opened(NOTHING);
+    const phone = await phoneOf(true);
+    // Large enough that the maker is still at work when the second one comes.
+    const [large, other] = [letters(shot(2_400, 2_400)), letters(shot())];
+    const both = await Promise.all([
+      studio("/pictures", { picture: large }),
+      studio("/pictures", { picture: large }),
+      phone("/pictures", { picture: other }),
+    ]);
+    const [one, two, ofPhone] = both.map(({ status }) => status);
+    expect([one, two].sort()).toEqual([201, 429]);
+    expect(ofPhone).toBe(201);
+    expect(codeOf(both[one === 429 ? 0 : 1] as Answer)).toBe("ERR_TOO_MANY");
+    await given(studio);
+  });
+
   it("is said before the message goes, when the chosen model gets none", async () => {
     const { studio, phoneOf } = await opened(NOTHING);
     shop.sees(null);
