@@ -119,9 +119,13 @@ NOTES: Final[Mapping[str, str]] = {
     "files",
     "older_projects": "names of projects were taken from the {0} newest conversations. Write the "
     "name of an older project into {1}, and it is looked for too",
-    "no_release": "nobody has said that {0} is a release, and no tag and no branch from elsewhere "
-    "holds it. So what stood there before your changes was looked at too, and the project can only "
-    "use the folder when it has this commit",
+    "own_release": "no tag and no branch from elsewhere has the commit {0}, so it looks like one "
+    "of yours. After this it counts as the release: what is in it is no change of yours, and "
+    "whoever does not have it cannot use what you export. When you come from a real release, say "
+    "which one: --release COMMIT",
+    "no_release": "your overlay begins on the commit {0}, and no tag and no branch from elsewhere "
+    "has it. So what stood there before your changes is looked at too, and the project can only "
+    "use the folder when it has this commit. `overlay update` brings a real release under them",
     "not_written_down": "the kernel has not written down yet that {0} is in use: {1}",
 }
 # How many names a sentence has.

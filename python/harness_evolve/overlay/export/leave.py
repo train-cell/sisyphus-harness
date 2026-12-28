@@ -42,7 +42,6 @@ from harness_evolve.overlay.names import BRANCH
 from harness_evolve.overlay.overlay import Overlay
 from harness_evolve.overlay.project import ROOT
 from harness_evolve.overlay.refusals import Refused
-from harness_evolve.overlay.standing import quiet
 
 EXPORTS: Final = "exports"
 _BESIDE: Final = "beside.json"
@@ -99,15 +98,15 @@ def export(overlay: Overlay, wish: Leaving) -> Json:
             series(overlay.checkout, name, wish.mail, mine) as make,
         ):
             sign = make.sign()
-            reader = _reader(overlay, make, base, own)
+            is_public = overlay.is_public(base, own)
+            if not is_public:
+                overlay.notes.add("no_release", base[:12])
+            reader = _reader(overlay, make, base, own, is_public=is_public)
             try:
                 leaves, is_one = _named(own, reader, lambda: _leaves(make, base, tip, own, wish))
                 overlay.tells("look")
                 release = overlay.release(base, own)
                 files = _written(overlay, make, leaves, base, release)
-                is_public = _is_public(overlay, base, release)
-                if not is_public:
-                    overlay.notes.add("no_release", base[:12])
                 looks = partial(
                     _looked_at, make, reader, base=base, leaves=leaves, is_public=is_public
                 )
@@ -145,9 +144,12 @@ def export(overlay: Overlay, wish: Leaving) -> Json:
         }
 
 
-def _reader(overlay: Overlay, make: Series, base: str, own: Sequence[Own]) -> Reader:
+def _reader(
+    overlay: Overlay, make: Series, base: str, own: Sequence[Own], *, is_public: bool
+) -> Reader:
     home, policy, said = overlay.app_home, _policy(make, base), listed(overlay.app_home)
-    words = person(overlay.system, home, overlay.checkout, base, own, policy, said.words)
+    about = (overlay.checkout, base, own, policy, said.words)
+    words = person(overlay.system, home, *about, is_public=is_public)
     if words.read is not None:
         overlay.notes.add("older_projects", str(words.read), at_home(home / "config" / FILE))
     return Reader(policy, words, said.allow, lambda text: _redacted(overlay, text))
@@ -180,7 +182,7 @@ def _put(
     first.mkdir(mode=0o700)
     _write(first, files)
     found = looks(first)
-    _refuse(found, overlay.app_home)
+    _refuse(found, overlay)
     try:
         part, key = _beside(place, mine)
         overlay.tells("write")
@@ -192,7 +194,7 @@ def _put(
         try:
             overlay.tells("look again")
             reader.pictures.clear()
-            _refuse(looks(place), overlay.app_home)
+            _refuse(looks(place), overlay)
             is_done = True
         finally:
             if not is_done:
@@ -350,15 +352,6 @@ def _read(folder: Path) -> dict[str, bytes]:
     return {name: (folder / name).read_bytes() for name in names}
 
 
-def _is_public(overlay: Overlay, base: str, release: str) -> bool:
-    """Whoever begins an overlay on a commit of their own calls that one the release. Somebody else
-    has it only when a release was named, or when a tag or a branch from elsewhere holds it."""
-    if release != base[:12]:
-        return True
-    words = ("for-each-ref", "--count=1", "--contains", base, "refs/tags", "refs/remotes")
-    return bool(quiet(overlay.checkout).line(*words))
-
-
 def _looked_at(
     make: Series,
     reader: Reader,
@@ -397,7 +390,7 @@ def _looked_at(
             was = None if before is None else dict(make.git.blobs([before]))[before]
             found += reader.file(path, blob, was)
         if not is_public:
-            for path, old in sorted(make.taken(at, tree, data[name]).items()):
+            for path, old in sorted(make.taken(base, at, tree, data[name]).items()):
                 found += reader.before(path, old)
         at = tree
     for name in names:
@@ -421,7 +414,7 @@ def _unsigned(head: str, sign: str) -> str:
     return top[: found.start()] + lines + top[found.end() :] + blank + body
 
 
-def _refuse(found: Sequence[Found], app_home: Path) -> None:
+def _refuse(found: Sequence[Found], overlay: Overlay) -> None:
     held_back = sorted(one for one in found if one.allowed is None)
     if not held_back:
         return
@@ -429,7 +422,8 @@ def _refuse(found: Sequence[Found], app_home: Path) -> None:
     more: Json = {
         "found": [asdict(one) for one in held_back],
         "allowed": [asdict(one) for one in sorted(found) if one.allowed is not None],
-        "list": at_home(app_home / "config" / FILE),
+        "list": at_home(overlay.app_home / "config" / FILE),
+        "notes": overlay.notes.all,
     }
     raise Refused("ERR_PRIVATE_FOUND", str(len(held_back)), *dict.fromkeys(lines), more=more)
 

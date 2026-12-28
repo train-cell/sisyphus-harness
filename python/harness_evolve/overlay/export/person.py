@@ -315,8 +315,11 @@ def person(
     own: Iterable[Own],
     policy: Policy,
     words: Collection[str],
+    *,
+    is_public: bool = True,
 ) -> Person:
-    """From this computer, from git, from the kernel and from their own list."""
+    """From this computer, from git, from the kernel and from their own list. `is_public`: others
+    have the base too."""
     found = dict(OwnerWords.from_machine(policy.placeholder_users).words)
     nobody = {fold(name) for name in (*COMMON, *policy.placeholder_users)}
 
@@ -344,7 +347,7 @@ def person(
             public.setdefault(word, kind)
     # What stands in the public release already is no secret, and a project can be called like a
     # folder of it. This is not asked for a name: an example with it says nothing about the person.
-    known = _in_release(checkout, base, public)
+    known = _in_release(checkout, base, public) if is_public else set[str]()
     more = [(word, kind) for word, kind in public.items() if word not in known]
     found = with_words(found, [*more, *((" ".join(word.split()), LISTED) for word in words)])
     # The kernel has no second page, so older ones can only be named as missing.
