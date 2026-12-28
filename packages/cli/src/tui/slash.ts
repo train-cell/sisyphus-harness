@@ -19,12 +19,13 @@ import { modelsAdd } from "../commands/models-add.ts";
 import { review } from "../commands/review.ts";
 import { sandbox } from "../commands/sandbox.ts";
 import { sessions } from "../commands/sessions.ts";
+import { sessionsFind } from "../commands/sessions-find.ts";
 import { COMMANDS } from "../commands.ts";
 import { grow } from "../grow/grow.ts";
 import { evolve, evolveApprove, evolveReject, evolveShow, undo } from "../history/commands.ts";
 import { cells, wrapped } from "../show/look.ts";
 import * as acts from "./acts.ts";
-import { aside } from "./aside.ts";
+import { aside, recap } from "./aside.ts";
 import * as decide from "./decide.ts";
 import type { Desk } from "./desk.ts";
 import { retry, rewindHere } from "./once-again.ts";
@@ -230,6 +231,19 @@ export const SLASH: readonly Slash[] = [
     takes: "WORDS",
     summary: "ask something beside the task: no tool, and nothing of it stays in the conversation",
     run: (desk, _words, rest) => aside(desk, rest),
+  },
+  {
+    name: "recap",
+    takes: "",
+    summary: "what has happened so far, in at most 10 lines, beside the task: nothing changes",
+    run: (desk) => recap(desk),
+  },
+  page(sessionsFind, "find"),
+  {
+    name: "warnings",
+    takes: "",
+    summary: "the warnings of this conversation once more",
+    run: (desk) => acts.warnings(desk),
   },
   {
     name: "retry",

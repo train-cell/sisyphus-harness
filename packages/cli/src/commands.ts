@@ -55,9 +55,11 @@ import { rewind } from "./commands/rewind.ts";
 import { rollback } from "./commands/rollback.ts";
 import { run, workOn } from "./commands/run.ts";
 import { sandbox, sandboxClose, sandboxOpen } from "./commands/sandbox.ts";
+import { serversAdd, serversRemove } from "./commands/servers.ts";
 import { sessions } from "./commands/sessions.ts";
 import { sessionsArchive } from "./commands/sessions-archive.ts";
 import { sessionsExport } from "./commands/sessions-export.ts";
+import { sessionsFind } from "./commands/sessions-find.ts";
 import { sessionsName } from "./commands/sessions-name.ts";
 import { traceExport } from "./commands/trace.ts";
 import { watch } from "./commands/watch.ts";
@@ -95,6 +97,7 @@ export const COMMANDS: readonly Command[] = [
   init,
   sessionsName,
   sessionsArchive,
+  sessionsFind,
   importProject,
   importHome,
   hooks,
@@ -133,6 +136,8 @@ export const COMMANDS: readonly Command[] = [
   placesAdd,
   placesList,
   placesRemove,
+  serversAdd,
+  serversRemove,
   models,
   modelsFind,
   modelsAdd,

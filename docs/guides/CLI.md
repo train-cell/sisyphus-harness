@@ -68,6 +68,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `sessions export SESSION [FILE]` | one conversation as Markdown to read: what you said, the answers, the names of the calls, and how each task ended. `SESSION` is the beginning of an ID, its name, or `last` for the conversation of your last task. It goes to standard output, or into a new file that only you can read; nothing is written over a file, and a write that fails halfway leaves no file behind. Stored secrets and what has the form of a key are taken out, and so is the thinking of the model. Of what the tools answered it has only the last words of a check that failed. With `--json` it is data |
 | `sessions name SESSION NAME` | gives a conversation a name. `sessions` shows it, and `--session NAME` finds the conversation by it. `--remove` takes it away |
 | `sessions archive SESSION` | takes a conversation out of `sessions`. Nothing is deleted: it stays in `history`, and `--session` still goes on with it. `--back` puts it into the list again. A conversation that waits for your answer stays in the list until you have answered |
+| `sessions find WORDS` | looks for words in the names, goals and messages of all conversations of this computer, newest first, one line each, accents and capitals aside. An `/aside` is in no list, so it is not found. `--limit N` |
 | `init` | shows an `AGENTS.md` out of what the files of the project say, and writes it after a yes. No model is asked |
 | `import [FOLDER]` | shows what a project has for agents. Nothing is written or started |
 | `import home` | takes over your own instructions, skills and commands of other agents, item by item |
@@ -107,6 +108,8 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `places add NAME` | stores a container or another computer in which commands may run ([BACKENDS](BACKENDS.md)) |
 | `places list` | the containers and other computers that you have stored |
 | `places remove NAME` | takes one away, with its key |
+| `servers add NAME -- COMMAND...` | writes an MCP server of your own, a program, into `config/mcp.json`. `--address https://…` takes an address instead, `--env NAME=VALUE` a variable. A key is refused. Nothing is started |
+| `servers remove NAME` | takes one of your MCP servers out of that file. The others stay |
 | `models` | the models that are set up |
 | `models find PORT...` | asks model servers on this computer for their list |
 | `models add PROVIDER MODEL` | sets up a model of a provider on the internet, or of any other server, with `--price IN,CACHED,OUT`. A model of OpenAI that takes tools only at `/v1/responses` gets `--form responses`. [More](PROVIDERS.md) |
@@ -613,6 +616,9 @@ here, stop it first with `/stop`, or let it work on in the background.
 `/aside Which file was that again?` is answered out of the conversation as it is now, also while a task works or waits for your answer. The model
 has no tool for it and can change nothing. The question and its answer do not enter the conversation, and no list shows them; `history` has the
 run with what it cost. It is a request of its own, which reads the whole conversation.
+`/recap` asks the same way for what has happened so far, in at most ten lines: what was asked, what was done, what is still open. It changes nothing either.
+`/find WORDS` shows what `sessions find` finds, in this window.
+`/warnings` shows the warnings of this conversation once more, for example "there is no answer", when the screen has scrolled past them. A new conversation has none.
 
 ### Back, and once more: `/rewind`, `/retry`
 
@@ -651,6 +657,7 @@ Without one of the two variables it only says how to set them.
 
 Ctrl-R looks for the words of the line in what you have sent before in this project, newest first and without regard to accents or capital
 letters. The same key again goes further back.
+Words that Ctrl-C clears from the line are not lost: the arrow up brings them back, and nothing is sent by it. Esc with no task working keeps the line as it is.
 
 ### Your own keys and your own line
 
