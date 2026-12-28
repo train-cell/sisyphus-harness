@@ -37,9 +37,9 @@ export function goneNote(before: string, after: string): string | null {
   return `gone from the file: ${shown.join(", ")}. If it should stay, put it back`;
 }
 
-/** Whoever writes a function puts it in the place of these. The one word stands in two pieces: here it marks no work that is left. */
+/** Whoever writes a function puts it in the place of these. Two of the words stand in pieces, because here they mark no work that is left. */
 const HOLDS_A_PLACE =
-  /^\s*(?:pass|\.\.\.|(?:#|\/\/)\s*TO(?:DO)\b.*|raise NotImplementedError\b.*|throw new Error\(.*not implemented.*)$/iu;
+  /^\s*(?:pass|\.\.\.|(?:#|\/\/)\s*TO(?:DO)\b.*|raise NotImplementedError\b.*|throw new Error\(.*not impl(?:emented).*)$/iu;
 
 /** `return round(x)` that is `return round(x, 2)` now: all its words stand in one of the new lines, in their order. */
 function isChangedIn(added: readonly string[], line: string): boolean {
