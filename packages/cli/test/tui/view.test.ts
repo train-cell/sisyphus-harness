@@ -175,6 +175,17 @@ describe("the view of a run", () => {
     expect(short(view)[1]).toBe("steer: όχι έτσι");
   });
 
+  it("says until when a run waits for the limit of its provider, and nothing of a failure", () => {
+    const [view, ev] = [begun(), told()];
+    const until = new Date(2026, 11, 28, 17, 30).toISOString();
+    const waits = { phase: "retry", turn: 1, reason: "provider_rate_limit", status: 429 };
+    view.show(ev("status", { ...waits, wait_ms: 3 * 3_600_000, until }));
+    expect(short(view).slice(1)).toEqual([
+      "note: the provider takes nothing more until 2026-12-28 17:30 (3 h 0 min). The run waits.",
+    ]);
+    expect(view.activity).toBe("waits for the limit of the provider");
+  });
+
   it("says that a hook has refused a message, and does not go on showing it as waiting", () => {
     const [view, ev] = [begun(), told()];
     view.waits("m1", "ο κωδικός είναι 1234", "steer");

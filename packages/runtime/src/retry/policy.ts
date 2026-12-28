@@ -193,6 +193,26 @@ export class SharedRetries {
   }
 }
 
+/** A limit that was over a moment ago may still be counted, so nobody asks again sooner. */
+const SHORTEST_LIMIT_MS = 60_000;
+
+/**
+ * The moment until which a limit of the provider holds, or null when it is no limit or when the provider does not say it. Only a wait that
+ * somebody has allowed goes that far: a run by itself waits two minutes at most.
+ */
+export function limitEnds(
+  { kind, reason, retryAfterMs, untilMs }: AttemptFailure,
+  now: number,
+): number | null {
+  const until =
+    reason === QUOTA_REASON
+      ? untilMs
+      : kind === "rate_limit" && retryAfterMs !== null
+        ? now + retryAfterMs
+        : null;
+  return until === null ? null : Math.max(until, now + SHORTEST_LIMIT_MS);
+}
+
 /**
  * How long to wait before the next attempt, or null when there is none. `made` attempts of this request have failed.
  * `random` is from 0 up to 1: it spreads the repeats of several runs that failed at the same moment.

@@ -165,6 +165,8 @@ export class Journal {
     failure: AttemptFailure,
     waitMs: number,
     use: AttemptUse,
+    /** The end of a limit of the provider that the run waits for. */
+    untilMs?: number,
   ): Promise<void> {
     await this.event({
       type: "status",
@@ -174,6 +176,7 @@ export class Journal {
         reason: failure.reason,
         ...(failure.status === null ? {} : { status: failure.status }),
         wait_ms: waitMs,
+        ...(untilMs === undefined ? {} : { until: new Date(untilMs).toISOString() }),
         // Whoever shows the text of this turn takes it away: the next attempt says everything again.
         drop_text: true,
         use,

@@ -5,7 +5,7 @@
 import type { JsonValue } from "@harness/protocol";
 import { oneLine, visible } from "@harness/tools/text";
 import type { Language } from "../history/language.ts";
-import { nextStep, refusalLine } from "../show/ended.ts";
+import { nextStep, refusalLine, waitLine } from "../show/ended.ts";
 import { limitText, type RunEvent, textOf } from "../show/events.ts";
 import { jobLine } from "../show/job.ts";
 import { duration } from "../show/look.ts";
@@ -299,6 +299,11 @@ export class View {
       case "retry":
         if (payload.drop_text === true) this.#dropText();
         this.#uses(payload.use);
+        if (typeof payload.until === "string") {
+          this.#activity = "waits for the limit of the provider";
+          this.#say("warn", waitLine(payload, this.#language));
+          break;
+        }
         this.#say(
           "warn",
           `the answer did not come through (${textOf(payload.reason).replaceAll("_", " ")}), once more${

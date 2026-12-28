@@ -2,6 +2,7 @@
 import { BRAND, type JsonValue } from "@harness/protocol";
 import { oneLine } from "@harness/tools/text";
 import type { Language } from "../history/language.ts";
+import { holdsText } from "../work/limit-wait.ts";
 
 const C = BRAND.command;
 const LATER = {
@@ -43,6 +44,15 @@ export const nextStep = (
   language: Language = "en",
 ): string | null =>
   reason != null && Object.hasOwn(NEXT, reason) ? (NEXT[reason]?.[language] ?? null) : null;
+
+const WAITS = { en: "The run waits.", el: "Η εκτέλεση περιμένει." };
+
+/** The event `retry` of a run that waits for the end of a limit. */
+export const waitLine = (
+  { until, wait_ms }: { readonly [name: string]: JsonValue | undefined },
+  language: Language = "en",
+): string =>
+  `${holdsText(Date.parse(String(until)), Number(wait_ms), language)}. ${WAITS[language]}`;
 
 const MOST_LETTERS = 400;
 const SAID = {

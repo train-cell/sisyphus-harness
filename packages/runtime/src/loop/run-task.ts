@@ -22,7 +22,7 @@ import type { AttemptEnd, Interruption, ResultReceipt, RunStore } from "../kerne
 import type { Redact } from "../learning/guard.ts";
 import type { Admitted, ModelInfo, ProviderAdapter } from "../providers/types.ts";
 import { estimateTokens, leastAnswerOf, type Weight } from "../providers/weight.ts";
-import { mayHaveWorked, SharedRetries } from "../retry/policy.ts";
+import { type AttemptFailure, mayHaveWorked, SharedRetries } from "../retry/policy.ts";
 import { callAttributes, languageMix } from "../trace/attributes.ts";
 import { type FrontWritten, frontHash, frontWritten } from "../trace/cache-miss.ts";
 import type { EndSpan, RunTrace } from "../trace/trace.ts";
@@ -31,7 +31,7 @@ import { RunControl } from "./control.ts";
 import { mustBeWhole, saidByProgram } from "./conversation.ts";
 import { allKnown, fateLines, lookAtOpenEffects } from "./effects.ts";
 import { Journal, type Observer, saidIn } from "./journal.ts";
-import { type Attempted, streamAnswer } from "./model-call.ts";
+import { type Attempted, type LimitWait, streamAnswer } from "./model-call.ts";
 import { kept, sentOf, withPictures } from "./pictures.ts";
 import type {
   CheckResult,
@@ -105,6 +105,11 @@ export interface RunDeps {
   readonly trace?: RunTrace;
   readonly clock?: Clock;
   readonly random?: () => number;
+  /**
+   * Asked when a provider takes nothing more until a time that it has named, and no repeat is left that a run makes by itself. True: the run
+   * waits until then, with the same model and the same budget. Absent: it ends, as it does after a no.
+   */
+  readonly mayWait?: (wait: LimitWait, signal: AbortSignal) => Promise<boolean>;
   /** Takes the credentials out of the words of a provider, which can repeat them. The kernel knows only the ones that it stores. */
   readonly redact?: Redact;
   readonly projectExists?: (root: string) => Promise<boolean>;
@@ -628,19 +633,33 @@ class TaskRun {
         const end = endOf(done, this.#use, spend.costOf(this.#use));
         if (before !== null) await this.#deps.store.settleCharge(before.chargeId, end);
       },
-      onRetry: (failure, _made, waitMs) => this.#journal.retry(turn, failure, waitMs, this.#use),
+      onRetry: (failure, _made, waitMs, untilMs) =>
+        this.#journal.retry(turn, failure, waitMs, this.#use, untilMs),
+      mayWait: (failure, untilMs) => this.#mayWait(failure, untilMs),
       onAnswer: (message, checked) => {
         this.#checked = checked;
         this.#runner().begin(turn, message, checked);
       },
       onFailure: async (failure) => {
-        const { said } = failure;
-        const words = said === null ? null : (this.#deps.redact?.(said) ?? said);
-        await this.#journal.refused(turn, failure, words);
+        await this.#journal.refused(turn, failure, this.#wordsOf(failure));
         this.#control.end("failed", failure.reason);
       },
       onBroken: (error) => this.#control.broken(error),
     };
+  }
+
+  #wordsOf({ said }: AttemptFailure): string | null {
+    return said === null ? null : (this.#deps.redact?.(said) ?? said);
+  }
+
+  /** Whether somebody lets the run wait for the end of a limit. Its checks need their time after it. */
+  async #mayWait(failure: AttemptFailure, untilMs: number): Promise<boolean> {
+    const { mayWait } = this.#deps;
+    if (mayWait === undefined) return false;
+    const fits = untilMs < (this.#checksFrom?.at ?? Number.POSITIVE_INFINITY);
+    const waitMs = untilMs - this.#clock.now();
+    const wait = { reason: failure.reason, said: this.#wordsOf(failure), untilMs, waitMs, fits };
+    return (await mayWait(wait, this.#control.signal)) && fits;
   }
 
   /** False when the run ended while it waited. */

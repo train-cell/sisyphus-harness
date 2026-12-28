@@ -56,6 +56,8 @@ export interface Job {
   readonly effort?: Effort;
   /** The time of `run --timeout` in milliseconds. A run that ends by it has used up its budget. */
   readonly timeoutMs?: number;
+  /** `--wait-for-limit`: how long the task may wait, all in all, for the end of a limit of its provider. Absent: only a person at the terminal says so. */
+  readonly waitForLimitMs?: number;
   /** `provider/model` of whoever plans, and looks at a change a second time. Absent when it is the one that does the work. */
   readonly planner?: string;
   /** `provider/model` of whoever answers for the person. Absent when it is the one that does the work. */

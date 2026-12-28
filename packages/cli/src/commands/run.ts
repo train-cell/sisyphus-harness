@@ -46,9 +46,10 @@ import { WORKER } from "../work/detach.ts";
 import { effortIn, effortNote } from "../work/effort.ts";
 import { type AllOff, flagsFor, isOn } from "../work/flags.ts";
 import { type Followed, follow, mustGiveRight } from "../work/follow.ts";
-import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.ts";
+import { goOn, patienceOf, WORKING_HELP, WORKING_NUMBERS, WORKING_OPTIONS } from "../work/go-on.ts";
 import { takenBack } from "../work/learn.ts";
 import { quietly } from "../work/learn-lines.ts";
+import { limitWaitIn, withLimitWait } from "../work/limit-wait.ts";
 import { spelledOut } from "../work/named.ts";
 import { attendAlone } from "../work/not-begun.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
@@ -94,6 +95,7 @@ export const run: Command = {
     ...WORKING_OPTIONS,
     ...BUDGET_OPTIONS,
   },
+  numberOr: WORKING_NUMBERS,
   summary: "do a task: say in your own words what you want",
   help: `GOAL is what you want, in your own words. With - it is read from standard input. A goal that begins with /NAME sends the command or
 the skill of the project or of your own with that name, and the words after it.
@@ -199,11 +201,15 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   }
   const hasBudget = Object.keys(BUDGET_OPTIONS).some((name) => given.options[name] !== undefined);
   const timeoutMs = timeoutIn(given);
-  const caps = withTimeLimit(
-    before !== null && !hasBudget
-      ? before.contract.caps
-      : capsOf(given, EFFORTS[preference].budget),
-    timeoutMs,
+  const waitForLimitMs = limitWaitIn(given);
+  const usualCaps = capsOf(given, EFFORTS[preference].budget);
+  const caps = withLimitWait(
+    withTimeLimit(before !== null && !hasBudget ? before.contract.caps : usualCaps, timeoutMs),
+    {
+      waitMs: waitForLimitMs,
+      usual: usualCaps,
+      isNamed: timeoutMs !== undefined || given.options["max-minutes"] !== undefined,
+    },
   );
   // A conversation that began in a copy goes on there.
   const base = before === null ? found : await projectAt(before.contract.project.root, io.env);
@@ -393,6 +399,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     preference,
     ...(effort === undefined ? {} : { effort }),
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    ...(waitForLimitMs === undefined ? {} : { waitForLimitMs }),
     route: { routed: routedOf(one), tried: [one.choice.selected.route.routeId] },
     ...(planner === null ? {} : { planner }),
     ...(reviewer === null ? {} : { reviewer }),

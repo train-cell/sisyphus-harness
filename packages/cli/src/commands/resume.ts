@@ -9,7 +9,8 @@ import type { ExitCode } from "../exit.ts";
 import { readModels } from "../models/settings.ts";
 import { findRun, shortId } from "../runs.ts";
 import { JUST_LEFT_MS, placeAfter, takeAgain, whenGone } from "../work/again.ts";
-import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.ts";
+import { goOn, patienceOf, WORKING_HELP, WORKING_NUMBERS, WORKING_OPTIONS } from "../work/go-on.ts";
+import { limitWaitIn } from "../work/limit-wait.ts";
 import { chooseModel, meet, mustBeUsable } from "../work/provider.ts";
 import { announced, chooseForRun, modelIn, recordOfChoice } from "../work/route.ts";
 import { sameModel } from "../work/same-model.ts";
@@ -19,6 +20,7 @@ export const resume: Command = {
   name: "resume",
   places: ["RUN"],
   options: { model: { type: "string" }, ...WORKING_OPTIONS },
+  numberOr: WORKING_NUMBERS,
   summary: "go on with a run that was cut off",
   help: `RUN is an ID, the beginning of one, or "last".
 It goes on from its record, within the same limits. What a cut-off call has changed is looked at first, and no call is made twice.
@@ -31,6 +33,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const { given, kernel } = invocation;
   const isDetached = given.options.detach === true;
   const patienceMs = patienceOf(given, isDetached);
+  const waitForLimitMs = limitWaitIn(given);
   const system = await kernel.system();
   const run_id = await findRun(system, given.places[0] ?? "");
   const openRun = async () => {
@@ -102,6 +105,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const effort = story.setup?.effort;
   const job = {
     ...{ grant, model: model.name, after, patienceMs },
+    ...(waitForLimitMs === undefined ? {} : { waitForLimitMs }),
     hasServers: run.contract.tool_classes.includes("mcp"),
     ...(preference === undefined ? {} : { preference }),
     ...(effort === undefined || effort === "none" ? {} : { effort }),

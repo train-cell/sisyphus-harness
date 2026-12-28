@@ -2,7 +2,7 @@
 import type { ContractTypes, JsonValue } from "@harness/protocol";
 import { oneLine, visible } from "@harness/tools/text";
 import type { Output } from "../output.ts";
-import { refusalLine } from "./ended.ts";
+import { refusalLine, waitLine } from "./ended.ts";
 import { jobLine } from "./job.ts";
 import { duration, fit, hung, type Look } from "./look.ts";
 import { checkLine } from "./receipt.ts";
@@ -99,6 +99,8 @@ export class EventLines {
         const rule = textOf(payload.rule);
         if (rule !== "")
           return warn(fit(`· the answer was stopped for the rule ${rule}, once more`, width));
+        if (typeof payload.until === "string")
+          return warn(hung(`· ${waitLine(payload, this.#look.language)}`, width));
         const wait = typeof payload.wait_ms === "number" ? ` in ${duration(payload.wait_ms)}` : "";
         const why = textOf(payload.reason).replaceAll("_", " ");
         return warn(fit(`· the answer did not come through (${why}), once more${wait}`, width));

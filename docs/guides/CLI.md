@@ -259,6 +259,12 @@ says where it stands.
 reaches it ends as the others do, with its receipt written and the checks run. Its time was its budget, so the exit code is that of a used up
 budget ([the codes](../../packages/cli/src/exit.ts)).
 
+`--wait-for-limit [HOURS]` is for a limit at the provider: it takes nothing more, and says until when. The run then waits for that time, all in
+all at most so many hours (6 without a number, 720 at most), and goes on by itself with the same model, the same conversation and the same
+budget. Its usual time grows by these hours; a time that you name with `--timeout` or `--max-minutes` is the whole time, with the wait in it. Everybody who looks at
+the run reads until when it waits, and `Ctrl+C` or `sisyphus cancel` ends the wait at once. Without the option nothing waits by itself: at a terminal the run asks you,
+and elsewhere it ends with exit code 6 and says until when the limit holds. A limit whose end the provider does not say is never waited for. `resume` takes the option too.
+
 **How much it may cost.** `--prefer economy` takes the cheapest model that is good enough, reads little and repeats little.
 `--prefer balanced` is the usual way: the fastest right result within the limits. `--prefer thorough` checks more widely, within a
 larger budget, and lets another agent read every change (see "A second look"). None of them gives a run another right. `--kind bug_fix`

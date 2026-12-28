@@ -166,6 +166,7 @@ What a refusal means stands in one file, `packages/runtime/src/retry/policy.ts`,
 |---|---|
 | too many requests, overloaded, an error of its own | It waits as long as the provider asks, and asks again, as often as the profile says |
 | `x-should-retry: false` | It does not ask again, whatever stands beside it |
+| nothing more until a time that it names, and that is more than two minutes away | It ends and says until when, or goes on with another model where the rules allow one. At a terminal it asks you whether it waits. With [`--wait-for-limit`](CLI.md#a-task) it waits by itself |
 | no money is left, or a limit of money is reached (`provider_quota`) | It does not ask again: that passes only when somebody pays, raises the limit, or its month ends. It goes on with another model where [the rules](CLI.md#which-model-does-a-task) allow one |
 | the request is longer than the model takes | It sends the request once more with the older results cut. A second refusal ends the run |
 | thinking that it does not take back | It sends the request once more without that thinking |

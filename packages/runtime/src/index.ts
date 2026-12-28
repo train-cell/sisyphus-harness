@@ -106,6 +106,7 @@ export {
   leadTask,
   TaskOver,
 } from "./loop/lead-task.ts";
+export type { LimitWait } from "./loop/model-call.ts";
 export type { Picture, ShownPicture } from "./loop/pictures.ts";
 export type {
   AcceptanceCheck,
