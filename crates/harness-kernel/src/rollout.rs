@@ -611,6 +611,8 @@ pub fn roll_back(app: &App, id: &str, undo: Undo<'_>) -> Result<(), KernelError>
         Status::RolledBack | Status::Rejected => return Ok(()),
         Status::Promoted => {}
         Status::Undecided => return Err(wrong_step(story.status, "rolled_back").into()),
+        // Its person has merged it, and no step has seen that yet.
+        _ if is_merged(app, id) => return Err(owner_merges(IN_THE_CODE)),
         _ => {
             let take_back = |tx: &Transaction<'_>| rollout::take_back_in(ledger, tx, id, reason);
             return Ok(ledger.write_with(Space::Reserve, take_back)?);
@@ -658,16 +660,25 @@ pub fn roll_back(app: &App, id: &str, undo: Undo<'_>) -> Result<(), KernelError>
 /// A person has merged this change, so a person takes it out of the code. Then the record says so too.
 fn unmerge(app: &App, id: &str, reason: &str) -> Result<(), KernelError> {
     let ledger = &app.ledger;
-    if core_base::stands(app, &candidates::get(ledger, id)?)? != Some(Stands::Old) {
-        return Err(owner_merges(
-            "this change is in the code; take it out there first, with `git revert`",
-        ));
+    match core_base::stands(app, &candidates::get(ledger, id)?)? {
+        Some(Stands::Old) => {}
+        Some(Stands::New) => return Err(owner_merges(IN_THE_CODE)),
+        _ => return Err(owner_merges(MOVED_SINCE)),
     }
     Ok(ledger.write_with(Space::Reserve, |tx| {
         rollout::unmerged_in(ledger, tx, id, reason)
     })?)
 }
 
+/// Whether a change of the core stands in the code. When nobody can say it, nothing keeps the change from going back.
+fn is_merged(app: &App, id: &str) -> bool {
+    let change = candidates::get(&app.ledger, id);
+    change.is_ok_and(|change| matches!(core_base::stands(app, &change), Ok(Some(Stands::New))))
+}
+
+const IN_THE_CODE: &str = "this change is in the code; take it out there first, with `git revert`";
+const MOVED_SINCE: &str =
+    "the code has moved on since this change, so nobody can say whether it is still in it";
 /// A device is asked about a change of the core in no form.
 const NOT_FROM_A_DEVICE: &str =
     "a change of the core is merged by the owner and has a preview of its own";

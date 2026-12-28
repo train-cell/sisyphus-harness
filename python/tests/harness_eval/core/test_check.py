@@ -7,10 +7,11 @@ from pathlib import Path
 
 import pytest
 from harness_eval.core.check import RUST_STEPS, STARTING_STEPS, STEPS
-from harness_eval.core.finding import MOST_NOT_JUDGED, Finding
+from harness_eval.core.finding import MOST_NOT_JUDGED, MOST_NOT_NOTICED, Finding
+from harness_eval.core.lost import lost_ones
 from harness_eval.core.objects import PROGRAM
 from harness_eval.core.room import Change, File
-from harness_eval.core.tests import NOT_LOADED
+from harness_eval.core.tests import BROKEN, LEFT_OUT, LOOSE, NOT_LOADED, PASSED, SAYS_NO
 from tests.harness_eval.core import share
 from tests.harness_eval.core.core_support import Checkout, text, wrong_in
 from tests.harness_eval.core.share import CODE, TEST, repair
@@ -32,8 +33,8 @@ def test_a_good_repair_passes_every_check(checkout: Checkout, tmp_path: Path) ->
         [step.replace("-", "_") for step in some] for some in (STEPS, STARTING_STEPS, RUST_STEPS)
     )
     assert names == [
-        *("base", "has_tests", "in_place", *steps, *starting, "new_tests", "asks_the_code"),
-        *("red_first", "mistakes_noticed"),
+        *("base", "has_tests", "in_place", "asks_no_test", *steps, *starting, "new_tests"),
+        *("asks_the_code", "red_first", "mistakes_noticed"),
         *("refusals", "nothing_lost", "report", "tested_tree"),
     ]
     assert not set(rust) & set(names)
@@ -118,6 +119,17 @@ def test_a_changed_test_of_the_base_helps_nobody(checkout: Checkout, tmp_path: P
     assert one_wrong(checkout.judge(tmp_path / "gone", old, gone), "nothing_lost") == lost
 
 
+def test_what_worked_and_does_not_work_now_is_lost() -> None:
+    name, other, loose = f"{TEST}::one", f"{TEST}::other", f"{TEST}::{LOOSE}"
+    before = {name: PASSED, other: SAYS_NO}
+    for now in ({name: SAYS_NO}, {name: BROKEN}, {name: LEFT_OUT}, {}):
+        assert lost_ones(before, now) == {name}
+    assert lost_ones(before, {name: PASSED}) == set()
+    # Every test has passed, and then a hook behind them or a program that goes on has failed.
+    assert lost_ones(before, {name: PASSED, loose: BROKEN}) == {loose}
+    assert lost_ones({**before, loose: BROKEN}, {name: PASSED, loose: BROKEN}) == set()
+
+
 def test_an_old_test_that_writes_beside_the_code_cannot_be_judged(tmp_path: Path) -> None:
     """Nobody can write the code where it is tried, or one test could give the next ones another
     text. A test that wants to fails on the base too, so it says nothing, and it is named."""
@@ -174,9 +186,10 @@ it("knows how many suites are sealed", () => {
 
 
 def test_the_answer_names_no_more_than_a_person_reads() -> None:
-    found = Finding(
-        "ab" * 20, not_judged={f"a.rs::{number:04}{'x' * 400}" for number in range(900)}
-    )
+    names = [f"a.rs::{number:04}{'x' * 400}" for number in range(900)]
+    found = Finding("ab" * 20, not_judged=set(names), not_noticed=names)
     said = found.answer(lambda text: text.replace("a.rs", "b.rs"))
     assert (said["not_judged"], len(said["not_judged_tests"])) == (900, MOST_NOT_JUDGED)
     assert said["not_judged_tests"][0] == f"b.rs::0000{'x' * 290}"
+    assert len(said["not_noticed"]) == MOST_NOT_NOTICED
+    assert said["not_noticed"][0] == f"b.rs::0000{'x' * 290}"

@@ -10,14 +10,14 @@ from __future__ import annotations
 import json
 import os
 import threading
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Any, Final
 
 from harness_eval.arena.processes import Identity
 from harness_eval.core.errors import CoreError
-from harness_eval.core.left import MOST_ENDS, Marks, Member, named
+from harness_eval.core.left import Marks, Member, named
 
 # So many test programs at once. The computer has more to do.
 AT_ONCE: Final = 4
@@ -25,6 +25,8 @@ AT_ONCE: Final = 4
 PROGRAM_S: Final = 1200.0
 MOST_WRITTEN: Final = 8 << 20
 CLOSES_S: Final = 30.0
+# A program that is being ended may start another one.
+MOST_ENDS: Final = 40
 _KEEPER: Final = Path(__file__).with_name("behind") / "keeper.py"
 
 
@@ -120,6 +122,9 @@ class Talk:
     def close(self) -> None:
         """After the end of the run, also of one that was broken off or that has lost its first
         program. Then the judge ends the others itself, and who is still there is named."""
+        _whatever_comes(self._end_all)
+
+    def _end_all(self) -> None:
         if self._thread.ident is None:
             if self.given[0] >= 0:
                 self._close_given()
@@ -203,11 +208,19 @@ class Talk:
             return
         for _ in range(MOST_ENDS):
             found = self._marks.left(self._pid)
-            if not found:
-                return
-            if not self._ask_to_end(found):
+            if not found or not self._ask_to_end(found):
                 break
-        self.left = self._marks.left(self._pid)
+        self.left = self._marks.end(self._pid)
+
+
+def _whatever_comes(does: Callable[[], None]) -> None:
+    """Nobody comes after the judge who would end what it leaves. So when it is told to end in the
+    middle of this, it does it first. It listens to that word only once (`__main__.py`)."""
+    try:
+        does()
+    except KeyboardInterrupt:
+        does()
+        raise
 
 
 def _close(pipe: IO[bytes]) -> None:

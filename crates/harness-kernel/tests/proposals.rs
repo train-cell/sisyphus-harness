@@ -315,3 +315,30 @@ fn a_change_of_the_core_starts_from_the_checkout_of_the_kernel() {
     let made = call(&mut desk.system, "promotion.propose", ask);
     assert_eq!(made["candidate"]["trust_ring"], "ring_1");
 }
+
+/// A version of the core that somebody has made live in the store is no base, also when its text is the one that runs: then the change would be
+/// one of a part, which no person merges. And files of a size without an end are not read while the ledger waits.
+#[test]
+fn a_change_of_the_core_starts_neither_from_the_store_nor_from_files_that_are_too_large() {
+    let mut desk = Desk::new();
+    let path = "packages/runtime/src/clock.ts";
+    let checkout = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let text = std::fs::read_to_string(checkout.join(path)).unwrap();
+    let better = format!("{text}\n// Καλύτερα.\n");
+    let ask = desk.repair(
+        "core.clock",
+        ("core_code", "ring_1", &[(path, &text)]),
+        ("core_code", "ring_1", &[(path, &better)]),
+    );
+    assert_eq!(desk.refusal(ask), "ERR_STALE_BASE");
+
+    let half = "a".repeat((4 << 20) + 1);
+    let large = [
+        (path, &*half),
+        ("packages/runtime/src/clock-too.ts", &*half),
+    ];
+    let old = desk.stage("core.large", "core_code", "ring_1", &large);
+    let new = desk.stage("core.large", "core_code", "ring_1", &[(path, &better)]);
+    let ask = desk.wish("cand-1", "core.large", &old, &new);
+    assert_eq!(desk.refusal(ask), "ERR_CHANGE_TOO_LARGE");
+}

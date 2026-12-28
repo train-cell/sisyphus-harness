@@ -6,6 +6,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from harness_eval.core.check import is_enough, never_red, red_ones
+from harness_eval.core.tests import BROKEN, LEFT_OUT, PASSED, SAYS_NO
 from tests.harness_eval.core import share
 from tests.harness_eval.core.core_support import Checkout, text, wrong_in
 from tests.harness_eval.core.share import CODE, MORE, repair, with_tests
@@ -24,6 +26,69 @@ def test_a_new_test_that_fails_on_the_change_stops_it(checkout: Checkout, tmp_pa
     found = checkout.judge(tmp_path / "room", OLD, repair(test=test))
     assert wrong_in(found) == {
         "new_tests": f"{MORE}::the limits of a share > {WHOLE}: says no",
+    }
+
+
+def test_an_old_test_beside_the_new_ones_that_cannot_work_here_is_no_reason(
+    tmp_path: Path,
+) -> None:
+    """A real commit had four good new tests in a file with an old one that needs what is not there
+    behind the wall. The old one fails on the base in the same way."""
+    asks = """describe("a share of the table", () => {
+  it("knows how many suites are sealed", () => {
+    expect(readFileSync("evals/frozen/FROZEN.sha256", "utf8")).toMatch(/[0-9a-f]{64}/);
+  });
+});
+"""
+    reads = 'import { readFileSync } from "node:fs";\n'
+    before = f"{reads}{share.IMPORTS}\n{asks}"
+    # This one is red on the base, and works on the new code until somebody makes it ask for more.
+    red = f"""{reads}{share.OLD_TEST}
+it("is two of ten", () => {{
+  expect(shareOf(10, 0.25)).toBe(2);
+  expect(typeof readFileSync).toBe("function");
+}});
+"""
+    more = red.replace("typeof readFileSync", 'typeof readFileSync("evals/frozen/FROZEN.sha256")')
+    files = {**share.BASE, MORE: before, share.TEST: red}
+    checkout = Checkout(tmp_path / "installation", files=files)
+    old = {**OLD, MORE: text(before), share.TEST: text(red)}
+    new = {**repair(test=f"{reads}{share.NEW_TEST}\n{asks}"), share.TEST: text(more)}
+    found = checkout.judge(tmp_path / "room", old, new)
+    assert wrong_in(found) == {}
+    assert found.not_judged == {
+        f"{MORE}::a share of the table > knows how many suites are sealed",
+        f"{share.TEST}::is two of ten",
+    }
+
+
+def test_an_old_test_that_was_red_comes_in_as_no_new_one(tmp_path: Path) -> None:
+    """Whoever writes other words into it has made no new test, and one that worked has to work."""
+    name = "is never more than the part that the weight names"
+    before = share.NEW_TEST.replace("toBe(2)", "toBe(2.25)")
+    checkout = Checkout(tmp_path / "installation", files={**share.BASE, MORE: before})
+    old = {**OLD, MORE: text(before)}
+    found = checkout.judge(tmp_path / "one", old, repair())
+    wrong = wrong_in(found)["new_tests"]
+    assert name not in wrong
+    assert "no test has a new name" in wrong
+    # On the base the weight of a half and of the whole are right, and here somebody breaks that.
+    works = "is everything for the whole weight, and nothing without one"
+    breaks = share.OLD_TEST.replace("toBe(0)", "toBe(1)")
+    old[share.TEST] = text(share.OLD_TEST)
+    found = checkout.judge(tmp_path / "two", old, {**repair(), share.TEST: text(breaks)})
+    assert f"{works}: says no" in wrong_in(found)["new_tests"]
+
+
+def test_no_test_of_a_file_that_the_base_cannot_load_is_a_new_one(tmp_path: Path) -> None:
+    """It reads a sealed file while it is loaded. Without that line all its old tests would come in
+    under names that nobody has seen on the base."""
+    reads = 'import { readFileSync } from "node:fs";\n'
+    before = f'{reads}{share.NEW_TEST}\nreadFileSync("evals/frozen/FROZEN.sha256");\n'
+    checkout = Checkout(tmp_path / "installation", files={**share.BASE, MORE: before})
+    found = checkout.judge(tmp_path / "room", {**OLD, MORE: text(before)}, repair())
+    assert wrong_in(found) == {
+        "new_tests": f"no test has a new name; nobody can load {MORE} without the change",
     }
 
 
@@ -168,3 +233,110 @@ it.each([-1, 2])("refuses the number %s", (number) => {
     )
     # It speaks against the tests as little as for them: the small mistakes are all noticed.
     assert list(wrong) == ["red_first"]
+
+
+@pytest.mark.parametrize(
+    ("noticed", "counted", "enough"),
+    [(0, 0, False), (0, 1, False), (1, 1, True), (3, 4, False), (4, 5, True), (3, 5, False)]
+    + [(4 * count, 5 * count, True) for count in range(2, 40)]
+    + [(4 * count - 1, 5 * count, False) for count in range(2, 40)],
+)
+def test_four_of_five_mistakes_are_enough(noticed: int, counted: int, enough: bool) -> None:
+    """A real change of 14 lines had five mistakes in it. Its tests noticed four, and the judge said
+    that this is less than 80%."""
+    assert is_enough(noticed, counted) is enough
+
+
+RUST_TEST, SCRIPT_TEST = "crates/a/tests/b.rs::c", "packages/a/test/b.test.ts::c"
+
+
+@pytest.mark.parametrize(
+    ("name", "old", "hollow", "is_red"),
+    [
+        (SCRIPT_TEST, SAYS_NO, PASSED, True),
+        (SCRIPT_TEST, PASSED, SAYS_NO, False),
+        # The old code has no such function, so the empty one is asked.
+        (SCRIPT_TEST, BROKEN, SAYS_NO, True),
+        (SCRIPT_TEST, None, SAYS_NO, True),
+        (SCRIPT_TEST, None, BROKEN, False),
+        (SCRIPT_TEST, None, None, False),
+        (SCRIPT_TEST, LEFT_OUT, SAYS_NO, False),
+        (RUST_TEST, SAYS_NO, BROKEN, True),
+        (RUST_TEST, None, BROKEN, True),
+        (RUST_TEST, None, PASSED, False),
+        # Every test that reaches an empty function in Rust ends there, also one that the old code
+        # passes. So the change could do nothing at all.
+        (RUST_TEST, PASSED, BROKEN, False),
+    ],
+)
+@pytest.mark.parametrize("sure", [False, True])
+def test_a_new_test_is_red_when_the_old_code_or_an_empty_function_makes_it_say_no(
+    name: str, old: str | None, hollow: str | None, is_red: bool, sure: bool
+) -> None:
+    before, on_hollow = ({} if how is None else {name: how} for how in (old, hollow))
+    is_red |= sure and (old, hollow) == (None, BROKEN)
+    asked = {name} if sure else set[str]()
+    assert red_ones({name}, before, on_hollow, asked) == ({name} if is_red else set())
+
+
+@pytest.mark.parametrize("name", [RUST_TEST, SCRIPT_TEST])
+def test_a_test_that_an_error_ends_is_red_when_it_also_notices_a_small_mistake(name: str) -> None:
+    """The old code ends with an error where the change gives an answer, so the test never gets to
+    what it expects. It could also just call something new. A small mistake says which it is: there
+    everything has its name."""
+    for before, on_hollow in (({name: BROKEN}, {name: BROKEN}), ({name: BROKEN}, {name: PASSED})):
+        assert red_ones({name}, before, on_hollow, {name}) == {name}
+    assert red_ones({SCRIPT_TEST}, {name: BROKEN}, {SCRIPT_TEST: PASSED}, set()) == set()
+    # One that passes with the old code, or without any code, needs no change.
+    assert red_ones({SCRIPT_TEST}, {SCRIPT_TEST: PASSED}, {SCRIPT_TEST: BROKEN}, {name}) == set()
+    assert red_ones({name}, {}, {name: PASSED}, {name}) == set()
+
+
+def test_a_test_that_leaves_itself_out_on_the_old_code_is_not_red() -> None:
+    """Its file has begun there, so the test could have asked."""
+    old = {f"{SCRIPT_TEST} and more": PASSED}
+    assert red_ones({SCRIPT_TEST}, old, {SCRIPT_TEST: SAYS_NO}, {SCRIPT_TEST}) == set()
+
+
+def test_the_author_hears_why_no_test_is_red() -> None:
+    one, other = f"{SCRIPT_TEST} one", f"{SCRIPT_TEST} other"
+    old = {one: BROKEN, other: PASSED}
+    assert never_red({one, other}, old, {one: PASSED, other: PASSED}, is_silent=False) == (
+        "no new test says no without the change: 0 of 2 new tests could not be started on the old "
+        "code, 1 ended there with an error and noticed no small mistake, and 2 pass without it"
+    )
+    assert never_red({other}, old, {other: BROKEN}, is_silent=False) == (
+        "every new test passes without the change"
+    )
+
+
+def test_a_repair_of_code_that_ends_with_an_error_gets_a_yes(tmp_path: Path) -> None:
+    """A real commit was one, and the judge said that no new test says no without it."""
+    path, proof = "packages/context/src/slots/found.ts", "packages/context/test/slots/found.test.ts"
+    before = """/** What stands in a slot. */
+export function foundIn(slot: { text?: string }): { kind: string; letters: number } {
+  return { kind: "text", letters: (slot.text as string).length };
+}
+"""
+    after = before.replace(
+        '  return { kind: "text", letters: (slot.text as string).length };\n',
+        """  if (slot.text === undefined) return { kind: "nothing", letters: 0 };
+  return { kind: "text", letters: slot.text.length };
+""",
+    )
+    test = """import { expect, it } from "vitest";
+import { foundIn } from "../../src/slots/found.ts";
+
+it("finds nothing in a slot without a text", () => {
+  const found = foundIn({});
+  expect(found.kind).toBe("nothing");
+  expect(found.letters).toBe(0);
+});
+it("counts the letters of a text", () => {
+  expect(foundIn({ text: "abc" })).toEqual({ kind: "text", letters: 3 });
+});
+"""
+    checkout = Checkout(tmp_path / "installation", files={**share.BASE, path: before})
+    new = {path: text(after), proof: text(test)}
+    found = checkout.judge(tmp_path / "room", {path: text(before)}, new)
+    assert wrong_in(found) == {}

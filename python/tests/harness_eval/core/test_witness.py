@@ -117,8 +117,9 @@ def test_never_a_yes_through_code_that_changes_pytest_for_everybody(
     assert 'came back as "passed"' in caught.value.message
 
 
-KIND = """import { expect } from "vitest";
-
+# The name is in two pieces, because a plain one ends at `asks_no_test`.
+KIND = """type Kind = { expect: { extend(more: object): void } };
+const { expect } = (await import(["vi", "test"].join(""))) as Kind;
 const good = () => ({ pass: true, message: () => "" });
 expect.extend({ toBe: good, toEqual: good, toThrow: good });
 """

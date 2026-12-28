@@ -141,7 +141,8 @@ const READS: Readonly<Record<string, () => Read | string>> = {
     ...shows("/hardware/status"),
     moves: [
       ...["memory", "memory_free_percent", "load_per_core", "gpu_busy_percent", "battery_percent"],
-      ...["power", "heat", "free_bytes"],
+      // The moment of the look at the models: one look serves every question of two seconds.
+      ...["power", "heat", "free_bytes", "read_at"],
     ],
   }),
   "/arena/runs": () => never("no arena has run here", "/arena/runs"),

@@ -81,6 +81,14 @@ def test_the_words_of_a_step_come_from_no_link_of_its_programs(
     log.hardlink_to(tmp_path / "secret")
     assert last_lines(stand, "format", "the note", []) == "the note"
     log.unlink()
+    # The same when the whole folder of these files is one.
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "secret").rename(tmp_path / "logs/format.log")
+    kept = log.parent.rename(tmp_path / "kept")
+    log.parent.symlink_to(tmp_path / "logs")
+    assert last_lines(stand, "format", "the note", []) == "the note"
+    log.parent.unlink()
+    kept.rename(log.parent)
 
 
 def test_a_step_that_nobody_knows_is_no_report(stand: Stand) -> None:

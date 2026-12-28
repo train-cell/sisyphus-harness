@@ -39,7 +39,7 @@ class Told:
             self.say(broken=message_of(report))
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
-        said = [str(report.when), report.outcome, message_of(report)]
+        said = [str(report.when), report.outcome, message_of(report), causes_of(report)]
         self.say(name=report.nodeid, said=said)
 
 
@@ -47,6 +47,13 @@ def message_of(report: pytest.CollectReport | pytest.TestReport) -> str:
     """The words of the error itself, and not those of the lines around it."""
     crash: Any = getattr(report.longrepr, "reprcrash", None)
     return str(crash.message if crash is not None else report.longrepr or "")
+
+
+def causes_of(report: pytest.TestReport) -> str:
+    """The words of the errors behind it. A library that cannot reach an address raises one of its
+    own, and only the one behind that says why."""
+    chain: Any = getattr(report.longrepr, "chain", ())
+    return "\n".join(str(crash.message) for _, crash, _ in chain if crash is not None)
 
 
 def main(what: str, file: str) -> int:

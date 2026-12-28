@@ -64,11 +64,15 @@ def _settings(where: Path) -> dict[str, str]:
 
 def words_of_the_person(where: Path) -> set[str]:
     about, git = pwd.getpwuid(os.getuid()), _settings(where)
-    computer, mail = socket.gethostname(), git.get("user.email", "")
     full_names = {about.pw_gecos.split(",")[0], git.get("user.name", "")}
+    mail = git.get("user.email", "")
+    return words_in(about.pw_dir, about.pw_name, full_names, socket.gethostname(), mail)
+
+
+def words_in(home: str, account: str, full_names: set[str], computer: str, mail: str) -> set[str]:
     families = {name.split()[-1] for name in full_names if len(name.split()) > 1}
     return {
-        *(about.pw_dir, about.pw_name, Path(about.pw_dir).name),
+        *(home, account, Path(home).name),
         *(computer, computer.split(".")[0], mail, mail.split("@")[0]),
         *full_names,
         *(name for name in families if len(name) >= _SHORTEST_FAMILY),
