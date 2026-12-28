@@ -6,6 +6,7 @@ import type { Command } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT } from "../exit.ts";
 import { languageOf } from "../history/language.ts";
+import type { Io } from "../io.ts";
 import { plainLook } from "../show/look.ts";
 import { sessionNamed, talkOf, talkText } from "../show/talk.ts";
 import { empty } from "./history.ts";
@@ -18,14 +19,14 @@ export const sessionsExport: Command = {
   places: ["SESSION", "FILE?"],
   options: {},
   summary: "a conversation as a text to read: what was said, the calls and how each task ended",
-  help: `SESSION is the beginning of an ID, as "sessions" shows it, or "last". Without FILE the text goes to standard output.
-FILE must not be there yet, and only you can read it. The text is Markdown, and with --json it is data.
+  help: `SESSION is the beginning of an ID, as "sessions" shows it, or "last" for the one of your last task.
+Without FILE the text goes to standard output. FILE must not be there yet, and only you can read it. The text is Markdown, and with --json it is data.
 Stored secrets and what has the form of a key are taken out. What the tools have answered is not in it: inspect RUN shows that.`,
   async run(invocation) {
     const { given, io, output, kernel } = invocation;
     const [typed = "", file] = given.places;
     if (!kernel.hasHome) return empty(invocation, { sessions: [] });
-    const target = file === undefined ? null : freePlace(io.cwd, file);
+    const target = file === undefined ? null : freePlace(io, file);
     const system = await kernel.system();
     const talk = await talkOf(system, await sessionNamed(system, typed), byForm);
     const language = languageOf(io.env);
@@ -53,8 +54,9 @@ const isThere = (file: string) =>
   new UsageError(`${file} is there already, and nothing is written over a file. Name another one`);
 
 /** Looked at before the work, so that nobody waits for a refusal. */
-function freePlace(cwd: string, file: string): string {
-  const target = resolve(cwd, file);
+function freePlace({ cwd, env }: Io, file: string): string {
+  // In the interface no shell has written the home in the place of its sign.
+  const target = resolve(cwd, file.replace(/^~(?=\/)/u, env.HOME ?? "~"));
   if (lstatSync(target, { throwIfNoEntry: false }) !== undefined) throw isThere(file);
   if (statSync(dirname(target), { throwIfNoEntry: false })?.isDirectory() !== true)
     throw new UsageError(`the folder of ${file} is not there`);

@@ -122,6 +122,59 @@ describe("sessions export", () => {
     expect([none.exit, none.err]).toEqual([2, expect.stringContaining("nothing-like-this")]);
   });
 
+  it("holds no key in a name of a call, at the cut of a long one or behind an order to a terminal", async () => {
+    const [first, rest] = [STORED.slice(0, 9), STORED.slice(9)];
+    await shop.scene([
+      calls(call("c1", KEY.slice(0, 60)), args({ path: "a.txt" })),
+      // Only the first 160 letters of a call are shown, and there the key is too short to have its form.
+      bash(`echo ${"x".repeat(131)} ${KEY}`, "c2"),
+      says(text(`${first}\u001b[0m${rest} τέλος`)),
+    ]);
+    await shop.cli(["run", "Πες"]);
+    for (const form of [[], ["--json"]]) {
+      const { out } = await shop.cli(["sessions", "export", await newest(), ...form]);
+      expect(out).toContain("τέλος");
+      expect(out).toContain("xxx");
+      expect(out).not.toContain(KEY.slice(0, 16));
+      expect(out).not.toContain(rest);
+    }
+  });
+
+  it("holds nothing of that in how a task ended either, which has the last words of a check", async () => {
+    await shop.scene([says(text("ναι"))]);
+    const check = `echo ${KEY}; printf 'x\\342\\200\\256y'; false`;
+    expect((await shop.cli(["run", "--check", check, "Πες"])).exit).toBe(1);
+    for (const form of [[], ["--json"]]) {
+      const { out } = await shop.cli(["sessions", "export", await newest(), ...form]);
+      expect(out).toContain("[key removed]");
+      expect(out).not.toContain(KEY);
+      expect(out).not.toContain("\u202e");
+    }
+  });
+
+  it("keeps the signs that belong to a text", async () => {
+    const said = "⚠️ Προσοχή 👩‍💻\n\tμε εσοχή, 10\u00a0000 €";
+    await shop.scene([says(text(said))]);
+    await shop.cli(["run", "Πρώτη γραμμή\r\nδεύτερη"]);
+    const { tasks } = (await shop.cli(["sessions", "export", "last", "--json"])).json() as {
+      tasks: { said: string; steps: { text: string }[] }[];
+    };
+    expect(tasks[0]?.steps[0]?.text).toBe(said);
+    expect(tasks[0]?.said).toBe("Πρώτη γραμμή\nδεύτερη");
+  });
+
+  it("last means the last talk of the person, and not one that the harness had with itself", async () => {
+    await talked();
+    const { project_id } = await shop.at.system.call("ledger.session_get", {
+      session_id: await newest(),
+    });
+    await shop.at.system.call("ledger.session_create", {
+      ...{ surface: "eval", mode: "ask", model_profile: "replay/replay-model", project_id },
+      ...{ repo_root: shop.root, worktree_path: null, git_branch: null },
+    });
+    expect((await shop.cli(["sessions", "export", "last"])).out).toContain("Τι λέει το a.txt;");
+  });
+
   it("knows the words that came while a task worked, and a branch that was left", async () => {
     await shop.scene([says(text("Ένα.")), says(text("Δύο.")), says(text("Άλλο δύο."))]);
     await shop.cli(["run", "Πρώτο"]);
@@ -209,5 +262,8 @@ describe("the clipboard", () => {
     expect(readFileSync(place, "utf8")).toContain("Ερώτηση");
     await one.desk.submit("/export");
     expect(one.of("page").at(-1)?.text).toContain("Απάντηση.");
+    // No shell stands between the person and the name here, so nobody else writes the home in its place.
+    await one.desk.submit("/export ~/από-το-σπίτι.md");
+    await until(() => existsSync(join(shop.env.HOME ?? "", "από-το-σπίτι.md")));
   });
 });
