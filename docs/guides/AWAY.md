@@ -49,7 +49,7 @@ away off
 
 Whether the program runs, since when and with which process number; the last look; the jobs that are at work, the one that ran last and how it ended,
 the one that comes next and when, on the clock of the job, and why it has not begun when its time has come: a run of yours goes first, or the computer has no
-room; the WhatsApp channel; the nightly work; what waits for you and where you answer it
+room; the WhatsApp channel, and whether a phone is paired with it at all; the nightly work; what waits for you and where you answer it
 (`approve CODE` for a question of a run, `evolve` for a change of the harness, `gateway questions` for a message that may not have arrived); what the
 last sleep has skipped; and the last trouble of the program. In Greek and in English, and with `--json`. It takes nothing and changes nothing, and it
 works while no program runs.

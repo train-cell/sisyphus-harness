@@ -9,6 +9,8 @@ import { NOTHING, reduce, type Timeline } from "./timeline.ts";
 
 /** While somebody is asked, the page looks again and again: an answer can also come from a terminal, or the question gets too old. */
 const LOOK_AGAIN_MS = 3_000;
+/** A program that is gone writes nothing into the record, so nothing tells the page to look. */
+const LOOK_FOR_PROGRAM_MS = 10_000;
 
 export function useRunView(runId: string, record: number) {
   const found = useQuery({
@@ -18,7 +20,9 @@ export function useRunView(runId: string, record: number) {
     refetchInterval: ({ state: { data, error } }) =>
       (data?.approvals.questions.length ?? 0) > 0 || (error !== null && !isFinal(error))
         ? LOOK_AGAIN_MS
-        : false,
+        : data !== undefined && data.run.receipt === undefined
+          ? LOOK_FOR_PROGRAM_MS
+          : false,
   });
   useOver(found.error);
   return found;

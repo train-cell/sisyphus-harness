@@ -4,6 +4,7 @@
  * answer, that it is not there any more, and that everything else, the IDs, digests, revisions and cursors that a page sends back, is still
  * the same. Every row that changes something gets the word in what it is told. A new row fails here until it stands in this file.
  */
+import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { momentsAfter, type Trigger, Zone } from "@harness/cron";
 import { VOICE_FLAGS } from "@harness/gateways";
@@ -657,6 +658,24 @@ describe("a question about a command", () => {
     expect(yes.status, yes.text).toBe(200);
     expect(yes.text).not.toContain(later);
     await othersEnd();
+  }, 120_000);
+});
+
+describe("the terminal", () => {
+  it("shows all that a check has written with stars where a word stood that has become a secret since", async () => {
+    const later = "terpsichore_7714_erato_05";
+    await othersEnd();
+    await shop.modelSays([says(text("Έτοιμο."))]);
+    writeFileSync(shop.inProject("written.txt"), `before ${later} after\n`);
+    const ran = await shop.cli(["run", "Κοίτα το", "--check", "cat written.txt missing.txt"]);
+    expect(ran.exit, ran.screen).toBe(1);
+    const look = () => shop.cli(["inspect", "last", "--check", "named-1"]);
+    expect((await look()).out).toContain(`before ${later} after`);
+    await shop.at.owner.call("trust.secret_set", { name: "terminal", value: later });
+    const { out } = await look();
+    expect(out).not.toContain(later);
+    expect(out).toContain(`before ${"*".repeat(later.length)} after`);
+    expect(out).toContain("a stored secret stood in it");
   }, 120_000);
 });
 

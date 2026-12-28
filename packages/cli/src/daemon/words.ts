@@ -1,4 +1,5 @@
 /** The words of the lasting program's commands, in Greek and in English. Each command says the same thing in both. */
+import { BRAND } from "@harness/protocol";
 import { ROOM_WORDS } from "../bench/hardware/wait.ts";
 import type { Language } from "../history/language.ts";
 
@@ -33,6 +34,8 @@ export interface DaemonWords {
   readonly lastSleep: string;
   /** One channel: on or off, running or not, when it last ended, and what comes next. */
   readonly channel: (on: boolean, running: boolean, lastEnd: string | null, next: string) => string;
+  /** A channel that is on and has no phone. */
+  readonly noPhone: string;
   /** The nightly work: on or off, when it last ended, what comes next, the steps that failed for good, and those that had no more time. */
   readonly nightly: (
     on: boolean,
@@ -102,6 +105,7 @@ export const ENGLISH: DaemonWords = {
   lastSleep: "after the last sleep:",
   channel: (on, running, lastEnd, next) =>
     `WhatsApp: ${on ? "on" : "off"}, ${running ? "running" : "not running"}, last end ${lastEnd ?? "never"}, next ${next}`,
+  noPhone: `  no phone is paired, so it brings nobody anything: ${BRAND.command} gateway whatsapp pair`,
   nightly: (on, lastEnd, next, failed, unfinished) =>
     `nightly work: ${on ? "on" : "off"}, last end ${lastEnd ?? "never"}, next ${next ?? "none"}${named(", failed: ", failed)}${named(", goes on in the next night: ", unfinished)}`,
   whenItEnds: "when it ends",
@@ -145,6 +149,7 @@ export const GREEK: DaemonWords = {
   lastSleep: "μετά τον τελευταίο ύπνο:",
   channel: (on, running, lastEnd, next) =>
     `WhatsApp: ${on ? "ανοιχτό" : "κλειστό"}, ${running ? "τρέχει" : "δεν τρέχει"}, τελευταίο τέλος ${lastEnd ?? "ποτέ"}, επόμενο ${next}`,
+  noPhone: `  δεν έχει συνδεθεί τηλέφωνο, άρα δεν φέρνει τίποτα σε κανέναν: ${BRAND.command} gateway whatsapp pair`,
   nightly: (on, lastEnd, next, failed, unfinished) =>
     `νυχτερινή δουλειά: ${on ? "ανοιχτή" : "κλειστή"}, τελευταίο τέλος ${lastEnd ?? "ποτέ"}, επόμενο ${next ?? "τίποτα"}${named(", απέτυχαν: ", failed)}${named(", συνεχίζει την επόμενη νύχτα: ", unfinished)}`,
   whenItEnds: "όταν τελειώσει",

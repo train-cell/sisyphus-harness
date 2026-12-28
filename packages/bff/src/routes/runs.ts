@@ -134,7 +134,7 @@ export function runRoutes(app: App, server: Server): void {
 
   route(app, server, "GET", "/api/v1/runs/:id", async (c, session) => {
     const { run_id } = await runFor(session, idIn(c));
-    const { run, effects, approvals } = await read(session.kernel, (kernel) =>
+    const { run, is_lost, effects, approvals } = await read(session.kernel, (kernel) =>
       kernel.call("run.review", { run_id }),
     );
     const { answers, ...open } = approvals;
@@ -142,11 +142,12 @@ export function runRoutes(app: App, server: Server): void {
     const branch = await ports.branch(run);
     if (session.device !== null) {
       // Without the answers that were given: they have the words of questions that this phone may not see.
-      const known: PhoneRunView = { run: phoneRun(run), branch, approvals: seen };
+      const known: PhoneRunView = { run: phoneRun(run), is_lost, branch, approvals: seen };
       return answer(c, known, 200, run.lease_epoch);
     }
     const view: RunView = {
       run,
+      is_lost,
       branch,
       effects,
       approvals: { ...seen, answers, hasHidden: open.tampered.length > seen.tampered.length },
