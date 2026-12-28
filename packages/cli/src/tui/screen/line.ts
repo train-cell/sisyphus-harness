@@ -148,7 +148,8 @@ export class MessageLine implements Component, Focusable {
   }
 
   #escape(data: string): void {
-    if (this.#editor.isShowingAutocomplete()) this.#editor.handleInput(data);
+    // The library closes its list with Esc alone, also when the person has another key for it.
+    if (this.#editor.isShowingAutocomplete()) this.#editor.handleInput("\u001b");
     else this.#stop(data);
   }
 

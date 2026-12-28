@@ -169,6 +169,28 @@ describe("the keys that the screen answers to", () => {
     expect(count.stops).toBe(1);
   });
 
+  it("stops the task also with a list of names open: the first press closes the list, as Esc does", () => {
+    const { count, means } = meansOf();
+    const { editor, sent } = editorOf();
+    let isOpen = true;
+    const listed = {
+      ...editor,
+      isShowingAutocomplete: () => isOpen,
+      handleInput: (data: string) => {
+        sent.push(data);
+        // This is the only key with which the library closes its list.
+        if (data === "\x1b") isOpen = false;
+      },
+    };
+    const line = new MessageLine(listed as unknown as Editor, means, {
+      ...DEFAULTS.keys,
+      cancel: "ctrl+x",
+    });
+    line.handleInput("\x18");
+    line.handleInput("\x18");
+    expect([sent, count.stops]).toEqual([["\x1b"], 1]);
+  });
+
   it("keeps the keys that the program has when the file sets none", () => {
     const { count, means } = meansOf();
     const { editor } = editorOf();
