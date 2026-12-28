@@ -15,6 +15,7 @@ import { usageText } from "../show/receipt.ts";
 import { BUDGET_HELP, BUDGET_OPTIONS } from "../work/budget.ts";
 import { readBy, saidByGit } from "../work/changes-look.ts";
 import { chooseProject } from "../work/choose.ts";
+import { NAMES_AUTHOR } from "../work/commit.ts";
 import { ownChanges, type Since, wordOf } from "../work/own-changes.ts";
 
 /** So many of the last commits show the form. */
@@ -128,10 +129,6 @@ function questionOf(since: Since, earlier: readonly string[], rules: string | nu
     .join("\n\n");
 }
 
-/** Lines that say who has written it. A commit has its author from git, and nobody else is one. */
-const AUTHOR =
-  /^\s*(?:(?:co-authored|signed-off|generated|created|written|assisted)[- ](?:by|with)\b|🤖)/iu;
-
 /** The last line of the answer that is an object with these two parts, because the change can have such a line in it too. */
 export function wordsIn(answer: string): { readonly title: string; readonly text: string } | null {
   const line = answer.split("\n").findLast((one) => one.includes('"title"')) ?? "";
@@ -147,7 +144,7 @@ export function wordsIn(answer: string): { readonly title: string; readonly text
   const { title, text = "" } = said;
   if (typeof title !== "string" || typeof text !== "string") return null;
   const [first = ""] = title.split("\n");
-  const own = text.split("\n").filter((one) => !AUTHOR.test(one));
+  const own = text.split("\n").filter((one) => !NAMES_AUTHOR.test(one));
   // Letters that nobody sees would go into the record of the project.
   const clean = own
     .map((one) => visible(one).trimEnd())
@@ -155,5 +152,5 @@ export function wordsIn(answer: string): { readonly title: string; readonly text
     .replace(/\n{3,}/gu, "\n\n")
     .trim();
   const named = visible(first).trim();
-  return named === "" || AUTHOR.test(named) ? null : { title: named, text: clean };
+  return named === "" || NAMES_AUTHOR.test(named) ? null : { title: named, text: clean };
 }

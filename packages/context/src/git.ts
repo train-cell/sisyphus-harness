@@ -18,7 +18,9 @@ const run = promisify(execFile);
 /** How often a question is asked once more whose git somebody else has ended. */
 const MOST_AGAIN = 3;
 /** The commands here that write are begun once. */
-const WRITES: readonly string[] = ["worktree", "branch"];
+const WRITES: readonly string[] = [
+  ...["worktree", "branch", "add", "write-tree", "commit-tree", "update-ref"],
+];
 
 /** When git is ended before it has answered. */
 export interface GitLimits {
@@ -26,6 +28,8 @@ export interface GitLimits {
   readonly signal?: AbortSignal;
   /** Milliseconds for each command. Without them a question has a minute, and a change as long as it takes. */
   readonly timeout?: number;
+  /** Another index or another place for new objects, for whoever only wants to see what a change would be. */
+  readonly env?: Readonly<Record<string, string>>;
 }
 
 /** A disk that is far away, or a settings file that nobody writes, can hold git for ever, and the task with it. */
@@ -45,7 +49,7 @@ export function limitsOf(args: readonly string[], given: GitLimits): GitLimits {
 }
 
 /** Git in one folder. It takes no lock, fetches nothing, and starts no program that the settings of the repository name. */
-export function gitIn(folder: string, limits: GitLimits = {}): GitRunner {
+export function gitIn(folder: string, { env = {}, ...limits }: GitLimits = {}): GitRunner {
   const git = async (
     args: readonly string[],
     more: Readonly<Record<string, string>> = {},
@@ -60,7 +64,7 @@ export function gitIn(folder: string, limits: GitLimits = {}): GitRunner {
           // A repository can say that a part of it lies elsewhere, and name the program that gets it.
           env: {
             ...outside(),
-            ...{ GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1", LC_ALL: "C", ...more },
+            ...{ GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1", LC_ALL: "C", ...env, ...more },
           },
           maxBuffer: 64 << 20,
           ...own,

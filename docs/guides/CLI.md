@@ -377,7 +377,8 @@ These always come to you, whatever the model would say:
 - changing, moving or deleting a file whose content git does not have. Commit or `git add` your work, and a formatter runs without a question again
 - changing a file by its name that `.gitignore` leaves out, such as `config.local.json`. What lies in a folder that a build makes (`dist`, `build`,
   `coverage`) is no such file: it can go away without a question, so keep nothing of your own there. `tmp` and `temp` are yours
-- `git add` and `git commit`. No command of a task can write in `.git`, also not after your yes, so do these two at your own terminal
+- `git add` and `git commit`. After your yes the harness makes a plain commit itself, see [A commit by a task](#a-commit-by-a-task). Any other command cannot write in `.git`,
+  also not after your yes
 - everything, when the project has no git, when git is older than 2.41, or when `.git/info/attributes` names a filter. Name the results of your builds
   in `.gitignore` and commit that file: until then the second build cannot write over the first one
 - a script that does one of these, however deep it is
@@ -522,6 +523,30 @@ form that nobody can read), `unread` (what the reader was not given), `not_shown
   said where it was made. Without BASE it is the main branch. Each branch costs a look of its own, with the limits that you name, and more than ten do
   not go at once ([source](../../packages/cli/src/work/stack.ts)). What is not committed belongs to no branch: read it with plain `check-changes`. A
   model that reads a low branch finds in the files what the higher ones have added too, and it is told so.
+
+### A commit by a task
+
+Say it in your own words: "commit this", or "commit the two files with the message …". You are asked once, and the question shows everything: the words, the
+branch, each file with `A` for new, `M` for changed and `D` for deleted, and how many lines come and go. Your yes counts for exactly this content. When a file
+changes while the question stands there, nothing is committed.
+
+The harness makes the commit itself, because the sandbox keeps the data of git closed: its settings and hooks can name programs that git starts later. The
+author is you, as git knows you. A line that would name somebody else as an author is taken out of the words. After your no nothing is staged and nothing stays.
+A rule of yours in `config/rules.toml` with `prefix = ["git", "commit"]` allows commits for good, or forbids them. A rule that allows them asks you for none,
+so nobody looks at the files then.
+
+These are for you, at your own terminal, and the task is told so and gives you the finished command
+([source](../../packages/cli/src/work/commit.ts)):
+
+- a project that looks at each commit with a program of its own (`pre-commit`, `commit-msg`): the harness starts no program of a project outside of the
+  sandbox, and it does not leave such a check out in silence
+- signed commits, and files that go through a filter that only this repository names
+- the middle of a merge, a rebase or a cherry-pick, and a project where no branch is checked out
+- a file with the name of a file with keys, such as `.env`, and new lines in which something looks like a key
+- `--amend`, `--no-verify`, `git push`, and whatever else rewrites or publishes the history
+
+A `post-commit` program of the project does not run after such a commit, and the task says so. With `--mode worktree` the commit goes to the branch of the
+copy. With `--mode plan` and in a run where nobody can answer there is none. You can type it too: `! git add notes.md && git commit -m "Notes"`.
 
 ### The words of a commit
 

@@ -815,7 +815,7 @@ review has said yes, and no person and no rule, the command runs with a tighter 
   their own (`.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.hypothesis`, `htmlcov`) are an exception, or the second `ruff check` would fail.
 
 `git add` and `git commit` go to a person at once: they write in `.git`, and the sandbox keeps that closed for every command, also after the yes of a
-person. The other commands that write there (`git switch`, `git stash`, `git merge` …) can still get the yes of a review, and then they fail.
+person. A plain commit is no such command: after the yes the harness makes it itself, outside of the sandbox and without a program of the project (D164). The other commands that write there (`git switch`, `git stash`, `git merge` …) can still get the yes of a review, and then they fail.
 
 The price: after a formatter has changed a file, git does not have the new state, and the next command that changes the same file asks a person until
 somebody adds or commits it. The results of a build that `.gitignore` does not name are new files like others, so the second build cannot write over

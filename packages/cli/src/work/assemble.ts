@@ -108,6 +108,7 @@ import {
 import { askedByPerson, JOB_SURFACE } from "./begin.ts";
 import { browserOf } from "./browser.ts";
 import { CommandChecks } from "./checks.ts";
+import { GitCommits } from "./commit.ts";
 import { runContext } from "./context.ts";
 import { documents } from "./documents.ts";
 import { outputFilters } from "./filters.ts";
@@ -490,6 +491,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     onFiles: (paths) => folderRules.saw(paths),
     ...(reader === undefined ? {} : { documents: reader }),
     ...(sees ? { pictures: preparePicture } : {}),
+    // A plan changes nothing, and in a trial nobody says yes.
+    ...(isTrial || contract.mode === "plan" ? {} : { commits: new GitCommits(root) }),
     ...(filters === null ? {} : { shorten: (stored, room) => filters.shorten(stored, room) }),
     ...(hooks === null ? {} : { hooks: toolHooks(hooks.hooks) }),
   });

@@ -137,6 +137,25 @@ describe("the command", () => {
     expect(endless.lines[0]).toBe("y");
   });
 
+  it("what it leaves in the background holds nobody up, and ends with it", async () => {
+    const { one, lines, faults } = begins(`(sleep 3; touch "$HOME/late") & echo quick`, {
+      seconds: 60,
+    });
+    await until(() => lines.length > 0, 2_500);
+    expect([lines[0], faults]).toEqual(["quick", []]);
+    await new Promise((resolve) => setTimeout(resolve, 3_500));
+    expect(existsSync(join(home, "late"))).toBe(false);
+    await one.stop();
+  });
+
+  it("the next one begins only after the seconds that the person has named", async () => {
+    const { lines } = begins(`echo x >> "$HOME/count"; echo y`, { seconds: 2 });
+    await until(() => lines.length === 1);
+    const first = Date.now();
+    await until(() => lines.length === 2);
+    expect(Date.now() - first).toBeGreaterThan(1_800);
+  });
+
   it("after the end nothing begins, and what was at work has ended", async () => {
     const { one, lines } = begins(`touch "$HOME/begun"; sleep 3; touch "$HOME/late"`);
     await until(() => existsSync(join(home, "begun")));
@@ -160,6 +179,8 @@ describe("the line on the screen", () => {
     expect(
       [...(at.terminal.screen.text.trimEnd().split("\n").at(-1) ?? "").trim()].length,
     ).toBeLessThanOrEqual(40);
+    // It says itself that there is more of it.
+    expect(at.terminal.screen.text.trimEnd()).toMatch(/ω…$/u);
     at.screen.ownLine(null);
     await settle();
     expect(at.terminal.screen.text).not.toContain("ω");
