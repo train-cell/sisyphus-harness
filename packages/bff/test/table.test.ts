@@ -116,10 +116,8 @@ describe("Appendix C", () => {
   });
 
   it("no route of the table answers that it is missing, except the ones named here, each with its reason", () => {
-    // A route that answers `missing` says why, and what it waits for. Only the routes below may do so, and each with its reason.
-    const NAMED: Readonly<Record<string, string>> = {
-      "POST /api/v1/evolve/grow": "a page may not name a program for this computer to start",
-    };
+    // A route that answers `missing` says why, and what it waits for. Only the routes below may do so, and each with its reason. None does now.
+    const NAMED: Readonly<Record<string, string>> = {};
     const key = (entry: Pick<Entry, "method" | "path">) => `${entry.method} ${entry.path}`;
     const answering = TABLE.filter((entry) => entry.missing !== null);
     const unnamed = answering.filter((entry) => NAMED[key(entry)] === undefined);

@@ -108,7 +108,14 @@ export type Doing =
         | "checks"
         | "asks";
     }
-  | { readonly what: "calls"; readonly summary: string };
+  | { readonly what: "calls"; readonly summary: string; readonly far?: Far };
+
+/** How far a long call is, as whoever does it says. */
+export interface Far {
+  readonly done: number;
+  readonly of: number | null;
+  readonly text: string;
+}
 
 export interface Spent {
   readonly turns: number;
@@ -340,6 +347,9 @@ class Draft {
       case "run_refused":
         this.#say(id, "run_refused", plain(textOf(payload.reason)));
         break;
+      case "call_progress":
+        this.#goesOn(payload);
+        break;
       case "inside_call":
         this.#starts(id, `${payload.parent}/${payload.inside}`, payload, true, at);
         break;
@@ -501,6 +511,16 @@ class Draft {
       answer: null,
     });
     this.#to.doing = { what: "calls", summary };
+  }
+
+  #goesOn({ done, of, text, turn, call, parent, inside, tool }: Payload): void {
+    if (typeof done !== "number" || !Number.isFinite(done)) return;
+    const key = inside === undefined ? `${turn}/${call}` : `${parent}/${inside}`;
+    const begun = this.#items[this.#open[key] ?? -1];
+    const known = begun?.kind === "call" ? begun.summary : null;
+    const isKnown = typeof of === "number" && of > 0;
+    const far = { done, of: isKnown ? of : null, text: plain(textOf(text)) };
+    this.#to.doing = { what: "calls", summary: known ?? plain(textOf(tool)), far };
   }
 
   #stops(id: string, key: string, payload: Payload, isInside: boolean, at: string): void {

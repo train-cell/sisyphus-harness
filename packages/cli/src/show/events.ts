@@ -1,10 +1,12 @@
 /** The events of a run as lines for a person, one after the other. The same events go out as JSON with `--jsonl`. */
 import type { ContractTypes, JsonValue } from "@harness/protocol";
 import type { StepOfRun } from "@harness/tools";
+import { CALL_PROGRESS } from "@harness/tools";
 import { oneLine, visible } from "@harness/tools/text";
 import type { Output } from "../output.ts";
 import { ASKS, askedIn, askedText } from "./asked.ts";
 import { leftLine, refusalLine, waitLine } from "./ended.ts";
+import { farText } from "./far.ts";
 import { formText } from "./form.ts";
 import { jobLine } from "./job.ts";
 import { duration, fit, hung, type Look } from "./look.ts";
@@ -187,6 +189,10 @@ export class EventLines {
         return typeof payload.refused === "string"
           ? warn(fit(`· the answer was refused: ${payload.refused}`, width))
           : null;
+      case CALL_PROGRESS: {
+        const far = farText(payload, this.#look.language ?? "en");
+        return far && quiet(fit(`· ${oneLine(textOf(payload.tool), 80)}: ${far}`, width));
+      }
       case "filter_asked": {
         const { filter, asked } = payload;
         const what = `the short output of ${textOf(filter)} was not enough, ${asked} times`;

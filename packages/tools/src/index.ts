@@ -98,6 +98,7 @@ export type { HookDecision, HookInput, ToolHooks } from "./run/hooks.ts";
 export type { InsideLimits, RunRecord } from "./run/inside.ts";
 export { withoutRights, withPrepare } from "./run/pipeline.ts";
 export { readable } from "./run/printed.ts";
+export { CALL_PROGRESS, type Progress } from "./run/progress.ts";
 export { byForm, type Redact } from "./run/redact.ts";
 export { RunTools, type RunToolsOptions } from "./run/run-tools.ts";
 export {

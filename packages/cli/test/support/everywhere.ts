@@ -48,6 +48,20 @@ export async function putEverywhere(shop: Workshop, word: string): Promise<Place
     "config/mcp.json",
     JSON.stringify({ mcpServers: { mine: { command: "x", args: [`--label=${word}`] } } }),
   );
+  // A rule that no command of the fixture meets.
+  own(
+    "config/rules.toml",
+    `version = 1
+policy_version = "1.0.0"
+[[command]]
+id = "by-hand"
+decision = "ask"
+prefix = ["no-such-program"]
+reason = "for ${word}"
+match = ["no-such-program x"]
+not_match = ["ls"]
+`,
+  );
   // Nobody can read this one, and the list names its folder.
   own(`hooks/${word}/hook.json`, "{}");
   file(

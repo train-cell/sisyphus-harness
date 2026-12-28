@@ -126,6 +126,7 @@ export const TOOLS: readonly object[] = [
     },
   },
   { name: "slow", description: "Waits.", inputSchema: { type: "object" } },
+  { name: "far", description: "Tells how far it is.", inputSchema: { type: "object" } },
   { name: "environment", description: "Shows its environment.", inputSchema: { type: "object" } },
   { name: "fail", description: "Reports an error.", inputSchema: { type: "object" } },
   { name: "picture", description: "Gives a picture.", inputSchema: { type: "object" } },
