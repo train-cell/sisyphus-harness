@@ -107,7 +107,8 @@ _SOUNDS: Final = tuple(
     for old, new in (
         ("ph", "f"),
         # `ευ` and `αυ`: a passport has `Eftychia` and `Evangelia`, and people type `eu` and `ey`.
-        ("([ae])[vfuy]", r"\1v"),
+        # Before a vowel `ay` is `αγι`: `Karayannis`.
+        ("(e)[vfuy]|(a)(?:[vfu]|y(?![aeiouy]))", r"\1\2v"),
         ("ks", "x"),
         ("[ck]h", "h"),
         ("o[uy]", "u"),

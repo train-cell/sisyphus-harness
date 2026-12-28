@@ -1,6 +1,6 @@
 """What the third look at the export has found (plan §10.8 "Where the PR goes", gate M5: "seeded
-personal data never reaches a public bundle"). Every test here was red on f14fafc88 but the ones
-that say "is left alone". Nobody here is a real person."""
+personal data never reaches a public bundle"). Every test here was red once but the ones that say
+"is left alone". Nobody here is a real person."""
 
 from __future__ import annotations
 
@@ -64,6 +64,21 @@ def looked(
 def test_a_name_is_found_as_a_passport_writes_it(name: str, text: str) -> None:
     """`ευ` and `αυ` are `ef` and `af` before many letters, and `ey` or `eu` on a keyboard. Of 65
     usual family names 9 left as they stand in a passport, and 26 as people type them."""
+    assert [one.kind for one in looked(text, {name: FULL_NAME})] == ["your full name"]
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("Σάββας Καραγιάννης", "Karayannis"),
+        ("Σάββας Καραγιάννης", "Karayiannis"),
+        ("Νίκος Παπαγιαννόπουλος", "Papayannopoulos"),
+        ("Nikos Papayannopoulos", "ο Παπαγιαννόπουλος"),
+        ("Πέτρος Ραγιάς", "by Rayas"),
+    ],
+)
+def test_a_y_before_a_vowel_is_no_upsilon(name: str, text: str) -> None:
+    """`αγια` is `aya` in many a passport. To read every `ay` as `αυ` lost these."""
     assert [one.kind for one in looked(text, {name: FULL_NAME})] == ["your full name"]
 
 
@@ -182,6 +197,13 @@ def test_a_small_packed_file_is_read_whatever_its_size(bits: int) -> None:
         if not looked(packs.compress(text.encode()) + packs.flush()):
             missed.append(size)
     assert missed == []
+
+
+def test_a_file_that_looks_packed_by_chance_is_read_as_it_is_too() -> None:
+    """These few bytes can be unpacked, and nothing comes out of it but noise."""
+    data = b"\x93\x80\0karatzopoulos\0\x20"
+    assert zlib.decompress(data, -15)
+    assert any(one.rule == "owner-data" for one in looked(data))
 
 
 @pytest.mark.parametrize(

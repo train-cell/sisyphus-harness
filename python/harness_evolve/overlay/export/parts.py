@@ -194,7 +194,14 @@ def _parts(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Part]:
     if texts:
         yield from (Part(inside, text=text) for text in texts)
     elif (said := _unpacked(data)) is not None:
-        yield from _parts(said, (*inside, "(zlib)"), room)
+        # A small file can look like this by chance, so it is read as it stands too.
+        yield Part(inside, data=data)
+        try:
+            inner = room.read(io.BytesIO(said).read)
+        except _Closed as problem:
+            yield Part(inside, closed=str(problem))
+            return
+        yield from _parts(inner, (*inside, "(zlib)"), room)
     elif not data.startswith((*_DENSE, *_SOUNDS)) and _is_closed(data):
         yield Part(inside, closed="it is something packed or encrypted")
     else:
