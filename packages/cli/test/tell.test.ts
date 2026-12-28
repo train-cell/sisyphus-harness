@@ -58,6 +58,19 @@ describe("tell", () => {
     expect(length).toBe(0);
   });
 
+  it("takes the words from a pipe with -", async () => {
+    const { model, server } = await atWork();
+    const working = shop.cli(["run", "Διάβασε το a.txt"]);
+    await until(() => server.player.requests.length === 1);
+    const said = await shop.cli(["tell", "last", "-"], { input: "πρώτη γραμμή\nδεύτερη\n" });
+    expect(said.exit, said.err).toBe(0);
+    model.goOn();
+    expect((await working).exit).toBe(0);
+    expect(wordsOf(server.player.requests[1]?.request)).toContain(
+      JSON.stringify("πρώτη γραμμή\nδεύτερη").slice(1, -1),
+    );
+  });
+
   it("is seen in the terminal where the task works", async () => {
     const { model, server } = await atWork();
     const at = new Opened(shop);

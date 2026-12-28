@@ -16,7 +16,7 @@ import {
 import { ALL_OFF, byForm, KernelTools, RunTools, ToolRegistry } from "@harness/tools";
 import type { Look } from "../show/look.ts";
 import { RunApprover, type Sitting } from "./approver.ts";
-import { newRunId } from "./begin.ts";
+import { giveUp, newRunId } from "./begin.ts";
 
 export interface Bang {
   readonly command: string;
@@ -72,8 +72,18 @@ const MOST_SHOWN = 4_000;
 const PERSON_CHECK = "person";
 
 export async function personCommand(given: PersonCommandGiven): Promise<PersonCommandDone> {
-  const { system, appHome, sessionId, project, mode, command, tell, seconds, signal } = given;
   const runId = newRunId();
+  try {
+    return await runCommand(given, runId);
+  } catch (error) {
+    // Esc while the rules ask ends it here, for example. Nobody else would ever end this run.
+    await giveUp(given.system, runId);
+    throw error;
+  }
+}
+
+async function runCommand(given: PersonCommandGiven, runId: string): Promise<PersonCommandDone> {
+  const { system, appHome, sessionId, project, mode, command, tell, seconds, signal } = given;
   const contract: TaskContract = {
     run_id: runId,
     session_id: sessionId,

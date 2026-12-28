@@ -112,6 +112,28 @@ describe("the command for a new copy", () => {
     expect(copies()).toHaveLength(1);
   });
 
+  it("leaves no run and no copy behind when Ctrl-C comes while it asks", async () => {
+    setFor(shop.root, "rm -rf build");
+    const keys = new AbortController();
+    const ran = await shop.cli(["run", "Γεια", "-m", "worktree"], {
+      isTerminal: true,
+      columns: 200,
+      interrupted: keys.signal,
+      replies: [
+        [
+          "Allow this once?",
+          () => {
+            keys.abort();
+            return "";
+          },
+        ],
+      ],
+    });
+    expect(ran.exit, flat(ran)).toBe(130);
+    expect(copies()).toEqual([]);
+    expect((await shop.at.system.call("run.list", { open: true })).runs).toEqual([]);
+  });
+
   it("counts only from a file that is right and that nobody else can change", async () => {
     const wrong = async (say: RegExp) => {
       const ran = await inCopy();
