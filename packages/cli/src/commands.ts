@@ -31,6 +31,7 @@ import { gatewayWhatsapp } from "./commands/gateway-whatsapp.ts";
 import { history } from "./commands/history.ts";
 import { hooks, hooksApprove, hooksWithdraw } from "./commands/hooks.ts";
 import { importHome, importProject } from "./commands/import.ts";
+import { init } from "./commands/init.ts";
 import { explain, inspect } from "./commands/inspect.ts";
 import { jobs, jobsRead, jobsStop } from "./commands/jobs.ts";
 import { keyDelete, keySet, keyStatus } from "./commands/key.ts";
@@ -82,6 +83,7 @@ export const COMMANDS: readonly Command[] = [
   history,
   sessions,
   sessionsExport,
+  init,
   sessionsName,
   importProject,
   importHome,

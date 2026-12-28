@@ -60,6 +60,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `context [RUN]` | what fills the window of the model in the newest request of a run: the rules and tools, your words, the answers, what the tools answered, and what is still free |
 | `sessions export SESSION [FILE]` | one conversation as Markdown to read: what you said, the answers, the names of the calls, and how each task ended. `SESSION` is the beginning of an ID or `last`. It goes to standard output, or into a new file that only you can read; nothing is written over a file. Stored secrets and what has the form of a key are taken out, and what the tools answered is not in it. With `--json` it is data |
 | `sessions name SESSION NAME` | gives a conversation a name. `sessions` shows it, and `--session NAME` finds the conversation by it. `--remove` takes it away |
+| `init` | shows an `AGENTS.md` out of what the files of the project say, and writes it after a yes. No model is asked |
 | `import [FOLDER]` | shows what a project has for agents. Nothing is written or started |
 | `import home` | takes over your own instructions, skills and commands of other agents, item by item |
 | `hooks` | the hooks that are here, and which of them run |
@@ -942,6 +943,11 @@ An `AGENTS.md` or `CLAUDE.md` in a folder below counts for this folder: the mode
 and again only when the file says something else or the conversation was shortened.
 Those in `node_modules`, in the folders of other tools and in what git ignores are not read, and nothing comes when a command of the shell
 was the only one to touch a file.
+`sisyphus init`, or `/init` in the interface, proposes an `AGENTS.md` of at most 60 lines: the languages and their versions, who installs the
+packages, the scripts, what the workflows of the repository run, and where other rules are written. Each line names the file that says so. No model
+is asked, so there is no guess in it, and no reason either: why something is as it is, only you can add. An `AGENTS.md` that is there keeps every
+word, and what neither it nor a `CLAUDE.md` says comes at its end. A name with a sign that nobody sees, or with the form of a key, is left out.
+
 A goal that begins with `/NAME` sends the command or the skill with that name:
 
 ```bash
