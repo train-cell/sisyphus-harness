@@ -9,7 +9,8 @@ while [ -L "$SELF" ]; do
     *) SELF="$(dirname "$SELF")/$TARGET" ;;
   esac
 done
-ROOT="$(cd "$(dirname "$SELF")/.." && pwd -P)"
+# Without CDPATH: with it, `cd` looks for `bin/..` in other folders first, and prints where it went.
+ROOT="$(CDPATH='' cd "$(dirname "$SELF")/.." && pwd -P)"
 NODE="$ROOT/.venv/bin/node"
 if [ ! -x "$NODE" ]; then
   echo "Node is not where it was when this program was installed: $(readlink "$NODE")" >&2
