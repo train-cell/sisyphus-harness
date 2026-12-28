@@ -3,6 +3,8 @@
  * thing is said once, when it is finished, and each state is a word. The terminal itself edits the line that is typed.
  */
 import type { Readable } from "node:stream";
+import type { AskedWords } from "@harness/tools";
+import { choiceOf } from "../show/asked.ts";
 import type { Look } from "../show/look.ts";
 import { blockLines, changesLines } from "./blocks.ts";
 import type { Front, SeenDesk } from "./desk.ts";
@@ -32,6 +34,8 @@ const WHOLE = 100_000;
 const YES = /^(?:yes|ναι)$/i;
 const NO = /^(?:no|όχι|οχι)$/i;
 const CLOSER = /^(?:closer|κοντά|κοντα)$/i;
+/** No answer to a question of the model. */
+const NONE = /^(?:none|καμία|καμια)$/i;
 
 /** How the lines of the interface itself begin. When the model begins one like this, it is said whose words they are. */
 const OWN =
@@ -61,6 +65,9 @@ export class Plain implements Front {
   readonly #theme: Theme = themeOf({ width: WHOLE, colors: "none" });
   #desk: SeenDesk | null = null;
   #question: Open | null = null;
+  /** The question of the model that was said last, and the last one that was answered here. */
+  #asksSaid: AskedWords | null = null;
+  #answered: AskedWords | null = null;
   #asked: Promise<unknown> = Promise.resolve();
   /** How much of each block was said: letters of a text, or the change that was said last. */
   readonly #said = new Map<number, number>();
@@ -193,8 +200,31 @@ export class Plain implements Front {
     if (question !== null && this.#isAnswer(question, text.trim())) return;
     const desk = this.#desk;
     if (desk === null) return;
+    if (question === null && this.#isOwnAnswer(desk, text)) return;
     if (text.trim() === "") this.#where(desk);
     else void desk.submit(text);
+  }
+
+  /** The answer to a question of the model: a number of its list, own words, or that there is none. A command stays a command. */
+  #isOwnAnswer(desk: SeenDesk, text: string): boolean {
+    const { asks } = this.#options.view;
+    const said = text.trim().normalize("NFC");
+    if (asks === null || asks !== this.#asksSaid || asks === this.#answered) return false;
+    if (said === "" || /^[/!]/u.test(said)) return false;
+    this.#answered = asks;
+    void desk.answerAsked(NONE.test(said) ? null : choiceOf(asks, said));
+    return true;
+  }
+
+  #sayAsks(asks: AskedWords): void {
+    this.#asksSaid = asks;
+    const { question, choices } = asks;
+    this.#line("");
+    this.#line(`Question of the model: ${asSigns(question).replaceAll("\n", "\n  ")}`);
+    for (const [at, choice] of choices.entries())
+      this.#line(`choice ${at + 1}: ${asSigns(choice)}`);
+    const numbers = choices.length === 0 ? "your answer" : "a number or your own words";
+    this.#line(`Type ${numbers}, and Enter. The word none gives no answer.`);
   }
 
   #isAnswer(question: Open, word: string): boolean {
@@ -218,7 +248,8 @@ export class Plain implements Front {
     const { view } = this.#options;
     if (desk.place !== null) this.#line(headLine(desk.place, this.#theme));
     const { activity, spent, context } = view;
-    const waits = this.#question === null ? "" : ", and a question waits for you";
+    const isAsked = this.#question !== null || (view.asks !== null && view.asks !== this.#answered);
+    const waits = isAsked ? ", and a question waits for you" : "";
     const works = activity || (desk.task?.known === null ? "begins" : "finishes its record");
     this.#line(`now: ${desk.task === null ? "nothing works" : works}${waits}`);
     if (view.runId === null) return;
@@ -232,6 +263,7 @@ export class Plain implements Front {
     this.#tellFirst();
     const { view } = this.#options;
     for (const block of view.blocks) this.#tellBlock(block);
+    if (view.asks !== null && view.asks !== this.#asksSaid) this.#sayAsks(view.asks);
     for (const { id, text, kind } of view.waiting) {
       if (this.#waiting.has(id)) continue;
       this.#waiting.add(id);

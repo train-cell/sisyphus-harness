@@ -55,6 +55,82 @@ describe("/rewind", () => {
     expect(one.of("page").at(-1)?.text).toMatch(/nothing to bring back/);
   });
 
+  it("names the earlier task that changed files when the newest one changed none, and touches nothing by itself", async () => {
+    await shop.scene([
+      writes("c.txt", "ένα\n"),
+      says(text("Το έγραψα.")),
+      says(text("Μια απάντηση.")),
+      says(text("Άλλη μία.")),
+    ]);
+    const one = await fresh();
+    await one.desk.submit("Γράψε το c.txt");
+    await ended(one, 1);
+    const wrote = one.desk.view.runId ?? "";
+    await one.desk.submit("Τι έκανες;");
+    await ended(one, 2);
+    await one.desk.submit("Και μετά;");
+    await ended(one, 3);
+    // Also a yes is only for the task on the screen: it brings nothing of an older one back.
+    for (const typed of ["/rewind", "/rewind --yes"]) {
+      await one.desk.submit(typed);
+      expect(one.lines.at(-1), typed).toContain("Γράψε το c.txt");
+      expect(file("c.txt")).toBe("ένα\n");
+    }
+    const [, offered = ""] = /\/rewind (\S+) names/.exec(one.lines.at(-1) ?? "") ?? [];
+    expect(wrote).toContain(offered);
+    await one.desk.submit(`/rewind ${offered}`);
+    expect(one.lines.at(-2)).toMatch(/away {2}c\.txt/);
+    expect(one.lines.at(-1)).toContain(`/rewind ${offered} --yes`);
+    expect(isThere("c.txt")).toBe(true);
+    await one.desk.submit(`/rewind ${offered} --yes`);
+    expect(isThere("c.txt")).toBe(false);
+  });
+
+  it("offers no earlier task whose files are back already, and no rewind", async () => {
+    await shop.scene([writes("c.txt", "ένα\n"), says(text("Το έγραψα.")), says(text("Ναι."))]);
+    const one = await fresh();
+    await one.desk.submit("Γράψε το c.txt");
+    await ended(one, 1);
+    await one.desk.submit("/rewind --yes");
+    expect(isThere("c.txt")).toBe(false);
+    await one.desk.submit("Είναι όλα όπως πριν;");
+    await ended(one, 2);
+    await one.desk.submit("/rewind");
+    expect(one.of("page").at(-1)?.text).toMatch(/nothing to bring back/);
+    expect(all(one)).not.toMatch(/names its files/);
+  });
+
+  it("names an earlier task by its first run when another model has gone on with it, so that all of it comes back", async () => {
+    await twoModels(
+      shop,
+      [writes("f.txt", "ένα\n"), ...many(down(), 9)],
+      [writes("g.txt", "δύο\n"), says(text("Έτοιμα.")), says(text("Τίποτα άλλο."))],
+    );
+    const one = await fresh();
+    await one.desk.submit("/prefer economy");
+    await one.desk.submit("Γράψε δύο αρχεία");
+    await until(() => one.desk.task === null);
+    expect(all(one)).toContain("goes on with");
+    expect([isThere("f.txt"), isThere("g.txt")]).toEqual([true, true]);
+    await one.desk.submit("Και μετά;");
+    await until(() => one.desk.task === null);
+    await one.desk.submit("/rewind");
+    const [, offered = ""] = /\/rewind (\S+) names/.exec(one.lines.at(-1) ?? "") ?? [];
+    await one.desk.submit(`/rewind ${offered} --yes`);
+    expect([isThere("f.txt"), isThere("g.txt")]).toEqual([false, false]);
+  });
+
+  it("says the words again with which it was called: --turn is not lost on the way to the yes", async () => {
+    await shop.scene([writes("d.txt", "ένα\n"), writes("e.txt", "δύο\n"), says(text("Έτοιμα."))]);
+    const one = await fresh();
+    await one.desk.submit("Γράψε δύο αρχεία");
+    await ended(one, 1);
+    await one.desk.submit("/rewind --turn 2");
+    expect(one.lines.at(-1)).toContain("/rewind --turn 2 --yes");
+    await one.desk.submit("/rewind --turn 2 --yes");
+    expect([isThere("d.txt"), isThere("e.txt")]).toEqual([true, false]);
+  });
+
   it("covers a task as a whole, also what a model did that another one has replaced", async () => {
     await twoModels(
       shop,

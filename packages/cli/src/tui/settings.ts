@@ -10,6 +10,23 @@ export const TERMINAL_FILE = "config/terminal.json";
 /** `less` is what the lines have always told; `more` adds the calls' full words and times, and the hour before each message. */
 export const DETAILS = ["less", "more"] as const;
 export type Details = (typeof DETAILS)[number];
+/** `auto` links file names only in a terminal that says it can show links (OSC 8); `on` and `off` say it. */
+export const LINKS = ["auto", "on", "off"] as const;
+export type LinkSetting = (typeof LINKS)[number];
+/** Whether to write links: the file says so, else the terminal says it can show them. */
+export function linksOn(
+  setting: LinkSetting,
+  env: Readonly<Record<string, string | undefined>>,
+): boolean {
+  if (setting !== "auto") return setting === "on";
+  const program = env.TERM_PROGRAM ?? "";
+  return (
+    ["iTerm.app", "WezTerm", "vscode", "ghostty", "Hyper", "WarpTerminal"].includes(program) ||
+    env.KITTY_WINDOW_ID !== undefined ||
+    env.WT_SESSION !== undefined ||
+    Number(env.VTE_VERSION ?? 0) >= 5000
+  );
+}
 
 /** The acts that have a key today, in the order of the screen. */
 export const ACTS = ["cancel", "suspend", "changes", "leave", "editor", "earlier"] as const;
@@ -48,6 +65,8 @@ export interface TerminalSettings {
   readonly title: boolean;
   /** How much the lines tell: `/details` sets it and remembers it here. */
   readonly details: Details;
+  /** Clickable file names in our own lines (the changes of a run): `auto` asks the terminal. */
+  readonly links: LinkSetting;
 }
 
 export const DEFAULTS: TerminalSettings = {
@@ -62,6 +81,7 @@ export const DEFAULTS: TerminalSettings = {
   line: [...FACTS],
   title: true,
   details: "less",
+  links: "auto",
 };
 
 export async function readTerminalSettings(appHome: string): Promise<TerminalSettings> {
@@ -136,13 +156,16 @@ function settingsIn(text: string): TerminalSettings {
   const given = value as Record<string, unknown>;
   for (const [name, one] of Object.entries(given)) {
     if (!Object.hasOwn(DEFAULTS, name)) throw wrong(`"${name}" means nothing here`);
-    if (name === "notice" || name === "details") continue;
+    if (name === "notice" || name === "details" || name === "links") continue;
     if (name === "keys" || name === "line") continue;
     if (typeof one !== "boolean") throw wrong(`${name} is true or false`);
   }
   const notice = given.notice ?? DEFAULTS.notice;
   if (!NOTICES.includes(notice as NoticeSetting))
     throw wrong(`notice is none, bell or terminal, not ${JSON.stringify(notice)}`);
+  const links = given.links ?? DEFAULTS.links;
+  if (!LINKS.includes(links as LinkSetting))
+    throw wrong(`links is auto, on or off, not ${JSON.stringify(links)}`);
   const details = given.details ?? DEFAULTS.details;
   if (!DETAILS.includes(details as Details))
     throw wrong(`details is less or more, not ${JSON.stringify(details)}`);
@@ -151,6 +174,7 @@ function settingsIn(text: string): TerminalSettings {
     ...(given as Partial<TerminalSettings>),
     notice: notice as NoticeSetting,
     details: details as Details,
+    links: links as LinkSetting,
     keys: keysIn(given.keys),
     line: lineIn(given.line),
   };

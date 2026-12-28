@@ -225,6 +225,8 @@ describe("the events that a phone follows", () => {
     await status({ phase: "answer", turn: 1, use: { cost: 7.25, tokens: 4_321 } });
     await status({ phase: "check", check_id: "tests", outcome: "passed", detail: "HIDDEN-detail" });
     await status({ phase: "steered", note: "HIDDEN-steered" });
+    // The model asks the person, and a phone is where the person may be.
+    await status({ phase: "asks", question: "Which one?", choices: ["red"], by: "HIDDEN-by" });
     await status({ phase: "retry", reason: "rate_limit", drop_text: true, rule: "HIDDEN-rule" });
     await worker.event({
       event_type: "tool_start",
@@ -253,7 +255,9 @@ describe("the events that a phone follows", () => {
         // The numbers by themselves: the ID of a command or a time can have the same digits in it.
         expect(text).not.toMatch(/HIDDEN-|(?<![\w.:-])(?:7\.25|4321)(?![\w.-])|"use"/u);
         // The parts from which its page is drawn are there.
-        for (const part of ["the last word", "read notes.md", "ERR_TOOL", "tests", "rate_limit"])
+        const questions = ["Which one?", "red"];
+        const calls = ["read notes.md", "ERR_TOOL", "tests", "rate_limit"];
+        for (const part of ["the last word", ...calls, ...questions])
           expect(text, part).toContain(part);
         expect(text).toContain('"drop_text":true');
         expect(text).toContain('"terminal_state":"cancelled"');
@@ -293,11 +297,20 @@ describe("a phone that the owner lets answer later", () => {
       begun.push(goal);
       return { run_id: "run-least-said", session_id };
     };
-    const server = await lab.serve({ ...atHome(), ports: { ...lab.ports, continueRun } });
+    // stands in: the way of the terminal to a run that works.
+    const steer = async ({ text }: { text: string }) => {
+      begun.push(`told ${text}`);
+      return true;
+    };
+    const talk = { steer } as never;
+    const server = await lab.serve({ ...atHome(), ports: { ...lab.ports, continueRun, talk } });
     const owner = await Browser.signIn(server);
     const phone = await phoneOf(server, owner, false);
     const { worker, session_id } = await runInFolder("run-least-later");
     worker.leaves();
+    const tell = (id: string) =>
+      phone.ask("POST", `/sessions/${session_id}/steer`, { command_id: id, text: "SQLite" });
+    expect(codeOf(await tell("cmd-least-tell-before"))).toBe("ERR_DENIED");
     const say = (id: string) =>
       phone.ask("POST", `/sessions/${session_id}/messages`, { command_id: id, text: "Go on" });
     expect(codeOf(await say("cmd-least-before"))).toBe("ERR_DENIED");
@@ -309,7 +322,8 @@ describe("a phone that the owner lets answer later", () => {
     expect(list.phone).toMatchObject({ acts: true, at_computer: 0 });
     expect((await phone.read<SessionView>("/auth/session")).phone).toEqual({ acts: true });
     expect((await say("cmd-least-after")).status).toBe(201);
-    expect(begun).toEqual(["Go on"]);
+    expect((await tell("cmd-least-tell-after")).status).toBe(200);
+    expect(begun).toEqual(["Go on", "told SQLite"]);
   }, 60_000);
 });
 

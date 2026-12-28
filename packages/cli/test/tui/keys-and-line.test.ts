@@ -148,6 +148,7 @@ describe("the keys that the screen answers to", () => {
     const count = { stops: 0, suspends: 0, changes: 0, leaves: 0, writes: 0, earlier: 0 };
     const means = {
       question: () => null,
+      choice: () => null,
       isWorking: () => true,
       stop: () => {
         count.stops += 1;

@@ -11,7 +11,7 @@ Each part of the harness that can connect to an address or lets somebody in: wha
 - **In a new profile:** Off, until you set it up
 - **How to switch it off:** Take the provider out of the models file, or use only a model that runs on this computer.
 - **Setting:** `config/models.json`
-- **Code:** `crates/harness-kernel/src/provider/transport.rs`, `packages/runtime/src/providers/transport.ts`
+- **Code:** `crates/harness-kernel/src/provider/transport.rs`, `packages/runtime/src/providers/transport.ts`, `python/harness_evolve/night/hands.py`
 
 ## Tool servers at a web address
 

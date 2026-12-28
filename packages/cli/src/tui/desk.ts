@@ -16,6 +16,7 @@ import type { KernelDoor } from "../kernel.ts";
 import { giveName, idIn, readNames, takeName } from "../names.ts";
 import { type Form, withoutHome } from "../output.ts";
 import { findRun, hasEnded, shortId } from "../runs.ts";
+import { NO_ANSWER } from "../show/asked.ts";
 import type { Look } from "../show/look.ts";
 import type { Asked } from "../work/approver.ts";
 import type { Afterwards, Stage } from "../work/attend.ts";
@@ -63,7 +64,7 @@ export interface Front {
 /** What a front reads of the desk, and what its keys do there. */
 export type SeenDesk = Pick<
   Desk,
-  "facts" | "place" | "caps" | "submit" | "queue" | "stop" | "completions" | "typed"
+  "facts" | "place" | "caps" | "submit" | "answerAsked" | "queue" | "stop" | "completions" | "typed"
 > & {
   readonly task: Pick<Task, "how" | "isStopping" | "known"> | null;
   readonly again?: Desk["again"];
@@ -342,7 +343,16 @@ export class Desk {
     if (this.#task === null) await this.next();
   }
 
-  async #send(text: string, kind: "steer" | "queue"): Promise<void> {
+  /**
+   * The answer to a question of the model: a message for the run, and never the name of a command, whatever the choice says. Null: the person gives
+   * none, and the run hears that.
+   */
+  answerAsked(words: string | null): Promise<void> {
+    return this.#send(words ?? NO_ANSWER[this.view.language], "steer", true);
+  }
+
+  /** `isAsIs`: the words are no command and name no file, such as a choice that the model has written. */
+  async #send(text: string, kind: "steer" | "queue", isAsIs = false): Promise<void> {
     try {
       // A task that has just been asked for has no place yet to which the words could go.
       const known = (await this.#task?.begun) ?? null;
@@ -350,9 +360,10 @@ export class Desk {
       if (sessionId === null) return this.front.putBack(text);
       const isForRun = kind === "steer" && known !== null;
       // A waiting task is spelled out when it begins. These words are read at once.
-      const words = isForRun
-        ? await spelledIn(text, known.contract.project.root, this.kernel.appHome)
-        : null;
+      const words =
+        isForRun && !isAsIs
+          ? await spelledIn(text, known.contract.project.root, this.kernel.appHome)
+          : null;
       const said = words === null || words.from === null ? text : words.goal.slice(text.length);
       const messages = new SessionMessages(await this.kernel.system(), sessionId);
       const sent = isForRun
@@ -505,7 +516,9 @@ export class Desk {
       void this.safely(() => this.look());
     };
     const onAfterwards = (work: Afterwards) => this.#aftermath.add(work);
-    const task = new Task({ how, goal, view, kernel, ask: this.ask, onBegin, onAfterwards });
+    const onAsks = () => this.#notify?.("waiting", this.#clock() - (this.#taskSince ?? 0));
+    const given = { onBegin, onAfterwards, onAsks };
+    const task = new Task({ how, goal, view, kernel, ask: this.ask, ...given });
     this.#task = task;
     front.changed();
     return task;

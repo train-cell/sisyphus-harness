@@ -15,6 +15,7 @@ import { type Ending, guard } from "./guard.ts";
 import { noticeOf } from "./notice.ts";
 import { edited } from "./own-editor.ts";
 import {
+  linksOn,
   type Preferences,
   preferencesOf,
   readTerminalSettings,
@@ -51,6 +52,7 @@ export async function openInterface(invocation: Invocation): Promise<ExitCode> {
   const { promise: isHurried, resolve: hurry } = Promise.withResolvers<false>();
   const view = new View(undefined, languageOf(io.env));
   view.details = terminal.details;
+  view.links = linksOn(terminal.links, io.env);
   const isPlain = given.plain || io.env.TERM === "dumb";
   const front = await (isPlain ? plainOf : screenOf)(invocation, preferences, terminal, view, end);
   const desk = new Desk({
