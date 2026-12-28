@@ -55,10 +55,11 @@ describe("a folder that is a link again and again while a turn is undone", () =>
     let done = 0;
     try {
       for (let round = 0; round < 3_000 || (done === 0 && round < 20_000); round += 1) {
-        const seen = await look(root, "src/a.txt").catch(() => null);
+        const seen = await look(root, "src/a.txt");
         if (seen === null) {
           // Its own one was taken away, so there is a new one for the next round.
-          await putBack(root, "src/a.txt", null, fileOf("same\n")).catch(() => undefined);
+          const putting = putBack(root, "src/a.txt", null, fileOf("same\n"));
+          await putting.catch(() => undefined); // intentionally ignored: the folder was a link, and a later round does it
           continue;
         }
         await takeAway(root, "src/a.txt", seen.state).then(
