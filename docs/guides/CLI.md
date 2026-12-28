@@ -189,6 +189,8 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `rules check [FILE]` | whether a draft of such a file is right, and with `--command TEXT` which rule a command would meet. The kernel judges, no command is run and nothing is written. 0 when the file is right, 1 when it is not |
 | `config [WORDS]` | every setting: the switches, the model, the limits, the interface and the files, or only the ones with these words. Each with its value, where that is written, and what changes it. A file that can have an address or the name of a key in it is only named |
 | `config set KEY VALUE` | changes a switch or the model of the next runs, as `flags set` and `models use` do. For any other setting it says in which file it stands and writes nothing |
+| `config export FILE` | your settings, instructions, skills, commands and notes as one file. See [To another computer](#to-another-computer) |
+| `config import FILE` | brings in what `config export` has written on another computer, after you have seen it |
 | `doctor` | checks the setup and changes nothing |
 | `report [RUN]` | one file for a report of a problem: the versions, the system, what `doctor` says, the codes of the last errors and the shape of a run, without a word of yours and without a name of a file or a model. You see all of it first. It is written below `reports/` of the app folder, or to `--to FILE`, and sent nowhere |
 | `demo` | the offline demo. With `--studio`: six tasks and a page, for [a trial with a person](TRIAL.md) |
@@ -998,6 +1000,24 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `instructions/`, `skills/`, `commands/`, `hooks/`, `rules/` | what counts in every project |
 | `profiles/` | how to work with a model, one file for each |
 | `state/`, `store/`, `candidates/`, `secrets/`, `logs/`, `run/` | of the kernel. Do not change them by hand |
+
+### To another computer
+
+<!-- check: help it needs a home that somebody has used -->
+```bash
+sisyphus config export mine.json      # on the computer that you have
+sisyphus config import mine.json      # on the new one
+```
+
+The file holds what you have written: the settings, `SOUL.md`, instructions, skills, commands, profiles, hooks and notes. Never in it: a key, a yes that you
+have given, `config/private-words.toml`, conversations and the record of the runs. A file with something that looks like a key, a link, a picture and what lies
+in a folder named `private` stays, and each is named. The path of your home folder is taken out of the settings and put in again on the other side.
+
+On the new computer nothing that is there is written over. You are asked twice. The first question is about words: they change how the AI speaks and works, and
+give no right. The second one is about what gives a right, names an address or starts a program, such as `config/rules.toml`, `config/sandbox.json` and
+`config/models.json`. You see each of these whole first, so a file of a stranger cannot bring in more than you have read. `--yes` answers the first question
+only, and `--yes --rights` both. Then type the keys again (`key status` says which are missing), and say yes to the hooks (`hooks approve`) and to the facts
+among the notes (`memory`): no yes comes along. Conversations go one by one, with `sessions export` and `sessions import`.
 
 ### Bring back what the harness changed
 

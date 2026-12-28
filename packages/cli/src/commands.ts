@@ -13,6 +13,7 @@ import { commitWords } from "./commands/commit-words.ts";
 import { evalCompare } from "./commands/compare.ts";
 import { completion } from "./commands/completion.ts";
 import { config, configSet } from "./commands/config.ts";
+import { configExport, configImport } from "./commands/config-move.ts";
 import { context } from "./commands/context.ts";
 import { copies } from "./commands/copies.ts";
 import { costs } from "./commands/costs.ts";
@@ -233,6 +234,8 @@ export const COMMANDS: readonly Command[] = [
   skillsUnlock,
   config,
   configSet,
+  configExport,
+  configImport,
   doctor,
   report,
   demo,
