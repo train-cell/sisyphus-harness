@@ -8,6 +8,7 @@ import { benchModel } from "./commands/bench-model.ts";
 import { cancel } from "./commands/cancel.ts";
 import { checkChanges } from "./commands/check-changes.ts";
 import { evalCompare } from "./commands/compare.ts";
+import { context } from "./commands/context.ts";
 import { costs } from "./commands/costs.ts";
 import { evolveCritic } from "./commands/critic.ts";
 import { cron, cronAdd, cronHistory, cronPause, cronResume, cronRun } from "./commands/cron.ts";
@@ -73,6 +74,7 @@ export const COMMANDS: readonly Command[] = [
   resume,
   explain,
   inspect,
+  context,
   costs,
   traceExport,
   fork,

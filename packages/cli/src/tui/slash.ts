@@ -6,6 +6,7 @@ import { BRAND } from "@harness/protocol";
 import type { Command } from "../command.ts";
 import { cancel } from "../commands/cancel.ts";
 import { checkChanges } from "../commands/check-changes.ts";
+import { context } from "../commands/context.ts";
 import { doctor } from "../commands/doctor.ts";
 import { flags } from "../commands/flags.ts";
 import { history } from "../commands/history.ts";
@@ -230,6 +231,19 @@ export const SLASH: readonly Slash[] = [
     run: (desk, words) => decide.reject(desk, words),
   },
   page(sessions),
+  {
+    name: "context",
+    takes: "",
+    summary: context.summary,
+    from: context,
+    run: (desk) => acts.contextOfTalk(desk),
+  },
+  {
+    name: "compact",
+    takes: "",
+    summary: "a summary in the place of the oldest messages, before the next request",
+    run: (desk) => acts.compact(desk),
+  },
   {
     name: "copy",
     takes: "[N]",

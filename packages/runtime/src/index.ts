@@ -44,7 +44,7 @@ export {
   type SnapshotOptions,
   withSnapshots,
 } from "./interaction/snapshots.ts";
-export { SessionTree, SessionTrees } from "./interaction/tree.ts";
+export { type Said, SessionTree, SessionTrees } from "./interaction/tree.ts";
 export { MAX_FILES, WorkTree } from "./interaction/work-tree.ts";
 export { type JobEnd, jobReport } from "./jobs/report.ts";
 export { type CarrierOptions, kernelCarrier } from "./kernel/kernel-carrier.ts";

@@ -1,8 +1,11 @@
 /** What the commands of the message line do beside the ones of the command line. */
+import { randomUUID } from "node:crypto";
 import { askedChange } from "@harness/protocol";
 import type { Preference } from "@harness/router";
+import { ShortenWishes } from "@harness/runtime";
 import { type Given, readArguments } from "../arguments.ts";
 import type { Command } from "../command.ts";
+import { context } from "../commands/context.ts";
 import { fork } from "../commands/fork.ts";
 import { models } from "../commands/models.ts";
 import { resume } from "../commands/resume.ts";
@@ -38,6 +41,38 @@ export async function page(
       if (paper.text.trim() !== "") desk.view.page(title, paper.text);
     }
   });
+}
+
+const ROOM = {
+  en: {
+    none: "this conversation has sent no request yet",
+    nothing: "there is nothing to shorten yet",
+    asked:
+      "before the next request a summary takes the place of the oldest messages. All of them stay in the record",
+  },
+  el: {
+    none: "αυτή η συνομιλία δεν έχει στείλει ακόμη αίτημα",
+    nothing: "δεν υπάρχει τίποτα να συντομευτεί ακόμη",
+    asked:
+      "πριν από το επόμενο αίτημα μια περίληψη παίρνει τη θέση των παλιότερων μηνυμάτων. Όλα μένουν στο αρχείο",
+  },
+} as const;
+
+/** About the conversation on the screen, and never about the last run of another one. */
+export function contextOfTalk(desk: Desk): Promise<void> | void {
+  const run = desk.task?.known?.runId ?? desk.view.runId;
+  if (run === null || run === undefined) return desk.say(ROOM[languageOf(desk.env)].none);
+  return page(desk, context, [run]);
+}
+
+/** The same wish as the button of the page. The task that works now or the next one takes it before its next request. */
+export async function compact(desk: Desk): Promise<void> {
+  const words = ROOM[languageOf(desk.env)];
+  const { sessionId } = desk;
+  if (sessionId === null || (desk.task === null && desk.view.runId === null))
+    return desk.say(words.nothing);
+  await new ShortenWishes(await desk.kernel.system(), sessionId).ask(randomUUID());
+  desk.say(words.asked);
 }
 
 /** Words of the record and not of the screen, which cuts what is long. */
