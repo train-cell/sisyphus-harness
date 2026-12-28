@@ -57,7 +57,7 @@ async function asked(mine: Editor, ...prompt: object[]) {
 const look = { type: "text", text: "Κοίτα το " };
 
 describe("a file that is open in the editor", () => {
-  it("goes along as `read` shows it when it is saved, only the lines that were chosen, and the words name it", async () => {
+  it("goes along as the tool read shows it when it is saved, only the lines that were chosen, and the words name it", async () => {
     await shop.scene([DONE]);
     put("src/a.ts", "const a = 1;\nconst b = 2;\nconst c = 3;\n");
     const mine = await at.one();
