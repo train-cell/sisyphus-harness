@@ -245,7 +245,8 @@ const AT_ONCE = 50;
 
 /**
  * The first file that a rule of the person keeps from the model, or null. The sandbox hides such a file from every command. A commit is made
- * outside of it, and `git show` would give the file to whoever may not read it.
+ * outside of it, and `git show` would give the file to whoever may not read it. The question is that of a command: a run that has no other tool,
+ * like the one of a command of the person, has no right to `read`.
  */
 async function closedOf(
   reads: readonly string[],
@@ -253,7 +254,7 @@ async function closedOf(
   signal: AbortSignal,
 ): Promise<string | null> {
   const isOpen = async (paths: readonly string[]) =>
-    (await kernel.check({ permission: "fs_read", tool_class: "read", paths: [...paths] }, signal))
+    (await kernel.check({ permission: "fs_read", tool_class: "shell", paths: [...paths] }, signal))
       .verdict === "allow";
   for (let at = 0; at < reads.length; at += AT_ONCE) {
     const some = reads.slice(at, at + AT_ONCE);

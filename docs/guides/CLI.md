@@ -490,6 +490,26 @@ It asks git about once a second, and where that takes long less often, at least 
 ([source](../../packages/cli/src/commands/watch-files.ts)). When more than 2,000 files are changed at once it looks only at the first ones, and says so. No model
 hears anything before you save a mark.
 
+### Your formatter after each edit
+
+Name a command for a kind of file, and it puts a file into its form each time a model has edited or written one:
+
+<!-- check: parse -->
+```json config/formatters.json
+{
+  ".ts": "node_modules/.bin/prettier --stdin-filepath {file}",
+  ".py": "ruff format --stdin-filename {file} -",
+  ".go": "gofmt"
+}
+```
+
+The command reads the file on its input and prints the formatted text; `{file}` is the path of the file, and it stands without quotes. It never
+writes the file itself: the program does, so the undo knows it, and the model reads the lines as they are then. The command runs like every
+command of the model, in the sandbox and without network. So allow it once in `config/rules.toml`, or you are asked after each edit; in the
+mode `ask` you are asked in any case. When it fails or needs more than ten seconds, the edit stays and the model reads why. One that is not
+there, or that was refused, is not tried again in that run. It works after `edit` and `write`, and not after a script or a command that changes
+files. A file with a stored key in it, or with more than 256 KiB, stays as the edit has written it.
+
 ### A second look at your own changes
 
 <!-- check: help it asks a model that is set up -->
@@ -1077,6 +1097,7 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/network.json` | the proxy and the certificates of a company |
 | `config/worktrees.json` | the command of a project that gets each new copy of it ready |
 | `config/line.json` | your own command for a line at the bottom of the interface |
+| `config/formatters.json` | [your formatter](#your-formatter-after-each-edit) for each kind of file |
 | `config/mcp.json` | your own MCP servers |
 | `config/external.json` | the programs of others that you have switched on. `external on` writes it |
 | `config/hooks.json` | which hooks you have approved. The program writes it |
