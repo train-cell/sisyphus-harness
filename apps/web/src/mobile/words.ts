@@ -145,6 +145,8 @@ export const en = {
   readFailed: "The server does not answer. Whatever stands here is from before.",
   needsHttps:
     "This page is open without a secure address (https), so this phone gives it no microphone and cannot install it. Reading, writing and answering work. MOBILE.md on the computer says how to set up the certificate.",
+  untrusted:
+    "This phone does not trust the certificate of the computer, so it is not paired and gets no microphone here: somebody else in this network could have shown you this page. MOBILE.md on the computer says how to set up the certificate.",
   firstProof: "What proves the last result",
   runStates: {
     accepted: "accepted",
@@ -351,6 +353,12 @@ export const en = {
   remarks: {
     resumed: "The run goes on from its record.",
     retry: "The answer of the model did not come through, so it is asked again.",
+    waits:
+      "The limit of the provider is reached. The run waits, and goes on by itself at this time:",
+    pictures_left:
+      "The request was too large, so pictures have left the conversation, the oldest ones first. So many:",
+    attached: "This went to the model along with your words:",
+    not_attached: "This did not go along with your words:",
     near_run: "This run has used most of its budget.",
     near_provider: "Most of what you allow this provider for a day is used.",
     near_day: "Most of what you allow for a day is used.",
@@ -513,6 +521,8 @@ export const el: Words = {
   readFailed: "Ο διακομιστής δεν απαντά. Ό,τι φαίνεται εδώ είναι από πριν.",
   needsHttps:
     "Η σελίδα άνοιξε χωρίς ασφαλή διεύθυνση (https), γι' αυτό το τηλέφωνο δεν της δίνει μικρόφωνο και δεν μπορεί να την εγκαταστήσει. Η ανάγνωση, το γράψιμο και οι απαντήσεις δουλεύουν. Το MOBILE.md στον υπολογιστή λέει πώς στήνεται το πιστοποιητικό.",
+  untrusted:
+    "Αυτό το τηλέφωνο δεν εμπιστεύεται το πιστοποιητικό του υπολογιστή, γι' αυτό εδώ δεν γίνεται σύνδεση και δεν δίνεται μικρόφωνο: τη σελίδα μπορεί να σου την έδειξε κάποιος άλλος στο δίκτυο. Το MOBILE.md στον υπολογιστή λέει πώς στήνεται το πιστοποιητικό.",
   firstProof: "Τι αποδεικνύει το τελευταίο αποτέλεσμα",
   runStates: {
     accepted: "έγινε δεκτή",
@@ -721,6 +731,12 @@ export const el: Words = {
   remarks: {
     resumed: "Η εκτέλεση συνεχίζει από το αρχείο της.",
     retry: "Η απάντηση του μοντέλου δεν έφτασε, οπότε το ρωτά ξανά.",
+    waits:
+      "Το όριο του παρόχου εξαντλήθηκε. Η εκτέλεση περιμένει, και συνεχίζει μόνη της αυτή την ώρα:",
+    pictures_left:
+      "Το αίτημα ήταν πολύ μεγάλο, οπότε έφυγαν εικόνες από τη συνομιλία, πρώτα οι παλιότερες. Τόσες:",
+    attached: "Αυτά πήγαν στο μοντέλο μαζί με τα λόγια σου:",
+    not_attached: "Αυτό δεν πήγε μαζί με τα λόγια σου:",
     near_run: "Η εκτέλεση έχει χρησιμοποιήσει το μεγαλύτερο μέρος του ορίου της.",
     near_provider:
       "Έχει χρησιμοποιηθεί το μεγαλύτερο μέρος όσων επιτρέπεις σε αυτόν τον πάροχο για μια μέρα.",

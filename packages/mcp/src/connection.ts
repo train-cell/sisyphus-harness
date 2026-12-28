@@ -11,6 +11,7 @@ import {
   type McpRequestOptions,
   McpSessionExpiredError,
   type McpTransport,
+  type ProgressNotification,
   StreamableHttpTransport,
 } from "@earendil-works/pi-mcp";
 import { BRAND } from "@harness/protocol";
@@ -119,9 +120,11 @@ export class McpConnection {
     name: string,
     values: { readonly [name: string]: unknown },
     signal: AbortSignal,
+    onProgress?: (said: ProgressNotification) => void,
   ): Promise<CallEnd> {
+    const heard = onProgress === undefined ? {} : { onProgress };
     return this.exchange(
-      (client, options) => client.callTool(name, { ...values }, options),
+      (client, options) => client.callTool(name, { ...values }, { ...options, ...heard }),
       signal,
     );
   }
@@ -148,14 +151,18 @@ export class McpConnection {
         : { kind: error instanceof NotAllowed ? "refused" : "lost", text: wordsOf(error) };
       return { kind: "failed", failure, program: null, notSent: true };
     }
+    // For the client each word about how far it is begins its time anew. For the person the limit is the limit.
+    const limit = AbortSignal.timeout(this.limits.callMs);
     try {
-      const options = { signal, timeoutMs: this.limits.callMs };
+      const options = { signal: AbortSignal.any([signal, limit]), timeoutMs: this.limits.callMs };
       const result = await send(session.client, options);
       // It works, so what ended it before is over.
       this.#starts = 1;
       return { kind: "result", result };
     } catch (error) {
-      const failure = failureOf(error);
+      const why = failureOf(error);
+      const isLate = why.kind === "stopped" && limit.aborted && !signal.aborted;
+      const failure: Failure = isLate ? { kind: "timeout" } : why;
       // The next call gets a new session. This one was not taken, and it is not sent again by itself.
       if (error instanceof McpSessionExpiredError) await this.#stop(session, true);
       // The client has told the server. Whether the server cares shows only in the end of its program.

@@ -254,6 +254,20 @@ describe("a plugin whose JSON is deeper than a program can call itself", () => {
     }
   });
 
+  it("is refused by the scan, also when one text of it has more findings than a call can take", () => {
+    // Written this way, the letters of the file show none of them.
+    const text = JSON.stringify(`${["", "home", "ab"].join("/")} `.repeat(200_000)).replaceAll(
+      "/",
+      "\\/",
+    );
+    const place = newPlace({
+      csv: plugin("csv-tools", { "tools.json": `[${text}]` }),
+      other: plugin("other-tools"),
+    });
+    expect(endOf(see(place, "csv-tools"))).toEqual(["scan", "ERR_PERSONAL_DATA"]);
+    expect(endOf(see(place, "other-tools"))).toBeNull();
+  });
+
   it("is no organ.json", () => {
     const place = newPlace({ csv: plugin("csv-tools") });
     const file = join(place, "csv", "organ.json");

@@ -6,10 +6,12 @@ import {
   createMcpToolName,
   type Tool as ListedTool,
   normalizeMcpInputSchema,
+  type ProgressNotification,
 } from "@earendil-works/pi-mcp";
 import {
   type Outcome,
   oneLine,
+  type Progress,
   type Schema,
   schemaProblem,
   type Tool,
@@ -23,6 +25,8 @@ import { requestFor } from "./settings.ts";
 /** The kind of the effect of a call that may change something. */
 export const MCP_CALL = "mcp_call";
 const MAX_DESCRIPTION = 4_000;
+/** Far more than anybody is shown, so that no credential is cut in two before it is taken out. */
+const MAX_PROGRESS = 10_000;
 /** The start of a server that has to be started again, and its end after a cancel. */
 const AROUND_MS = 60_000;
 
@@ -107,13 +111,27 @@ function toolOf(
       effects: changes
         ? [{ kind: MCP_CALL, target: `${settings.name}/${oneLine(item.name, 200)}` }]
         : [],
-      async run({ signal }) {
-        const end = await connection.call(item.name, values, signal);
+      async run({ signal, far }) {
+        const end = await connection.call(item.name, values, signal, (said) => {
+          const now = progressOf(said);
+          if (now !== null) far?.(now);
+        });
         if (end.kind === "result")
           return outcomeOf(end.result, item.outputSchema as Schema | undefined);
         return failed(end, connection, changes);
       },
     }),
+  };
+}
+
+/** A server can say anything here. What is no number says nothing. */
+function progressOf({ progress, total, message }: ProgressNotification): Progress | null {
+  if (!Number.isFinite(progress) || progress < 0) return null;
+  const isKnown = Number.isFinite(total) && Number(total) > 0;
+  return {
+    done: progress,
+    ...(isKnown ? { of: Number(total) } : {}),
+    ...(typeof message === "string" ? { text: message.slice(0, MAX_PROGRESS) } : {}),
   };
 }
 

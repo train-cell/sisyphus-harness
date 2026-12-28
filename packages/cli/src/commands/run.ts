@@ -1,10 +1,12 @@
 /** `run GOAL`: a task from its goal to its receipt (plan H12). The same run can be watched, answered and stopped from any other terminal. */
+import { existsSync } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { readOwn, readProject } from "@harness/importers";
 import { BRAND } from "@harness/protocol";
 import { EFFORTS, PREFERENCES, type Preference, TASK_CLASSES } from "@harness/router";
 import type { AcceptanceCheck } from "@harness/runtime";
+import { OWN_TOOL_FLAGS } from "@harness/tools";
 import { type Given, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { Interrupted, UsageError } from "../errors.ts";
@@ -25,8 +27,19 @@ import {
 import { shortId } from "../runs.ts";
 import { beginText } from "../show/contract.ts";
 import { hung } from "../show/look.ts";
+import { withAdvisor } from "../team/advisor.ts";
 import { castFor } from "../team/cast.ts";
+import {
+  calledIn,
+  type Described,
+  describedIn,
+  fewerKinds,
+  goalOfCalled,
+  mustNotLeave,
+  withHelpers,
+} from "../team/described.ts";
 import { withOutside } from "../team/external-ready.ts";
+import { PLAN_WITH_HELP, PLAN_WITH_OPTIONS, planWith } from "../team/plan-with.ts";
 import { askedWay, needsParts, WAY_HELP, WAY_OPTIONS, wayText } from "../team/ways.ts";
 import { endOf } from "../work/again.ts";
 import { aimOf, readAim, writeAim } from "../work/aim.ts";
@@ -118,6 +131,7 @@ export const run: Command = {
     image: { type: "string" },
     ...BATCH_OPTIONS,
     ...WAY_OPTIONS,
+    ...PLAN_WITH_OPTIONS,
     ...WORKING_OPTIONS,
     ...BUDGET_OPTIONS,
   },
@@ -164,17 +178,21 @@ ${WORKING_HELP}
                       behind a switch, so they do not run either
 ${TOOLS_HELP}
 ${BATCH_HELP}
+${PLAN_WITH_HELP}
 ${WAY_HELP}`,
   run: (invocation) => {
     const { prefer, width } = setIn(setWordsOf(invocation.given));
     const { given, look } = invocation;
     if (prefer !== null && given.options.prefer !== undefined)
       throw new UsageError("--prefer and --set prefer say the same thing. Give one of them");
-    return start({
+    const all: Invocation = {
       ...invocation,
       ...(width === null ? {} : { look: { ...look, width } }),
       ...(prefer === null ? {} : { given: { ...given, options: { ...given.options, prefer } } }),
-    });
+    };
+    if (given.options["plan-with"] !== undefined) return planWith(all, start);
+    if (given.options.yes === true) throw new UsageError("--yes goes with --plan-with");
+    return start(all);
   },
 };
 
@@ -182,16 +200,31 @@ const setWordsOf = ({ options }: Given): readonly string[] =>
   (options.set ?? []) as readonly string[];
 
 async function start(invocation: Invocation): Promise<ExitCode> {
-  const { given, io, output, kernel, look } = invocation;
-  if (Object.keys(BATCH_OPTIONS).some((name) => given.options[name] !== undefined))
+  const { given: asTyped, io, output, kernel, look } = invocation;
+  if (Object.keys(BATCH_OPTIONS).some((name) => asTyped.options[name] !== undefined))
     return startBatch(invocation);
   // Only a try of a plugin says so: the option is not in the list of the command, so nobody types it.
-  const origin = given.options.origin === "test" ? ("test" as const) : undefined;
+  const origin = asTyped.options.origin === "test" ? ("test" as const) : undefined;
   // Only an editor says so, which knows its conversation by this ID before the first run is there.
-  const newSessionId = textOf(given, "conversation");
+  const newSessionId = textOf(asTyped, "conversation");
   const typed = await goalOf(invocation);
-  const image = await imageOf(given, io.cwd);
-  const found = await chooseProject(invocation, textOf(given, "project"), typed);
+  const image = await imageOf(asTyped, io.cwd);
+  const found = await chooseProject(invocation, textOf(asTyped, "project"), typed);
+  const file = await readModels(kernel.appHome);
+  // A trial measures the harness and not the helpers of the person, and a goal of somebody else calls none.
+  const isPlain = asTyped.options["all-off"] === true || asTyped.options.parts !== undefined;
+  const described = isPlain
+    ? []
+    : await describedIn({ appHome: kernel.appHome, project: found.ref, file });
+  const called = asTyped.options["no-attachments"] === true ? null : calledIn(typed, described);
+  const step = invocation.assigned?.step;
+  if (called !== null && step !== undefined)
+    throw new UsageError(
+      `@${called.name} does the task alone and with its own words, so nobody plans it: leave out --plan-with`,
+    );
+  const given = called === null ? asTyped : asCalled(asTyped, called);
+  const kinds = called === null ? kindsOf(given) : fewerKinds(called, kindsOf(given));
+  const hasServers = given.options["no-servers"] !== true && kinds === undefined;
   const isDetached = given.options.detach === true;
   const patienceMs = patienceOf(given, isDetached);
   const parts = await partsFolder(given, io.cwd);
@@ -218,14 +251,21 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     throw new UsageError(
       `there is no MCP server named ${unknown} here. See: ${BRAND.command} servers`,
     );
-  const { goal: words, from } = await spelledOut(
-    image === null ? typed : `${typed} ${nameWithAt(image, found.ref.root)}`,
-    { name: "project", root: found.ref.root, setup },
-    { name: "own", root: kernel.appHome, setup: own },
-    { none: whyNoServers(given), off: withoutServers },
-  );
+  const said = image === null ? typed : `${typed} ${nameWithAt(image, found.ref.root)}`;
+  const { goal: words, from } =
+    called !== null
+      ? { goal: goalOfCalled(said, called), from: called.path }
+      : await spelledOut(
+          said,
+          { name: "project", root: found.ref.root, setup },
+          { name: "own", root: kernel.appHome, setup: own },
+          { none: whyNoServers(given, hasServers), off: withoutServers },
+        );
   if (from !== null) output.note(look.quiet(`· the text is from ${from}`));
-  const file = await readModels(kernel.appHome);
+  if (called !== null && existsSync(join(found.ref.root, called.name)))
+    output.note(
+      look.warn(`! @${called.name} is the helper here. The file of this name is @./${called.name}`),
+    );
   const preference = preferenceIn(given, file.routing?.prefer);
   const effort = effortIn(given);
   const wantedSession = textOf(given, "session");
@@ -240,31 +280,33 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   if (brought?.root != null && brought.root !== found.ref.root) {
     if (given.options.project !== undefined)
       throw new UsageError(`this conversation belongs to ${brought.root}`);
-    const options = { ...given.options, project: brought.root, session: talk?.session_id };
-    return start({ ...invocation, given: { ...given, options, places: [typed] } });
+    const options = { ...asTyped.options, project: brought.root, session: talk?.session_id };
+    return start({ ...invocation, given: { ...asTyped, options, places: [typed] } });
   }
   const before =
     talk === null || brought !== null
       ? null
       : await earlier(system, talk.session_id, found.ref.project_id);
   const rows = await flagsFor(system, allOff);
-  if (before !== null) {
+  // The words of this step are ours, and the person has said already what it may do.
+  if (before !== null && step !== "work") {
     const usual = before.model ?? file.default ?? "";
     const modelId = usual.slice(usual.indexOf("/") + 1);
     const home = before.home ?? before.contract.project.root;
     // A project that the person has named is no question any more.
     const isNamed = given.options.project !== undefined;
     // What the person has typed counts, and not the text of a command that they call.
-    const said = await follow(invocation, { system, words: typed, home, isNamed, modelId, rows });
-    const next = nextOf(given, said, modeIn(before));
+    const heard = await follow(invocation, { system, words: typed, home, isNamed, modelId, rows });
+    const next = nextOf(asTyped, heard, modeIn(before));
     if (next !== null) return start({ ...invocation, given: { ...next, places: [typed] } });
   }
   const wanted = textOf(given, "model");
   const story = before === null ? null : await storyOf(system, before.contract.run_id);
+  if (called !== null && asTyped.options.model === undefined)
+    mustNotLeave(called, before !== null && story !== null && staysHere(before.contract, story));
 
   const mode = given.options.mode === undefined && before !== null ? modeIn(before) : modeOf(given);
   const scope = wordsOf(given.options.scope);
-  const kinds = kindsOf(given);
   const until = untilIn(given, mode);
   const goalTyped = textOf(given, "goal");
   const aim = goalTyped === undefined ? null : aimOf(goalTyped);
@@ -363,6 +405,12 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   });
   const { model } = one;
   mustBeUsable(model);
+  // The conversation goes on with its own model when a helper has done one task of it with another one, or another one has made the plan.
+  const isForOnce = called !== null && called.model !== null && asTyped.options.model === undefined;
+  const goesOnWith =
+    isForOnce || step === "plan"
+      ? { talkModel: before === null ? file.default : before.model }
+      : {};
   const effortWord = effort === undefined ? null : effortNote(model, effort);
   if (effortWord !== null) note(effortWord);
   const staysHome =
@@ -374,9 +422,11 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const localOnly = staysByModel || staysHome;
   const places = scope.length > 0 ? scope : (before?.scope ?? ["."]);
   // Several agents have no last answer of one of them, and none of them has the tool web.
-  const isForOne = form !== null || allOff.webNow === true;
+  const isForOne = form !== null || allOff.webNow === true || called !== null;
+  const canAsk = origin === undefined && isOn(OWN_TOOL_FLAGS.helper.flag_id, model.info.id, rows);
   const cast = await castFor({
-    ...{ chosen: one, file, localOnly, note, goesOn, goal, cwd: io.cwd },
+    ...{ file, localOnly, note, goesOn, goal, cwd: io.cwd },
+    chosen: canAsk ? withHelpers(one, described, { localOnly, routing: file.routing }) : one,
     given: isForOne ? { ...given, options: { ...given.options, single: true } } : given,
     isCommitted: kept.base !== null && kept.changed.length === 0,
     ...{ caps, signal: io.interrupted },
@@ -392,9 +442,15 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ),
   });
   const { way, planner } = all;
-  const { chosen, reviewer } = needsJudge({ mode, acceptance_checks: foreseen }, rows)
+  const judged = needsJudge({ mode, acceptance_checks: foreseen }, rows)
     ? await withReviewer({ ...all, file, localOnly, caps, note, signal: io.interrupted })
     : { ...all, reviewer: null };
+  const { reviewer } = judged;
+  // Several agents have no tool for it, and neither has a run that measures the harness.
+  const { chosen, advisor } =
+    way.plan === null && origin === undefined && !isPlain && mayAskAgents(kinds)
+      ? await withAdvisor({ ...judged, file, localOnly, caps, note, signal: io.interrupted })
+      : { ...judged, advisor: null };
   if (io.interrupted.aborted) throw new Interrupted("nothing was begun");
   // At a terminal the limits stand in the next line, with the rest of what the run may do.
   const atTerminal = io.stderr.isTTY === true;
@@ -432,7 +488,6 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   // Its files are in no commit, so they stay out of the way when the copy has to go again.
   const isReady =
     copy !== null && (await getReady(copy, { home, from: kept.ref.root }, aroundIn(invocation)));
-  const hasServers = !isWithoutServers(given);
   const outside = outsideTools((flag) => isOn(flag, model.info.id, rows));
   // Nobody sits at a trial, and what a test does is no work of a person.
   const wantsBrowser = origin === undefined && mode !== "plan" && outside.length > 0;
@@ -491,6 +546,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
         : { copy: { folder: copy.folder, branch: copy.branch, original: home } }),
       ...(origin === undefined ? {} : { origin }),
       ...(newSessionId === undefined ? {} : { newSessionId, surface: "acp" as const }),
+      ...goesOnWith,
     });
     return { grant, ...stood };
   };
@@ -519,6 +575,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     route: { routed: routedOf(one), tried: [one.choice.selected.route.routeId] },
     ...(planner === null ? {} : { planner }),
     ...(reviewer === null ? {} : { reviewer }),
+    ...(advisor === null ? {} : { advisor }),
     ...(parts === null ? {} : { parts }),
     ...(answerTo === null ? {} : { answerTo }),
     ...(form === null ? {} : { answerSchema: form.schema }),
@@ -528,6 +585,8 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...(origin === undefined ? {} : { origin }),
     ...(way.plan === null ? {} : { team: { plan: way.plan, choice: way.choice } }),
     ...(invocation.assigned?.asksNobody === true ? { asksNobody: true } : {}),
+    ...(called === null ? {} : { asHelper: called.name }),
+    ...goesOnWith,
   };
   if (atTerminal) output.note(beginText(grant.run.contract, project.branch, look));
   if (copy !== null)
@@ -674,16 +733,33 @@ function nameWithAt(place: string, root: string): string {
   return /^[\p{L}\p{N}._/-]+$/u.test(name) ? `@${name}` : `@"${name}"`;
 }
 
-/** `--web` searches with the service that the person has written into config/search.json. Without one there is nothing to search with, and that is said before anything begins. */
-const isWithoutServers = (given: Given): boolean =>
-  given.options["no-servers"] === true || kindsOf(given) !== undefined;
+/** A helper of a file has the model and the effort of its file, as long as the person has typed no other ones. One agent does such a task. */
+function asCalled(given: Given, { name, model, effort }: Described): Given {
+  if (!["single", null].includes(askedWay(given)))
+    throw new UsageError(
+      `@${name} does the task alone, so leave out the options for several agents`,
+    );
+  return {
+    ...given,
+    options: {
+      ...given.options,
+      ...(model === null || given.options.model !== undefined ? {} : { model }),
+      ...(effort === null || given.options.effort !== undefined ? {} : { effort }),
+    },
+  };
+}
+
+/** `--tools` can leave out the kind of tool with which another agent is asked. */
+const mayAskAgents = (kinds: ReturnType<typeof kindsOf>): boolean =>
+  kinds === undefined || kinds.includes("agent");
 
 /** Why a goal cannot name anything of a server. Null when it can. */
-function whyNoServers(given: Given): string | null {
-  if (isWithoutServers(given)) return "this run has no servers";
+function whyNoServers(given: Given, hasServers: boolean): string | null {
+  if (!hasServers) return "this run has no servers";
   return given.options["no-attachments"] === true ? "--no-attachments holds" : null;
 }
 
+/** `--web` searches with the service that the person has written into config/search.json. Without one there is nothing to search with, and that is said before anything begins. */
 async function webServiceOf(given: Given, appHome: string): Promise<void> {
   if (given.options.web !== true) return;
   if ((await readSearchFile(appHome)) === null)

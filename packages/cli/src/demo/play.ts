@@ -5,7 +5,6 @@ import { BRAND, type ContractTypes } from "@harness/protocol";
 import { expectedFiles, loadCassette } from "@harness/testkit";
 import { NotAvailable } from "../errors.ts";
 import { EXIT } from "../exit.ts";
-import { folderWordsOf } from "../work/folder-words.ts";
 import { Judge } from "./judge.ts";
 import type { Candidate, DemoReport, Step, Tokens } from "./report.ts";
 import { openScene, type Scene } from "./scene.ts";
@@ -76,11 +75,7 @@ async function playOne(name: Candidate["name"], options: DemoOptions): Promise<P
     const isAsked = asked.exit === EXIT.personNeeded && names.every((at) => asked.err.includes(at));
     const chosen = await say(["run", TASK, "--mode", "accept-edits"], "~", {
       isTerminal: true,
-      replies: [
-        ["Which one?", String(names.indexOf("work/notes-api") + 1)],
-        // The project is new to this home, so its tests start only after a yes. It counts for the next run too, where nobody is asked.
-        [folderWordsOf("en").question, "y"],
-      ],
+      replies: [["Which one?", String(names.indexOf("work/notes-api") + 1)]],
     });
     const cwd = scene.world.projects.workNotes.root;
     const again = await say(["run", "--continue", FOLLOW_UP], "~/work/notes-api", { cwd });

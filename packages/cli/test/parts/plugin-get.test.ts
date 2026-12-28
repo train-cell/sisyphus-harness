@@ -284,6 +284,13 @@ describe("plugin updates and plugin update", () => {
       const same = await updates();
       expect(same.plugins).toMatchObject([{ id: ID, in_use: "1.0.0", step: "same" }]);
       expect(place.asked.filter((line) => line.startsWith("POST")).length).toBeLessThan(2);
+      place.asked.length = 0;
+      const nothing = await shop.cli(["plugin", "update", ID]);
+      expect([nothing.exit, inOne(nothing.out)], nothing.err).toEqual([
+        0,
+        expect.stringContaining(`${ID} is as it lies there: commit `),
+      ]);
+      expect(place.asked.filter((line) => line.startsWith("POST")).length).toBeLessThan(2);
       place.holds({ ...hub({ [ID]: first() }), "README.md": "words\n" });
       const other = await shop.cli(["plugin", "updates"]);
       expect(other.out).toContain("this plugin has not changed");

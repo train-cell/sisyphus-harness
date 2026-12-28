@@ -4,7 +4,9 @@
  */
 import type { KernelClient } from "@harness/protocol";
 import {
+  type AdviceDesk,
   type AskDesk,
+  adviceTool,
   askTool,
   browserTool,
   type HelperDesk,
@@ -15,7 +17,9 @@ import {
   pastTool,
   recallTool,
   type ScheduleDesk,
+  type StepsDesk,
   scheduleTool,
+  stepsTool,
   type Tool,
   type WatchSearch,
   webTool,
@@ -33,8 +37,12 @@ export interface OwnToolsGiven {
   readonly isLocal: boolean;
   readonly flags: readonly FeatureFlag[];
   readonly system: Pick<KernelClient, "call">;
+  /** Null for a run that is a helper itself: its work is one question. */
+  readonly steps: StepsDesk | null;
   /** Null for a run that is a helper itself. */
   readonly helpers: HelperDesk | null;
+  /** Absent when the person has named nobody who gives advice. That is its switch, so it has no other one. */
+  readonly advice?: AdviceDesk | null;
   /** Null for a run that may not propose a job. */
   readonly calendar: ScheduleDesk | null;
   /** Null for a run that may have none. */
@@ -61,6 +69,7 @@ export class OwnTools {
     this.#memory = memoryProgramOf(appHome);
     const all: Readonly<Record<OwnTool, () => Tool | null>> = {
       ask: () => (asker === null ? null : askTool(asker)),
+      steps: () => (given.steps === null ? null : stepsTool(given.steps)),
       recall: () => recallTool(this.#memory, watchSearch),
       past: () => pastTool(this.#memory),
       note: () =>
@@ -79,10 +88,13 @@ export class OwnTools {
     const names = (Object.keys(all) as OwnTool[]).filter((name) =>
       isOn(OWN_TOOL_FLAGS[name].flag_id, modelId, flags),
     );
-    this.tools = names.flatMap((name) => {
-      const tool = all[name]();
-      return tool === null ? [] : [this.#counted(OWN_TOOL_FLAGS[name].flag_id, tool)];
-    });
+    this.tools = [
+      ...names.flatMap((name) => {
+        const tool = all[name]();
+        return tool === null ? [] : [this.#counted(OWN_TOOL_FLAGS[name].flag_id, tool)];
+      }),
+      ...(given.advice == null ? [] : [adviceTool(given.advice)]),
+    ];
   }
 
   /** How often each switch had a part in the run. */

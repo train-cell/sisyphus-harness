@@ -10,6 +10,7 @@ import { Composer } from "./composer.tsx";
 import { useLive } from "./context.ts";
 import { Icon, State } from "./icons.tsx";
 import { canRecord, type NoMicrophone, Recording, Refused } from "./recorder.ts";
+import { useTrusted } from "./trust.ts";
 import { base64Of } from "./wav.ts";
 import type { Words } from "./words.ts";
 
@@ -60,7 +61,10 @@ export function Voice({ talk, onSent }: { readonly talk: Talk; readonly onSent: 
 function Recorder({ talk }: { readonly talk: Talk }) {
   const { words, withdrawn, link } = useLive();
   const [phase, setPhase] = useState<Phase>("idle");
-  const [notice, setNotice] = useState<Notice | null>(canRecord() ? null : "needsHttps");
+  const trusted = useTrusted();
+  const mayRecord = canRecord() && trusted;
+  const [said, setNotice] = useState<Notice | null>(canRecord() ? null : "needsHttps");
+  const notice = trusted ? said : "untrusted";
   const [bars, setBars] = useState<readonly number[]>([]);
   const [seconds, setSeconds] = useState(0);
   const recording = useRef<Recording | null>(null);
@@ -199,7 +203,7 @@ function Recorder({ talk }: { readonly talk: Talk }) {
         type="button"
         className={isOn ? "talk is-on" : "talk"}
         // Never while it records: whoever holds it must be able to end it.
-        disabled={phase === "hearing" || (phase === "idle" && (link !== "online" || !canRecord()))}
+        disabled={phase === "hearing" || (phase === "idle" && (link !== "online" || !mayRecord))}
         aria-describedby="voice-how"
         onPointerDown={(event: PointerEvent<HTMLButtonElement>) => {
           if (event.button !== 0) return;

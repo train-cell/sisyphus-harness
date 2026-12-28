@@ -45,7 +45,10 @@ const get = (at: string | null = null, limits = SMALL, signal = never) =>
   fetched(here(), { at, company: { ca: [place.cert] }, signal, limits });
 const whyNot = (wish: Promise<unknown>) =>
   wish.then(
-    () => "it came",
+    (came) => {
+      (came as Partial<Fetched>).remove?.();
+      return "it came";
+    },
     (error: NotFetched) => error.why ?? String(error),
   );
 /** Nothing of a try stays on the disk. */
@@ -155,6 +158,9 @@ describe("what comes", () => {
     writeFileSync(join(home, "reference-transaction"), `#!/bin/sh\ntouch ${ran}\n`, {
       mode: 0o755,
     });
+    // curl looks for a password in this one by itself, for this host or for every host.
+    writeFileSync(join(home, ".netrc"), "default login me password word\n", { mode: 0o600 });
+    const named: unknown[] = [];
     // Before the settings are there, because the place of the test works with git too.
     place.holds({ "a.txt": "x\n" });
     const before = { HOME: process.env.HOME, GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL };
@@ -163,11 +169,14 @@ describe("what comes", () => {
     try {
       found = await get();
       expect(readFileSync(join(found.folder, "a.txt"), "utf8")).toBe("x\n");
-      place.instead = (_request, response) => {
+      place.instead = (request, response) => {
+        named.push(request.headers.authorization);
         response.writeHead(401, { "www-authenticate": 'Basic realm="x"' }).end();
         return true;
       };
       expect(await whyNot(get())).toBe("wants_password");
+      expect(named.length).toBeGreaterThan(0);
+      expect(named.filter((one) => one !== undefined)).toEqual([]);
       expect(existsSync(ran)).toBe(false);
     } finally {
       for (const [name, value] of Object.entries(before))
@@ -272,6 +281,28 @@ describe("what is not taken", () => {
     }
   });
 
+  it("a link through a link whose name is the same as its folder on this disk", async () => {
+    const outside = mkdtempSync(join(tmpdir(), "git-place-outside-"));
+    try {
+      place.holds({ "a.txt": "x\n" });
+      mkdirSync(join(place.work, "a"));
+      symlinkSync("/bin/sh", join(place.work, "a", "cat"));
+      symlinkSync(outside, join(place.work, "A-link"));
+      place.commit();
+      // In this folder is nothing but a link, so no file has made it before the other link comes.
+      const inside = place.git("rev-parse", "HEAD:a");
+      const link = place.git("rev-parse", "HEAD:A-link");
+      const odd = place.odd([`120000 blob ${link}\tA`, `040000 tree ${inside}\ta`]);
+      place.git("update-ref", "refs/heads/main", odd);
+      const isOne = existsSync(place.work.toUpperCase());
+      const end = await whyNot(get());
+      expect(readdirSync(outside)).toEqual([]);
+      expect(end).toBe(isOne ? "wrong_names" : "it came");
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
   it("two files whose names are one on this disk, or a name that leads out", async () => {
     place.holds({ "a.txt": "x\n" });
     const blob = place.git("rev-parse", "HEAD:a.txt");
@@ -296,6 +327,26 @@ describe("what is not taken", () => {
     await expect(wish).rejects.toThrow("ctrl-c");
     expect(left()).toEqual([]);
   });
+});
+
+it("ssh hands nothing on to the place: no agent with the keys, no screen, no port", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "ssh-of-"));
+  const before = process.env.PATH;
+  try {
+    writeFileSync(join(folder, "ssh"), `#!/bin/sh\necho "$@" >> ${folder}/words\nexit 255\n`, {
+      mode: 0o755,
+    });
+    process.env.PATH = `${folder}:${before}`;
+    const there = addressIn("ssh://git.example/hub.git");
+    if (there === null) return expect.unreachable("it is an address");
+    await whyNot(newestAt(there, { company: {}, signal: never }));
+    const words = readFileSync(join(folder, "words"), "utf8");
+    for (const one of ["ForwardAgent=no", "ForwardX11=no", "ClearAllForwardings=yes"])
+      expect(words).toContain(`-o ${one}`);
+  } finally {
+    process.env.PATH = before;
+    rmSync(folder, { recursive: true });
+  }
 });
 
 it("knows the newest commit of a place without any of its files", async () => {

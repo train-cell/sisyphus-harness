@@ -30,6 +30,9 @@ export function modeOf(given: Given): Mode {
   return mode;
 }
 
+/** As a person types it. */
+export const typedMode = (mode: Mode): string => mode.replaceAll("_", "-");
+
 type Kind = TaskContract["tool_classes"][number];
 
 /** The tools that stand in every run, with the kind of right that each one needs. */

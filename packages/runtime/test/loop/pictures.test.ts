@@ -8,6 +8,7 @@ import {
   type Picture,
   picturesOf,
   sentOf,
+  withoutOldest,
   withPictures,
 } from "../../src/loop/pictures.ts";
 
@@ -74,6 +75,36 @@ it("shows a model that does not see where the picture was, and reads no byte for
     { type: "text", text: "shot" },
     { type: "text", text: "[The picture is not shown: this model gets none.]" },
   ]);
+});
+
+it("lets the oldest pictures leave for good, with a line where each one stood, and touches nothing else", async () => {
+  const messages = [
+    user("δες", picture("a")),
+    result("shot", picture("b"), picture("c")),
+    user("και;"),
+    result("last", picture("d")),
+  ];
+  const before = JSON.stringify(messages);
+  const fewer = withoutOldest(messages, 2);
+  expect(names(fewer)).toEqual(["d", "c"]);
+  const line = { type: "text", text: expect.stringMatching(/^\[A picture stood here\./u) };
+  expect(fewer[0]).toMatchObject({ content: [{ type: "text", text: "δες" }, line] });
+  expect(fewer[1]).toMatchObject({ content: [{ type: "text", text: "shot" }, line] });
+  expect(fewer[2]).toBe(messages[2]);
+  expect(fewer[3]).toBe(messages[3]);
+  expect(JSON.stringify(messages)).toBe(before);
+  // What goes out later is what went out right after it: the beginning of a request does not change again.
+  expect(names(withoutOldest(fewer, 2))).toEqual(["d", "c"]);
+  expect(withoutOldest(fewer, 2)[0]).toBe(fewer[0]);
+  expect(names(withoutOldest(fewer, 0))).toEqual([]);
+});
+
+it("counts one that is not sent any more as gone too", () => {
+  const many = Array.from({ length: MOST_PICTURES + 2 }, (_, nth) =>
+    result(`shot ${nth}`, picture(`${nth}`)),
+  );
+  const fewer = withoutOldest(many, 3);
+  expect(fewer.filter((message) => picturesOf(message).length > 0)).toHaveLength(3);
 });
 
 it("keeps what a tool shows, and a result without a picture has no word about it", async () => {

@@ -10,16 +10,17 @@ export async function openAccount(
   system: Pick<KernelClient, "call">,
   run_id: string,
   goal: string,
+  { project_id = "harness", session_id = ACCOUNT_SESSION } = {},
 ): Promise<void> {
-  const project = { project_id: "harness", root: process.cwd(), display_name: "harness" };
+  const project = { project_id, root: process.cwd(), display_name: "harness" };
   await system.call("ledger.session_create", {
-    ...{ command_id: `${run_id}.session`, session_id: ACCOUNT_SESSION },
+    ...{ command_id: `${run_id}.session`, session_id },
     ...{ project_id: project.project_id, surface: "cron", mode: "ask", model_profile: "none" },
   });
   await system.call("run.submit", {
     command_id: `${run_id}.submit`,
     contract: contractOf({
-      ...{ run_id, session_id: ACCOUNT_SESSION, project, goal, mode: "ask" },
+      ...{ run_id, session_id, project, goal, mode: "ask" },
       ...{ editable_scope: [], tool_classes: [] },
     }),
   });

@@ -115,7 +115,13 @@ export {
 } from "./loop/lead-task.ts";
 export type { LimitWait } from "./loop/model-call.ts";
 export { NEAR_LIMIT, type NearLimit, NearTask } from "./loop/near-limits.ts";
-export type { Picture, ShownPicture } from "./loop/pictures.ts";
+export {
+  type Fewer,
+  fewerPictures,
+  type Picture,
+  type ShownPicture,
+  sentOf,
+} from "./loop/pictures.ts";
 export type {
   AcceptanceCheck,
   AnswerWatcher,
@@ -172,6 +178,7 @@ export {
   isEffort,
   type TakenEffort,
 } from "./providers/effort.ts";
+export { type HereAs, isLoopback, thisComputer, WRITE_IT_SO } from "./providers/this-computer.ts";
 export type { Effort, ModelInfo, Price, ProviderAdapter } from "./providers/types.ts";
 export {
   BYTES_PER_TOKEN,

@@ -14,6 +14,7 @@ import { EventLines } from "../show/events.ts";
 import { rowsText } from "../show/question.ts";
 import { receiptText } from "../show/receipt.ts";
 import { secondLookText } from "../show/team.ts";
+import { describedIn } from "../team/described.ts";
 import type { Around } from "../team/hands.ts";
 import { Helpers } from "../team/helpers.ts";
 import { lead } from "../team/lead.ts";
@@ -269,6 +270,11 @@ export async function oneRun(
   for (const text of model.notes) note(text);
   const { own } = around;
   if (folder.isOff) note(folderWordsOf(language).isOff);
+  // A trial and a baseline measure the harness, and not the helpers of the person.
+  const described =
+    job.allOff === true || job.parts !== undefined
+      ? []
+      : await describedIn({ appHome, project: contract.project, file: await readModels(appHome) });
   for (const { path, text } of [...setup.notes, ...own.notes]) note(`${path}: ${text}`);
   const history = await historyOf(system, job.grant.run, job);
 
@@ -298,7 +304,13 @@ export async function oneRun(
       snapshots: job.snapshots !== false,
       attachments: job.attachments !== false,
       ...(stage?.brought === undefined ? {} : { brought: stage.brought }),
-      helpers: (own) => new Helpers(own, { around, env: io.env, worker: model.name }),
+      helpers: (own) =>
+        new Helpers(own, {
+          ...{ around, env: io.env, worker: model.name, described },
+          advisor: job.advisor,
+        }),
+      ...(job.advisor === undefined ? {} : { advisor: job.advisor }),
+      ...(job.asHelper === undefined ? {} : { asHelper: job.asHelper }),
       goal: goalOf({ around, env: io.env, system, job }, model.name),
       ...(job.answerSchema === undefined ? {} : { answerSchema: job.answerSchema }),
       ...(history === null ? {} : { history }),

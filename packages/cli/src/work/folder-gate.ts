@@ -175,7 +175,18 @@ export async function folderWord(given: {
     acts.flatMap((act) => (act.kind === "server" && wordFor(act) === "no" ? [act.name] : [])),
   );
   const own = testsIn(acceptance_checks);
-  const said = wordFor(acts.find(({ kind, name }) => kind === "tests" && name === own));
+  const testsOfIt = (all: readonly Act[]) =>
+    all.find(({ kind, name }) => kind === "tests" && name === own);
+  // The task can work in a copy that was made from a commit, and other scripts can stand there than in the folder that the person has read.
+  const { root: copy } = contract.project;
+  // intentionally ignored: as above
+  const inCopy = copy === root ? acts : await actsOf(copy).catch((): readonly Act[] => []);
+  const [tests, starts] = [testsOfIt(acts), testsOfIt(inCopy)];
+  const said =
+    wordFor(tests) === "no"
+      ? "no"
+      : (wordFor(starts) ?? (starts === undefined ? null : saidOf(answered, copy, starts)));
+  const asks = starts?.sha256 === tests?.sha256 ? root : copy;
   const [toPerson, toRecord] = [folderWordsOf(language), folderWordsOf("en")];
   let once: Promise<string | null> | null = null;
   const gate: FolderGate = async (target, { verdict, rule_id }, approver, signal) => {
@@ -188,14 +199,15 @@ export async function folderWord(given: {
     once ??= approver
       .ask(
         {
-          ...{ contract, tool: "this folder", summary: toPerson.mayTests(target) },
+          ...{ contract, tool: "this folder" },
+          summary: [toPerson.mayTests(target), ...(starts?.what ? [starts.what] : [])].join("\n"),
           ...{ reason: toPerson.whyAsked, request: null, ring: null },
           ...{ answeredBy: "person", inKernel: false },
         },
         signal,
       )
       .then((given) =>
-        given.yes ? null : `${toRecord.whyAsked} (${given.reason}). ${toRecord.how(root)}`,
+        given.yes ? null : `${toRecord.whyAsked} (${given.reason}). ${toRecord.how(asks)}`,
       );
     return once;
   };

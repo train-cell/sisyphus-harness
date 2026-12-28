@@ -11,7 +11,7 @@ import { closeServers } from "../../../packages/bff/test/support/web.ts";
 import { Workshop } from "../../../packages/cli/test/support/workshop.ts";
 import { args, call, calls, says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
-import { phoneIn } from "./support/phone.ts";
+import { phoneIn, TRUSTING } from "./support/phone.ts";
 import { Stage, type Web } from "./support/stage.ts";
 
 const WHICH = { question: "Ποια βάση θέλεις;", choices: ["SQLite", "PostgreSQL"] };
@@ -69,7 +69,7 @@ test.describe("in the page", () => {
 });
 
 test.describe("on a phone", () => {
-  test.use({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 } });
+  test.use({ ...TRUSTING, viewport: { width: 390, height: 844 } });
   let lab: Lab;
   let server: Awaited<ReturnType<Lab["serve"]>>;
   const said: { readonly run_id: string; readonly text: string }[] = [];

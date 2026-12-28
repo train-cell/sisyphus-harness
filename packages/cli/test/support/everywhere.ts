@@ -48,11 +48,21 @@ export async function putEverywhere(shop: Workshop, word: string): Promise<Place
     "config/mcp.json",
     JSON.stringify({ mcpServers: { mine: { command: "x", args: [`--label=${word}`] } } }),
   );
-  // A rule of the person, and what they have said about a folder.
+  // A rule that no command of the fixture meets.
   own(
     "config/rules.toml",
-    `version = 1\npolicy_version = "1.0.0"\n[[command]]\nid = "no-probe"\ndecision = "deny"\nprefix = ["probe"]\nreason = "Όχι το ${word}"\nmatch = ["probe x"]\nnot_match = ["x probe"]\n`,
+    `version = 1
+policy_version = "1.0.0"
+[[command]]
+id = "by-hand"
+decision = "ask"
+prefix = ["no-such-program"]
+reason = "for ${word}"
+match = ["no-such-program x"]
+not_match = ["ls"]
+`,
   );
+  // What the person has said about a folder.
   const strange = join(home, "..", "strange");
   file(join(strange, "package.json"), JSON.stringify({ scripts: { test: `echo ${word}` } }));
   const refused = await shop.cli(["folders", "refuse", strange]);

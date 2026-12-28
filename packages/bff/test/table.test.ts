@@ -116,8 +116,7 @@ describe("Appendix C", () => {
   });
 
   it("no route of the table answers that it is missing, except the ones named here, each with its reason", () => {
-    // A route that answers `missing` says why, and what it waits for. Only the routes below may do so, and each with its reason. Today
-    // every route is built.
+    // A route that answers `missing` says why, and what it waits for. Only the routes below may do so, and each with its reason. None does now.
     const NAMED: Readonly<Record<string, string>> = {};
     const key = (entry: Pick<Entry, "method" | "path">) => `${entry.method} ${entry.path}`;
     const answering = TABLE.filter((entry) => entry.missing !== null);

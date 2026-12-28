@@ -32,6 +32,8 @@ like one of `servers add`. Nothing is fetched and nothing starts before a run as
   ([source](../../packages/importers/src/registry.ts)). For another kind you read why not, and what to do.
 - Such a file is the text of a stranger. One that names no exact version, another place for packages, an option or a variable that could bring another
   program, or a place in its address that leads elsewhere, is refused.
+- A server starts in the project, and `npx` would take its registry, its shell and even the program from files there. So the command has `--prefix=/`: a project of
+  somebody else does not decide which program it is. Write it too when you add a server with `npx` yourself.
 - What is missing is named all at once, with the words `--set NAME=` for each. A value that its people have fixed cannot be changed.
 - A server that needs a key is refused, and the key is not repeated.
 
@@ -62,6 +64,10 @@ like one of `servers add`. Nothing is fetched and nothing starts before a run as
 `run --without-server NAME` leaves one out of a single run, and can be given more than once. A server that is off is off for the whole task: for every
 agent of it, for another model that takes it over, and for `resume`.
 
+**A long call says how far it is**, when its server tells it: on the screen, in the output of `run` and on the page of the run you read a share, or a count when
+nobody has said the end, and the words of the server. A short call says nothing, and the longer one takes, the more rarely it speaks. The model gets none of
+these words, a phone gets only the numbers, and a server gets no more time by them than its limit.
+
 ## Sign in at a server
 
 A server with an address can want to know who you are. A run says so then, and goes on without it:
@@ -82,6 +88,7 @@ there within five minutes. For that time the program listens on `127.0.0.1`, on 
 - A run asks you before it connects, and the question says that it is with your sign-in: its tools can do there what you can. `/mcp again NAME` connects
   anew after a sign-in in the middle of a task, and then you are asked once more.
 - An address with `localhost` is written `127.0.0.1`: a name can lead anywhere.
+- A server on another computer may name no address of this one for its sign-in: the message would reach a program that listens only here.
 - Some places do not know this program and take no new one. Register it there by hand, and use `--client-id ID` and `--port N`, with
   `http://127.0.0.1:N/callback` as the address to which the page comes back. `--scope "WORDS"` asks for other rights than the server names.
   All three can stand in the file of the server too: `"oauth": { "clientId": "ID", "callbackPort": 8123, "scope": "WORDS" }`. A secret cannot.

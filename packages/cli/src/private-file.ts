@@ -8,7 +8,7 @@ import { UsageError } from "./errors.ts";
 import { lookAt } from "./look-at.ts";
 
 /** Nobody ever reads half of it, and only this user can read it. */
-export async function writePrivate(place: string, text: string): Promise<void> {
+export async function writePrivate(place: string, text: string | Uint8Array): Promise<void> {
   await mkdir(dirname(place), { recursive: true, mode: 0o700 });
   const part = `${place}.${randomBytes(6).toString("hex")}`;
   try {

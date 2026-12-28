@@ -38,7 +38,10 @@ const place = (around: Around = {}, text = ofWeather(), own: Record<string, stri
 };
 const FOLDERS = ["--set", "folder=/work/a", "--set", "folder=/work/b c"];
 const WRITTEN = {
-  ...{ command: "npx", args: ["-y", "@example/weather@1.0.2", "/work/a", "/work/b c"] },
+  ...{
+    command: "npx",
+    args: ["--prefix=/", "-y", "@example/weather@1.0.2", "/work/a", "/work/b c"],
+  },
   env: { LOG: "warn now" },
 };
 const QUESTION = "Add weather to config/mcp.json?";
@@ -49,7 +52,7 @@ describe("servers import", () => {
     const said = await at.run("server.json", ...FOLDERS);
     expect(said.exit, said.err).toBe(0);
     expect(said.err).toContain("io.example.people/weather 1.0.2");
-    expect(said.err).toContain("npx -y @example/weather@1.0.2 /work/a '/work/b c'");
+    expect(said.err).toContain("npx --prefix=/ -y @example/weather@1.0.2 /work/a '/work/b c'");
     expect(said.err).toContain("LOG='warn now'");
     expect(said.err).toContain("REGION: Where you are");
     expect(said.out).toContain("Nothing is started");
@@ -73,7 +76,7 @@ describe("servers import", () => {
     const without = await alone.run("server.json", ...FOLDERS);
     expect(without.exit).toBe(3);
     expect(without.err).toContain("--yes");
-    expect(without.err).toContain("npx -y @example/weather@1.0.2");
+    expect(without.err).toContain("npx --prefix=/ -y @example/weather@1.0.2");
     expect(existsSync(alone.file)).toBe(false);
     const piped = place({ input: ofWeather() });
     const said = await piped.run("-", ...FOLDERS, "--yes", "--name", "rain", "--json");

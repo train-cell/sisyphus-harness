@@ -398,14 +398,14 @@ const CHANGES: Readonly<Record<string, () => Wish | string | Promise<Wish>>> = {
     at: `/sessions/${placed.session_id}/fork`,
     ...{ body: { turn: 1, files: true }, status: 409 },
   }),
+  "POST /approvals/:id/approve": () => ({
+    at: `/approvals/${WORD}/approve`,
+    ...{ body: { expected_revision: 1, payload_sha256: NOBODY }, status: 409 },
+  }),
   "POST /approvals/:id/always": () => ({
     at: `/approvals/${WORD}/always`,
     body: { expected_revision: 1, payload_sha256: NOBODY, rule_sha256: NOBODY },
     status: 409,
-  }),
-  "POST /approvals/:id/approve": () => ({
-    at: `/approvals/${WORD}/approve`,
-    ...{ body: { expected_revision: 1, payload_sha256: NOBODY }, status: 409 },
   }),
   "POST /approvals/:id/deny": () => ({
     at: `/approvals/${WORD}/deny`,

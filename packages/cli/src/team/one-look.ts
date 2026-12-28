@@ -8,7 +8,7 @@ export type LookOptions = Pick<
   HandsOptions,
   "around" | "env" | "system" | "lead" | "worker" | "planner"
 > &
-  Partial<Pick<HandsOptions, "guard" | "tell" | "caps" | "until">>;
+  Partial<Pick<HandsOptions, "guard" | "tell" | "caps" | "until" | "kinds">>;
 
 /** Until when a run may work, or null without a limit. */
 export function endOf({ created_at, contract }: LookOptions["lead"]): number | null {
