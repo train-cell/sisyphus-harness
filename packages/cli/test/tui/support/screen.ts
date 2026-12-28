@@ -48,7 +48,7 @@ export function fakeDesk(said: string[]): FakeDesk {
       isBackground: false,
     },
     submit: async (text: string) => void said.push(`submit ${text}`),
-    answerAsked: async (words: string | null) => void said.push(`answers ${words}`),
+    answerAsked: async (words: string | null) => said.push(`answers ${words}`) > 0,
     queue: async (text: string) => void said.push(`queue ${text}`),
     dropGuess: () => undefined,
     stop: () => {

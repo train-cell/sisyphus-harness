@@ -125,7 +125,9 @@ function priceOf(cost: Fields | null, window: number, day: string): Priced | str
     if (tier !== null && size !== null && size < window && size > (above ?? 0))
       [taken, above] = [tier, size];
   }
-  const { input, output, cache_read = input } = taken;
+  const { input, output: written, cache_read = input, reasoning } = taken;
+  // What a model thinks is counted as written. A few providers ask more for it, and one price stands in the file.
+  const output = isAmount(written) && isAmount(reasoning) ? Math.max(written, reasoning) : written;
   if (!isAmount(input) || !isAmount(output) || !isAmount(cache_read))
     return "its price in the list is no price";
   if (input + output === 0)

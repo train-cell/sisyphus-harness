@@ -1,6 +1,6 @@
 # Gateways: the local API, webhooks and channels
 
-Other programs can give work to this computer in two ways: over an API in the form of the OpenAI API, and with signed webhooks. A third way, messages from a chat, has its core here and one channel, [WhatsApp](WHATSAPP.md), which has not been tried with a real phone yet. Everything is off until you switch it on, and everything listens on this computer only.
+Other programs can give work to this computer in two ways: over an API in the form of the OpenAI API, and with signed webhooks. A third way, messages from a chat, has its core here and one channel, [WhatsApp](WHATSAPP.md), which has not been tried with a real phone yet. A program of your own that shows its questions to a person has a guide of its own, [PROGRAMS.md](PROGRAMS.md). Everything here is off until you switch it on, and everything listens on this computer only.
 
 **Με λίγα λόγια.** Άλλα προγράμματα του υπολογιστή σου μπορούν να δώσουν εργασίες από ένα API στη μορφή του OpenAI και με υπογεγραμμένα webhooks. Όλα είναι κλειστά μέχρι να τα ανοίξεις εσύ με `sisyphus flags set gateway.api on` ή `sisyphus flags set gateway.webhooks on`, και μετά τα ξεκινάς με `sisyphus gateway`. Κάθε πρόγραμμα χρειάζεται δικό του κλειδί (`sisyphus gateway token ΟΝΟΜΑ`). Από το API δεν εγκρίνεται τίποτα: όταν μια εργασία χρειάζεται το «ναι» σου, το λέει στην απάντησή της στα ελληνικά, και το δίνεις εσύ με `sisyphus approve`.
 

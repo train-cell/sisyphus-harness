@@ -135,6 +135,18 @@ describe("models prices", () => {
     expect(modelIn(at.appHome, "small")?.price?.input_per_mtok).toBe(2);
   });
 
+  it("takes the price of thinking for an answer when it is the higher one, because both are counted as written", async () => {
+    const thinks = { input: 0.4, output: 1.2, reasoning: 4, cache_read: 0.08 };
+    const at = place([provider("openai", "https://api.openai.com/v1", model("a"), model("b"))], {
+      openai: {
+        models: { ...listed("a", thinks), ...listed("b", { ...thinks, reasoning: 1 }) },
+      },
+    });
+    expect((await ask(at, "--yes")).exit).toBe(0);
+    expect(modelIn(at.appHome, "a")?.price?.output_per_mtok).toBe(4);
+    expect(modelIn(at.appHome, "b")?.price?.output_per_mtok).toBe(1.2);
+  });
+
   it("writes no price of nothing over a price, and says which models it does not know", async () => {
     const own = provider("home", "http://127.0.0.1:1234/v1", model("local", { price: null }));
     const at = place(

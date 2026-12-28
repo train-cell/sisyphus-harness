@@ -654,6 +654,8 @@ describe("a file that git ignores", () => {
     await promisify(execFile)("git", ["init", "-q"], { cwd: h.root });
     await writeFile(join(h.root, ".gitignore"), `${LOCAL}\n`);
     await writeFile(join(h.root, LOCAL), "mine");
+    // The clock of some disks moves in steps, and the file is there before anything begins.
+    await new Promise((done) => setTimeout(done, 20));
     return h;
   }
 
@@ -670,6 +672,53 @@ describe("a file that git ignores", () => {
     const h = await ignoring();
     await change(h, 1, "c1", () => writeFile(join(h.root, LOCAL), "by a server"), [], ["a.txt"]);
     expect((await planOf(h)).actions).toEqual([]);
+  });
+
+  it.each<[string, (h: Harness) => Promise<void>, string]>([
+    ["the list of git", (h) => writeFile(join(h.root, ".gitignore"), "other\n"), "mine"],
+    ["the repository", (h) => rm(join(h.root, ".git"), { recursive: true }), "mine"],
+    [
+      "the list and the file",
+      async (h) => {
+        await writeFile(join(h.root, ".gitignore"), "other\n");
+        await writeFile(join(h.root, LOCAL), "by the command");
+      },
+      "by the command",
+    ],
+  ])(
+    "was there before a command that changes %s, so no rewind takes it away",
+    async (_, work, left) => {
+      const h = await ignoring();
+      await writeFile(join(h.root, "a.txt"), "one");
+      await change(h, 1, "c1", async () => {
+        await work(h);
+        await writeFile(join(h.root, "made.txt"), "new");
+        await rename(join(h.root, "a.txt"), join(h.root, "moved.txt"));
+      });
+      await back(h);
+      expect(await textOf(join(h.root, LOCAL))).toBe(left);
+      // What the command has made and moved is as before all the same.
+      expect(await exists(join(h.root, "made.txt"))).toBe(false);
+      expect(await exists(join(h.root, "moved.txt"))).toBe(false);
+      expect(await textOf(join(h.root, "a.txt"))).toBe("one");
+    },
+  );
+
+  it("only since the command, is not gone for that: it stays, or comes back as it was", async () => {
+    const h = await ignoring();
+    await writeFile(join(h.root, "a.txt"), "one");
+    await writeFile(join(h.root, "same.txt"), "same");
+    await change(h, 1, "c1", async () => {
+      await writeFile(join(h.root, ".gitignore"), "*.txt\n");
+      await writeFile(join(h.root, "a.txt"), "two");
+    });
+    expect((await planOf(h)).actions.map(({ path }) => path).sort()).toEqual([
+      ".gitignore",
+      "a.txt",
+    ]);
+    await back(h);
+    expect(await textOf(join(h.root, "a.txt"))).toBe("one");
+    expect(await textOf(join(h.root, "same.txt"))).toBe("same");
   });
 
   it("is one file under every spelling, and one that git has is not there twice", async () => {
@@ -907,6 +956,32 @@ describe("what is read of a project", () => {
     try {
       const tree = await work.look();
       expect([...(tree?.keys() ?? [])].sort()).toEqual([".gitignore", "a.txt"]);
+    } finally {
+      await work.close();
+    }
+  });
+
+  it("a project whose git never answers: the files are looked for without it, and it is ended", async () => {
+    const h = await setup();
+    const { root } = h;
+    const git = promisify(execFile);
+    await git("git", ["init", "-q"], { cwd: root });
+    await writeFile(join(root, "a.txt"), "one");
+    // Git reads this settings file for every question, and waits for somebody to write into it.
+    const pipe = join(root, ".git", "never");
+    await git("mkfifo", [pipe]);
+    await writeFile(join(root, ".git", "config"), "[include]\n\tpath = never\n");
+    const work = new WorkTree(root, h.scratch, undefined, 300);
+    try {
+      const tree = await work.look();
+      expect([...(tree?.keys() ?? [])]).toEqual(["a.txt"]);
+      const { stdout } = await git("ps", ["-axo", "args="]);
+      expect(stdout.split("\n").filter((line) => line.includes(`-C ${root} `))).toEqual([]);
+      // It is not asked again, so a run waits for it once, and both of its looks are of one kind.
+      await writeFile(join(root, ".git", "config"), "");
+      await writeFile(join(root, ".git", "info", "exclude"), "b.txt\n");
+      await writeFile(join(root, "b.txt"), "two");
+      expect([...((await work.look()) ?? new Map()).keys()]).toEqual(["a.txt", "b.txt"]);
     } finally {
       await work.close();
     }

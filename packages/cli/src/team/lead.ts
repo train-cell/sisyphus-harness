@@ -188,7 +188,7 @@ async function stageOf(
     worktree_path === root && repo_root !== root && git_branch?.startsWith(`${BRAND.command}/`);
   if (isOurs === true && git_branch !== null && repo_root !== null) {
     const ready = await readyIn(appHome, repo_root, root, env);
-    return new Stage(root, git_branch, fillerFor(appHome, repo_root, note, ready));
+    return new Stage(root, git_branch, fillerFor({ appHome, env, note }, repo_root, ready));
   }
   if (way !== null && needsParts(way))
     throw new NotAvailable(

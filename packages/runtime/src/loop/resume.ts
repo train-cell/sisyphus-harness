@@ -91,11 +91,16 @@ export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<
       started.add(Number(payload.call));
     } else if (event.event_type === "tool_result") {
       const message = await kept<ToolResultMessage>(store, event);
-      // A result goes into the conversation only for the call at its place in the open answer, and only when it names that call. Any
-      // other one is a broken record, and a provider would refuse the request for it.
+      // A result counts only for the call at its place in the open answer, when it names that call and is the first one of it. Any other
+      // one is a broken record, and a provider would refuse the request for it.
       const place = Number(payload.call);
-      if (answer !== null && callsIn(answer)[place]?.id === message.toolCallId)
-        answered.set(place, message);
+      if (
+        answer === null ||
+        answered.has(place) ||
+        callsIn(answer)[place]?.id !== message.toolCallId
+      )
+        continue;
+      answered.set(place, message);
       results.push({
         turn: Number(payload.turn),
         message,
@@ -144,8 +149,7 @@ export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<
       if (near !== null) nearLimits.push(near);
     }
   }
-  const calls = answer?.content.filter((part) => part.type === "toolCall") ?? [];
-  const unanswered = calls
+  const unanswered = (answer === null ? [] : callsIn(answer))
     .map((call, index) => ({
       index,
       id: call.id,

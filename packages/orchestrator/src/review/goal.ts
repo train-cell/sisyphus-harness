@@ -1,12 +1,17 @@
 /**
  * The end condition of a person as a list of checks (plan §7.6): "tests first and a model second". A part that says a command, the tests or a
- * file becomes a fixed check. Only what is left over is judged by a model, last, and what that one says is an opinion.
+ * file becomes a fixed check. Only what is left over is judged by a model, last, and what that one says is an opinion. Each part has a state of
+ * its own, and the condition is met when all of them hold.
  */
 import type { AcceptanceCheck } from "@harness/runtime";
 import { oneLine } from "@harness/tools";
 
-/** The check that a model decides. There is never a second one. */
+/** The check that a model decides. Of several each one has a number after it, and one question asks for all of them. */
 export const OPINION = "goal-opinion";
+export const isOpinion = (check_id: string): boolean =>
+  check_id === OPINION || check_id.startsWith(`${OPINION}-`);
+/** So many parts have a state of their own. Whoever writes more of them gets one answer for all. */
+const MOST_OPINIONS = 8;
 export const GOAL_TESTS = "goal-tests";
 
 const PASSES =
@@ -118,16 +123,15 @@ export function goalChecks(condition: string, tests: string | null): AcceptanceC
               "The tests of the project pass, and nobody has changed the ones that were there",
           },
         ];
-  const left =
-    open.length === 0
-      ? []
-      : [
-          {
-            ...{ check_id: OPINION, kind: "model" as const },
-            // Between two parts stood at least one sign, so this is never longer than the condition and nothing has to be cut.
-            target: open.join("\n").toWellFormed(),
-            description: "A model that has not done the work finds the rest of your condition met",
-          },
-        ];
+  const isEach = open.length > 1 && open.length <= MOST_OPINIONS;
+  // Between two parts stood at least one sign, so all of them are never longer than the condition and nothing has to be cut.
+  const parts = isEach || open.length === 0 ? open : [open.join("\n")];
+  const left = parts.map((part, at) => ({
+    ...{ check_id: isEach ? `${OPINION}-${at + 1}` : OPINION, kind: "model" as const },
+    target: part.toWellFormed(),
+    description: isEach
+      ? "A model that has not done the work finds this part of your condition met"
+      : "A model that has not done the work finds the rest of your condition met",
+  }));
   return [...fixed, ...inOrder, ...own, ...left].map((check) => ({ ...check, required: true }));
 }

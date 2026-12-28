@@ -3,8 +3,9 @@
  * test decides whether somebody answers. The real one is in packages/cli/test/own-ask.test.ts.
  */
 import { describe, expect, it } from "vitest";
+import { toolSearchTool } from "../src/core/tool-search.ts";
 import { type AskDesk, askTool, MOST_ASKS } from "../src/own/ask.ts";
-import type { ActContext, CallContext } from "../src/tool.ts";
+import { type ActContext, type CallContext, limitsOf } from "../src/tool.ts";
 
 const context = { signal: new AbortController().signal } as unknown as CallContext;
 const CALL = { question: "Ποια βάση;", choices: ["SQLite", "PostgreSQL"] };
@@ -65,6 +66,30 @@ describe("a question of the model", () => {
     expect([ok, code]).toEqual([false, "ERR_ASKED_ENOUGH"]);
     expect(text).toMatch(/your own judgement/);
     expect(asked).toHaveLength(MOST_ASKS);
+  });
+
+  it("that nobody could see, because words of the person waited, counts for none", async () => {
+    const { tool, asked } = deskOf("earlier");
+    for (let at = 0; at <= MOST_ASKS; at += 1) {
+      const { ok, text } = await said(tool);
+      expect(ok).toBe(true);
+      expect(text).toMatch(/had written before/);
+      expect(text).not.toMatch(/number/);
+    }
+    expect(asked).toHaveLength(MOST_ASKS + 1);
+  });
+
+  it("comes from the model and not from a script, which could not read the answer", async () => {
+    const { tool, asked } = deskOf("answered");
+    const script = { ...context, reader: "script" } as CallContext;
+    await expect(tool.prepare(CALL, script, [])).rejects.toThrow(/a script cannot read the answer/);
+    expect(asked).toEqual([]);
+  });
+
+  it("waits as long when it is called through tool_search", () => {
+    const { tool } = deskOf("answered");
+    const through = toolSearchTool(null as never, true, 16_384);
+    expect(limitsOf(through).timeoutMs).toBeGreaterThan(limitsOf(tool).timeoutMs);
   });
 
   it.each([

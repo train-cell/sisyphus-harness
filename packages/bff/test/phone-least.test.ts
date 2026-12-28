@@ -227,6 +227,7 @@ describe("the events that a phone follows", () => {
     await status({ phase: "steered", note: "HIDDEN-steered" });
     // The model asks the person, and a phone is where the person may be.
     await status({ phase: "asks", question: "Which one?", choices: ["red"], by: "HIDDEN-by" });
+    await status({ phase: "asks_over", answer: "HIDDEN-answer" });
     await status({ phase: "retry", reason: "rate_limit", drop_text: true, rule: "HIDDEN-rule" });
     await status({ phase: "near_limit", limit: "day", percent: 71, spent: 7.25, most: 4_321 });
     await worker.event({
@@ -256,7 +257,7 @@ describe("the events that a phone follows", () => {
         // The numbers by themselves: the ID of a command or a time can have the same digits in it.
         expect(text).not.toMatch(/HIDDEN-|(?<![\w.:-])(?:7\.25|4321)(?![\w.-])|"use"/u);
         // The parts from which its page is drawn are there.
-        const questions = ["Which one?", "red"];
+        const questions = ["Which one?", "red", "asks_over"];
         const calls = ["read notes.md", "ERR_TOOL", "tests", "rate_limit"];
         for (const part of ["the last word", ...calls, ...questions])
           expect(text, part).toContain(part);

@@ -52,6 +52,37 @@ it("goes to the run in the words of its choice, also when these look like a comm
   expect(at.lines.at(-1)).toBe("receipt: succeeded");
 });
 
+it("that is answered after the task has ended begins no task and leaves nothing that waits", async () => {
+  const { at, running } = await asked();
+  await at.desk.answerAsked("PostgreSQL");
+  await running;
+  const tasks = at.of("receipt").length;
+  for (const late of ["PostgreSQL", null]) {
+    expect(await at.desk.answerAsked(late)).toBe(true);
+    expect(at.view.waiting).toEqual([]);
+  }
+  expect(at.lines.at(-1)).toContain("could read your answer");
+  expect([at.desk.task, at.of("receipt").length]).toEqual([null, tasks]);
+  const { runs } = await shop.at.system.call("run.list", {
+    session_id: at.desk.sessionId ?? "",
+    limit: 10,
+  });
+  expect(runs).toHaveLength(1);
+});
+
+it("that is answered in the moment in which the task ends leaves nothing that waits either", async () => {
+  const { at, running } = await asked();
+  const run_id = at.view.runId ?? "";
+  await shop.at.owner.call("run.cancel", { command_id: "cancel-of-the-test", run_id });
+  expect(await at.desk.answerAsked("PostgreSQL")).toBe(true);
+  await running;
+  const { runs } = await shop.at.system.call("run.list", {
+    session_id: at.desk.sessionId ?? "",
+    limit: 10,
+  });
+  expect([runs.length, at.view.waiting]).toEqual([1, []]);
+});
+
 it("without an answer lets the run go on, which hears that it gets none", async () => {
   const { at, running, heard } = await asked();
   await at.desk.answerAsked(null);

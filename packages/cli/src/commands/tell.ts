@@ -7,6 +7,7 @@ import { EXIT } from "../exit.ts";
 import { readAll } from "../io.ts";
 import { idIn } from "../names.ts";
 import { isNoTask, shortId } from "../runs.ts";
+import { choiceOf, openAsk } from "../show/asked.ts";
 import { hung } from "../show/look.ts";
 import { sessionNamed } from "../show/talk.ts";
 import { refuseJobTalk } from "../work/begin.ts";
@@ -27,8 +28,9 @@ export const tell: Command = {
 had typed them where the task is shown. With - they come from a pipe.
 /NAME stands for a text of the project or your own, and @FILE for a file, as in the line of the screen.
 
-They are words and no more: they allow nothing, and no question of the rules is answered by them (approve, deny). When nobody works in the
-conversation, or several agents do its task, nothing is sent, and you read how to go on.`,
+When the model has asked you something, WORDS are the answer, and the number of a choice means that choice. They are words and no more: they allow
+nothing, and no question of the rules is answered by them (approve, deny). When nobody works in the conversation, or several agents do its
+task, nothing is sent, and you read how to go on.`,
   async run(invocation) {
     const { given, kernel, output, look } = invocation;
     const [typed = "", ...places] = given.places;
@@ -46,7 +48,10 @@ conversation, or several agents do its task, nothing is sent, and you read how t
     // The same as the line of the screen does: `/name` and `@file` are spelled out.
     const { goal, from } = await spelledIn(text, contract.project.root, kernel.appHome);
     const said = from === null ? text : goal.slice(text.length).trim();
-    const message_id = await sendTo(system, { session_id, run_id }, said);
+    // A number means a choice only while a question with choices stands there.
+    const open = await openAsk(system, run_id);
+    const words = open === null ? said : choiceOf(open, said);
+    const message_id = await sendTo(system, { session_id, run_id }, words);
     output.result({ session_id, run_id, message_id }, () =>
       hung(
         `${look.good("✓")} ${shortId({ run_id })} reads this after the call that is at work now. See it with: ${BRAND.command} watch ${shortId({ run_id })}`,

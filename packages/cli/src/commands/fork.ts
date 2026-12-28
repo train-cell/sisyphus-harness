@@ -156,7 +156,10 @@ async function withFiles(
   const changed =
     first === undefined ? [] : logOf(records, { session: session_id, run: first.runId }).paths;
   const { copy, notes } = await fullCopy(
-    { appHome: kernel.appHome, env: io.env, signal: io.interrupted },
+    {
+      ...{ appHome: kernel.appHome, env: io.env, signal: io.interrupted },
+      tell: (text) => output.note(look.quiet(`· ${text}`)),
+    },
     project,
     shortId({ run_id: newRunId() }),
   );

@@ -4,75 +4,53 @@
  * `$APP_HOME/config/copies.json` and never in the project, because that one can be written by a stranger. The bytes are shared as long as nobody
  * changes them, where the disk can do that; what a run changes in its copy changes nothing in the project.
  */
-import { constants, type Stats } from "node:fs";
-import { cp, lstat, mkdir, readFile } from "node:fs/promises";
-import { dirname, join, posix } from "node:path";
+import { lstat, mkdir, readFile } from "node:fs/promises";
+import { join, posix } from "node:path";
 import { gitIn } from "@harness/context";
-import { isPrivateFile } from "@harness/importers";
 import type { Filler } from "@harness/orchestrator";
 import { BRAND } from "@harness/protocol";
-import { messageOf } from "../cause.ts";
-import { Interrupted, UsageError } from "../errors.ts";
-import { ownSettings, writePrivate } from "../private-file.ts";
+import { codeOf, messageOf } from "../cause.ts";
+import { Interrupted } from "../errors.ts";
+import { count } from "../show/look.ts";
+import { bringTree } from "./bring-tree.ts";
 import { type Copy, copyFor, dropFilled, GIT_LIMIT_MS } from "./copy.ts";
+import { type Env, readCopies } from "./copy-names.ts";
 import type { FoundProject } from "./project.ts";
 import { copyCommand } from "./ready-file.ts";
 
-export const COPIES_FILE = "config/copies.json";
-const MOST_BYTES = 1 << 20;
-const MOST_PATHS = 50;
+const MOST_NAMED = 3;
 
-type Env = Readonly<Record<string, string | undefined>>;
+const KNOWN_TO_GIT = "git does not leave it out";
+/** So many places are one question. */
+const AT_ONCE = 200;
 
-/** From the folder of a project to the names that its copies get. */
-export type Copies = Readonly<Record<string, readonly string[]>>;
-
-export async function readCopies(appHome: string): Promise<Copies> {
-  const found = (await ownSettings(appHome, COPIES_FILE, MOST_BYTES)) ?? {};
-  for (const [root, names] of Object.entries(found)) {
-    if (!Array.isArray(names) || !names.every((name) => typeof name === "string"))
-      throw new UsageError(`${COPIES_FILE} cannot be read: "${root}" has no list of names`);
-    for (const name of names) nameIn(name);
-  }
-  return found as Copies;
-}
-
-/** A place inside of the project, as git writes it. */
-export function nameIn(typed: string): string {
-  const name = posix.normalize(typed.trim()).replace(/\/+$/u, "");
-  const parts = name.split("/");
-  if (name === "" || name === "." || posix.isAbsolute(name) || parts.includes(".."))
-    throw new UsageError(`"${typed}" is no place inside of the project`);
-  if (parts.some((part) => part.toLowerCase() === ".git"))
-    throw new UsageError("what git keeps of a project is never copied by hand");
-  if (isPrivateFile(name))
-    throw new UsageError(
-      `"${typed}" has the name of a file with keys, and a copy gets none. A command of a run could not read it either`,
-    );
-  return name;
-}
-
-export async function setCopies(
-  appHome: string,
+/**
+ * Those of the places that git does not leave out in this folder, and why. Whatever it does not leave out is in the commit, or a change that nobody
+ * should lose sight of. A folder that is not there yet needs a slash at its end.
+ */
+async function knownToGit(
   root: string,
-  names: readonly string[],
-): Promise<void> {
-  if (names.length > MOST_PATHS)
-    throw new UsageError(`a project has at most ${MOST_PATHS} such names`);
-  const { [root]: _, ...others } = await readCopies(appHome);
-  const next = names.length === 0 ? others : { ...others, [root]: [...names] };
-  await writePrivate(join(appHome, COPIES_FILE), `${JSON.stringify(next, null, 2)}\n`);
-}
-
-/** Whether git leaves this out. Whatever it does not leave out is in the commit, or a change that nobody should lose sight of. */
-async function isIgnored(root: string, place: string): Promise<boolean> {
-  try {
-    await gitIn(root)(["check-ignore", "--quiet", "--", place]);
-    return true;
-  } catch {
-    // intentionally ignored: git says no with an exit code, and a git that cannot answer brings nothing
-    return false;
-  }
+  places: readonly string[],
+): Promise<ReadonlyMap<string, string>> {
+  const known = new Map<string, string>();
+  const ask = async (some: readonly string[]): Promise<void> => {
+    try {
+      const said = new Set((await gitIn(root)(["check-ignore", "--", ...some])).split("\n"));
+      if (some.length === 1) return;
+      const others = some.filter((place) => !said.has(place));
+      // Git writes a strange name with quotes. Alone it needs no reading.
+      if ([...said].some((one) => one.startsWith('"'))) for (const one of others) await ask([one]);
+      else for (const one of others) known.set(one, KNOWN_TO_GIT);
+    } catch (error) {
+      const { code, stderr } = error as { code?: unknown; stderr?: unknown };
+      // With 1 git says no to all of them. Everything else is no answer, for example because a link of the commit stands above one place.
+      const why = code === 1 ? KNOWN_TO_GIT : String(stderr ?? messageOf(error)).trim();
+      if (code !== 1 && some.length > 1) for (const one of some) await ask([one]);
+      else for (const place of some) known.set(place, why);
+    }
+  };
+  for (let at = 0; at < places.length; at += AT_ONCE) await ask(places.slice(at, at + AT_ONCE));
+  return known;
 }
 
 /** What git leaves out in a project, a whole folder as one name. */
@@ -92,12 +70,12 @@ export interface Places {
 export async function placesOf(root: string, names: readonly string[]): Promise<Places> {
   const found = new Set<string>();
   const missing: Record<string, string> = {};
-  const all = names.some((name) => !name.includes("/")) ? await leftOutIn(root) : [];
+  const all = new Set(names.some((name) => !name.includes("/")) ? await leftOutIn(root) : []);
   for (const name of names) {
     const at = name.includes("/")
       ? [name]
-      : [name, ...all.filter((one) => posix.basename(one) === name)];
-    const why = await Promise.all(at.map((place) => whyNot(root, place)));
+      : [name, ...[...all].filter((one) => posix.basename(one) === name)];
+    const why = await Promise.all(at.map((place) => whyNot(root, place, all.has(place))));
     const good = at.filter((_, index) => why[index] === null);
     for (const place of good) found.add(place);
     if (good.length === 0) missing[name] = why[0] ?? "it is not there";
@@ -106,11 +84,11 @@ export async function placesOf(root: string, names: readonly string[]): Promise<
 }
 
 /** What stands in the way of bringing it, or null. */
-async function whyNot(root: string, place: string): Promise<string | null> {
+async function whyNot(root: string, place: string, isLeftOut = false): Promise<string | null> {
   const seen = await lstat(join(root, place)).catch(() => null); // intentionally ignored: null says that it is not there
   if (seen === null) return "it is not there";
   if (!seen.isDirectory() && !seen.isFile()) return "it is a link or no file";
-  return (await isIgnored(root, place)) ? null : "git does not leave it out";
+  return isLeftOut ? null : ((await knownToGit(root, [place])).get(place) ?? null);
 }
 
 /** Brings these places from one folder into another one. It says what could not come, and nobody waits in vain: the work goes on without it. */
@@ -123,19 +101,13 @@ export async function bringInto(
   const notes: string[] = [];
   for (const place of places) {
     try {
-      await mkdir(dirname(join(to, place)), { recursive: true });
-      await cp(join(from, place), join(to, place), {
-        // What the commit has of it counts more.
-        ...{ recursive: true, force: false },
-        // A link stays as it is: one that is relative leads into the copy, and one that is not leads where a run may not write.
-        verbatimSymlinks: true,
-        mode: constants.COPYFILE_FICLONE,
-        filter: async (one) => {
-          signal?.throwIfAborted();
-          const { isFile, isDirectory, isLink } = kindOf(await lstat(one));
-          return isFile || isDirectory || isLink;
-        },
-      });
+      await folderFor(to, place);
+      const { keys, failed } = await bringTree({ from, to }, place, signal);
+      if (keys.length > 0)
+        notes.push(
+          `the copy does not have ${count(keys.length, "file")} of ${place} with the names of keys: ${some(keys)}`,
+        );
+      if (failed.length > 0) notes.push(`the copy does not have all of ${place}: ${some(failed)}`);
     } catch (error) {
       signal?.throwIfAborted();
       notes.push(`the copy does not have all of ${place}: ${messageOf(error)}`);
@@ -144,32 +116,52 @@ export async function bringInto(
   return notes;
 }
 
-/** The socket of a program that still works is nothing that can be copied. */
-const kindOf = (seen: Stats) => ({
-  isFile: seen.isFile(),
-  isDirectory: seen.isDirectory(),
-  isLink: seen.isSymbolicLink(),
-});
-
-export interface Filled {
-  readonly places: readonly string[];
-  readonly notes: readonly string[];
+/** Makes the folders above a place. Where the commit of the copy has a link instead, somebody would write through it to anywhere. */
+async function folderFor(to: string, place: string): Promise<void> {
+  const parts = place.split("/").slice(0, -1);
+  for (const [index] of parts.entries()) {
+    const above = parts.slice(0, index + 1).join("/");
+    const seen = await lstat(join(to, above)).catch((error: unknown) => {
+      if (codeOf(error) === "ENOENT") return null;
+      throw error;
+    });
+    if (seen === null) await mkdir(join(to, above));
+    else if (!seen.isDirectory()) throw new Error(`${above} is no folder there`);
+  }
 }
 
+const some = (texts: readonly string[]): string => {
+  const more = texts.length - MOST_NAMED;
+  const first = [...texts].sort().slice(0, MOST_NAMED).join(", ");
+  return more > 0 ? `${first} and ${more} more` : first;
+};
+
 /** Fills a copy with what the owner has named for the project. */
-export async function fill(
-  appHome: string,
+async function fill(
   root: string,
+  names: readonly string[],
   folder: string,
   signal?: AbortSignal,
-): Promise<Filled> {
-  const names = (await readCopies(appHome))[root] ?? [];
-  if (names.length === 0) return { places: [], notes: [] };
-  const { places, missing } = await placesOf(root, names);
+): Promise<readonly string[]> {
+  if (names.length === 0) return [];
+  const found = await placesOf(root, names);
+  const missing = { ...found.missing };
+  const isFolder = async (place: string) => (await lstat(join(root, place))).isDirectory();
+  const asked = await Promise.all(
+    found.places.map(async (place) => ((await isFolder(place)) ? `${place}/` : place)),
+  );
+  // Another commit, or a `.gitignore` that is in none: git would take everything in it for the work of whoever works in the copy.
+  const known = await knownToGit(folder, asked);
+  for (const [place, why] of known)
+    missing[place.replace(/\/$/u, "")] =
+      why === KNOWN_TO_GIT
+        ? `${why} there. Is the .gitignore that leaves it out in a commit?`
+        : why;
+  const places = found.places.filter((_, index) => !known.has(asked[index] ?? ""));
   const notes = Object.entries(missing).map(
     ([name, why]) => `the copy does not have ${name}: ${why}`,
   );
-  return { places, notes: [...notes, ...(await bringInto(root, folder, places, signal))] };
+  return [...notes, ...(await bringInto(root, folder, places, signal))];
 }
 
 /** Those of the names that git ignores in a copy which somebody has made or changed there. A folder that was brought is no work. */
@@ -183,9 +175,13 @@ export async function madeIn(
   const isWork = async (name: string): Promise<boolean> => {
     const place = places.find((one) => isIn(name, one));
     if (place === undefined) return true;
-    if (place !== name || !(await lstat(join(root, name))).isFile()) return false;
-    const [one, other] = await Promise.all([root, folder].map((at) => readFile(join(at, name))));
-    return one === undefined || other === undefined || !one.equals(other);
+    if (place !== name) return false;
+    const [one, other] = [join(root, name), join(folder, name)];
+    const [was, is] = await Promise.all([lstat(one), lstat(other)]);
+    if (!was.isFile()) return false;
+    // Whatever somebody has put in its place is looked at and not read: a link can lead to anything.
+    if (!is.isFile() || is.size !== was.size) return true;
+    return !(await readFile(one)).equals(await readFile(other));
   };
   const made: string[] = [];
   for (const name of ignored) {
@@ -210,17 +206,25 @@ export async function fullCopy(
     appHome,
     env,
     signal,
-  }: { readonly appHome: string; readonly env: Env; readonly signal?: AbortSignal },
+    tell,
+  }: {
+    readonly appHome: string;
+    readonly env: Env;
+    readonly signal?: AbortSignal;
+    /** Somebody waits, and a large folder takes its time. */
+    readonly tell?: (text: string) => void;
+  },
   original: FoundProject,
   name: string,
   beside = original.ref.root,
 ): Promise<{ readonly copy: Copy; readonly notes: readonly string[] }> {
-  const names = (await readCopies(appHome))[beside] ?? [];
+  const { names } = await readCopies(appHome, beside, env);
   // A command for each new copy is the way that the person has chosen, so no other one is proposed.
   const hasCommand = (await copyCommand(appHome, beside, env)) !== null;
   const copy = await copyFor(original, name, env, beside);
   try {
-    const { notes } = await fill(appHome, beside, copy.folder, signal);
+    if (names.length > 0) tell?.(`bringing ${names.join(", ")}, which can take a while`);
+    const notes = await fill(beside, names, copy.folder, signal);
     const missing = (hasCommand ? [] : await missingIn(beside, names)).map(
       (one) =>
         `the copy has no ${one}. To have it there from now on: ${BRAND.command} copies ${one}`,
@@ -250,14 +254,19 @@ export async function readyIn(
   return { folder, places: await leftOutIn(folder) };
 }
 
+interface ForParts {
+  readonly appHome: string;
+  readonly env: Env;
+  readonly note: (text: string) => void;
+}
+
 /**
  * The same for the copies in which the parts of one task work. The command of the person has run once, in the copy where the parts come
  * together, and what it has made there is brought from there: nobody is asked about it for each part.
  */
 export function fillerFor(
-  appHome: string,
+  { appHome, env, note }: ForParts,
   root: string,
-  note: (text: string) => void,
   ready: Ready | null = null,
 ): Filler {
   if (ready !== null)
@@ -269,11 +278,11 @@ export function fillerFor(
     };
   return {
     into: async (folder, signal) => {
-      const { notes } = await fill(appHome, root, folder, signal);
-      for (const text of notes) note(text);
+      const { names } = await readCopies(appHome, root, env);
+      for (const text of await fill(root, names, folder, signal)) note(text);
     },
     made: async (folder, ignored) => {
-      const names = (await readCopies(appHome))[root] ?? [];
+      const { names } = await readCopies(appHome, root, env);
       if (names.length === 0) return ignored;
       return madeIn(root, folder, (await placesOf(root, names)).places, ignored);
     },

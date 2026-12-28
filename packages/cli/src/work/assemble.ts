@@ -39,6 +39,7 @@ import {
   type ProfileSettings,
 } from "@harness/router";
 import {
+  type Beside,
   type Effort,
   effortFor,
   FlagSet,
@@ -104,7 +105,7 @@ import {
   namesAnything,
   withSteering,
 } from "./attach.ts";
-import { askedByPerson } from "./begin.ts";
+import { askedByPerson, JOB_SURFACE } from "./begin.ts";
 import { browserOf } from "./browser.ts";
 import { CommandChecks } from "./checks.ts";
 import { runContext } from "./context.ts";
@@ -160,6 +161,8 @@ export interface WorkOptions {
   readonly observe?: Observer;
   readonly history?: History;
   readonly goalMessage?: string;
+  /** Whoever began the run sees no question of its model, so it gets no tool for one. */
+  readonly asksNobody?: true;
   readonly preference?: Preference;
   /** How much the model works on each answer. Absent: what its profile says for this kind of task. */
   readonly effort?: Effort;
@@ -206,10 +209,14 @@ export interface WorkOptions {
   readonly persona?: PersonaFile;
 }
 
-interface RunHelpers extends HelperDesk {
+interface RunHelpers extends HelperDesk, Beside {
+  /** For whoever goes on with a run: what became of the helpers that worked beside it. */
+  takeUp(): Promise<void>;
+  /** Stops those that still work beside it. After that all that they have used is in the record. */
+  settle(): Promise<void>;
   /** How often a hook has said something about a helper. */
   readonly fired: number;
-  close(): void;
+  close(): Promise<void>;
 }
 
 export interface WorkResult extends RunResult {
@@ -355,7 +362,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       ? null
       : opened.add(
           options.helpers({
-            ...{ system, tell, grant, providerId: model.provider.id },
+            ...{ system, tell, grant, providerId: model.provider.id, signal, redact: byForm },
             guard: { ...forHooks, onProblem, approver },
           }),
           close,
@@ -364,9 +371,9 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     new OwnTools({
       ...{ appHome, modelId: model.info.id, isLocal: model.isLocal },
       ...{ flags: isTrial ? [] : rows, system, helpers, browser, web },
-      // A helper answers its run, and only that run speaks with the person.
+      // A helper answers its run, and only that run speaks with the person. The conversation of a job takes no words, so there nobody can answer.
       asker:
-        options.helpers === undefined
+        options.helpers === undefined || options.asksNobody === true || surface === JOB_SURFACE
           ? null
           : askerOf({ ...options.asking, runId: run.run_id, messages, tell }),
       // The contract says whether the run may, and it says so only for a run of a person (`begin`).
@@ -634,6 +641,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const watch = await ruleWatch({ appHome, root, flags: contextFlags, note });
   const flags = new FlagSet(model.info.id, rows);
   const hasHelpers = ownTools.tools.some(({ toolClass }) => toolClass === "agent");
+  if (!isNew) await helpers?.takeUp();
   const asksOthers = reviewIsOn(rows) || asksForOpinion(contract) || hasHelpers;
   const asked = await askedByPerson(system, run);
   const deps: RunDeps = {
@@ -676,7 +684,15 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     ...(options.line === undefined ? {} : { line: options.line }),
     flags: isGoal(contract) ? flags.atLeast("check_repair", ROUNDS) : flags,
     // Whoever was at work on the run before may have had helpers that this one has not.
-    ...(asksOthers || !isNew ? { usageBelow: () => usesBelow(system, run) } : {}),
+    ...(asksOthers || !isNew
+      ? {
+          usageBelow: async () => {
+            await helpers?.settle();
+            return usesBelow(system, run);
+          },
+        }
+      : {}),
+    ...(helpers === null || !hasHelpers ? {} : { beside: helpers }),
     settings: {
       ...settingsOf(profile.settings),
       maxToolOutputBytes: settings.outputBytes,

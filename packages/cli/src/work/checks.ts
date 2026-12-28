@@ -202,14 +202,16 @@ export class CommandChecks implements CheckRunner {
     return (await goal.tests(check, true)) ?? result;
   }
 
-  /** Everything that has to pass before this one has done so. */
+  /** Everything that has to pass before a model is asked has done so. Its opinions wait for no other opinion: one question asks for all. */
   #isLast(check_id: string): boolean {
     const { acceptance_checks: all } = this.#options.contract;
     const before = all.slice(
       0,
       all.findIndex((one) => one.check_id === check_id),
     );
-    return before.every((one) => !one.required || this.#passed.has(one.check_id));
+    return before.every(
+      (one) => !one.required || one.kind === "model" || this.#passed.has(one.check_id),
+    );
   }
 
   async #command(check_id: string, shell: string, signal: AbortSignal): Promise<CheckAnswer> {
