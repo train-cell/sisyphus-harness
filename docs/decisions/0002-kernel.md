@@ -704,7 +704,8 @@ provider: `mcp.open_request` and `mcp.read_answer` (the worker of the run alone)
 - **The places are its own.** At most 8 messages of one run at once, beside the 8 requests to a provider: the stream that a server keeps open takes
   no place from the model.
 - `mcp.sign_ins` lists names, addresses, who gave the tokens and the rights, for the owner and the system. This list is `secrets/servers.json`, and the
-  tokens are in the store of the keys. They are taken out of every text like a stored key.
+  tokens are in the store of the keys. They are taken out of every text like a stored key. The store of the system is one for all homes of a person, and
+  a sign-in counts only in the home whose list has it.
 - `mcp.sign_out` (the owner alone) forgets the tokens. A renewal that was on its way brings nothing back. The place that gave them still knows them:
   the kernel does not ask it to forget them.
 - `mcp.sign_in` is not safe to repeat, and it has no `command_id`, for the same reason as `trust.secret_set`.

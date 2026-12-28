@@ -170,15 +170,15 @@ pub fn open_request(context: &Context<'_>, params: &Value) -> Result<Value, Kern
     let label = request.server.clone();
     let own = std::sync::Arc::clone(app);
     let id = Flights::begin_message(app, whose, &label, http, move |http, show| {
-        let store = own.trust.secrets.open()?;
         let now_ms = own.ledger.now_ms();
-        let door = own.trust.secrets.door();
         let ways = Ways {
             server: http,
             resource: &request.resource,
             home: own.home.root(),
         };
-        door.send(store.as_ref(), &request, &ways, now_ms, show)
+        own.trust
+            .secrets
+            .send_message(&request, &ways, now_ms, show)
     })?;
     Ok(json!({"request_id": id}))
 }

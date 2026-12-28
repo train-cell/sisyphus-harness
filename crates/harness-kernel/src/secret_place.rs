@@ -5,7 +5,9 @@
 use harness_store::fsx;
 #[cfg(debug_assertions)]
 use harness_trust::secrets::MemoryStore;
-use harness_trust::secrets::broker::{NewSignIn, ServerDoor, SignedIn, secrets_of};
+use harness_trust::secrets::broker::{
+    NewSignIn, ServerDoor, ServerReceipt, ServerRequest, Shown, SignedIn, Transport, secrets_of,
+};
 use harness_trust::secrets::{
     Fetched, KeyCommand, OsStore, Secret, SecretName, SecretStatus, SecretStore, VaultStore,
 };
@@ -234,20 +236,15 @@ impl SecretPlace {
         &self,
         name: &SecretName,
         may_run: bool,
+        closed: &dyn Fn() -> Result<Vec<PathBuf>>,
     ) -> Result<Arc<dyn SecretStore>> {
         self.fetched
             .store_for(self.open_for(name)?, name, may_run, closed)
-        closed: &dyn Fn() -> Result<Vec<PathBuf>>,
     }
 
     /// The keys that programs have printed to this kernel. They stand in no store, and no text may show them either.
     pub fn printed(&self) -> Result<Vec<Secret>> {
         self.fetched.secrets()
-    }
-
-    #[must_use]
-    pub const fn door(&self) -> &ServerDoor {
-        &self.door
     }
 
     /// Keeps the sign-in of the owner at a server. Where it counts is written down first, as the name of a key is.
@@ -290,6 +287,26 @@ impl SecretPlace {
             found.extend(secrets_of(self.open()?.as_ref(), &at)?);
         }
         Ok(found)
+    }
+
+    /// Sends a message of a run to its server with the token. The store of the system is one for all homes of a person, so another home can have
+    /// signed in there. That is no sign-in of this one: nobody could see it here, and its tokens would be taken out of no text.
+    pub fn send_message(
+        &self,
+        request: &ServerRequest,
+        transport: &dyn Transport,
+        now_ms: i64,
+        show: &mut dyn FnMut(Shown) -> Result<()>,
+    ) -> Result<ServerReceipt> {
+        let is_known = |one: &SignedIn| one.is_at(&request.server, &request.resource);
+        if !self.sign_ins()?.iter().any(is_known) {
+            return Err(refused(
+                Code::SignInNeeded,
+                "nobody has signed in at this server",
+            ));
+        }
+        self.door
+            .send(self.open()?.as_ref(), request, transport, now_ms, show)
     }
 
     fn sign_ins_file(&self) -> PathBuf {
@@ -368,6 +385,7 @@ impl SecretPlace {
 mod tests {
     use super::*;
     use harness_trust::secrets::Inside;
+    use harness_trust::secrets::broker::{Event, Sealed, Way};
     use std::sync::mpsc::{Receiver, Sender, channel};
     use std::time::Duration;
 
@@ -398,6 +416,62 @@ mod tests {
     #[test]
     fn a_kernel_of_a_test_that_is_told_nothing_leaves_the_keychain_of_the_person_alone() {
         assert_eq!(Kind::of_this_build(), Kind::Memory);
+    }
+
+    struct Net(Mutex<usize>);
+
+    // stands in: every server on the net. It counts what arrives, and answers that all is well.
+    impl Transport for Net {
+        fn send(
+            &self,
+            _request: &Sealed<'_>,
+            answer: &mut dyn FnMut(Event<'_>) -> Result<()>,
+        ) -> Result<()> {
+            *self.0.lock().unwrap() += 1;
+            let (status, headers) = (200, &[][..]);
+            answer(Event::Head { status, headers })
+        }
+    }
+
+    #[test]
+    fn a_sign_in_of_another_home_with_the_same_store_is_none_of_this_one() {
+        let store: Arc<dyn SecretStore> = Arc::new(MemoryStore::default());
+        let homes = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
+        let [first, second] = homes.each_ref().map(|home| {
+            let place = SecretPlace::new(home.path().to_owned(), Kind::Memory, None);
+            *place.opened.lock().unwrap() = Some(Arc::clone(&store));
+            place
+        });
+        let token = ["tok", "first", "Zx81QvLm2Rk09pTqWe"].join("-");
+        let given = serde_json::json!({
+            "server": "tickets", "resource": "https://mcp.example.com/mcp", "issuer": "https://login.example.com",
+            "token_endpoint": "https://login.example.com/token", "client_id": "a", "access_token": token,
+        });
+        let sign_in = |place: &SecretPlace| {
+            let given = serde_json::from_value(given.clone()).unwrap();
+            place.sign_in(given, 0).unwrap();
+        };
+        sign_in(&first);
+        let request = ServerRequest {
+            server: "tickets".into(),
+            resource: "https://mcp.example.com/mcp".into(),
+            way: Way::Get,
+            headers: Vec::new(),
+            body: String::new(),
+            stays_here: false,
+        };
+        let net = Net(Mutex::new(0));
+        let send = |place: &SecretPlace| {
+            let sent = place.send_message(&request, &net, 0, &mut |_| Ok(()));
+            sent.map(|receipt| receipt.status)
+        };
+        assert_eq!(send(&first), Ok(200));
+        assert!(second.tokens().unwrap().is_empty());
+        assert_eq!(send(&second).unwrap_err().code(), Code::SignInNeeded);
+        assert_eq!(*net.0.lock().unwrap(), 1);
+        sign_in(&second);
+        assert_eq!(second.tokens().unwrap().len(), 1);
+        assert_eq!(send(&second), Ok(200));
     }
 
     #[test]
