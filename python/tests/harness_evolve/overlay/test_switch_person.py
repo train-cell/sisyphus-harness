@@ -13,7 +13,9 @@ from typing import IO, Any
 
 import pytest
 from harness_evolve.errors import EvolveFailure
+from harness_evolve.overlay import switch
 from harness_evolve.overlay.journal import JOURNAL, Move, Ref
+from harness_evolve.overlay.moves import exchange
 from harness_evolve.overlay.names import BRANCH, TIP
 from harness_evolve.overlay.paths import FOLDER
 from harness_evolve.overlay.standing import look
@@ -166,6 +168,36 @@ def test_a_file_in_the_place_of_a_folder_stays_and_the_rest_goes_back(at: Made, 
     assert Switch(repo.root, state).recover() is None
     # What is not there any more is in git, and the next command names it.
     assert {"was-folder/d/x.txt", "was-folder/x.txt"} <= set(look(repo.root).changed)
+
+
+def test_a_save_right_before_a_file_goes_back_keeps_its_place(
+    at: Made, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Between the last look at the file and its exchange with the old one."""
+    repo, state, old, new = at
+    place = repo.root / "a.txt"
+
+    def late(one: Path, other: Path) -> None:
+        if one == place:
+            monkeypatch.setattr(switch, "exchange", exchange)
+            part = place.with_name(".a.txt.swp")
+            part.write_text("του χρήστη\n", encoding="utf-8")
+            part.replace(place)
+        exchange(one, other)
+
+    def tells(now: str) -> None:
+        if now == "index":
+            # watches: the moment before the exchange, which is the real one
+            monkeypatch.setattr(switch, "exchange", late)
+            # The branch is there already, so everything goes back.
+            repo.git.ask("update-ref", TIP, old)
+
+    with pytest.raises(Disturbed) as said:
+        Switch(repo.root, state, tells).go(to_overlay(old, new))
+    assert said.value.kept == ("a.txt",)
+    was = {path: data for path, (_, data) in tree(repo, old).items()}
+    assert words_of(repo) == was | {"a.txt": "του χρήστη\n".encode()}
+    assert Switch(repo.root, state).recover() is None
 
 
 def test_a_full_disk_in_a_folder_that_was_a_file_gives_the_file_back(

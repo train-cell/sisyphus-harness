@@ -18,7 +18,7 @@ from io import BytesIO
 import pytest
 from harness_dev.owner_words import FULL_NAME
 from harness_evolve.overlay.export.look import Found
-from harness_evolve.overlay.export.parts import must_be_opened
+from harness_evolve.overlay.export.parts import DAMAGED, must_be_opened
 from tests.harness_evolve.overlay.test_export_fourth_look import looked
 from tests.harness_evolve.overlay.test_forms import chunk, exif, jpeg, png, zipped
 
@@ -111,6 +111,15 @@ def test_base64_with_a_slash_in_it_is_no_damaged_file() -> None:
     packed = [b64(gzip.compress(one, mtime=0)) for one in texts]
     assert len([one for one in packed if "/" in one]) > 9
     assert [one for one in packed if of(one)] == []
+
+
+@pytest.mark.parametrize("says", [b64, bytes.hex], ids=["base64", "hexadecimal"])
+def test_a_file_over_many_lines_that_is_damaged_is_named(says: Callable[[bytes], str]) -> None:
+    """One line of a whole file says nothing. But when all of them together are damaged, nobody has
+    read what is in there."""
+    found = of("\n".join(lines_of(says(gzip.compress(chance(3000))[:-9]))))
+    assert "unreadable" in {one.rule for one in found}
+    assert any(one.kind.startswith(DAMAGED) for one in found)
 
 
 @pytest.mark.parametrize("begins", ["1f8b080000000000", "377abcaf271c0004", "504b0506" + "00" * 9])
