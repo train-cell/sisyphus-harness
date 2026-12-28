@@ -75,7 +75,7 @@ Both are off in a fresh profile, only the owner can turn them, and the kernel is
 | any other field | refused with `400 unknown_parameter` |
 
 - **Messages** have a `role` (`system`, `developer`, `user`, `assistant`) and text. Pictures, sound and answers of tools are refused, and a `name` is not used and is named in `x-not-used`. All of them together have up to 100,000 characters.
-- **Tools** are those of the harness, and a request can choose among them by name: `{"type": "function", "function": {"name": "read"}}`. There are `read`, `edit`, `write` and `bash`. Without `tools` a run has all that its mode allows; with `[]` or `tool_choice: "none"` it has none. A function of your own, with a description or parameters, is refused: the harness cannot call it. What the harness does with its tools is not in the answer as `tool_calls`, because your program would try to do it once more.
+- **Tools** are those of the harness, and a request can choose among them by name: `{"type": "function", "function": {"name": "read"}}`. There are `read`, `edit`, `write`, `bash` and `search`. Without `tools` a run has all that its mode allows; with `[]` or `tool_choice: "none"` it has none. A function of your own, with a description or parameters, is refused: the harness cannot call it. What the harness does with its tools is not in the answer as `tool_calls`, because your program would try to do it once more.
 - **`finish_reason`** is `stop`, or `length` when a limit of the run was reached.
 - **`usage`** is there when the model has said how much it used, and is left out when not.
 

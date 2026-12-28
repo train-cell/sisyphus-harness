@@ -156,7 +156,7 @@ sisyphus watch last
 project without a question. `worktree` does the same in a copy of its own, on a branch of its own. In every mode a command that is
 not on the list of known harmless ones is asked about, and key files stay closed.
 
-**Tools.** `--tools read,bash` gives the model only these of `read`, `edit`, `write` and `bash`, and no MCP server. With `--tools none` it
+**Tools.** `--tools read,bash` gives the model only these of `read`, `edit`, `write`, `bash` and `search`, and no MCP server. With `--tools none` it
 can only answer. That takes away and never adds: a mode that changes no files does not change them with `--tools edit` either.
 
 Beside a plan stands what it and the work after it may use. It is an estimate: the middle of what the newest runs that succeeded in this
