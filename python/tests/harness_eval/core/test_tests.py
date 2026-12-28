@@ -3,12 +3,16 @@ test programs run behind the wall."""
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
 from dataclasses import replace
 
 import pytest
+from harness_dev.steps import TEST_FILES
 from harness_eval.arena.cleanup import remove_tree
 from harness_eval.core.errors import CoreError
+from harness_eval.core.lost import is_page
+from harness_eval.core.objects import Git
 from harness_eval.core.room import Stand
 from harness_eval.core.tests import (
     BROKEN,
@@ -17,10 +21,12 @@ from harness_eval.core.tests import (
     NOT_LOADED,
     PASSED,
     SAYS_NO,
+    elsewhere,
     language_of,
     run_tests,
 )
 from tests.harness_eval.core.core_support import Checkout, text
+from tests.harness_protocol.client_support import REPO_ROOT
 
 SCRIPT = "packages/context/test/kinds.test.ts"
 NO_SCRIPT = "packages/context/test/nothing.test.ts"
@@ -303,3 +309,15 @@ def test_a_run_without_an_end_is_no_result(stand: Stand) -> None:
 )
 def test_only_what_a_test_program_takes_is_a_test_file(path: str, language: str | None) -> None:
     assert language_of(path) == language
+
+
+def test_each_test_of_the_full_check_is_asked_or_said_to_be_elsewhere() -> None:
+    """The full check runs tests in more places than the judge. One that is in neither list would be
+    code for the judge: a change could weaken it, and the receipt would not say a word."""
+    listed = Git(REPO_ROOT).ask("ls-files", "-z").split(b"\0")
+    known = [(path, language_of(path), elsewhere(path)) for path in map(os.fsdecode, listed)]
+    for path, asked, apart in known:
+        languages = {name for name, form in TEST_FILES.items() if form.fullmatch(path)}
+        assert is_page(path) or languages <= {asked, apart}, path
+        assert asked is None or apart is None, path
+    assert {apart for _, _, apart in known} == {None, "python", "rust"}

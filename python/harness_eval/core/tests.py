@@ -20,6 +20,7 @@ from typing import Any, Final
 
 from harness_eval.core.closed import cause_in
 from harness_eval.core.errors import CoreError
+from harness_eval.core.room import is_elsewhere
 from harness_eval.core.talk import AT_ONCE, Heard, Program
 from harness_eval.core.wall import BUILT, Wall
 
@@ -31,6 +32,8 @@ FILES: Final = {
     PYTHON: re.compile(r"(?:python|scripts)/tests/(?:.*/)?test_[^/]*\.py"),
     RUST: re.compile(r"crates/([^/]+)/(?:tests/([^/]+)|src/(?:lib|main|bin/[^/]+))\.rs"),
 }
+# The same for the tests that stand elsewhere, which nobody here starts (`room.ELSEWHERE`).
+_APART: Final = {PYTHON: re.compile(r".*/test_[^/]*\.py"), RUST: re.compile(r".*/tests/[^/]+\.rs")}
 # Such words begin the message of an assertion in Python, and nothing else begins with them.
 _PYTHON_ASSERTS: Final = re.compile(r"\s*(?:assert\b|AssertionError\b|Failed: DID NOT RAISE)")
 # One about a promise has no class of its own, but the place that has thrown it.
@@ -69,6 +72,13 @@ type Why = dict[str, str]
 def language_of(path: str) -> str | None:
     """The language of a test file, or nothing when it is none."""
     return next((name for name, fits in FILES.items() if fits.fullmatch(path)), None)
+
+
+def elsewhere(path: str) -> str | None:
+    """The language of a test file that only the full check runs, or nothing when it is none."""
+    if not is_elsewhere(path):
+        return None
+    return next((name for name, fits in _APART.items() if fits.fullmatch(path)), None)
 
 
 def of_language(files: Iterable[str], language: str) -> list[str]:

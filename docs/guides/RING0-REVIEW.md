@@ -75,11 +75,11 @@ and the seal still fits.
 | the code of the crates `harness-codeidx` and `harness-edit` | they are the program `harness-code`. The kernel starts it only inside the sandbox of a run, where it can read and not write. It decides what a model sees of the code. Their manifests are on the list, so a run makes no new crate and gives none another name |
 | the package `harness_evolve` and the rest of `python/tests` | it makes proposals and does not judge. The kernel and the gate judge again what it says. But the tests of the examiner begin with its proposals and with two of its helpers (`python/tests/harness_evolve`), so a change there can make these tests say less |
 | the readers in `python/harness_documents`, and who starts them (`packages/tools/src/files/document-program.ts`) | the readers work behind the wall, and what builds the wall is on the list. The program that starts them is code like all of `packages/tools`: a change there could leave the whole reader out, wall or not |
-| `python/harness_voice/wall.py` | it closes only the network, for programs that you have chosen yourself, and no file of a stranger decides what they do. A change there could let a recording leave the computer, so put it on the list too when that weighs more for you |
+| `python/harness_voice/wall.py` | the voice is a plugin (Ring 1 in the plan), and every change of it waits for you. The wall closes only the network, for programs that you have chosen yourself. They hear your recordings and those of the people whom you have allowed, and never a forwarded one. `wall.py` alone on the list would hold nothing: `programs.py` beside it puts the wall before each program and could leave it out (D166). Read both when a change touches them |
 | `packages/runtime`, `packages/hooks`, `packages/cron`, `packages/gateways` | the same for tests of the kit: most start a run with the helpers in `packages/runtime/test/support`, and the one about the templates uses the code of all four |
 | `.cache/check` | `scripts/gate.py` and `scripts/trace.py` read there which commit had a green full check. The check writes it, so a run can write it too. Let the full check end right before the gate, and let no harness work in this checkout meanwhile |
 | `.mypy_cache`, `.ruff_cache` | mypy and ruff remember there which files were right, by time and size, and believe it. A mistake with the time and size of the right file stays unseen. The check writes both folders. Remove them before the check that counts (part 2) |
-| a new file or folder in `python` or at the top with the name of a library, such as `python/statistics.py` | Python takes it before the library when pytest or `python -m` starts. The gate and the examiner start in another way and are not fooled. Git shows such a file: in `python` there are only folders, `harness_*` and `tests`. The judge of a change of the program refuses it. A `*` of the list crosses folders, so `python/*.py` would name every Python file, and no other form says "only here" |
+| a new file or folder in `python`, in `docs/guides/check` or at the top with the name of a library, such as `python/statistics.py` | Python takes it before the library when pytest or `python -m` starts. The gate and the examiner start in another way and are not fooled. Git shows such a file: in `python` there are only folders, `harness_*` and `tests`. The judge of a change of the program refuses it. A `*` of the list crosses folders, so `python/*.py` would name every Python file, and no other form says "only here" |
 | `evals/dev/arms`, `evals/experiments`, the rest of `evals/contracts` | results, prices and cases for reports and for the tests of other parts. No decision of the gate reads them |
 | `docs/decisions/0002-kernel.md`, `templates/organs` | tests of the kernel read them. A change can only make these tests fail |
 | `docs/PLAN.md` | tests of the kernel compare names with it. `scripts/trace.py` also takes the list of the parts and their requirements from it, so a change can take a requirement away from a build gate. Look at its history before `scripts/gate.py` |
@@ -439,8 +439,8 @@ last commit, so this commit needs you too, and deleting the file without a commi
 
 Read on 2026-12-28, from main (`3c453c45a`) to `build/next-10` (`fc16d53d8`): 157 commits, without the merges, change a file of the list as
 it is now. A build
-agent that had written none of them has read them. **The second reader is still missing, and that one is somebody else.** Read the code first and
-this page after it, because a verdict that you have seen is hard to forget.
+agent that had written none of them has read them. A second reader, who had written none of them either, has read them on the same day: the end
+of this part has their words. Read the code first and this page after it, because a verdict that you have seen is hard to forget.
 
 Four questions stood at each change: does a right get wider, can the text of a stranger or a model reach something new, what stays when the program
 is killed in the middle, and does a test turn red without the rule. The last one was tried and not believed: 42 rules were taken out of the code by
@@ -477,7 +477,16 @@ nobody looks for anything else. These a reader of the titles would pass over:
 | `b6d212362` | a script that only lists functions | in order |
 
 **What the first reader has written, and nobody else has read:** `25f7504b7` `dee79aa63` `8b0e16824` `ae325e554` `ce746b44c` `6f63a6b65` `367799cd1`
-`4387d299f` `c6d8e9084` `7ba597822`. For these the first reader is missing too.
+`4387d299f` `c6d8e9084` `7ba597822`. The second reader has read these ten and found them in order, so each has one reader besides
+its writer.
 
 **What was not read line by line:** the tests of the core. Their list was compared with main for assertions that are gone, limits that are higher and
 tests that are left out, and a part of them was read.
+
+**What the second reader says.** Read up to `4b6b506b7`, and beside it `adc4e3102` (the proxy and the certificates of a company), `391583f75` and
+`d30fddc4c`: in order as a whole. The verdicts are the same in every row but one. The judge of the core had two gaps, and both came when the guides
+and the release got tests of their own: a new file in `docs/guides/check` could take the place of a library in every test that the judge starts
+(`f727271da`), and nobody said that the judge asks no test of the release, of the guides and of the desktop app (`467327daf`). 85 rules were
+taken out by hand, most of them chosen before this page was read. Six of them no test had missed, and each has a test now.
+
+**These six commits nobody has read but the one who wrote them:** `f727271da` `467327daf` `8850cadd5` `3ed568532` `034be3245` `96aabae53`.

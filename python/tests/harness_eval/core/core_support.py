@@ -20,6 +20,8 @@ from tests.harness_protocol.client_support import REPO_ROOT, kernel_binary
 _TEST: Final = re.compile(
     r"packages/[^/]+/test/.*\.test\.ts|apps/.*\.(?:spec|test)\.tsx?"
     r"|(?:python|scripts)/tests/.*test_[^/]*\.py|crates/[^/]+/tests/[^/]+\.rs"
+    # These only the full check runs.
+    r"|(?:packaging|docs/guides/check)/tests/(?:.*/)?test_[^/]*\.py|apps/desktop/[^/]+/tests/[^/]+\.rs"
     # It gives the tests beside it what a test file has.
     r"|python/tests/harness_evolve/radar/conftest\.py"
 )
