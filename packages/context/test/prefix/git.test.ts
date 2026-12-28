@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { type GitRunner, gitIn, limitsOf, readGit, SharedLook } from "../../src/git.ts";
 
 let folder = "";
@@ -36,6 +36,34 @@ describe("git that goes on for ever", () => {
     await expect(asked).rejects.toThrow("git gave no answer within 0.3 s");
     await expect.poll(() => isThere("late")).toBe(false);
   });
+
+  it("is ended also when it hears no friendly word, as long as it was only asked", async () => {
+    // stands in: a git that cannot be stopped, as on a disk that is away. The real one stops when it is asked to.
+    const bin = mkdtempSync(join(tmpdir(), "ctx-deaf-"));
+    const program = join(bin, "git");
+    const script = [
+      "#!/bin/sh",
+      '[ "$1" = first ] && exit 0',
+      'trap "" TERM',
+      `echo $$ > "${bin}/number"`,
+      "while :; do /bin/sleep 0.1; done",
+    ];
+    writeFileSync(program, script.join("\n"), { mode: 0o755 });
+    // A new program is looked at by the system before it begins, and that can take longer than the time below.
+    execFileSync(program, ["first"]);
+    vi.stubEnv("PATH", bin);
+    try {
+      const asked = gitIn(folder, { timeout: 2_000 })(["status"]);
+      await expect(asked).rejects.toThrow("git gave no answer within 2 s");
+      const number = Number(readFileSync(join(bin, "number"), "utf8"));
+      expect(() => process.kill(number, 0)).toThrow("ESRCH");
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(bin, { recursive: true, force: true });
+    }
+    // One that changes something is asked, so that it takes its lock away.
+    expect(limitsOf(["worktree", "add"], { timeout: 5 }).killSignal).toBeUndefined();
+  }, 20_000);
 
   it.each([
     [["status", "--porcelain=v2"], 60_000],

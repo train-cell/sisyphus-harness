@@ -4,7 +4,7 @@
  * key. No kernel is started here: a home without a state has none.
  */
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { folderWith, removeFolders } from "../../importers/test/support/folder.ts";
@@ -128,3 +128,28 @@ it("takes a name out of any text in both ways to write its accents, and leaves t
   });
   expect(tally).toEqual({ credentials: 0, home: 2, names: 2 });
 });
+
+it("says of a git that never answers, and that hears no friendly word, that it was too slow, and goes on", async () => {
+  const { home, env } = person();
+  const bin = join(home, "bin");
+  mkdirSync(bin);
+  // stands in: a git that cannot be stopped, as on a disk that is away. The real one stops when it is asked to.
+  const script = [
+    "#!/bin/sh",
+    '[ "$1" = first ] && exit 0',
+    'trap "" TERM',
+    `echo $$ > "${bin}/number"`,
+    "while :; do /bin/sleep 0.1; done",
+  ];
+  writeFileSync(join(bin, "git"), script.join("\n"), { mode: 0o755 });
+  // A new program is looked at by the system before it begins.
+  execFileSync(join(bin, "git"), ["first"]);
+  const said = await cli(["doctor", "--no-servers"], {
+    env: { ...env, PATH: `${bin}:${PATH}` },
+    columns: 400,
+  });
+  expect(said.out).toMatch(/Git +it gave no answer in 10 seconds/);
+  // And it is not left behind.
+  const number = Number(readFileSync(join(bin, "number"), "utf8"));
+  expect(() => process.kill(number, 0)).toThrow("ESRCH");
+}, 60_000);

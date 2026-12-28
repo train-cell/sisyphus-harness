@@ -36,12 +36,20 @@ const QUESTIONS: ReadonlySet<string> = new Set([
   ...["rev-parse", "rev-list", "merge-base", "for-each-ref", "check-ignore", "check-attr"],
 ]);
 
-/** The limits of this command: those that were given, and else those of its kind. */
-export function limitsOf(args: readonly string[], given: GitLimits): GitLimits {
+/**
+ * The limits of this command: those that were given, and else those of its kind. A question is ended at once, as nobody can say that git hears a
+ * friendly word. A change is asked to stop, so that git takes its locks away.
+ */
+export function limitsOf(
+  args: readonly string[],
+  given: GitLimits,
+): GitLimits & { readonly killSignal?: "SIGKILL" } {
   let at = 0;
   // What stands before the command: `-c` with its setting, and options that are whole in themselves.
   while (args[at]?.startsWith("-") === true) at += args[at] === "-c" ? 2 : 1;
-  return QUESTIONS.has(args[at] ?? "") ? { timeout: QUESTION_MS, ...given } : given;
+  return QUESTIONS.has(args[at] ?? "")
+    ? { timeout: QUESTION_MS, killSignal: "SIGKILL", ...given }
+    : given;
 }
 
 /** Git in one folder. It takes no lock, fetches nothing, and starts no program that the settings of the repository name. */
