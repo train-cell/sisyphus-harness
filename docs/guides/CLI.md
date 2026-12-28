@@ -969,6 +969,10 @@ A profile says how to work with one exact model: the form of its edits, how much
 one a model gets careful settings that take nothing for granted. Every run writes down which profile it used, and the version of
 the model that its server gave.
 
+`parallelism` says how many calls of one answer may run at the same time (1 to 8). Only calls that read anything run side by side; a call
+that changes something waits for everything before it, and a read after it waits for the change. A call that hangs ends at its own time
+limit, and a cancel or the end of the budget starts none of the calls that have not begun yet.
+
 <!-- check: schema ModelProfile -->
 ```json profiles/qwen3-coder.json
 {
