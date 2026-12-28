@@ -135,7 +135,7 @@ function callOf(
     values: {},
     plan: {
       ...{ summary: `turn ${turn}`, effects },
-      ...(named === undefined ? {} : { named: async () => named }),
+      ...(named === undefined ? {} : { named: async () => ({ paths: named, isAll: true }) }),
     },
   };
 }

@@ -255,6 +255,8 @@ export interface PermissionAnswer {
   readonly policy_version: string;
   /** Only when somebody has asked for them, and never about what is refused. */
   readonly files?: JudgedFile[];
+  /** Together with the files: the command changes none of them, and its sandbox has no place to write unless somebody was asked about it. */
+  readonly only_reads?: boolean;
 }
 
 const permissionAnswer = object<PermissionAnswer>({
@@ -265,6 +267,7 @@ const permissionAnswer = object<PermissionAnswer>({
   answered_by: nullable(oneOf("review", "person")),
   policy_version: str,
   files: optional(list(judgedFile)),
+  only_reads: optional(bool),
 });
 
 export interface PathRef {

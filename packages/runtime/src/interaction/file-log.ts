@@ -58,7 +58,7 @@ export interface Begin extends JsonRecord {
   readonly summary: string;
   /** Null for a command, which does not say what it will change. */
   readonly files: readonly Announced[] | null;
-  /** False when the project, or a repository in it, has too many files to look at. Then nobody knows all that the command changed. */
+  /** False when the project, a repository in it or the command itself has too many files to look at. Then nobody knows all that it changed. */
   readonly covered: boolean;
   /** The command goes on as a job when its call has ended. Such a begin never gets an end. */
   readonly background?: boolean;
@@ -75,7 +75,7 @@ export interface End extends JsonRecord {
   readonly more: boolean;
 }
 
-/** A call whose changes are not known: it was cut off, the project was too large to look at, or it was a job in the background. */
+/** A call whose changes are not known: it was cut off, the project or the command had too many files to look at, or it was a job in the background. */
 export interface Unknown {
   readonly run_id: string;
   readonly call_id: string;

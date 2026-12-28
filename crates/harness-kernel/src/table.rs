@@ -3330,6 +3330,7 @@ pub const SHAPES: &[Shape] = &[
             ("answered_by", "string|null"),
             ("policy_version", "string"),
             ("files", "?[JudgedFile]"),
+            ("only_reads", "?boolean"),
         ],
     },
     Shape {

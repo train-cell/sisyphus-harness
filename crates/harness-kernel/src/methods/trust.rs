@@ -385,7 +385,7 @@ fn summary(project: &str, request: &Value) -> String {
 
 /// `trust.check_permission`: what the rules of now say about an action of a run. Nothing is written down. With `files` the answer also has the
 /// files that a command names or starts, with their content as an approval would bind it, so that a review reads the same ones, and git has said
-/// what the command would lose.
+/// what the command would lose. It says too whether the command only reads, for whoever keeps these files before it runs.
 pub fn check_permission(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     only_keys(params, &["run_id", "request", "files"])?;
     let judge = Judge::of(context, id_param(params, "run_id")?)?;
@@ -406,7 +406,9 @@ pub fn check_permission(context: &Context<'_>, params: &Value) -> Result<Value, 
     // About what is refused nothing is told, also not which of its files are there.
     if wants_files && decision.verdict != Verdict::Deny {
         let opened = SandboxSettings::of(context, &judge.run)?;
-        let files = judge.files(&Request::parse(request)?, &decision, opened.as_ref());
+        let request = Request::parse(request)?;
+        let files = judge.files(&request, &decision, opened.as_ref());
+        answer["only_reads"] = judge.engine.only_reads(&request).into();
         let runs = |name: &str| decision.started.iter().any(|file| file.name == name);
         answer["files"] = files
             .iter()

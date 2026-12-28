@@ -12,7 +12,7 @@ import {
   type MethodParams,
   type MethodResults,
 } from "@harness/protocol";
-import type { RunGrant } from "@harness/runtime";
+import type { NamedFiles, RunGrant } from "@harness/runtime";
 import { codeOf, messageOf, ToolError } from "../errors.ts";
 import type { PermissionAnswer } from "../run/approver.ts";
 import { type ActionRequest, COMMANDS } from "../tool.ts";
@@ -35,8 +35,8 @@ export interface Blob {
 export interface KernelAccess {
   /** What the rules of now say. Nothing is remembered. */
   check(request: ActionRequest, signal: AbortSignal): Promise<PermissionAnswer>;
-  /** The files of the project that a command names, as far as they are there now. None for a command that the rules refuse. */
-  named(request: ActionRequest, signal: AbortSignal): Promise<string[]>;
+  /** The files of the project that a command names, as far as they are there now. None for a command that only reads or that the rules refuse. */
+  named(request: ActionRequest, signal: AbortSignal): Promise<NamedFiles>;
   /**
    * Runs a command in the sandbox, or in a place of the owner when it asks for one, and waits for its end, also after the
    * signal: then the command is stopped first. An error says whether something may have happened.
@@ -77,6 +77,8 @@ const AFTER_WALL_MS = 60_000;
 /** The same for a place of the owner: Docker or another computer has its own time to answer, before the command and after it. */
 const AFTER_PLACE_MS = 150_000;
 const STOP_AGAIN_MS = 200;
+/** What the kernel says of a command with more names than it looks at (`crates/harness-kernel/src/named_files.rs`). */
+const TOO_MANY = /^\d+ more names were not looked at/;
 /** The most jobs that the model sees in one list. */
 const MOST_JOBS = 50;
 
@@ -119,10 +121,16 @@ export class KernelTools implements KernelAccess {
     return this.#check({ request }, signal);
   }
 
-  async named(request: ActionRequest, signal: AbortSignal): Promise<string[]> {
-    const { files = [] } = await this.#check({ request, files: true }, signal);
-    // Under the empty name stands what the kernel could not look at. A whole path is a file in the folder for results, which is not the project.
-    return files.map(({ name }) => name).filter((name) => name !== "" && !isAbsolute(name));
+  async named(request: ActionRequest, signal: AbortSignal): Promise<NamedFiles> {
+    const { files = [], only_reads } = await this.#check({ request, files: true }, signal);
+    // It changes none of them. What becomes of them meanwhile is the work of somebody else, such as a server with its log.
+    if (only_reads === true) return { paths: [], isAll: true };
+    const names = files.map(({ name }) => name);
+    return {
+      // Under the empty name stands what the kernel could not look at. A whole path is a file in the folder for results, which is not the project.
+      paths: names.filter((name) => name !== "" && !isAbsolute(name)),
+      isAll: !files.some(({ name, content }) => name === "" && TOO_MANY.test(content)),
+    };
   }
 
   async #check(

@@ -15129,6 +15129,12 @@
                 }
               }
             }
+          },
+          "only_reads": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
+            }
           }
         }
       }

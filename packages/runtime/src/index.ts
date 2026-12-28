@@ -116,6 +116,7 @@ export type {
   GateDecision,
   History,
   Inbox,
+  NamedFiles,
   PlannedCall,
   Steering,
   StreamPiece,

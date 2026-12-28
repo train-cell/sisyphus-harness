@@ -2,7 +2,7 @@
  * and what a command costs. The real kernel and sandbox; the replay server stands in for the model. */
 
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { eventsOf } from "../../runtime/test/support/kernel-run.ts";
@@ -20,6 +20,10 @@ afterAll(() => shop.close());
 
 /** The ID of a run that the program has just made, from its answer as JSON. */
 const runIdOf = (done: { json(): unknown }): string => (done.json() as { run_id: string }).run_id;
+
+it("a test that names a file before it has a project is told so, and writes over nothing of this checkout", () => {
+  expect(() => shop.inProject("package.json")).toThrow("there is no project yet");
+});
 
 describe("the rules of the files", () => {
   it("a change of the person between two changes of the harness stays, and is named", async () => {
@@ -110,6 +114,61 @@ describe("the rules of the files", () => {
     const now = names.map((name) => readFileSync(shop.inProject(name), "utf8"));
     // What a script opens by itself nobody has named. The guide says so.
     expect(now).toEqual(["δικό μου\n", "δικό μου\n", "x\n"]);
+  });
+
+  /** A project whose git ignores `*.local`, and the run of these commands in it, each with the yes of the person when it needs one. */
+  async function changed(name: string, ...commands: string[]) {
+    const turns = commands.map((command, at) => bash(command, `c${at}`));
+    await shop.scene([...turns, says(text("Έγινε."))]);
+    writeFileSync(shop.inProject(".gitignore"), "*.local\n");
+    writeFileSync(shop.inProject(name), "δικό μου\n");
+    return shop.cli(["run", "Άλλαξέ το", "-m", "accept-edits", "--json"], atTerminal());
+  }
+  const rewound = async (made: { json(): unknown }) =>
+    (await shop.cli(["rewind", runIdOf(made), "--yes", "--json"])).json() as {
+      restored: string[];
+      removed: string[];
+      unknown: { path: string; why: string }[];
+    };
+
+  it("what a server writes into a file that git ignores, while a command only reads it, stays", async () => {
+    const newest = async () =>
+      (await shop.at.system.call("run.list", { limit: 1 })).runs[0]?.run_id ?? "";
+    const phases = async (run_id: string) =>
+      (await eventsOf(shop.at.system, run_id)).map(
+        ({ payload }) => (payload as { phase?: string }).phase,
+      );
+    const before = await newest();
+    const running = changed("server.local", "cat server.local; sleep 4; tail -n 1 server.local");
+    // The server writes once, while the command waits between its two looks.
+    let run_id = before;
+    while (run_id === before || !(await phases(run_id)).includes("files_begin")) {
+      await new Promise((done) => setTimeout(done, 20));
+      run_id = await newest();
+    }
+    appendFileSync(shop.inProject("server.local"), "a line of the server\n");
+    expect(await phases(run_id)).not.toContain("files_end");
+    const back = await rewound(await running);
+    expect(back.restored).toEqual([]);
+    const now = readFileSync(shop.inProject("server.local"), "utf8");
+    expect(now).toBe("δικό μου\na line of the server\n");
+  });
+
+  it("a file that git ignores comes back also when one command took it away and a later one wrote it again", async () => {
+    const made = await changed("mine.local", "mv mine.local old.txt", "echo x > mine.local");
+    expect(readFileSync(shop.inProject("mine.local"), "utf8")).toBe("x\n");
+    const back = await rewound(made);
+    expect([back.restored, back.removed]).toEqual([["mine.local"], ["old.txt"]]);
+    expect(readFileSync(shop.inProject("mine.local"), "utf8")).toBe("δικό μου\n");
+  });
+
+  it("a command with more names than the kernel looks at makes the rewind say that the rest is not known", async () => {
+    const many = Array.from({ length: 600 }, (_, at) => `w${1000 + at}`).join(" ");
+    const made = await changed("z.local", `echo ${many} > z.local`);
+    const back = await rewound(made);
+    expect(back.restored).toEqual([]);
+    expect(back.unknown.map(({ path }) => path)).toEqual(["."]);
+    expect(back.unknown[0]?.why).toContain("more files than the snapshots keep");
   });
 
   it("keeps no store of its own, and no content of a file that the harness did not change", async () => {
