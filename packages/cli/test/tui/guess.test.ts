@@ -6,6 +6,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
+import { hasEnded } from "../../src/runs.ts";
 import { guessIn } from "../../src/tui/guess.ts";
 import { readTerminalSettings, TERMINAL_FILE } from "../../src/tui/settings.ts";
 import { Thinking } from "../support/two-models.ts";
@@ -26,6 +27,7 @@ describe("the words of a guess", () => {
       "-",
       "—",
       "/yolo",
+      "\u202e/yolo",
       "! rm -rf x",
       "@secrets.txt",
       "read @secrets.txt",
@@ -131,6 +133,9 @@ describe("/guess", () => {
     const begun = Date.now();
     await one.desk.close(5_000);
     expect(Date.now() - begun).toBeLessThan(4_000);
+    // The run of the guess has come to its end in the record: nobody finds it open later.
+    const { runs } = await shop.at.system.call("run.list", { limit: 4 });
+    expect(runs.filter((run) => !hasEnded(run))).toEqual([]);
     expect(one.view.guess).toBeNull();
   });
 
@@ -177,6 +182,17 @@ describe("/guess", () => {
       await terminal.close();
       rmSync(join(shop.at.home, TERMINAL_FILE), { force: true });
     }
+  });
+
+  it("nobody pays for one where no line can show it", async () => {
+    const { player } = await shop.scene([says(text("Έγινε.")), says(text("Τρέξε τα τεστ"))]);
+    const one = new Opened(shop);
+    open.push(one);
+    await one.desk.open();
+    one.view.guesses = true;
+    await one.desk.submit("Κάνε το ένα");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(player.requests).toHaveLength(1);
   });
 
   it("comes after no task that did not end well", async () => {
@@ -249,6 +265,8 @@ describe("a guess on the screen", () => {
     at.screen.changed();
     await settle();
     expect(at.terminal.screen.text).toContain("Γράψε ένα τεστ");
+    // It says itself that there is more of it.
+    expect(at.terminal.screen.text).toMatch(/Γράψε ένα τεστ.*(…|\.\.\.)/u);
     for (const line of at.terminal.screen.text.split("\n"))
       expect([...line].length).toBeLessThanOrEqual(40);
   });

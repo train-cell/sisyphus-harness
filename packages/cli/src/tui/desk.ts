@@ -65,6 +65,8 @@ export interface Front {
   readonly takesGuess?: boolean;
   /** Reads what Tab can complete in this project. */
   offer?(root: string): Promise<void>;
+  /** One line of a command of the person, at the bottom. Null takes it away. */
+  ownLine?(line: string | null): void;
   /** From now on these settings count, as far as the terminal can still change. */
   use?(own: TerminalSettings, preferences: Preferences): void;
 }

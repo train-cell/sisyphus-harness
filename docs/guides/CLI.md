@@ -447,6 +447,7 @@ of a task that was done before stands in its record: `sisyphus watch RUN` shows 
 | `AI?` | a question: it is answered in the terminal, with tools that only read. The comment stays |
 | `AI` | nothing yet. The next task gets it to know |
 
+<!-- check: reason it is a comment in a file of yours, and nothing that is run -->
 ```python
 # Read this file once,
 # and keep it for the day. AI!
@@ -888,6 +889,26 @@ Ghostty, Kitty, Windows Terminal and the terminals of VTE from version 0.50
 ([`settings.ts`](../../packages/cli/src/tui/settings.ts) decides it). `"links": "auto"` (the default) asks the terminal; `"on"` and `"off"` say
 it. Only the file names of the program's own lines are links. The text that a model writes never is, and the program writes no other address as a link yet.
 
+### A line of your own at the bottom
+
+A command of yours can fill one more line at the bottom of the interface, for example with the state of your repository. Name it in `config/line.json` of the
+app folder:
+
+<!-- check: parse -->
+```json config/line.json
+{ "command": "git -C \"$(jq -r .project)\" status --short | wc -l", "seconds": 10 }
+```
+
+The command gets one JSON object on its input: `project` (the folder), `branch`, `mode`, `model`, `is_local`, `session_id`, `state` (`works` or `idle`),
+`tokens`, `turns`, `cost_usd`, `context_used` and `context_window`. What nobody knows is `null`, and no word of the conversation is in it. The first line that
+it writes is shown, without its colors. `seconds` is the time from the end of one to the beginning of the next, 10 when you leave it out
+([source](../../packages/cli/src/tui/line-command.ts)).
+
+It is a program of yours, as your editor is: it runs outside of the sandbox, no model hears of it, and it stands in no record. So only this file can name one,
+and no project can. It begins in your home folder, so that a name without a folder is never a program of the project, and it gets your `PATH`, your language and
+none of the keys in your shell. After 5 seconds it is ended with everything that it has begun ([source](../../packages/cli/src/tui/line-command.ts)). When it
+fails there is no line, and the conversation says once why. `/reload` reads the file again. With `--plain` there is no such line.
+
 ### What you may want to say next: `/guess`
 
 `/guess` turns on a guess of your next message, and off again. It is off until you say so, because each one is a request more: after a task that ended well
@@ -1001,6 +1022,7 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/places.json` | the containers and other computers of `places add` |
 | `config/network.json` | the proxy and the certificates of a company |
 | `config/worktrees.json` | the command of a project that gets each new copy of it ready |
+| `config/line.json` | your own command for a line at the bottom of the interface |
 | `config/mcp.json` | your own MCP servers |
 | `config/external.json` | the programs of others that you have switched on. `external on` writes it |
 | `config/hooks.json` | which hooks you have approved. The program writes it |

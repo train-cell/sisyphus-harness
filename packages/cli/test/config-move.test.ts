@@ -159,6 +159,8 @@ describe("config import", () => {
 
   it("takes a hook for a program and not for words, and tells which yes is still needed", async () => {
     put(old, "hooks/pre.sh", "#!/bin/sh\nexit 0\n", 0o700);
+    // It starts a program too, at the bottom of the interface.
+    put(old, "config/line.json", JSON.stringify({ command: "date" }));
     // A folder beside that of the person only begins like it.
     put(
       old,
@@ -169,7 +171,7 @@ describe("config import", () => {
     const waits = await bringIn(["--yes", "--json"]);
     expect(waits.json()).toMatchObject({
       written: [],
-      waiting: ["config/copies.json", "hooks/pre.sh"],
+      waiting: ["config/copies.json", "config/line.json", "hooks/pre.sh"],
     });
     expect((await bringIn(["--rights"])).exit).toBe(2);
     const said = await bringIn(["--yes", "--rights"]);

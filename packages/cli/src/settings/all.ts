@@ -72,6 +72,11 @@ const FILES: readonly {
     what: "The command of a project that gets each new copy of it ready",
     change: null,
   },
+  {
+    file: "config/line.json",
+    what: "Your own command for a line at the bottom of the interface",
+    change: null,
+  },
   { file: "config/voice.json", what: "The programs that hear and speak", change: null },
   {
     file: "config/sandbox.json",

@@ -27,7 +27,18 @@ const FOLDERS = ["commands", "instructions", "memory", "profiles", "skills"];
 const WORDS = ["SOUL.md", "config/aliases.json", "config/terminal.json"];
 /** What allows something, names an address or starts a program. */
 const RIGHTS = [
-  ...["browser", "code", "copies", "limits", "mcp", "models", "network", "places", "router"],
+  ...[
+    "browser",
+    "code",
+    "copies",
+    "limits",
+    "line",
+    "mcp",
+    "models",
+    "network",
+    "places",
+    "router",
+  ],
   ...["sandbox", "search", "telemetry", "voice", "worktrees"],
 ]
   .map((name) => `config/${name}.json`)
