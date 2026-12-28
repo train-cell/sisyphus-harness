@@ -35,6 +35,7 @@ import { chooseProject } from "../work/choose.ts";
 import { goalIn, kindsOf, MODE_HELP, type Mode, modeOf, TOOLS_HELP } from "../work/contract.ts";
 import { copyFor, dropCopy, leftOut } from "../work/copy.ts";
 import { WORKER } from "../work/detach.ts";
+import { effortIn, effortNote } from "../work/effort.ts";
 import { type AllOff, flagsFor, isOn } from "../work/flags.ts";
 import { type Followed, follow, mustGiveRight } from "../work/follow.ts";
 import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.ts";
@@ -59,6 +60,7 @@ export const run: Command = {
     project: { type: "string", short: "C" },
     model: { type: "string" },
     prefer: { type: "string" },
+    effort: { type: "string" },
     kind: { type: "string" },
     "local-only": { type: "boolean" },
     check: { type: "string", multiple: true },
@@ -83,6 +85,8 @@ the skill of the project or of your own with that name, and the words after it.
 ${MODE_HELP}
   -C, --project DIR   the project (the folder you are in)
   --model NAME        PROVIDER/MODEL, for this run only. No other one is asked then
+  --effort LEVEL      low, medium, high, xhigh or max: how much the model works on each answer. Only for a model of which you have written
+                      that it takes one. Without it its profile decides by the kind of task
   --prefer WAY        economy (costs least), balanced (soonest done) or thorough (checks more). It changes no permission
   --kind KIND         what sort of task it is, when the words do not say it: ${TASK_CLASSES.join(", ")}
   --local-only        nothing of this conversation leaves this computer
@@ -127,6 +131,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   if (from !== null) output.note(look.quiet(`· the text is from ${from}`));
   const file = await readModels(kernel.appHome);
   const preference = preferenceIn(given, file.routing?.prefer);
+  const effort = effortIn(given);
   const session = textOf(given, "session") ?? null;
   const goesOn = session !== null || given.options.continue === true;
   if (goesOn && !kernel.hasHome) throw new UsageError("there is no conversation yet");
@@ -212,6 +217,8 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   });
   const { model } = one;
   mustBeUsable(model);
+  const effortWord = effort === undefined ? null : effortNote(model, effort);
+  if (effortWord !== null) note(effortWord);
   const staysHome =
     given.options["local-only"] === true ||
     (before !== null && story !== null && keepsHome(before.contract, story, model));
@@ -349,6 +356,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     attachments: given.options["no-attachments"] !== true,
     patienceMs,
     preference,
+    ...(effort === undefined ? {} : { effort }),
     route: { routed: routedOf(one), tried: [one.choice.selected.route.routeId] },
     ...(planner === null ? {} : { planner }),
     ...(reviewer === null ? {} : { reviewer }),

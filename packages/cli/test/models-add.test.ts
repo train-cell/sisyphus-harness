@@ -252,9 +252,14 @@ describe("models add", () => {
     const price = { input_per_mtok: 1, cached_input_per_mtok: 1, output_per_mtok: 1 };
     const small = {
       ...{ id: "small", context_window: 8_192, max_output_tokens: null },
-      ...{ most_tokens_per_picture: 900, price: null },
+      ...{ most_tokens_per_picture: 900, efforts: ["none", "high"], price: null },
     };
-    const big = { ...small, id: "big", price: { ...price, as_of: "2026-01-01" } };
+    const big = {
+      ...small,
+      id: "big",
+      efforts: ["low", "max"],
+      price: { ...price, as_of: "2026-01-01" },
+    };
     const before = {
       default: "near/small",
       providers: [

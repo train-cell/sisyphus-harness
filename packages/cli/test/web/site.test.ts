@@ -113,6 +113,7 @@ describe("the setup of the person, through the command line's own functions", ()
                 {
                   ...provider.models[0],
                   most_tokens_per_picture: 1_600,
+                  efforts: ["low", "high"],
                   price: {
                     input_per_mtok: 1,
                     cached_input_per_mtok: 0.5,
@@ -132,6 +133,7 @@ describe("the setup of the person, through the command line's own functions", ()
     );
     const site = siteOf(app);
     const before = await site.models();
+    expect(before.providers[0]?.models[0]?.efforts).toEqual(["low", "high"]);
     const changed = await site.changeModels(before.revision, {
       default: "lab/small",
       providers: [{ ...provider, base_url: "http://127.0.0.1:9/v2" }],
@@ -142,6 +144,7 @@ describe("the setup of the person, through the command line's own functions", ()
     const [lab] = (await readModels(app)).providers;
     expect(lab?.models[0]).toMatchObject({
       most_tokens_per_picture: 1_600,
+      efforts: ["low", "high"],
       price: { cached_input_per_mtok: 0.5 },
     });
     expect(changed.models.providers[0]?.base_url).toBe("http://127.0.0.1:9/v2");

@@ -110,6 +110,14 @@ describe("the view of a run", () => {
     view.show(ev("status", { phase: "answer", turn: 2, calls: 0, use: second }));
     expect(view.spent).toMatchObject({ turns: 2, tokens: 2_800, cost: 0.02, isCostKnown: true });
     expect(view.context).toEqual({ used: 2_500, window: 10_000 });
+    // As many servers of this computer say it: the whole, and not how much of it came from the cache.
+    const whole = usage(3_000, 100, { input_uncached_tokens: null, input_cached_tokens: null });
+    view.show(ev("status", { phase: "answer", turn: 3, calls: 0, use: whole }));
+    expect(view.context).toEqual({ used: 3_100, window: 10_000 });
+    // Where a server says nothing, the tokens are only an estimate of ours, and the last fact stays.
+    const guess = { ...usage(9_000, 100), usage: null };
+    view.show(ev("status", { phase: "answer", turn: 4, calls: 0, use: guess }));
+    expect(view.context).toEqual({ used: 3_100, window: 10_000 });
   });
 
   it("does not call a cost known that nobody has told", () => {

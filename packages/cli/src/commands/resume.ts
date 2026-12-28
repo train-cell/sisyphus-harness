@@ -88,10 +88,12 @@ async function start(invocation: Invocation): Promise<ExitCode> {
       "nothing says with which options this run was begun, so it goes on without them. Was it --all-off, --parts or --no-snapshots? Then cancel it, and begin the task again",
     );
   const preference = decisions[0]?.preference;
+  const effort = story.setup?.effort;
   const job = {
     ...{ grant, model: model.name, after, patienceMs },
     hasServers: run.contract.tool_classes.includes("mcp"),
     ...(preference === undefined ? {} : { preference }),
+    ...(effort === undefined || effort === "none" ? {} : { effort }),
     ...(story.setup?.planner === undefined ? {} : { planner: story.setup.planner }),
     ...(story.setup?.reviewer === undefined ? {} : { reviewer: story.setup.reviewer }),
     ...(story.setup?.all_off === true ? { allOff: true as const } : {}),

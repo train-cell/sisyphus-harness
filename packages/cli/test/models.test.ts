@@ -43,6 +43,7 @@ describe("config/models.json", () => {
       context_window: null,
       max_output_tokens: null,
       most_tokens_per_picture: null,
+      efforts: null,
       price: null,
     });
     expect(modelsIn("{}")).toEqual(NO_MODELS);

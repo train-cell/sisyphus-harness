@@ -98,6 +98,12 @@ export const SLASH: readonly Slash[] = [
     run: (desk, words) => acts.model(desk, words),
   },
   {
+    name: "effort",
+    takes: "[low | medium | high | xhigh | max | auto]",
+    summary: "how much the model works on each answer of the next tasks",
+    run: (desk, words) => acts.effort(desk, words),
+  },
+  {
     name: "prefer",
     takes: "[economy | balanced | thorough]",
     summary: "whether the next tasks cost least, end soonest or are checked more",
@@ -323,7 +329,7 @@ export function asTyped(text: string): string {
       const typed = name === undefined ? undefined : TYPED.get(name);
       return typed === undefined ? whole : `/${typed}${said.slice(name?.length)}`;
     })
-    .replace(/(?<!\S)--(project|mode|model|prefer|until|budget)\b(?!-)/g, "/$1");
+    .replace(/(?<!\S)--(project|mode|model|effort|prefer|until|budget)\b(?!-)/g, "/$1");
 }
 
 export interface OwnText {

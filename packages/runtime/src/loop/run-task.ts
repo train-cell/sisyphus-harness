@@ -537,6 +537,7 @@ class TaskRun {
       request: {
         model,
         maxOutputTokens: wanted,
+        ...(this.#settings.effort === undefined ? {} : { effort: this.#settings.effort }),
         cache,
         ...(cache ? { sessionId: this.#contract.session_id } : {}),
       },

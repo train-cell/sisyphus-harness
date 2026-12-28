@@ -1,5 +1,6 @@
 /** What the person has chosen for the next tasks. What nobody has chosen stays as the conversation has it. */
 import { EFFORTS, type Preference } from "@harness/router";
+import type { Effort } from "@harness/runtime";
 import { type Given, readArguments } from "../arguments.ts";
 import { preferenceIn, run } from "../commands/run.ts";
 import { UsageError } from "../errors.ts";
@@ -30,6 +31,7 @@ export class Choices {
   /** What the settings of the person say as long as nobody has chosen here. */
   usualPreference: Preference = "balanced";
   #preference: Preference | undefined;
+  #effort: Effort | undefined;
   #folder: string | undefined;
   #model: string | undefined;
   #mode: Mode | undefined;
@@ -59,6 +61,10 @@ export class Choices {
   get preference(): Preference {
     return this.#preference ?? this.usualPreference;
   }
+  /** How much the model works on each answer. Undefined: nobody has said it here, and the profile of the model decides. */
+  get effort(): Effort | undefined {
+    return this.#effort;
+  }
   get mode(): Mode {
     const before = this.last?.contract.mode;
     return this.#mode ?? (before === undefined || before === "sandbox_eval" ? "ask" : before);
@@ -74,6 +80,10 @@ export class Choices {
 
   setPreference(word: string): void {
     this.#preference = preferenceIn(readArguments(run, ["--prefer", word, "x"]));
+  }
+
+  setEffort(level: Effort | undefined): void {
+    this.#effort = level;
   }
 
   setUntil(words: string): void {
@@ -107,6 +117,7 @@ export class Choices {
       ...(this.#model === undefined ? [] : ["--model", this.#model]),
       ...(this.#folder === undefined ? [] : ["--project", this.#folder]),
       ...(this.#preference === undefined ? [] : ["--prefer", this.#preference]),
+      ...(this.#effort === undefined ? [] : ["--effort", this.#effort]),
       ...this.#budget,
       ...(this.until === null ? [] : [`--until=${this.until}`]),
       ...(this.isBackground ? ["--detach"] : []),

@@ -46,6 +46,7 @@ export type Around = Pick<
   | "asking"
   | "note"
   | "preference"
+  | "effort"
   | "reviewer"
   | "parts"
   | "allOff"
@@ -301,8 +302,18 @@ export class KernelHands implements Hands {
     signal: AbortSignal,
   ): Promise<WorkResult> {
     const { around, system, rooms, tell } = this.#options;
-    const { appHome, own, hookFolders, preference, note, reviewer, parts, allOff, staysHome } =
-      around;
+    const {
+      appHome,
+      own,
+      hookFolders,
+      preference,
+      effort,
+      note,
+      reviewer,
+      parts,
+      allOff,
+      staysHome,
+    } = around;
     const [model, setup] = [await this.#model(name), await readProject(folder)];
     const history = await historyOf(system, grant.run.session_id, after);
     const stop = new AbortController();
@@ -313,6 +324,7 @@ export class KernelHands implements Hands {
       return await work({
         ...{ appHome, hookFolders, grant, model, tools, signal: stop.signal },
         ...(preference === undefined ? {} : { preference }),
+        ...(effort === undefined ? {} : { effort }),
         ...(reviewer === undefined ? {} : { reviewer }),
         ...(parts === undefined ? {} : { parts }),
         ...(allOff === undefined ? {} : { allOff }),

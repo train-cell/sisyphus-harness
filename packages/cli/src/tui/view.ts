@@ -370,11 +370,15 @@ export class View {
 
   /** How full the memory of the model is after an answer. */
   #fills(use: JsonValue | undefined): void {
-    const { usage } = (use ?? {}) as { usage?: Receipt["usage"] };
-    if (usage?.input_uncached_tokens == null) return;
+    const { usage, tokens } = (use ?? {}) as { usage?: Receipt["usage"]; tokens?: number };
+    // One that says nothing leaves only an estimate, and that is no fact.
+    if (usage?.output_tokens == null) return;
+    // Many servers of this computer do not say how much of it came from their cache. The whole is known all the same.
     const used =
-      usage.input_uncached_tokens + (usage.input_cached_tokens ?? 0) + (usage.output_tokens ?? 0);
-    this.context = { ...this.context, used };
+      usage.input_uncached_tokens == null
+        ? tokens
+        : usage.input_uncached_tokens + (usage.input_cached_tokens ?? 0) + usage.output_tokens;
+    if (used !== undefined && used > 0) this.context = { ...this.context, used };
   }
 
   #uses(use: JsonValue | undefined): void {

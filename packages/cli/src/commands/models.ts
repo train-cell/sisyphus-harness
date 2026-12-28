@@ -123,6 +123,7 @@ function withServers(before: ModelsFile, servers: readonly FoundServer[]): Model
           context_window,
           max_output_tokens: null,
           most_tokens_per_picture: null,
+          efforts: null,
           price: null,
         },
     );

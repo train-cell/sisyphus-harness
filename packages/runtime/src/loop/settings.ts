@@ -1,10 +1,13 @@
 /** The numbers of a run that a model profile may set, and the ones that hold without a profile. */
 import type { ContractTypes } from "@harness/protocol";
+import type { TakenEffort } from "../providers/effort.ts";
 import { DEFAULT_RETRY, DEFAULT_SHARED_RETRIES, type RetryRule } from "../retry/policy.ts";
 import { DEFAULT_PATIENCE, type Patience } from "./model-call.ts";
 
 export interface RunSettings {
   readonly maxOutputTokens: number;
+  /** How much the model works on each answer. Absent: as it does by itself. */
+  readonly effort?: TakenEffort;
   /** What the model reads of one tool result. The rest stays behind a handle. */
   readonly maxToolOutputBytes: number;
   /** Calls that run at the same time, when none of them changes anything. */

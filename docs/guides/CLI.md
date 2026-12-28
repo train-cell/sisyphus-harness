@@ -375,6 +375,19 @@ return `${done.filter((one) => one.ok).length} of ${files.length} files. Is it t
 The value that it returns is the answer of the task. After a stop it runs again from its first line, and each call that had its answer
 gets the same one, so the same script has to make the same calls.
 
+**How much the model works on each answer.** Many models take a level of effort: `low`, `medium`, `high`, `xhigh`, `max`. More of it thinks
+longer, costs more and is slower. Say once which levels a model takes, as its provider names them, and then the profile of the model
+[decides by the kind of task](#profiles), or you do:
+
+```bash
+sisyphus models add anthropic MODEL --efforts low,medium,high,xhigh,max --answer 32000
+sisyphus run --effort high "Why does the login fail now and then?"
+```
+
+In the interface `/effort high` is for the next tasks of the conversation, and `/effort auto` leaves it to the profile again. It says how much the
+server reads again because of the change, and `/model` says it too. A level that the model does not take becomes the next lower one, and the run
+says so. What a model thinks counts into its answer, so give a model that thinks a long one (`--answer`).
+
 **A second look.** With `--prefer thorough` another agent reads every change of a task that has succeeded. While `orchestration.critic`
 is on, it does so when a change touches security, money, data or what others rely on, when there are eight files or more, or when no test
 covers it. It has seen nothing of the work, and may change nothing. You read what it has found, and the result of the checks stays as it is.
@@ -665,6 +678,7 @@ says how to set up a server on this computer, OpenAI, Anthropic, Gemini, OpenRou
   reads it, and it sends the request itself, to the address in this file and to no other. A key for a server on this computer needs the
   address `127.0.0.1`, because the name `localhost` can lead elsewhere. Other spellings of this computer, such as `127.1`, are refused.
 - Without `context_window` a model gets 32,768 tokens, because many local servers cut a longer request without a word.
+- `efforts` names the levels of effort that the model takes, for example `["low", "medium", "high"]`. Without it the model is told none.
 - `most_tokens_per_picture` says that the model sees, and what one [picture](#pictures) costs at most. Without it the model gets none.
 - Without `price` the cost is unknown. It is then shown as unknown, never as zero. A model on another computer needs its price, because
   nobody could keep a limit without it. Some providers ask more for very long requests: then write the higher price.

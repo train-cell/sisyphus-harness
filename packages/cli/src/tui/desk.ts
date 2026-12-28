@@ -352,11 +352,11 @@ export class Desk {
     const sessionId = this.#sessionId;
     if (this.#isClosed || this.#task !== null || last === null || sessionId === null) return;
     if (this.view.waiting.length === 0) return;
-    const { mode, caps, named, preference } = this.choices;
+    const { mode, caps, named, preference, effort } = this.choices;
     const found = await startNext({
       system: await this.kernel.system(),
       sessionId,
-      choices: { mode, caps, named, preference, last },
+      choices: { mode, caps, named, preference, effort, last },
       env: this.#io.env,
       appHome: this.kernel.appHome,
       note: (text) => this.say(asTyped(text)),

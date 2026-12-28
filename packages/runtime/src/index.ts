@@ -152,7 +152,14 @@ export {
   type CredentialRequest,
   Secret,
 } from "./providers/credentials.ts";
-export type { ModelInfo, Price, ProviderAdapter } from "./providers/types.ts";
+export {
+  EFFORT_LEVELS,
+  effortFor,
+  effortsIn,
+  isEffort,
+  type TakenEffort,
+} from "./providers/effort.ts";
+export type { Effort, ModelInfo, Price, ProviderAdapter } from "./providers/types.ts";
 export {
   BYTES_PER_TOKEN,
   estimateTokens,

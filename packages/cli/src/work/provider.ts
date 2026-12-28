@@ -106,11 +106,12 @@ function modelOf(
 }
 
 function infoOf(model: ModelSettings, contextWindow: number): ModelInfo {
-  const { price, most_tokens_per_picture: picture } = model;
+  const { price, efforts, most_tokens_per_picture: picture } = model;
   return {
     id: model.id,
     contextWindow,
     ...(picture === null ? {} : { mostTokensPerPicture: picture }),
+    ...(efforts === null ? {} : { efforts }),
     maxOutputTokens: Math.min(
       model.max_output_tokens ?? CAREFUL_OUTPUT,
       Math.floor(contextWindow / 2),

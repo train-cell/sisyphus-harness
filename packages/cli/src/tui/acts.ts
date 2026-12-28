@@ -1,14 +1,16 @@
 /** What the commands of the message line do beside the ones of the command line. */
 import { randomUUID } from "node:crypto";
+import { type ChangeKind, changeNotice } from "@harness/context";
 import { askedChange } from "@harness/protocol";
 import type { Preference } from "@harness/router";
-import { ShortenWishes } from "@harness/runtime";
+import { effortFor, ShortenWishes } from "@harness/runtime";
 import { type Given, readArguments } from "../arguments.ts";
 import type { Command } from "../command.ts";
 import { context } from "../commands/context.ts";
 import { fork } from "../commands/fork.ts";
 import { models } from "../commands/models.ts";
 import { resume } from "../commands/resume.ts";
+import { run } from "../commands/run.ts";
 import { sessionsExport } from "../commands/sessions-export.ts";
 import { UsageError } from "../errors.ts";
 import { languageOf } from "../history/language.ts";
@@ -16,7 +18,9 @@ import { shortId } from "../runs.ts";
 import { contractText } from "../show/contract.ts";
 import { proposedJob } from "../show/proposed-job.ts";
 import { answersOf, talkOf } from "../show/talk.ts";
+import { effortIn, effortNote } from "../work/effort.ts";
 import { taskWordsOf } from "../work/job-words.ts";
+import type { ChosenModel } from "../work/provider.ts";
 import * as decide from "./decide.ts";
 import type { Desk } from "./desk.ts";
 import { capsText } from "./first.ts";
@@ -138,12 +142,66 @@ export async function model(desk: Desk, [name]: Words): Promise<void> {
   const before = desk.choices.named;
   desk.choices.model = name;
   await desk.look();
-  if (desk.facts?.model != null)
-    return desk.view.note(`the next tasks here are for ${name}. For good: /models use ${name}`);
+  const chosen = desk.facts?.model;
+  if (chosen != null)
+    return desk.view.note(
+      `the next tasks here are for ${name}. For good: /models use ${name}${effortThere(desk, chosen)}${costOf(desk, "model", chosen)}`,
+    );
   const why = desk.facts?.modelProblem ?? "it cannot be used";
   desk.choices.model = before;
   await desk.look();
   desk.say(why);
+}
+
+/** The effort that somebody has chosen for another model before. For one that takes none it ends, or each task would be refused. */
+function effortThere({ choices }: Desk, { info }: ChosenModel): string {
+  const wanted = choices.effort;
+  if (wanted === undefined) return "";
+  const taken = effortFor(info.efforts, wanted);
+  if (taken === wanted) return "";
+  if (taken !== undefined)
+    return `. It works with the effort ${taken}, because it does not take ${wanted}`;
+  choices.setEffort(undefined);
+  return `. It is told no effort: nobody has said that it takes ${wanted}`;
+}
+
+/** The way from here to another model or effort is a part of its price: whatever the server has read already, it reads again (plan §7.3). */
+function costOf(desk: Desk, kind: ChangeKind, { info, isLocal }: ChosenModel): string {
+  // Nothing was asked in this conversation yet.
+  if (desk.view.runId === null) return "";
+  const language = languageOf(desk.env);
+  const { used } = desk.view.context;
+  if (used === null) return `. ${READ_AGAIN[language]}`;
+  return `. ${changeNotice([kind], used, info, isLocal)[language]}`;
+}
+
+const READ_AGAIN = {
+  en: "The server reads the whole conversation again.",
+  el: "Ο server διαβάζει ξανά όλη τη συνομιλία.",
+} as const;
+
+export async function effort(desk: Desk, [word]: Words): Promise<void> {
+  const model = desk.facts?.model;
+  if (model == null) return desk.say(desk.facts?.modelProblem ?? "no model is chosen yet");
+  const { efforts } = model.info;
+  if (word === undefined) {
+    const { effort: said } = desk.choices;
+    const takes =
+      efforts === undefined
+        ? `nobody has said that ${model.name} takes an effort`
+        : `${model.name} takes ${efforts.join(", ")}`;
+    const now = said === undefined ? "its profile decides by the kind of task" : `now ${said}`;
+    return desk.say(efforts === undefined ? takes : `${takes}: ${now}`);
+  }
+  const wanted =
+    word === "auto" ? undefined : effortIn(readArguments(run, ["--effort", word, "x"]));
+  const note = wanted === undefined ? null : effortNote(model, wanted);
+  desk.choices.setEffort(wanted);
+  const how =
+    wanted === undefined
+      ? "with the effort that the profile of the model says for the kind of task"
+      : (note ?? `with the effort ${wanted}`);
+  desk.say(`the next tasks here are done ${how}${costOf(desk, "effort", model)}`);
 }
 
 export async function prefer(desk: Desk, [word]: Words): Promise<void> {

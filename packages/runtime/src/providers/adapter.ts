@@ -16,6 +16,7 @@ import { RuntimeError } from "../errors.ts";
 import { retryAfterMs } from "../retry/retry-after.ts";
 import { type Tied, withBoundThinking } from "./bound.ts";
 import type { CredentialBroker } from "./credentials.ts";
+import { EFFORT_LEVELS } from "./effort.ts";
 import { compatOf, habitsOf, withSignatures } from "./habits.ts";
 import {
   type Carrier,
@@ -67,6 +68,14 @@ export interface AdapterOptions {
 /** The body as it leaves, and what stood before its answer where the thinking of the model is bound to it. */
 type Finished = Pick<Tied, "body"> & Partial<Tied>;
 
+/** Each level of the vendor client under the name that the server reads, or null when this model does not take it. */
+const levelsOf = (efforts: NonNullable<ModelInfo["efforts"]>) => ({
+  ...{ off: efforts.includes("none") ? "none" : null, minimal: null },
+  ...Object.fromEntries(
+    EFFORT_LEVELS.map((level) => [level, efforts.includes(level) ? level : null]),
+  ),
+});
+
 interface DialectParts {
   readonly dialect: Dialect;
   readonly usageDialect: UsageDialect;
@@ -104,7 +113,9 @@ function modelOf<A extends Dialect>(
     input: info.mostTokensPerPicture === undefined ? ["text"] : ["text", "image"],
     // Costs are counted by usage.ts, which keeps an unknown number unknown.
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    reasoning: info.reasoning ?? false,
+    // The vendor client says nothing of the effort to a model that does not take one, and only what stands here to one that does.
+    reasoning: info.efforts !== undefined,
+    ...(info.efforts === undefined ? {} : { thinkingLevelMap: levelsOf(info.efforts) }),
     contextWindow: info.contextWindow,
     maxTokens: info.maxOutputTokens,
   };
@@ -146,7 +157,8 @@ const ANTHROPIC: DialectParts = {
       {
         ...modelOf("anthropic-messages", model, provider, baseUrl),
         // A thread keeps the conversation on the server, so the request would no longer show what the model reads.
-        compat: { supportsMessageThreads: false },
+        // Its models that take an effort choose by themselves when they think (platform.claude.com, "Effort", read on 2026-12-28).
+        compat: { supportsMessageThreads: false, forceAdaptiveThinking: true },
       },
       context,
       options,
@@ -228,7 +240,9 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
       fetch: watched,
       signal: request.signal,
       maxTokens: request.maxOutputTokens,
-      ...(request.reasoning === undefined ? {} : { reasoning: request.reasoning }),
+      ...(request.effort === undefined || request.effort === "none"
+        ? {}
+        : { reasoning: request.effort }),
       // Always explicit: without a value pi-ai asks the environment.
       cacheRetention: request.cache ? "short" : "none",
       ...(request.cache && request.sessionId !== undefined ? { sessionId: request.sessionId } : {}),

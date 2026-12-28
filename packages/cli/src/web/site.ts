@@ -55,6 +55,7 @@ function viewOf(file: ModelsFile, revision: string | null): SiteModels {
         context_window: model.context_window,
         max_output_tokens: model.max_output_tokens,
         most_tokens_per_picture: model.most_tokens_per_picture,
+        efforts: model.efforts,
         priced: model.price !== null,
       })),
     })),
@@ -82,6 +83,7 @@ function fileFor(before: ModelsFile, next: SiteModelsWrite): ModelsFile {
           max_output_tokens: model.max_output_tokens,
           // What the page does not send is kept as it was read. None of it is a secret.
           most_tokens_per_picture: old?.most_tokens_per_picture ?? null,
+          efforts: old?.efforts ?? null,
           price: old?.price ?? null,
         };
       }),

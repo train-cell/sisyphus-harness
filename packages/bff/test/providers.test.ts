@@ -39,7 +39,7 @@ function homeStandIn(): Site {
       base_url: provider.base_url,
       secret: provider.secret,
       models: provider.models.map((model) => ({
-        ...{ ...model, most_tokens_per_picture: null, priced: false },
+        ...{ ...model, most_tokens_per_picture: null, efforts: null, priced: false },
       })),
     })),
     routing: null,

@@ -8,7 +8,13 @@ import {
   type MethodResults,
 } from "@harness/protocol";
 import type { Preference } from "@harness/router";
-import { type RunGrant, type SessionTree, SessionTrees, type TaskContract } from "@harness/runtime";
+import {
+  type Effort,
+  type RunGrant,
+  type SessionTree,
+  SessionTrees,
+  type TaskContract,
+} from "@harness/runtime";
 import { codeOf } from "../cause.ts";
 import { UsageError } from "../errors.ts";
 import { isRewind, limitsOf, taskOf } from "../runs.ts";
@@ -37,6 +43,8 @@ export interface Job {
   readonly undone?: readonly string[];
   /** How much is spent on the task and how widely it is checked. */
   readonly preference?: Preference;
+  /** How much the model works on each answer, when the person has said it. */
+  readonly effort?: Effort;
   /** `provider/model` of whoever plans, and looks at a change a second time. Absent when it is the one that does the work. */
   readonly planner?: string;
   /** `provider/model` of whoever answers for the person. Absent when it is the one that does the work. */
