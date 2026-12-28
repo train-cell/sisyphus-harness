@@ -110,7 +110,7 @@ Each part of the harness that can connect to an address or lets somebody in: wha
 - **In a new profile:** Only while its command runs
 - **How to switch it off:** Start this page without --home-lan.
 - **Setting:** `--home-lan`
-- **Code:** `packages/bff/src/server.ts`, `apps/web/src/mobile/api.ts`, `apps/web/src/mobile/stream.ts`, `apps/web/src/mobile/sw.js`
+- **Code:** `packages/bff/src/server.ts`, `apps/web/src/mobile/api.ts`, `apps/web/src/mobile/stream.ts`, `apps/web/src/mobile/sw.js`, `apps/web/src/mobile/trust.ts`
 
 ## This page
 

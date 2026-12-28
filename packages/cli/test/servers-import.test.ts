@@ -160,4 +160,36 @@ describe("servers import", () => {
     const piped = place({ input: `${" ".repeat(1 << 20)}${ofWeather()}` });
     expect((await piped.run("-", ...FOLDERS, "--yes")).err).toContain("longer than");
   });
+
+  it("gives a key of the file by the name under which it is stored, and says how where it is missing", async () => {
+    const wants = ofWeather({
+      packages: [
+        {
+          ...{ registryType: "npm", identifier: "@example/weather", version: "1.0.2" },
+          transport: { type: "stdio" },
+          environmentVariables: [{ name: "WEATHER_KEY", isSecret: true, isRequired: true }],
+        },
+      ],
+    });
+    const at = place({ isTerminal: true, replies: [[QUESTION, "y"]] }, wants);
+    const without = await at.run("server.json");
+    expect(without.exit).toBe(2);
+    expect(without.err).toContain("key set NAME");
+    expect(without.err).toContain("--key WEATHER_KEY=NAME");
+    const named = ["--key", "WEATHER_KEY=weather"];
+    const typed = await at.run("server.json", ...named, "--key", "Hush-Hush");
+    expect(typed.exit).toBe(2);
+    expect(typed.err).not.toContain("Hush");
+    expect(existsSync(at.file)).toBe(false);
+    const said = await at.run("server.json", ...named);
+    expect(said.exit, said.err).toBe(0);
+    expect(said.err).toContain('with     your key "weather" as WEATHER_KEY');
+    expect(said.err).toContain("key set weather");
+    expect(at.servers()).toEqual({
+      weather: {
+        ...{ command: "npx", args: ["--prefix=/", "-y", "@example/weather@1.0.2"] },
+        keys: { WEATHER_KEY: "weather" },
+      },
+    });
+  });
 });

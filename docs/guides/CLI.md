@@ -128,8 +128,8 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `places add NAME` | stores a container or another computer in which commands may run ([BACKENDS](BACKENDS.md)) |
 | `places list` | the containers and other computers that you have stored |
 | `places remove NAME` | takes one away, with its key |
-| `servers add NAME -- COMMAND...` | writes an MCP server of your own, a program, into `config/mcp.json`. `--address https://…` takes an address instead, `--env NAME=VALUE` a variable. A key is refused. Nothing is started |
-| `servers import FILE` | the same from a `server.json`, the form of the MCP registry (`-` reads it from the pipe). You see the whole command and are asked once. `--set NAME=VALUE` answers what the file wants to know, `--take N` chooses a way, `--name` another name, `--yes` asks nothing. [More](MCP.md#add-one-from-the-registry) |
+| `servers add NAME -- COMMAND...` | writes an MCP server of your own, a program, into `config/mcp.json`. `--address https://…` takes an address instead, `--env NAME=VALUE` a variable. A key itself is refused: `--key NAME` names one of `key set` for an address, with `--header NAME` for the header in which it goes, and `--key VARIABLE=NAME` one for a program ([MCP.md](MCP.md#give-a-server-your-key)). Nothing is started |
+| `servers import FILE` | the same from a `server.json`, the form of the MCP registry (`-` reads it from the pipe). You see the whole command and are asked once. `--set NAME=VALUE` answers what the file wants to know, `--key NAME=STORED` names a stored key where it wants one, `--take N` chooses a way, `--name` another name, `--yes` asks nothing. [More](MCP.md#add-one-from-the-registry) |
 | `servers remove NAME` | takes one of your MCP servers out of that file. The others stay |
 | `models` | the models that are set up |
 | `models find PORT...` | asks model servers on this computer for their list |
@@ -1096,7 +1096,8 @@ and send them with Enter. Nothing is sent by itself, and a heard text never begi
 It is off until you turn it on with `sisyphus flags set voice.hear on`, and it needs two things that you install yourself: a voice program with its model ([VOICE.md](VOICE.md)), and a program
 that records: `ffmpeg` on macOS, `arecord`, `parec` or `ffmpeg` on Linux. What is missing is said in one sentence before the microphone opens, and nothing is downloaded. The system may
 ask you once whether your terminal can use the microphone. The sound stays in the memory of the program and is gone with it. Over ssh the microphone would be the one of the other computer, so it
-is not opened. With `--plain` and `--reader` `/speak` begins, Enter ends it, and the word `yes` sends what was heard.
+is not opened. With `--plain` and `--reader` `/speak` begins, Enter ends it, and the word `yes` sends what was heard. While a question
+waits for you, that `yes` belongs to the question: it is said again, and what was heard is offered after your answer.
 
 ### A picture out of the clipboard: `/paste`
 

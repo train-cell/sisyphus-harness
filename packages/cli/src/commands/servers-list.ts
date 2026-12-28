@@ -32,6 +32,8 @@ export interface Row {
   readonly kind: "program" | "address";
   readonly where: "your own" | "of the project";
   readonly origin?: string;
+  /** The names of the stored keys that it gets. */
+  readonly keys?: readonly string[];
   /** The files of the project can decide which program starts. The word is the one behind which `--prefix=/` ends that. */
   readonly looks_into_project?: "npx" | "npm";
 }
@@ -75,22 +77,37 @@ async function list(invocation: Invocation): Promise<ExitCode> {
 /** What a person may see of a server: its name, what kind it is, where it is set up, and for an address its origin alone. */
 function rowOf(settings: ServerSettings, where: Row["where"], project: string): Row {
   if (settings.kind === "stdio") {
+    const { name, keys } = settings;
     const npx = npxWord(settings, project);
-    const row = { name: settings.name, kind: "program", where } as const;
-    return npx === null ? row : { ...row, looks_into_project: npx };
+    return {
+      ...{ name, kind: "program", where },
+      ...(keys === undefined ? {} : { keys: Object.values(keys) }),
+      ...(npx === null ? {} : { looks_into_project: npx }),
+    };
   }
-  return { name: settings.name, kind: "address", where, origin: new URL(settings.url).origin };
+  const { name, url, key } = settings;
+  const origin = new URL(url).origin;
+  return {
+    ...{ name, kind: "address", where, origin },
+    ...(key === undefined ? {} : { keys: [key.name] }),
+  };
 }
 
 export function text(rows: readonly Row[], look: Look): string {
   if (rows.length === 0)
     return "No MCP server is set up. Your own are in config/mcp.json of the app folder, the project's in .mcp.json.";
-  const lines = rows.flatMap(({ name, kind, where, origin, looks_into_project: npx }) => [
-    [name, kind === "program" ? "a program" : origin, look.quiet(where)].join("  "),
-    ...(npx === undefined
-      ? []
-      : [look.warn(`  ${hung(`! ${npxSentence(npx)}`, look.width, "    ")}`)]),
-  ]);
+  const lines = rows.flatMap(
+    ({ name, kind, where, origin, keys = [], looks_into_project: npx }) => [
+      [
+        ...[name, kind === "program" ? "a program" : origin],
+        ...keys.map((key) => `with your key ${JSON.stringify(key)}`),
+        look.quiet(where),
+      ].join("  "),
+      ...(npx === undefined
+        ? []
+        : [look.warn(`  ${hung(`! ${npxSentence(npx)}`, look.width, "    ")}`)]),
+    ],
+  );
   return [...lines, look.quiet("Nothing is started here. A run asks before it starts one.")].join(
     "\n",
   );

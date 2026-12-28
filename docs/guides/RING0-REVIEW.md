@@ -524,3 +524,13 @@ the signs U+FE00 to U+FE0F, which choose the form of a letter and could hide a m
 
 The repair `8e85d2a60` was read by the orchestrator, who has not written it: the same texts are looked at in the same order, and only the way in which
 the findings are gathered is another one.
+
+**A stored key for a server of tools.** `0fe907b35` (the kernel adds the key to the messages to a server with an address) and `1e08eef59` (the kernel
+starts the program of a server that gets a key) have a second reader, who wrote neither of them. The first is in order. The second had one gap: a list
+of folders is one word, so `PATH=/project/bin:/usr/bin` passed, and a model could have written the program that gets the key. `ca60a2227` closes it, also
+for a program that prints a key, and with it three more ways into a project: a link in the middle of a path, a folder that nobody has made yet, and a
+way that goes up. `19d70656d` adds the comma and the semicolon as signs between places. Both were read by the same second reader and are in order.
+What the reader looked for: the question names every key and is bound to the words, the variables and the keys of the program; no rule counts as a yes;
+the yes is used once, after the keys are there; what the program says loses stored and printed keys; it ends with the run, the file and the kernel.
+So the sentence above about `--file=/a/project/x` is no longer true: a path behind `=`, `:`, `,`, `;` or a space is looked at. A path right behind a quote
+in the text of `sh -c` is still not seen.

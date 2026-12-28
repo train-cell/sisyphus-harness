@@ -145,6 +145,7 @@ export const NETWORK_ROWS: readonly NetworkRow[] = [
       "apps/web/src/mobile/api.ts",
       "apps/web/src/mobile/stream.ts",
       "apps/web/src/mobile/sw.js",
+      "apps/web/src/mobile/trust.ts",
     ],
     setting: "--home-lan",
     default: "by_command",

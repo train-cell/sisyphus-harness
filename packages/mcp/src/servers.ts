@@ -8,6 +8,7 @@ import {
   type Judges,
   mayHappen,
   mayStartOutside,
+  mayStartWithKeys,
   type Outcome,
   oneLine,
   ToolError,
@@ -15,6 +16,7 @@ import {
 } from "@harness/tools";
 import { type ConnectionPlace, McpConnection } from "./connection.ts";
 import { wordsOf } from "./errors.ts";
+import type { HeldPrograms } from "./held.ts";
 import type { Fetch } from "./http.ts";
 import { argumentsOf } from "./mentions.ts";
 import { npxSentence, npxWord } from "./npx.ts";
@@ -51,10 +53,15 @@ export interface McpServersOptions extends Judges {
   readonly homes: string;
   /** Servers that are off from the beginning. The person can switch one on while the run works. */
   readonly off?: readonly string[];
-  /** The way to a server with an address when it is not the direct one: the kernel carries the messages where the person has signed in. */
+  /**
+   * The way to a server with an address when it is not the direct one: the kernel carries the messages where the person has signed in, or has
+   * named a key.
+   */
   readonly wayTo?: (settings: HttpSettings) => Promise<Fetch | null>;
   /** How a message leaves this program where the person has not signed in. Absent: directly. */
   readonly send?: Fetch;
+  /** The kernel, where a program gets a stored key. */
+  readonly held?: HeldPrograms;
 }
 
 export interface ServerStatus {
@@ -102,6 +109,7 @@ export class McpServers {
         project: contract.project.root,
         homes,
         ...(options.send === undefined ? {} : { send: options.send }),
+        ...(options.held === undefined ? {} : { held: options.held }),
         ...(options.wayTo === undefined || settings.kind !== "http"
           ? {}
           : { wayTo: () => wayTo(settings) }),
@@ -164,6 +172,14 @@ export class McpServers {
     signal: AbortSignal,
   ): Promise<Decision> {
     const about = { tool: sourceOf(settings.name), request: requestFor(settings) };
+    if (settings.kind === "stdio" && settings.keys !== undefined) {
+      const { command, args = [], keys } = settings;
+      const names = Object.entries(keys).map(
+        ([variable, key]) => `your key "${key}" as ${variable}`,
+      );
+      const summary = `Start the program of the MCP server "${settings.name}" outside of the sandbox, with ${names.join(" and ")}: ${JSON.stringify([command, ...args])}`;
+      return mayStartWithKeys(this.#options, { ...about, summary }, signal);
+    }
     if (settings.kind === "stdio") {
       const folder = this.#options.contract.project.root;
       const summaryFor = (isAllowed: boolean) => startOf(settings, folder, isAgain, isAllowed);
@@ -171,9 +187,17 @@ export class McpServers {
     }
     // The same address again. Nothing of it is here, so nothing can have changed here.
     if (isAgain) return { allow: true };
-    const how = isSignedIn ? " with your sign-in" : "";
-    const summary = `Connect to the MCP server ${settings.name}${how}: ${settings.url}`;
-    return mayHappen(this.#options, { ...about, summary }, signal);
+    const { key, name, url } = settings;
+    const how =
+      key === undefined
+        ? isSignedIn
+          ? " with your sign-in"
+          : ""
+        : ` with your key ${JSON.stringify(key.name)} in the header ${key.header ?? "Authorization"}`;
+    const summary = `Connect to the MCP server ${name}${how}: ${url}`;
+    // Where a key goes is only for the person to say, and for no other model.
+    const whom = key === undefined ? undefined : "person";
+    return mayHappen(this.#options, { ...about, summary }, signal, whom);
   }
 
   status(): readonly ServerStatus[] {

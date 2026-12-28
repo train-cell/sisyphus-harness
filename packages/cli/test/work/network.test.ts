@@ -90,6 +90,8 @@ const NO_ADDRESS: Readonly<Record<string, string>> = {
   "packages/testkit/src/egress/patches.ts":
     "it takes the network away from a test, and asks nobody",
   "packages/testkit/src/egress/hosts.ts": "it reads an address and does not use it",
+  "packages/runtime/src/providers/this-computer.ts":
+    "it judges an address by its spelling, and asks nobody for a name",
   "packages/browser/src/policy.ts": "it judges an address, and the door is the one that connects",
   "packages/testkit/src/replay/server.ts":
     "the played model of a test and of the demo: it waits on this computer, and nothing of the product starts it",

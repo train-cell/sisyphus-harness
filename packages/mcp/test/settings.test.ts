@@ -109,4 +109,38 @@ describe("the shared form of settings", () => {
     ])
       expect(() => settingsFrom("bad", entry)).toThrow('the MCP server "bad"');
   });
+
+  it("has the name of a stored key for an address, with its header", () => {
+    const at = { url: "https://example.com/mcp" };
+    const key = { name: "tickets", header: "X-API-Key" };
+    expect(settingsFrom("docs", { ...at, key })).toEqual({ ...http, name: "docs", key });
+    expect(settingsFrom("docs", { ...at, key: { name: "tickets" } })).toEqual({
+      ...{ ...http, name: "docs" },
+      key: { name: "tickets" },
+    });
+  });
+
+  it("refuses a key that is no name, a header with another meaning and a second way to say who asks, and repeats none", () => {
+    // Somebody can have typed the key itself where its name belongs. Made up here, and in pieces.
+    const typed = ["sk-", "9f2c".repeat(4), "77ab"].join("");
+    const at = { url: "https://example.com/mcp" };
+    for (const entry of [
+      { ...at, key: typed },
+      { ...at, key: { name: typed } },
+      { ...at, key: { name: "With Space" } },
+      { ...at, key: { header: "X-API-Key" } },
+      { ...at, key: { name: "tickets", value: typed } },
+      { ...at, key: { name: "tickets", header: typed.repeat(9) } },
+      ...["Host", "accept", "MCP-Session-Id", "content-type", "x key", ""].map((header) => ({
+        ...at,
+        key: { name: "tickets", header },
+      })),
+      { ...at, key: { name: "tickets" }, oauth: { clientId: "known-there" } },
+      { command: "x", key: { name: "tickets" } },
+    ]) {
+      const refusal = () => settingsFrom("bad", entry);
+      expect(refusal, JSON.stringify(entry)).toThrow('the MCP server "bad"');
+      expect(refusal).not.toThrow("9f2c");
+    }
+  });
 });
