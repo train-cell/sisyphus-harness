@@ -124,6 +124,55 @@ describe("/away on", () => {
   });
 });
 
+/** The person at the computer, by the terminal or the page. */
+const atTheComputer = (command_id: string, forHours: number | null) =>
+  at.owner.call("kernel.away_mode_set", {
+    command_id,
+    until_utc: forHours === null ? null : new Date(Date.now() + forHours * HOUR).toISOString(),
+  });
+
+describe("an /away on that waited while the computer slept, and is older than the last end", () => {
+  it("does not bring back what the person has ended at the computer, and says so", async () => {
+    const old = message("m-old", 2 * HOUR);
+    await atTheComputer("desk-on", 5);
+    await atTheComputer("desk-off", null);
+    const before = await status();
+    expect(before).toMatchObject({ is_on: false, ended: "person" });
+    expect(await awayText(at.system, "en", true, old)).toBe(say("away_ended", "en"));
+    expect(await awayText(at.system, "el", true, { ...old, key: "m-old-2" })).toBe(
+      say("away_ended", "el"),
+    );
+    expect(await status()).toEqual(before);
+    // One that the owner sends after the end is a new wish.
+    await awayText(at.system, "en", true, message("m-new"));
+    expect((await status()).is_on).toBe(true);
+  });
+
+  it("does not bring back what the battery has ended either: more charge is no wish", async () => {
+    const old = message("m-old", 2 * HOUR);
+    await atTheComputer("desk-on", 5);
+    await batteryOf(at, 10);
+    expect((await status()).ended).toBe("battery");
+    await batteryOf(at, 90);
+    expect(await awayText(at.system, "en", true, old)).toBe(say("away_ended", "en"));
+    expect((await status()).is_on).toBe(false);
+  });
+
+  it("counts as older only beyond a minute, because the clocks of the phone and the computer may differ", async () => {
+    await atTheComputer("desk-on", 5);
+    await atTheComputer("desk-off", null);
+    const ended = Date.parse((await status()).ended_utc ?? "");
+    const sent = (key: string, beforeTheEnd: number) => ({
+      ...message(key),
+      said_ms: ended - beforeTheEnd,
+    });
+    await awayText(at.system, "en", true, sent("m-older", 60_001));
+    expect((await status()).is_on).toBe(false);
+    await awayText(at.system, "en", true, sent("m-same", 60_000));
+    expect((await status()).is_on).toBe(true);
+  });
+});
+
 describe("/away off", () => {
   it("ends it, and says the same when it was not on", async () => {
     await awayText(at.system, "en", true, message("m1"));
@@ -156,5 +205,15 @@ describe("/away off", () => {
     const answer = await awayText(at.system, "en", false, old);
     expect(await status()).toEqual(before);
     expect(answer).toContain(say("away_on", "en", { until: until(before.until_utc) }));
+  });
+
+  it("counts as sent before it only beyond a minute", async () => {
+    await atTheComputer("desk-on", 5);
+    const since = Date.parse((await status()).since_utc ?? "");
+    const sent = (key: string, before: number) => ({ ...message(key), said_ms: since - before });
+    await awayText(at.system, "en", false, sent("m-older", 60_001));
+    expect((await status()).is_on).toBe(true);
+    await awayText(at.system, "en", false, sent("m-same", 60_000));
+    expect((await status()).is_on).toBe(false);
   });
 });
