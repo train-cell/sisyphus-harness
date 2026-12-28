@@ -195,7 +195,11 @@ function givenFor({ goal, mode, checks, model }: BatchTask, given: Given): Given
 
 async function keptAt(place: string): Promise<Kept> {
   try {
-    return JSON.parse(await readFile(place, "utf8")) as Kept;
+    const kept = JSON.parse(await readFile(place, "utf8")) as Partial<Kept> | null;
+    const { version, elapsed_ms, tasks } = kept ?? {};
+    const isWhole = typeof elapsed_ms === "number" && typeof tasks === "object" && tasks !== null;
+    if (version !== 1 || !isWhole) throw new Error("it has another form");
+    return { version, elapsed_ms, tasks };
   } catch (error) {
     if (codeOf(error) === "ENOENT") return { version: 1, elapsed_ms: 0, tasks: {} };
     throw new UsageError(
