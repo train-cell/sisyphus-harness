@@ -539,6 +539,11 @@ mod tests {
         let cord = Http::with_roots("harness/0", &[]).cord();
         let flight = Arc::new(Flight::new("cloud", ("run-2", 1), cord));
         flights.keep_a_place("req-1", &flight).unwrap();
+        // Both workers live, so the look has to ask the ledger about them. Lost ones are settled without a question.
+        let workers = Workers::default();
+        for run_id in ["run-1", "run-2"] {
+            workers.expect(run_id, 1, Instant::now());
+        }
         let (reads, is_reading) = channel();
         let (done, is_done) = channel::<()>();
         let (answers, answered) = channel();
@@ -552,7 +557,7 @@ mod tests {
                 })
             });
             is_reading.recv().unwrap();
-            scope.spawn(|| flights.look(&ledger, &Workers::default()));
+            scope.spawn(|| flights.look(&ledger, &workers));
             thread::sleep(Duration::from_millis(300));
             scope.spawn(|| {
                 let open = flights.now().len();
