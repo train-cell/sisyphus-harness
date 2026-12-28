@@ -32,11 +32,14 @@ export async function withAdvisor(
     note(`${name} gives no advice in this run, because the work stays on this computer`);
     return none;
   }
-  for (const text of model.notes) note(text);
-  if (model.info.price !== null && caps.max_cost_usd !== undefined)
+  const isPaid = model.info.price !== null && caps.max_cost_usd !== undefined;
+  if (isPaid || !model.isLocal)
     note(
-      `the model may ask ${name} for advice. It costs money: the whole task takes at most $${caps.max_cost_usd.toFixed(2)}`,
+      `the model may ask ${name} for advice. It gets the task, the names of the changed files and what the model writes about them`,
     );
+  for (const text of model.notes) note(text);
+  if (isPaid)
+    note(`${name} costs money: the whole task takes at most $${caps.max_cost_usd?.toFixed(2)}`);
   const { local_only, allowed_providers } = chosen.privacy;
   const privacy = {
     local_only: local_only && model.isLocal,

@@ -788,7 +788,8 @@ A model of this computer can do the work, and ask a stronger one when it does no
 `routing` ([below](#which-model-does-a-task)). Then each run has the tool `advice`: one short question, at most three times in a run
 ([source](../../packages/tools/src/own/advice.ts)). Without that line there is no such tool.
 
-The advisor sees the task, the names of the files that the run has changed, and what the model writes about where it stands. It has no
+The advisor sees the task, the names of the files that the run has changed, and what the model writes about where it stands. It gets
+nothing else: not your instructions or those of the project, no notes, no skills and no state of git. It has no
 tools and changes nothing: its answer is words, and the run decides. You read each time that it is asked. What it costs counts in the limits of the run, and it stands
 below the run in `inspect`. An advisor on another computer is asked only when `"local_only"` is `false`, and you are told before the run begins
 that something is sent there.

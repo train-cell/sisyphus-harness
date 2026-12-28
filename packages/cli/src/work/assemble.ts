@@ -184,6 +184,8 @@ export interface WorkOptions {
   readonly effort?: Effort;
   /** The run that this one takes over from, for the record. */
   readonly from?: { readonly run_id: string; readonly kind: string; readonly notice: string };
+  /** It sees its goal and nothing else: no notes, no skill and no state of git. Whoever sets it leaves the words of the project out too. */
+  readonly seesOnlyItsGoal?: true;
   /** Tools beside the usual ones. */
   readonly tools?: readonly Tool[];
   /** Where several runs wait for one model. */
@@ -535,9 +537,12 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     (brought.length > 0 || namesAnything(words, servers ?? undefined)) &&
     (isNew || !(await hasAttached(system, run)));
   const isWanted =
-    isNew && !isCall(contract.goal) && isOn(SKILLS_FLAG.flag_id, model.info.id, rows);
+    isNew &&
+    options.seesOnlyItsGoal !== true &&
+    !isCall(contract.goal) &&
+    isOn(SKILLS_FLAG.flag_id, model.info.id, rows);
   const skill = isWanted ? await parts.skill() : null;
-  const learned = await parts.words(profile);
+  const learned = options.seesOnlyItsGoal === true ? [] : await parts.words(profile);
   // The goal is the person's word to whoever does their task, also when several agents do it. A helper that a model has asked has its own order.
   const isAlone = run.parent_run_id === undefined || options.from !== undefined;
   const { aim, answersPerson } = options.aim ?? {
@@ -687,7 +692,10 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     checks: { run: (check, stop) => checks.run(check, stop).finally(() => look.forget()) },
     steering: withNotices(
       notices,
-      async () => ({ date: today(), git: await look.read() }),
+      async () =>
+        options.seesOnlyItsGoal === true
+          ? { date: today() }
+          : { date: today(), git: await look.read() },
       once(
         skill,
         folderRules.steering(
