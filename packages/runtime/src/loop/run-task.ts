@@ -24,7 +24,7 @@ import type { Admitted, ModelInfo, ProviderAdapter } from "../providers/types.ts
 import { estimateTokens, leastAnswerOf, type Weight } from "../providers/weight.ts";
 import { mayHaveWorked, SharedRetries } from "../retry/policy.ts";
 import { callAttributes, languageMix } from "../trace/attributes.ts";
-import { type Front, frontHash } from "../trace/cache-miss.ts";
+import { type FrontWritten, frontHash, frontWritten } from "../trace/cache-miss.ts";
 import type { EndSpan, RunTrace } from "../trace/trace.ts";
 import { admit, isFolder, offeredTools } from "./admission.ts";
 import { RunControl } from "./control.ts";
@@ -179,6 +179,8 @@ class TaskRun {
   readonly #offered: readonly ToolSpec[];
   readonly #shapes: ReadonlyMap<string, ToolShape>;
   readonly #hashes = new WeakMap<Message, string>();
+  /** The messages of the last request that this worker has sent, as hashes. */
+  #before: readonly string[] = [];
   #spend: Spend | null = null;
   #checked: CheckedAnswer | null = null;
   #use: AttemptUse = { usage: NO_USE, tokens: 0, cost: 0 };
@@ -542,14 +544,17 @@ class TaskRun {
   }
 
   /** What stands in front of a request, as hashes: the same hash means the same bytes. A message is hashed once, as it never changes. */
-  #frontOf(model: ModelInfo, messages: readonly Message[]): Front {
-    return {
+  #frontOf(model: ModelInfo, messages: readonly Message[]): FrontWritten {
+    const before = this.#before;
+    this.#before = messages.map((message) => this.#hashOf(message));
+    const front = {
       model: model.id,
       effort: this.#settings.effort ?? null,
       rules: frontHash(this.#deps.systemPrompt),
       tools: frontHash([...this.#shapes.values()]),
-      earlier: messages.map((message) => this.#hashOf(message)),
+      earlier: this.#before,
     };
+    return frontWritten(front, before);
   }
 
   #hashOf(message: Message): string {
