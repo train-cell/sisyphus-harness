@@ -589,6 +589,8 @@ here, stop it first with `/stop`, or let it work on in the background.
 `/aside Which file was that again?` is answered out of the conversation as it is now, also while a task works or waits for your answer. The model
 has no tool for it and can change nothing. The question and its answer do not enter the conversation, and no list shows them; `history` has the
 run with what it cost. It is a request of its own, which reads the whole conversation.
+`/recap` asks the same way for what has happened so far, in at most ten lines: what was asked, what was done, what is still open. It changes nothing either.
+`/warnings` shows the warnings of this conversation once more, for example "there is no answer", when the screen has scrolled past them. A new conversation has none.
 
 ### Back, and once more: `/rewind`, `/retry`
 

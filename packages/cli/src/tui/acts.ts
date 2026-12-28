@@ -348,6 +348,15 @@ export async function name(desk: Desk, typed: string): Promise<void> {
   );
 }
 
+/** `/warnings`: the warnings that this screen has shown, once more. A conversation that is left or gone has none of them. */
+export function warnings(desk: Desk): void {
+  const texts = desk.view.blocks.flatMap((block) =>
+    block.kind === "note" && block.tone === "warn" ? [block.text] : [],
+  );
+  if (texts.length === 0) desk.view.note("no warning in this conversation");
+  else desk.view.page("warnings", texts.join("\n"));
+}
+
 export async function newConversation(desk: Desk): Promise<void> {
   mustBeFree(desk);
   await desk.leaveConversation();
