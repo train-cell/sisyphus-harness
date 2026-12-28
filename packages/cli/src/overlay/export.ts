@@ -19,7 +19,7 @@ import type { OverlayWords } from "./words.ts";
 const SHOWN = 40;
 const [UNREADABLE, OWNER] = ["unreadable", "owner-data"];
 /** Before the kind itself stands where it is, and that is no part of what the person lets out. */
-const WHERE = /^in the [a-z0-9 ]+: /;
+const WHERE = /^(?:in the [a-z0-9 ]+|from before your changes): /;
 
 export const overlayExport: Command = {
   name: "overlay export",

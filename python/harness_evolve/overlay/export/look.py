@@ -17,6 +17,7 @@ from harness_dev.private_rules import FICTIONAL_PHONE
 from scan_private import PRIVATE_FILE, Policy, findings_in, matches_glob
 
 from harness_evolve.overlay.export.forms import (
+    GLUED,
     TWO_LINES,
     Form,
     alike,
@@ -38,6 +39,11 @@ _GOES_ON: Final = re.compile(r"\+\d[\d\s().\-]*$|[^\s@]@\s*$")
 _READABLE: Final = re.compile(r"[^\x00-\x1f\x7f-\x9f\ufffd]{5,}")
 # Two bytes of a program are nearly always a letter of some writing. A name is in one of these.
 _IN_16_BITS: Final = re.compile(r"[\x20-\x7e\xa0-\u05ff\u1e00-\u206f]{5,}")
+# Four bytes for a letter: what `numpy` writes.
+_IN_32_BITS: Final = (
+    ("utf-32-le", re.compile(rb"(?:[^\x00][\x00-\x05\x1e\x1f]\x00\x00){5,}")),
+    ("utf-32-be", re.compile(rb"(?:\x00\x00[\x00-\x05\x1e\x1f][^\x00]){5,}")),
+)
 _OTHER_LETTER: Final = re.compile(r"[^\W\d_a-zA-Z]")
 _16_BITS: Final = tuple((name, start) for name in ("utf-16-le", "utf-16-be") for start in (0, 1))
 # In a file that is no text the rules for addresses and phones would find some by chance.
@@ -48,7 +54,14 @@ _SURE_PHONE: Final = re.compile(r"(?<![+/])\+[1-9](?:[ ().-]{0,2}\d){9,13}(?![\w
 # Ways to write a Greek number that the rules of the project do not have.
 _PHONE: Final = re.compile(
     r"(?<![\w.+/-])(?:69\d\d\.\d{3}\.\d{3}|69\d\.\d{3}\.\d{4}|2[1-8]\d[. ]\d{3}\.\d{4}"
-    r"|2[1-8]\d[ -]\d{7}|2[1-8]\d\d[ -]\d{6}|2[1-8]\d\d[ -]\d{3}[ -]\d{3})(?![\w-]|\.\d)"
+    r"|2[1-8]\d[ -]\d{7}|2[1-8]\d\d[ -]\d{6}|2[1-8]\d\d[ -]\d{3}[ -]\d{3}"
+    r"|\(2[1-8]\d{1,2}\) ?\d{3}[ .-]?\d{3,4}|69\d\d(?:[ .-]\d\d){3}(?![ .-]\d))(?![\w-]|\.\d)"
+)
+# Ten digits without a gap are mostly something else, but not behind one of these words.
+_SAID_PHONE: Final = re.compile(
+    r"(?:\btel|phone|mobile|\bfax|τηλ|\bκιν|viber|whatsapp|\bwa\.me)[^\d\n]{0,20}"
+    r"((?:(?:00)?30[ ().-]{0,2})?(?:2[1-8]|69)(?:[ ().-]{0,2}\d){8})(?![\w-]|\.\d)",
+    re.IGNORECASE,
 )
 _SEALED: Final = re.compile(r"-{5}BEGIN PGP MESSAGE-{5}|^\s*\$ANSIBLE_VAULT;")
 # So many bytes in base64 are looked at like a file: the certificate of a person has their name.
@@ -107,6 +120,12 @@ class Reader:
                 path, Found(shown, 0, OUTSIDE, "the link leads out of the project")
             )
 
+    def repository(self, path: str) -> Iterator[Found]:
+        """A submodule: git keeps nothing of it here but the name of a commit."""
+        yield from self._let(
+            path, Found(self.shown(path), 0, UNREADABLE, "it is a repository of its own")
+        )
+
     def message(self, patch: str, commit: str, head: str) -> Iterator[Found]:
         """What stands before the files in a patch. Nobody has the patch when something is found, so
         the person reads which commit of theirs it is. Their own list names that one too: the number
@@ -126,6 +145,13 @@ class Reader:
             else:
                 yield from self._part(path, part, known=known)
 
+    def before(self, path: str, data: bytes) -> Iterator[Found]:
+        """What a patch takes along of a file from before it, when nobody has said that it is
+        public."""
+        yield from self.name(path)
+        for one in self.file(path, data):
+            yield replace(one, kind=f"from before your changes: {one.kind}")
+
     def text(
         self,
         path: str,
@@ -139,8 +165,11 @@ class Reader:
         found: dict[tuple[int, str, str], tuple[str, ...]] = {}
         pairs: list[tuple[int, str, str, tuple[str, ...]]] = []
         asked: list[tuple[int, str]] = []
+        open_ones: dict[str, set[tuple[str, str]]] = {}
         for lines in lines_of(text):
-            if public and all(line in public for line in every[lines.first - 1 : lines.last]):
+            here = every[lines.first - 1 : lines.last]
+            out_there = [line for line in here if line in public]
+            if public and len(out_there) == len(here):
                 continue
             forms = list(forms_of(lines.text))
             is_one = not lines.is_guess
@@ -149,7 +178,14 @@ class Reader:
                 yield from self._files_in(path, lines.text, inside, lines.first)
                 if _SEALED.search(lines.text):
                     found[(lines.first, UNREADABLE, "it is an encrypted file")] = ()
+            # What a public line says for itself is not said by the new line beside it.
+            for line in out_there if lines.is_guess else ():
+                if line not in open_ones:
+                    said = self._of(forms_of(line), is_binary=False)
+                    open_ones[line] = {(rule, kind) for rule, kind, _ in said}
             for rule, kind, how in self._of(forms, is_binary=False):
+                if lines.is_guess and any((rule, kind) in open_ones[line] for line in out_there):
+                    continue
                 if is_one:
                     found.setdefault((lines.first, rule, kind), how)
                 elif rule not in _ONLY_ONE_LINE or _GOES_ON.search(every[lines.first - 1]):
@@ -230,6 +266,8 @@ class Reader:
         for text in _together(sure):
             for rule, kind, how in self._of(forms_of(text), is_binary=True):
                 found.setdefault((rule, kind), how)
+            for kind in self.person.in_data(text):
+                found.setdefault((OWNER, _whose(kind)), (GLUED,))
         for text in _together(piece for piece in _old_pieces(data) if piece not in known):
             for kind in self.person.is_in(text):
                 found.setdefault((OWNER, _whose(kind)), ())
@@ -277,7 +315,8 @@ class Reader:
             for mail in _SURE_MAIL.findall(text):
                 if not self.policy.mail_allowed(mail.partition("@")[2].lower()):
                     yield "email", "mail address outside the example domains"
-        for phone in (_SURE_PHONE if is_binary else _PHONE).findall(text):
+        phones = _SURE_PHONE.findall(text) if is_binary else _PHONE.findall(text)
+        for phone in phones if is_binary else [*phones, *_SAID_PHONE.findall(text)]:
             if not FICTIONAL_PHONE.fullmatch(re.sub(r"\D", "", phone)):
                 yield "phone", "phone number that could be real"
 
@@ -313,7 +352,10 @@ class Reader:
         ][: None if len(others) == len(chunk) else 1] or [chunk[0][0]]
 
     def _let(self, path: str, found: Found) -> Iterator[Found]:
-        if any(found.rule == rule and matches_glob(path, to) for rule, to in self.policy.allow):
+        # The list of the project knows the names of its own people, and not those of this person.
+        if found.rule not in (OWNER, STORED) and any(
+            found.rule == rule and matches_glob(path, to) for rule, to in self.policy.allow
+        ):
             return
         for one in self.allow:
             if (
@@ -340,6 +382,8 @@ def _pieces(data: bytes) -> list[str]:
     for name, start in _16_BITS:
         text = data[start:].decode(name, "replace")
         found |= dict.fromkeys(_IN_16_BITS.findall(text))
+    for name, runs in _IN_32_BITS:
+        found |= dict.fromkeys(run.decode(name, "replace") for run in runs.findall(data))
     return list(found)
 
 

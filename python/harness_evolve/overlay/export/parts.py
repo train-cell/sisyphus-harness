@@ -13,12 +13,14 @@ import io
 import lzma
 import math
 import re
+import sqlite3
 import struct
 import tarfile
 import zipfile
 import zlib
 from collections import Counter
 from collections.abc import Callable, Iterator
+from contextlib import closing
 from dataclasses import dataclass, replace
 from functools import partial
 from typing import Final
@@ -95,6 +97,16 @@ class _Closed(Exception):
     pass
 
 
+_DAMAGED: Final = (
+    zipfile.BadZipFile,
+    tarfile.TarError,
+    lzma.LZMAError,
+    zlib.error,
+    struct.error,
+    sqlite3.Error,
+)
+
+
 class _Room:
     """What one file may unpack to. A small one can stand for terabytes."""
 
@@ -167,7 +179,7 @@ def _parts(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Part]:
     except _Closed as problem:
         yield Part(inside, closed=str(problem))
         return
-    except (zipfile.BadZipFile, tarfile.TarError, lzma.LZMAError, zlib.error, struct.error) as why:
+    except _DAMAGED as why:
         yield Part(inside, closed=f"it is damaged ({type(why).__name__})")
         return
     except (OSError, EOFError, ValueError, NotImplementedError, RuntimeError) as why:
@@ -181,10 +193,26 @@ def _parts(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Part]:
     texts = texts_of(data)
     if texts:
         yield from (Part(inside, text=text) for text in texts)
+    elif (said := _unpacked(data)) is not None:
+        yield from _parts(said, (*inside, "(zlib)"), room)
     elif not data.startswith((*_DENSE, *_SOUNDS)) and _is_closed(data):
         yield Part(inside, closed="it is something packed or encrypted")
     else:
         yield Part(inside, data=data, is_picture=data.startswith(_SOUNDS))
+
+
+def _unpacked(data: bytes) -> bytes | None:
+    """Packed without a mark, as git and many programs do it: only the way back says so. None also
+    when it is too large, and then its bytes say that it is packed."""
+    for bits in (zlib.MAX_WBITS, -zlib.MAX_WBITS):
+        opened = zlib.decompressobj(bits)
+        try:
+            said = opened.decompress(data, LARGEST)
+        except zlib.error:
+            continue  # intentionally ignored: it is not packed like this
+        if opened.eof and not opened.unused_data:
+            return said
+    return None
 
 
 def _is_closed(data: bytes) -> bool:
@@ -267,6 +295,32 @@ def _bz2(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Part]:
 def _xz(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Part]:
     with lzma.LZMAFile(io.BytesIO(data)) as file:
         yield from _parts(room.read(file.read), (*inside, "(xz)"), room)
+
+
+# ---------- a database ----------
+
+
+def _database(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Part]:
+    """Between two values of a row there is nothing, so each is read for itself. Of what was deleted
+    only the bytes are there."""
+    yield Part(inside, data=data)
+    # One that writes into a second file first cannot be opened in memory. Two numbers say so.
+    whole = data[:18] + (b"\1\1" if data[18:20] == b"\2\2" else data[18:20]) + data[20:]
+    with closing(sqlite3.connect(":memory:")) as held:
+        held.deserialize(whole)
+        held.execute("PRAGMA trusted_schema = OFF")
+        held.text_factory = lambda text: text.decode("utf-8", "replace")
+        tables = "SELECT name FROM sqlite_master WHERE type = 'table' AND rootpage > 0"
+        for (table,) in held.execute(tables).fetchall():
+            said = list[str]()
+            for row in held.execute('SELECT * FROM "' + table.replace('"', '""') + '"'):
+                for value in row:
+                    if isinstance(value, bytes):
+                        room.entry()
+                        yield from _parts(value, (*inside, table), room)
+                    elif value is not None:
+                        said.append(str(value))
+            yield Part((*inside, table), text="\n".join(said))
 
 
 # ---------- pictures ----------
@@ -446,6 +500,7 @@ _KINDS: Final[tuple[tuple[Callable[[bytes], bool], _Opens], ...]] = (
     (lambda data: data[:4] != b"%PDF" and zipfile.is_zipfile(io.BytesIO(data)), _zip),
     (_is_tar, _tar),
     (_begins(b"\x1f\x8b"), _gzip),
+    (_begins(b"SQLite format 3\0"), _database),
     (_begins(b"BZh"), _bz2),
     (_begins(b"\xfd7zXZ"), _xz),
     (_begins(b"\x89PNG\r\n\x1a\n"), _png),

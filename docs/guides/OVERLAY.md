@@ -108,8 +108,9 @@ the kind. For something in a message you read the commit too. The word itself is
 
 It finds them in Greek and in Latin letters, with and without accents, written as they sound (Γιάννης, Giannis, Yiannis) or as people type Greek on a Latin
 keyboard (8anashs), in every case (του Γιάννη), one of two family names alone, with something right beside it (`giannis2024`), with letters that only look the
-same, with signs in them that nobody sees, over a line end, in the old encodings of Windows, DOS and Mac, and as a program writes them: `%`-signs, base64,
-hexadecimal, HTML, JSON in JSON, a mail, RTF, CSS, Markdown, the address of a site.
+same, with signs in them that nobody sees, over a line end, in the old encodings of Windows, DOS and Mac, also when somebody has saved them with the wrong one
+(`Êáñáôæ…`), and as a program writes them: `%`-signs, base64, hexadecimal, HTML, JSON in JSON, a mail, RTF, CSS, Markdown, the address of a site. In a database
+each value is read for itself. An account that is made of the first letter of one name and of the other name (`gpapadopoulos`) is found too.
 
 What it cannot read counts as found, also when it is small: a PDF, an encrypted file, a key, a 7z or zstd archive, a WOFF2 font, a film, something too large,
 a line that is wrapped in too many ways. Put it into your change as plain text or without a password. If you have looked at it yourself, let it out in your list.
@@ -117,7 +118,9 @@ a line that is wrapped in too many ways. Put it into your change as plain text o
 **What no program finds.** Read everything yourself before you send it. The command says this too, before the two commands:
 
 - a first name alone, a nickname, people who stand in none of your notes, projects or lists
-- a name that is written backwards, with spaces between its letters, or in a secret writing (ROT13, UTF-7, uuencode, UTF-32 without its mark)
+- a name, an account or a project of fewer than five letters. In your own list a short word is looked for
+- a street, the number of a bank account, of an identity card or of a tax office
+- a name that is written backwards, with spaces between its letters, or in a secret writing (ROT13, UTF-7, uuencode, base32)
 - what can be seen on a picture or heard in a recording. Their hidden data is read, among it the place where a photo was taken, and the command names each one
   for you to look at
 
@@ -154,6 +157,10 @@ reason = "my account is a first name"
 A name of two or three words that ends like a Greek family name is taken for a person: the family name is then looked for alone too.
 
 ### A finding in an old commit
+
+"From before your changes" stands there when the overlay has begun on a commit of your own (`overlay begin` without `--release`), and no tag and no branch from
+elsewhere has that commit. A patch takes the lines along that it removes and the ones beside a change, so these are looked at too. The public project does
+not have such a commit and cannot use the folder: bring a real release under your overlay first (`overlay update`).
 
 A line that a later commit has removed still leaves with the earlier one. Make that commit anew with your own git, or export only the changes without it.
 A change that needs another one says so.

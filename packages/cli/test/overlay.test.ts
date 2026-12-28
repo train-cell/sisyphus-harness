@@ -113,6 +113,9 @@ describe("the overlay in both languages", () => {
       /^στο όνομα του αρχείου: το/,
     );
     expect(EL_OUT.kind("in the link: your login name")).toMatch(/^στον σύνδεσμο: το/);
+    expect(EL_OUT.kind("from before your changes: your login name")).toMatch(
+      /^από πριν από τις αλλαγές σου: το/,
+    );
     expect(EL_OUT.kind("in the message of the commit 1a2b3c4d5e: your full name")).toMatch(
       /^στο μήνυμα του commit 1a2b3c4d5e: το/,
     );
@@ -121,7 +124,7 @@ describe("the overlay in both languages", () => {
 
     const [, ways = ""] = /^PERCENT, ([\s\S]*?)\n\n/m.exec(forms) ?? [];
     const names = all(ways, /"([\w-]+)"/g);
-    expect(names.length).toBe(13);
+    expect(names.length).toBe(14);
     for (const name of names) {
       expect(EL_OUT.ways[name], name).toMatch(/^[α-ωό]{2}/);
       expect(EN_OUT.ways[name], name).toBeDefined();

@@ -21,12 +21,13 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from email.utils import parseaddr
+from functools import partial
 from pathlib import Path
 from typing import Final
 
 from harness_eval.arena.cleanup import remove_tree
 from harness_eval.core.errors import CoreError
-from harness_eval.core.objects import LINK
+from harness_eval.core.objects import LINK, REPOSITORY
 from scan_private import Policy
 
 from harness_evolve.core.bundle import REPORT, bundles
@@ -41,6 +42,7 @@ from harness_evolve.overlay.names import BRANCH
 from harness_evolve.overlay.overlay import Overlay
 from harness_evolve.overlay.project import ROOT
 from harness_evolve.overlay.refusals import Refused
+from harness_evolve.overlay.standing import quiet
 
 EXPORTS: Final = "exports"
 _BESIDE: Final = "beside.json"
@@ -103,7 +105,13 @@ def export(overlay: Overlay, wish: Leaving) -> Json:
                 overlay.tells("look")
                 release = overlay.release(base, own)
                 files = _written(overlay, make, leaves, base, release)
-                allowed = _put(overlay, make, reader, files, (mine, place), base, leaves)
+                is_public = _is_public(overlay, base, release)
+                if not is_public:
+                    overlay.notes.add("no_release", base[:12])
+                looks = partial(
+                    _looked_at, make, reader, base=base, leaves=leaves, is_public=is_public
+                )
+                allowed = _put(overlay, reader, files, (mine, place), looks)
             except CoreError as problem:
                 # Git names the files that it is about.
                 raise CoreError(problem.code, reader.told(problem.message)) from None
@@ -161,19 +169,17 @@ def _named[T](own: Sequence[Own], reader: Reader, act: Callable[[], T]) -> T:
 
 def _put(
     overlay: Overlay,
-    make: Series,
     reader: Reader,
     files: dict[str, bytes],
     places: tuple[Path, Path],
-    base: str,
-    leaves: Sequence[Leaves],
+    looks: Callable[[Path], list[Found]],
 ) -> list[Found]:
     """Into the place, when nothing is found. What the person lets out comes back."""
     mine, place = places
     first = mine / "folder"
     first.mkdir(mode=0o700)
     _write(first, files)
-    found = _looked_at(make, reader, first, base, leaves)
+    found = looks(first)
     _refuse(found, overlay.app_home)
     try:
         part, key = _beside(place, mine)
@@ -186,7 +192,7 @@ def _put(
         try:
             overlay.tells("look again")
             reader.pictures.clear()
-            _refuse(_looked_at(make, reader, place, base, leaves), overlay.app_home)
+            _refuse(looks(place), overlay.app_home)
             is_done = True
         finally:
             if not is_done:
@@ -344,10 +350,26 @@ def _read(folder: Path) -> dict[str, bytes]:
     return {name: (folder / name).read_bytes() for name in names}
 
 
+def _is_public(overlay: Overlay, base: str, release: str) -> bool:
+    """Whoever begins an overlay on a commit of their own calls that one the release. Somebody else
+    has it only when a release was named, or when a tag or a branch from elsewhere holds it."""
+    if release != base[:12]:
+        return True
+    words = ("for-each-ref", "--count=1", "--contains", base, "refs/tags", "refs/remotes")
+    return bool(quiet(overlay.checkout).line(*words))
+
+
 def _looked_at(
-    make: Series, reader: Reader, folder: Path, base: str, leaves: Sequence[Leaves]
+    make: Series,
+    reader: Reader,
+    folder: Path,
+    base: str,
+    leaves: Sequence[Leaves],
+    *,
+    is_public: bool = True,
 ) -> list[Found]:
-    """Everything that is on the disk, as somebody else would get it."""
+    """Everything that is on the disk, as somebody else would get it. `is_public`: they have the
+    base already."""
     sign = make.sign()
     data = _read(folder)
     names = sorted(data)
@@ -366,11 +388,17 @@ def _looked_at(
         for path, (before, mode, blob) in sorted(make.changed(at, tree).items()):
             if before is None:
                 found += reader.name(path)
+            if mode == REPOSITORY:
+                found += reader.repository(path)
+                continue
             if mode == LINK:
                 found += reader.link(path, os.fsdecode(blob))
                 continue
             was = None if before is None else dict(make.git.blobs([before]))[before]
             found += reader.file(path, blob, was)
+        if not is_public:
+            for path, old in sorted(make.taken(at, tree, data[name]).items()):
+                found += reader.before(path, old)
         at = tree
     for name in names:
         if name not in patches:

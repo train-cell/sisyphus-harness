@@ -119,6 +119,9 @@ NOTES: Final[Mapping[str, str]] = {
     "files",
     "older_projects": "names of projects were taken from the {0} newest conversations. Write the "
     "name of an older project into {1}, and it is looked for too",
+    "no_release": "nobody has said that {0} is a release, and no tag and no branch from elsewhere "
+    "holds it. So what stood there before your changes was looked at too, and the project can only "
+    "use the folder when it has this commit",
     "not_written_down": "the kernel has not written down yet that {0} is in use: {1}",
 }
 # How many names a sentence has.
