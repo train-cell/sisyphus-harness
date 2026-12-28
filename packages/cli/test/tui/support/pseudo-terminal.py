@@ -50,7 +50,7 @@ def main() -> None:
         if terminal in found:
             try:
                 piece = os.read(terminal, 65536)
-            except BlockingIOError:
+            except BlockingIOError:  # intentionally ignored: there is nothing to read yet
                 continue
             except OSError as error:
                 if error.errno != errno.EIO:

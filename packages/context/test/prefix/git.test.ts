@@ -49,7 +49,7 @@ describe("git that goes on for ever", () => {
       "while :; do /bin/sleep 0.1; done",
     ];
     writeFileSync(program, script.join("\n"), { mode: 0o755 });
-    // A new program is looked at by the system before it begins, and that can take longer than the time below.
+    // A new program is looked at by the system before it begins. On a busy computer that has taken 19 seconds.
     execFileSync(program, ["first"]);
     vi.stubEnv("PATH", bin);
     try {
@@ -63,7 +63,7 @@ describe("git that goes on for ever", () => {
     }
     // One that changes something is asked, so that it takes its lock away.
     expect(limitsOf(["worktree", "add"], { timeout: 5 }).killSignal).toBeUndefined();
-  }, 20_000);
+  });
 
   it.each([
     [["status", "--porcelain=v2"], 60_000],

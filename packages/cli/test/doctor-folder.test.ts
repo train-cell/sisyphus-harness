@@ -142,7 +142,7 @@ it("says of a git that never answers, and that hears no friendly word, that it w
     "while :; do /bin/sleep 0.1; done",
   ];
   writeFileSync(join(bin, "git"), script.join("\n"), { mode: 0o755 });
-  // A new program is looked at by the system before it begins.
+  // A new program is looked at by the system before it begins. On a busy computer that has taken 19 seconds.
   execFileSync(join(bin, "git"), ["first"]);
   const said = await cli(["doctor", "--no-servers"], {
     env: { ...env, PATH: `${bin}:${PATH}` },
@@ -152,4 +152,4 @@ it("says of a git that never answers, and that hears no friendly word, that it w
   // And it is not left behind.
   const number = Number(readFileSync(join(bin, "number"), "utf8"));
   expect(() => process.kill(number, 0)).toThrow("ESRCH");
-}, 60_000);
+});
