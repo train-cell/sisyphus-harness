@@ -145,7 +145,7 @@ export async function model(desk: Desk, [name]: Words): Promise<void> {
   const chosen = desk.facts?.model;
   if (chosen != null)
     return desk.view.note(
-      `the next tasks here are for ${name}. For good: /models use ${name}${effortThere(desk, chosen)}${costOf(desk, "model", chosen)}`,
+      `${NEXT[languageOf(desk.env)].model(name)}${effortThere(desk, chosen)}${costOf(desk, "model", chosen)}`,
     );
   const why = desk.facts?.modelProblem ?? "it cannot be used";
   desk.choices.model = before;
@@ -154,15 +154,15 @@ export async function model(desk: Desk, [name]: Words): Promise<void> {
 }
 
 /** The effort that somebody has chosen for another model before. For one that takes none it ends, or each task would be refused. */
-function effortThere({ choices }: Desk, { info }: ChosenModel): string {
+function effortThere({ choices, env }: Desk, { info }: ChosenModel): string {
   const wanted = choices.effort;
   if (wanted === undefined) return "";
   const taken = effortFor(info.efforts, wanted);
   if (taken === wanted) return "";
-  if (taken !== undefined)
-    return `. It works with the effort ${taken}, because it does not take ${wanted}`;
+  const words = NEXT[languageOf(env)];
+  if (taken !== undefined) return words.lower(taken, wanted);
   choices.setEffort(undefined);
-  return `. It is told no effort: nobody has said that it takes ${wanted}`;
+  return words.ends(wanted);
 }
 
 /** The way from here to another model or effort is a part of its price: whatever the server has read already, it reads again (plan §7.3). */
@@ -171,37 +171,67 @@ function costOf(desk: Desk, kind: ChangeKind, { info, isLocal }: ChosenModel): s
   if (desk.view.runId === null) return "";
   const language = languageOf(desk.env);
   const { used } = desk.view.context;
-  if (used === null) return `. ${READ_AGAIN[language]}`;
+  if (used === null) return NEXT[language].again;
   return `. ${changeNotice([kind], used, info, isLocal)[language]}`;
 }
 
-const READ_AGAIN = {
-  en: "The server reads the whole conversation again.",
-  el: "Ο server διαβάζει ξανά όλη τη συνομιλία.",
+const NEXT = {
+  en: {
+    model: (name: string) => `the next tasks here are for ${name}. For good: /models use ${name}`,
+    lower: (taken: string, wanted: string) =>
+      `. It works with the effort ${taken}, because it does not take ${wanted}`,
+    ends: (wanted: string) => `. It is told no effort: nobody has said that it takes ${wanted}`,
+    again: ". The server reads the whole conversation again.",
+    none: "no model is chosen yet",
+    unknown: (name: string) => `nobody has said that ${name} takes an effort`,
+    takes: (name: string, levels: string) => `${name} takes ${levels}`,
+    now: (level: string) => `now ${level}`,
+    byKind: "its profile decides by the kind of task",
+    auto: "the next tasks here are done with the effort that the profile of the model says for the kind of task",
+    effort: (level: string) => `the next tasks here are done with the effort ${level}`,
+    because: (name: string, wanted: string) => `, because ${name} does not take ${wanted}`,
+  },
+  el: {
+    model: (name: string) =>
+      `οι επόμενες εργασίες εδώ είναι για το ${name}. Για πάντα: /models use ${name}`,
+    lower: (taken: string, wanted: string) =>
+      `. Δουλεύει με προσπάθεια ${taken}, γιατί δεν παίρνει ${wanted}`,
+    ends: (wanted: string) =>
+      `. Δεν του λέγεται καμία προσπάθεια: κανείς δεν έχει πει ότι παίρνει ${wanted}`,
+    again: ". Ο server διαβάζει ξανά όλη τη συνομιλία.",
+    none: "δεν έχει επιλεγεί μοντέλο ακόμη",
+    unknown: (name: string) => `κανείς δεν έχει πει ότι το ${name} παίρνει προσπάθεια`,
+    takes: (name: string, levels: string) => `το ${name} παίρνει ${levels}`,
+    now: (level: string) => `τώρα ${level}`,
+    byKind: "αποφασίζει το προφίλ του από το είδος της εργασίας",
+    auto: "οι επόμενες εργασίες εδώ γίνονται με την προσπάθεια που λέει το προφίλ του μοντέλου για το είδος της εργασίας",
+    effort: (level: string) => `οι επόμενες εργασίες εδώ γίνονται με προσπάθεια ${level}`,
+    because: (name: string, wanted: string) => `, γιατί το ${name} δεν παίρνει ${wanted}`,
+  },
 } as const;
 
 export async function effort(desk: Desk, [word]: Words): Promise<void> {
+  const words = NEXT[languageOf(desk.env)];
   const model = desk.facts?.model;
-  if (model == null) return desk.say(desk.facts?.modelProblem ?? "no model is chosen yet");
+  if (model == null) return desk.say(desk.facts?.modelProblem ?? words.none);
   const { efforts } = model.info;
   if (word === undefined) {
     const { effort: said } = desk.choices;
-    const takes =
-      efforts === undefined
-        ? `nobody has said that ${model.name} takes an effort`
-        : `${model.name} takes ${efforts.join(", ")}`;
-    const now = said === undefined ? "its profile decides by the kind of task" : `now ${said}`;
-    return desk.say(efforts === undefined ? takes : `${takes}: ${now}`);
+    if (efforts === undefined) return desk.say(words.unknown(model.name));
+    const now = said === undefined ? words.byKind : words.now(said);
+    return desk.say(`${words.takes(model.name, efforts.join(", "))}: ${now}`);
   }
   const wanted =
     word === "auto" ? undefined : effortIn(readArguments(run, ["--effort", word, "x"]));
-  const note = wanted === undefined ? null : effortNote(model, wanted);
+  // Refuses the wish for a model that takes none.
+  if (wanted !== undefined) effortNote(model, wanted);
   desk.choices.setEffort(wanted);
+  const taken = wanted === undefined ? undefined : effortFor(efforts, wanted);
   const how =
-    wanted === undefined
-      ? "with the effort that the profile of the model says for the kind of task"
-      : (note ?? `with the effort ${wanted}`);
-  desk.say(`the next tasks here are done ${how}${costOf(desk, "effort", model)}`);
+    wanted === undefined || taken === undefined
+      ? words.auto
+      : `${words.effort(taken)}${taken === wanted ? "" : words.because(model.name, wanted)}`;
+  desk.say(`${how}${costOf(desk, "effort", model)}`);
 }
 
 export async function prefer(desk: Desk, [word]: Words): Promise<void> {

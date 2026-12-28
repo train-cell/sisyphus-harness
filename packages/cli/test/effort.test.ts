@@ -347,6 +347,43 @@ describe("/effort and /model in the interface", () => {
     expect(efforts(server)).toEqual(["high", undefined]);
   });
 
+  it("say in one language what they do, also when the model takes only a lower level", async () => {
+    const calm = { id: "calm", context_window: 128_000, efforts: ["low"] };
+    await thinker(THREE, [DONE], [calm]);
+    const said = async (language: string) => {
+      const env = { ...shop.env, LANG: language };
+      const one = new Opened({ env, root: shop.root } as unknown as Workshop);
+      open.push(one);
+      await one.desk.open();
+      await one.desk.submit("Τι κάνει το a.txt;");
+      await ended(one, 1);
+      const lines: string[] = [];
+      for (const words of [
+        "/effort max",
+        "/effort",
+        "/effort auto",
+        "/effort high",
+        "/model far/calm",
+      ]) {
+        await one.desk.submit(words);
+        lines.push(one.lines.at(-1) ?? "");
+      }
+      return lines;
+    };
+    const english = await said("en_US.UTF-8");
+    expect(english[0]).toContain(
+      "the next tasks here are done with the effort high, because far/thinker does not take max. This",
+    );
+    expect(english[1]).toContain("far/thinker takes low, medium, high: now max");
+    for (const line of english) expect(line).not.toMatch(/\p{Script=Greek}/u);
+    for (const line of await said("el_GR.UTF-8")) {
+      expect(line).toMatch(/\p{Script=Greek}/u);
+      // Names, levels and commands stay as they are typed.
+      const rest = line.replace(/^note: |far\/\w+|\/models use|low|medium|high|max|tokens/gu, "");
+      expect(rest).not.toMatch(/[a-z]{3}/u);
+    }
+  });
+
   it("tells that a model takes none, and how to say that it does", async () => {
     await thinker();
     const one = new Opened(shop);
