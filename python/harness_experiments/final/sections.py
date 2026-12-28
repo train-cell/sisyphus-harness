@@ -74,7 +74,8 @@ def scenarios(inputs: Inputs) -> str:
 def _shown(inputs: Inputs, item: Scenario) -> tuple[str, str]:
     if item.suite is not None:
         pilot = inputs.pilots.get(item.suite)
-        place = f"docs/PILOT.md, {item.id}"
+        page = "docs/CORE-REPAIRS.md" if item.suite == pilots.CORE else "docs/PILOT.md"
+        place = f"{page}, {item.id}"
         return (NOT_RUN, place) if pilot is None else (pilots.suite_state(pilot, item.id), place)
     if item.proofs:
         rows = "; ".join(

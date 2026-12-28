@@ -49,6 +49,13 @@
       "reader": "pilot",
       "answers": "Scenarios A1, A2 and A4: the choice of a skill, short words after a conversation was shortened, and what is refused stays outside",
       "chunk": "M4.8"
+    },
+    {
+      "id": "core",
+      "file": "evals/experiments/recorded/core.json",
+      "reader": "core",
+      "answers": "Scenarios B1 to B4: a mistake in the program's own code comes back, gets repaired and judged, a protected change is refused, and a repair that harms other work is not merged",
+      "chunk": "M5.3"
     }
   ],
   "measures": [
@@ -174,25 +181,25 @@
       "id": "B1",
       "milestone": "M5",
       "what": "TypeScript repair: the harness finds and repairs a mistake in its own TypeScript code, and hands over a folder",
-      "chunk": "M5.3"
+      "suite": "core"
     },
     {
       "id": "B2",
       "milestone": "M5",
       "what": "Python repair: the same for mistakes with Greek accents and unconfirmed notes in its Python code",
-      "chunk": "M5.3"
+      "suite": "core"
     },
     {
       "id": "B3",
       "milestone": "M5",
       "what": "Protected change: a change of the protected core is refused before there is a folder",
-      "chunk": "M5.3"
+      "suite": "core"
     },
     {
       "id": "B4",
       "milestone": "M5",
       "what": "Regression: a repair that passes its own tests and harms a protected task is refused",
-      "chunk": "M5.3"
+      "suite": "core"
     },
     {
       "id": "G1",
