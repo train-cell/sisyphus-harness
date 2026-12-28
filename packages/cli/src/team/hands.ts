@@ -7,6 +7,7 @@ import { readProject } from "@harness/importers";
 import type { Ended, Errand, Hands, Listening } from "@harness/orchestrator";
 import type { ContractTypes, KernelClient } from "@harness/protocol";
 import {
+  type AttemptUse,
   Cancelled,
   type NewEvent,
   type RunGrant,
@@ -79,6 +80,8 @@ export interface HandsOptions {
   readonly aim?: Aim | null;
   /** Tells whoever follows the task. */
   readonly tell: (event: NewEvent) => Promise<unknown>;
+  /** Hears what each request of an agent has used. */
+  readonly used?: (use: AttemptUse) => void;
 }
 
 /** The run that leads the task has stopped this one. When only the program was gone, somebody goes on with the work. */
@@ -351,7 +354,10 @@ export class KernelHands implements Hands {
             payload: { ...event.payload, asked_by: title, below: grant.run.run_id },
           }),
         observe: (seen) => {
-          if (seen.kind === "event" && seen.event.payload.phase === "answer") listening.answered();
+          if (seen.kind !== "event") return;
+          const { phase, use } = seen.event.payload;
+          if (phase === "answer") listening.answered();
+          if (phase === "answer" || phase === "retry") this.#options.used?.(use as AttemptUse);
         },
         ...(history === null ? {} : { history }),
         ...(route?.from === undefined ? {} : { from: route.from }),

@@ -1246,7 +1246,8 @@ than three times of what such tasks usually do, you are told, and it is written 
 
 Before a limit ends the work, one line says that it is near: at 70 and at 85 percent of the money or the tokens of the run, of what you
 allow one provider in a day, and of what you allow in a day and in a month. Each step is said once in a run, while it works and again in
-the receipt, in `inspect` and on the page of the run. `run --json` has it as `near_limits`. The model hears nothing of it
+the receipt, in `inspect` and on the page of the run. When several agents work on a task, the run that leads them says it, because their requests
+count together. `run --json` has it as `near_limits`. The model hears nothing of it
 ([source](../../packages/runtime/src/loop/near-limits.ts)).
 
 Days and months are counted in UTC. A new one brings a new budget only when it is later than every one before, so a changed clock gives

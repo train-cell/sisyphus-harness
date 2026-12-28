@@ -2,6 +2,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { nearText } from "../src/show/near.ts";
+import { flat, switchOff, switchOn } from "./support/team.ts";
+import { twoModels } from "./support/two-models.ts";
 import { Workshop } from "./support/workshop.ts";
 import { Opened } from "./tui/support/desk.ts";
 
@@ -27,6 +29,40 @@ const reads = (prompt_tokens: number) =>
   used(calls(call("r", "read"), args({ path: "a.txt" })), prompt_tokens);
 const done = (prompt_tokens: number) => used(says(text("Έτοιμο.")), prompt_tokens);
 const MOST = ["--max-tokens", "200000"];
+
+describe("a limit that comes near for several agents together", () => {
+  afterEach(() => switchOff(shop, "planned"));
+
+  it("is said by the run that leads them, while they work, in the receipt and in the record", async () => {
+    await shop.scene([done(100)]);
+    await switchOn(shop, "planned");
+    const good = says(text('Κοίταξα.\n{"verdict": "good", "findings": []}'));
+    // None of them comes near the limit alone.
+    await twoModels(
+      shop,
+      [reads(45_000), done(30_000)],
+      [used(says(text("Διάβασέ το.")), 100_000), used(good, 10)],
+    );
+    const ran = await shop.cli(["run", "Διάβασε.", ...MOST, "--plan-first"]);
+    expect(ran.exit, ran.err).toBe(0);
+    const of85 = "87% of the tokens of this run are used: 175,000 of 200,000";
+    const all = flat(ran);
+    // Once when it was so, which is before the review began, and once below the result.
+    expect(all.split("72% of the tokens of this run are used: 145,000 of 200,000")).toHaveLength(2);
+    expect(all.split(of85)).toHaveLength(3);
+    const places = ["72% of the tokens", of85, "the work is reviewed"].map((one) =>
+      all.indexOf(one),
+    );
+    expect(places).toEqual(places.toSorted((a, b) => a - b));
+    expect(all.lastIndexOf(of85)).toBeGreaterThan(all.indexOf("succeeded"));
+    const later = await shop.cli(["inspect", "last", "--json"]);
+    expect(later.json()).toMatchObject({
+      near_limits: [
+        { limit: "run", what: "tokens", step: 85, percent: 87, spent: 175_000, most: 200_000 },
+      ],
+    });
+  });
+});
 
 describe("a limit that comes near", () => {
   it("is said while the run works, once for each step, and again in the receipt", async () => {

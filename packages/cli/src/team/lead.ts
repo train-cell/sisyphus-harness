@@ -14,7 +14,7 @@ import {
 } from "@harness/orchestrator";
 import { BRAND, type ContractTypes, KernelClient } from "@harness/protocol";
 import { hasRecipes } from "@harness/router";
-import { JoinLog, type JsonRecord, KernelRunStore, totalUse } from "@harness/runtime";
+import { JoinLog, type JsonRecord, KernelRunStore, NearTask, totalUse } from "@harness/runtime";
 import { KernelTools } from "@harness/tools";
 import { NotAvailable } from "../errors.ts";
 import { shelfFor } from "../parts/run-parts.ts";
@@ -109,6 +109,7 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   await store.append({ type: "status", payload: setup });
   let hands: KernelHands | null = null;
   let outside: ExternalHands | null = null;
+  let nearTask: NearTask | null = null;
   // Its helpers have runs of their own, and each one says for itself what it used.
   const firedHere = () => ({
     ...outside?.flagsFired,
@@ -131,8 +132,12 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
         stop,
       ),
     stage: await stageOf(system, run, given?.choice.way ?? null, { appHome, note, env }),
-    hands: ({ until }) => {
+    hands: (at) => {
+      const { until } = at;
+      const near = new NearTask({ store, providerId: model.provider.id, at });
+      nearTask = near;
       hands = new KernelHands({
+        used: (use) => near.used(use),
         around: {
           ...{ appHome, own, hookFolders, asking, note, ...judge },
           ...(preference === undefined ? {} : { preference }),
@@ -152,14 +157,17 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
       });
       return new MixedHands(hands, outside);
     },
-    usage: async () => totalUse(await usesBelow(system, run, hands?.receipts)),
+    usage: async () => {
+      await nearTask?.settled();
+      return totalUse(await usesBelow(system, run, hands?.receipts));
+    },
   });
   // TypeScript does not see that `orchestrate` has called the function above.
   const [crew, others] = [hands as KernelHands | null, outside as ExternalHands | null];
   const flagsFired = { ...crew?.flagsFired, ...firedHere() };
   const unanswered = person.unanswered + (crew?.unanswered ?? 0) + (others?.unanswered ?? 0);
-  // Each run below it says what comes near for itself.
-  return { ...result, flagsFired, nearLimits: [], unanswered, refused: null };
+  const nearLimits = (nearTask as NearTask | null)?.said ?? [];
+  return { ...result, flagsFired, nearLimits, unanswered, refused: null };
 }
 
 /**
