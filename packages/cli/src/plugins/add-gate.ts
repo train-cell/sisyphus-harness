@@ -14,6 +14,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { type KernelClient, KernelError, type MethodResults } from "@harness/protocol";
 import { ROOT } from "../trials/python.ts";
+import { endRun, NO_WORK, ownSession } from "../work/account.ts";
 import { type StoredVersion, stage } from "./version.ts";
 
 type System = Pick<KernelClient, "call">;
@@ -143,7 +144,7 @@ const NOBODY_KNOWS = {
  * this command holds the lock, and it ends here.
  */
 async function openRun(system: System, key: string, artifact_id: string): Promise<string> {
-  await ownSession(system);
+  await ownSession(system, ADD_SESSION, PROJECT.project_id);
   const left = await system.call("run.list", { session_id: ADD_SESSION, open: true, limit: 500 });
   const own = left.runs.find(({ run_id }) => run_id.startsWith(`add-${key}-`));
   for (const { run_id } of left.runs)
@@ -155,8 +156,7 @@ async function openRun(system: System, key: string, artifact_id: string): Promis
     command_id: `${run_id}.submit`,
     origin_id: "cron_run",
     contract: {
-      ...{ run_id, session_id: ADD_SESSION, project: PROJECT },
-      ...{ base_revision: null, contract_revision: 1 },
+      ...{ ...NO_WORK, run_id, session_id: ADD_SESSION, project: PROJECT, tool_classes: [] },
       goal: `Add ${artifact_id} from a folder of somebody else.`,
       // A run needs one check at least, and here the gate is the one. No tools, no files, and no model is asked.
       acceptance_checks: [
@@ -168,34 +168,9 @@ async function openRun(system: System, key: string, artifact_id: string): Promis
           required: true,
         },
       ],
-      ...{ mode: "ask", editable_scope: [], tool_classes: [] },
-      ...{ privacy: { local_only: true, allowed_providers: [] }, caps: {} },
     },
   });
   return run_id;
-}
-
-async function endRun(system: System, run_id: string, reason: string): Promise<void> {
-  try {
-    await system.call("run.cancel", { command_id: `${run_id}.end`, run_id, reason });
-  } catch (error) {
-    // Somebody has ended it already.
-    if (!(error instanceof KernelError) || error.code !== "ERR_INVALID_TRANSITION") throw error;
-  }
-}
-
-/** A conversation in which nobody speaks. */
-async function ownSession(system: System): Promise<void> {
-  try {
-    await system.call("ledger.session_get", { session_id: ADD_SESSION });
-  } catch (error) {
-    if (!(error instanceof KernelError) || error.code !== "ERR_NOT_FOUND") throw error;
-    await system.call("ledger.session_create", {
-      command_id: `${ADD_SESSION}.create`,
-      ...{ session_id: ADD_SESSION, surface: "cron", mode: "ask", model_profile: "none" },
-      project_id: PROJECT.project_id,
-    });
-  }
 }
 
 /** The change of a part that has not ended yet. The kernel lets one part have one. */

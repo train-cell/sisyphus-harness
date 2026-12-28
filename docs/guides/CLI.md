@@ -53,6 +53,8 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `gateway whatsapp ACTION` | the WhatsApp channel: `status`, `setup`, `remove`, and `allow-approvals` or `deny-approvals` for your account ([WHATSAPP.md](WHATSAPP.md)) |
 | `review RUN` | what a run may do, what it has changed, and what waits for you |
 | `check-changes [BASE]` | lets a model that has not seen the work read what you have changed, before others do. It changes nothing |
+| `commit-words [BASE]` | proposes the words of a commit from what is staged, or with BASE those of a pull request. It commits nothing |
+| `ci-file PLACE` | prints a file with which a model reads each pull request. PLACE is `github` or `gitlab`. See [CI](CI.md) |
 | `approve ID` | allows one action that a run has asked for. For a change of the harness it does what `evolve approve` does |
 | `deny ID` | refuses it |
 | `cancel RUN` | stops a run |
@@ -324,12 +326,14 @@ read and can change after the yes.
 sisyphus check-changes
 sisyphus check-changes main --path "src/**"
 sisyphus check-changes --staged --json
+sisyphus check-changes --files
+sisyphus check-changes --stack --most 5
 ```
 
 A model reads your change in a conversation of its own, with the files around it, and says what is wrong: the place, what happens because of
 it, and what to do. It has only the tools that read and search, so it changes nothing and starts nothing. Without a word it reads what is not
 committed, new files too. With a branch or a commit it reads everything since your work went away from there. `REVIEW.md` in the project says
-what a review should look at (its first 200 lines, [source](../../packages/cli/src/commands/check-changes.ts)). When the change itself touches `REVIEW.md`, it does not count, and you are told so; you
+what a review should look at (its first 200 lines, [source](../../packages/cli/src/work/changes-look.ts)). When the change itself touches `REVIEW.md`, it does not count, and you are told so; you
 are told too when the change touches an `AGENTS.md`, because the reader follows it. The rules of `read` hold: a closed file such as `.env` is
 left out, and only you are told.
 
@@ -338,7 +342,31 @@ the reader was not given stands below it: `Not read: 1 left out, because a rule 
 nothing important was found, with 1 when something of severity `high` or `medium` was, or something that nobody can read, and with another
 code when nobody has looked (see "Scripts and CI"; the codes are in [exit.ts](../../packages/cli/src/exit.ts)), so a script or a hook of git can use it. `--json` gives `files`, `findings` (each with
 `file`, `line`, `severity`, `what`, `effect` and `repair`), `outside` (how many named no line of the change), `unreadable` (how many had a
-form that nobody can read), `unread` (what the reader was not given), `run_id` and `usage`. In the interface it is `/check`.
+form that nobody can read), `unread` (what the reader was not given), `not_shown`, `run_id` and `usage`. In the interface it is `/check`.
+
+- `--most N` shows the N heaviest findings and says how many more there are. The exit code counts those too.
+- `--files` asks no model. It names the changed files in the order in which to read them: first those that most other files use, because a
+  mistake there reaches the furthest, then the rest, and last what a program has written, such as a lock file or what `.gitattributes` calls
+  `linguist-generated`. A file that is gone and that others still use stands among the first. When the index of the code gives no answer in time,
+  you are told, and the files come without it.
+- `--stack` is for branches that stand on each other. Each branch between BASE and here is read by itself, the lowest first, so a mistake is
+  said where it was made. Without BASE it is the main branch. Each branch costs a look of its own, with the limits that you name, and more than ten do
+  not go at once ([source](../../packages/cli/src/work/stack.ts)). What is not committed belongs to no branch: read it with plain `check-changes`. A
+  model that reads a low branch finds in the files what the higher ones have added too, and it is told so.
+
+### The words of a commit
+
+<!-- check: help it needs a model; the test packages/cli/test/commit-words.test.ts plays one -->
+```bash
+sisyphus commit-words
+sisyphus commit-words | git commit --edit -F -
+sisyphus commit-words main
+```
+
+A model reads what is staged, the first lines of your last commits for their form, and `CONTRIBUTING.md` when there is one, and proposes the
+words. With a branch or a commit it writes the title and the text of a pull request for everything since then. It commits, pushes and opens
+nothing. Standard output has the words and nothing else. A line that would name somebody as an author is taken out: git knows who you are. When
+a part of the change was left out, such as a closed file, you are told on standard error, because the words then do not speak of it.
 
 ## Several agents on one task
 
