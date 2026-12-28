@@ -147,11 +147,14 @@ describe("inspect and explain", () => {
     expect(out).toMatch(/^✗ named-1: exit 1 after [\d.]+ s\n\nassert 41 == 42\n/);
     expect(out).toContain("\nγραμμή 1\n");
     expect(out).toContain("\nγραμμή 3000\n");
+    // It has written on both of its outputs, and the one with the reason is not left out.
+    expect(out).toMatch(/\nWhat it has written as errors:\ncat: missing\.txt: .+\n$/);
     // A program that was tested does not write on the terminal of its person.
     expect(out).not.toMatch(CONTROLS);
     const json = (await shop.cli([...way, "--json"])).json() as { output: string };
     expect(json).toMatchObject({ run_id, check_id: "named-1", outcome: "failed", redacted: false });
     expect(json.output).toContain("\u001b[31massert 41 == 42");
+    expect(json).toMatchObject({ errors: expect.stringContaining("missing.txt") });
 
     const silent = await shop.cli(["inspect", run_id, "--check", "named-2"]);
     expect([silent.exit, silent.out]).toEqual([0, expect.stringContaining("kept no output")]);

@@ -5,7 +5,7 @@
 import { decode } from "@harness/protocol";
 import { type Grace, withGrace } from "./grace.ts";
 import type { Journal } from "./journal.ts";
-import type { AcceptanceCheck, CheckResult, CheckRunner } from "./ports.ts";
+import type { AcceptanceCheck, CheckAnswer, CheckResult, CheckRunner } from "./ports.ts";
 
 const MAX_DETAIL = 512;
 
@@ -24,11 +24,12 @@ export async function runChecks(
   const results: CheckResult[] = [];
   for (const check of checks) {
     if (signal.aborted) break;
-    const result = await decide(check, runner, signal, grace);
+    const { errors, ...result } = await decide(check, runner, signal, grace);
     results.push(result);
+    const also = errors === undefined ? {} : { errors };
     await journal.event({
       type: "status",
-      payload: { phase: "check", required: check.required, ...result },
+      payload: { phase: "check", required: check.required, ...result, ...also },
     });
   }
   return results;
@@ -39,14 +40,15 @@ async function decide(
   runner: CheckRunner | undefined,
   signal: AbortSignal,
   grace: Grace,
-): Promise<CheckResult> {
+): Promise<CheckAnswer> {
   if (runner === undefined) return missing(check, "Nothing here can decide this check.");
   try {
-    const result = await withGrace((stop) => runner.run(check, stop), signal, grace);
+    const { errors, ...result } = await withGrace((stop) => runner.run(check, stop), signal, grace);
     if (result.check_id !== check.check_id) {
       return missing(check, "The answer was about another check.");
     }
-    return decode("CheckResult", { ...result, detail: clip(result.detail) });
+    const known = decode("CheckResult", { ...result, detail: clip(result.detail) });
+    return errors === undefined ? known : { ...known, errors };
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error);
     return missing(check, `The check could not be run: ${why}`);
