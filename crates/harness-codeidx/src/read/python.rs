@@ -123,7 +123,12 @@ fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
             let mut cursor = node.walk();
             for part in node.named_children(&mut cursor) {
                 let (module, local) = named(reader, part);
-                // `import a.b` binds `a`, and the code then says `a.b.name`.
+                // `import a.b` loads `a` and `a.b` and binds `a`: the code then says `a.name` and `a.b.name`. With `as` it has the last one only.
+                if local.is_none() {
+                    for (end, _) in module.match_indices('.') {
+                        reader.import(&module[..end], "", &module[..end]);
+                    }
+                }
                 reader.import(local.unwrap_or(module), "", module);
             }
             false

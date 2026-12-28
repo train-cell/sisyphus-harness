@@ -32,3 +32,30 @@ fn a_call_through_an_import_of_the_package_is_a_sure_use_of_the_package() {
     assert_eq!(project.callers("pkg/__init__.py"), ["caller.py use"]);
     assert_eq!(project.callers("other.py"), Vec::<String>::new());
 }
+
+#[test]
+fn every_package_of_a_longer_path_is_there_and_an_import_with_a_new_name_binds_only_the_last_one() {
+    let long =
+        "import pkg.sub.deep\n\n\ndef use():\n    pkg.g()\n    pkg.sub.h()\n    pkg.sub.deep.f()\n";
+    let files = [
+        PACKAGE,
+        ("pkg/sub/__init__.py", "def h():\n    return 4\n"),
+        ("pkg/sub/deep.py", "def f():\n    return 2\n"),
+        OTHER,
+    ];
+    let mut all = files.to_vec();
+    all.push(("caller.py", long));
+    let project = Project::of(&all);
+    for file in ["pkg/__init__.py", "pkg/sub/__init__.py", "pkg/sub/deep.py"] {
+        assert_eq!(project.callers(file), ["caller.py use"], "{file}");
+    }
+    assert_eq!(project.callers("other.py"), Vec::<String>::new());
+
+    let renamed = "import pkg.sub.deep as deep\n\n\ndef use(pkg):\n    pkg.g()\n    deep.f()\n";
+    let mut all = files.to_vec();
+    all.push(("caller.py", renamed));
+    let project = Project::of(&all);
+    assert_eq!(project.callers("pkg/sub/deep.py"), ["caller.py use"]);
+    // Here `pkg` is what the caller of `use` gives, so nobody knows whose `g` it is.
+    assert_eq!(project.callers("pkg/__init__.py"), ["caller.py use?"]);
+}
