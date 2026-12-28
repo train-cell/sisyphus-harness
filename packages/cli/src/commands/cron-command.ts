@@ -16,10 +16,12 @@ import { EXIT, type ExitCode } from "../exit.ts";
 import { calendarOf } from "../gateway/calendar.ts";
 import { languageOf } from "../history/language.ts";
 import { hasPerson } from "../io.ts";
-import { hung } from "../show/look.ts";
+import { hung, wrapped } from "../show/look.ts";
+import { everySignInALine } from "../show/signs.ts";
 import { RULES_FILE } from "../work/always.ts";
 import { chooseProject } from "../work/choose.ts";
 import { type CommandWords, commandWordsOf } from "../work/job-command-words.ts";
+import { PATIENCE_MINUTES } from "../work/job-worker.ts";
 import type { FoundProject } from "../work/project.ts";
 import { askRules, type Verdict } from "../work/rule-room.ts";
 import { nameFor, proposed } from "./cron-task.ts";
@@ -76,9 +78,11 @@ async function make(invocation: Invocation): Promise<ExitCode> {
     }),
   );
   const rows = rowsOf(proposal, does, words);
-  io.stderr.write(`${rows.map((row) => hung(row, look.width)).join("\n")}\n`);
-  if (verdict.verdict === "ask")
-    io.stderr.write(`${look.warn(hung(`! ${words.asks}`, look.width))}\n`);
+  io.stderr.write(`${rows.map((row) => whole(row, look.width)).join("\n")}\n`);
+  if (verdict.verdict === "ask") {
+    const asks = words.asks(Math.min(PATIENCE_MINUTES, does.deadline_minutes));
+    io.stderr.write(`${look.warn(hung(`! ${asks}`, look.width))}\n`);
+  }
   if (!hasPerson(io)) throw new PersonNeeded(words.needsTerminal);
   if (!(await askYes(io, words.question, words.unchanged))) {
     output.result({ saved: false, job: null }, () => words.unchanged);
@@ -149,6 +153,10 @@ async function judged(
     throw new NotAvailable(`${RULES_FILE}: ${problem ?? "the kernel gave no answer"}`);
   return verdict;
 }
+
+/** A row to its last sign, with each space in it: the yes is for all of it, so nothing is cut or drawn together, and what is hidden is written out. */
+const whole = (row: string, width: number): string =>
+  wrapped(everySignInALine(row), width - 2).replaceAll("\n", "\n  ");
 
 function rowsOf(
   { job, schedule, next, notes }: Proposal,

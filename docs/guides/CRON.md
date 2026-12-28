@@ -73,12 +73,13 @@ $ sisyphus cron history JOB
 - **It runs as a command that you type with `!`**: in the sandbox, without the network, and under your rules ([CLI.md](CLI.md)). In mode `plan`, which
   is the usual one, it may only read. With `--mode worktree` it works in a copy of the last commit, and what it changes waits for you as a patch.
 - **The rules are asked before your yes.** A command that they refuse makes no job. When they ask, the question comes at each time to your phone or
-  your page and waits an hour at most. The rules of the moment at which it runs are the ones that count.
+  your page and waits until the time of the job is over (`--deadline`), and an hour at most. The rules of the moment at which it runs are the ones that count.
 - **You see the whole line before the yes, and only you can say it, at a terminal.** There is no `--yes`. A line with a sign that a screen does not show,
   or a second line, is refused. The tool `schedule` knows no such job, the kernel refuses a proposal of one, and a part of the store cannot offer
   it. To change the command, pause the job and make another one.
-- **It has failed when its end is not `exit 0`.** The history then has the end and the last part of what it printed, and five failures in a row pause it
-  like any other job. After 30 minutes it is stopped (`--deadline`; [source](../../packages/cli/src/commands/cron-command.ts)).
+- **It has failed when its end is not `exit 0`.** The history then has the end and the last part of what it printed (`cron history` shows
+  the beginning of that, and the page of the run has all of it). Five failures in a row pause it like any other job. A project whose folder is not there any more is
+  told as that. After 30 minutes it is stopped (`--deadline`; [source](../../packages/cli/src/commands/cron-command.ts)).
 - What it printed goes to nobody without `--channel`. With one it goes out as the answer of any other job, without your stored secrets.
 
 ## Say when
