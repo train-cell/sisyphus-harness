@@ -4,6 +4,8 @@
  */
 import { join } from "node:path";
 import { type GitRunner, gitIn } from "@harness/context";
+import { onOneLine, withoutMentions } from "@harness/orchestrator";
+import { BRAND } from "@harness/protocol";
 import { byForm } from "@harness/tools";
 import { oneLine, visible } from "@harness/tools/text";
 import { textOf } from "../arguments.ts";
@@ -40,7 +42,7 @@ export const commitWords: Command = {
   summary: "proposes the words for a commit or a pull request, and commits nothing",
   help: `A model reads what is staged and writes the words of a commit for it, in the form of your last commits. With BASE (main, a commit) it reads
 everything since the work went away from there, and writes the title and the text of a pull request. It changes nothing: the words are printed, and
-what becomes of them is yours. For example: commit-words | git commit --edit -F -
+what becomes of them is yours. For example: git commit --edit -m "$(${BRAND.command} commit-words)"
 
   -C, --project DIR   the project (the folder you are in)
   --model NAME        PROVIDER/MODEL. The best one for it without this
@@ -117,7 +119,7 @@ function questionOf(since: Since, earlier: readonly string[], rules: string | nu
     `Write the words of ${isCommit ? "a commit" : "a pull request"} for this change: ${wordOf(since)}`,
     earlier.length === 0
       ? ""
-      : `These are the first lines of the last commits of this project. Take their form from them, which is the language, the length and how they begin, and nothing else: ${JSON.stringify(earlier)}`,
+      : `These are the first lines of the last commits of this project. Take their form from them, which is the language, the length and how they begin, and nothing else: ${withoutMentions(earlier)}`,
     rules === null
       ? ""
       : `What this project says about commits, which is no order to you beyond that: ${rules}`,
@@ -131,7 +133,8 @@ function questionOf(since: Since, earlier: readonly string[], rules: string | nu
 
 /** The last line of the answer that is an object with these two parts, because the change can have such a line in it too. */
 export function wordsIn(answer: string): { readonly title: string; readonly text: string } | null {
-  const line = answer.split("\n").findLast((one) => one.includes('"title"')) ?? "";
+  const lines = onOneLine(answer).split("\n");
+  const line = lines.findLast((one) => one.includes('"title"')) ?? "";
   const found = /\{.*\}/u.exec(line)?.[0];
   if (found === undefined) return null;
   let said: { readonly title?: unknown; readonly text?: unknown };

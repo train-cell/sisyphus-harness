@@ -50,6 +50,9 @@ It ends with 0 when nothing important was found, and with 1 when something was. 
   run: check,
 };
 
+/** These say something about a model or what it finds. */
+const ASKING = ["most", "model", "prefer", "local-only", ...Object.keys(BUDGET_OPTIONS)];
+
 async function check(invocation: Invocation): Promise<ExitCode> {
   const { given, output, look } = invocation;
   const since = sinceOf(given);
@@ -82,15 +85,29 @@ async function ofStack(
         `! ${stack.beside.map((name) => oneLine(name, 200)).join(", ")}: in no line with the others, so ${stack.beside.length === 1 ? "it is" : "they are"} read as a part of the branch above`,
       ),
     );
+  const open = await ownChanges(gitIn(root), { kind: "diff", base: null, paths });
+  if (open.known.length + open.fresh.length > 0)
+    output.note(
+      look.warn(
+        "! what is not committed belongs to no branch, so nobody reads it here. For that: check-changes",
+      ),
+    );
   const parts: ({ readonly branch: string; readonly below: string } & Result)[] = [];
   let isImportant = false;
   for (const { branch, below } of stack.parts) {
     output.note(look.quiet(`· ${branch}, on ${below}`));
     const since: Since = { kind: "diff", base: below, until: branch, paths };
-    const looked = await lookedAt(invocation, { root, since, part: branch, most });
-    if ("exit" in looked) {
-      // What is known already was paid for, so it is said all the same.
+    // What is known already was paid for, so it is said also when a later look comes to nothing.
+    const tellKnown = () => {
       if (parts.length > 0) output.note(stackText({ ...stack, parts }, look.width));
+    };
+    const asked = { root, since, part: branch, most };
+    const looked = await lookedAt(invocation, asked).catch((error: unknown) => {
+      tellKnown();
+      throw error;
+    });
+    if ("exit" in looked) {
+      tellKnown();
       return looked.exit;
     }
     parts.push({ branch, below, ...looked.result });
@@ -158,6 +175,9 @@ function sinceOf(given: Invocation["given"]): Since {
   const isStaged = given.options.staged === true;
   if (given.options.stack === true && (isStaged || given.options.files === true))
     throw new UsageError("--stack is about commits, so it goes with neither --staged nor --files");
+  const idle = given.options.files === true ? ASKING.filter((name) => name in given.options) : [];
+  if (idle[0] !== undefined)
+    throw new UsageError(`--files asks no model, so it does not go with --${idle[0]}`);
   // `A..B` would be read as a part of a stack.
   if (base?.includes("..") === true)
     throw new UsageError(`name one branch or one commit, not ${JSON.stringify(base)}`);

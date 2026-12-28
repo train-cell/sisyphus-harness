@@ -33,13 +33,24 @@ const VALUES = (wish: CiWish): readonly (readonly [string, string])[] => [
 ];
 
 /**
+ * GitHub obeys a line of the log that begins with `::`, and a model can write such a line because the change has told it to. Until the end of the
+ * script no line is an order; the word that ends this is made for each run.
+ */
+const DEAF = `
+quiet="$(uuidgen)"
+echo "::stop-commands::$quiet"
+trap 'echo "::$quiet::"' EXIT`;
+const HEARS_AGAIN = 'echo "::$quiet::"; ';
+
+/**
  * The same for both places. The umask is for the kernel, which takes no settings that others can write. At the end the key goes out of the kernel
  * again, because a runner of your own is still there afterwards.
  */
-const script = ({ provider, secret }: CiWish): string => {
+const script = ({ provider, secret }: CiWish, place: Place): string => {
   const run = BRAND.command;
+  const [deaf, hears] = place === "github" ? [DEAF, HEARS_AGAIN] : ["", ""];
   return `set -euo pipefail
-umask 077
+umask 077${deaf}
 folder="$(mktemp -d)"
 cd "$folder"
 get() { curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --output "$1" "$RELEASE/$1"; }
@@ -52,7 +63,7 @@ export APP_HOME="$folder/home" PATH="$folder/program/current/bin:$PATH"
 mkdir -p "$APP_HOME/config"
 echo "{\\"day\\":{\\"max_cost_usd\\":$MOST_COST}}" > "$APP_HOME/config/limits.json"
 ${run} models add ${provider} "$MODEL" --price "$PRICE"
-trap '${run} key delete ${secret}' EXIT
+trap '${hears}${run} key delete ${secret}' EXIT
 printf %s "$KEY" | ${run} key set ${secret}
 unset KEY
 cd "$PROJECT"
@@ -121,7 +132,7 @@ jobs:
           PROJECT: \${{ github.workspace }}
 ${variables(wish, 10)}
         run: |
-${indented(script(wish), 10)}
+${indented(script(wish, "github"), 10)}
 `;
 
 const gitlab = (
@@ -145,7 +156,7 @@ ${variables(wish, 4)}
     - |
       export KEY="$${KEY}" BASE="$CI_MERGE_REQUEST_DIFF_BASE_SHA" PROJECT="$CI_PROJECT_DIR"
       unset ${KEY}
-${indented(script(wish), 6)}
+${indented(script(wish, "gitlab"), 6)}
 `;
 
 export const ciFileOf = (place: Place, wish: CiWish): string =>

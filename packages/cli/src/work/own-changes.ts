@@ -36,6 +36,32 @@ const DIFF = [
 ];
 /** An older text with more letters than this is not looked at. */
 const MOST_OLD = 500_000;
+/** A computer starts no command that is longer than about a million signs, and a change can have more names than fit into that. */
+const MOST_NAMES_AT_ONCE = 200_000;
+/** What stands around each name: the word before it, and its place in the list. */
+const AROUND = 32;
+
+/** Asks git about all of these files, in as many commands as it takes, and puts what it says together. */
+export async function aboutAll(
+  names: readonly string[],
+  ask: (some: readonly string[]) => Promise<string>,
+): Promise<string> {
+  const said: string[] = [];
+  let some: string[] = [];
+  let long = 0;
+  for (const name of names) {
+    const more = Buffer.byteLength(name) + AROUND;
+    if (long + more > MOST_NAMES_AT_ONCE && some.length > 0) {
+      said.push(await ask(some));
+      [some, long] = [[], 0];
+    }
+    some.push(name);
+    long += more;
+  }
+  if (some.length > 0) said.push(await ask(some));
+  return said.join("");
+}
+
 /** Lines that have come and gone, and the name. For a file without a text there are no numbers. */
 const COUNTED = /^(-|\d+)\t(?:-|\d+)\t(.+)$/su;
 
@@ -95,10 +121,10 @@ export async function ownChanges(
     blind: [...known].flatMap(([name, isBlind]) => (isBlind ? [name] : [])),
     // The project can be one folder of the repository, and a pattern can lead out of it.
     fresh: fresh.filter((name) => !name.startsWith("../")),
-    patch: async (names) =>
-      names.length === 0
-        ? ""
-        : git([...DIFF, ...since, "--", ...names.map((name) => `:(literal)${name}`)]),
+    patch: (names) =>
+      aboutAll(names, (some) =>
+        git([...DIFF, ...since, "--", ...some.map((name) => `:(literal)${name}`)]),
+      ),
     // `./` is the folder of the project, which can be one folder of the repository.
     before: (name) =>
       git(["cat-file", "blob", `${start === "--cached" ? "HEAD" : start}:./${name}`]).then(
