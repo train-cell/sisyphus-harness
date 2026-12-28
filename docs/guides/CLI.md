@@ -375,7 +375,8 @@ more, in every project of yours and in tasks that may change files (`accept-edit
 narrow: `make docs` is that one job and nothing behind it, `cargo fmt --all` is `cargo fmt` with other words, but with no option that leads to other
 settings or folders. There is no third answer where one line could not say what else would be allowed: more than one command, a shell, a script by its
 path, a program that starts others, deletes, fetches or installs. It is not there in the mode `ask`, for a job in the background, or for what only you may
-allow each time, such as a push, and it is never there for a model, an editor or a phone. `rules` lists these rules, their names begin with
+allow each time, such as a push, and it is never there for a model, an editor or a phone. The Studio on this computer has it as a third button, and
+lists the rules under Settings. `rules` lists them here, their names begin with
 `always-`, and `rules withdraw ID` takes one back:
 
 <!-- check: help only a person at a terminal can say yes -->
