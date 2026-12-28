@@ -230,6 +230,18 @@ export const SLASH: readonly Slash[] = [
     run: (desk, words) => decide.reject(desk, words),
   },
   page(sessions),
+  {
+    name: "copy",
+    takes: "[N]",
+    summary: "the last answer into the clipboard, or the one N answers back",
+    run: (desk, words) => acts.copy(desk, words),
+  },
+  {
+    name: "export",
+    takes: "[FILE]",
+    summary: "this conversation as a text to read, on a page or into a new file",
+    run: (desk, _words, rest) => acts.exportTalk(desk, rest),
+  },
   pageOfRun(review),
   page(checkChanges, "check"),
   pageOfRun(explain),

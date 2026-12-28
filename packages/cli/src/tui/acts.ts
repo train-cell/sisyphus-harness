@@ -6,11 +6,13 @@ import type { Command } from "../command.ts";
 import { fork } from "../commands/fork.ts";
 import { models } from "../commands/models.ts";
 import { resume } from "../commands/resume.ts";
+import { sessionsExport } from "../commands/sessions-export.ts";
 import { UsageError } from "../errors.ts";
 import { languageOf } from "../history/language.ts";
 import { shortId } from "../runs.ts";
 import { contractText } from "../show/contract.ts";
 import { proposedJob } from "../show/proposed-job.ts";
+import { answersOf, talkOf } from "../show/talk.ts";
 import { taskWordsOf } from "../work/job-words.ts";
 import * as decide from "./decide.ts";
 import type { Desk } from "./desk.ts";
@@ -36,6 +38,50 @@ export async function page(
       if (paper.text.trim() !== "") desk.view.page(title, paper.text);
     }
   });
+}
+
+/** Words of the record and not of the screen, which cuts what is long. */
+export async function copy(desk: Desk, [typed = "1"]: Words): Promise<void> {
+  const words = COPY[languageOf(desk.env)];
+  const back = /^[1-9]\d{0,3}$/u.test(typed) ? Number(typed) : null;
+  if (back === null) throw new UsageError(words.takes);
+  const { sessionId } = desk;
+  if (sessionId === null) return desk.say(words.none);
+  const answers = answersOf(await talkOf(await desk.kernel.system(), sessionId));
+  const answer = answers[back - 1];
+  if (answer === undefined)
+    return desk.say(answers.length === 0 ? words.none : words.only(answers.length));
+  desk.say(words[await desk.copy(answer)]);
+}
+
+const COPY = {
+  en: {
+    takes: "/copy takes the number of an answer, counted from the last one: /copy 2",
+    none: "there is no answer yet",
+    only: (count: number) => `this conversation has ${count} answers`,
+    program: "the answer is in the clipboard",
+    terminal:
+      "the terminal has the answer for its clipboard. If nothing comes when you paste, it does not allow that: /export FILE",
+    too_long: "the answer is too long for the clipboard of a terminal: /export FILE",
+    nowhere: "no clipboard can be reached from here: /export FILE",
+  },
+  el: {
+    takes: "το /copy παίρνει τον αριθμό μιας απάντησης, από την τελευταία προς τα πίσω: /copy 2",
+    none: "δεν υπάρχει απάντηση ακόμη",
+    only: (count: number) => `αυτή η συνομιλία έχει ${count} απαντήσεις`,
+    program: "η απάντηση είναι στο πρόχειρο",
+    terminal:
+      "το τερματικό πήρε την απάντηση για το πρόχειρό του. Αν δεν βγαίνει στην επικόλληση, δεν το επιτρέπει: /export FILE",
+    too_long: "η απάντηση είναι πολύ μεγάλη για το πρόχειρο ενός τερματικού: /export FILE",
+    nowhere: "κανένα πρόχειρο δεν είναι προσβάσιμο από εδώ: /export FILE",
+  },
+} as const;
+
+/** The conversation on the screen. A name with spaces needs no quotes here. */
+export function exportTalk(desk: Desk, file: string): Promise<void> | void {
+  const { sessionId } = desk;
+  if (sessionId === null) return desk.say(COPY[languageOf(desk.env)].none);
+  return page(desk, sessionsExport, [sessionId, ...(file === "" ? [] : [file])], "export");
 }
 
 /** Without a run it is about the one on the screen. */

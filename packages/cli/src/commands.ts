@@ -47,6 +47,7 @@ import { rollback } from "./commands/rollback.ts";
 import { run, workOn } from "./commands/run.ts";
 import { sandbox, sandboxClose, sandboxOpen } from "./commands/sandbox.ts";
 import { sessions } from "./commands/sessions.ts";
+import { sessionsExport } from "./commands/sessions-export.ts";
 import { traceExport } from "./commands/trace.ts";
 import { watch } from "./commands/watch.ts";
 import { web } from "./commands/web.ts";
@@ -77,6 +78,7 @@ export const COMMANDS: readonly Command[] = [
   fork,
   history,
   sessions,
+  sessionsExport,
   importProject,
   importHome,
   hooks,

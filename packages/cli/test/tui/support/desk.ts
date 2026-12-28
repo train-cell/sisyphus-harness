@@ -53,6 +53,8 @@ export class Opened {
   isLeft = false;
   /** What the screen was told that it is the person's turn: the turn and how long the task had run. */
   signs: [string, number][] = [];
+  /** What has gone into the clipboard. */
+  copies: string[] = [];
 
   constructor(
     shop: Workshop,
@@ -86,6 +88,11 @@ export class Opened {
       pauses: given.pauses,
       clock: given.clock,
       notify: (turn, elapsedMs) => this.signs.push([turn, elapsedMs]),
+      // stands in: the clipboard of the person. `talk.test.ts` has the real way with a program of its own.
+      copy: async (text) => {
+        this.copies.push(text);
+        return "program";
+      },
     });
     // A test that fails or hangs says what the person would have seen.
     onTestFailed(({ task }) => {

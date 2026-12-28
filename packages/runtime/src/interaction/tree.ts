@@ -16,6 +16,11 @@ const PAGE = 500;
 /** A summary is short. The whole branch stays in the session. */
 const MAX_SUMMARY_CHARS = 8_000;
 
+export interface Said {
+  readonly node: EntryNode;
+  readonly message: Message;
+}
+
 export class SessionTree {
   readonly sessionId: string;
   /** Every entry of every branch, in the order in which they were written. */
@@ -153,10 +158,17 @@ export class SessionTrees {
     return said;
   }
 
-  async #place(tree: SessionTree, entryId: string): Promise<History> {
+  /** Every message from the beginning to this entry, as the model had it, each with its place. */
+  async said(tree: SessionTree, entryId: string): Promise<readonly Said[]> {
     const project = await this.#projectOf(tree.sessionId);
-    const messages: Message[] = [];
-    for (const node of tree.path(entryId)) messages.push(await this.#message(node, project));
+    const said: Said[] = [];
+    for (const node of tree.path(entryId))
+      said.push({ node, message: await this.#message(node, project) });
+    return said;
+  }
+
+  async #place(tree: SessionTree, entryId: string): Promise<History> {
+    const messages = (await this.said(tree, entryId)).map(({ message }) => message);
     return {
       entry: entryId,
       // Behind the turns of every branch: the session has one snapshot for each turn (`ledger.save_turn_snapshot`).

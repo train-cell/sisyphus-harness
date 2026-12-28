@@ -23,6 +23,7 @@ import { type FoundProject, projectAt } from "../work/project.ts";
 import { Aftermath } from "./aftermath.ts";
 import { Again, againIn, clockPauses, type Pauses, pauseText } from "./again.ts";
 import { Choices } from "./choices.ts";
+import type { Copied } from "./clipboard.ts";
 import { findConversation } from "./conversation.ts";
 import type { Facts } from "./facts.ts";
 import { startNext } from "./next.ts";
@@ -83,6 +84,8 @@ export interface DeskOptions {
   readonly clock?: (() => number) | undefined;
   /** Tells the screen that it is the person's turn, and how long the task has run. The screen decides what is said. */
   readonly notify?: ((turn: Turn, elapsedMs: number) => void) | undefined;
+  /** Puts words into the clipboard of the person. */
+  readonly copy?: ((text: string) => Promise<Copied>) | undefined;
 }
 
 export class Desk {
@@ -107,6 +110,7 @@ export class Desk {
   readonly #clock: () => number;
   readonly #keys: Readonly<Record<Act, string>>;
   readonly #notify: ((turn: Turn, elapsedMs: number) => void) | undefined;
+  readonly copy: (text: string) => Promise<Copied>;
   /** When the task on the screen began, while one works. */
   #taskSince: number | null = null;
 
@@ -117,6 +121,7 @@ export class Desk {
     this.#clock = options.clock ?? Date.now;
     this.#keys = options.keys ?? DEFAULTS.keys;
     this.#notify = options.notify;
+    this.copy = options.copy ?? (async () => "nowhere");
     this.kernel = options.kernel;
     this.front = options.front;
     this.view = options.view;

@@ -57,6 +57,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `fork RUN` | another way from an earlier turn: `--turn N` chooses it. It gets no approval of the first way. With `--files` the files of that turn go into a copy of the project, on a branch of its own, and the new conversation works there |
 | `history` | the runs of this computer and what the harness has changed in itself. `--changes` shows only the changes, also the ones that did not come into use |
 | `sessions` | the conversations of this computer. Those that wait for you come first, each with its question and the code of it, then those whose program is gone, each with the command that goes on with it. `--watch` keeps the list new |
+| `sessions export SESSION [FILE]` | one conversation as Markdown to read: what you said, the answers, the names of the calls, and how each task ended. `SESSION` is the beginning of an ID or `last`. It goes to standard output, or into a new file that only you can read; nothing is written over a file. Stored secrets and what has the form of a key are taken out, and what the tools answered is not in it. With `--json` it is data |
 | `import [FOLDER]` | shows what a project has for agents. Nothing is written or started |
 | `import home` | takes over your own instructions, skills and commands of other agents, item by item |
 | `hooks` | the hooks that are here, and which of them run |
@@ -504,6 +505,15 @@ sisyphus models add cloud big-model --picture 3200
 
 When a task has worked for more than 30 seconds and then ends or asks, the terminal rings once. `notice` in `config/terminal.json` is `bell`,
 `terminal` (the terminal shows a notice of its own, with fixed words of this program) or `none`. `--plain` and `--json` never ring.
+
+### An answer or the whole talk outside of the screen: `/copy`, `/export`
+
+`/copy` puts the last answer into the clipboard, whole and without the breaks of the screen, and `/copy 2` the one before it. At a Mac the
+clipboard of the system takes it. Over ssh, and on Linux, the terminal gets it (OSC 52), and no program hears whether it allowed that: when
+nothing comes as you paste, use `/export`. An answer of more than about 74,000 bytes is too long for that way.
+
+`/export` shows the conversation on the screen as one text, and `/export FILE` writes it into a new file. It is the command
+`sessions export` for this conversation. In both a stored secret stands as stars.
 
 ### The same words again: `/again`
 

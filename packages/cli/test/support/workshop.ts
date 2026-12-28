@@ -81,6 +81,8 @@ export class Workshop {
       // The kernel of these tests is started by the test, which gives it its own quiet folder beside the home (`startKernel`),
       // so `sensors` writes there. This folder is for a kernel that a CLI process starts; it is idle, so the load of the machine
       // that runs the tests decides nothing.
+      // No test writes into the clipboard of the person at this computer.
+      HARNESS_COPY_PROGRAM: "",
       HARNESS_SENSORS: writeSensors(join(at.home, "sensors"), false),
     };
     mkdirSync(join(at.home, "config"), { recursive: true, mode: 0o700 });
