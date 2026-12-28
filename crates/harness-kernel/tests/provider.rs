@@ -774,6 +774,69 @@ fn only_the_worker_of_a_run_asks_a_provider() {
     assert!(provider.got().is_empty());
 }
 
+/// What `now` tells of the one provider of these tests: all requests, and those that wait for a first word.
+fn load_of(owner: &mut Client) -> (u64, u64) {
+    let told = ok(owner.call("provider.now", json!({})));
+    let found = told["providers"].as_array().unwrap().first().cloned();
+    found.map_or((0, 0), |one| {
+        let count = |name: &str| one[name].as_u64().unwrap();
+        (count("open"), count("waiting"))
+    })
+}
+
+/// A worker that is killed settles nothing, and its run stays open until somebody takes it over, perhaps for hours. What it asked is open for
+/// nobody, and the requests of a worker that lives stay.
+#[test]
+fn a_killed_worker_leaves_no_request_that_counts() {
+    let home = home_with("http://127.0.0.1:9");
+    let _kernel = start(&home);
+    keep_key(&home);
+    let mut system = system(&home);
+    let tokens = [RUN, "run-2"].map(|run_id| submit(&mut system, run_id, |_| {}));
+    let [mut mine, mut lost] = tokens.map(|token| worker(&home, &token));
+    for (one, run_id) in [(&mut mine, RUN), (&mut lost, "run-2")] {
+        let entry_id = reserve(&home, run_id, json!({"model_id": "big"}));
+        let sent = json!({"run_id": run_id, "entry_id": entry_id, "provider": "cloud", "model_id": "big",
+            "body": question("μία").to_string(), "refusal": null});
+        ok(one.call("tokenizer.weigh_request", sent));
+    }
+    assert_eq!(load_of(&mut system), (2, 2));
+    let run_of = |system: &mut Client| {
+        let run = ok(system.call("run.get", json!({"run_id": "run-2"})));
+        (run["state"].clone(), run["lease_epoch"].clone())
+    };
+    let before = run_of(&mut system);
+    drop(lost);
+    let deadline = Instant::now() + Duration::from_secs(40);
+    while load_of(&mut system) != (1, 1) {
+        assert!(Instant::now() < deadline, "{:?}", load_of(&mut system));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(run_of(&mut system), before, "nobody has taken it over");
+    ok(mine.call("run.get", json!({"run_id": RUN})));
+}
+
+/// A run that says of a request that it sends it itself, and lets the kernel send it then, has asked once.
+#[test]
+fn a_request_that_the_kernel_sends_does_not_count_as_one_of_the_run_too() {
+    let home = home_with("http://127.0.0.1:9");
+    let _kernel = start(&home);
+    keep_key(&home);
+    let mut system = system(&home);
+    let token = submit(&mut system, RUN, |_| {});
+    let mut mine = worker(&home, &token);
+    let mut asked = ask(&home, RUN, question("μία"));
+    let sent = json!({"run_id": RUN, "entry_id": asked["entry_id"], "provider": "cloud", "model_id": "big",
+        "body": asked["body"].to_string(), "refusal": null});
+    ok(mine.call("tokenizer.weigh_request", sent));
+    asked["path"] = json!("chat/completions");
+    let id = ok(mine.call("provider.open_request", asked))["request_id"].clone();
+    // Nobody listens there, so it has ended at once.
+    let (last, _) = read_all(&mut mine, RUN, id.as_str().unwrap());
+    assert_ne!(last["failed"], Value::Null);
+    assert_eq!(load_of(&mut system), (0, 0));
+}
+
 /// A run asks a server on this computer that wants no key by itself. It tells the kernel of the request and of its first word, and the
 /// settlement ends it. So the owner hears of these requests too.
 #[test]
