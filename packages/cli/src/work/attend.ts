@@ -299,6 +299,7 @@ export async function oneRun(
       // Only the run that speaks with the person has it. It is not a part of `around`, which each agent below the run gets too.
       persona: await personaFileFor(appHome, io.env),
       style: await styleFor(appHome, io.env, run.session_id, note),
+      env: io.env,
       setup: job.hasServers ? setup : { ...setup, servers: [] },
       own: job.hasServers ? own : { ...own, servers: [] },
       snapshots: job.snapshots !== false,

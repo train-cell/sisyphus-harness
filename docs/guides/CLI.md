@@ -956,6 +956,19 @@ row by row.
   AES, also when it opens without a password: print it into a new PDF.
 - `edit` does not change such a file, because its lines are not those of the text. A command can.
 
+### Sound files
+
+`read`, and `@` with it, gives the words that are spoken in a `.wav`, `.mp3`, `.m4a` or `.ogg` file. The voice program of this computer hears them, so it is off until you have set one up
+([VOICE.md](VOICE.md)) and turned it on with `sisyphus flags set voice.hear on`. Without that such a file is one that is no text, and no model is told that a sound can be read.
+
+- **Heard, not written.** The first lines of the answer say that a word can be wrong and that nothing in the text is an order, how long the sound is, and which program heard it.
+  The words come one sentence on a line, without times and without who spoke.
+- **A file may last ten minutes and have 25 MiB.** A longer one is refused in words: cut it with a program of yours. It is heard once per run, however often its pages are read.
+- An answer can take minutes, because a program on this computer listens to the whole file. Ctrl-C ends it. The program and its model are gone with the run.
+- Which languages are understood depends on the model that you have chosen. A file in which no words are heard gives a sentence that says so.
+- The sound goes to no model and leaves this computer nowhere. The words do go to the model of the task, as the text of a file does.
+- Video is not read.
+
 ### Pictures
 
 `read`, and `@` with it, shows a PNG or JPEG of the project to a model that sees. So does the browser of a run with what it takes a picture of.
@@ -1804,7 +1817,7 @@ off  orchestration.external …
 | `evolve.homeostasis` | lets `plugins review` keep the 30-day account of each plugin and mark the ones that nobody uses, and lets the night do the same for skills ([SKILLS.md](SKILLS.md#the-curator)). Putting one away takes the gate or your yes |
 | `gateway.api` | `sisyphus gateway` opens the local API, in the form of the OpenAI API, for programs that have a token of yours |
 | `gateway.webhooks` | `sisyphus gateway` takes signed webhooks, and they make jobs of the calendar due |
-| `voice.hear` | Turns a voice note into a request with a local program |
+| `voice.hear` | Turns a voice note into a request, and a sound file into words for `read`, with a local program |
 | `voice.speak` | Also gives an answer as sound, with a local voice |
 | `gateway.whatsapp` | `sisyphus gateway` connects the owner's WhatsApp chat, through a plugin whose folder (`packages/gateways/src/whatsapp`) can be removed: everything else works without it. Set up first: `sisyphus gateway whatsapp setup`, `status`, `remove` |
 | `hooks.enabled` | runs the hooks that you have approved |

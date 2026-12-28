@@ -348,6 +348,7 @@ export class KernelHands implements Hands {
     try {
       return await work({
         ...{ appHome, hookFolders, grant, model, tools, signal: stop.signal },
+        env: this.#options.env,
         ...(preference === undefined ? {} : { preference }),
         ...(effort === undefined ? {} : { effort }),
         ...(reviewer === undefined ? {} : { reviewer }),

@@ -32,6 +32,7 @@ import { type EditFormat, lineNumbers } from "../files/edit-format.ts";
 import type { EditWatch } from "../files/edit-watch.ts";
 import { AfterEdit, type Formatters } from "../files/formatter.ts";
 import type { PictureMaker } from "../files/picture.ts";
+import type { SoundReader } from "../files/sound.ts";
 import type { ToolRegistry } from "../registry.ts";
 import { ALL_OFF, TOOL_FLAGS, type ToolSettings } from "../settings.ts";
 import { oneLine } from "../text.ts";
@@ -53,6 +54,8 @@ export interface RunToolsOptions extends PipelineOptions {
   readonly watch?: EditWatch;
   /** Gives `read` the text of a document. Without it a document is a file that is no text. */
   readonly documents?: DocumentReader;
+  /** Gives `read` the words in a sound file. Without it such a file is one that is no text. */
+  readonly sounds?: SoundReader;
   /** Makes a picture ready for a model that sees. Without it `read` says that this model gets none. */
   readonly pictures?: PictureMaker;
   /** Makes the output of a command short by what it is. Without it the middle is cut out. */

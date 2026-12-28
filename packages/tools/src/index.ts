@@ -43,6 +43,7 @@ export { isInside, type MadeFile, type MadeFiles, madeFiles } from "./files/made
 export { type PictureMaker, preparePicture, shownOf } from "./files/picture.ts";
 export { type Place, placeOf } from "./files/place.ts";
 export { type NewVersion, replaceFile } from "./files/replace.ts";
+export type { SoundReader } from "./files/sound.ts";
 export { readFileBytes, readTextFile, sha256Of, type TextFile } from "./files/text-file.ts";
 export {
   type CommandAsk,

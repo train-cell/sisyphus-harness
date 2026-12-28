@@ -1,8 +1,8 @@
 """What is in a sound file. It is looked at here before any program sees it: a file from somebody
 else can be anything, and its name says nothing.
 
-Three forms are known: WAV, Ogg with Opus (what messengers send) and MP4 with sound (`.m4a`). Only
-the frame around the sound is read, to know the form and the length.
+Four forms are known: WAV, Ogg with Opus (what messengers send), MP4 with sound (`.m4a`) and MP3.
+Only the frame around the sound is read, to know the form and the length.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from typing import Final, Literal
 
 from harness_voice.errors import VoiceFailure
 
-type Form = Literal["wav", "ogg", "m4a"]
+type Form = Literal["wav", "ogg", "m4a", "mp3"]
 MOST_BYTES: Final = 25 * 1024 * 1024
 # What a phone or a channel may send, and what somebody at the computer may.
 CHANNEL_SECONDS: Final = 60.0
@@ -55,8 +55,10 @@ def look(data: bytes, most_seconds: float) -> Sound:
         sound = Sound("ogg", _ogg_seconds(data))
     elif data[4:8] == b"ftyp":
         sound = Sound("m4a", _mp4_seconds(data))
+    elif data[:3] == b"ID3" or _mp3_frame(data, 0) is not None:
+        sound = Sound("mp3", _mp3_seconds(data))
     else:
-        raise _broken("the content is none of wav, ogg and m4a")
+        raise _broken("the content is none of wav, ogg, m4a and mp3")
     if not sound.seconds >= SHORTEST_SECONDS:
         raise _broken("there is no sound in it")
     if sound.seconds > most_seconds:
@@ -143,6 +145,48 @@ def _mp4_seconds(data: bytes) -> float:
     if not scale:
         raise _broken("an m4a with a wrong length")
     return float(length) / float(scale)
+
+
+# Of the third layer, in thousands of bits a second: the first version, and the two after it.
+_BITS_1: Final = (32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320)
+_BITS_2: Final = (8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160)
+_RATES: Final = {
+    3: (44_100, 48_000, 32_000),
+    2: (22_050, 24_000, 16_000),
+    0: (11_025, 12_000, 8_000),
+}
+# Fewer frames than these are found by chance in any file.
+_LEAST_FRAMES: Final = 3
+
+
+def _mp3_frame(data: bytes, at: int) -> tuple[int, float] | None:
+    """The bytes and the seconds of the frame that begins here."""
+    if at + 4 > len(data) or data[at] != 0xFF or data[at + 1] & 0xE6 != 0xE2:
+        return None
+    version, bits, rate = data[at + 1] >> 3 & 3, data[at + 2] >> 4, data[at + 2] >> 2 & 3
+    if version not in _RATES or bits in (0, 15) or rate == 3:
+        return None
+    speed = (_BITS_1 if version == 3 else _BITS_2)[bits - 1] * 1000
+    samples, per_second = 1152 if version == 3 else 576, _RATES[version][rate]
+    return samples // 8 * speed // per_second + (data[at + 2] >> 1 & 1), samples / per_second
+
+
+def _mp3_seconds(data: bytes) -> float:
+    """Every frame is walked from the first one on. What stands before and after them is the text of
+    the file: its title, for example."""
+    at, count, seconds = 0, 0, 0.0
+    if data[:3] == b"ID3":
+        if len(data) < 10 or any(byte > 127 for byte in data[6:10]):
+            raise _broken("an mp3 with a broken beginning")
+        size = data[6] << 21 | data[7] << 14 | data[8] << 7 | data[9]
+        at = 10 + size + (10 if data[5] & 16 else 0)
+    # Some programs leave a little nothing between the text and the sound.
+    at = len(data) - len(data[at:].lstrip(b"\0"))
+    while (frame := _mp3_frame(data, at)) is not None and at + frame[0] <= len(data):
+        at, count, seconds = at + frame[0], count + 1, seconds + frame[1]
+    if count < _LEAST_FRAMES:
+        raise _broken("an mp3 without sound")
+    return seconds
 
 
 def _box(data: bytes, wanted: bytes, at: int, end: int) -> tuple[int, int] | None:

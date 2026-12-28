@@ -425,7 +425,7 @@ async function asInWindow(one: Brought, room: number, options: AttachOptions): P
 
 /** These say what the file is. The model may hear it, because it may read the file. */
 const NO_TEXT =
-  /^(?:ERR_FILE_BINARY|ERR_FILE_TOO_LARGE|ERR_PATH_KIND|ERR_PICTURE|ERR_PICTURE_UNSEEN|ERR_DOCUMENT_[A-Z_]+)$/;
+  /^(?:ERR_FILE_BINARY|ERR_FILE_TOO_LARGE|ERR_PATH_KIND|ERR_PICTURE|ERR_PICTURE_UNSEEN|ERR_DOCUMENT_[A-Z_]+|ERR_VOICE_[A-Z_]+)$/;
 /** These say to the person what is in the way, and it is no rule. */
 const NO_RULE = ["ERR_LINE_MISSING", "ERR_TOOL_UNAVAILABLE"];
 
