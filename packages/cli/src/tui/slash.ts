@@ -28,6 +28,7 @@ import * as acts from "./acts.ts";
 import { aside, recap } from "./aside.ts";
 import * as decide from "./decide.ts";
 import type { Desk } from "./desk.ts";
+import { mcp } from "./mcp.ts";
 import { retry, rewindHere } from "./once-again.ts";
 import { ACTS, type Act, DEFAULTS, keyName } from "./settings.ts";
 
@@ -108,6 +109,12 @@ export const SLASH: readonly Slash[] = [
     takes: "[low | medium | high | xhigh | max | auto]",
     summary: "how much the model works on each answer of the next tasks",
     run: (desk, words) => acts.effort(desk, words),
+  },
+  {
+    name: "mcp",
+    takes: "[off NAME | on NAME]",
+    summary: "the MCP servers of this project and yours, and which are off for the next tasks",
+    run: (desk, words) => mcp(desk, words),
   },
   {
     name: "prefer",

@@ -39,6 +39,8 @@ export interface Job {
   /** The entry of the session after which the run goes on, or null at its beginning. */
   readonly after: string | null;
   readonly hasServers: boolean;
+  /** Servers of the project or of the person that do not start for this run (`--without-server`). */
+  readonly withoutServers?: readonly string[];
   /** False when the person has switched the snapshots off (`--no-snapshots`): then nothing before a change is kept. */
   readonly snapshots?: boolean;
   /** False when no person has written the goal (`--no-attachments`): then a word with `@` in it names nothing. */

@@ -58,6 +58,7 @@ import { rollback } from "./commands/rollback.ts";
 import { run, workOn } from "./commands/run.ts";
 import { sandbox, sandboxClose, sandboxOpen } from "./commands/sandbox.ts";
 import { serversAdd, serversRemove } from "./commands/servers.ts";
+import { serversList } from "./commands/servers-list.ts";
 import { sessions } from "./commands/sessions.ts";
 import { sessionsArchive } from "./commands/sessions-archive.ts";
 import { sessionsExport } from "./commands/sessions-export.ts";
@@ -133,6 +134,7 @@ export const COMMANDS: readonly Command[] = [
   gatewayAnswer,
   flags,
   flagsSet,
+  serversList,
   grow,
   learn,
   learnYes,

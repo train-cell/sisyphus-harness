@@ -8,6 +8,7 @@ import {
   type CallToolResult,
   type Tool as ListedTool,
   McpClient,
+  type McpRequestOptions,
   McpSessionExpiredError,
   type McpTransport,
   StreamableHttpTransport,
@@ -30,8 +31,8 @@ export interface ConnectionPlace {
   readonly mayStart: (isAgain: boolean, signal: AbortSignal) => Promise<Decision>;
 }
 
-export type CallEnd =
-  | { readonly kind: "result"; readonly result: CallToolResult }
+export type Exchange<T> =
+  | { readonly kind: "result"; readonly result: T }
   /** `program`: what is certain about the end of the program. Null for a server that is not ours to end. */
   | {
       readonly kind: "failed";
@@ -40,6 +41,8 @@ export type CallEnd =
       /** The request never left this program. */
       readonly notSent: boolean;
     };
+
+export type CallEnd = Exchange<CallToolResult>;
 
 interface Session {
   readonly client: McpClient;
@@ -99,11 +102,30 @@ export class McpConnection {
   }
 
   /** Never sends a request again because of a failure. */
-  async call(
+  call(
     name: string,
     values: { readonly [name: string]: unknown },
     signal: AbortSignal,
   ): Promise<CallEnd> {
+    return this.exchange(
+      (client, options) => client.callTool(name, { ...values }, options),
+      signal,
+    );
+  }
+
+  /** Whether the server has said in its start that it offers this. Nothing is asked of it here. */
+  offers(kind: "resources" | "prompts"): boolean {
+    return this.#session?.client.serverCapabilities?.[kind] !== undefined;
+  }
+
+  /**
+   * One request to the server and what became of it: a call, or a read that changes nothing. Never sends the request again
+   * because of a failure.
+   */
+  async exchange<T>(
+    send: (client: McpClient, options: McpRequestOptions) => Promise<T>,
+    signal: AbortSignal,
+  ): Promise<Exchange<T>> {
     let session: Session;
     try {
       session = await this.#ready(signal);
@@ -115,7 +137,7 @@ export class McpConnection {
     }
     try {
       const options = { signal, timeoutMs: this.limits.callMs };
-      const result = await session.client.callTool(name, { ...values }, options);
+      const result = await send(session.client, options);
       // It works, so what ended it before is over.
       this.#starts = 1;
       return { kind: "result", result };
@@ -128,6 +150,23 @@ export class McpConnection {
       const program = isCancelled ? await this.#stop(session) : await this.#endOf(session, failure);
       return { kind: "failed", failure, program, notSent: false };
     }
+  }
+
+  /** Ends the session, if there is one. The connection stays usable: the next question starts it again. */
+  async pause(): Promise<void> {
+    const session = this.#session;
+    if (session !== null) await this.#stop(session, true);
+  }
+
+  /** The person asks again after a fall: the count of ends that stops a server starts over. Each start is asked for again. */
+  begin(): void {
+    this.#starts = 0;
+    this.#trouble = null;
+  }
+
+  /** Whether the server answers. */
+  ping(signal: AbortSignal): Promise<Exchange<void>> {
+    return this.exchange((client, options) => client.ping(options), signal);
   }
 
   /** Ends the connection and the program for good. */

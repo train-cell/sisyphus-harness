@@ -118,7 +118,7 @@ function toolOf(
 }
 
 /** What is known after a call without a result. A change that may still happen, or did half, is unknown. */
-function failed(
+export function failed(
   { failure, program, notSent }: Extract<CallEnd, { kind: "failed" }>,
   connection: McpConnection,
   changes: boolean,

@@ -36,6 +36,7 @@ export class Choices {
   #model: string | undefined;
   #mode: Mode | undefined;
   #budget: readonly string[] = [];
+  #offServers = new Set<string>();
 
   constructor(given: { readonly folder: string | undefined; readonly model: string | undefined }) {
     this.#folder = given.folder;
@@ -119,9 +120,25 @@ export class Choices {
       ...(this.#preference === undefined ? [] : ["--prefer", this.#preference]),
       ...(this.#effort === undefined ? [] : ["--effort", this.#effort]),
       ...this.#budget,
+      ...this.offServers.flatMap((name) => ["--without-server", name]),
       ...(this.until === null ? [] : [`--until=${this.until}`]),
       ...(this.isBackground ? ["--detach"] : []),
     ];
+  }
+
+  /** The servers that the next tasks of this conversation leave out (`/mcp off`), in the order they were switched off. */
+  get offServers(): readonly string[] {
+    return [...this.#offServers];
+  }
+  /** Returns false when it was off already. */
+  offServer(name: string): boolean {
+    if (this.#offServers.has(name)) return false;
+    this.#offServers.add(name);
+    return true;
+  }
+  /** Returns false when it was on already. */
+  onServer(name: string): boolean {
+    return this.#offServers.delete(name);
   }
 
   #budgetGiven(words: readonly string[]): Given {

@@ -6,6 +6,7 @@
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { type GitRunner, noticeOf } from "@harness/context";
+import { type McpServers, namesIn } from "@harness/mcp";
 import type { KernelClient } from "@harness/protocol";
 import {
   type Inbox,
@@ -15,7 +16,7 @@ import {
   type ToolOutcome,
   type Values,
 } from "@harness/runtime";
-import { byForm, oneLine, placeOf, ToolError } from "@harness/tools";
+import { byForm, type Outcome, oneLine, placeOf, ToolError } from "@harness/tools";
 import { messageOf } from "../cause.ts";
 import { lookAt } from "../look-at.ts";
 import { ownChanges, type Since, sinceIn, whatOf, wordOf } from "./own-changes.ts";
@@ -83,6 +84,8 @@ export interface AttachOptions {
   readonly mostBytes: number;
   /** What one picture costs the model at most. Without it no picture goes along. */
   readonly pictureTokens?: number;
+  /** The servers of the run: the resources and prompts that a message names. Without them a name is only a file. */
+  readonly servers?: McpServers;
   readonly signal: AbortSignal;
 }
 
@@ -142,20 +145,40 @@ export function withSteering(first: Steering | undefined, second: Steering): Ste
   return async () => [...(await first()), ...(await second())];
 }
 
+/** Whether a message names anything that goes along with it: a file with `@`, or a resource or a prompt of a server. */
+export function namesAnything(words: string, servers?: McpServers): boolean {
+  if (mentionsIn(words).length > 0) return true;
+  if (servers === undefined) return false;
+  const { resources, prompt } = namesIn(words, serverNames(servers));
+  return resources.length > 0 || prompt !== null;
+}
+
+const serverNames = (servers: McpServers): string[] => servers.status().map(({ name }) => name);
+
+/** A name that begins with a server's name and a colon belongs to the server, even when that server has no such resource. */
+const isServerWord = (name: string, names: readonly string[]): boolean =>
+  names.some((server) => name.startsWith(`${server}:`));
+
 export async function attachmentsOf(words: string, options: AttachOptions): Promise<Attached> {
-  const mentions = mentionsIn(words);
+  const names = options.servers === undefined ? [] : serverNames(options.servers);
+  const looks: ((room: number) => Promise<Found | null>)[] = [
+    ...serverLooks(words, options),
+    ...mentionsIn(words)
+      .filter((mention) => !isServerWord(mention.name, names))
+      .map((mention) => (room: number) => lookedAt(mention, room, options)),
+  ];
   const notices: Told[] = [];
   const said: string[] = [];
   let left = options.mostTokens;
   let count = 0;
-  for (const mention of mentions) {
+  for (const look of looks) {
     if (count === MOST_ATTACHED) {
       said.push(
         `${MOST_ATTACHED} attachments go along at most, so the rest of the words with @ stay words`,
       );
       break;
     }
-    const found = await lookedAt(mention, left, options);
+    const found = await look(left);
     if (found === null) continue;
     count += 1;
     if (found.text === null) {
@@ -170,6 +193,50 @@ export async function attachmentsOf(words: string, options: AttachOptions): Prom
     said.push(`attached ${found.said}, about ${tokens.toLocaleString("en")} tokens`);
   }
   return { notices, said };
+}
+
+/** The resources that the words name and the prompt that they start, read from the servers of the run, in that order. */
+function serverLooks(words: string, options: AttachOptions): ((room: number) => Promise<Found>)[] {
+  const { servers, signal } = options;
+  if (servers === undefined) return [];
+  const { resources, prompt } = namesIn(words, serverNames(servers));
+  const looks = resources.map(
+    ({ server, address }) =>
+      (room: number) =>
+        fromServer(`@${server}:${address}`, "a resource", room, options, () =>
+          servers.readResource(server, address, signal),
+        ),
+  );
+  if (prompt !== null) {
+    const { server, prompt: name, args } = prompt;
+    looks.push((room: number) =>
+      fromServer(`/${server}:${name}`, "a prompt", room, options, () =>
+        servers.prompt(server, name, args, signal),
+      ),
+    );
+  }
+  return looks;
+}
+
+/**
+ * What a server gives for a name of a message. It is bounded as a file is: it must fit the room that is left, and an answer that is longer
+ * than one tool answer may be is not attached. The text is marked as text from outside by the server's own reader.
+ */
+async function fromServer(
+  name: string,
+  kind: string,
+  room: number,
+  options: AttachOptions,
+  read: () => Promise<Outcome>,
+): Promise<Found> {
+  if (room < LEAST_TOKENS) return only(`${name} is not attached: the others have taken the room`);
+  const outcome = await read();
+  if (!outcome.ok) return only(`${name} is not attached: ${outcome.text}`);
+  if (Buffer.byteLength(outcome.text, "utf8") > options.mostBytes)
+    return only(`${name} is not attached: it is longer than one answer of a tool may be`);
+  if ((await options.count(noticeOf(`${HEAD}\n${outcome.text}`))) > room)
+    return only(`${name} is not attached: it is longer than the room that is left`);
+  return { text: outcome.text, said: `${name} (${kind})` };
 }
 
 /** `text` is for the model, and null when it hears nothing of it. `said` is for the person. */

@@ -14,6 +14,9 @@ import { UsageError } from "../errors.ts";
 /** An accent can be a sign of its own (`\p{M}`). */
 const CALL = /^\/(?:(own|project):)?([\p{L}\p{N}_][\p{L}\p{M}\p{N}_.:-]*)(?:\s+(.*))?$/su;
 
+/** `server:prompt`: a name that no command or skill of the project has may be a prompt of a server (plan M1.5). The run decides about it. */
+const SERVER_PROMPT = /^[A-Za-z0-9][A-Za-z0-9_-]{0,30}:[A-Za-z0-9][A-Za-z0-9_.-]{0,60}$/;
+
 /** Whether a goal names a text. One that does has its instructions already. */
 export const isCall = (goal: string): boolean => CALL.test(goal);
 
@@ -41,7 +44,10 @@ export async function spelledOut(goal: string, project: Home, own: Home): Promis
   const homes = [project, own].filter((home) => wanted === undefined || home.name === wanted);
   const found = homes.flatMap((home) => oneOf(home, name));
   const [first, second] = found;
-  if (first === undefined) throw new UsageError(nothing(name, homes));
+  if (first === undefined) {
+    if (wanted === undefined && SERVER_PROMPT.test(name)) return { goal, from: null };
+    throw new UsageError(nothing(name, homes));
+  }
   if (second !== undefined && second.thing.sha256 !== first.thing.sha256) {
     throw new UsageError(
       `/${name} is in this project and among your own, and they differ. Say /project:${name} or /own:${name}`,

@@ -47,6 +47,7 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
   ["gateway hook, gateway hooks, gateway unhook", () => import("./commands/gateway-hooks.ts")],
   ["gateway questions, gateway answer", () => import("./commands/gateway-questions.ts")],
   ["flags, flags set", () => import("./commands/flags.ts")],
+  ["servers", () => import("./commands/servers-list.ts")],
   ["learn, learn yes, learn on, learn off", () => import("./commands/learn.ts")],
   ["sandbox, sandbox open, sandbox close", () => import("./commands/sandbox.ts")],
   ["places add, places list, places remove", () => import("./commands/places.ts")],
