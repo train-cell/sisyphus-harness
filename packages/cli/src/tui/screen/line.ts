@@ -13,6 +13,7 @@ import type { Answering, Key } from "../answering.ts";
 import { type Act, DEFAULTS } from "../settings.ts";
 import type { QuestionBox } from "./box.ts";
 import type { ChoiceBox } from "./choice-box.ts";
+import { PICTURE } from "./vim.ts";
 import { VimLine } from "./vim-line.ts";
 
 export interface OpenQuestion {
@@ -77,8 +78,7 @@ const REPEAT_ESC_MS = 60;
 /** So long a Ctrl-C is remembered. */
 const TWICE_MS = 5_000;
 
-/** As `/paste` writes it, and as it stands in words that came back (`work/pasted.ts`). */
-const PICTURE = /\[picture \d+: \d+ × \d+(?: · [0-9a-f]{12})?\]$/u;
+const PICTURE_BEFORE = new RegExp(`${PICTURE.source}$`, "u");
 
 export class MessageLine implements Component, Focusable {
   lastKeyAt = 0;
@@ -203,7 +203,7 @@ export class MessageLine implements Component, Focusable {
   #markBefore(): number {
     const { line, col } = this.#editor.getCursor();
     const before = (this.#editor.getLines()[line] ?? "").slice(0, col);
-    return PICTURE.exec(before)?.[0].length ?? 0;
+    return PICTURE_BEFORE.exec(before)?.[0].length ?? 0;
   }
 
   /** An act without a key is never meant. */
