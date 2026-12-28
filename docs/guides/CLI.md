@@ -175,6 +175,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `bench model PROVIDER/MODEL` | measures what a model can do here, and which changes of the harness it may propose |
 | `bench lower PROVIDER/MODEL LEVEL` | takes a level away from a model, with your reason. Only a new measurement gives it a level again |
 | `doctor` | checks the setup and changes nothing |
+| `report [RUN]` | one file for a report of a problem: the versions, the system, what `doctor` says, the codes of the last errors and the shape of a run, without a word of yours and without a name of a file or a model. You see all of it first. It is written below `reports/` of the app folder, or to `--to FILE`, and sent nowhere |
 | `demo` | the offline demo. With `--studio`: six tasks and a page, for [a trial with a person](TRIAL.md) |
 | `changelog` | the newest part of the changelog that comes with this program, and nothing older. `--json` gives its title and its text. `/changelog` in the interface shows the same |
 | `completion SHELL` | prints a script that completes the commands and their options in `zsh`, `bash` or `fish`, made from the program's own table of commands. It goes to standard output and nothing is written into your shell files. Put it where your shell reads completions: zsh: a file `_sisyphus` in a folder of `fpath` (for example `~/.zfunc`, which comes before `compinit`); bash: `~/.local/share/bash-completion/completions/sisyphus`; fish: `~/.config/fish/completions/sisyphus.fish`. Hidden commands are not in it |

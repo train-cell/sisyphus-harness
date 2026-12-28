@@ -61,6 +61,7 @@ import {
   pluginOn,
   pluginTry,
 } from "./commands/plugin.ts";
+import { report } from "./commands/report.ts";
 import { resume } from "./commands/resume.ts";
 import { review } from "./commands/review.ts";
 import { rewind } from "./commands/rewind.ts";
@@ -208,6 +209,7 @@ export const COMMANDS: readonly Command[] = [
   evalExperiment,
   evalPilot,
   doctor,
+  report,
   demo,
   workOn,
   evolveCritic,

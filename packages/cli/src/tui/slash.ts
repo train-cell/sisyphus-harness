@@ -25,6 +25,7 @@ import {
 } from "../commands/memory.ts";
 import { models, modelsFind, modelsUse } from "../commands/models.ts";
 import { modelsAdd } from "../commands/models-add.ts";
+import { report } from "../commands/report.ts";
 import { review } from "../commands/review.ts";
 import { sandbox } from "../commands/sandbox.ts";
 import { sessions } from "../commands/sessions.ts";
@@ -40,6 +41,7 @@ import type { Desk } from "./desk.ts";
 import { mcp } from "./mcp.ts";
 import { decideNote } from "./memory.ts";
 import { retry, rewindHere } from "./once-again.ts";
+import { writeReport } from "./report.ts";
 import { ACTS, type Act, DEFAULTS, keyName } from "./settings.ts";
 
 export interface Slash {
@@ -389,6 +391,10 @@ export const SLASH: readonly Slash[] = [
   }),
   page(sandbox),
   page(doctor),
+  {
+    ...{ name: report.name, takes: RUN, summary: report.summary, from: report },
+    run: (desk, words) => writeReport(desk, words),
+  },
   page(changelog),
   { name: "quit", takes: "", summary: "leave", run: (desk) => desk.front.leave() },
 ];
