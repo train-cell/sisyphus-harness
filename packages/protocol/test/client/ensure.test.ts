@@ -210,6 +210,28 @@ describe("ensureKernel", () => {
     expect(counter.calls).toBe(1);
   });
 
+  it("tells the last words of a program that has ended, and nothing of one that still runs", async () => {
+    const home = await makeHome();
+    homes.push(home);
+    const says = "echo 'harness-kernel: it works with fewer open files' >&2";
+    // stands in: a kernel with two things to say. The real one says only its reason, unless the system gives it few open files.
+    const startOf = async (last: string): Promise<KernelError> => {
+      const binary = join(home, "says");
+      writeFileSync(binary, `#!/bin/sh\n${says}\n${last}\n`, { mode: 0o700 });
+      const failed = ensureKernel({ appHome: home, binary, deadlineMs: 1_500 });
+      return failed.then(
+        () => Promise.reject(new Error("no kernel can be there")),
+        (caught: KernelError) => caught,
+      );
+    };
+    const ended = await startOf("echo 'harness-kernel: the ledger is damaged: x' >&2; exit 3");
+    expect(ended.message).toBe("the kernel did not start: the ledger is damaged: x");
+    expect(ended.details).toMatchObject({ reason: "the ledger is damaged: x" });
+    const slow = await startOf("exec sleep 3");
+    expect(slow.message).toMatch(/^no kernel answered on its socket within \d+ ms$/);
+    expect(slow.details).not.toHaveProperty("reason");
+  });
+
   it("does not wait a whole minute for a program that has ended, but for one that is slow", async () => {
     const home = await makeHome();
     homes.push(home);

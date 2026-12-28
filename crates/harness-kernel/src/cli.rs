@@ -114,7 +114,7 @@ fn start(args: &Args) -> i32 {
     // artifact get their rights from its manifest.
     nix::sys::stat::umask(nix::sys::stat::Mode::from_bits_truncate(0o077));
     if let Err(error) = more_open_files() {
-        eprintln!("harness-kernel: it works with fewer open files: {error}");
+        crate::logs::say(&format!("it works with fewer open files: {error}"));
     }
     let home = match Home::prepare(&args.app_home) {
         Ok(home) => home,

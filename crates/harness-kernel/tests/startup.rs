@@ -271,3 +271,30 @@ fn a_kernel_whose_commits_wait_for_the_drive_works_and_starts_again_after_a_kill
     assert!(ideas.to_string().contains("πρώτη"), "{ideas}");
     assert!(ideas.to_string().contains("second"), "{ideas}");
 }
+
+/// A client that starts the kernel gives it a file for its last words (`packages/protocol/src/client/ensure.ts`), and on a full disk that file
+/// takes a line as little as the log does. The kernel then works without both.
+///
+/// stands in: a full disk. The log is a folder, and nobody reads the other end of its error stream: both refuse every line.
+#[test]
+fn a_kernel_that_can_say_nothing_anywhere_goes_on() {
+    let home = Home::new();
+    let log = home.path().join("logs").join("kernel.log");
+    std::fs::create_dir_all(&log).expect("a folder in the place of the log");
+    let mut kernel = spawn(&home);
+    drop(kernel.child.stderr.take());
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while std::os::unix::net::UnixStream::connect(home.socket()).is_err() {
+        let ended = kernel.child.try_wait().expect("its state");
+        assert_eq!(ended, None, "it ended because nobody could hear it");
+        assert!(Instant::now() < deadline, "no socket");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let mut client = Client::connect(&home.socket());
+    client.handshake(Some(&home.token("system.token")));
+    let answer = client.call("kernel.ping", json!({}));
+    assert!(answer["result"].is_object(), "{answer}");
+    drop(client);
+    assert_eq!(kernel.stop(), Some(0));
+    assert!(log.is_dir(), "it is still no log");
+}

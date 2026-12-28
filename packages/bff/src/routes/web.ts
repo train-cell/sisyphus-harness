@@ -218,7 +218,11 @@ export function route(
   app.on(method, path, async (c) => {
     const session = admit(c, server, entry);
     server.limits.ask(session);
-    await stillPaired(server.sessions, session);
+    try {
+      await stillPaired(server.sessions, session);
+    } catch (error) {
+      throw await asShown(server, error, session.device !== null);
+    }
     wordsAreKnown(c, entry);
     const input = await inputOf(c, entry, limitsOf(server, session, entry));
     try {
@@ -229,6 +233,16 @@ export function route(
       throw session.device === null ? clean : failureForPhone(reason, clean);
     }
   });
+}
+
+/**
+ * Our own refusals have our own words, and give the kernel no work. Any other is cleaned: that of a kernel that cannot start names a folder,
+ * and a phone gets none of its words.
+ */
+async function asShown(server: Server, error: unknown, isPhone: boolean): Promise<ApiError> {
+  if (error instanceof ApiError) return error;
+  const clean = await server.cleaner.failure(error);
+  return isPhone ? failureForPhone(error, clean) : clean;
 }
 
 /** The body limits of a session: a device sends less. A row with a larger body of its own also gets more time for it. */
@@ -261,10 +275,7 @@ export function openRoute(
     try {
       return checked(await handle(c, input), entry);
     } catch (error) {
-      // Our own refusals have our own words. Whoever has no session yet gives the kernel no work with them.
-      if (error instanceof ApiError) throw error;
-      const clean = await server.cleaner.failure(error);
-      throw server.home ? failureForPhone(error, clean) : clean;
+      throw await asShown(server, error, server.home);
     }
   });
 }
