@@ -1,7 +1,7 @@
 //! Looks at the body of a request: it must be what the address is for, and its highest cost must be known.
 
 use super::parts::Pictures;
-use super::{ModelGrant, denied};
+use super::{ModelGrant, denied, responses};
 use crate::error::Result;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -13,6 +13,8 @@ use unicode_normalization::UnicodeNormalization;
 pub enum BodyClass {
     /// A conversation with a model, in one of the three common forms.
     Chat,
+    /// A conversation at `/v1/responses`, where a provider can do more than answer.
+    Responses,
     Embedding,
     /// Only counts the tokens of a conversation. It has no price.
     TokenCount,
@@ -108,6 +110,7 @@ pub(super) fn check(
 ) -> Result<Checked> {
     let known: &[&str] = match class {
         BodyClass::Chat => &CHAT,
+        BodyClass::Responses => &responses::MEMBERS,
         BodyClass::Embedding => &EMBEDDING,
         BodyClass::TokenCount => &TOKEN_COUNT,
         BodyClass::ModelList => {
@@ -150,6 +153,9 @@ pub(super) fn check(
     }
     if class == BodyClass::Chat {
         output = conversation(members, model)?;
+    } else if class == BodyClass::Responses {
+        responses::check(members)?;
+        output = longest_answer(members, model)?;
     }
     let (most, tokens) = if class == BodyClass::TokenCount {
         (0, 0)
@@ -232,8 +238,8 @@ fn is_text_to_embed(input: &Value) -> bool {
             .is_some_and(|items| items.iter().all(|item| item.is_string() || is_tokens(item)))
 }
 
-/// Checks what only a conversation has. The answer is the highest number of tokens that can come back.
-fn conversation(members: &Map<String, Value>, model: &ModelGrant) -> Result<u64> {
+/// The highest number of tokens that can come back.
+fn longest_answer(members: &Map<String, Value>, model: &ModelGrant) -> Result<u64> {
     let mut limits = OUTPUT_LIMITS
         .iter()
         .filter_map(|name| members.get(*name))
@@ -253,6 +259,12 @@ fn conversation(members: &Map<String, Value>, model: &ModelGrant) -> Result<u64>
                 denied("the limit for the answer is no number, or it is too high")
             })?);
     }
+    Ok(most)
+}
+
+/// Checks what only a conversation has. The answer is the highest number of tokens that can come back.
+fn conversation(members: &Map<String, Value>, model: &ModelGrant) -> Result<u64> {
+    let most = longest_answer(members, model)?;
     if members
         .get("n")
         .is_some_and(|count| count.as_u64() != Some(1))
