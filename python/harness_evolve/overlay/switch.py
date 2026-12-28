@@ -7,7 +7,9 @@ point the next command knows what was meant, and finishes it or takes it back.
 
 A file may only be what it was or what it becomes. Anything else has been written by somebody in the
 meantime: it stays, it is named, and all the other files go back. A file that is the new one before
-anything begins is nobody's to change: it is left out, and a way back does not touch it either.
+anything begins is nobody's to change, and a way back does not touch it either. When the person goes
+to another branch with their own git after a kill, the files are those of that branch, and the next
+command takes back only what git still holds as the old one there.
 
 A stop (Ctrl-C, SIGTERM) waits until this is through, because the next command would have to start
 out of the very files that are half exchanged. SIGKILL waits for nobody: the guide says what helps.
@@ -44,7 +46,7 @@ from harness_evolve.overlay.journal import (
     write_down,
 )
 from harness_evolve.overlay.moves import exchange, move, sync, write, write_synced
-from harness_evolve.overlay.names import IDENTITY
+from harness_evolve.overlay.names import IDENTITY, TIP
 from harness_evolve.overlay.paths import (
     FOLDER,
     is_folder,
@@ -205,8 +207,8 @@ class Switch:
         if now == [ref.new for ref in wanted.refs]:
             self._end(told)
             return Ended(wanted.kind, FINISHED)
-        self._unhang(told.files)
-        if now == [ref.old for ref in wanted.refs]:
+        self._unhang(self._ours(told))
+        if now == [ref.old for ref in wanted.refs] and not self._has_left(wanted):
             try:
                 self._through(told)
             except EvolveFailure as problem:
@@ -215,8 +217,25 @@ class Switch:
                 kept = problem.kept if isinstance(problem, Disturbed) else ()
                 return Ended(wanted.kind, TAKEN_BACK, kept)
             return Ended(wanted.kind, FINISHED)
-        # Somebody has moved the branch meanwhile, so nobody can say what the new state would be.
+        # Somebody has moved the branch meanwhile, so nobody can say what the new state would be. Or
+        # they stand on another one, and that one is not ours to change.
         return Ended(wanted.kind, TAKEN_BACK, self._back(told))
+
+    def _has_left(self, wanted: Move) -> bool:
+        """The person has gone to another branch with their own git. When this move makes the
+        branch, the checkout stands on another one at first, so then the commit counts."""
+        if branch_of(self._git) == wanted.head:
+            return False
+        makes_it = any(ref.name == TIP and ref.old is None for ref in wanted.refs)
+        return not makes_it or self._git.commit() != wanted.old
+
+    def _ours(self, told: Told) -> list[File]:
+        """The files that a way back may touch. Where the person stands now, some of the new ones
+        can be the right ones: `main` can have the release already."""
+        if not self._has_left(told.move):
+            return told.files
+        held = self._git.entries(self._git.commit())
+        return [one for one in told.files if held.get(one.path) == one.old]
 
     # ---------- there ----------
 
@@ -238,6 +257,8 @@ class Switch:
                     raise _Written(one.path)
             for folder in {(self.checkout / one.path).parent for one in told.files}:
                 sync(folder)
+            if self._has_left(told.move):
+                raise Refused("ERR_STALE_SHOWN")
             self._move_refs(told.move)
         except (_Written, CoreError, OSError, EvolveFailure) as problem:
             raise self._gave_up(told, problem) from None
@@ -389,11 +410,13 @@ class Switch:
         words = ("rev-parse", "--path-format=absolute", "--git-path", "index")
         return Path(self._git.line(*words))
 
+    def _is_chosen(self, told: Told) -> bool:
+        return self._index() == _index_of(self._git.entries(told.move.new))
+
     def _choose(self, told: Told) -> None:
-        now = self._index()
-        if now == _index_of(self._git.entries(told.move.new)):
+        if self._is_chosen(told):
             return
-        if now != told.index:
+        if self._index() != told.index:
             raise Refused("ERR_HUMAN_DRIFT_INDEX")
         self._git.ask("read-tree", told.move.new)
 
@@ -401,8 +424,10 @@ class Switch:
         """The index of the person comes back byte for byte, in the way of git: under the name of
         its lock first."""
         kept, index = self._folder / INDEX, self._index_file()
-        if self._index() != _index_of(self._git.entries(told.move.new)) or not kept.exists():
+        if not self._is_chosen(told) or not kept.exists():
             return
+        if self._index() == _index_of(self._git.entries(self._git.commit())):
+            return  # It is the one of the commit on which the person stands now.
         lock = _lock_of(index)
         try:
             os.link(kept, lock)
@@ -429,10 +454,12 @@ class Switch:
         self._git.ask("update-ref", "-m", f"overlay {wanted.kind}", "--stdin", given=_raw(lines))
 
     def _end(self, told: Told) -> None:
-        """The branch says the new state, so there is nothing left that could go wrong."""
+        """The branch says the new state, so there is nothing left that could go wrong. The checkout
+        goes on it when it has its files. After a kill the person can have put others there."""
         wanted = told.move
         head = HEADS + wanted.head
-        if branch_of(self._git) != wanted.head:
+        is_there = branch_of(self._git) == wanted.head
+        if not is_there and not self._has_left(wanted) and self._is_chosen(told):
             self._git.ask("symbolic-ref", "-m", f"overlay {wanted.kind}", "HEAD", head)
             self._tells("head")
         self._clean(told)
@@ -451,7 +478,7 @@ class Switch:
     def _back(self, told: Told) -> tuple[str, ...]:
         """Every file that is the new one becomes the old one again. The others are not ours."""
         kept: dict[str, str] = {}
-        for one in reversed(told.files):
+        for one in reversed(self._ours(told)):
             try:
                 if not self._undone(one, told):
                     # Of two names for one file the old one stays: that state is there again.

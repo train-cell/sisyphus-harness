@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from harness_evolve.overlay.journal import Move, Ref
 from harness_evolve.overlay.names import BRANCH, TIP
+from harness_evolve.overlay.switch import Switch
 from tests.harness_evolve.overlay.overlay_support import (
     Repo,
     What,
@@ -46,6 +47,30 @@ def standing(tmp_path_factory: pytest.TempPathFactory) -> tuple[Repo, str, str, 
 
 def an_update(old: str, new: str) -> Move:
     return Move("update", old, new, (Ref(TIP, old, new),), BRANCH)
+
+
+@pytest.mark.parametrize("to", ["main", BRANCH])
+def test_whoever_goes_to_another_branch_after_a_kill_stays_there(
+    standing: tuple[Repo, str, str, str], tmp_path: Path, to: str
+) -> None:
+    """The files are those of that branch then. The next command moves nothing of them, and the
+    checkout does not stand on the overlay with the files of `main`."""
+    repo, release, old, new = standing
+    ends = set()
+    for step in range(1, 100):
+        own, state = copied(repo, tmp_path / f"own-{step}"), folder(tmp_path / f"state-{step}")
+        was_killed = killed_at(step, own, state, an_update(old, new))
+        own.git.ask("switch", "-q", "--force", to)
+        Switch(own.root, state).recover()
+        tip = own.git.commit(TIP)
+        ends.add(tip)
+        stands = release if to == "main" else tip
+        own.is_whole(stands, to, state)
+        assert own.on_disk() == tree(repo, stands)
+        if not was_killed:
+            break
+    assert step > 12
+    assert ends == {old, new}
 
 
 @pytest.fixture
