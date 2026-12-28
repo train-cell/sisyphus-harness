@@ -278,7 +278,10 @@ impl From<harness_store::StoreError> for KernelError {
             "ERR_HUMAN_DRIFT_DETECTED" | "ERR_MANIFEST_MISMATCH" | "ERR_INVALID_TRANSITION" => {
                 -32002
             }
-            "ERR_BLOB_CORRUPT" | "ERR_ARTIFACT_CORRUPT" | "ERR_RECONCILE_REQUIRED" => -32005,
+            "ERR_BLOB_CORRUPT"
+            | "ERR_ARTIFACT_CORRUPT"
+            | "ERR_RECONCILE_REQUIRED"
+            | "ERR_FILE_CLOSED" => -32005,
             "ERR_ARTIFACT_PATH" | "ERR_INVALID_INPUT" => -32602,
             _ => -32603,
         };
@@ -384,6 +387,11 @@ mod tests {
             (
                 KernelError::from(StoreError::new(ErrorCode::NotFound, "none")),
                 KernelError::from(LedgerError::NotFound("none".into())),
+                Retry::Never,
+            ),
+            (
+                KernelError::from(StoreError::new(ErrorCode::FileClosed, "closed")),
+                KernelError::from(LedgerError::FileClosed("closed")),
                 Retry::Never,
             ),
         ];

@@ -40,6 +40,7 @@ fn every_variant() -> Vec<LedgerError> {
             rpc: -32004,
             message: "no limit stands in for the price".into(),
         },
+        LedgerError::FileClosed("closed"),
         LedgerError::Internal("a bug".into()),
     ]
 }
@@ -65,6 +66,7 @@ fn listed(error: &LedgerError) -> bool {
         | LedgerError::Corrupt(_)
         | LedgerError::Schema { .. }
         | LedgerError::Refused { .. }
+        | LedgerError::FileClosed(_)
         | LedgerError::Internal(_) => true,
     }
 }
