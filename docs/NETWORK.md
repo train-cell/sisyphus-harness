@@ -67,6 +67,15 @@ Each part of the harness that can connect to an address or lets somebody in: wha
 - **Setting:** `browser.enabled`
 - **Code:** `packages/browser/src/door.ts`
 
+## Web pages as text, and search
+
+- **Connects to:** Only the hosts that you allow in a run
+- **What it sends:** The address of a page, to the hosts that you have allowed in that run and to nobody else. It has no cookies and no sign-in of yours, but an address that a model writes can have words of the run in it. The words of a search go only to the service that you have written down yourself.
+- **In a new profile:** Off
+- **How to switch it off:** Turn the switch off.
+- **Setting:** `tools.web`
+- **Code:** `packages/browser/src/reader.ts`, `packages/cli/src/work/web.ts`
+
 ## Commands on another computer
 
 - **Connects to:** Only the computers that you have stored as a place
@@ -83,7 +92,7 @@ Each part of the harness that can connect to an address or lets somebody in: wha
 - **In a new profile:** Only while its command runs
 - **How to switch it off:** Start this page without --home-lan.
 - **Setting:** `--home-lan`
-- **Code:** `packages/bff/src/server.ts`
+- **Code:** `packages/bff/src/server.ts`, `apps/web/src/mobile/api.ts`, `apps/web/src/mobile/stream.ts`, `apps/web/src/mobile/sw.js`
 
 ## This page
 
