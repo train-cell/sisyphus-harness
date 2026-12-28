@@ -4,6 +4,7 @@
 use super::Context;
 use crate::errors::KernelError;
 use crate::growth::{Answer, Call};
+use crate::project_folder;
 use crate::provider::grants::{self, Granted};
 use crate::provider::{Flights, Piece, company};
 use crate::session::Principal;
@@ -15,6 +16,8 @@ use harness_ledger::{runs, sessions};
 use harness_protocol::brand;
 use harness_protocol::contracts_generated::run_generated::Surface;
 use harness_protocol::error::{Code, ContractError};
+use harness_trust::Code::Internal;
+use harness_trust::TrustError;
 use harness_trust::secrets::SecretName;
 use harness_trust::secrets::broker::{Broker, ProviderRequest};
 use serde::{Deserialize, Serialize};
@@ -89,13 +92,20 @@ pub fn open_request(context: &Context<'_>, params: &Value) -> Result<Value, Kern
     let secrets = &context.app.trust.secrets;
     let store = match &granted.grant.secret {
         // A program that prints the key can ask a person, for example for a finger. Nobody is there for a job or a trial.
-        Some(name) => secrets.open_for_request(name, has_person(context, &run)?)?,
+        Some(name) => {
+            let closed = || {
+                project_folder::of_every_run(context.app)
+                    .map_err(|error| TrustError::new(Internal, error.message))
+            };
+            secrets.open_for_request(name, has_person(context, &run)?, &closed)?
+        }
         None => secrets.open()?,
     };
     let broker = Broker::new(store, vec![granted.grant.clone()])?;
     // The name that every request gives itself, also in a list of the provider.
     let name = brand::COMMAND;
-    let http = company::way_to(name, &granted.grant.origin, context.app.home.root())?;
+    let home = context.app.home.root();
+    let http = company::way_to(name, &granted.grant.origin, home, secrets)?;
     let whose = (lease.run_id.as_str(), lease.lease_epoch);
     let model_id = ask
         .body

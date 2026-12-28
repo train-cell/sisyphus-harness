@@ -246,10 +246,10 @@ impl Parcel {
         parcel
     }
 
-    /// The digest of the address and of every body. The owner says yes to it, so what goes is what was shown.
-    pub fn sha256(&self, url: &str) -> String {
+    /// The digest of the address, with the name of its key, and of every body. The owner says yes to it, so what goes is what was shown.
+    pub fn sha256(&self, place: &str) -> String {
         let mut digest = Sha256::new();
-        digest.update(url.as_bytes());
+        digest.update(place.as_bytes());
         for (body, _) in &self.bodies {
             digest.update(b"\n");
             digest.update(body.as_bytes());

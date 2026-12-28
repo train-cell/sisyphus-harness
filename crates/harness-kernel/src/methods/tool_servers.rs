@@ -7,10 +7,11 @@ use super::{Context, decode, guarded::once};
 use crate::errors::KernelError;
 use crate::provider::transport::Http;
 use crate::provider::{Flights, company};
+use crate::secret_place::SecretPlace;
 use harness_protocol::brand;
 use harness_trust::rules::Verdict;
 use harness_trust::secrets::broker::{
-    Event, NewSignIn, Sealed, ServerRequest, SignedIn, Transport, Way,
+    Event, NewSignIn, Sealed, ServerRequest, SignedIn, Transport, Way, is_server_name,
 };
 use harness_trust::{Code, TrustError};
 use serde::{Deserialize, Serialize};
@@ -89,6 +90,7 @@ struct Ways<'a> {
     server: &'a Http,
     resource: &'a str,
     home: &'a Path,
+    secrets: &'a SecretPlace,
 }
 
 impl Transport for Ways<'_> {
@@ -100,7 +102,7 @@ impl Transport for Ways<'_> {
         if request.url() == self.resource {
             return self.server.send(request, answer);
         }
-        company::way_to(brand::COMMAND, request.url(), self.home)
+        company::way_to(brand::COMMAND, request.url(), self.home, self.secrets)
             .map_err(|error| TrustError::new(Code::Internal, error.message))?
             .send(request, answer)
     }
@@ -128,6 +130,10 @@ pub fn open_request(context: &Context<'_>, params: &Value) -> Result<Value, Kern
         .app
         .guards
         .allow_command(&context.app.ledger, &lease.run_id)?;
+    // The run has written this name, and the log of the kernel has it in a line.
+    if !is_server_name(&wish.server) {
+        return Err(denied("the server has no plain name"));
+    }
     // The rules can say no to a host, and the contract to every server of tools. Where they would ask a person, the program of the run has asked
     // before it connected, as it does for a server without a sign-in.
     let is_here = wish.resource.starts_with(OPEN);
@@ -161,20 +167,22 @@ pub fn open_request(context: &Context<'_>, params: &Value) -> Result<Value, Kern
         stays_here,
     };
     let app = context.app;
-    let http = company::way_to(brand::COMMAND, &request.resource, app.home.root())?;
+    let secrets = &app.trust.secrets;
+    let http = company::way_to(brand::COMMAND, &request.resource, app.home.root(), secrets)?;
     let whose = (lease.run_id.as_str(), lease.lease_epoch);
     let label = request.server.clone();
     let own = std::sync::Arc::clone(app);
     let id = Flights::begin_message(app, whose, &label, http, move |http, show| {
-        let store = own.trust.secrets.open()?;
         let now_ms = own.ledger.now_ms();
-        let door = own.trust.secrets.door();
         let ways = Ways {
             server: http,
             resource: &request.resource,
             home: own.home.root(),
+            secrets: &own.trust.secrets,
         };
-        door.send(store.as_ref(), &request, &ways, now_ms, show)
+        own.trust
+            .secrets
+            .send_message(&request, &ways, now_ms, show)
     })?;
     Ok(json!({"request_id": id}))
 }

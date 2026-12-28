@@ -4,8 +4,9 @@ import { oneLine } from "@harness/tools/text";
 import type { Io } from "../io.ts";
 import { type Described, fewerKinds, goalOfCalled } from "../team/described.ts";
 import type { Caps } from "../work/budget.ts";
-import { checksFor, testCommandOf } from "../work/checks.ts";
+import { checksFor } from "../work/checks.ts";
 import { type ContractParts, contractOf, type Mode } from "../work/contract.ts";
+import { isOff, testsFor, withoutTests } from "../work/folder-gate.ts";
 import { spelledIn } from "../work/named.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
 import type { OwnText } from "./slash.ts";
@@ -53,6 +54,8 @@ export async function contractFor(
   around: {
     readonly env: Io["env"];
     readonly appHome: string;
+    /** The project of the person, also when the conversation works in a copy of it. */
+    readonly home: string;
     /** What the person has switched off for the tasks of the conversation. */
     readonly offServers: readonly string[];
     /** The helper of a file to whom the words give the task (`@NAME`), or null. */
@@ -84,14 +87,29 @@ export async function contractFor(
     project,
     goal,
     mode,
-    checks:
-      mode === last.mode
-        ? last.acceptance_checks
-        : checksFor(mode, [], await testCommandOf(project.ref.root), isWide),
+    checks: await checksIn(
+      { appHome: around.appHome, home: around.home, root: project.ref.root },
+      { last, mode, isWide },
+    ),
     ...chosen,
     caps,
     scope,
     hasServers,
     kinds,
   });
+}
+
+/** The checks of the task before, or those of another mode. The person can have said no to the tests of the folder since. */
+async function checksIn(
+  {
+    appHome,
+    home,
+    root,
+  }: { readonly appHome: string; readonly home: string; readonly root: string },
+  { last, mode, isWide }: Pick<Waiting, "last" | "mode" | "isWide">,
+): Promise<Contract["acceptance_checks"]> {
+  if (mode !== last.mode) return checksFor(mode, [], await testsFor(appHome, home, root), isWide);
+  if (!(await isOff(appHome, home))) return last.acceptance_checks;
+  const left = withoutTests(last.acceptance_checks);
+  return left.length > 0 ? left : checksFor(mode, [], null);
 }

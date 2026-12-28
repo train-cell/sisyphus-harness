@@ -3,8 +3,11 @@
  * the words, as evidence. A file comes from `read` itself, so the rules, the hooks, the marks for an edit and the removal of credentials are
  * the same as when the model reads it. What a rule closes is told to the person only.
  */
+import { createReadStream } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { createInterface } from "node:readline/promises";
+import type { Brought } from "@harness/acp";
 import { type GitRunner, noticeOf } from "@harness/context";
 import { type McpServers, namesIn } from "@harness/mcp";
 import type { KernelClient } from "@harness/protocol";
@@ -16,7 +19,7 @@ import {
   type ToolOutcome,
   type Values,
 } from "@harness/runtime";
-import { byForm, type Outcome, oneLine, placeOf, ToolError } from "@harness/tools";
+import { byForm, type Outcome, oneLine, placeOf, ToolError, visible } from "@harness/tools";
 import { messageOf } from "../cause.ts";
 import { lookAt } from "../look-at.ts";
 import { ownChanges, type Since, sinceIn, whatOf, wordOf } from "./own-changes.ts";
@@ -116,16 +119,21 @@ export async function hasAttached(
 
 /**
  * What goes along with the goal, right before the first request, and with each message that comes for the run while it works, right before
- * its words. Without an `@` nothing is read and nothing is said. `goal` is null when no person has written it.
+ * its words. Without an `@` nothing is read and nothing is said. `goal` is null when no person has written it. `brought` came with the goal
+ * out of their editor.
  */
 export function attachedSteering(
   goal: string | null,
+  brought: readonly Brought[],
   options: AttachOptions & { readonly inbox: Inbox; readonly note: (text: string) => void },
 ): Steering {
   const looked = new Set<string>();
   let isGoalDone = goal === null;
-  const attach = async (words: string): Promise<readonly Told[]> => {
-    const { notices, said } = await attachmentsOf(words, options);
+  const attach = async (
+    words: string,
+    along: readonly Brought[] = [],
+  ): Promise<readonly Told[]> => {
+    const { notices, said } = await attachmentsOf(words, options, along);
     for (const line of said) options.note(line);
     return notices;
   };
@@ -133,7 +141,7 @@ export function attachedSteering(
     const told: Told[] = [];
     if (!isGoalDone && goal !== null) {
       isGoalDone = true;
-      told.push(...(await attach(goal)));
+      told.push(...(await attach(goal, brought)));
     }
     for (const { id, text, holds } of await options.inbox()) {
       // The report of a job is no word of a person.
@@ -165,10 +173,15 @@ const serverNames = (servers: McpServers): string[] => servers.status().map(({ n
 const isServerWord = (name: string, names: readonly string[]): boolean =>
   names.some((server) => name.startsWith(`${server}:`));
 
-export async function attachmentsOf(words: string, options: AttachOptions): Promise<Attached> {
+export async function attachmentsOf(
+  words: string,
+  options: AttachOptions,
+  brought: readonly Brought[] = [],
+): Promise<Attached> {
   const names = options.servers === undefined ? [] : serverNames(options.servers);
   const looks: ((room: number) => Promise<Found | null>)[] = [
     ...serverLooks(words, options),
+    ...brought.map((one) => (room: number) => fromEditor(one, room, options)),
     ...mentionsIn(words)
       .filter((mention) => !isServerWord(mention.name, names))
       .map((mention) => (room: number) => lookedAt(mention, room, options)),
@@ -289,6 +302,68 @@ async function lookedAt(
 }
 
 const closed = (name: string) => `${name} is not attached: a rule closes it`;
+
+/**
+ * What the editor of the person has sent along. A saved file goes the way of every file with `@`, so the model gets its digest and can change it
+ * at once. Of one that is not saved the editor alone has the text: the rules are asked for its place all the same.
+ */
+async function fromEditor(one: Brought, room: number, options: AttachOptions): Promise<Found> {
+  const { name, lines } = one;
+  if (room < LEAST_TOKENS) return only(`${name} is not attached: the others have taken the room`);
+  if (one.file === null) return asInWindow(one, room, options);
+  const place = await placeOf(options.root, one.file).catch((error: unknown) => {
+    if (error instanceof ToolError) return error;
+    throw error;
+  });
+  if (place instanceof ToolError) return only(`${name} is not attached: ${messageOf(place)}`);
+  if (!(await options.mayShow(place.relative))) return only(closed(name));
+  const there = await lookAt(place.absolute);
+  if (there === null) return asInWindow(one, room, options);
+  // The hooks of the person hear of it here, and one of them can close it.
+  const saved = await file({ name: place.relative, lines }, room, options);
+  if (saved.text === null) return saved;
+  return (await isAsSaved(place.absolute, one)) ? saved : asInWindow(one, room, options);
+}
+
+/** Whether the file on the disk has this text, at these lines if some are named. The person can have chosen a part of a line. */
+async function isAsSaved(absolute: string, { text, lines }: Brought): Promise<boolean> {
+  const { from, to } = lines ?? { from: 1, to: Number.POSITIVE_INFINITY };
+  const words = text.replaceAll("\r\n", "\n");
+  const there: string[] = [];
+  let [at, bytes] = [0, 0];
+  const input = createReadStream(absolute, "utf8");
+  try {
+    for await (const line of createInterface({ input, crlfDelay: Number.POSITIVE_INFINITY })) {
+      at += 1;
+      if (at > to) break;
+      if (at >= from) there.push(line);
+      bytes += line.length;
+      // A whole file that is longer than what came is another one.
+      if (lines === null && bytes > words.length) return false;
+    }
+  } catch {
+    // intentionally ignored: a file that has gone since then is not what the editor has, and what it has goes along
+    return false;
+  } finally {
+    input.destroy();
+  }
+  const all = there.join("\n");
+  return lines === null ? all === words.replace(/\n$/u, "") : `${all}\n`.includes(words);
+}
+
+async function asInWindow(one: Brought, room: number, options: AttachOptions): Promise<Found> {
+  const { name, file: place, text } = one;
+  const clean = byForm(visible(text)).replace(/\n$/u, "").split("\n");
+  const head =
+    place === null
+      ? `${name}: a text in the editor of the person, which is no file of the project.`
+      : `${name}, as it stands in the editor of the person. It is not saved: \`read\` and \`edit\` see what is on the disk, and not this.`;
+  const fit = await fitting([head, ...clean], room, options);
+  const cut = fit.left === 0 ? "" : `; ${linesOf(fit.left)} had no room`;
+  const how = place === null ? "a text of the editor" : "as it stands in the editor, not saved";
+  return { text: fit.text, said: `${name} (${how}${cut})` };
+}
+
 /** These say what the file is. The model may hear it, because it may read the file. */
 const NO_TEXT =
   /^(?:ERR_FILE_BINARY|ERR_FILE_TOO_LARGE|ERR_PATH_KIND|ERR_PICTURE|ERR_PICTURE_UNSEEN|ERR_DOCUMENT_[A-Z_]+)$/;

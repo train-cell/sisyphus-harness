@@ -491,3 +491,22 @@ taken out by hand, most of them chosen before this page was read. Six of them no
 
 **The six commits of the second reader** have a reader of their own, who wrote none of them: `f727271da` `467327daf` `8850cadd5` `3ed568532`
 `034be3245` `96aabae53`. In order. The first two change the judge and only make it refuse more, the other four are tests alone.
+
+**The second reading of the sign-in, the key program and the schema.** `e0872b001` (when to ask a provider again), `48b373221`, `37add6eee` and
+`850b38117` (one more word of a schema) are in order. `e9a75939e` (a program of the owner prints a key) and `50aa9a901` (the kernel keeps a sign-in at a
+server of tools) are in order with three repairs. The program of a key could lie in a project, where a model writes, and the kernel starts it outside of
+every sandbox (`cafc91585`). A run could write lines of its own into the log of the kernel (`3975f603c`). And a sign-in of another home with the same
+store of the system counted here, although nobody could see it (`ecaa79086`). 40 rules were taken out by hand. Four that no test had missed have a
+test now (`28fc17868`).
+
+**These four commits** have a reader of their own, who wrote none of them: `cafc91585` `3975f603c` `ecaa79086` `28fc17868`. In order as they stand
+together. The first two do not build alone: a parameter of `open_for_request` stood in the wrong place of the file, and the third one puts it right. So
+whoever looks for a mistake commit by commit leaves these two out. One way stays open, on purpose: a word that hides a path in itself, such as
+`--file=/a/project/x` or the text of `sh -c`, is not taken apart, because only the program knows what it means.
+
+**The password of a proxy and the key of a collector of traces.** `37e240d75` and `7b32e4b29` have two readers, `e3b3c927a` has one, who wrote none of
+them. All three are in order. The library that speaks with the proxy prints the first letter of the user at most and never the password, in no error
+either, and `a_proxy_that_wants_a_password_gets_the_stored_one_and_nobody_else_sees_it` holds that. The password goes to the proxy itself without
+encryption, because the address of a proxy is `http`. 15 rules were taken out by hand. Two that no test had missed have one now (`15d97d5df`).
+
+**Nobody yet:** `15d97d5df`, tests alone. The second reader was not asked about `b11a5f294` (the scan of a plugin reads the names too) and has not read it.

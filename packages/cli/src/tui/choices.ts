@@ -32,6 +32,8 @@ export class Choices {
   until: string | null = null;
   /** The goal of a conversation that has not begun yet. Its first task takes it along. */
   aim: string | null = null;
+  /** The style of a conversation that has not begun yet. Later it stands in its file. */
+  style: string | null = null;
   /** What the settings of the person say as long as nobody has chosen here. */
   usualPreference: Preference = "balanced";
   #preference: Preference | undefined;
@@ -127,6 +129,7 @@ export class Choices {
       ...this.offServers.flatMap((name) => ["--without-server", name]),
       ...(this.until === null ? [] : [`--until=${this.until}`]),
       ...(this.aim === null ? [] : [`--goal=${this.aim}`]),
+      ...(this.style === null ? [] : [`--style=${this.style}`]),
       ...(this.isBackground ? ["--detach"] : []),
     ];
   }

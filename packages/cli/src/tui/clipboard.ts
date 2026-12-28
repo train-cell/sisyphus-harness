@@ -49,6 +49,7 @@ function takes(program: string, text: string, patienceMs: number): Promise<boole
       env: { LC_ALL: "en_US.UTF-8" },
       stdio: ["pipe", "ignore", "ignore"],
       timeout: patienceMs,
+      killSignal: "SIGKILL",
     });
     child.once("error", () => done(false));
     child.once("close", (code) => done(code === 0));

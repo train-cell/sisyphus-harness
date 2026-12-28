@@ -21,6 +21,7 @@ import { KernelClient } from "@harness/protocol";
 import { OWN_TOOL_FLAGS } from "@harness/tools";
 import { oneLine } from "@harness/tools/text";
 import { messageOf } from "../cause.ts";
+import { localDayOf } from "../local-day.ts";
 import { type Answered, askPython } from "../trials/python.ts";
 import {
   EVERY_MODEL,
@@ -394,11 +395,6 @@ export function nextNightAt(at: Date, hour: number): Date {
   if (next.getTime() <= at.getTime()) next.setDate(next.getDate() + 1);
   return next;
 }
-
-const localDayOf = (at: Date): string => {
-  const two = (part: number) => String(part).padStart(2, "0");
-  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
-};
 
 async function anyOn(kernel: KernelClient, switches: readonly string[]): Promise<boolean> {
   for (const flag_id of switches) if (await isOn(kernel, { flag_id })) return true;

@@ -44,20 +44,27 @@ export function untilChecks(
   named: readonly string[],
   until: string,
   tests: string | null,
+  /** Why the tests of the project are not there, when that is the wish of the person. */
+  whyNone?: string,
 ): AcceptanceCheck[] {
-  const goal = measured(until, tests);
+  const goal = measured(until, tests, whyNone);
   const known = new Set(goal.map(({ target }) => target));
   const first = named.filter((command) => !known.has(command));
   return first.length === 0 ? goal : [...checksFor("ask", first, null), ...goal];
 }
 
-function measured(until: string, tests: string | null): AcceptanceCheck[] {
+function measured(
+  until: string,
+  tests: string | null,
+  whyNone: string | undefined,
+): AcceptanceCheck[] {
   try {
     return goalChecks(until, tests);
   } catch (error) {
     if (!(error instanceof UnknownTests)) throw error;
     throw new UsageError(
-      "the program knows no command for the tests of this project, so nothing could measure that they pass. Name the command in place of these words: --until '`COMMAND` passes'",
+      whyNone ??
+        "the program knows no command for the tests of this project, so nothing could measure that they pass. Name the command in place of these words: --until '`COMMAND` passes'",
     );
   }
 }

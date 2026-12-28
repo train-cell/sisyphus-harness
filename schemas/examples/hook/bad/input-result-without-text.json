@@ -1,0 +1,15 @@
+{
+  "type": "HookInput",
+  "expect": {
+    "code": "ERR_SCHEMA_REQUIRED",
+    "path": "/result"
+  },
+  "value": {
+    "event": "PostToolUse",
+    "session_id": "sess-7",
+    "arguments": {},
+    "result": {
+      "ok": true
+    }
+  }
+}

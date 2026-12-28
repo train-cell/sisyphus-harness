@@ -31,6 +31,9 @@ _CHUNK: Final = 65536
 _TIMEOUT: Final = "the feed did not finish within the deadline"
 # What the library says when a proxy opens no way. Of its words only the number is repeated.
 _NO_WAY: Final = re.compile(r"Tunnel connection failed: (\d{3})\b")
+_NO_PASSWORD: Final = (
+    "the proxy of config/network.json wants a password, and only the kernel has it"
+)
 _NEAR: Final = re.compile(r"(?:.*\.)?localhost|127(?:\.\d{1,3}){3}")
 
 
@@ -75,6 +78,8 @@ class NetworkTransport:
         ends = time.monotonic() + deadline_s
         near = self._app_home is None or _NEAR.fullmatch(address.host) is not None
         company = Company() if near or self._app_home is None else read_company(self._app_home)
+        if company.wants_password:
+            raise refuse("ERR_FEED_PROXY", _NO_PASSWORD)
         connection = _connection(address, deadline_s, company)
         try:
             _connect(connection, ends, company.proxy is not None)

@@ -19,7 +19,7 @@ import { Empty, Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
 import { Button, CommandLine, Notice } from "../../ui/parts.tsx";
 import { Table } from "../../ui/table.tsx";
-import { exposedName } from "../../ui/text.ts";
+import { exposedName, plain } from "../../ui/text.ts";
 import { useEveryPage } from "./every-page.ts";
 import { useSettingsWords } from "./words.ts";
 
@@ -120,7 +120,12 @@ function Models({ view }: { view: ModelsView }) {
         columns={[
           {
             name: words.models.model,
-            show: (row) => <code className="break-all">{exposedName(row.model.id)}</code>,
+            show: (row) => (
+              <div className="min-w-40">
+                <code className="break-all">{exposedName(row.model.id)}</code>
+                <SecondNames names={namesOf(view, `${row.provider.id}/${row.model.id}`)} />
+              </div>
+            ),
           },
           { name: words.models.provider, show: (row) => exposedName(row.provider.id) },
           {
@@ -173,7 +178,37 @@ function Models({ view }: { view: ModelsView }) {
       />
       <Notice tone="quiet" sign="dot" title={words.models.profileNote} />
       <CommandLine>{`${command} bench model <model>`}</CommandLine>
+      {view.aliases_problem !== null && (
+        <Notice tone="warn" sign="warn" title={words.models.namesBroken}>
+          <p>{plain(view.aliases_problem)}</p>
+        </Notice>
+      )}
+      {view.aliases
+        .filter(({ is_gone }) => is_gone)
+        .map(({ name, model }) => (
+          <Notice
+            key={name}
+            tone="warn"
+            sign="ask"
+            title={words.models.nameWaits(exposedName(name), exposedName(model))}
+          />
+        ))}
+      <p>{words.models.namesAbout}</p>
+      <CommandLine>{`${command} models alias <name> <provider/model>`}</CommandLine>
     </div>
+  );
+}
+
+const namesOf = ({ aliases }: ModelsView, model: string): readonly string[] =>
+  aliases.filter((one) => one.model === model).map(({ name }) => name);
+
+function SecondNames({ names }: { names: readonly string[] }) {
+  const words = useSettingsWords();
+  if (names.length === 0) return null;
+  return (
+    <span className="block text-sm text-secondary">
+      {words.models.alsoCalled(names.map(exposedName).join(", "))}
+    </span>
   );
 }
 

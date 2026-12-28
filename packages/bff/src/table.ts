@@ -66,7 +66,8 @@ export type Need =
   | "forks"
   | "costs"
   | "review"
-  | "names";
+  | "names"
+  | "order";
 
 const NONE: readonly string[] = [];
 const NOTHING: readonly Need[] = [];
@@ -128,6 +129,7 @@ export const NEEDS: Readonly<Record<Need, string>> = {
     "this server was not started in a project: the command that starts it names the folder of the project (web --project)",
   site: "this server has no reading of the setup of the person: the command that starts it gives the setup",
   costs: "this server cannot add up what a task has used; the command that starts it gives a way",
+  order: "this server cannot say who uses a file; the command that starts it gives a way",
   review: "this server cannot read the lines of a change; the command that starts it gives a way",
   forks:
     "this server cannot look at the files of a conversation; the command that starts it gives a way",
@@ -153,6 +155,7 @@ export function missingOf(
     readonly forks?: unknown;
     readonly costsOf?: unknown;
     readonly review?: unknown;
+    readonly order?: unknown;
     readonly names?: unknown;
   },
 ): string | null {
@@ -168,6 +171,7 @@ export function missingOf(
     if (need === "forks" && ports.forks === undefined) return NEEDS.forks;
     if (need === "names" && ports.names === undefined) return NEEDS.names;
     if (need === "costs" && ports.costsOf === undefined) return NEEDS.costs;
+    if (need === "order" && ports.order === undefined) return NEEDS.order;
     if (need === "review" && ports.review === undefined) return NEEDS.review;
   }
   return null;
@@ -481,7 +485,7 @@ export const TABLE: readonly Entry[] = [
   // The name that the person gives a conversation at the computer, as `sessions name` gives it in the terminal. A phone is refused.
   row("PUT", "/api/v1/sessions/:id/name", "sessions", "session", {
     scope: "project",
-    body: ["name"],
+    body: ["command_id", "name"],
     answer: "the name as it is kept, or null when it is taken away",
     needs: ["names"],
     inPlan: false,
@@ -650,16 +654,18 @@ export const TABLE: readonly Entry[] = [
   }),
   row("POST", "/api/v1/evolve/grow", "evolution", "local", {
     scope: "person",
-    body: ["command_id", "capability"],
+    body: ["command_id", "capability", "language", "is_new", "stop"],
     command: true,
-    answer: "none",
-    missing:
-      "a growth needs the program of the model that writes the tool, and a page may not name a program for this computer to start: a person does it with the command `grow --writer FILE`",
+    answer:
+      "{ growing: Growing | null }: the tool whose making has begun, or the one that is under way already; its steps and its end stand in `GET /evolve/gaps`. An empty `capability` looks for a tool that was missing again and again. With `stop` the work ends. What is made waits for its trial and for a yes",
+    needs: ["site"],
+    via: ["ability.level", "promotion.propose", "promotion.check_part"],
   }),
   row("GET", "/api/v1/evolve/gaps", "evolution", "session", {
     query: ["since"],
     scope: "person",
-    answer: "{ items: GapCount[] }",
+    answer:
+      "{ items: GapCount[], growing: Growing | null }: the tool that is being made for this page, or the last one",
     needs: ["system"],
     via: ["ledger.query_gaps"],
   }),
@@ -1307,6 +1313,24 @@ export const TABLE: readonly Entry[] = [
     mobile: true,
     answer: "DiffView",
     via: ["run.review"],
+  }),
+  // Outside Appendix C: the files that the run itself wrote, with their size.
+  row("GET", "/api/v1/files/made", "files", "session", {
+    query: ["run"],
+    scope: "project",
+    answer: "MadeView",
+    via: ["run.review"],
+    inPlan: false,
+  }),
+
+  // Outside Appendix C: in which order a person reads the changes, asked only when somebody wants it: it can make the index of a project.
+  row("GET", "/api/v1/files/order", "files", "session", {
+    query: ["run"],
+    scope: "project",
+    needs: ["order"],
+    answer: "OrderView",
+    via: ["run.review"],
+    inPlan: false,
   }),
 
   // Outside Appendix C: a frame needs an address of its own, whose answer puts it into a sandbox (plan H13 "Trust in previews").

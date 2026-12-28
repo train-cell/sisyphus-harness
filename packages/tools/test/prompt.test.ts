@@ -180,6 +180,7 @@ describe("the settings of a model", () => {
       codeMode: false,
       deferral: false,
       shortlist: false,
+      longCommands: false,
       direct: ["weather"],
       deferred: ["write"],
       outputBytes: 9_000,

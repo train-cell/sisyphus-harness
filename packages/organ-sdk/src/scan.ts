@@ -130,15 +130,32 @@ export function scanBytes(path: string, bytes: Uint8Array): Finding[] {
  * scan of the file sees neither.
  */
 export function scanValue(path: string, value: unknown): Finding[] {
-  if (typeof value === "string") return scanBytes(path, new TextEncoder().encode(value));
-  if (typeof value !== "object" || value === null) return [];
-  if (Array.isArray(value)) return value.flatMap((one) => scanValue(path, one));
-  return Object.entries(value).flatMap(([name, one]) => {
-    const found = [...scanValue(path, name), ...scanValue(path, one)];
-    // `api_key` says of the text beside it that it is one.
-    const isPair = found.length === 0 && typeof one === "string";
-    return isPair ? scanValue(path, `${name}: ${one}`) : found;
-  });
+  const scanText = (text: string) => scanBytes(path, new TextEncoder().encode(text));
+  const found: Finding[] = [];
+  // One after the other and without a call inside of a call: a few bytes of a stranger make a value deeper than those can go.
+  const rest: unknown[] = [value];
+  while (rest.length > 0) {
+    const one = rest.pop();
+    if (typeof one === "string") found.push(...scanText(one));
+    if (typeof one !== "object" || one === null) continue;
+    if (Array.isArray(one)) {
+      for (const inside of one) rest.push(inside);
+      continue;
+    }
+    for (const [name, inside] of Object.entries(one)) {
+      const inName = scanText(name);
+      found.push(...inName);
+      if (typeof inside !== "string") {
+        rest.push(inside);
+        continue;
+      }
+      const inText = scanText(inside);
+      // `api_key` says of the text beside it that it is one.
+      const isPair = inName.length === 0 && inText.length === 0;
+      found.push(...(isPair ? scanText(`${name}: ${inside}`) : inText));
+    }
+  }
+  return found;
 }
 
 /**

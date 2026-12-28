@@ -32,6 +32,7 @@ import {
   withEndsOf,
 } from "../files/text-file.ts";
 import { type KernelAccess, wholeBlob } from "../kernel/access.ts";
+import { withoutRights } from "../run/pipeline.ts";
 import { KEY_REMOVED, withoutKeys } from "../run/private-key.ts";
 import { removedIn } from "../run/redact.ts";
 import { firstBytes } from "../text.ts";
@@ -44,7 +45,7 @@ import type {
   Tool,
   ToolClass,
 } from "../tool.ts";
-import { CORE, EDIT, READ, WRITE } from "./names.ts";
+import { CORE, EDIT, FORMATTED, READ, WRITE } from "./names.ts";
 import { ShownLines } from "./shown-lines.ts";
 
 /** The kind of the effect of a written file. Its digests say what was there and what should be there. */
@@ -53,6 +54,9 @@ const HANDLE = /^evidence:\/\/([0-9a-f]{64})$/;
 const MAX_EVIDENCE_BYTES = 8 << 20;
 /** Room for the first line of an answer and for the note at its end. */
 const FRAME_BYTES = 400;
+/** Of a file that a formatter has changed: the lines before and after the change, and how many lines the model gets at most. */
+const AROUND = 2;
+const MOST_SHOWN = 60;
 
 const path = { type: "string", minLength: 1 };
 
@@ -321,13 +325,14 @@ export function editTool(
       if (reads.whole(file.sha256)) reads.add(version.after, count, 1, count);
       else if (reads.partly(file.sha256)) reads.add(version.after, count, 1, 0);
       const gone = goneNote(file.text, text);
+      const notes = [...remarks, ...(gone === null ? [] : [gone])];
       const answer = [
         `${place.relative} is changed. Around the change it is now:`,
         `digest ${shortDigest(version.after)}`,
         ...nearWithoutKeys(near, text).map(asRead),
-        ...[...remarks, ...(gone === null ? [] : [gone])].map((remark) => `[${remark}]`),
+        ...notes.map((remark) => `[${remark}]`),
       ];
-      return written("edit", [version], answer.join("\n"), watch);
+      return written("edit", [version], answer.join("\n"), watch, notes);
     },
     probe: look,
   };
@@ -371,6 +376,90 @@ export function writeTool(watch?: EditWatch, reads: ShownLines = new ShownLines(
   };
 }
 
+/**
+ * The text of a formatter in the place of what an edit has just written (`files/formatter.ts`). No model has this tool. It asks for no right of
+ * its own: the edit of this very file was allowed, and the person has named the formatter for what comes out of such an edit. `since` is the
+ * text before the edit, so that the answer shows all that has changed.
+ */
+export function formattedTool(
+  format: EditFormat,
+  watch?: EditWatch,
+  reads: ShownLines = new ShownLines(),
+): Tool {
+  const text = { type: "string" };
+  return withoutRights({
+    name: FORMATTED,
+    source: CORE,
+    toolClass: "edit",
+    changes: true,
+    description: "Puts the text of a formatter in the place of what an edit has written.",
+    parameters: {
+      type: "object",
+      properties: {
+        ...{ path, text, digest: text, since: text, verb: text, name: text },
+        remarks: { type: "array", items: text },
+      },
+      required: ["path", "text", "digest", "since", "verb", "name", "remarks"],
+      additionalProperties: false,
+    },
+    asks: async () => [],
+    async prepare(values, { contract, signal }) {
+      const place = await placeOf(contract.project.root, String(values.path));
+      const file = await readTextFile(place);
+      if (file === null || file.sha256 !== values.digest) throw stale(place);
+      const text = String(values.text);
+      keepsCredentials(file, text);
+      const version = versionOf(file, text);
+      const count = linesOf(text).length;
+      if (reads.whole(file.sha256)) reads.add(version.after, count, 1, count);
+      else if (reads.partly(file.sha256)) reads.add(version.after, count, 1, 0);
+      const remarks = values.remarks as readonly string[];
+      const answer =
+        values.verb === WRITE
+          ? [
+              `${place.relative} is written: ${count} lines, digest ${shortDigest(version.after)}`,
+              `[${values.name} has changed what you wrote: read it before you edit it]`,
+            ]
+          : [
+              `${place.relative} is changed, and ${values.name} has put it into its form. Around the change it is now:`,
+              `digest ${shortDigest(version.after)}`,
+              ...(await sinceThen(
+                format,
+                { ...file, text, sha256: version.after },
+                values,
+                signal,
+              )),
+            ];
+      const all = [...answer, ...remarks.map((remark) => `[${remark}]`)].join("\n");
+      return written("format", [version], all, watch);
+    },
+    probe: look,
+  });
+}
+
+/** The lines from the first to the last one that is another than before the edit, with their neighbours. */
+async function sinceThen(
+  format: EditFormat,
+  file: TextFile,
+  { since }: Values,
+  signal: AbortSignal,
+): Promise<readonly string[]> {
+  const [old, now] = [linesOf(String(since)), linesOf(file.text)];
+  const most = Math.min(old.length, now.length);
+  let first = 0;
+  while (first < most && old[first] === now[first]) first += 1;
+  let last = 0;
+  while (last < most - first && old.at(-1 - last) === now.at(-1 - last)) last += 1;
+  const from = Math.max(1, first + 1 - AROUND);
+  const to = Math.min(now.length, now.length - last + AROUND);
+  const shown = await format.lines(file, { from, to: Math.min(to, from + MOST_SHOWN - 1) }, signal);
+  const more = to - from + 1 - shown.length;
+  return [
+    ...nearWithoutKeys(shown, file.text).map(asRead),
+    ...(more > 0 ? [`[${more} more lines are in between: read them from ${to - more + 1}]`] : []),
+  ];
+}
+
 /** What one file becomes. */
 export interface Version {
   readonly place: Place;
@@ -401,6 +490,7 @@ export function written(
   versions: readonly Version[],
   answer: string,
   watch: EditWatch | undefined,
+  remarks: readonly string[] = [],
 ): Action {
   return {
     summary: `${verb} ${versions.map(({ place }) => place.relative).join(", ")}`,
@@ -450,6 +540,7 @@ export function written(
         value: {
           ...(digests.length === 1 ? { digest: digests[0] ?? "" } : { digests }),
           ...(problems === null ? {} : { problems }),
+          ...(remarks.length === 0 ? {} : { remarks: [...remarks] }),
         },
       };
     },

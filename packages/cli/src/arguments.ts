@@ -8,6 +8,7 @@ const GLOBAL = {
   json: { type: "boolean" },
   jsonl: { type: "boolean" },
   plain: { type: "boolean" },
+  reader: { type: "boolean" },
   "no-banner": { type: "boolean" },
   help: { type: "boolean", short: "h" },
 } as const satisfies ParseArgsOptionsConfig;
@@ -28,6 +29,8 @@ export interface Given {
   readonly options: Readonly<Record<string, string | boolean | readonly string[] | undefined>>;
   readonly form: Form;
   readonly plain: boolean;
+  /** For a screen reader: plain, and with words in the place of signs. */
+  readonly reader: boolean;
   readonly noBanner: boolean;
   readonly help: boolean;
 }
@@ -68,7 +71,8 @@ export function readArguments(shape: CommandShape, words: readonly string[]): Gi
     places: parsed.positionals,
     options,
     form: json === true ? "json" : jsonl === true ? "jsonl" : "human",
-    plain: options.plain === true,
+    plain: options.plain === true || options.reader === true,
+    reader: options.reader === true,
     noBanner: options["no-banner"] === true,
     help,
   };
@@ -106,7 +110,9 @@ function checkPlaces(shape: CommandShape, given: readonly string[]): void {
 }
 
 /** The output options that may stand in front of the command name as well: they mean the same there (`--json run …`). */
-const FRONT: readonly string[] = ["--json", "--jsonl", "--plain", "--no-banner"];
+export const FRONT: readonly string[] = [
+  ...["--json", "--jsonl", "--plain", "--reader", "--no-banner"],
+];
 
 /** The output options at the front of the words, and the words from the command name on. Everything else stays where it is. */
 export function frontOptionsOf(words: readonly string[]): {

@@ -17,7 +17,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { unpack } from "../src/settings/moving.ts";
+import { fileOf, unpack } from "../src/settings/moving.ts";
 import { cli } from "./support/terminal.ts";
 
 let room: string;
@@ -102,6 +102,19 @@ describe("config export", () => {
     expect(has(room, "mine.json")).not.toContain("Όλυμπος");
   });
 
+  it("takes your themes and styles along, and not which conversation has which style", async () => {
+    put(old, "config/themes/paper.json", '{ "background": "light" }');
+    put(old, "config/styles/letter.md", "Γράψε σαν γράμμα.\n");
+    put(old, "config/chosen-styles/standard", "letter\n");
+    put(old, "config/chosen-styles/session-1", "short\n");
+    const { files } = (await pack("--json")).json() as { files: string[] };
+    expect(files).toEqual([
+      "config/chosen-styles/standard",
+      "config/styles/letter.md",
+      "config/themes/paper.json",
+    ]);
+  });
+
   it("leaves out a file with what looks like a key, a link and what is no text, and names each", async () => {
     used();
     const key = ["sk", "live", "4f9aQ2mZx81LpT7vB3nK"].join("-");
@@ -120,6 +133,33 @@ describe("config export", () => {
     expect(told).toMatch(/skills\/day\/\.env.*keys/u);
     expect(told).not.toContain(key);
     expect(has(room, "mine.json")).not.toContain(key);
+  });
+
+  it("shows a name with a sign that hides or moves something as text, and tells the paths that would come back wrong", async () => {
+    put(old, "skills/day/a\u001b[2Jb\u202ec.md", "x");
+    const said = await pack();
+    expect(said.exit, said.err).toBe(0);
+    expect(said.err).toMatch(/skills\/day\/.*b.*c\.md.*hidden signs/u);
+    for (const sign of ["\u001b[2J", "\u202e"]) expect(said.err).not.toContain(sign);
+  });
+
+  it("changes no address when the home is the whole disk or has no name", async () => {
+    const search = '{"address": "https://search.example.org//a", "folder": ""}\n';
+    for (const home of ["/", ""]) {
+      put(old, "config/search.json", search);
+      const said = await from(old, home, ["config", "export", file()]);
+      expect(said.exit, said.err).toBe(0);
+      const { files } = JSON.parse(has(room, "mine.json")) as { files: { text: string }[] };
+      expect([home, files.map(({ text }) => text)]).toEqual([home, [search]]);
+      rmSync(file());
+    }
+  });
+
+  it("writes no file that the import would refuse for its size", () => {
+    // Each of these signs is one letter here and six in the file.
+    const text = "\u0001".repeat(1 << 20);
+    const many = Array.from({ length: 12 }, (_, at) => ({ path: `memory/${at}.md`, text }));
+    expect(() => fileOf(many, "2026-12-28")).toThrow(/MiB/u);
   });
 
   it("writes over nothing, and says it when there is nothing to take", async () => {

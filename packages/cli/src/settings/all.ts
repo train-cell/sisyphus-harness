@@ -9,6 +9,7 @@ import type { KernelDoor } from "../kernel.ts";
 import { MODELS_FILE, readModels } from "../models/settings.ts";
 import type { TerminalSettings } from "../tui/settings.ts";
 import { EVERY_MODEL, KNOWN_FLAGS, storedFlags } from "../work/flags.ts";
+import { chosenStyle, NO_STYLE, STANDARD_STYLE } from "../work/style.ts";
 
 export interface Setting {
   readonly key: string;
@@ -33,6 +34,8 @@ const TERMINAL_WORDS: Readonly<Record<keyof TerminalSettings, string>> = {
   title: "The title of the terminal says the project and how the task stands",
   details: "How much the lines of the interface tell: less or more",
   links: "File names in the changes are links: auto, on or off",
+  reader: "Whole lines with words in the place of signs, for a screen reader: auto, on or off",
+  theme: "The colors: dark, light, none, or a file of your own in config/themes",
   vim: "The keys of vim in the line for words",
   guess: "One request more after each task: what you may want to say next, in the empty line",
 };
@@ -59,7 +62,7 @@ const FILES: readonly {
   },
   {
     file: "config/network.json",
-    what: "The proxy and the certificates of a company, for providers, pages, searches and the radar",
+    what: "The proxy and the certificates of a company, for providers, pages, searches, the radar and tool servers",
     change: null,
   },
   {
@@ -70,6 +73,11 @@ const FILES: readonly {
   {
     file: "config/worktrees.json",
     what: "The command of a project that gets each new copy of it ready",
+    change: null,
+  },
+  {
+    file: "config/formatters.json",
+    what: "Your command that formats a kind of file after each edit of a model",
     change: null,
   },
   {
@@ -149,6 +157,7 @@ export async function allSettings(kernel: KernelDoor): Promise<Setting[]> {
   return [
     ...(await modelSettings(appHome)),
     ...(await terminalSettings(appHome)),
+    await styleSetting(appHome),
     ...(await limitSettings(system)),
     ...(await Promise.all(
       FILES.map(async ({ file, what, change }) => fileSetting(appHome, file, what, change)),
@@ -231,6 +240,17 @@ async function modelSettings(appHome: string): Promise<Setting[]> {
   ];
 }
 
+async function styleSetting(appHome: string): Promise<Setting> {
+  const { name } = await chosenStyle(appHome, null);
+  return {
+    key: "style",
+    what: "The form of the answers in every conversation without its own: short, explaining, teaching, or one of your own",
+    value: name,
+    from: name === NO_STYLE ? "default" : STANDARD_STYLE,
+    change: "/style NAME --standard",
+  };
+}
+
 async function terminalSettings(appHome: string): Promise<Setting[]> {
   // No other command waits for a file of the interface.
   const { DEFAULTS, readTerminalSettings, TERMINAL_FILE } = await import("../tui/settings.ts");
@@ -244,9 +264,11 @@ async function terminalSettings(appHome: string): Promise<Setting[]> {
     change:
       name === "details"
         ? "/details less, or /details more"
-        : name === "vim" || name === "guess"
-          ? `/${name}`
-          : null,
+        : name === "theme"
+          ? "/theme NAME"
+          : name === "vim" || name === "guess"
+            ? `/${name}`
+            : null,
   }));
 }
 

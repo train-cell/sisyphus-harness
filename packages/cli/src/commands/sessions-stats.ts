@@ -1,4 +1,4 @@
-/** `sessions stats`: runs, time, tokens, money and how they ended, in the last days, by project and by model (extras §2). All of it comes from the ledger. */
+/** `sessions stats`: runs, time, tokens, money and how they ended, in the last days, by day, by project and by model (extras §2). All of it comes from the ledger. */
 import { BRAND } from "@harness/protocol";
 import { numberOf } from "../arguments.ts";
 import type { Command } from "../command.ts";
@@ -15,7 +15,7 @@ export const sessionsStats: Command = {
   name: "sessions stats",
   places: [],
   options: { days: { type: "string" } },
-  summary: "runs, time, tokens, money and how they ended, by project and by model",
+  summary: "runs, time, tokens, money and how they ended, by day, by project and by model",
   help: `  --days N        the last N days (${USUAL} by default, at most ${MOST})
 Everything comes from the ledger. What nobody reported is unknown, and is never counted as 0.
 A model on this computer bills nothing, so its money is 0 for that reason. A conversation: ${BRAND.command} sessions`,

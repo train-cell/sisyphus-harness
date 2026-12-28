@@ -191,6 +191,38 @@ def test_a_file_that_somebody_saves_between_the_three_steps_stays(
     own.is_whole(old, BRANCH, state)
 
 
+def test_what_was_written_into_a_new_file_that_had_gone_aside_stays(
+    standing: tuple[Repo, str, str, str], tmp_path: Path
+) -> None:
+    """A way back has put a new file aside, a program that had it open writes one more line, and the
+    way back is killed. The person fetches the new file again and begins a branch of their own. Now
+    it stands at its place, and what was put aside is nowhere else."""
+    repo, _, old, new = standing
+    own, state = copied(repo, tmp_path / "own"), folder(tmp_path / "state")
+    path, data = "new/ένα.txt", str(CHANGES["new/ένα.txt"]).encode()
+    seen: list[Path] = []
+
+    def tells(now: str) -> None:
+        if now == "laid out":
+            every = [one for one in (own.root / FOLDER).iterdir() if one.is_file()]
+            seen.extend(one for one in every if one.read_bytes() == data)
+        if now == f"file {path}":
+            # stands in: the state that such a kill leaves
+            seen[0].write_bytes(data + "μια γραμμή που ήρθε αργά\n".encode())
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        Switch(own.root, state, tells).go(an_update(old, new))
+    assert len(seen) == 1
+    own.git.ask("switch", "-q", "-c", "mine")
+    ended = Switch(own.root, state).recover()
+    assert ended is not None
+    assert ended.how == TAKEN_BACK
+    beside = own.root / f"{path}.before-overlay"
+    assert beside.read_bytes() == data + "μια γραμμή που ήρθε αργά\n".encode()
+    assert not (own.root / path).exists()
+
+
 def test_edits_that_were_there_before_stay_when_everything_goes_back(tmp_path: Path) -> None:
     """No branch has them yet when `begin --with-edits` cannot go on: only the disk does."""
     own, state = Repo.made(tmp_path / "own", OLD), folder(tmp_path / "state")

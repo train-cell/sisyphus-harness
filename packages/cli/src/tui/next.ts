@@ -80,12 +80,13 @@ export async function startNext(given: Given): Promise<Next | null> {
     const mayPropose = await maySchedule(system, model.info.id);
     return { privacy, hasBrowser: found.hasBrowser, mayPropose };
   };
+  const { repo_root } = await system.call("ledger.session_get", { session_id: sessionId });
+  const home = repo_root ?? last.contract.project.root;
   let copy: { readonly from: string; readonly made: Copy } | null = null;
   let isReady = false;
   const inCopy = async (project: FoundProject, runId: string): Promise<FoundProject> => {
     const hasCopy = last.contract.mode === "worktree" || last.hasCopy === true;
     if (mode !== "worktree" || hasCopy) return project;
-    const { repo_root } = await system.call("ledger.session_get", { session_id: sessionId });
     const from = project.ref.root;
     const name = shortId({ run_id: runId });
     const full = await given.stoppable((signal) =>
@@ -109,7 +110,15 @@ export async function startNext(given: Given): Promise<Next | null> {
           ...{ text, runId, sessionId, last: last.contract, scope: last.scope, mode, caps, isWide },
           hasServers: last.hasServers ?? last.contract.tool_classes.includes("mcp"),
         },
-        { env, appHome, offServers, called, choose, inCopy: (project) => inCopy(project, runId) },
+        {
+          env,
+          appHome,
+          home,
+          offServers,
+          called,
+          choose,
+          inCopy: (project) => inCopy(project, runId),
+        },
       ),
     )
     .catch(async (error: unknown) => {

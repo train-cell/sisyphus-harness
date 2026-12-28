@@ -26,8 +26,10 @@ export interface ConnectionPlace {
   readonly project: string;
   /** Each program gets a folder of its own below this one as its home, for its settings and caches. */
   readonly homes: string;
-  /** The way to a server with an address, asked at each connection. Null or absent: directly, as nobody. */
+  /** The way to a server with an address, asked at each connection. Null or absent: as nobody, with `send`. */
   readonly wayTo?: () => Promise<Fetch | null>;
+  /** How a message as nobody leaves this program. Absent: directly. */
+  readonly send?: Fetch;
   /**
    * Asked before every start. `isAgain`: it has run before, and what it consists of may have changed since then. `isSignedIn`: it hears the
    * run in the name of the person.
@@ -278,7 +280,7 @@ export class McpConnection {
       this.#trouble ??= why;
       void this.#stop(session, true);
     };
-    const transport = this.#transport(session, carried ?? fetch, give);
+    const transport = this.#transport(session, carried ?? this.#place.send ?? fetch, give);
     this.#watch(session, transport, give);
     try {
       await stoppable(client.connect(transport), stop);

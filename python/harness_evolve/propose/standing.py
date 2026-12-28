@@ -35,6 +35,7 @@ TRIED: Final[Mapping[str, frozenset[str]]] = {
     "skills.fitting": frozenset(),
     "tools.code_mode": frozenset(),
     "tools.deferral": frozenset(),
+    "tools.long_commands": frozenset(),
     "tools.shortlist": frozenset({"tools.deferral"}),
 }
 

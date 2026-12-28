@@ -164,6 +164,12 @@ fn is_word(text: &str, most: usize) -> bool {
             .all(|byte| byte.is_ascii_graphic() || byte == b' ')
 }
 
+/// The name of a server in the settings of the owner. It stands in lists and in the log, so it is one short line of visible letters.
+#[must_use]
+pub fn is_server_name(name: &str) -> bool {
+    is_word(name, MOST_NAME)
+}
+
 fn expires_at(now_ms: i64, seconds: Option<u64>) -> Option<i64> {
     let seconds = i64::try_from(seconds?.min(LONGEST_LIFE_S)).ok()?;
     Some(now_ms.saturating_add(seconds * 1_000))
@@ -182,7 +188,7 @@ fn name_of(server: &str, resource: &str) -> Result<SecretName> {
 impl NewSignIn {
     /// Where it counts, when everything in it can be kept.
     pub fn check(&self) -> Result<SignedIn> {
-        if !is_word(&self.server, MOST_NAME) {
+        if !is_server_name(&self.server) {
             return Err(wrong("the server has no plain name"));
         }
         if parts_of(&self.resource).is_none() {

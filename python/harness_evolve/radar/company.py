@@ -24,6 +24,9 @@ _PROXY: Final = re.compile(
     r"http://(?:(?P<name>[A-Za-z0-9.-]+)|\[(?P<number>[0-9A-Fa-f:.]+)\]):(?P<port>[0-9]{1,5})/?"
 )
 _PEM: Final = re.compile(r"-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----")
+_MOST_USER: Final = 256
+_USER: Final = re.compile(r"[^:\x00-\x1f\x7f-\x9f]+")
+_KEY: Final = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 _NO_WAY: Final = '"proxy" is http://HOST:PORT, without a user, a password or a path'
 
 
@@ -34,6 +37,8 @@ class Company:
     proxy: tuple[str, int] | None = None
     # They count beside those of the system.
     certificates: str | None = None
+    # Only the kernel can read the key, so whoever else needs the proxy asks nothing of it.
+    wants_password: bool = False
 
 
 def read_company(app_home: Path) -> Company:
@@ -47,13 +52,29 @@ def read_company(app_home: Path) -> Company:
         raise _wrong("it is no JSON, or it has a name twice") from None
     if not isinstance(found, dict):
         raise _wrong("it is one object")
-    if set(found) - {"proxy", "certificates"}:
+    if set(found) - {"proxy", "certificates", "user", "password_key", "names"}:
         raise _wrong("it has a name that nobody knows")
+    if found.get("names") not in (None, "proxy"):
+        raise _wrong('"names" is "proxy", or it is not there')
     proxy, name = found.get("proxy"), found.get("certificates")
     return Company(
         None if proxy is None else _proxy_in(proxy),
         None if name is None else _certificates_in(app_home, name),
+        _wants_password(proxy is not None, found.get("user"), found.get("password_key")),
     )
+
+
+def _wants_password(has_proxy: bool, user: object, key: object) -> bool:
+    """No error repeats the name of the key: somebody can have written the key itself there."""
+    if user is None and key is None:
+        return False
+    if not has_proxy or user is None or key is None:
+        raise _wrong('"user" and "password_key" go together, with a proxy')
+    if not isinstance(user, str) or not _USER.fullmatch(user) or len(user.encode()) > _MOST_USER:
+        raise _wrong('"user" is a name without a colon')
+    if not isinstance(key, str) or not _KEY.fullmatch(key):
+        raise _wrong('"password_key" is the NAME of a stored key, and never the key itself')
+    return True
 
 
 def _wrong(why: str) -> EvolveFailure:

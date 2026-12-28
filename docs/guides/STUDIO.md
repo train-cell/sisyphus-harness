@@ -39,7 +39,7 @@ keyboard alone.
 | To approve (`/learn/approve`) | What waits for your yes, with everything that the yes is about: rights, lines, tests, critic, cost and how long it waits |
 | Before and after (`/learn/change/ID`) | One change: the numbers with it and without it, how sure they are, each check, its lines and its way step by step |
 | Refused (`/learn/refused`) | The changes that were refused, and why |
-| What was missing (`/learn/gaps`) | What the harness did not have while it worked, and how often |
+| What was missing (`/learn/gaps`) | What the harness did not have while it worked, and how often. Your model makes a tool for it when you ask, and the tool waits for its trial and your yes |
 | Ideas from outside (`/learn/ideas`) | Ideas from other projects, as quoted text |
 | Cost and gain (`/learn/money`) | Your limits with what is used, what is held back, why no experiment begins by itself, and the button that lets them go on after a month that has not paid |
 | Plugins in use (`/learn/parts`) | Which plugins are used, which are not, which are in the archive, and why |
@@ -48,6 +48,17 @@ keyboard alone.
 
 The notes stand under Learn and the pages for models, limits, logs and the rest under Settings; [below](#memory-and-settings-μνήμη-και-ρυθμίσεις)
 each one is told in both languages.
+
+**Files that the run wrote.** Above the changes stand the files that the run itself wrote, each with its size as it is now, and a press opens it. The list
+comes out of the record of the run and never out of the words of the model. A file that a command wrote is not in it, because a command does not say what it
+writes: the changes below show it. A helper has a run and a list of its own.
+
+**The order of the changes.** The changes stand in the order of their names. "First what others use" puts the files first that other files of the project
+use, the most used first, because a mistake there reaches the furthest, and last what a program writes, such as a lock file: the same order as
+`check-changes --files` in the terminal. The first time it makes the index of the project, which can take half a minute. The browser keeps the choice.
+
+**Names.** The bar of a run has the name of its conversation, and a button that gives it one, changes it or takes it away. The same name stands in the
+history, in the list of the first page, in the palette, on the phone and in `sessions` of the terminal ([source](../../apps/web/src/run/conversation.tsx)).
 
 **Side by side.** Each pane names its project, its branch, its model, how much of the context is used, and who writes. A new run beside one that
 writes begins in a copy of its own, unless you choose otherwise. On a narrow window you see one pane at a time and go from one to the other with
@@ -212,6 +223,9 @@ lines here: what it does, its default, its cost and the way back. A line with no
 - **Default** (Προεπιλογή): The default model is the one of a run that names none. Without a default, each run has to name its model. — Το προεπιλεγμένο μοντέλο είναι για όποια εκτέλεση δεν λέει μοντέλο. Αν δεν έχεις διαλέξει κανένα, κάθε εκτέλεση πρέπει να λέει το δικό της.
 - **Cost** (Κόστος): A measurement of a model sends real requests, so with a paid model it costs money. The page starts none: it shows the command for the terminal. — Η μέτρηση ενός μοντέλου στέλνει πραγματικά αιτήματα, οπότε με ένα μοντέλο επί πληρωμή κοστίζει χρήματα. Η σελίδα δεν ξεκινά καμία: δείχνει την εντολή για το τερματικό.
 - **Way back** (Πώς γυρίζει πίσω): Make the model from before the default again. After a key is removed, its provider cannot be used until you save a new one. — Κάνε ξανά προεπιλογή το προηγούμενο μοντέλο. Αν σβήσεις ένα κλειδί, ο πάροχός του δεν χρησιμοποιείται ώσπου να αποθηκεύσεις άλλο.
+
+Beside a model stand its second names, which you give it in the terminal with `models alias`. A name whose model is gone is said, and so is a file of names
+that cannot be read: neither takes a model away from the page.
 
 ### Profiles (Προφίλ) — `/settings/profiles`
 - **What it does** (Τι κάνει): Shows the profile of each model: how the harness works best with it, and which run has proved that. — Δείχνει το προφίλ κάθε μοντέλου: πώς δουλεύει καλύτερα το harness μαζί του, και ποια εκτέλεση το απέδειξε.

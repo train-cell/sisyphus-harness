@@ -10,6 +10,7 @@ import {
   type MethodResults,
 } from "@harness/protocol";
 import { boolIn, boolOptionalIn, type Fields, numberIn, textIn } from "../body.ts";
+import { withConversation } from "../conversation-names.ts";
 import { ApiError, badRequest } from "../errors.ts";
 import { change, idOf, read } from "../kernel.ts";
 import { oneOf, optional, pageOf, queryText, timeIn, wordOf } from "../query.ts";
@@ -412,7 +413,29 @@ export function evolveRoutes(app: App, server: Server): void {
     const gaps = await read(systemOf(server), (kernel) =>
       kernel.call("ledger.query_gaps", { since_utc }),
     );
-    return answer(c, { items: gaps });
+    return answer(c, { items: gaps, growing: server.ports.site?.growing?.() ?? null });
+  });
+
+  // The same work as the command `grow`, for the person at this computer. It answers at once, and the page looks at the gaps for the rest.
+  route(app, server, "POST", "/api/v1/evolve/grow", async (c, session, input) => {
+    const { fields } = input;
+    const stop = boolOptionalIn(fields, "stop") === true;
+    const wish = {
+      capability:
+        fields.capability === undefined || fields.capability === ""
+          ? ""
+          : textIn(fields, "capability", LONGEST_QUERY),
+      language: fields.language === "el" ? ("el" as const) : ("en" as const),
+      is_new: boolOptionalIn(fields, "is_new") === true,
+    };
+    const growing = await server.commands.once(
+      session,
+      input.commandId,
+      { act: "grow", stop, ...wish },
+      "asks",
+      async () => (stop ? of(server, "stopGrowing")() : of(server, "grow")(wish)),
+    );
+    return answer(c, { growing }, stop ? 200 : 202);
   });
 
   // Registered before the sessions of one ID, because the first route that fits answers.
@@ -441,7 +464,10 @@ export function evolveRoutes(app: App, server: Server): void {
     );
     // A hit of another project is not shown, whatever the kernel found.
     return answer(c, {
-      items: page.items.filter((hit) => allows(session.grant, hit.project_id)),
+      items: await withConversation(
+        server,
+        page.items.filter((hit) => allows(session.grant, hit.project_id)),
+      ),
       next_cursor: page.next_cursor,
     });
   });

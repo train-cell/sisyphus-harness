@@ -20,6 +20,7 @@ import {
 import type { Approver } from "./approver.ts";
 import { type Asked, askSomebody, type Decision, denied, no, rulesChanged } from "./ask.ts";
 import { askHooks, hookInput, type ToolHooks } from "./hooks.ts";
+import { PrintedLines } from "./printed.ts";
 import { byForm, type Redact, redactValue } from "./redact.ts";
 
 export interface PipelineOptions {
@@ -136,6 +137,7 @@ export class Pipeline {
       effects: planned.effects,
       ...(planned.wallMs === undefined ? {} : { wallMs: planned.wallMs }),
       ...(planned.background === true ? { background: true } : {}),
+      ...(planned.isAwaited === true ? { isAwaited: true } : {}),
       ...(planned.named === undefined ? {} : { named: planned.named }),
       run: (acting) => planned.run(acting),
     };
@@ -192,9 +194,19 @@ export class Pipeline {
     if (open.length > 0) {
       const changed = await rulesChanged(this.#options.kernel, prepared.asks, open, signal);
       if (changed !== null) return changed;
+      // Somebody can have written a rule while the question stood there, also with their answer to it. What a rule allows needs no approval, and the
+      // kernel takes none for it.
+      if (prepared.approvalId !== undefined && (await this.#isAllowed(prepared.asks, signal)))
+        prepared.approvalId = undefined;
     }
     prepared.state = "allowed";
     return { allow: true };
+  }
+
+  async #isAllowed(requests: readonly ActionRequest[], signal: AbortSignal): Promise<boolean> {
+    for (const request of requests)
+      if ((await this.#options.kernel.check(request, signal)).verdict !== "allow") return false;
+    return true;
   }
 
   /** The work, within its time. It never throws: a failure is an outcome, and it says what became of a change. */
@@ -202,6 +214,7 @@ export class Pipeline {
     prepared: Prepared,
     signal: AbortSignal,
     inside: ActContext["inside"],
+    says?: (lines: string) => void,
   ): Promise<Outcome> {
     const { tool, action, context } = prepared;
     if (prepared.state !== "allowed") {
@@ -214,14 +227,18 @@ export class Pipeline {
     const stopTimer = this.#clock.after(limits.timeoutMs, () => limit.abort());
     const both = AbortSignal.any([signal, limit.signal]);
     let outcome: Outcome;
+    // Nobody can take a credential out of a half of one, so only whole lines go out.
+    const printed = says && new PrintedLines((lines) => says(this.#redact(lines)));
     try {
       const work = action.run({
         ...context,
         signal: both,
         inside,
+        ...(printed === undefined ? {} : { says: (text: string) => printed.add(text) }),
         ...(prepared.approvalId === undefined ? {} : { approvalId: prepared.approvalId }),
       });
       outcome = await this.#within(work, both);
+      printed?.end();
     } catch (error) {
       outcome = failureOf(tool, error);
     } finally {

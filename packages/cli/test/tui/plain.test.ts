@@ -3,7 +3,7 @@ import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SeenDesk } from "../../src/tui/desk.ts";
 import { Plain } from "../../src/tui/plain.ts";
-import type { Shown } from "../../src/tui/question.ts";
+import type { Said, Shown } from "../../src/tui/question.ts";
 import { View } from "../../src/tui/view.ts";
 import { receipt, told, usage } from "./support/events.ts";
 import { facts, quiet } from "./support/facts.ts";
@@ -118,6 +118,43 @@ describe("the plain interface", () => {
     at.plain.changed();
     await settle();
     expect(at.text()).toContain("now: nothing works");
+  });
+
+  it("sends a command of the person to the desk, says its lines as they come, and once how it ended", async () => {
+    const at = opened();
+    await settle();
+    at.type("! pnpm test\n");
+    await settle();
+    expect(at.said).toEqual(["submit ! pnpm test"]);
+    const from = at.text().length;
+    const said = () => at.text().slice(from);
+    const printed = at.view.printing();
+    printed.lines("ένα\tδύο\n");
+    await settle();
+    expect(said()).toBe("  ένα  δύο\n");
+    printed.lines("τρία\n");
+    await settle();
+    printed.lines("τέσσερα");
+    printed.ends("[exit 1, 2.0 s]", "bad");
+    await settle();
+    at.view.note("και μετά");
+    await settle();
+    expect(said()).toBe("  ένα  δύο\n  τρία\n  τέσσερα\nfailed: [exit 1, 2.0 s]\nκαι μετά\n");
+  });
+
+  it("keeps the end of a very long output, and says how much is only in the record", async () => {
+    const at = opened();
+    await settle();
+    const from = at.text().length;
+    const printed = at.view.printing();
+    for (let line = 1; line <= 9_000; line += 1) printed.lines(`line ${line} of it\n`);
+    printed.ends("[exit 0, 9.0 s]", "good");
+    await settle();
+    const lines = at.text().slice(from).trimEnd().split("\n");
+    expect(lines[0]).toMatch(/^ {2}⋯ [\d,]+ letters before this are in the record only$/);
+    expect(lines[1]).toMatch(/^ {2}line \d+ of it$/);
+    expect(lines.slice(-2)).toEqual(["  line 9000 of it", "done: [exit 0, 9.0 s]"]);
+    expect(lines.length).toBeLessThan(5_000);
   });
 
   it("says each thing once and with a word: text in whole lines, calls, checks, the result", async () => {
@@ -236,7 +273,7 @@ describe("the plain interface", () => {
 
 describe("a question in the plain interface", () => {
   const ask = (at: ReturnType<typeof opened>, shown = question(), signal?: AbortSignal) => {
-    const answers: (boolean | null)[] = [];
+    const answers: Said[] = [];
     void at.plain
       .ask(shown, signal ?? new AbortController().signal)
       .then((yes) => answers.push(yes));
@@ -270,6 +307,22 @@ describe("a question in the plain interface", () => {
     at.type("όχι\n");
     await settle();
     expect(answers).toEqual([false]);
+  });
+
+  it.each(["always", "πάντα", "ΠΑΝΤΑ"])("takes %s only where that is an answer", async (word) => {
+    const at = opened();
+    const answers = ask(at, question({ always: true }));
+    await settle(1_500);
+    expect(at.text()).toContain("Type yes, no, always or closer");
+    at.type(`${word}\n`);
+    await settle();
+    expect(answers).toEqual(["always"]);
+    const other = ask(at);
+    await settle(1_500);
+    at.type(`${word}\n`);
+    await settle();
+    expect(other).toEqual([]);
+    expect(at.said).toEqual([`submit ${word}`]);
   });
 
   it.each(["όχι", "ΌΧΙ", "οχι"])(

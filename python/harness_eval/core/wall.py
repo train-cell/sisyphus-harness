@@ -31,6 +31,7 @@ from harness_eval.arena.bounded import RunResult, run_bounded
 from harness_eval.arena.cleanup import remove_tree
 from harness_eval.arena.leftovers import programs_in
 from harness_eval.arena.processes import Table, process_table, stop
+from harness_eval.core.after import watched
 from harness_eval.core.errors import CoreError
 from harness_eval.core.left import Marks
 from harness_eval.core.objects import WHERE
@@ -127,12 +128,13 @@ class Wall:
         returns, no program of the run is there any more."""
         with self._new_place() as place:
             marks = Marks.beside(place) if self.bwrap is None else None
-            talk = Talk(programs, tree, limit_s, marks)
-            words = [*self.before(place, tree, opened, marks), *keeper(self.tools.python)]
-            try:
-                done = self._start([*words, *talk.numbers], tree, limit_s, place, {}, talk)
-            finally:
-                talk.close()
+            with watched(place, marks):
+                talk = Talk(programs, tree, limit_s, marks)
+                words = [*self.before(place, tree, opened, marks), *keeper(self.tools.python)]
+                try:
+                    done = self._start([*words, *talk.numbers], tree, limit_s, place, {}, talk)
+                finally:
+                    talk.close()
             return talk.heard(done.exit_code, _problem(done, limit_s))
 
     @contextmanager

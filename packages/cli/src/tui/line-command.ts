@@ -146,7 +146,7 @@ function asked(options: LineCommandOptions, signal: AbortSignal): Promise<Came> 
   return new Promise((done) => {
     // In the home of the person: a name without a folder is then never a program of the project. In a group of its own, without the terminal.
     const child = spawn("/bin/sh", ["-c", command], {
-      ...{ cwd: options.env.HOME ?? homedir(), env, detached: true },
+      ...{ cwd: options.env.HOME || homedir(), env, detached: true },
       stdio: ["pipe", "pipe", "pipe"],
     });
     let [out, err, how] = ["", "", ""];

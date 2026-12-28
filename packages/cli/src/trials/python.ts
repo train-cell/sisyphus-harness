@@ -16,7 +16,8 @@ const LAST_WORDS_MS = 500;
 
 export interface Asked {
   readonly args: readonly string[];
-  readonly io: Io;
+  /** Its end ends the program. */
+  readonly io: Pick<Io, "interrupted"> & Partial<Io>;
   /** The program knows `--stop-when-stdin-closes`, and it ends with this one, also when nobody could tell it: after a SIGKILL. */
   readonly isTied?: boolean;
   /** What the program finds in its environment. Without it, everything that this program has. */

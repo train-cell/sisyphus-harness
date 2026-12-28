@@ -6,6 +6,7 @@ import type { KernelClient, ModelLevel } from "@harness/protocol";
 import type { WhatsAppPairing, WhatsAppStatus } from "./channel-wire.ts";
 import type { RunCosts } from "./costs.ts";
 import type { Forks } from "./fork.ts";
+import type { Growing, GrowthWish } from "./grow-wire.ts";
 import type { RecordedNumbers } from "./metrics.ts";
 import type { ModelsNow } from "./models-now.ts";
 import type { ChangeNotShown, ChannelState, Heard, Spoken } from "./phone-wire.ts";
@@ -15,6 +16,7 @@ import type {
   FileChange,
   MessageMode,
   NewRun,
+  OrderView,
   Run,
   UnreadWords,
 } from "./wire.ts";
@@ -54,6 +56,18 @@ export interface SiteModels {
   readonly providers: readonly SiteProviderView[];
   readonly routing: unknown;
   readonly ask_ports: readonly number[];
+  /** The second names that the person has given models, by their letters. */
+  readonly aliases: readonly SiteAlias[];
+  /** Why the file of the names cannot be read. The models are there all the same. */
+  readonly aliases_problem: string | null;
+}
+
+export interface SiteAlias {
+  readonly name: string;
+  /** `provider/model`. */
+  readonly model: string;
+  /** This model is not set up any more, and the name waits for it. */
+  readonly is_gone: boolean;
 }
 
 export interface SiteProviderWrite {
@@ -761,6 +775,12 @@ export interface Site {
   readonly pairWhatsApp?: () => Promise<WhatsAppPairing | string | null>;
   /** Ends a pairing that is under way. Nothing of it is kept. */
   readonly stopPairing?: () => Promise<WhatsAppPairing | null>;
+  /** The tool that is being made for this page, or the last one. Null: nobody has asked for one since the server began. */
+  readonly growing?: () => Growing | null;
+  /** Begins to make a tool, or gives the one that is under way. The answer comes at once, and `growing` tells the rest. */
+  readonly grow?: (wish: GrowthWish) => Growing;
+  /** Ends the work that is under way. What the engine has kept is used the next time. */
+  readonly stopGrowing?: () => Promise<Growing | null>;
   /** How the channel to the owner's messenger stands, in one word. It opens no connection. */
   readonly channelState?: () => Promise<ChannelState>;
   /** A person pins a skill, puts it away or brings it back. A refusal is an error with the code of the curator. */
@@ -899,6 +919,12 @@ export interface Ports {
     written: readonly string[],
     signal: AbortSignal,
   ) => Promise<readonly FileChange[]>;
+  /** In which order a person reads these changes. The first question makes the index of the project, so it can take a while. */
+  readonly order?: (
+    run: Run,
+    files: readonly FileChange[],
+    signal: AbortSignal,
+  ) => Promise<OrderView>;
   /** Only a person at a terminal may allow what this run asks for. A script can sign in here, because it can read a code. */
   readonly needsTerminal: (run: Run) => boolean;
   /** How the program is called in a terminal, for the lines that the page offers to copy. */

@@ -42,6 +42,8 @@ export const NETWORK_ROWS: readonly NetworkRow[] = [
     id: "tool_servers",
     files: [
       "packages/mcp/src/connection.ts",
+      // Through the proxy of a company, if the person has written one down.
+      "packages/cli/src/work/company-fetch.ts",
       // Where the person has signed in, the kernel carries the messages, because it alone has the token.
       "crates/harness-kernel/src/provider/transport.rs",
     ],
@@ -53,7 +55,7 @@ export const NETWORK_ROWS: readonly NetworkRow[] = [
   {
     // It asks the server and the place that gives its tokens, and waits on this computer for the page to come back.
     id: "tool_server_sign_in",
-    files: ["packages/mcp/src/sign-in.ts"],
+    files: ["packages/mcp/src/sign-in.ts", "packages/cli/src/work/company-fetch.ts"],
     setting: "mcp signin",
     default: "by_command",
     reach: "tool_server",

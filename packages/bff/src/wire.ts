@@ -10,11 +10,13 @@ import type {
   ProposalPage,
   UnreadableProposal,
 } from "@harness/protocol";
+import type { MadeFile } from "@harness/tools";
 import type { ModelsNow } from "./models-now.ts";
 import type { PhoneStanding } from "./phone-wire.ts";
-import type { SiteMemoryProblem, SiteModelView, SiteProviderView } from "./ports.ts";
+import type { SiteAlias, SiteMemoryProblem, SiteModelView, SiteProviderView } from "./ports.ts";
 
 export * from "./channel-wire.ts";
+export * from "./grow-wire.ts";
 export * from "./phone-wire.ts";
 
 export const API_VERSION = 1;
@@ -165,6 +167,13 @@ export interface UnreadWords {
  */
 export type ListedRun = MethodResults["run.list"]["runs"][number] & {
   readonly is_account: boolean;
+  /** The name that the person gave its conversation (null when none). */
+  readonly conversation: string | null;
+};
+
+/** A place in a conversation where the words were found, with the name of the conversation. */
+export type NamedHit = MethodResults["ledger.session_search"]["items"][number] & {
+  readonly conversation: string | null;
 };
 
 /** Runs, the newest first. The goal of each is its beginning. With `has_more` there are older ones that are not here. */
@@ -177,12 +186,12 @@ export interface RunList {
   readonly next_cursor: string | null;
 }
 
-/** Sessions, the last changed first. */
 /** A conversation as the list and the head show it: its record, and the name that the person gave it (null when none). */
 export type NamedSession = MethodResults["ledger.session_list"]["sessions"][number] & {
   readonly name: string | null;
 };
 
+/** Sessions, the last changed first. */
 export interface SessionList {
   readonly sessions: readonly NamedSession[];
   readonly has_more: boolean;
@@ -254,6 +263,27 @@ export interface DiffView {
   readonly revision: string;
   /** The last event of the run when the files were read. */
   readonly seq: number;
+}
+
+/** In which order a person reads the changes of a run: what other files use comes first, and what a program has written comes last. */
+export interface OrderView {
+  readonly files: readonly {
+    readonly path: string;
+    readonly place: "used" | "alone" | "made";
+    /** So many other files use it, or used it before the change. Null when nobody could say. */
+    readonly users: number | null;
+  }[];
+  /** Why the index of the code did not say it of all of them, or null. */
+  readonly unknown: string | null;
+}
+
+/** The files that a run itself wrote, as its record names them: what a command wrote is not among them. */
+export interface MadeView {
+  readonly run_id: string;
+  /** `hidden`: it holds secrets by its name, so the page does not open it. */
+  readonly files: readonly (MadeFile & { readonly hidden: boolean })[];
+  /** So many more were written, and nobody looked at them. */
+  readonly more: number;
 }
 
 /** One folder of a project. A link is named and never followed, and a file that holds secrets by its name is `hidden`: nobody reads it. */
@@ -470,6 +500,9 @@ export interface ModelsView {
   readonly providers: readonly ProviderView[];
   readonly routing: unknown;
   readonly ask_ports: readonly number[];
+  /** The second names of the models. They are given in the terminal. */
+  readonly aliases: readonly SiteAlias[];
+  readonly aliases_problem: string | null;
 }
 
 export { evolutionPausesOf, type MonthMoney } from "./evolution-pause.ts";

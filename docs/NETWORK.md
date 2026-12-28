@@ -20,7 +20,7 @@ Each part of the harness that can connect to an address or lets somebody in: wha
 - **In a new profile:** Off, until you set it up
 - **How to switch it off:** Take the server out on the page of the tool servers.
 - **Setting:** `config/mcp.json`
-- **Code:** `packages/mcp/src/connection.ts`, `crates/harness-kernel/src/provider/transport.rs`
+- **Code:** `packages/mcp/src/connection.ts`, `packages/cli/src/work/company-fetch.ts`, `crates/harness-kernel/src/provider/transport.rs`
 
 ## Sign-in at a tool server
 
@@ -29,7 +29,7 @@ Each part of the harness that can connect to an address or lets somebody in: wha
 - **In a new profile:** Only while its command runs
 - **How to switch it off:** Do not run the command. What it has kept goes with `mcp signout`.
 - **Setting:** `mcp signin`
-- **Code:** `packages/mcp/src/sign-in.ts`
+- **Code:** `packages/mcp/src/sign-in.ts`, `packages/cli/src/work/company-fetch.ts`
 
 ## Tool servers that are a program
 
@@ -52,7 +52,7 @@ Each part of the harness that can connect to an address or lets somebody in: wha
 ## Steps of a run for your own collector (OTLP)
 
 - **Connects to:** The collector that you have set
-- **What it sends:** Only numbers, times and hashes of one run, and only after your yes to that run in the terminal. No text of yours, no name of a file and no key.
+- **What it sends:** Only numbers, times and hashes of one run, and only after your yes to that run in the terminal. No text of yours and no name of a file. A key goes along only when you have named one for this collector.
 - **In a new profile:** Off, until you set it up
 - **How to switch it off:** Take the address out of the telemetry file.
 - **Setting:** `config/telemetry.json`

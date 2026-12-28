@@ -45,6 +45,10 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
   ["instructions", () => import("./commands/instructions.ts")],
   ["import, import home", () => import("./commands/import.ts")],
   ["hooks, hooks approve, hooks withdraw", () => import("./commands/hooks.ts")],
+  [
+    "folders, folders allow, folders refuse, folders withdraw",
+    () => import("./commands/folders.ts"),
+  ],
   ["external, external on, external off", () => import("./commands/external.ts")],
   ["gateway", () => import("./commands/gateway.ts")],
   ["gateway whatsapp", () => import("./commands/gateway-whatsapp.ts")],
@@ -68,6 +72,7 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
     () => import("./commands/models.ts"),
   ],
   ["servers add, servers remove", () => import("./commands/servers.ts")],
+  ["servers import", () => import("./commands/servers-import.ts")],
   ["models add", () => import("./commands/models-add.ts")],
   ["models check", () => import("./commands/models-check.ts")],
   ["models prices", () => import("./commands/models-prices.ts")],
@@ -109,7 +114,7 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
   ["eval experiment", () => import("./commands/experiment.ts")],
   ["eval pilot", () => import("./commands/pilot.ts")],
   ["doctor", () => import("./commands/doctor.ts")],
-  ["rules, rules check", () => import("./commands/rules.ts")],
+  ["rules, rules allow, rules check, rules withdraw", () => import("./commands/rules.ts")],
   [
     "skills, skills list, skills lock, skills unlock, skills archive, skills restore",
     () => import("./commands/skills.ts"),
@@ -122,6 +127,7 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
   ["report", () => import("./commands/report.ts")],
   ["demo", () => import("./commands/demo.ts")],
   ["evolve critic", () => import("./commands/critic.ts")],
+  ["evolve writer", () => import("./commands/writer.ts")],
   ["grow", () => import("./grow/grow.ts")],
 ];
 

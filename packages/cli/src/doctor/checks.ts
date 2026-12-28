@@ -379,16 +379,36 @@ async function networkAnswer({ env, kernel, isReport }: Around): Promise<Answer 
   } catch (error) {
     return limited(
       "network.wrong",
-      `${messageOf(error)}. Until then no provider elsewhere, no page and no search is asked`,
+      `${messageOf(error)}. Until then no provider elsewhere, no page, no search and no tool server elsewhere is asked`,
       `correct ${NETWORK_FILE} in the app folder, or take it away`,
     );
   }
-  const { proxy, ca } = company;
+  const { proxy, passwordKey, ca } = company;
   if (proxy !== undefined) {
     const at = isReport ? "" : ` ${proxy.host}:${proxy.port}`;
     const also = ca === undefined ? "" : ", and its certificates count too";
-    const what = "providers, pages, searches and the radar";
-    return ok("network.proxy", `${what} go through your proxy${at}${also}`);
+    if (passwordKey !== undefined) {
+      const key = kernel.hasHome
+        ? await (await kernel.system()).call("trust.secret_status", { name: passwordKey })
+        : null;
+      // The kernel asks no program for it, because every request would wait for that.
+      if (key?.is_set !== true || key.from_command === true)
+        return limited(
+          "network.key",
+          "your proxy wants a password, and the key that password_key names is not stored. Until then no provider elsewhere is asked",
+          `${BRAND.command} key set NAME, with that name`,
+        );
+      return ok(
+        "network.password",
+        `requests to providers go through your proxy${at} with its password${also}. Pages, searches, the radar and tool servers without a sign-in do not, because only the kernel has it`,
+      );
+    }
+    const what = "providers, pages, searches, the radar and tool servers with an address";
+    const names =
+      proxy.takesNames === true
+        ? ". A page whose name is unknown here is looked up there, so nobody here judges its address"
+        : "";
+    return ok("network.proxy", `${what} go through your proxy${at}${also}${names}`);
   }
   const named = proxyVariables(env);
   if (named.length > 0)
@@ -487,6 +507,8 @@ async function answerOf(
   try {
     const { stdout } = await run(program, [...words], {
       timeout: WAIT_MS,
+      // Only a question was asked, and one that hears no friendly word would hold up all the others.
+      killSignal: "SIGKILL",
       signal,
       // A program for a short question gets nothing of the environment but the places of programs.
       env: { PATH: env.PATH ?? "/usr/bin:/bin", HOME: env.HOME ?? "/" },

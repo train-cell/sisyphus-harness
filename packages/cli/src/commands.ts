@@ -30,6 +30,7 @@ import { doctor } from "./commands/doctor.ts";
 import { evalExperiment } from "./commands/experiment.ts";
 import { external, externalOff, externalOn } from "./commands/external.ts";
 import { flags, flagsSet } from "./commands/flags.ts";
+import { folders, foldersAllow, foldersRefuse, foldersWithdraw } from "./commands/folders.ts";
 import { fork } from "./commands/fork.ts";
 import { gateway } from "./commands/gateway.ts";
 import { gatewayHook, gatewayHooks, gatewayUnhook } from "./commands/gateway-hooks.ts";
@@ -78,10 +79,11 @@ import { resume } from "./commands/resume.ts";
 import { review } from "./commands/review.ts";
 import { rewind } from "./commands/rewind.ts";
 import { rollback } from "./commands/rollback.ts";
-import { rules, rulesCheck } from "./commands/rules.ts";
+import { rules, rulesAllow, rulesCheck, rulesWithdraw } from "./commands/rules.ts";
 import { run, workOn } from "./commands/run.ts";
 import { sandbox, sandboxClose, sandboxOpen } from "./commands/sandbox.ts";
 import { serversAdd, serversRemove } from "./commands/servers.ts";
+import { serversImport } from "./commands/servers-import.ts";
 import { serversList } from "./commands/servers-list.ts";
 import { sessions } from "./commands/sessions.ts";
 import { sessionsArchive } from "./commands/sessions-archive.ts";
@@ -104,6 +106,7 @@ import { traceExport } from "./commands/trace.ts";
 import { watch } from "./commands/watch.ts";
 import { watchFiles } from "./commands/watch-files.ts";
 import { web } from "./commands/web.ts";
+import { evolveWriter } from "./commands/writer.ts";
 import { grow } from "./grow/grow.ts";
 import { EVOLVING } from "./history/commands.ts";
 import { OVERLAY } from "./overlay/commands.ts";
@@ -156,6 +159,10 @@ export const COMMANDS: readonly Command[] = [
   agents,
   agentsApprove,
   agentsWithdraw,
+  folders,
+  foldersAllow,
+  foldersRefuse,
+  foldersWithdraw,
   pluginLook,
   pluginGet,
   pluginUpdates,
@@ -205,6 +212,7 @@ export const COMMANDS: readonly Command[] = [
   placesList,
   placesRemove,
   serversAdd,
+  serversImport,
   serversRemove,
   models,
   modelsFind,
@@ -250,7 +258,9 @@ export const COMMANDS: readonly Command[] = [
   evalExperiment,
   evalPilot,
   rules,
+  rulesAllow,
   rulesCheck,
+  rulesWithdraw,
   skills,
   skillsList,
   skillsLock,
@@ -266,4 +276,5 @@ export const COMMANDS: readonly Command[] = [
   demo,
   workOn,
   evolveCritic,
+  evolveWriter,
 ];

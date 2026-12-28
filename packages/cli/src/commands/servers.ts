@@ -103,7 +103,7 @@ async function remove({ given, output, kernel }: Invocation): Promise<ExitCode> 
  * A server that the check refuses, or a name that is there already, is a request that is not right: exit 2 with the reason. The reasons
  * name what is wrong, a variable or a part of the address, and the tests hold that no value of a credential is among them.
  */
-function asRequest(error: unknown, name: string, file: string): unknown {
+export function asRequest(error: unknown, name: string, file: string): unknown {
   const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown };
   if (code === "ERR_MCP_SETTINGS" && typeof message === "string") return new UsageError(message);
   if (code === "ERR_EXISTS")

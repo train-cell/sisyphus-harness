@@ -29,7 +29,7 @@ node docs/guides/programs/first.ts ~/my-project "Τι κάνει αυτό το p
 ```
 
 Copy one of them and change it. A program outside of the checkout names the client by its path: in TypeScript with
-`import { KernelClient } from "/path/to/checkout/packages/protocol/src/index.ts"` (Node 26 reads it as it is), in Python with
+`import { KernelClient } from "/path/to/checkout/packages/protocol/src/index.ts"` (Node 26, which [this project needs](../../package.json), reads it as it is), in Python with
 `PYTHONPATH=/path/to/checkout/python`. The two clients follow the kernel of their own checkout. A kernel that speaks another version of the protocol refuses them and says so.
 
 ## The six steps

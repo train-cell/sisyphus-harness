@@ -16,6 +16,7 @@ import { Checks } from "./checks.tsx";
 import { type Followed, useDiff } from "./data.ts";
 import { useDeciding } from "./decide.ts";
 import { Details } from "./details.tsx";
+import { Made } from "./made.tsx";
 import { endOf, yoursOf } from "./proof.ts";
 import { Questions } from "./question.tsx";
 import { goneRunOf } from "./states.ts";
@@ -102,7 +103,12 @@ export function useRunParts(given: Given) {
             {diff.data !== undefined && <Count of={diff.data.files.length} />}
           </>
         ),
-        content: <Changes diff={diff} run={run} />,
+        content: (
+          <div className="space-y-6">
+            <Made runId={run.run_id} files={followed.files} />
+            <Changes diff={diff} run={run} />
+          </div>
+        ),
       },
       {
         name: "checks",

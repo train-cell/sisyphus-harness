@@ -44,7 +44,7 @@ import { askedWay, needsParts, WAY_HELP, WAY_OPTIONS, wayText } from "../team/wa
 import { endOf } from "../work/again.ts";
 import { aimOf, readAim, writeAim } from "../work/aim.ts";
 import { readAnswerSchema } from "../work/answer-schema.ts";
-import { takenBackIn } from "../work/attend.ts";
+import { sittingIn, takenBackIn } from "../work/attend.ts";
 import { BATCH_HELP, BATCH_OPTIONS, runBatch } from "../work/batch.ts";
 import {
   type AnswerFile,
@@ -66,7 +66,7 @@ import {
   timeoutIn,
   withTimeLimit,
 } from "../work/budget.ts";
-import { checksFor, testCommandOf } from "../work/checks.ts";
+import { checksFor } from "../work/checks.ts";
 import { chooseProject } from "../work/choose.ts";
 import { goalIn, kindsOf, MODE_HELP, type Mode, modeOf, TOOLS_HELP } from "../work/contract.ts";
 import { dropCopy, dropFilled, leftOut } from "../work/copy.ts";
@@ -74,6 +74,8 @@ import { aroundIn, getReady } from "../work/copy-command.ts";
 import { WORKER } from "../work/detach.ts";
 import { effortIn, effortNote } from "../work/effort.ts";
 import { type AllOff, flagsFor, isOn } from "../work/flags.ts";
+import { askFolder, isOff, testsFor, withoutTests } from "../work/folder-gate.ts";
+import { folderWordsOf } from "../work/folder-words.ts";
 import { type Followed, follow, mustGiveRight } from "../work/follow.ts";
 import { goOn, patienceOf, WORKING_HELP, WORKING_NUMBERS, WORKING_OPTIONS } from "../work/go-on.ts";
 import { takenBack } from "../work/learn.ts";
@@ -87,6 +89,7 @@ import { announced, bytesOf, chooseForRun, routedOf } from "../work/route.ts";
 import { sameModel } from "../work/same-model.ts";
 import { SET_HELP, setIn } from "../work/set-once.ts";
 import { AT_HOME, heldIn, homeEnds, keepsHome, staysHere, storyOf } from "../work/story.ts";
+import { keepStyle, readStyle, STYLES_FOLDER } from "../work/style.ts";
 import { readSearchFile } from "../work/web.ts";
 import { resume } from "./resume.ts";
 
@@ -108,6 +111,7 @@ export const run: Command = {
     "no-check": { type: "boolean" },
     until: { type: "string", multiple: true },
     goal: { type: "string" },
+    style: { type: "string" },
     timeout: { type: "string" },
     scope: { type: "string", multiple: true },
     continue: { type: "boolean", short: "c" },
@@ -157,6 +161,8 @@ ${SET_HELP}
 ${UNTIL_HELP}
   --goal WORDS        a goal that stands beside this task and every later one of the conversation, until you end it with goal --done or
                       goal --drop. The model says at the end of each task how far it is
+  --style NAME        the form of the answers in this conversation, now and later: short, explaining, teaching, none, or one of your own in
+                      ${STYLES_FOLDER}
   --scope PATH        only this file or folder may change. Can be given more than once
 ${BUDGET_HELP}
   --timeout MINUTES   the run ends when this time is over: its receipt is written, and the exit code is 5. Not with --max-minutes
@@ -306,6 +312,8 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const aim = goalTyped === undefined ? null : aimOf(goalTyped);
   // A goal that cannot be read is said before anything begins. A new one takes its place.
   if (before !== null && aim === null) await readAim(kernel.appHome, before.tree.sessionId);
+  const style = textOf(given, "style");
+  if (style !== undefined) await readStyle(kernel.appHome, style);
   const isUnchecked = given.options["no-check"] === true;
   if (isUnchecked && (until !== null || given.options.check !== undefined))
     throw new UsageError("--no-check goes neither with --check nor with --until");
@@ -327,6 +335,36 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...base,
     ref: before === null ? base.ref : before.contract.project,
   };
+  const named = wordsOf(given.options.check);
+  const wider = EFFORTS[preference].widerChecks;
+  // The person speaks about the folder that they know, also when the task works in a copy of it.
+  const home = before?.home ?? found.ref.root;
+  const checksIn = async (root: string): Promise<AcceptanceCheck[]> => {
+    if (isUnchecked) return checksFor(mode, [], null);
+    const tests = await testsFor(kernel.appHome, home, root);
+    const isRefused = tests === null && (await isOff(kernel.appHome, home));
+    if (until !== null)
+      return untilChecks(
+        named,
+        until,
+        tests,
+        isRefused ? folderWordsOf(look.language).untilTests : undefined,
+      );
+    if (before !== null && named.length === 0 && mode === modeIn(before)) {
+      const { acceptance_checks: same } = before.contract;
+      const left = isRefused ? withoutTests(same) : same;
+      if (left.length > 0) return [...left];
+    }
+    return checksFor(mode, named, tests, wider);
+  };
+  // Before anybody is paid and before anything of the folder starts.
+  const asked = await askFolder({
+    ...{ appHome: kernel.appHome, root: home, mode, checks: await checksIn(kept.ref.root) },
+    sitting: sittingIn(invocation, { endText: () => undefined }),
+    ...{ language: look.language, signal: io.interrupted },
+    note: (text) => output.note(look.warn(hung(`! ${text}`, look.width))),
+  });
+  if (asked === "left") throw new Interrupted(folderWordsOf(look.language).nothingBegun);
   // Whoever this conversation began with can be somebody else now. The person decides about that before anybody chooses.
   const again =
     before === null || before.model === null || wanted !== undefined
@@ -395,16 +433,6 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...{ rows, preference, changes: mode !== "plan" },
     contract: { project: kept.ref, editable_scope: [...places] },
   });
-  const named = wordsOf(given.options.check);
-  const wider = EFFORTS[preference].widerChecks;
-  const checksIn = async (root: string): Promise<AcceptanceCheck[]> => {
-    if (isUnchecked) return checksFor(mode, [], null);
-    const tests = await testCommandOf(root);
-    if (until !== null) return untilChecks(named, until, tests);
-    if (before !== null && named.length === 0 && mode === modeIn(before))
-      return before.contract.acceptance_checks;
-    return checksFor(mode, named, tests, wider);
-  };
   const foreseen = await checksIn(kept.ref.root);
   const all = await withOutside(cast, {
     ...{ appHome: kernel.appHome, rows, modelId: model.info.id, localOnly, note },
@@ -443,7 +471,6 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     (mode === "worktree" &&
       before?.hasCopy !== true &&
       (before === null || before.isFork || modeIn(before) !== "worktree"));
-  const home = before?.home ?? found.ref.root;
   const tree = before?.tree ?? brought?.tree;
   const made = needsCopy
     ? await fullCopy(
@@ -530,6 +557,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const { grant } = begun;
   // The conversation can be a new one, so its goal is written when it has its ID, and before anybody works.
   if (aim !== null) await writeAim(kernel.appHome, grant.run.session_id, aim);
+  if (style !== undefined) await keepStyle(kernel.appHome, grant.run.session_id, style);
   const job: Job = {
     ...begun,
     model: model.name,

@@ -14,6 +14,7 @@ import { formText } from "../show/form.ts";
 import { jobLine } from "../show/job.ts";
 import { duration } from "../show/look.ts";
 import { lastNear, nearIn, nearText } from "../show/near.ts";
+import { DARK, type Palette } from "../show/palette.ts";
 import type { Receipt } from "../show/receipt.ts";
 import { reviewLine } from "../show/reviewed.ts";
 import { changedSteps, STEPS, stepLine, stepsIn } from "../show/steps.ts";
@@ -73,8 +74,21 @@ export type Block = Base &
       }
     /** What a command has said. */
     | { readonly kind: "page"; readonly title: string; readonly text: string }
+    /** What a command that the person runs with `!` prints. */
+    | {
+        readonly kind: "output";
+        text: string;
+        /** So many letters before the text are not here any more. */
+        cut: number;
+        /** How it ended. Null while it works. */
+        head: string | null;
+        tone: Tone;
+      }
   );
 type Call = Extract<Block, { kind: "call" }>;
+type Printed = Extract<Block, { kind: "output" }>;
+/** A command can print without an end. So much of the end of it stays on the screen; the record has all of it. */
+const MOST_PRINTED = 60_000;
 type NewBlock = Block extends infer B ? (B extends Block ? Omit<B, "id" | "rev"> : never) : never;
 
 export interface Waiting {
@@ -117,6 +131,9 @@ const nothingYet = (): Spent => ({
   isCostKnown: true,
   isCounted: true,
 });
+
+/** What `activity` says from the request of a turn to the first word of its answer. */
+export const WAITS_FOR_MODEL = "waits for the model";
 
 export class View {
   readonly blocks: Block[] = [];
@@ -215,6 +232,8 @@ export class View {
 
   /** How much the lines tell: see `/details`. The screen draws again when it changes. */
   details: Details = "less";
+  /** The colors, or null for none: see `/theme`. */
+  palette: Palette | null = DARK;
   /** The keys of vim in the line for words: see `/vim`. */
   vim = false;
   /** The person wants guesses of what comes next: see `/guess`. */
@@ -229,6 +248,40 @@ export class View {
     this.#closeText();
     this.#add({ kind: "note", tone, text });
     this.onChange();
+  }
+
+  /** A command of the person prints. The block for it is there with the first lines, or with the end of the command. */
+  printing(): { lines(more: string, cut?: number): void; ends(head: string, tone: Tone): void } {
+    let block: Printed | null = null;
+    const open = (): Printed => {
+      this.#closeText();
+      block ??= this.#add({
+        kind: "output",
+        text: "",
+        cut: 0,
+        head: null,
+        tone: "quiet",
+      }) as Printed;
+      block.rev += 1;
+      return block;
+    };
+    return {
+      lines: (more, cut = 0) => {
+        const here = open();
+        here.cut += cut;
+        const text = here.text + more;
+        const over = text.length - MOST_PRINTED;
+        // Cut at the end of a line, and a long time from now again.
+        const from = over <= 0 ? 0 : text.indexOf("\n", over + MOST_PRINTED / 4) + 1;
+        here.text = text.slice(from);
+        here.cut += from;
+        this.onChange();
+      },
+      ends: (head, tone) => {
+        Object.assign(open(), { head, tone });
+        this.onChange();
+      },
+    };
   }
 
   /** Another model goes on with the task. */
@@ -355,7 +408,7 @@ export class View {
         break;
       case "request":
         this.spent.turns = Number(payload.turn);
-        this.#activity = "waits for the model";
+        this.#activity = WAITS_FOR_MODEL;
         break;
       case "answer":
         this.#answered(payload);

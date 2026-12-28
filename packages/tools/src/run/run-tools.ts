@@ -16,12 +16,12 @@ import type {
   ToolSpec,
   Values,
 } from "@harness/runtime";
-import { bashTool, type ShortenOutput } from "../core/bash-tool.ts";
+import { type AsJob, bashTool, type ShortenOutput } from "../core/bash-tool.ts";
 import { codeTool, SCRIPT_EFFECT, SCRIPT_LIMITS } from "../core/code-tool.ts";
-import { editTool, readTool, writeTool } from "../core/file-tools.ts";
+import { editTool, formattedTool, readTool, writeTool } from "../core/file-tools.ts";
 import { type CommitHands, commitsThrough } from "../core/git-commit.ts";
 import { type JobWatching, jobTool } from "../core/job-tool.ts";
-import { BASH, CODE, CORE, READ, TOOL_SEARCH } from "../core/names.ts";
+import { BASH, CODE, CORE, FORMATTED, READ, TOOL_SEARCH } from "../core/names.ts";
 import { runStatusTool } from "../core/run-status.ts";
 import type { ScriptLimits } from "../core/sandbox.ts";
 import { ShownLines } from "../core/shown-lines.ts";
@@ -30,6 +30,7 @@ import { ToolError } from "../errors.ts";
 import type { DocumentReader } from "../files/document.ts";
 import { type EditFormat, lineNumbers } from "../files/edit-format.ts";
 import type { EditWatch } from "../files/edit-watch.ts";
+import { AfterEdit, type Formatters } from "../files/formatter.ts";
 import type { PictureMaker } from "../files/picture.ts";
 import type { ToolRegistry } from "../registry.ts";
 import { ALL_OFF, TOOL_FLAGS, type ToolSettings } from "../settings.ts";
@@ -61,6 +62,11 @@ export interface RunToolsOptions extends PipelineOptions {
   readonly scriptLimits?: Partial<ScriptLimits>;
   /** Watches a background job for words, for the lines that come to the model between its calls. Without it the job cannot be watched. */
   readonly jobWatch?: JobWatching;
+  /** The command of the person that formats a kind of file after each edit of one. */
+  readonly formatters?: Formatters;
+  readonly formatSeconds?: number;
+  /** How a command in the foreground runs: for a person who looks on. Absent: as the settings say (`longCommands`). */
+  readonly commandsAsJobs?: AsJob;
 }
 
 const INSIDE_LIMITS: InsideLimits = { calls: 200, width: 4 };
@@ -82,6 +88,9 @@ export class RunTools implements ToolHost, ToolGate {
   readonly #undone = new Set<string>();
   readonly #settings: ToolSettings;
   #scripts = 0;
+  #wentOn = 0;
+  readonly #afterEdit: AfterEdit | null;
+  readonly #formatted: Tool;
   /** Null until the first request. */
   #shortlisted: readonly string[] | null = null;
 
@@ -93,13 +102,22 @@ export class RunTools implements ToolHost, ToolGate {
     const changes = contract.mode !== "plan";
     // What `read` showed of each version of a file in this run: `write` replaces a file only when all of it was shown.
     const reads = new ShownLines();
-    const bash = bashTool(kernel, settings.outputBytes, options.shorten);
+    const { formatters } = options;
+    this.#afterEdit =
+      formatters === undefined ? null : new AfterEdit(formatters, options.formatSeconds);
+    this.#formatted = formattedTool(format, options.watch, reads);
+    const bash = bashTool(
+      kernel,
+      settings.outputBytes,
+      options.shorten,
+      options.commandsAsJobs ?? (settings.longCommands ? "may go on" : undefined),
+    );
     registry.replace(CORE, [
       readTool(kernel, format, settings.outputBytes, options, reads),
       editTool(format, options.watch, options.documents !== undefined, reads),
       writeTool(options.watch, reads),
       {
-        ...(options.commits === undefined ? bash : commitsThrough(bash, options.commits)),
+        ...(options.commits === undefined ? bash : commitsThrough(bash, options.commits, kernel)),
         changes,
       },
       runStatusTool(kernel),
@@ -130,10 +148,10 @@ export class RunTools implements ToolHost, ToolGate {
     const tool = this.#callers.get(name) ?? this.shelf.find(name);
     const prepared = await this.#pipeline.prepare(tool, call.values, "model", signal, call.callId);
     this.#waiting.set(call.values, prepared);
-    const { summary, effects, background, named } = prepared.action;
+    const { summary, effects, background, isAwaited, named } = prepared.action;
     return {
       ...{ summary: oneLine(summary, MAX_SUMMARY), effects },
-      ...(background === true ? { background } : {}),
+      ...(background === true && isAwaited !== true ? { background } : {}),
       ...(named === undefined ? {} : { named }),
     };
   }
@@ -153,25 +171,33 @@ export class RunTools implements ToolHost, ToolGate {
     }
     this.#waiting.delete(call.values);
     if (prepared.tool.name === CODE) this.#scripts += 1;
+    // An edit whose file cannot be looked at says so itself.
+    const edit = await this.#afterEdit
+      ?.stateBefore(prepared.tool, call.values, call.contract)
+      .catch(() => null); // intentionally ignored: see above
     const inside = new InsideCalls({
       pipeline: this.#pipeline,
       record: this.#record,
       limits: this.#limits,
-      find: (name) => this.shelf.find(name),
+      find: (name) =>
+        name === FORMATTED && edit != null ? this.#formatted : this.shelf.find(name),
       undone: this.#undone,
       parent: { turn: call.turn, callId: call.callId },
       signal,
     });
     const both = AbortSignal.any([signal, inside.stopped]);
     const mayCall = this.#callers.has(prepared.tool.name);
-    const { value: _data, ...outcome } = await this.#pipeline.act(
-      prepared,
-      both,
-      async (name, values, options) => {
-        if (!mayCall) throw new ToolError("ERR_TOOL_HOST", "this tool cannot call others", "none");
-        return inside.call(name, values, options);
-      },
-    );
+    const acted = await this.#pipeline.act(prepared, both, async (name, values, options) => {
+      if (!mayCall) throw new ToolError("ERR_TOOL_HOST", "this tool cannot call others", "none");
+      return inside.call(name, values, options);
+    });
+    const { value: _data, ...outcome } =
+      edit == null || !acted.ok || this.#afterEdit === null
+        ? acted
+        : await this.#afterEdit.after(edit, acted, (name, values) =>
+            inside.call(name, values, { reader: "script" }),
+          );
+    if (outcome.goesOn === true) this.#wentOn += 1;
     await inside.settled();
     const { broken, recordFailure, isFlooded } = inside;
     if (recordFailure !== null) throw recordFailure.error;
@@ -200,15 +226,21 @@ export class RunTools implements ToolHost, ToolGate {
   /**
    * The command that the person typed with `!` (M1.9): the tool `bash` as a call of the model has it, with the same sandbox, rules, hooks and
    * questions. No model asks for it, and its outcome is what the person reads. A run with no right to `bash` refuses it, as it refuses the model.
+   * `says` hears the lines that it prints while it works, when commands run as jobs here (`commandsAsJobs`).
    */
-  async ofPerson(values: Values, signal: AbortSignal): Promise<ToolOutcome> {
+  async ofPerson(
+    values: Values,
+    signal: AbortSignal,
+    says?: (lines: string) => void,
+  ): Promise<ToolOutcome> {
     try {
       const prepared = await this.#pipeline.prepare(this.shelf.find(BASH), values, "model", signal);
       const decision = await this.#pipeline.judge(prepared, signal);
       if (!decision.allow) return { ok: false, code: decision.code, text: decision.reason };
-      const { value: _data, ...outcome } = await this.#pipeline.act(prepared, signal, async () => {
+      const alone = async () => {
         throw new ToolError("ERR_TOOL_HOST", "this tool cannot call others", "none");
-      });
+      };
+      const { value: _data, ...outcome } = await this.#pipeline.act(prepared, signal, alone, says);
       return outcome;
     } catch (error) {
       // A refusal before the command began has done nothing. The person reads it on the screen, as the model reads its own.
@@ -253,12 +285,13 @@ export class RunTools implements ToolHost, ToolGate {
 
   /** How often each flag of the tools has changed the run. */
   uses(): Readonly<Record<string, number>> {
-    const { code_mode, deferral, shortlist } = TOOL_FLAGS;
+    const { code_mode, deferral, long_commands, shortlist } = TOOL_FLAGS;
     const times = [
       [code_mode.flag_id, this.#scripts],
       // The list of the prompt was made once. It is another one only when something is left out of it.
       [deferral.flag_id, this.#settings.deferral && this.shelf.deferred().length > 0 ? 1 : 0],
       [shortlist.flag_id, this.shortlisted.length > 0 ? 1 : 0],
+      [long_commands.flag_id, this.#wentOn],
     ] as const;
     return Object.fromEntries(times.filter(([, count]) => count > 0));
   }

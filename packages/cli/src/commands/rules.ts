@@ -1,18 +1,30 @@
-/** `rules` and `rules check`: whether a file of permission rules is right, and which rule a command would meet (plan §6.2, H12). It changes nothing. */
+/**
+ * `rules` and what stands below it (plan §6.2, H12): whether a file of permission rules is right, which rule a command would meet, and a yes for
+ * commands of one kind, which is a rule too.
+ */
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { BRAND } from "@harness/protocol";
 import { oneLine } from "@harness/tools/text";
 import { textOf } from "../arguments.ts";
+import { askYes } from "../ask.ts";
 import type { Command, Invocation } from "../command.ts";
-import { UsageError } from "../errors.ts";
+import { PersonNeeded, UsageError } from "../errors.ts";
 import { EXIT } from "../exit.ts";
+import { hasPerson } from "../io.ts";
 import { hung, type Look, table } from "../show/look.ts";
+import { rowsText } from "../show/question.ts";
+import {
+  draftRule,
+  RULES_FILE as FILE,
+  keepDraft,
+  type RulePlace,
+  withdrawRule,
+} from "../work/always.ts";
+import { alwaysWordsOf } from "../work/always-words.ts";
 import { modeOf } from "../work/contract.ts";
 import { projectAt } from "../work/project.ts";
 import { askRules, type RulesSaid, type Verdict } from "../work/rule-room.ts";
-
-const FILE = "config/rules.toml";
 
 export const rules: Command = {
   name: "rules",
@@ -83,6 +95,52 @@ The exit code is 0 when the file is right, whatever it says about a command, and
     return said.problem === null ? EXIT.success : EXIT.failedCheck;
   },
 };
+
+export const rulesAllow: Command = {
+  name: "rules allow",
+  places: ["COMMAND"],
+  options: { project: { type: "string", short: "C" } },
+  summary: "allow commands like this one from now on, after you have seen the rule",
+  help: `COMMAND is one command in quotes, as "make docs". It shows the rule that it would write into your ${FILE}, and asks. Such a rule counts in every
+project of yours, in tasks that may change files, and what it allows still runs in the sandbox. What only you may allow each time, such as a
+push, still asks you. The same yes is there while a task asks: the answer a. Only you can say it, so it needs a terminal.
+
+  -C, --project DIR   the project in which the command is judged (the folder you are in)`,
+  async run(invocation) {
+    const { given, io, output, look } = invocation;
+    const words = alwaysWordsOf(look.language);
+    const place = placeOf(invocation, textOf(given, "project"));
+    const draft = await draftRule(place, (given.places[0] ?? "").trim());
+    output.note(rowsText(draft.asked.rows, look));
+    if (!hasPerson(io)) throw new PersonNeeded(words.needsTerminal);
+    if (!(await askYes(io, draft.asked.title, words.unchanged)))
+      throw new PersonNeeded(words.unchanged);
+    await keepDraft(place, draft);
+    output.result({ id: draft.id, allows: draft.kind }, () => words.kept(draft.kind, draft.id));
+    return EXIT.success;
+  },
+};
+
+export const rulesWithdraw: Command = {
+  name: "rules withdraw",
+  places: ["ID"],
+  options: {},
+  summary: "take a yes for commands of one kind back, so that they ask you again",
+  help: `ID is the name of the rule, as \`${BRAND.command} rules\` lists it. Only a rule that came from your yes goes away like this. One that you have written
+yourself stays yours: edit ${FILE} for it.`,
+  async run(invocation) {
+    const { given, output, look } = invocation;
+    const id = given.places[0] ?? "";
+    await withdrawRule(placeOf(invocation, undefined), id);
+    output.result({ id, withdrawn: true }, () => alwaysWordsOf(look.language).takenBack(id));
+    return EXIT.success;
+  },
+};
+
+const placeOf = ({ io, kernel, look }: Invocation, project: string | undefined): RulePlace => ({
+  ...{ appHome: kernel.appHome, env: io.env, folder: resolve(io.cwd, project ?? ".") },
+  ...{ language: look.language, signal: io.interrupted },
+});
 
 const WORDS = { allow: "allowed", ask: "asked about", deny: "refused" } as const;
 

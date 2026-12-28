@@ -4,6 +4,7 @@
  */
 import { createHash } from "node:crypto";
 import { join } from "node:path";
+import type { Brought } from "@harness/acp";
 import {
   buildPrefix,
   ContextFlags,
@@ -110,11 +111,14 @@ import { askedByPerson, JOB_SURFACE } from "./begin.ts";
 import { browserOf } from "./browser.ts";
 import { CommandChecks } from "./checks.ts";
 import { GitCommits } from "./commit.ts";
+import { companyFetch } from "./company-fetch.ts";
 import { runContext } from "./context.ts";
 import { documents } from "./documents.ts";
 import { outputFilters } from "./filters.ts";
 import { EVERY_MODEL, flagsFor, isOn, WHATSAPP } from "./flags.ts";
+import type { FolderWord } from "./folder-gate.ts";
 import { FolderRules } from "./folder-rules.ts";
+import { formattersIn } from "./formatters.ts";
 import { RunHosts } from "./hosts.ts";
 import { inputCheck } from "./input-check.ts";
 import { scheduleDesk } from "./job-wish.ts";
@@ -122,11 +126,12 @@ import type { LimitWaits } from "./limit-wait.ts";
 import { withLook } from "./look.ts";
 import { isCall } from "./named.ts";
 import { OwnTools } from "./own-tools.ts";
-import { type PersonaFile, personaOf } from "./persona.ts";
+import type { PersonaFile } from "./persona.ts";
 import { addPlaceTools } from "./place-tools.ts";
 import { fitted, type RunProfile, runProfile } from "./profile.ts";
 import { adapterOf, type KnownModel } from "./provider.ts";
 import { scopeOfRead } from "./read-scope.ts";
+import { mostRefusedCalls } from "./refused-calls.ts";
 import { PROMPT_VERSION } from "./route.ts";
 import { ruleWatch } from "./rules.ts";
 import { SCRATCH, sweepScratch } from "./scratch.ts";
@@ -134,6 +139,7 @@ import type { SetOnce } from "./set-once.ts";
 import { wayOfRun } from "./signed-in.ts";
 import { stepsDesk } from "./steps.ts";
 import { AT_HOME, type Setup, setupOfRun } from "./story.ts";
+import { mannerOf, type Style } from "./style.ts";
 import type { TaskServers } from "./task-servers.ts";
 import { Triage } from "./triage.ts";
 import { usedIn } from "./used.ts";
@@ -145,6 +151,8 @@ export interface WorkOptions {
   readonly snapshots?: boolean;
   /** False when the goal has words of somebody else, so that no `@` in it names a file. */
   readonly attachments?: boolean;
+  /** What the editor of the person has sent along with their words. */
+  readonly brought?: readonly Brought[];
   /** The servers of the whole task: which ones the person has switched off, and a handle to those that work. */
   readonly servers?: TaskServers;
   readonly grant: RunGrant;
@@ -157,8 +165,10 @@ export interface WorkOptions {
   readonly hookFolders: readonly string[];
   readonly asking: Pick<
     RunApproverOptions,
-    "owner" | "sitting" | "look" | "patienceMs" | "word" | "trial"
+    "owner" | "sitting" | "look" | "patienceMs" | "word" | "trial" | "always"
   >;
+  /** What the person has said about what the folder starts. Without it the tests of a folder do not run. */
+  readonly folder?: FolderWord;
   readonly note: (text: string) => void;
   /** Whether the task may wait for the end of a limit of its provider. Absent: it ends then, and nobody is asked. */
   readonly waits?: LimitWaits;
@@ -216,6 +226,8 @@ export interface WorkOptions {
    * and a job never set it, so they get no persona.
    */
   readonly persona?: PersonaFile;
+  /** The form of the answers that the person has chosen for this conversation (`style.ts`). Whoever gets no persona gets none either. */
+  readonly style?: Style | null;
 }
 
 interface RunHelpers extends HelperDesk, Beside {
@@ -289,15 +301,9 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const system = opened.add(await KernelClient.connect({ appHome, as: "system" }), close);
   const counter = new KernelCounter(system, model.info.id);
   // Read once, when the run starts: every request of the run carries the same persona, and a change counts from the next run.
-  const persona =
-    options.persona === undefined
-      ? null
-      : await personaOf(options.persona, (text) => sizeOf(counter, text));
-  if (persona?.kind === "unreadable") note(persona.reason);
-  if (persona?.kind === "given" && persona.cut)
-    note(
-      "the persona has more than 1,000 tokens for this model: the conversation reads only its first part",
-    );
+  const { persona, style = null } = options;
+  const spoken = await mannerOf({ persona, style }, (text) => sizeOf(counter, text));
+  for (const text of spoken.notes) note(text);
   const parts = opened.add(
     await RunParts.open({
       ...{ system, appHome, folder: options.parts, contract, modelId: model.info.id, note },
@@ -392,7 +398,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       // The contract says whether the run may, and it says so only for a run of a person (`begin`).
       calendar: contract.tool_classes.includes("cron")
         ? scheduleDesk({
-            ...{ system, run, model: model.name, note },
+            ...{ system, appHome, run, model: model.name, note },
             hasChannel: isOn(WHATSAPP.flag_id, EVERY_MODEL, rows),
           })
         : null,
@@ -486,6 +492,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     ...{ git, known: setup.instructions, note },
   });
   const reader = documents();
+  const formatters = await formattersIn(appHome);
   // The words of the run wait in its session, and the lines that a job of the run has with its words come to it from the same place.
   const watches = messages.watchesOf(run.run_id);
   const tools = new RunTools({
@@ -499,10 +506,11 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     editFormat: code.format(options.editFormat ?? profile.settings.edit_format),
     watch: code.watch,
     onFiles: (paths) => folderRules.saw(paths),
+    ...(formatters === null ? {} : { formatters }),
     ...(reader === undefined ? {} : { documents: reader }),
     ...(sees ? { pictures: preparePicture } : {}),
-    // A plan changes nothing, and in a trial nobody says yes.
-    ...(isTrial || contract.mode === "plan" ? {} : { commits: new GitCommits(root) }),
+    // In a trial nobody says yes. In a plan the kernel refuses a commit as every other change.
+    ...(isTrial ? {} : { commits: new GitCommits(root) }),
     ...(filters === null ? {} : { shorten: (stored, room) => filters.shorten(stored, room) }),
     ...(hooks === null ? {} : { hooks: toolHooks(hooks.hooks) }),
   });
@@ -518,9 +526,10 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       : options.from?.kind === "escalation"
         ? await wishOf(system, run.run_id)
         : "";
+  const brought = words === "" ? [] : (options.brought ?? []);
   const isAsked =
     options.attachments !== false &&
-    namesAnything(words, servers ?? undefined) &&
+    (brought.length > 0 || namesAnything(words, servers ?? undefined)) &&
     (isNew || !(await hasAttached(system, run)));
   const isWanted =
     isNew && !isCall(contract.goal) && isOn(SKILLS_FLAG.flag_id, model.info.id, rows);
@@ -548,7 +557,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       description,
       parameters,
     })),
-    ...(persona?.kind === "given" ? { persona: persona.text } : {}),
+    ...(spoken.text === null ? {} : { persona: spoken.text }),
     projectFiles: [
       ...wordsFor(options),
       ...(wish === null ? [] : [wish]),
@@ -620,6 +629,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     contract,
     kernel,
     approver,
+    ...(options.folder === undefined ? {} : { folder: options.folder.gate }),
     hasChanged: async () => ((await readGit(git))?.changed.length ?? 1) > 0,
     goal: await goalFor(store, system, contract, options.goal),
   });
@@ -681,7 +691,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
           tools.steering(
             withSteering(
               inputCheck({ flags, goal: contract.goal, root, kernel, signal }),
-              attachedSteering(isAsked ? words : null, {
+              attachedSteering(isAsked ? words : null, brought, {
                 ...{ root, git, signal, note, inbox: messages.inboxOf(run.run_id, watches) },
                 ...(servers === null ? {} : { servers }),
                 shows: (values, stop) => tools.shows(values, stop),
@@ -717,6 +727,10 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       ...settingsOf(profile.settings),
       maxToolOutputBytes: settings.outputBytes,
       sharedRetries: effort.sharedRetries,
+      // A trial goes on to its end, because the judge knows what each end of one means (`exam.rs` of the kernel).
+      ...(mayAllow(options.asking.sitting) || options.asking.patienceMs > 0 || isTrial
+        ? {}
+        : { maxRefusedCalls: mostRefusedCalls(rows) }),
       ...(setOnce?.parallelism === undefined ? {} : { parallelism: setOnce.parallelism }),
       ...(thinks === undefined ? {} : { effort: thinks }),
     },
@@ -904,6 +918,7 @@ async function startServers(
     ),
     homes: join(appHome, "run", "servers"),
     wayTo: wayOfRun({ system: judges.system, appHome, grant, note }),
+    send: companyFetch(appHome),
     off,
   });
   const isGone = ofTask?.add(all);

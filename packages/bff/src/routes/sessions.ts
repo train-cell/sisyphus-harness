@@ -2,7 +2,9 @@
  * Sessions: the list, one session, a new one, a message to it, and a stop of its run (plan Appendix C). The kernel keeps the sessions
  * in its ledger, which belongs to the system principal. A server without that connection, or without the port for a message, says so.
  */
+import { NO_MODEL } from "../accounts.ts";
 import { textIn } from "../body.ts";
+import { namesOf } from "../conversation-names.ts";
 import { ApiError, badRequest, notFound } from "../errors.ts";
 import { change, idOf, read, runFor } from "../kernel.ts";
 import { phoneSession } from "../phone-view.ts";
@@ -20,6 +22,8 @@ import { type App, answer, route, type Server } from "./web.ts";
 const MOST_LISTED = 500;
 const LONGEST_TEXT = 200_000;
 const LONGEST_NAME = 200;
+/** The longest name of a conversation, in letters. The terminal refuses a longer one as well (`MOST_LETTERS` in the names of the CLI). */
+const LONGEST_CONVERSATION_NAME = 60;
 
 export function sessionRoutes(app: App, server: Server): void {
   const projects = new ProjectNames();
@@ -37,12 +41,13 @@ export function sessionRoutes(app: App, server: Server): void {
         const { sessions } = await read(systemOf(server), (kernel) =>
           kernel.call("ledger.session_list", asked),
         );
-        // Nobody has talked in the session of a trial, so it takes no place of one that a person knows. Only the job works in the
+        // Nobody has talked in the session of a trial or of an account, so it takes no place of one that a person knows. Only the job works in the
         // conversation of a job: a message there is refused, and what a job does is not for a phone. A question beside a task (`/aside` in
         // the terminal) has such an ID.
         return sessions.filter(
-          ({ surface, session_id }) =>
+          ({ surface, session_id, model_profile }) =>
             surface !== "eval" &&
+            model_profile !== NO_MODEL &&
             !session_id.startsWith("aside-") &&
             !out.has(session_id) &&
             (session.device === null || surface !== "cron"),
@@ -295,14 +300,6 @@ export function systemOf(server: Server): KernelLine {
 }
 
 /** A session that this session may see. For every other one the answer is the one for a session that does not exist. */
-/** The longest name of a conversation, in letters. The terminal refuses a longer one as well (`MOST_LETTERS` in the names of the CLI). */
-const LONGEST_CONVERSATION_NAME = 60;
-
-/** The names of the conversations, as the port keeps them. Without the port there are none. */
-async function namesOf(server: Server): Promise<ReadonlyMap<string, string>> {
-  return (await server.ports.names?.read()) ?? new Map();
-}
-
 export async function sessionFor(server: Server, session: Session, session_id: string) {
   const record = await read(systemOf(server), (kernel) =>
     kernel.call("ledger.session_get", { session_id }),

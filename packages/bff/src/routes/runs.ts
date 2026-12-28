@@ -2,6 +2,7 @@
 import { contractSchemas, type MethodResults } from "@harness/protocol";
 import { Accounts } from "../accounts.ts";
 import { boolOptionalIn, textIn } from "../body.ts";
+import { withConversation } from "../conversation-names.ts";
 import { ApiError, badRequest, notFound } from "../errors.ts";
 import { change, read, runFor } from "../kernel.ts";
 import { phoneRun } from "../phone-view.ts";
@@ -96,11 +97,12 @@ export function runRoutes(app: App, server: Server): void {
             return runs;
           },
         ).then(({ shown, has_more }) => ({ shown, has_more, next_cursor: null }));
+    const shown = await accounts.mark(page.shown);
     const names: Record<string, string> = {};
-    for (const { project_id: id, run_id } of page.shown)
+    for (const { project_id: id, run_id } of shown)
       names[id] ??= await projects.ofRun(session, id, run_id);
     const list: RunList = {
-      runs: await accounts.mark(page.shown),
+      runs: await withConversation(server, shown),
       has_more: page.has_more,
       next_cursor: page.next_cursor,
       projects: names,

@@ -109,7 +109,7 @@ export class QuestionBox implements Component {
     const more = hasMore ? (theme.width < 60 ? " · ↓" : " · ↓ PageDown more") : "";
     const keys = isBehind
       ? "Tab, then answer: the keys write below"
-      : `y yes · n no · l look closer${more}`;
+      : `y yes · n no · ${this.#options.shown.always === undefined ? "" : "a always · "}l look closer${more}`;
     const words = this.hint === null ? keys : `${this.hint} · ${keys}`;
     return broken(words, theme.width).map((line) =>
       this.hint === null ? theme.strong(line) : theme.warn(line),

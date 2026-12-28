@@ -35,6 +35,8 @@ export function blockLines(
       return changesLines(block.files, theme, isOpen, block.root);
     case "receipt":
       return receiptLines(block, theme);
+    case "output":
+      return outputLines(block, theme);
     case "text":
     case "page":
       return block.text.split("\n").flatMap((line) => broken(asSigns(line), theme.width));
@@ -69,6 +71,24 @@ const NOTE_SIGNS: Readonly<Record<Tone, string>> = { quiet: "·", good: "✓", b
 export function noteLines(text: string, tone: Tone, theme: Theme): string[] {
   return hanging(theme[tone](`${NOTE_SIGNS[tone]} `), oneByOne(text), theme, theme[tone]);
 }
+
+/** What a command prints stands as it is, below the line that says how it ended. */
+function outputLines({ text, cut, head, tone }: Of<"output">, theme: Theme): string[] {
+  const lines = text.replace(/\n$/, "").split("\n");
+  const printed =
+    text === "" ? [] : lines.flatMap((line) => piecesOf(ownLine(line), theme.width - 2));
+  return [
+    ...(head === null
+      ? [`${theme.amber("…")} ${theme.quiet("it works")}`]
+      : noteLines(head, tone, theme)),
+    ...(cut === 0 ? [] : [theme.quiet(`  ⋯ ${cutText(cut)}`)]),
+    ...printed.map((line) => `  ${line}`.trimEnd()),
+  ];
+}
+export const cutText = (cut: number): string =>
+  `${cut.toLocaleString("en")} letters before this are in the record only`;
+/** A tab is a space here, not a hidden sign: tables of many programs are full of them. */
+export const ownLine = (line: string): string => asSigns(line.replaceAll("\t", "  "));
 
 const signOf = (outcome: string, theme: Theme): string => {
   if (outcome === "passed") return theme.good("✓");

@@ -46,6 +46,7 @@ export type Around = Pick<
   | "own"
   | "hookFolders"
   | "asking"
+  | "folder"
   | "note"
   | "preference"
   | "effort"
@@ -329,8 +330,10 @@ export class KernelHands implements Hands {
       staysHome,
       servers,
       setOnce,
+      folder: word,
     } = around;
-    const [model, setup] = [await this.#model(name), await readProject(folder)];
+    const [model, found] = [await this.#model(name), await readProject(folder)];
+    const setup = word?.allowed(found) ?? found;
     const history = await historyOf(system, grant.run, { after });
     const stop = new AbortController();
     const cancel = () => stop.abort(new Cancelled(LEAD_STOPPED));
@@ -347,6 +350,7 @@ export class KernelHands implements Hands {
         ...(staysHome === undefined ? {} : { staysHome }),
         ...(servers === undefined ? {} : { servers }),
         ...(setOnce === undefined ? {} : { setOnce }),
+        ...(word === undefined ? {} : { folder: word }),
         // Whoever works in the conversation of the person is the one who answers them.
         aim: { aim, answersPerson: grant.run.session_id === lead.session_id },
         line: await rooms.at(model),

@@ -120,9 +120,17 @@ stored = "no stored file"
 [[entry]]
 guide = "RING0-REVIEW.md"
 heading = "7. The changes since main, and what their first reader says"
-numbers = ["42"]
+numbers = ["42", "40"]
 kind = "measured"
-how = "Counted by the reader while the rules were taken out by hand, one after the other. Only the two that no test had missed left something in the repository: a test each."
+how = "Two readings, each counted by its reader while the rules were taken out by hand, one after the other. Only the rules that no test had missed left something in the repository, two in the first reading and four in the second: a test each."
+stored = "no stored file"
+
+[[entry]]
+guide = "RING0-REVIEW.md"
+heading = "7. The changes since main, and what their first reader says"
+numbers = ["40"]
+kind = "measured"
+how = "Counted by the second reader, who took the rules of the sign-in and of the program of a key out by hand, one after the other. Only the four that no test had missed left something in the repository: a test each (28fc17868)."
 stored = "no stored file"
 
 [[entry]]

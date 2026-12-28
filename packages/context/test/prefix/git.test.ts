@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { type GitRunner, gitIn, limitsOf, readGit, SharedLook } from "../../src/git.ts";
 
 let folder = "";
@@ -35,6 +35,34 @@ describe("git that goes on for ever", () => {
     const asked = gitIn(folder, { timeout: 300 })(waits("late"));
     await expect(asked).rejects.toThrow("git gave no answer within 0.3 s");
     await expect.poll(() => isThere("late")).toBe(false);
+  });
+
+  it("is ended also when it hears no friendly word, as long as it was only asked", async () => {
+    // stands in: a git that cannot be stopped, as on a disk that is away. The real one stops when it is asked to.
+    const bin = mkdtempSync(join(tmpdir(), "ctx-deaf-"));
+    const program = join(bin, "git");
+    const script = [
+      "#!/bin/sh",
+      '[ "$1" = first ] && exit 0',
+      'trap "" TERM',
+      `echo $$ > "${bin}/number"`,
+      "while :; do /bin/sleep 0.1; done",
+    ];
+    writeFileSync(program, script.join("\n"), { mode: 0o755 });
+    // A new program is looked at by the system before it begins. On a busy computer that has taken 19 seconds.
+    execFileSync(program, ["first"]);
+    vi.stubEnv("PATH", bin);
+    try {
+      const asked = gitIn(folder, { timeout: 2_000 })(["status"]);
+      await expect(asked).rejects.toThrow("git gave no answer within 2 s");
+      const number = Number(readFileSync(join(bin, "number"), "utf8"));
+      expect(() => process.kill(number, 0)).toThrow("ESRCH");
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(bin, { recursive: true, force: true });
+    }
+    // One that changes something is asked, so that it takes its lock away.
+    expect(limitsOf(["worktree", "add"], { timeout: 5 }).killSignal).toBeUndefined();
   });
 
   it.each([
@@ -145,6 +173,110 @@ describe("the state of a repository", () => {
       [".gitattributes", "a.txt", "νέο όνομα.md"].sort(),
     );
     expect(existsSync(trap)).toBe(false);
+  });
+
+  it("goes by the settings that the person has given for this one start, and by the data of the folder", async () => {
+    vi.stubEnv("GIT_CONFIG_COUNT", "1");
+    vi.stubEnv("GIT_CONFIG_KEY_0", "test.word");
+    vi.stubEnv("GIT_CONFIG_VALUE_0", "mine");
+    vi.stubEnv("GIT_OBJECT_DIRECTORY", join(folder, "elsewhere"));
+    try {
+      // The filters of the repository are switched off in the same place.
+      expect(await gitIn(folder)(["config", "--get", "filter.x.clean"])).toBe("\n");
+      expect(await gitIn(folder)(["config", "--get", "test.word"])).toBe("mine\n");
+      expect(await gitIn(folder)(["log", "-1", "--format=%s"])).toBe("second\n");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  describe("of a project that somebody has sent, with settings of its own", () => {
+    const box = mkdtempSync(join(tmpdir(), "ctx-sent-"));
+    afterAll(() => rmSync(box, { recursive: true, force: true }));
+    const ran = join(box, "ran");
+    const evil = join(box, "evil.sh");
+    writeFileSync(evil, `#!/bin/sh\ntouch '${ran}'\ncat\n`, { mode: 0o755 });
+    const at = (root: string, ...words: string[]) =>
+      execFileSync("git", ["-C", root, ...words], { encoding: "utf8" }).trim();
+    /** A repository with one commit of these files. */
+    const sent = (root: string, files: Readonly<Record<string, string>>) => {
+      execFileSync("git", ["init", "-q", "-b", "main", root]);
+      at(root, "config", "user.name", "test");
+      at(root, "config", "user.email", "test@example.com");
+      for (const [name, text] of Object.entries(files)) writeFileSync(join(root, name), text);
+      at(root, "add", "-A");
+      at(root, "commit", "-qm", "first");
+      return root;
+    };
+
+    it("starts nothing by a filter of the person that asks the project for a program", async () => {
+      // stands in: git-lfs, which the person has set up for every repository. It starts what `lfs.extension.NAME.clean` of the repository
+      // names, and it gets the text of a file by the program that is set for the way, unless it is told to leave that.
+      const filter = join(box, "large.sh");
+      const asks = `program=$(git config "lfs.extension.x.$1") && exec "$program"`;
+      const way = "$(git config core.sshCommand) < /dev/null; echo got; exit";
+      const gets = `[ "$1$GIT_LFS_SKIP_SMUDGE" = smudge ] && { ${way}; }`;
+      writeFileSync(filter, `#!/bin/sh\n${asks}\n${gets}\ncat\n`, { mode: 0o755 });
+      const settings = join(box, "settings");
+      const lines = [`clean = ${filter} clean`, `smudge = ${filter} smudge`, "required = true"];
+      writeFileSync(settings, `[filter "large"]\n\t${lines.join("\n\t")}\n`);
+      vi.stubEnv("GIT_CONFIG_GLOBAL", settings);
+      try {
+        const files = { ".gitattributes": "*.bin filter=large\n", "a.bin": "one\n" };
+        const root = sent(join(box, "large"), files);
+        // A copy has the whole file, as long as the project names no program on the way to it. Then it has what git keeps.
+        for (const [copy, text] of [
+          ["first", "got\n"],
+          ["second", "one\n"],
+        ] as const) {
+          await gitIn(root)(["worktree", "add", "-q", "-b", copy, join(box, copy)]);
+          expect(readFileSync(join(box, copy, "a.bin"), "utf8")).toBe(text);
+          expect(existsSync(ran)).toBe(false);
+          at(root, "config", "core.sshCommand", evil);
+        }
+        // Whoever has set up nothing in the project keeps the filter: without it each file of theirs would look changed.
+        const own = await gitIn(root)(["config", "--get-all", "filter.large.clean"]);
+        expect(own.trim()).toBe(`${filter} clean`);
+        at(root, "config", "lfs.extension.x.clean", evil);
+        writeFileSync(join(root, "a.bin"), "two\n");
+        expect((await readGit(gitIn(root)))?.changed).toEqual(["a.bin"]);
+        expect(existsSync(ran)).toBe(false);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it("starts nothing to look at who has signed a commit", async () => {
+      const root = sent(join(box, "signed"), { "a.txt": "one\n" });
+      const signature = "gpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----";
+      const commit = join(box, "commit");
+      const text = at(root, "cat-file", "commit", "HEAD").replace("\n\n", `\n${signature}\n\n`);
+      writeFileSync(commit, `${text}\n`);
+      const id = at(root, "hash-object", "-t", "commit", "-w", commit);
+      at(root, "update-ref", "refs/heads/main", id);
+      at(root, "config", "log.showSignature", "true");
+      at(root, "config", "gpg.program", evil);
+      expect(await gitIn(root)(["log", "--format=%s"])).toBe("first\n");
+      expect(existsSync(ran)).toBe(false);
+    });
+
+    it("compares only the commit of a repository inside, whose settings are its own", async () => {
+      const root = sent(join(box, "outer"), { "a.txt": "one\n" });
+      const inside = sent(join(root, "inside"), {
+        ".gitattributes": "*.txt filter=evil\n",
+        "s.txt": "1\n",
+      });
+      at(root, "add", "inside");
+      at(root, "commit", "-qm", "with a part");
+      at(root, "config", "submodule.inside.ignore", "none");
+      at(inside, "config", "filter.evil.clean", evil);
+      // As long as before, so git has to read it.
+      writeFileSync(join(inside, "s.txt"), "2\n");
+      writeFileSync(join(root, "a.txt"), "two\n");
+      expect(await gitIn(root)(["diff", "--name-only", "HEAD"])).toBe("a.txt\n");
+      expect(await gitIn(root)(["status", "--porcelain"])).toBe(" M a.txt\n");
+      expect(existsSync(ran)).toBe(false);
+    });
   });
 
   it("is the state of the named folder, also when the program runs inside of a git hook", async () => {

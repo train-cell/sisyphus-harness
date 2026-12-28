@@ -34,6 +34,13 @@ note(`started ${process.pid}`);
 for await (const line of createInterface({ input: process.stdin })) {
   const request = JSON.parse(line);
   note(`${request.op} ${request.id}`);
+  if (request.op === "status") {
+    const hearing = [{ name: "stand-in", missing: "", license: "", is_checked: false }];
+    console.log(
+      JSON.stringify({ id: request.id, ok: { hearing, speech: [], ffmpeg: false, wall: "" } }),
+    );
+    continue;
+  }
   if (mode === "hang") continue;
   if (mode === "fail") {
     console.log(

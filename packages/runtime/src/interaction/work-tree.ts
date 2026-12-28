@@ -22,7 +22,7 @@ import {
   rmdir,
   writeFile,
 } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import {
   CHANGED,
@@ -57,6 +57,8 @@ interface Known {
 export interface Moment {
   readonly atNs: bigint;
   readonly numbers: ReadonlySet<bigint>;
+  /** What decides which files git leaves out: its lists, and the folders of which it has named the files. */
+  readonly rules: string;
 }
 
 const isGit = (part: string) => part.toLowerCase() === ".git";
@@ -69,7 +71,9 @@ export class WorkTree {
   readonly #gitMs: number;
   #isGitAway = false;
   #known = new Map<string, Known>();
-  #moment: Moment = { atNs: 0n, numbers: new Set() };
+  #moment: Moment = { atNs: 0n, numbers: new Set(), rules: "" };
+  /** The folders of which git has named the files in this look. */
+  readonly #byGit = new Set<string>();
 
   /** For one look: whether each folder is a real one, and every folder above it. */
   readonly #straight = new Map<string, Promise<boolean>>();
@@ -95,6 +99,7 @@ export class WorkTree {
     const folders = [""];
     const leftOut: string[] = [];
     this.#straight.clear();
+    this.#byGit.clear();
     // What is added here is visited too.
     for (const folder of folders) {
       const paths = await this.#paths(folder);
@@ -126,6 +131,7 @@ export class WorkTree {
   async lookAt(named: readonly string[]): Promise<Tree> {
     const next = new Map<string, Known>();
     this.#straight.clear();
+    this.#byGit.clear();
     await this.#addNamed(named, next);
     this.leftOut = [];
     return await this.#seen(next);
@@ -138,14 +144,16 @@ export class WorkTree {
 
   /**
    * Whether this file, which the last look has found, was there at that moment already, although nobody saw it then. Git had left it out: what it
-   * ignores changes with its lists, and a repository can go away. A file that was moved from a place that was seen is no such file.
+   * ignores changes with its lists, and a repository can go away. One that is older than that moment and has another name or content since then was
+   * there only when they have changed. Else it came from outside of the project, or from another place in it, and is new here.
    */
-  wasThere(path: string, { atNs, numbers }: Moment): boolean {
+  wasThere(path: string, { atNs, numbers, rules }: Moment): boolean {
     const known = this.#known.get(path);
     if (known === undefined) return false;
     const { ino, bornNs, changedNs } = known;
     // Not every disk knows when a file was made, and then it says nothing or the time of the last change.
-    return changedNs < atNs || (bornNs > 0n && bornNs < atNs && !numbers.has(ino));
+    if (changedNs < atNs) return true;
+    return rules !== this.#moment.rules && bornNs > 0n && bornNs < atNs && !numbers.has(ino);
   }
 
   async #seen(next: Map<string, Known>): Promise<Tree> {
@@ -153,6 +161,13 @@ export class WorkTree {
     this.#moment = {
       atNs: await this.#nowNs(),
       numbers: new Set([...next.values()].map(({ ino }) => ino)),
+      rules: JSON.stringify([
+        [...this.#byGit].sort(),
+        [...next]
+          .filter(([path]) => basename(path) === ".gitignore")
+          .map(([path, { state }]) => [path, state.sha256])
+          .sort(),
+      ]),
     };
     // In one order, whichever file was read first: a repository can have one file under two names, and the first one counts.
     const paths = [...next].map(([path, { state }]) => [path, state] as const);
@@ -287,6 +302,7 @@ export class WorkTree {
     // A git further up that ignores this whole folder knows none of its files.
     if (listed === undefined || (listed.length === 0 && repository !== folder))
       return this.#walk(top);
+    this.#byGit.add(top);
     return listed.map((path) => join(top, path)); // the folder of a repository loses the `/` at its end here
   }
 
@@ -337,7 +353,12 @@ async function gitFiles(
   const env = { ...Object.fromEntries(own), GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" };
   const args = ["-C", root, "-c", "core.fsmonitor=false", ...LIST];
   try {
-    const { stdout } = await run("git", args, { env, maxBuffer: 64 << 20, timeout });
+    const { stdout } = await run("git", args, {
+      env,
+      maxBuffer: 64 << 20,
+      timeout,
+      killSignal: "SIGKILL",
+    });
     return stdout.split("\0").filter((path) => path !== "");
   } catch (error) {
     if (systemCode(error) === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return null;

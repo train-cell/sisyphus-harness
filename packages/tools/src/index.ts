@@ -5,7 +5,7 @@ export { type CodeImpact, KernelCode } from "./code-intel/access.ts";
 export { CodeIntel, type CodeIntelOptions } from "./code-intel/code-intel.ts";
 export type { FormatName } from "./code-intel/formats.ts";
 export { CODE_SOURCE } from "./code-intel/tools.ts";
-export type { ShortenOutput } from "./core/bash-tool.ts";
+export { type AsJob, headline, type ShortenOutput } from "./core/bash-tool.ts";
 export {
   type CommitHands,
   type CommitLook,
@@ -36,8 +36,10 @@ export {
   type ShownLine,
 } from "./files/edit-format.ts";
 export type { Change, EditWatch } from "./files/edit-watch.ts";
+export type { Formatters } from "./files/formatter.ts";
 export { readHeadInside } from "./files/head.ts";
 export { type HeldFolder, holdInside } from "./files/held-folder.ts";
+export { isInside, type MadeFile, type MadeFiles, madeFiles } from "./files/made.ts";
 export { type PictureMaker, preparePicture, shownOf } from "./files/picture.ts";
 export { type Place, placeOf } from "./files/place.ts";
 export { type NewVersion, replaceFile } from "./files/replace.ts";
@@ -95,6 +97,7 @@ export { type Decision, type Judges, mayHappen, mayStartOutside } from "./run/as
 export type { HookDecision, HookInput, ToolHooks } from "./run/hooks.ts";
 export type { InsideLimits, RunRecord } from "./run/inside.ts";
 export { withoutRights, withPrepare } from "./run/pipeline.ts";
+export { readable } from "./run/printed.ts";
 export { byForm, type Redact } from "./run/redact.ts";
 export { RunTools, type RunToolsOptions } from "./run/run-tools.ts";
 export {
