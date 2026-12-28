@@ -3,6 +3,7 @@
  * of the task over the whole, and has one receipt for all of them.
  */
 
+import { gitIn } from "@harness/context";
 import { HOOKS_FLAG } from "@harness/hooks";
 import {
   MixedHands,
@@ -30,7 +31,8 @@ import { fillerFor, readyIn } from "../work/bring.ts";
 import { changedIn } from "../work/changed.ts";
 import { CommandChecks } from "../work/checks.ts";
 import { flagsFor } from "../work/flags.ts";
-import type { Setup } from "../work/story.ts";
+import { OwnChange } from "../work/own-change.ts";
+import { type Setup, setupOfRun } from "../work/story.ts";
 import { Triage } from "../work/triage.ts";
 import { usedIn } from "../work/used.ts";
 import { ExternalHands } from "./external-hands.ts";
@@ -90,10 +92,14 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
     person,
   );
   const changes = () => changedIn(contract);
+  const isTakenOver = work.from !== undefined || (await setupOfRun(system, run.run_id)) !== null;
+  const changed = new OwnChange(contract, gitIn(contract.project.root), { isTakenOver });
+  // Its helpers do the work, and each one of them can change something.
+  await changed.begins();
   const checks = new CommandChecks({
     ...{ contract, kernel, approver, ...(folder === undefined ? {} : { folder: folder.gate }) },
     triage: hasRecipes(model.info.id, rows) ? new Triage(kernel, contract.project.root) : null,
-    hasChanged: async () => ((await changes())?.files.length ?? 1) > 0,
+    hasChanged: () => changed.has(),
     goal: await goalFor(store, system, contract, goal),
   });
   const guard = opened.add(
@@ -171,7 +177,8 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   const flagsFired = { ...crew?.flagsFired, ...firedHere() };
   const unanswered = person.unanswered + (crew?.unanswered ?? 0) + (others?.unanswered ?? 0);
   const nearLimits = (nearTask as NearTask | null)?.said ?? [];
-  return { ...result, flagsFired, nearLimits, unanswered, refused: null };
+  const didNothing = unanswered > 0 && !(await changed.has());
+  return { ...result, flagsFired, nearLimits, unanswered, didNothing, refused: null };
 }
 
 /**

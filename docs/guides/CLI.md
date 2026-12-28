@@ -271,8 +271,11 @@ project have used, with the least and the most. Without such a run there is none
 names and that are not there, a way to test the project, a commit. With `--json` both are in the field `plan`.
 
 **Checks.** `--check` is a command that has to pass at the end, and can be given more than once. Without it the harness looks for the
-tests of the project (`package.json`, `Cargo.toml`, `go.mod`, `pytest.ini` and others). A run whose check did not run never counts as
-a success.
+tests of the project (`package.json`, `Cargo.toml`, `go.mod`, `pytest.ini` and others). A run that has changed something has failed when
+its check is red, or could not run because it got no yes, whatever its mode: exit code 1, or 3 when nobody was there for the question. In the mode `ask` the tests
+of the project are left out when the run has changed nothing, and the receipt says so. What you had changed yourself before does not count as
+its work. Without any check the receipt says that only you can judge the answer: `succeeded` then means that the run came to its end, and not
+that somebody has measured it. A task that was there to change something, got no yes and changed nothing ends with 3 too.
 
 **The answer in a file.** `--answer FILE` writes the last answer of the model into the file when the run ends, with a line break at the end, and says
 where it went. A file that is there stays as it is unless you add `--force`, and that is looked at before anything begins. The file comes to its place

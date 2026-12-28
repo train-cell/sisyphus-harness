@@ -345,7 +345,9 @@ describe("models add", () => {
     const home = place({ "config/models.json": JSON.stringify(before) });
     const said = await cli([...far, "--price", "1,1,2"], home);
     expect(said.exit, said.err).toBe(0);
-    const { providers, ...rest } = setIn(home.appHome);
+    // The file itself, so that nothing stands in it that nobody has asked for.
+    const text = readFileSync(join(home.appHome, "config/models.json"), "utf8");
+    const { providers, ...rest } = JSON.parse(text) as typeof before;
     expect({ ...rest, providers: providers.slice(0, 2) }).toEqual(before);
     expect(providers.map(({ id }) => id)).toEqual(["near", "office", "openai"]);
   });

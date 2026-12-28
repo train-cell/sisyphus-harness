@@ -311,15 +311,10 @@ export class MemoryRunStore implements RunStore {
 
   #maySucceed(receipt: ResultReceipt): void {
     for (const check of this.#run.contract.acceptance_checks) {
-      const passed = receipt.checks.some(
-        (result) => result.check_id === check.check_id && result.outcome === "passed",
-      );
-      if (check.required && !passed) {
-        throw new RuntimeError(
-          "ERR_CONTRACT_RULE",
-          `required check ${check.check_id} did not pass`,
-        );
-      }
+      const { check_id, required } = check;
+      const outcome = receipt.checks.find((result) => result.check_id === check_id)?.outcome;
+      if (outcome === "failed" || (required && outcome !== "passed"))
+        throw new RuntimeError("ERR_CONTRACT_RULE", `check ${check_id} did not pass`);
     }
     if (this.#open().length > 0) {
       throw new RuntimeError("ERR_RECONCILE_REQUIRED", "the run has open effects");

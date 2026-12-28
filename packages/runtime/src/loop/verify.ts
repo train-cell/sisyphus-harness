@@ -55,16 +55,20 @@ async function decide(
   }
 }
 
-/** Null when the run may succeed. */
+/**
+ * Null when the run may succeed. A check that is not required may be left out, for example when the run has changed nothing. When it was needed
+ * and could not run, or is red, the run has not succeeded either: nobody may read "succeeded" above a red test (D219). Only what a person
+ * alone can say keeps no run from its end.
+ */
 export function verdict(
   checks: readonly AcceptanceCheck[],
   results: readonly CheckResult[],
 ): "check_failed" | "check_missing" | null {
   let worst: "check_failed" | "check_missing" | null = null;
   for (const check of checks) {
-    if (!check.required) continue;
     const outcome = results.find((result) => result.check_id === check.check_id)?.outcome;
     if (outcome === "passed") continue;
+    if (!check.required && (check.kind === "person" || outcome === "skipped")) continue;
     if (outcome === "failed") return "check_failed";
     worst = "check_missing";
   }
@@ -78,7 +82,7 @@ export function repairText(
 ): string {
   const lines = checks.flatMap((check) => {
     const result = results.find((item) => item.check_id === check.check_id);
-    if (!check.required || result?.outcome !== "failed") return [];
+    if (result?.outcome !== "failed") return [];
     return [`- ${check.description} (${check.target}): ${result.detail}`];
   });
   return `The work is not done yet. These checks failed:\n${lines.join("\n")}\nFind the cause, correct it, and answer again.`;
