@@ -75,7 +75,7 @@ def update(overlay: Overlay, wish: Wish) -> Json:
                 told, new = _joined(overlay, make, seen, own, release, trial, wish)
             if only_looks:
                 forget(overlay.checkout, COMING, most=0)
-                trial.remove()
+                _clears(trial)
                 return told
             _name(overlay.checkout, hangs_on, new)
             overlay.tells("lay out")
@@ -93,14 +93,18 @@ def update(overlay: Overlay, wish: Wish) -> Json:
             if code != "ERR_RECONCILE_UPDATE":
                 forget(overlay.checkout, COMING, most=0)
             if not code.startswith(("ERR_UPDATE_RED", "ERR_RECONCILE_UPDATE")):
-                trial.remove()
+                _clears(trial)
             raise
-        # intentionally ignored: the new state stands, and the next update clears this away
-        with contextlib.suppress(OSError, ArenaError):
-            trial.remove()
+        _clears(trial)
         forget(overlay.checkout, COMING, most=0)
         forget(overlay.checkout, KEPT, most=MOST_KEPT)
         return {**told, "commit": new}
+
+
+def _clears(trial: Trial) -> None:
+    # intentionally ignored: what has become of the update is said, and the next one clears away
+    with contextlib.suppress(OSError, ArenaError):
+        trial.remove()
 
 
 def _joined(

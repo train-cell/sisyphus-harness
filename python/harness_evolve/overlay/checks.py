@@ -214,7 +214,10 @@ def clear(app_home: Path, *, only_looks: bool = False) -> None:
         if only_looks and (folder / LOGS).is_dir() and not (folder / PROGRAM).exists():
             continue
         _end_program(folder)
-        remove_tree(folder)
+        try:
+            remove_tree(folder)
+        except ArenaError as problem:
+            raise Refused("ERR_OVERLAY_FILE", str(folder), problem.message) from None
 
 
 def recorded(folder: Path) -> tuple[Identity, str] | None:

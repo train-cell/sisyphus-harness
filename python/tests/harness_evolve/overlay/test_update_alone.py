@@ -48,6 +48,36 @@ def said_yes(overlay: Overlay, public: Repo) -> Json:
     return update(overlay, Wish(str(public.root), below, onto=told["onto"], to=told["to"]))
 
 
+def test_a_folder_that_cannot_go_does_not_hide_the_reason(
+    two: tuple[Repo, Repo], tmp_path: Path
+) -> None:
+    """The person has written a file while the checks ran, and reads that. The folder of the update
+    is cleared away by the next one."""
+    public, own = two
+    updates = folder(tmp_path / "home") / "updates"
+
+    def tells(step: str) -> None:
+        if step == "checked":
+            own.put({"a.txt": "δικό μου\n"})
+            updates.chmod(0o500)
+
+    try:
+        with pytest.raises(Refused) as said:
+            said_yes(Overlay(own.root, tmp_path / "home", None, tells), public)
+        # As long as nobody can clear it away, the next one says which folder it is.
+        with pytest.raises(Refused, match="ERR_OVERLAY_FILE") as next_one:
+            said_yes(Overlay(own.root, tmp_path / "home", None), public)
+    finally:
+        updates.chmod(0o700)
+    assert (said.value.code, said.value.about) == ("ERR_HUMAN_DRIFT_OPEN", ("a.txt",))
+    [left] = updates.iterdir()
+    assert next_one.value.about[0] == str(left)
+    own.git.ask("checkout", "--", "a.txt")
+    said_yes(Overlay(own.root, tmp_path / "home", None), public)
+    own.is_whole(own.git.commit(), BRANCH, tmp_path / "home/state")
+    assert list(updates.iterdir()) == []
+
+
 def test_a_change_that_another_home_has_left_is_named_and_not_called_the_persons_work(
     two: tuple[Repo, Repo], tmp_path: Path
 ) -> None:
