@@ -92,7 +92,7 @@ export class RunTools implements ToolHost, ToolGate {
     const reads = new ShownLines();
     registry.replace(CORE, [
       readTool(kernel, format, settings.outputBytes, options, reads),
-      editTool(format, options.watch, options.documents !== undefined),
+      editTool(format, options.watch, options.documents !== undefined, reads),
       writeTool(options.watch, reads),
       { ...bashTool(kernel, settings.outputBytes, options.shorten), changes },
       runStatusTool(kernel),

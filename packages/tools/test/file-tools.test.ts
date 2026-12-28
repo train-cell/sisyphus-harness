@@ -415,6 +415,29 @@ describe("a write over a file that was read only in part", () => {
     expect(read(root, "a.txt")).toBe("four\n");
   });
 
+  it("holds nothing back over an empty file: there is no line that could be lost", async () => {
+    const { call, root } = await world({ files: { "empty.md": "" } });
+    const done = await call("write", { path: "empty.md", text: "νέο\n", digest: digest("") });
+    expect(done.ok, done.text).toBe(true);
+    expect(read(root, "empty.md")).toBe("νέο\n");
+  });
+
+  it("knows after an edit what the file is, when all of it was shown before, and not when a part was", async () => {
+    const { call, root } = await world({ files: { "a.txt": "one\ntwo\n", "long.md": text } });
+    const edits = [{ from: 2, text: "2" }];
+    expect((await call("read", { path: "a.txt" })).ok).toBe(true);
+    const edited = await call("edit", { path: "a.txt", digest: digest("one\ntwo\n"), edits });
+    expect(edited.ok, edited.text).toBe(true);
+    const done = await call("write", { path: "a.txt", text: "x\n", digest: digest("one\n2\n") });
+    expect(done.ok, done.text).toBe(true);
+    expect((await call("read", { path: "long.md", lines: 5 })).ok).toBe(true);
+    expect((await call("edit", { path: "long.md", digest: digest(text), edits })).ok).toBe(true);
+    const after = text.replace("line 2\n", "2\n");
+    expect(read(root, "long.md")).toBe(after);
+    const refused = await call("write", { path: "long.md", text: "x\n", digest: digest(after) });
+    expect(refused.code).toBe("ERR_PART_READ");
+  });
+
   it("is refused when the page cut the first line short, because the rest of that line was not shown", async () => {
     const long = `${"ω".repeat(10_000)}\n`;
     const { call, root } = await world({
