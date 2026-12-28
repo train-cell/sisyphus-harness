@@ -25,6 +25,7 @@ import { runStatusTool } from "../core/run-status.ts";
 import type { ScriptLimits } from "../core/sandbox.ts";
 import { shortlist, toolSearchTool } from "../core/tool-search.ts";
 import { ToolError } from "../errors.ts";
+import type { DocumentReader } from "../files/document.ts";
 import { type EditFormat, lineNumbers } from "../files/edit-format.ts";
 import type { EditWatch } from "../files/edit-watch.ts";
 import type { ToolRegistry } from "../registry.ts";
@@ -45,6 +46,8 @@ export interface RunToolsOptions extends PipelineOptions {
   readonly editFormat?: EditFormat;
   /** Tells the model what an edit has broken. */
   readonly watch?: EditWatch;
+  /** Gives `read` the text of a document. Without it a document is a file that is no text. */
+  readonly documents?: DocumentReader;
   /** Makes the output of a command short by what it is. Without it the middle is cut out. */
   readonly shorten?: ShortenOutput;
   readonly insideLimits?: Partial<InsideLimits>;
@@ -80,7 +83,7 @@ export class RunTools implements ToolHost, ToolGate {
     // A run that only plans has a sandbox without a place to write, and the kernel refuses it every change.
     const changes = contract.mode !== "plan";
     registry.replace(CORE, [
-      readTool(kernel, format, settings.outputBytes),
+      readTool(kernel, format, settings.outputBytes, options.documents),
       editTool(format, options.watch),
       writeTool(options.watch),
       { ...bashTool(kernel, settings.outputBytes, options.shorten), changes },

@@ -32,8 +32,8 @@ def read(package: Package, lines: Lines) -> None:
 
 
 def _call_by_name(root: Element, shared: Element | None) -> None:
-    """Letters that a style keeps from the eye get an element of their own around them, and `_pieces`
-    calls them so."""
+    """Letters that a style keeps from the eye get an element of their own around them, by which
+    `_pieces` knows them."""
     looks: dict[str, str] = {}
     for part in (shared, root):
         for style in [] if part is None else part.iter("style"):
