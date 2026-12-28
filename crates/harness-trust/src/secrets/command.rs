@@ -142,22 +142,10 @@ impl KeyCommand {
     /// Refuses a program that lies in one of these folders, and one with words that lead there, such as a script for a shell. The folders are
     /// real ones in which a model can write: it could say there what this program does, and no sandbox is around it.
     pub fn check_apart(&self, folders: &[PathBuf]) -> Result<()> {
-        let is_closed = |place: &Path| folders.iter().any(|folder| place.starts_with(folder));
-        for word in &self.words {
-            // It begins in `/`, so a word without a beginning leads from there. Most words are no path at all.
-            let named = Path::new("/").join(word);
-            let real = named.canonicalize().ok();
-            // Whoever can write where a link stands can turn it.
-            let stands_in = named.parent().and_then(|parent| parent.canonicalize().ok());
-            if [real, stands_in]
-                .iter()
-                .flatten()
-                .any(|place| is_closed(place))
-            {
-                return Err(refused(
-                    "the program of this key, or a file in its words, lies in the folder of a project, where a model can change it. Keep it in another folder",
-                ));
-            }
+        if self.words.iter().any(|word| leads_into(word, folders)) {
+            return Err(refused(
+                "the program of this key, or a file in its words, lies in the folder of a project, where a model can change it. Keep it in another folder",
+            ));
         }
         Ok(())
     }
@@ -195,6 +183,17 @@ impl KeyCommand {
             .map_err(|_| refused("the program of this key cannot be started"))?;
         printed_by(child, Instant::now() + patience)
     }
+}
+
+/// Whether a word of a program is a place in one of these folders, which are real ones. The program begins in a folder with nothing in it, so a word
+/// without a beginning leads nowhere. Most words are no path at all.
+pub(crate) fn leads_into(word: &str, folders: &[PathBuf]) -> bool {
+    let named = Path::new("/").join(word);
+    let real = named.canonicalize().ok();
+    // Whoever can write where a link stands can turn it.
+    let stands_in = named.parent().and_then(|parent| parent.canonicalize().ok());
+    let mut places = [real, stands_in].into_iter().flatten();
+    places.any(|place| folders.iter().any(|folder| place.starts_with(folder)))
 }
 
 /// Ends the program and everything that it has started, however this ends.

@@ -2,7 +2,7 @@
 //! The tokens go in and never come out: a run names the server and its address, and the kernel sends the message with the token. In the same way
 //! it adds a stored key that the owner has named for a server in `config/mcp.json`.
 
-use super::provider::{lease, read_flight, store_with};
+use super::provider::{lease, must_be_stored, read_flight, store_with};
 use super::trust::{Judge, open_run};
 use super::{Context, decode, guarded::once};
 use crate::errors::KernelError;
@@ -12,11 +12,11 @@ use crate::secret_place::SecretPlace;
 use crate::server_file::{AddressKey, NamedKey, key_for};
 use harness_protocol::brand;
 use harness_trust::rules::Verdict;
+use harness_trust::secrets::SecretStore;
 use harness_trust::secrets::broker::{
     Event, NewSignIn, Sealed, ServerRequest, SignedIn, Transport, Way, is_server_name,
     send_with_key,
 };
-use harness_trust::secrets::{SecretStatus, SecretStore};
 use harness_trust::{Code, TrustError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -136,13 +136,7 @@ fn keyed(
     asked: &NamedKey,
 ) -> Result<(AddressKey, Arc<dyn SecretStore>), KernelError> {
     let key = key_for(context.app.home.root(), at, asked)?;
-    let secrets = &context.app.trust.secrets;
-    let is_there = secrets.open_for(&key.name)?.status(&key.name)? == SecretStatus::Present
-        || secrets.has_command(&key.name)?;
-    if !is_there {
-        let why = format!("the key {} is not stored", key.name.as_str());
-        return Err(TrustError::new(Code::SecretMissing, why).into());
-    }
+    must_be_stored(context, &key.name)?;
     let store = store_with(context, &judge.run, &key.name)?;
     Ok((key, store))
 }

@@ -1,6 +1,6 @@
 //! Secrets go in and never come out (Appendix B, "Secrets"). A caller can store one, delete it and ask whether it is there.
-//! Only the broker uses it, for a request that it has checked, `proxy` for the way through the network of a company, and `webhook` to say
-//! whether a signature fits.
+//! Only the broker uses it, for a request that it has checked, `proxy` for the way through the network of a company, `sandbox::outside` for a
+//! program to which the owner gives it, and `webhook` to say whether a signature fits.
 
 pub mod broker;
 #[cfg(unix)]
@@ -15,6 +15,8 @@ mod store;
 mod vault;
 mod webhook;
 
+#[cfg(unix)]
+pub(crate) use command::leads_into;
 #[cfg(unix)]
 pub use command::{Fetched, KeyCommand};
 #[cfg(unix)]

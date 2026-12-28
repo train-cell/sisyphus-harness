@@ -14,7 +14,8 @@ import {
   providerHeader,
   providerRead,
 } from "./provider.ts";
-import { type NoParams, OWNER, OWNER_SYSTEM, type Specs, WORKER } from "./shape.ts";
+import { type NoParams, OWNER, OWNER_SYSTEM, type Specs, SYSTEM, WORKER } from "./shape.ts";
+import { type ActionRequest, actionRequest } from "./trust.ts";
 
 /** What the owner's program has got at the end of a sign-in. */
 export interface NewSignIn {
@@ -118,6 +119,30 @@ const serverMessage = object<ServerMessage>({
   key: optional(namedKey),
 });
 
+/** The program of a server that gets stored keys of the owner in its environment (`keys` in `config/mcp.json`). */
+export interface ProgramStart {
+  readonly run_id: string;
+  readonly lease_epoch: number;
+  /** A command of the class `mcp`, with the name of the server as its `target`. It is the one of the file, or nothing starts. */
+  readonly request: ActionRequest;
+  /** The yes of a person to exactly this. It is used here, and the next start needs another one. */
+  readonly approval_id?: string;
+}
+
+const programStart = object<ProgramStart>({
+  run_id: contract("Id"),
+  lease_epoch: int,
+  request: actionRequest,
+  approval_id: optional(contract("Id")),
+});
+
+export interface ProgramStarted {
+  /** For `codeidx.talk_server`, which carries the bytes of every program that the kernel holds for a run. */
+  readonly server_id: string;
+}
+
+const programStarted = object<ProgramStarted>({ server_id: str });
+
 export interface ServerPiece {
   /** Null while there is no answer. */
   readonly status: number | null;
@@ -142,6 +167,7 @@ export interface ToolServerMethods {
   "mcp.sign_out": { params: SignOut; result: SignedOut };
   "mcp.sign_ins": { params: NoParams; result: SignIns };
   "mcp.open_request": { params: ServerMessage; result: ProviderAsked };
+  "mcp.open_program": { params: ProgramStart; result: ProgramStarted };
   "mcp.read_answer": { params: ProviderRead; result: ServerPiece };
 }
 
@@ -177,6 +203,14 @@ export const toolServerSpecs: Specs<ToolServerMethods> = {
     types: { params: "ServerMessage", result: "ProviderAsked" },
     params: serverMessage,
     result: providerAsked,
+  },
+  "mcp.open_program": {
+    principals: SYSTEM,
+    writes: true,
+    repeat: "not_safe",
+    types: { params: "ProgramStart", result: "ProgramStarted" },
+    params: programStart,
+    result: programStarted,
   },
   "mcp.read_answer": {
     principals: WORKER,

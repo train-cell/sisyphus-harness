@@ -223,7 +223,7 @@ A client may send a write again, for example after a lost connection. The method
 - `same_key` (`store.put_blob`): the key is the hash of the content. A repeat with the same bytes changes nothing and answers the
   same digest. The method takes no command ID; a `command_id` sent with it is ignored.
 - `not_safe` (`kernel.shutdown`, `trust.secret_set`, `trust.device_pair`, `trust.place_add`, `trust.place_remove`, `codeidx.open_server`,
-  `codeidx.talk_server`, `provider.open_request`, `provider.read_answer`, `mcp.sign_in`, `mcp.open_request`, `mcp.read_answer`, `ability.begin_exam`, `ability.judge`, `ability.end_exam`): a repeat is not safe,
+  `codeidx.talk_server`, `provider.open_request`, `provider.read_answer`, `mcp.sign_in`, `mcp.open_request`, `mcp.open_program`, `mcp.read_answer`, `ability.begin_exam`, `ability.judge`, `ability.end_exam`): a repeat is not safe,
   and the table gives the reason. The command log keeps a digest of each request and the whole answer, so no secret value, invitation or device token may go through it.
 - Acts on something outside the ledger that belongs to no artifact (a switch, a secret, an approval, a device) record an intent like the store writes
   (see "Acts of trust and guards"). An act that stops something (`trust.kill_sandbox`, a switch that is turned off, the end of away mode) is done first
@@ -711,6 +711,18 @@ provider: `mcp.open_request` and `mcp.read_answer` (the worker of the run alone)
   is `ERR_DENIED`, and it does not say what stands there. No key with this name: `ERR_SECRET_MISSING`. Both come before anything is sent, and a server
   of a project can name no key, because its file is not looked at. The header is any plain one that has no other meaning, and without one it is
   `Authorization: Bearer`. Everything else is as for a token. A key that a program prints goes along too, but none starts where nobody sits.
+- **A program that gets a key** (D213). In the same file a server that is a program names the variables that get a stored key
+  (`"keys": {"VARIABLE": "NAME"}`). The program of the run never has the value, so it cannot start this server itself. It asks with
+  `trust.approval_create`, and the request names the server (`target`, for `process_exec` only with the class `mcp`). The kernel reads the entry, refuses
+  another command than the one of the file (`ERR_DENIED`), binds the command, the variables and the names of the keys, and writes the question: that the
+  program runs outside of the sandbox, and that it can give the key to anybody. A rule that allows the command is no yes here, and neither a review nor
+  a device can give one. `mcp.open_program` (the system) compares the entry again, uses the yes once and starts the program; the answer has a
+  `server_id`, and `codeidx.talk_server` carries the bytes. The file is read again for each of them, and an entry that has changed ends the program.
+  It starts in `run/servers/NAME` and not in the project, with `PATH`, `HOME`, `TMPDIR`, `LANG`, its own variables and the keys, and with nothing of
+  the kernel. A program, a word or a variable that leads into the folder of a run is refused, because a model can write there. What it says has no
+  stored secret in it. It is the second process of a group whose first one is the kernel's own binary (`program-keeper`): the group ends with the
+  program, with the run and with the kernel, also with a killed one. The first `stop` of `codeidx.talk_server` closes its input and the second one ends
+  it, and its end is told only when nobody of the group is there. Who leaves the group is not found.
 - `mcp.sign_ins` lists names, addresses, who gave the tokens and the rights, for the owner and the system. This list is `secrets/servers.json`, and the
   tokens are in the store of the keys. They are taken out of every text like a stored key. The store of the system is one for all homes of a person, and
   a sign-in counts only in the home whose list has it.

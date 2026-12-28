@@ -13,6 +13,7 @@ use nix::libc::{
     EMFILE, F_GETFD, F_SETFD, FD_CLOEXEC, RLIMIT_NOFILE, SIG_DFL, c_int, fcntl, getrlimit, mode_t,
     rlimit, signal, umask,
 };
+use nix::sys::signal::SigSet;
 use std::io::{Error, Result};
 use std::os::fd::RawFd;
 use std::os::unix::process::CommandExt;
@@ -43,6 +44,8 @@ pub(super) fn only_streams_and(command: &mut Command, wanted: Option<RawFd>) {
     unsafe {
         command.pre_exec(move || {
             umask(NEW_FILES);
+            // One that waits for no signal goes on so too.
+            SigSet::empty().thread_set_mask()?;
             for number in 1..=LAST_SIGNAL {
                 // A program that is started with a signal ignored goes on ignoring it: the kernel could have been started so.
                 // intentionally ignored: some numbers are no signal, and two cannot be changed.

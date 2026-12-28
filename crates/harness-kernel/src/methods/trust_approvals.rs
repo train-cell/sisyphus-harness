@@ -4,7 +4,7 @@
 use super::guarded::{once, once_with};
 use super::sandbox_settings::SandboxSettings;
 use super::trust::{Addressee, Command, Judge, value_of, visible, wrong};
-use super::{Context, decode, id_param, only_keys, place_run};
+use super::{Context, decode, id_param, only_keys, place_run, tool_programs};
 use crate::change_answers;
 use crate::errors::KernelError;
 use crate::proposed_jobs;
@@ -65,11 +65,14 @@ pub fn approval_create(context: &Context<'_>, params: &Value) -> Result<Value, K
     let judge = Judge::of(context, &ask.command.run_id)?;
     ask.command.check(context, &judge.run)?;
     let decision = judge.engine.check_value(&ask.command.request);
+    // A program that gets a key runs outside of the sandbox, so no rule is enough for it.
+    let program = tool_programs::program_of(context, &ask.command.request)?;
     match decision.verdict {
         Verdict::Ask => {}
         Verdict::Deny => {
             decision.clone().into_result()?;
         }
+        Verdict::Allow if program.is_some() => {}
         Verdict::Allow => {
             return Err(KernelError::contract_rule(
                 "/request",
@@ -112,6 +115,9 @@ pub fn approval_create(context: &Context<'_>, params: &Value) -> Result<Value, K
             let mut action = judge.action(&ask.command, &to, &decision, opened.as_ref())?;
             if let Some(place) = &place {
                 place_run::bind(&mut action, place, &ask.command)?;
+            }
+            if let Some(program) = &program {
+                tool_programs::bind(&mut action, program, &ask.command.request);
             }
             let approvals = app.trust.approvals()?;
             let now_ms = app.ledger.now_ms();

@@ -19,7 +19,7 @@ use harness_protocol::error::{Code, ContractError};
 use harness_trust::Code::Internal;
 use harness_trust::TrustError;
 use harness_trust::secrets::broker::{Broker, ProviderRequest};
-use harness_trust::secrets::{SecretName, SecretStore};
+use harness_trust::secrets::{SecretName, SecretStatus, SecretStore};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -144,6 +144,18 @@ pub fn open_request(context: &Context<'_>, params: &Value) -> Result<Value, Kern
         context.app.growth.has_left(context.app, &call, answer);
     }
     Ok(json!({"request_id": id}))
+}
+
+/// Refuses a key that is neither stored nor printed by a program of the owner.
+pub(super) fn must_be_stored(context: &Context<'_>, name: &SecretName) -> Result<(), KernelError> {
+    let secrets = &context.app.trust.secrets;
+    let is_there = secrets.open_for(name)?.status(name)? == SecretStatus::Present
+        || secrets.has_command(name)?;
+    if is_there {
+        return Ok(());
+    }
+    let why = format!("the key {} is not stored", name.as_str());
+    Err(TrustError::new(harness_trust::Code::SecretMissing, why).into())
 }
 
 /// The store for a request of this run, with the key of this name. A program that prints the key can ask a person, for example for a finger.

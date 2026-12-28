@@ -45,6 +45,8 @@ mod members;
 #[cfg(unix)]
 mod names;
 #[cfg(unix)]
+pub mod outside;
+#[cfg(unix)]
 mod overlay;
 #[cfg(unix)]
 mod plan;
