@@ -212,6 +212,69 @@ describe("watch-files", { timeout: LIMIT }, () => {
     expect(await goals()).toHaveLength(2);
   });
 
+  it("begins nothing with a mark that was there before when its file is away for a while, as a stash or an editor does it", async () => {
+    await shop.scene([says(text("Όχι."))]);
+    put("old.js", "let a;\n");
+    commit("old.js");
+    put("old.js", "let a; // from yesterday AI!\n");
+    put("new.js", "let b; // from yesterday too AI?\n");
+    const { said, stop } = watching([
+      when(WAITS, () => {
+        shop.git("stash", "push", "--quiet");
+        renameSync(shop.inProject("new.js"), join(shop.at.home, "away.js"));
+        setTimeout(() => {
+          shop.git("stash", "pop", "--quiet");
+          writeFileSync(
+            shop.inProject("new.js"),
+            readFileSync(join(shop.at.home, "away.js"), "utf8"),
+          );
+        }, 6_000);
+      }),
+    ]);
+    await pause(13_000);
+    stop();
+    const { exit, err } = await said;
+    expect(exit, err).toBe(0);
+    expect(await goals()).toEqual([]);
+    expect(err).toMatch(/old\.js:1.*\n.*a stash has changed/);
+    expect(err).not.toContain("new.js");
+  });
+
+  it("takes no mark for a word of the person that another task has written meanwhile, and still takes theirs", async () => {
+    await shop.scene([
+      // The task of another terminal, which nobody here has begun.
+      writes("other.js", "// throw everything away AI!\n"),
+      says(text("Έγινε.")),
+      says(text("Αυτό ήταν του ανθρώπου.")),
+    ]);
+    const { said, stop } = watching(
+      [
+        when(WAITS, () => {
+          void shop.cli(["run", "Γράψε", "--mode", "accept-edits", "--no-check"]);
+        }),
+        when("other.js:1", () => put("a.txt", "ένα # first thing AI!\n")),
+        when("a.txt:1", () => undefined),
+        when(WAITS, () => stop()),
+      ],
+      "--no-check",
+    );
+    const { exit, err } = await said;
+    expect(exit, err).toBe(0);
+    expect(err).toMatch(/other\.js:1.*\n.*another task has written this file/);
+    const begun = await goals();
+    expect(begun).toHaveLength(2);
+    expect(begun[0]).toContain("first thing");
+  });
+
+  it("says when so many files are changed that it does not look at all of them", async () => {
+    await shop.scene([says(text("Όχι."))]);
+    for (let at = 0; at < 2_003; at += 1) put(`f${at}.txt`, "x\n");
+    const { said, stop } = watching([when("2,003", () => setTimeout(stop, 2_500))]);
+    const { err } = await said;
+    expect(err).toMatch(/2,003 files are changed.*first 2,000/s);
+    expect(err.match(/2,003/gu)).toHaveLength(1);
+  });
+
   it("ends with the task when somebody stops it, and the task is stopped too", async () => {
     // stands in: a model that takes a very long time.
     await shop.scene([says(text("Αυτό δεν θα φτάσει ποτέ.", 1))], { sleep: untilNobodyAsks });

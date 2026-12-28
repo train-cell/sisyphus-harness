@@ -463,13 +463,14 @@ conversation of its own, with its receipt, and one works at a time: what you sav
 change files without asking, `--once` ends after the first one with its exit code, and with `--json` each task gives one line.
 
 Whoever can write into your project could give orders with such a comment, so only what you write while the command waits counts
-([source](../../packages/cli/src/work/marked-files.ts)). These begin nothing: what stood there before, what git brings in (a pull, another branch, a merge that is not
-finished), what a task has written itself, and files that git ignores or that may hold keys, such as `.env`. A program of somebody else that writes
+([source](../../packages/cli/src/work/marked-files.ts)). These begin nothing: what stood there before, what git brings in (a pull, another branch, a stash, a merge that is not
+finished), what a task has written, here or in another terminal, and files that git ignores or that may hold keys, such as `.env`. A program of somebody else that writes
 a new file into the project while the command waits looks like you: unpack strange things elsewhere, and stay with the mode `ask`, which asks
 before each change. Without git nobody knows which words are new, so the command needs it.
 
 It asks git about once a second, and where that takes long less often, at least every five seconds
-([source](../../packages/cli/src/commands/watch-files.ts)). No model hears anything before you save a mark.
+([source](../../packages/cli/src/commands/watch-files.ts)). When more than 2,000 files are changed at once it looks only at the first ones, and says so. No model
+hears anything before you save a mark.
 
 ### A second look at your own changes
 
