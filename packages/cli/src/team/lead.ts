@@ -22,6 +22,7 @@ import { measuredFor } from "../parts/switches.ts";
 import { reviewedBy } from "../review/desk.ts";
 import { goalFor } from "../review/goal.ts";
 import { usesBelow } from "../runs.ts";
+import { readAim } from "../work/aim.ts";
 import { RunApprover } from "../work/approver.ts";
 import { Opened, type WorkOptions, type WorkResult } from "../work/assemble.ts";
 import type { Job } from "../work/begin.ts";
@@ -103,6 +104,7 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
     close,
   );
   const width = agentsFor(await placesAt(system, model));
+  const aim = await readAim(appHome, run.session_id);
   const setup: JsonRecord = { ...setupOf(work, planner), phase: "setup" };
   await store.append({ type: "status", payload: setup });
   let hands: KernelHands | null = null;
@@ -141,7 +143,7 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
           ...(staysHome === undefined ? {} : { staysHome }),
         },
         ...{ env, system, lead: run, worker: model.name, planner, until, guard, rooms, tell },
-        talk: history?.entry ?? null,
+        ...{ talk: history?.entry ?? null, aim },
         ...(route === undefined ? {} : { route }),
       });
       outside = new ExternalHands({

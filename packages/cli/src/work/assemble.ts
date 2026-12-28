@@ -93,7 +93,7 @@ import { asksForOpinion, type GoalAround, goalFor, isGoal, ROUNDS } from "../rev
 import { usesBelow, wishOf } from "../runs.ts";
 import type { HelpersRun } from "../team/helpers.ts";
 import { type Added, addedBy, skillLine } from "./adds.ts";
-import { aimWords, readAim } from "./aim.ts";
+import { type Aim, aimWords, readAim } from "./aim.ts";
 import { type AnswerSchema, formOf, schemaWords } from "./answer-schema.ts";
 import { mayAllow, RunApprover, type RunApproverOptions } from "./approver.ts";
 import { askerOf } from "./asker.ts";
@@ -179,6 +179,8 @@ export interface WorkOptions {
   readonly answerSchema?: AnswerSchema;
   /** For a run with an end condition. */
   readonly goal?: GoalAround;
+  /** For an agent of a task that several do: the goal of the conversation, from the run that leads it. Absent: the run looks for itself. */
+  readonly aim?: { readonly aim: Aim | null; readonly answersPerson: boolean };
   /** For a run below another one: the questions of this one, for whoever follows the other. */
   readonly tellAbove?: (event: NewEvent) => Promise<unknown>;
   /** For a measurement: whoever wants to see how fast the model answers stands between it and the run. */
@@ -497,9 +499,13 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     isNew && !isCall(contract.goal) && isOn(SKILLS_FLAG.flag_id, model.info.id, rows);
   const skill = isWanted ? await parts.skill() : null;
   const learned = await parts.words(profile);
-  // The goal is the person's word to whoever answers them. A helper of a run has its own order, and whoever takes a task over goes on with it.
-  const isForPerson = run.parent_run_id === undefined || options.from !== undefined;
-  const aim = isForPerson ? await readAim(appHome, contract.session_id) : null;
+  // The goal is the person's word to whoever does their task, also when several agents do it. A helper that a model has asked has its own order.
+  const isAlone = run.parent_run_id === undefined || options.from !== undefined;
+  const { aim, answersPerson } = options.aim ?? {
+    aim: isAlone ? await readAim(appHome, contract.session_id) : null,
+    answersPerson: true,
+  };
+  const wish = aim === null ? null : aimWords(aim, answersPerson);
   const { answerSchema, setOnce } = options;
   const manner = setOnce?.manner === undefined ? effort.words : EFFORTS[setOnce.manner].words;
   // The skills of the person lie where no run can read. They reach a run by their name, in the words of the person.
@@ -518,7 +524,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     ...(persona?.kind === "given" ? { persona: persona.text } : {}),
     projectFiles: [
       ...wordsFor(options),
-      ...(aim === null ? [] : [aimWords(aim)]),
+      ...(wish === null ? [] : [wish]),
       ...(answerSchema === undefined ? [] : [schemaWords(answerSchema)]),
     ],
     memory: learned,
@@ -531,7 +537,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     words: [
       { source: "own words", text: instructionText(options.own.instructions) },
       { source: "project words", text: instructionText(setup.instructions) },
-      ...(aim === null ? [] : [{ source: "goal of the conversation", text: aimWords(aim).text }]),
+      ...(wish === null ? [] : [{ source: "goal of the conversation", text: wish.text }]),
       ...(answerSchema === undefined
         ? []
         : [{ source: "form of the answer", text: schemaWords(answerSchema).text }]),

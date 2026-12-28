@@ -19,6 +19,7 @@ import { BudgetGone, NotAvailable, UsageError } from "../errors.ts";
 import { readModels } from "../models/settings.ts";
 import { ABOVE_ENDED, followerOf } from "../runs.ts";
 import { historyOf, pause, placeAfter, takeAgain, WRITE_TAKEN, whenGone } from "../work/again.ts";
+import type { Aim } from "../work/aim.ts";
 import { type WorkOptions, type WorkResult, work } from "../work/assemble.ts";
 import { type Job, newRunId } from "../work/begin.ts";
 import type { Caps } from "../work/budget.ts";
@@ -74,6 +75,8 @@ export interface HandsOptions {
   readonly rooms: Pick<Rooms, "at">;
   /** The last entry of the conversation before the task, or null when the task has begun it. */
   readonly talk: string | null;
+  /** The goal of the conversation of the person. Absent for a helper that a model has asked: it has its own order. */
+  readonly aim?: Aim | null;
   /** Tells whoever follows the task. */
   readonly tell: (event: NewEvent) => Promise<unknown>;
 }
@@ -303,7 +306,7 @@ export class KernelHands implements Hands {
     listening: Listening,
     signal: AbortSignal,
   ): Promise<WorkResult> {
-    const { around, system, rooms, tell } = this.#options;
+    const { around, system, rooms, tell, lead, aim = null } = this.#options;
     const {
       appHome,
       own,
@@ -333,6 +336,8 @@ export class KernelHands implements Hands {
         ...(allOff === undefined ? {} : { allOff }),
         ...(staysHome === undefined ? {} : { staysHome }),
         ...(setOnce === undefined ? {} : { setOnce }),
+        // Whoever works in the conversation of the person is the one who answers them.
+        aim: { aim, answersPerson: grant.run.session_id === lead.session_id },
         line: await rooms.at(model),
         lineOf: (one) => rooms.at(one),
         setup: hasServers ? setup : { ...setup, servers: [] },

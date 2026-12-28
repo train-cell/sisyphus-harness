@@ -4,6 +4,7 @@ import { fork } from "../commands/fork.ts";
 import { UsageError } from "../errors.ts";
 import type { Io } from "../io.ts";
 import { kernelFor } from "../kernel.ts";
+import { carryAim } from "../work/aim.ts";
 import { askCommand } from "../work/ask-for-run.ts";
 import { lookAtFork, turnAt } from "../work/fork-look.ts";
 
@@ -19,6 +20,7 @@ export function forksOf(io: Pick<Io, "env" | "interrupted">): Forks {
   const withKernel = kernelFor(io.env);
   return {
     look: (at) => withKernel((kernel) => lookAtFork(kernel, io.env, at)),
+    carry: (from, to) => withKernel(({ appHome }) => carryAim(appHome, from, to)),
     withFiles: async (at) => {
       const found = await withKernel(async (kernel) => turnAt(await kernel.system(), at));
       if (found === null) throw new UsageError("nothing of this turn was kept");

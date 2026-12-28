@@ -274,8 +274,10 @@ whose changes there are, so all of them count until they are back or you open th
 **A goal for the whole conversation.** `run --goal "all tests green before Friday" TASK`, or `/goal WORDS` in the terminal, stands beside this
 task and every later one of the conversation. The model ends each task with a line that says how far the goal is, and `goal` or `/goal` shows
 it. That line is what the model says and is not measured: `--until` measures. The goal changes no right, no limit and no check, and nothing
-begins because of it. Only you end it: `/goal --done` when it is reached, `/goal --drop` when you let it go. A copy of the conversation begins
-without it.
+begins because of it. Only you end it: `/goal --done` when it is reached, `/goal --drop` when you let it go. When several agents work on a task,
+each agent of the harness knows the goal, and only the one that answers you ends with the line. A program of somebody else gets its part and not the
+goal, and so does a helper that a model has asked something. A copy of the conversation (`fork`, `/retry`) begins with the goal as it stands at
+that moment, and from then on each of the two has its own.
 
 **The next message.** `--continue` goes on in the same conversation, with its project, its checks and its scope. Short words such as
 "go on" or "συνέχισε" change none of that. With `sisyphus flags set context.follow_up_rules on` the words count too: "switch to shop"
