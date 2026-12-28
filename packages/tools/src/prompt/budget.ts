@@ -40,6 +40,7 @@ const noKernel = async (): Promise<never> => {
 };
 const NO_KERNEL: KernelAccess = {
   check: noKernel,
+  named: noKernel,
   command: noKernel,
   blob: noKernel,
   status: noKernel,

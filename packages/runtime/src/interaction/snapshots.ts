@@ -59,7 +59,7 @@ export function withSnapshots(options: SnapshotOptions): SnapshotHost {
 type Before =
   | "job"
   | { readonly named: ReadonlyMap<string, MaybeFile> }
-  | { readonly tree: Tree | null; readonly work: WorkTree };
+  | { readonly tree: Tree | null; readonly work: WorkTree; readonly names: readonly string[] };
 
 class Snapshots {
   readonly #options: SnapshotOptions;
@@ -74,7 +74,7 @@ class Snapshots {
     let before: Before;
     try {
       root = await realpath(call.contract.project.root);
-      before = await this.#begin(call, root);
+      before = await this.#begin(call, root, signal);
     } catch (error) {
       const why = `It was not run, because the files could not be kept first. ${messageOf(error)}`;
       return { ok: false, code: codeOf(error, "ERR_SNAPSHOT"), text: why, effect: "none" };
@@ -96,7 +96,7 @@ class Snapshots {
     this.#work = null;
   }
 
-  async #begin(call: PlannedCall, root: string): Promise<Before> {
+  async #begin(call: PlannedCall, root: string, signal: AbortSignal): Promise<Before> {
     const { effects, summary, background } = call.plan;
     const payload = { phase: BEGIN, turn: call.turn, call_id: call.callId, summary };
     if (effects.length > 0 && effects.every(({ kind }) => kind === FILE_WRITE)) {
@@ -123,9 +123,10 @@ class Snapshots {
       return "job";
     }
     this.#work ??= new WorkTree(root, this.#options.scratch, this.#options.maxFiles);
-    const tree = await this.#work.look();
+    const names = (await call.plan.named?.(signal)) ?? [];
+    const tree = await this.#work.look(names);
     await this.#write({ ...payload, files: null, covered: tree !== null && this.#work.isWhole });
-    return { tree, work: this.#work };
+    return { tree, work: this.#work, names };
   }
 
   async #end(call: PlannedCall, root: string, before: Before): Promise<void> {
@@ -139,7 +140,7 @@ class Snapshots {
       }
     } else {
       if (before.tree === null) return;
-      const after = await before.work.look();
+      const after = await before.work.look(before.names);
       if (after === null) return;
       changes.push(...(await this.#between(before.tree, after, before.work)));
     }

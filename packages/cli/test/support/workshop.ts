@@ -147,6 +147,8 @@ export class Workshop {
   }
 
   inProject(name: string): string {
+    // Without a folder the name would be one of this checkout, and a test would write over its files.
+    if (this.root === "") throw new Error("there is no project yet: a scene makes it");
     return join(this.root, name);
   }
 

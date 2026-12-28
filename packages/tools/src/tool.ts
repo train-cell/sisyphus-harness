@@ -39,6 +39,8 @@ export interface Action {
   readonly wallMs?: number;
   /** A command that goes on after its turn, as a job. Its yes is a yes of its own, which the kernel keeps apart. */
   readonly background?: boolean;
+  /** The files of the project that its command names, as far as they are there now. */
+  readonly named?: (signal: AbortSignal) => Promise<readonly string[]>;
   run(context: ActContext): Promise<Outcome>;
 }
 

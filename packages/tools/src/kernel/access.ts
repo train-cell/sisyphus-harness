@@ -4,8 +4,14 @@
  * runs must not keep anybody from stopping it.
  */
 import { randomUUID } from "node:crypto";
+import { isAbsolute } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
-import { KernelClient, KernelError, type MethodResults } from "@harness/protocol";
+import {
+  KernelClient,
+  KernelError,
+  type MethodParams,
+  type MethodResults,
+} from "@harness/protocol";
 import type { RunGrant } from "@harness/runtime";
 import { codeOf, messageOf, ToolError } from "../errors.ts";
 import type { PermissionAnswer } from "../run/approver.ts";
@@ -29,6 +35,8 @@ export interface Blob {
 export interface KernelAccess {
   /** What the rules of now say. Nothing is remembered. */
   check(request: ActionRequest, signal: AbortSignal): Promise<PermissionAnswer>;
+  /** The files of the project that a command names, as far as they are there now. None for a command that the rules refuse. */
+  named(request: ActionRequest, signal: AbortSignal): Promise<string[]>;
   /**
    * Runs a command in the sandbox, or in a place of the owner when it asks for one, and waits for its end, also after the
    * signal: then the command is stopped first. An error says whether something may have happened.
@@ -107,12 +115,25 @@ export class KernelTools implements KernelAccess {
     this.#commands.close();
   }
 
-  async check(request: ActionRequest, signal: AbortSignal): Promise<PermissionAnswer> {
+  check(request: ActionRequest, signal: AbortSignal): Promise<PermissionAnswer> {
+    return this.#check({ request }, signal);
+  }
+
+  async named(request: ActionRequest, signal: AbortSignal): Promise<string[]> {
+    const { files = [] } = await this.#check({ request, files: true }, signal);
+    // Under the empty name stands what the kernel could not look at. A whole path is a file in the folder for results, which is not the project.
+    return files.map(({ name }) => name).filter((name) => name !== "" && !isAbsolute(name));
+  }
+
+  async #check(
+    question: Omit<MethodParams["trust.check_permission"], "run_id">,
+    signal: AbortSignal,
+  ): Promise<PermissionAnswer> {
     const { run_id } = this.#run;
     try {
       return await this.#questions.call(
         "trust.check_permission",
-        { run_id, request },
+        { run_id, ...question },
         { deadlineMs: this.#deadlineMs, signal },
       );
     } catch (error) {

@@ -111,10 +111,11 @@ export class RunTools implements ToolHost, ToolGate {
     const tool = this.#callers.get(name) ?? this.shelf.find(name);
     const prepared = await this.#pipeline.prepare(tool, call.values, "model", signal, call.callId);
     this.#waiting.set(call.values, prepared);
-    const { summary, effects, background } = prepared.action;
+    const { summary, effects, background, named } = prepared.action;
     return {
       ...{ summary: oneLine(summary, MAX_SUMMARY), effects },
       ...(background === true ? { background } : {}),
+      ...(named === undefined ? {} : { named }),
     };
   }
 

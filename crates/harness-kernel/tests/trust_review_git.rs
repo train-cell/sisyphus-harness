@@ -357,7 +357,8 @@ fn under_a_list_that_is_not_committed_nothing_is_made_again() {
     }
 }
 
-/// Git leaves these out, so it cannot bring them back. Nobody loses one because a command says that it writes there.
+/// Git leaves these out, so it cannot bring them back. No model answers for a command that says that it writes there. What a rule allows without a
+/// question, such as `echo x > local.json` where edits are allowed, is kept before it runs (`a file that git ignores` in `snapshots.test.ts`).
 #[test]
 fn a_file_that_git_leaves_out_is_changed_by_name_only_by_a_person() {
     let home = Home::new();

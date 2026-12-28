@@ -136,6 +136,7 @@ export class Pipeline {
       effects: planned.effects,
       ...(planned.wallMs === undefined ? {} : { wallMs: planned.wallMs }),
       ...(planned.background === true ? { background: true } : {}),
+      ...(planned.named === undefined ? {} : { named: planned.named }),
       run: (acting) => planned.run(acting),
     };
     if (!tool.changes && action.effects.length > 0) {
