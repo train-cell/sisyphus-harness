@@ -48,6 +48,15 @@ export async function putEverywhere(shop: Workshop, word: string): Promise<Place
     "config/mcp.json",
     JSON.stringify({ mcpServers: { mine: { command: "x", args: [`--label=${word}`] } } }),
   );
+  // A rule of the person, and what they have said about a folder.
+  own(
+    "config/rules.toml",
+    `version = 1\npolicy_version = "1.0.0"\n[[command]]\nid = "no-probe"\ndecision = "deny"\nprefix = ["probe"]\nreason = "Όχι το ${word}"\nmatch = ["probe x"]\nnot_match = ["x probe"]\n`,
+  );
+  const strange = join(home, "..", "strange");
+  file(join(strange, "package.json"), JSON.stringify({ scripts: { test: `echo ${word}` } }));
+  const refused = await shop.cli(["folders", "refuse", strange]);
+  if (refused.exit !== 0) throw new Error(`the folder has failed: ${refused.err}`);
   // Nobody can read this one, and the list names its folder.
   own(`hooks/${word}/hook.json`, "{}");
   file(
