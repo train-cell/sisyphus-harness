@@ -6,6 +6,7 @@ use crate::window::{self, Look, Shown, Wish};
 use crate::work::work;
 use desktop_core::child::{Ending, Launch};
 use desktop_core::language::Language;
+use desktop_core::link;
 use desktop_core::pages::{PAGE, SCHEME};
 use desktop_core::program::{ENV_NAME, Sources, path_for_child, resolve};
 use desktop_core::refusal::{self, Reason};
@@ -29,6 +30,8 @@ const LAST_WAIT: Duration = Duration::from_secs(10);
 pub enum Order {
     /// Shows the window. A harness that is not there is started, because the person has asked for it.
     Open,
+    /// Shows a conversation, by its ID. Somebody has followed a link to it.
+    Conversation(String),
     /// The same page with a new code.
     SignIn,
     /// Ends the page and starts it again, in the folder that the person has just chosen.
@@ -38,6 +41,8 @@ pub enum Order {
         address: String,
         shown: String,
     },
+    /// Somebody has followed a link that opens nothing.
+    Damaged,
     /// Says first what goes on without the window.
     Quit,
     End(Option<Sender<()>>),
@@ -143,6 +148,16 @@ pub fn run(app_home: PathBuf) -> ExitCode {
     };
     app.run(move |_app, event| match event {
         RunEvent::Reopen { .. } => for_events.order(Order::Open),
+        RunEvent::Opened { urls } => {
+            // One link is one wish. Whoever sends many at once gets the first, so nobody can fill the screen with questions.
+            match urls.first().map(|url| link::conversation(url.as_str())) {
+                Some(Some(id)) => for_events.order(Order::Conversation(id.to_string())),
+                Some(None) if !for_events.is_asking.swap(true, Ordering::SeqCst) => {
+                    for_events.order(Order::Damaged);
+                }
+                _ => {}
+            }
+        }
         // The last window has closed.
         RunEvent::ExitRequested {
             code: None, api, ..

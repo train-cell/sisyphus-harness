@@ -2,6 +2,7 @@
 use crate::native::SystemNotifier;
 use crate::shell::{Desk, Order, START, held, launch, tell};
 use crate::window::{self, LABEL};
+use desktop_core::link;
 use desktop_core::lock;
 use desktop_core::notify::{Notifier, Pace};
 use desktop_core::pages::PAGE;
@@ -61,8 +62,10 @@ pub fn work(app: &AppHandle, desk: &Arc<Desk>, orders: &Receiver<Order>) {
             Some(Order::Act(act)) => worker.act(act),
             // From here on is everything that draws, and after the end has begun nothing is drawn any more.
             _ if desk.ending.has_begun() => {}
-            Some(Order::Open) => worker.open(false),
-            Some(Order::SignIn) => worker.open(true),
+            Some(Order::Open) => worker.open(&Place::AsItIs),
+            Some(Order::SignIn) => worker.open(&Place::Again),
+            Some(Order::Conversation(id)) => worker.open(&Place::At(link::path_of(&id))),
+            Some(Order::Damaged) => worker.damaged(),
             Some(Order::Restart) => worker.restart(),
             Some(Order::Leave { address, shown }) => worker.leave(address, shown),
             None => worker.tend(),
@@ -71,7 +74,7 @@ pub fn work(app: &AppHandle, desk: &Arc<Desk>, orders: &Receiver<Order>) {
             continue;
         }
         if lock::was_asked_to_show(&desk.app_home) {
-            worker.open(false);
+            worker.open(&Place::AsItIs);
         }
         if is_look_due {
             worker.look();
@@ -81,12 +84,11 @@ pub fn work(app: &AppHandle, desk: &Arc<Desk>, orders: &Receiver<Order>) {
 }
 
 impl Worker<'_> {
-    /// `is_fresh` brings the page in again although it is there: with a new code, on the place where it is.
-    fn open(&mut self, is_fresh: bool) {
+    fn open(&mut self, wanted: &Place) {
         let has_child = self.running.as_mut().is_some_and(Supervisor::has_child);
         let window = self.app.get_webview_window(LABEL);
         if has_child
-            && !is_fresh
+            && matches!(wanted, Place::AsItIs)
             && let Some(window) = &window
         {
             window::to_front(window);
@@ -113,10 +115,15 @@ impl Worker<'_> {
             Ok(address) => {
                 self.desk.shown.harness(running.origin().clone());
                 self.opened += 1;
-                let place = window
-                    .filter(|_| has_child)
-                    .and_then(|window| window.url().ok());
-                self.show(with_place(&address, place.as_ref(), self.opened));
+                let path = match wanted {
+                    Place::At(path) => Some(path.clone()),
+                    Place::AsItIs | Place::Again => window
+                        .filter(|_| has_child)
+                        .and_then(|window| window.url().ok())
+                        .filter(|place| is_of(place, &address))
+                        .map(|place| place.path().to_string()),
+                };
+                self.show(with_place(&address, path.as_deref(), self.opened));
             }
             Err(_) => {
                 // A child that gives no code is of no use. Without it "Try again" begins from the start.
@@ -130,7 +137,7 @@ impl Worker<'_> {
         // The page goes first, because its port is free for every other program when the child has ended.
         self.wait_page();
         self.let_go();
-        self.open(true);
+        self.open(&Place::Again);
     }
 
     /// Looks whether the page still has its server. When the server has ended by itself, its port is free for every other program, so the
@@ -230,6 +237,14 @@ impl Worker<'_> {
         });
     }
 
+    fn damaged(&self) {
+        let desk = Arc::clone(self.desk);
+        self.on_main(move |_| {
+            tell(link::damaged(desk.language));
+            desk.is_asking.store(false, Ordering::SeqCst);
+        });
+    }
+
     /// Without a harness there is nothing to say: the page has said already that it is not there.
     fn say_what_goes_on(&mut self) {
         let text = self
@@ -246,14 +261,28 @@ impl Worker<'_> {
     }
 }
 
-/// The address with the new code, at the place where the page is. The number makes it another address each time: with a new fragment
+/// Where the page is to be when the window opens.
+enum Place {
+    /// Where it is, and nothing is loaded again when it is there.
+    AsItIs,
+    /// Where it is, brought in again with a new code.
+    Again,
+    /// At this path of the child, brought in with a new code.
+    At(String),
+}
+
+fn is_of(place: &Url, address: &str) -> bool {
+    Url::parse(address).is_ok_and(|url| url.origin() == place.origin())
+}
+
+/// The address with the new code, at this path. The number makes it another address each time: with a new fragment
 /// alone the page would not load again.
-fn with_place(address: &str, place: Option<&Url>, number: u64) -> String {
+fn with_place(address: &str, path: Option<&str>, number: u64) -> String {
     let Ok(mut url) = Url::parse(address) else {
         return address.to_string();
     };
-    if let Some(place) = place.filter(|place| place.origin() == url.origin()) {
-        url.set_path(place.path());
+    if let Some(path) = path {
+        url.set_path(path);
         url.set_query(Some(&format!("opened={number}")));
     }
     url.to_string()
