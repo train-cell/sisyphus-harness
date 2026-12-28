@@ -8,7 +8,7 @@ import { UsageError } from "../errors.ts";
 import type { ExitCode } from "../exit.ts";
 import { readModels } from "../models/settings.ts";
 import { findRun, shortId } from "../runs.ts";
-import { placeAfter, takeAgain } from "../work/again.ts";
+import { JUST_LEFT_MS, placeAfter, takeAgain, whenGone } from "../work/again.ts";
 import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.ts";
 import { chooseModel, meet, mustBeUsable } from "../work/provider.ts";
 import { announced, chooseForRun, modelIn, recordOfChoice } from "../work/route.ts";
@@ -64,12 +64,24 @@ async function start(invocation: Invocation): Promise<ExitCode> {
       : await anotherModel(invocation, run.contract, story, decisions, named);
   const { output, look } = invocation;
   const note = (text: string) => output.note(look.quiet(`· ${text}`));
-  const grant = await takeAgain(system, run, note).catch((error: unknown) => {
-    if (codeOf(error) !== "ERR_WORKER_ALIVE") throw error;
-    throw new UsageError(
-      `somebody works on this run already. Follow it with: ${BRAND.command} watch ${shortId({ run_id })}`,
-    );
-  });
+  let isTold = false;
+  const take = () =>
+    takeAgain(system, run, note).catch((error: unknown) => {
+      if (codeOf(error) === "ERR_WORKER_ALIVE" && !isTold) {
+        isTold = true;
+        note("somebody works on this run, or has just left it. A few seconds show which");
+      }
+      throw error;
+    });
+  const { interrupted } = invocation.io;
+  const grant = await whenGone("ERR_WORKER_ALIVE", take, interrupted, JUST_LEFT_MS).catch(
+    (error: unknown) => {
+      if (codeOf(error) !== "ERR_WORKER_ALIVE") throw error;
+      throw new UsageError(
+        `somebody works on this run already. Follow it with: ${BRAND.command} watch ${shortId({ run_id })}`,
+      );
+    },
+  );
   if (change !== null) await system.call("route.record", change);
   if (story.setup === null)
     note(
