@@ -11,6 +11,7 @@ import { useWords, type Words } from "../words/index.ts";
 import type { Followed } from "./data.ts";
 import { endOf, endOfState } from "./proof.ts";
 import { questionsOf } from "./question.tsx";
+import { nowOf } from "./states.ts";
 import type { Doing, Spent } from "./timeline.ts";
 
 /** The part of the window that the bar may take. */
@@ -127,9 +128,10 @@ export function Now({ view, doing, waiting }: { view: RunView; doing: Doing; wai
         </State>
       </a>
     );
-  const { text, sign, tone } = is_lost ? endOfState("gone", words) : endOf(run, words);
-  const isAtWork = !is_lost && (run.state === "running" || run.state === "verifying");
-  const reason = is_lost ? undefined : run.state_reason;
+  const isGone = nowOf({ state: run.state, is_lost }) === "gone";
+  const { text, sign, tone } = isGone ? endOfState("gone", words) : endOf(run, words);
+  const isAtWork = !isGone && (run.state === "running" || run.state === "verifying");
+  const reason = isGone ? undefined : run.state_reason;
   return (
     <State sign={sign} tone={isAtWork ? "warn" : tone} isAtWork={isAtWork}>
       {isAtWork && doing.what !== "nothing" ? doingText(doing, words) : text}

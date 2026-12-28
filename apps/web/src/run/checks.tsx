@@ -10,6 +10,7 @@ import { useWords, type Words } from "../words/index.ts";
 import { CheckOutput, CheckState } from "./activity.tsx";
 import { type End, endOf, yoursOf } from "./proof.ts";
 import { sayingOf } from "./saying.ts";
+import { nowOf } from "./states.ts";
 import type { Checked, Timeline } from "./timeline.ts";
 
 interface ChecksProps {
@@ -188,7 +189,7 @@ function Next({ run, isLost }: { run: Run; isLost: boolean }) {
       ? state === "succeeded"
         ? ([contract.mode === "worktree" ? succeededApart : succeeded, `review ${run_id}`] as const)
         : ([words.next.ended, `inspect ${run_id}`] as const)
-      : isLost
+      : nowOf({ state, is_lost: isLost }) === "gone"
         ? ([words.next.gone, `resume ${run_id}`] as const)
         : state === "waiting_input" || state === "paused" || state === "reconciling"
           ? ([words.next[state], `resume ${run_id}`] as const)

@@ -2,7 +2,7 @@
  * A run whose program was killed (plan H12, H13): in the record it works for ever, and every page says what is true, with the way on. The run,
  * its program and the kill are real; only the model is played.
  */
-import { killedAtWork } from "../../../packages/cli/test/support/cut-off.ts";
+import { killedAtWork, killedInCommand } from "../../../packages/cli/test/support/cut-off.ts";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
 import { Stage, type Web } from "./support/stage.ts";
@@ -60,6 +60,26 @@ test("a page that is open sees it, the lists say the same, and the line for the 
   expect(on.exit, on.screen).toBe(0);
   await page.reload();
   await expect(line).not.toContainText(GONE);
+});
+
+test("of a run with an action whose end nobody knows the pages say that, although nobody works on it either", async ({
+  page,
+  context,
+}) => {
+  await prefers(context, { language: "en" });
+  const goal = "Run something long";
+  const id = await killedInCommand(stage.shop, goal);
+  const { origin } = new URL(web.url);
+  const unknown = "Not known what became of a change";
+  await signIn(page, `${origin}/runs/${id}`, await web.anotherCode());
+  await expect(page.getByRole("main").getByText(unknown).first()).toBeVisible();
+  await page.getByRole("tab", { name: "Checks" }).click();
+  const next = page.getByRole("region", { name: "What you can do now" });
+  await expect(next).toContainText(`resume ${id}`);
+  await expect(page.getByText(GONE)).toHaveCount(0);
+  await page.goto(`${origin}/history`);
+  const line = page.getByRole("main").getByRole("link", { name: new RegExp(goal) });
+  await expect(line).toContainText(unknown);
 });
 
 test("the page says it in Greek", async ({ page, context }) => {

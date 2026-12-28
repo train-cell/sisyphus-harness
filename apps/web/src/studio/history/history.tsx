@@ -9,6 +9,7 @@ import type { MethodResults } from "@harness/protocol";
 import { type FormEvent, useEffect, useState } from "react";
 import { useList, useRead } from "../../api/read.ts";
 import { endOfState } from "../../run/proof.ts";
+import { nowOf } from "../../run/states.ts";
 import { linkTo, rename, useHash } from "../../ui/address.ts";
 import { Choice, TextField } from "../../ui/fields.tsx";
 import { useFormat } from "../../ui/format.ts";
@@ -228,7 +229,7 @@ function projectsIn(
 function RunLine({ run, project = run.project_id }: { run: Run; project: string | undefined }) {
   const usual = useWords();
   const format = useFormat();
-  const { text, sign, tone } = endOfState(run.is_lost ? "gone" : run.state, usual);
+  const { text, sign, tone } = endOfState(nowOf(run), usual);
   return (
     <li>
       <a

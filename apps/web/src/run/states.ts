@@ -5,9 +5,16 @@ interface Told {
   readonly is_lost: boolean;
 }
 
-/** A run that has asked the person waits, whatever it was doing. One without a program does nothing any more. */
-export const stateOf = ({ run_id, state, is_lost }: Told, asking: ReadonlySet<string>): string =>
-  asking.has(run_id) ? "waiting_approval" : is_lost ? "gone" : state;
+/**
+ * The state that a page says. A run without a program does nothing any more. Of one that reconciles something else counts more: nobody knows what
+ * became of a change, and the program that saw it has said so and left.
+ */
+export const nowOf = ({ state, is_lost }: Pick<Told, "state" | "is_lost">): string =>
+  is_lost && state !== "reconciling" ? "gone" : state;
+
+/** A run that has asked the person waits, whatever it was doing. */
+export const stateOf = (run: Told, asking: ReadonlySet<string>): string =>
+  asking.has(run.run_id) ? "waiting_approval" : nowOf(run);
 
 /** The sign and the color of each state of a run. The words beside them are in `words.states`. */
 import type { Sign } from "../ui/icons.tsx";

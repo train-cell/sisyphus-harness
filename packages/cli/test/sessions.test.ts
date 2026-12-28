@@ -11,7 +11,7 @@ import {
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { shortId } from "../src/runs.ts";
 import { type Conversations, conversations } from "../src/show/standing.ts";
-import { killedAtWork } from "./support/cut-off.ts";
+import { killedAtWork, killedInCommand } from "./support/cut-off.ts";
 import { cli } from "./support/terminal.ts";
 import { bash, Workshop } from "./support/workshop.ts";
 
@@ -151,6 +151,21 @@ describe("sessions", () => {
       ...{ state: "ended", run: { state: "succeeded", is_lost: false } },
     });
     expect(await word("inspect", id)).not.toContain("its program has ended");
+  });
+
+  it("says of a run with an action whose end nobody knows just that, also when nobody works on it", async () => {
+    await shop.scene([says(text("Κανείς δεν ρώτησε."))]);
+    const id = await killedInCommand(shop, "Τρέξε κάτι μεγάλο");
+    expect((await shop.at.system.call("run.review", { run_id: id })).is_lost).toBe(true);
+    const word = async (...words: readonly string[]) => (await shop.cli(words)).out;
+    expect(await word("history", "--limit", "1")).toContain("? reconciling");
+    expect(await word("sessions", "--limit", "1")).toContain("nobody knows how one of its actions");
+    const wayOn = `To go on with it: ${BRAND.command} resume ${shortId({ run_id: id })}`;
+    for (const command of ["inspect", "review"])
+      expect(await word(command, id)).toContain(
+        `State: nobody knows how one of its actions has ended. ${wayOn}`,
+      );
+    expect((await shop.cli(["cancel", id])).exit).toBe(0);
   });
 
   it("keeps the list new with --watch, one line for each change, until Ctrl-C", async () => {

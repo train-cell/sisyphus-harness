@@ -2,6 +2,7 @@
 import type { DiffView, PhoneRunView } from "@harness/bff/wire";
 import { useState } from "react";
 import { proofOf } from "../run/proof.ts";
+import { nowOf } from "../run/states.ts";
 import { exposedInText, exposedName } from "../ui/text.ts";
 import { useLive } from "./context.ts";
 import { type Sign, State } from "./icons.tsx";
@@ -20,10 +21,10 @@ export const useRun = (runId: string | null) =>
     LOOK_EVERY_MS,
   );
 
-/** What a run does now. A run that has asked its person waits, whatever it was doing. One without a program does nothing any more. */
+/** What a run does now. A run that has asked its person waits, whatever it was doing. */
 export const doingOf = ({ run, is_lost, approvals }: PhoneRunView, words: Words): string => {
   const isAsking = approvals.questions.length > 0;
-  const state = isAsking ? "waiting_approval" : is_lost ? "gone" : run.state;
+  const state = isAsking ? "waiting_approval" : nowOf({ state: run.state, is_lost });
   return words.runStates[state] ?? state;
 };
 

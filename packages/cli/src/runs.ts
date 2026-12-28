@@ -32,15 +32,25 @@ const HAS_ENDED: ReadonlySet<string> = new Set([
 
 export const hasEnded = ({ state }: Pick<RunSummary, "state">): boolean => HAS_ENDED.has(state);
 
+/**
+ * Its program is gone, and that is what a person has to hear. Of a run that reconciles something else counts more: nobody knows what became of a
+ * change. The program that saw this has told it and left, so nobody works on that run either.
+ */
+const isGone = ({ state, is_lost }: Pick<RunSummary, "state" | "is_lost">): boolean =>
+  is_lost && state !== "reconciling";
+
 /** The state in words. In the record a run whose program is gone still works, so the kernel says it beside the state. */
-export const stateWords = ({ state, is_lost }: Pick<RunSummary, "state" | "is_lost">): string =>
-  is_lost ? "program gone" : state.replaceAll("_", " ");
+export const stateWords = (run: Pick<RunSummary, "state" | "is_lost">): string =>
+  isGone(run) ? "program gone" : run.state.replaceAll("_", " ");
 
 /** The state of a run that has not ended, for a person who looks at this one run, with the way on when nobody works on it. */
-export const openStateText = (run: Pick<RunSummary, "run_id" | "state" | "is_lost">): string =>
-  run.is_lost
-    ? `State: its program has ended without a word. To go on with it: ${BRAND.command} resume ${shortId(run)}`
-    : `State: ${run.state.replaceAll("_", " ")}`;
+export const openStateText = (run: Pick<RunSummary, "run_id" | "state" | "is_lost">): string => {
+  if (!run.is_lost) return `State: ${run.state.replaceAll("_", " ")}`;
+  const what = isGone(run)
+    ? "its program has ended without a word"
+    : "nobody knows how one of its actions has ended";
+  return `State: ${what}. To go on with it: ${BRAND.command} resume ${shortId(run)}`;
+};
 
 /** `last` is the last work of the person. `wanted` says what else it can mean: a rewind is a run too, and no work. */
 export async function findRun(
