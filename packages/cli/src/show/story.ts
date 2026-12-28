@@ -4,6 +4,7 @@ import type { MadeFiles } from "@harness/tools";
 import { visible } from "@harness/tools/text";
 import { openStateText } from "../runs.ts";
 import type { Agent, Call, Turn } from "../work/story.ts";
+import type { Thought } from "../work/thought.ts";
 import type { CameFrom, Told, TurnContext } from "../work/turns.ts";
 import { outsideText } from "./external.ts";
 import { count, duration, fit, type Look, localTime, table, wrapped } from "./look.ts";
@@ -128,6 +129,25 @@ function callText(call: Call, look: Look): string {
     return look.warn(fit(`  ? ${words}: nobody knows how it ended`, look.width));
   if (call.ok) return fit(`  ✓ ${words}`, look.width);
   return look.bad(fit(`  ✗ ${words}: ${call.code ?? "failed"}`, look.width));
+}
+
+const MOST_THOUGHT = 40;
+
+/** The thinking is no answer and no promise, so its head says whose words they are. */
+export function thoughtText({ text, closed }: Thought, look: Look): string {
+  const head = look.strong("What the model thought");
+  if (text === "") return `${head}\n  Its provider keeps it to itself.`;
+  const lines = wrapped(visible(text), look.width, "  ").split("\n");
+  const left = lines.length - MOST_THOUGHT;
+  const more = `  [${count(left, "more line")}: --json has them]`;
+  return [
+    `${head}, as its provider tells it`,
+    ...lines.slice(0, MOST_THOUGHT),
+    ...(left > 0 ? [look.quiet(more)] : []),
+    ...(closed > 0
+      ? [look.quiet(`  Its provider keeps ${count(closed, "piece")} to itself.`)]
+      : []),
+  ].join("\n");
 }
 
 /** The parts of a context, in the order in which the model gets them. */
