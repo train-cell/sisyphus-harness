@@ -36,10 +36,16 @@ export interface ToolPlan {
   /** It starts a job that goes on when the call has ended, so nobody sees at the end of the call what it has done. */
   readonly background?: boolean;
   /**
-   * The files of the project that a command names, as far as they are there when this is asked. Whoever keeps files before a change keeps these
-   * too when git ignores them, because then nobody else has them.
+   * The files of the project that a command names and can change, as far as they are there when this is asked. Whoever keeps files before a
+   * change keeps these too when git ignores them, because then nobody else has them.
    */
-  readonly named?: (signal: AbortSignal) => Promise<readonly string[]>;
+  readonly named?: (signal: AbortSignal) => Promise<NamedFiles>;
+}
+
+export interface NamedFiles {
+  readonly paths: readonly string[];
+  /** False when the command has more names than anybody has looked at. */
+  readonly isAll: boolean;
 }
 
 export interface PlannedCall extends ToolCall {

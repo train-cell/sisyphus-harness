@@ -3,8 +3,8 @@
  * after it. Their content waits in a private folder meanwhile, as copies that share their blocks with the files where the disk can
  * do that. Only what really changed goes into the blob store.
  *
- * What git ignores is not looked at unless somebody names it, nor are links to folders followed. A repository inside of the project has a list of its own, as git
- * says nothing about its files. A folder without git, or one that the git around it ignores, is walked, without `node_modules`.
+ * What git ignores is not looked at unless somebody names it, nor are links to folders followed. A repository inside of the project has a list
+ * of its own, as git says nothing about its files. A folder without git, or one that the git around it ignores, is walked, without `node_modules`.
  */
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";

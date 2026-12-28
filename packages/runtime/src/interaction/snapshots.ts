@@ -10,9 +10,10 @@
 import { realpath } from "node:fs/promises";
 import { codeOf, messageOf } from "../errors.ts";
 import type { RunStore } from "../kernel/run-store.ts";
-import type { PlannedCall, ToolHost, ToolOutcome } from "../loop/ports.ts";
+import type { NamedFiles, PlannedCall, ToolHost, ToolOutcome } from "../loop/ports.ts";
 import { type Announced, BEGIN, END, type FileChange, partsOf } from "./file-log.ts";
 import { type FileState, isSame, look, type MaybeFile, type Seen } from "./files.ts";
+import { type KeyOf, keysOn } from "./spelling.ts";
 import { type Tree, WorkTree } from "./work-tree.ts";
 
 /** The effect of a call that names its file. The target is a path of the project. */
@@ -55,6 +56,8 @@ export function withSnapshots(options: SnapshotOptions): SnapshotHost {
   };
 }
 
+const NONE: NamedFiles = { paths: [], isAll: true };
+
 /** What a call began with: the files that it names, or the whole project. Null: too many files. "job": it goes on after its end. */
 type Before =
   | "job"
@@ -64,6 +67,9 @@ type Before =
 class Snapshots {
   readonly #options: SnapshotOptions;
   #work: WorkTree | null = null;
+  /** Files that a change of this run has taken away, by the key of their name. */
+  readonly #gone = new Set<string>();
+  #keyOf: KeyOf | null = null;
 
   constructor(options: SnapshotOptions) {
     this.#options = options;
@@ -123,9 +129,10 @@ class Snapshots {
       return "job";
     }
     this.#work ??= new WorkTree(root, this.#options.scratch, this.#options.maxFiles);
-    const names = (await call.plan.named?.(signal)) ?? [];
+    const { paths: names, isAll } = (await call.plan.named?.(signal)) ?? NONE;
     const tree = await this.#work.look(names);
-    await this.#write({ ...payload, files: null, covered: tree !== null && this.#work.isWhole });
+    const covered = tree !== null && this.#work.isWhole && isAll;
+    await this.#write({ ...payload, files: null, covered });
     return { tree, work: this.#work, names };
   }
 
@@ -140,9 +147,17 @@ class Snapshots {
       }
     } else {
       if (before.tree === null) return;
-      const after = await before.work.look(before.names);
+      const after = await before.work.look([
+        ...before.names,
+        ...(await this.#cameBack(call, root)),
+      ]);
       if (after === null) return;
       changes.push(...(await this.#between(before.tree, after, before.work)));
+      if (changes.length > 0) {
+        const keyOf = await this.#keysOn(root);
+        for (const { path, after } of changes)
+          this.#gone[after === null ? "add" : "delete"](keyOf(path));
+      }
     }
     const parts = partsOf(changes);
     for (const [index, part] of parts.entries()) {
@@ -155,6 +170,24 @@ class Snapshots {
         more: index < parts.length - 1,
       });
     }
+  }
+
+  /**
+   * The files that this command has named and an earlier one had taken away. The kernel names only what is there, so it could not name them
+   * before the command. When git ignores such a file, nobody else would see that the harness has written it again, and the first content of
+   * it would never come back.
+   */
+  async #cameBack({ plan }: PlannedCall, root: string): Promise<readonly string[]> {
+    if (this.#gone.size === 0 || plan.named === undefined) return [];
+    const keyOf = await this.#keysOn(root);
+    // The command has ended, also when somebody has stopped it, and what it did is still to be written down.
+    const { paths } = await plan.named(new AbortController().signal);
+    return paths.filter((path) => this.#gone.has(keyOf(path)));
+  }
+
+  async #keysOn(root: string): Promise<KeyOf> {
+    this.#keyOf ??= await keysOn(root);
+    return this.#keyOf;
   }
 
   async #between(before: Tree, after: Tree, work: WorkTree): Promise<FileChange[]> {

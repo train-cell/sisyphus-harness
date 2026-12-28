@@ -3,7 +3,14 @@
  * a change is in the record before it begins. A tool never decides whether it may.
  */
 import type { ContractTypes, EffectIntent, JsonValue, MethodParams } from "@harness/protocol";
-import type { EffectRef, TaskContract, ToolOutcome, ToolSpec, Values } from "@harness/runtime";
+import type {
+  EffectRef,
+  NamedFiles,
+  TaskContract,
+  ToolOutcome,
+  ToolSpec,
+  Values,
+} from "@harness/runtime";
 
 /** What the kernel is asked: one permission and exactly what it is for. */
 export type ActionRequest = MethodParams["trust.check_permission"]["request"];
@@ -39,8 +46,8 @@ export interface Action {
   readonly wallMs?: number;
   /** A command that goes on after its turn, as a job. Its yes is a yes of its own, which the kernel keeps apart. */
   readonly background?: boolean;
-  /** The files of the project that its command names, as far as they are there now. */
-  readonly named?: (signal: AbortSignal) => Promise<readonly string[]>;
+  /** The files of the project that its command names and can change, as far as they are there now. */
+  readonly named?: (signal: AbortSignal) => Promise<NamedFiles>;
   run(context: ActContext): Promise<Outcome>;
 }
 
