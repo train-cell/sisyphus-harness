@@ -109,6 +109,31 @@ describe("a server over HTTP at which the person signs in while the run works", 
   });
 });
 
+describe("a server over HTTP that wants a key of the person", () => {
+  it("is a question for a person and for no other model, and without a way for the key there is no question", async () => {
+    const server = await overHttp({}, { key: { name: "tickets", header: "X-API-Key" } });
+    const asked: [string, string][] = [];
+    // stands in: the person at the screen, who says yes each time.
+    const approver: Approver = {
+      ask: async ({ summary, answeredBy }) => {
+        asked.push([answeredBy, summary]);
+        return { yes: true };
+      },
+    };
+    const without = await withServers([server.settings], { ...direct, approver });
+    expect(without.servers.status()[0]?.problem).toContain("ERR_MCP_KEY");
+    expect(asked).toEqual([]);
+    expect(server.log()).toEqual([]);
+    // stands in: the way through the kernel, which adds the key and has tests of its own.
+    const wayTo = async () => fetch;
+    await withServers([server.settings], { ...direct, approver, wayTo });
+    const how = 'with your key "tickets" in the header X-API-Key';
+    expect(asked).toEqual([
+      ["person", `Connect to the MCP server demo ${how}: ${server.settings.url}`],
+    ]);
+  });
+});
+
 describe("a server over HTTP that nobody has called", () => {
   it("is left when it sends lines without end that say nothing", async () => {
     const server = await overHttp({ mode: "flood-comments" });

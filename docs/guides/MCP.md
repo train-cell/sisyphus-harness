@@ -23,6 +23,7 @@ repository; this program asks no registry.
 ```bash
 sisyphus servers import server.json
 sisyphus servers import server.json --set folder=/work/notes
+sisyphus servers import server.json --key BRAVE_API_KEY=brave
 ```
 
 You see the whole command with its version, or the address, and everything that the file lets you choose. After your yes it stands in `config/mcp.json`
@@ -35,7 +36,11 @@ like one of `servers add`. Nothing is fetched and nothing starts before a run as
 - A server starts in the project, and `npx` would take its registry, its shell and even the program from files there. So the command has `--prefix=/`: a project of
   somebody else does not decide which program it is.
 - What is missing is named all at once, with the words `--set NAME=` for each. A value that its people have fixed cannot be changed.
-- A server that needs a key is refused, and the key is not repeated.
+- A key that the file wants is given by the name under which you have stored it: `--key NAME_IN_THE_FILE=NAME_OF_THE_STORED_KEY`, for example
+  `--key BRAVE_API_KEY=brave` after `sisyphus key set brave`. Without it you read exactly this line. The key itself is never taken and never repeated, and
+  what happens with it stands [below](#give-a-server-your-key).
+- A key that would stand inside of an address, of a word of the command or of another text is refused. A server with an address gets one key, and after
+  `Bearer` or alone, as its file writes it.
 
 ## A server of your own that starts with npx
 
@@ -110,6 +115,56 @@ there within five minutes. For that time the program listens on `127.0.0.1`, on 
 - In the network of a company the messages of a run go through its proxy ([PROVIDERS.md](PROVIDERS.md)), and so do the steps of the sign-in.
 - `mcp signout` forgets the token here. The place that gave it still knows it: end it in the settings of your account there too.
 
+## Give a server your key
+
+Some servers want a key and know no sign-in. The key stays in the kernel, and the file has only its name:
+
+<!-- check: help it wants a key of yours -->
+```bash
+sisyphus key set tickets                                                  # asks for the key and shows nothing
+sisyphus servers add tickets --address https://tickets.example.com/mcp --key tickets
+sisyphus servers add tickets --address https://tickets.example.com/mcp --key tickets --header X-API-Key
+```
+
+<!-- check: parse -->
+```json
+{ "mcpServers": { "tickets": { "url": "https://tickets.example.com/mcp", "key": { "name": "tickets", "header": "X-API-Key" } } } }
+```
+
+- Without `header` the key goes as `Authorization: Bearer …`. A header with another meaning, such as `Host` or `Cookie`, takes no key.
+- **The kernel adds the key to messages to exactly this address.** For each message it reads your file again. No run, no model, no file and no record
+  has the key, and it is taken out of what the server answers.
+- **You are asked first**, and the question names the key, the header and the address. Only a person can answer it. Another key, another header or
+  another address is another question. A run that asks for something else than your file says sends nothing.
+- When no key with this name is stored, you read that before anybody is asked and before anything is sent. When the server does not take it, you read
+  that too, with the line that stores another one.
+- **Only your own file can name a key.** A server of a project (`.mcp.json`) that names one is left out, and `servers` says so.
+- A server has a key or a sign-in, and not both.
+- The server gets the key, and what it does with it is its own matter. Give it one that can do no more than you need there.
+
+**A program** gets a key in a variable of its environment, more than one with more than one `--key`:
+
+<!-- check: help it wants a key of yours -->
+```bash
+sisyphus key set brave
+sisyphus servers add search --key BRAVE_API_KEY=brave -- npx --prefix=/ -y brave-search-server@1.2.3
+```
+
+<!-- check: parse -->
+```json
+{ "mcpServers": { "search": { "command": "npx", "args": ["--prefix=/", "-y", "brave-search-server@1.2.3"], "keys": { "BRAVE_API_KEY": "brave" } } } }
+```
+
+- **The kernel starts this program**, after your yes to exactly this command, these variables and these keys. The question comes with each start, and no
+  rule and no mode answers it. The run gets only what the program says, without the key in it.
+- **What stays possible: the program can give the key to anybody.** It runs outside of the sandbox, as you, and the question says so. A package that `npx` or
+  `uvx` fetches is as good as the people who made it, so name its exact version. Another program of yours can read the environment of this one.
+- It starts in a folder of its own and not in your project. A program, a word of the command or a variable that leads into a project is refused, also as
+  one folder of a list such as `PATH`: a model could have written what lies there. A server that needs a key and your project cannot be used.
+- It gets nothing else of your environment. `PATH`, `HOME`, `TMPDIR` and `LANG` are set by the kernel and take no key. A `PATH` of your own in `env` has
+  only whole paths.
+- It ends with the run, and when your file changes. What it has started ends with it, but not a program that has left its group on purpose.
+
 ## Give tasks to this program from another agent
 
 `mcp serve` turns it around: another agent starts this program as an MCP server and gives it tasks in one project. It is off until you switch it on.
@@ -148,7 +203,8 @@ Then put the command into the MCP settings of that agent. Most of them read this
 
 ## What does not work
 
-- A server that wants a key of its own, and not a sign-in, cannot be used: these files are plain text, so a key in them is refused.
+- A key itself never stands in these files, because they are plain text: it is refused there. They have [its name](#give-a-server-your-key).
 - A sign-in is for a server with an address. A program gets none.
+- A program that gets a key does not see the project, and nobody can check what it does with the key.
 - A task in the background, or in another program, keeps its servers as they were when it began.
 - Without the shelf (`tools.deferral` off) a tool that is new since the beginning of a run counts from the next one on.

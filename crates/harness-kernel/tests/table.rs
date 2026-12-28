@@ -97,6 +97,7 @@ const ADDED: &[(&str, &str)] = &[
     ("mcp.sign_out", "M8.2"),
     ("mcp.sign_ins", "M8.2"),
     ("mcp.open_request", "M8.2"),
+    ("mcp.open_program", "M8.2"),
     ("mcp.read_answer", "M8.2"),
     ("run.close", "M1.3"),
     ("run.dispatch_effect", "M1.3"),
@@ -359,6 +360,7 @@ fn a_repeat_rule_is_given_by_every_write_and_by_no_read() {
             "provider.read_answer",
             "mcp.sign_in",
             "mcp.open_request",
+            "mcp.open_program",
             "mcp.read_answer"
         ],
         "nothing else is not_safe"

@@ -128,8 +128,8 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `places add NAME` | stores a container or another computer in which commands may run ([BACKENDS](BACKENDS.md)) |
 | `places list` | the containers and other computers that you have stored |
 | `places remove NAME` | takes one away, with its key |
-| `servers add NAME -- COMMAND...` | writes an MCP server of your own, a program, into `config/mcp.json`. `--address https://…` takes an address instead, `--env NAME=VALUE` a variable. A key is refused. Nothing is started |
-| `servers import FILE` | the same from a `server.json`, the form of the MCP registry (`-` reads it from the pipe). You see the whole command and are asked once. `--set NAME=VALUE` answers what the file wants to know, `--take N` chooses a way, `--name` another name, `--yes` asks nothing. [More](MCP.md#add-one-from-the-registry) |
+| `servers add NAME -- COMMAND...` | writes an MCP server of your own, a program, into `config/mcp.json`. `--address https://…` takes an address instead, `--env NAME=VALUE` a variable. A key itself is refused: `--key NAME` names one of `key set` for an address, with `--header NAME` for the header in which it goes, and `--key VARIABLE=NAME` one for a program ([MCP.md](MCP.md#give-a-server-your-key)). Nothing is started |
+| `servers import FILE` | the same from a `server.json`, the form of the MCP registry (`-` reads it from the pipe). You see the whole command and are asked once. `--set NAME=VALUE` answers what the file wants to know, `--key NAME=STORED` names a stored key where it wants one, `--take N` chooses a way, `--name` another name, `--yes` asks nothing. [More](MCP.md#add-one-from-the-registry) |
 | `servers remove NAME` | takes one of your MCP servers out of that file. The others stay |
 | `models` | the models that are set up |
 | `models find PORT...` | asks model servers on this computer for their list |

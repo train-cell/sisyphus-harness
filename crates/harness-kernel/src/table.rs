@@ -950,6 +950,12 @@ pub const METHODS: &[Spec] = &[
         .repeats(Repeat::NotSafe(
             "it gives the server the same message a second time, and the server can do the same thing twice",
         )),
+    row("mcp.open_program", SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("ProgramStart"))
+        .answers(Answer::Shape("ProgramStarted"))
+        .repeats(Repeat::NotSafe(
+            "it ends the program that runs and wants another yes for the next one",
+        )),
     row("mcp.read_answer", WORKER, Run, true, Registered)
         .takes(Params::Shape("ProviderRead"))
         .answers(Answer::Shape("ServerPiece"))
@@ -3615,7 +3621,25 @@ pub const SHAPES: &[Shape] = &[
             ("way", "string"),
             ("headers", "?[ProviderHeader]"),
             ("body", "?string"),
+            ("key", "?NamedKey"),
         ],
+    },
+    Shape {
+        name: "NamedKey",
+        fields: &[("name", "string"), ("header", "?string")],
+    },
+    Shape {
+        name: "ProgramStart",
+        fields: &[
+            ("run_id", "string"),
+            ("lease_epoch", "integer"),
+            ("request", "ActionRequest"),
+            ("approval_id", "?string"),
+        ],
+    },
+    Shape {
+        name: "ProgramStarted",
+        fields: &[("server_id", "string")],
     },
     Shape {
         name: "ServerPiece",

@@ -3,12 +3,16 @@
 //!
 //! A sign-in belongs to a name, the address of the server and the place that gave the tokens. A token goes to the address of its server, and
 //! what renews it goes to the address that the owner has approved for that, and neither goes anywhere else.
+//!
+//! Many servers want a key instead of a sign-in. Then the owner has named a stored one for this server, and it goes in the same way.
 
-use super::grant::is_origin;
-use super::{Answer, Event, Sealed, Shown, Transport, broken, denied, is_plain_address};
+use super::grant::{AuthHeader, is_origin};
+use super::{
+    Answer, Event, Sealed, Shown, Transport, auth_header, broken, denied, is_plain_address,
+};
 use crate::error::{Code, Result, TrustError};
 use crate::redact::Redactor;
-use crate::secrets::{Inside, Secret, SecretName, SecretStore};
+use crate::secrets::{Inside, Secret, SecretName, SecretStore, needed};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt::{self, Write as _};
@@ -296,6 +300,14 @@ impl Tokens {
             .collect()
     }
 
+    /// The header with which a message goes to the server.
+    fn bearer(&self) -> (&'static str, Zeroizing<Vec<u8>>) {
+        let mut value = Zeroizing::new(Vec::with_capacity(7 + self.access_token.len()));
+        value.extend_from_slice(b"Bearer ");
+        value.extend_from_slice(self.access_token.as_bytes());
+        ("authorization", value)
+    }
+
     fn ends_soon(&self, now_ms: i64) -> bool {
         self.expires_at_ms
             .is_some_and(|at| at.saturating_sub(TOO_LATE_MS) <= now_ms)
@@ -505,25 +517,25 @@ impl ServerRequest {
         Ok(())
     }
 
-    /// Sends it with this token. When the server does not take the token, `Ok(None)` comes back and nothing was shown, if `may_renew`.
+    /// Sends it with this header, which says who asks. None of the `secrets` may stand in the message or in what is shown. When the server does
+    /// not take the header, `Ok(None)` comes back and nothing was shown, if `may_renew`.
     fn send_with(
         &self,
-        tokens: &Tokens,
+        secrets: &[Secret],
+        who: (&str, Zeroizing<Vec<u8>>),
         transport: &dyn Transport,
         may_renew: bool,
         show: &mut dyn FnMut(Shown) -> Result<()>,
     ) -> Result<Option<ServerReceipt>> {
-        let secrets = tokens.secrets()?;
-        let redactor = Redactor::new(&secrets);
+        let redactor = Redactor::new(secrets);
         let mut stream = redactor.stream();
         let mut clean = stream.push(self.body.as_bytes());
         clean.extend(stream.finish());
         if clean != self.body.as_bytes() {
-            return Err(denied("the message has a part of the token in it"));
+            return Err(denied(
+                "the message has a part of the token or the key in it",
+            ));
         }
-        let mut bearer = Zeroizing::new(Vec::with_capacity(7 + tokens.access_token.len()));
-        bearer.extend_from_slice(b"Bearer ");
-        bearer.extend_from_slice(tokens.access_token.as_bytes());
         let mut headers: Vec<(&str, Zeroizing<Vec<u8>>)> = self
             .headers
             .iter()
@@ -532,7 +544,7 @@ impl ServerRequest {
         if !self.body.is_empty() {
             headers.push(("content-type", Zeroizing::new(b"application/json".to_vec())));
         }
-        headers.push(("authorization", bearer));
+        headers.push(who);
         let sealed = Sealed {
             method: match self.way {
                 Way::Get => "GET",
@@ -576,6 +588,37 @@ impl ServerRequest {
             answer_bytes: answer.bytes,
         }))
     }
+}
+
+impl AuthHeader {
+    /// The header for the key of a server of tools, in any spelling of its letters. One that a message has anyway is none for a key.
+    pub fn for_server(name: Option<&str>) -> Result<Self> {
+        let header = Self::for_collector(name.map(str::to_ascii_lowercase).as_deref())?;
+        if SENT_HEADERS.contains(&header.name()) {
+            return Err(TrustError::new(
+                Code::InvalidInput,
+                "the header of the key is one that each message to a server has",
+            ));
+        }
+        Ok(header)
+    }
+}
+
+/// Sends one message with a stored key, and passes the answer on without it. Whoever calls has made sure that the owner has named this key and
+/// this header for exactly this server.
+pub fn send_with_key(
+    store: &dyn SecretStore,
+    request: &ServerRequest,
+    (name, header): (&SecretName, &AuthHeader),
+    transport: &dyn Transport,
+    show: &mut dyn FnMut(Shown) -> Result<()>,
+) -> Result<ServerReceipt> {
+    request.check()?;
+    let key = [needed(store, name)?];
+    let who = auth_header(header, &key[0])?;
+    request
+        .send_with(&key, who, transport, false, show)?
+        .ok_or_else(|| broken("there was no answer"))
 }
 
 /// Sends messages with the tokens of the owner, and renews a token that has ended.
@@ -627,13 +670,14 @@ impl ServerDoor {
             tokens = self.renew(store, request, &tokens, transport, now_ms)?;
         }
         let may_renew = tokens.refresh_token.is_some();
-        if let Some(receipt) = request.send_with(&tokens, transport, may_renew, show)? {
+        let (secrets, who) = (tokens.secrets()?, tokens.bearer());
+        if let Some(receipt) = request.send_with(&secrets, who, transport, may_renew, show)? {
             return Ok(receipt);
         }
         // A server that says no to the token has done nothing with the message, so it can go once more.
         tokens = self.renew(store, request, &tokens, transport, now_ms)?;
         request
-            .send_with(&tokens, transport, false, show)?
+            .send_with(&tokens.secrets()?, tokens.bearer(), transport, false, show)?
             .ok_or_else(|| broken("there was no answer"))
     }
 

@@ -14,7 +14,8 @@ type Npx = "npx" | "npm";
 
 /** The word behind which `--prefix` belongs, when the files of the project decide which program these words start. Else null. */
 export function npxWord(settings: ServerSettings, project: string): Npx | null {
-  if (settings.kind !== "stdio") return null;
+  // One with a key starts in a folder of its own (D218).
+  if (settings.kind !== "stdio" || settings.keys !== undefined) return null;
   const [command = "", ...rest] = behindEnv([settings.command, ...(settings.args ?? [])]);
   const word = basename(command);
   if (word !== "npx" && word !== "npm") return null;

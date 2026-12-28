@@ -3,9 +3,9 @@
  * language servers that the owner has set up. The kernel judges every question and asks programs in its sandbox. Nothing here
  * changes a file.
  */
-import { type JsonValue, KernelClient, KernelError, type MethodResults } from "@harness/protocol";
+import { type JsonValue, KernelClient, type MethodResults } from "@harness/protocol";
 import type { RunGrant } from "@harness/runtime";
-import { ToolError } from "../errors.ts";
+import { asTool, type KernelLine, type Line, lineTo } from "../kernel/line.ts";
 
 export type AnchoredLines = MethodResults["codeidx.read"];
 export type PatchProposal = MethodResults["codeidx.propose_patch"];
@@ -21,14 +21,7 @@ export interface ImpactQuestion {
   readonly before?: readonly { readonly path: string; readonly text: string }[];
 }
 
-/** The two directions of a program that talks. */
-export interface Line {
-  send(bytes: Buffer): Promise<void>;
-  /** What it has said, which can be nothing for a while. `why` is there when nothing more will come. */
-  receive(): Promise<{ readonly bytes: Buffer; readonly why: string | null }>;
-  /** Ends the program. */
-  close(): Promise<void>;
-}
+export type { Line };
 
 export interface CodeAccess {
   read(path: string, from: number, count: number, signal: AbortSignal): Promise<AnchoredLines>;
@@ -53,14 +46,11 @@ export interface KernelCodeOptions {
 
 /** Longer than the kernel waits for its code program, which reads a large project at the first question. */
 const QUESTION_MS = 130_000;
-const LISTEN_MS = 25_000;
-/** One request carries so many bytes. */
-const PIECE_BYTES = 256 << 10;
 
 export class KernelCode implements CodeAccess {
   readonly #options: KernelCodeOptions;
   readonly #questions: KernelClient;
-  readonly #lines = new Set<KernelClient>();
+  readonly #lines = new Set<KernelLine>();
 
   private constructor(options: KernelCodeOptions, questions: KernelClient) {
     this.#options = options;
@@ -75,7 +65,7 @@ export class KernelCode implements CodeAccess {
   /** The programs end with the run in the kernel, or a while after nobody has asked them anything. */
   close(): void {
     this.#questions.close();
-    for (const line of this.#lines) line.close();
+    for (const line of this.#lines) line.drop();
     this.#lines.clear();
   }
 
@@ -124,51 +114,11 @@ export class KernelCode implements CodeAccess {
   async openServer(language: string): Promise<Line> {
     const { appHome, run } = this.#options;
     const { run_id } = run;
-    // A connection gives one answer after the other. The one that listens is busy all the time.
-    const listener = await KernelClient.connect({ appHome, as: "system" });
-    this.#lines.add(listener);
-    const drop = () => {
-      listener.close();
-      this.#lines.delete(listener);
-    };
-    try {
-      const { server_id } = await asTool(
-        this.#questions.call("codeidx.open_server", { run_id, language }),
-      );
-      const about = { run_id, server_id };
-      return {
-        send: async (bytes) => {
-          for (let at = 0; at < bytes.length; at += PIECE_BYTES) {
-            const send_hex = bytes.subarray(at, at + PIECE_BYTES).toString("hex");
-            await asTool(this.#questions.call("codeidx.talk_server", { ...about, send_hex }));
-          }
-        },
-        receive: async () => {
-          const params = { ...about, wait_ms: LISTEN_MS };
-          const options = { deadlineMs: LISTEN_MS + 15_000 };
-          const said = await asTool(listener.call("codeidx.talk_server", params, options));
-          const why = said.has_ended ? (said.why ?? "it has ended") : null;
-          if (why !== null) drop();
-          return { bytes: Buffer.from(said.data_hex, "hex"), why };
-        },
-        close: async () => {
-          await asTool(this.#questions.call("codeidx.talk_server", { ...about, stop: true }));
-        },
-      };
-    } catch (error) {
-      drop();
-      throw error;
-    }
-  }
-}
-
-/** The refusal of the kernel as the error of a tool. No question here changes anything. */
-async function asTool<T>(answer: Promise<T>): Promise<T> {
-  try {
-    return await answer;
-  } catch (error) {
-    if (!(error instanceof KernelError)) throw error;
-    const { text } = error.details;
-    throw new ToolError(error.code, typeof text === "string" ? text : error.message, "none");
+    const line = await lineTo({
+      ...{ appHome, runId: run_id, speaker: this.#questions },
+      begin: (speaker) => speaker.call("codeidx.open_server", { run_id, language }),
+    });
+    this.#lines.add(line);
+    return line;
   }
 }

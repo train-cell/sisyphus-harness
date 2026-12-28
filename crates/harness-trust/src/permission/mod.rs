@@ -213,7 +213,8 @@ pub struct Request {
     /// Where the command starts, in the project or in the folder of its place.
     #[serde(default)]
     pub folder: Option<String>,
-    /// For everything else: the host, the alias of a provider, the channel, the project of a note, the place of a command.
+    /// For everything else: the host, the alias of a provider, the channel, the project of a note, the place of a command. A command of the class
+    /// `mcp` can have the name of its server here: then its program gets keys, and the kernel asks and starts it itself.
     #[serde(default)]
     pub target: Option<String>,
 }
@@ -233,6 +234,7 @@ impl Request {
             PermissionName::FsRead | PermissionName::FsWrite
         );
         let is_command = request.permission == PermissionName::ProcessExec;
+        let is_of_server = request.tool_class == ToolClass::Mcp;
         let has_place = matches!(
             request.permission,
             PermissionName::ContainerRun | PermissionName::RemoteShell
@@ -240,7 +242,7 @@ impl Request {
         let fits = is_file != request.paths.is_empty()
             && (is_command || has_place) == request.command.is_some()
             && (is_command || has_place || request.folder.is_none())
-            && !(request.target.is_some() && (is_file || is_command));
+            && !(request.target.is_some() && (is_file || is_command && !is_of_server));
         if fits { Ok(request) } else { Err(unknown()) }
     }
 }

@@ -1,6 +1,7 @@
 /**
  * The `mcp.*` methods: the owner signs in at a server of tools, and a run speaks with it through the kernel, which has the token
  * (methods/tool_servers.rs, decision 0002 "A server of tools with a sign-in"). A token goes in with `mcp.sign_in` and no method gives one out.
+ * A server can want a key instead: then the owner has named a stored one in `config/mcp.json`, and the kernel adds it in the same way.
  */
 import { bool, contract, int, list, nullable, object, optional, str } from "../checks.ts";
 import {
@@ -13,7 +14,8 @@ import {
   providerHeader,
   providerRead,
 } from "./provider.ts";
-import { type NoParams, OWNER, OWNER_SYSTEM, type Specs, WORKER } from "./shape.ts";
+import { type NoParams, OWNER, OWNER_SYSTEM, type Specs, SYSTEM, WORKER } from "./shape.ts";
+import { type ActionRequest, actionRequest } from "./trust.ts";
 
 /** What the owner's program has got at the end of a sign-in. */
 export interface NewSignIn {
@@ -85,6 +87,14 @@ export interface SignedOut {
 
 const signedOut = object<SignedOut>({ server: str, was_signed_in: bool });
 
+/** The name of a stored key and its header, as they stand in the file of the owner. Without a header: `Authorization: Bearer`. */
+export interface NamedKey {
+  readonly name: string;
+  readonly header?: string;
+}
+
+const namedKey = object<NamedKey>({ name: str, header: optional(str) });
+
 export interface ServerMessage {
   readonly run_id: string;
   readonly server: string;
@@ -95,6 +105,8 @@ export interface ServerMessage {
   readonly headers?: readonly ProviderHeader[];
   /** JSON for `POST`, and else nothing. */
   readonly body?: string;
+  /** The key about which the person was asked. The kernel sends nothing when their file says anything else. Without it: the sign-in. */
+  readonly key?: NamedKey;
 }
 
 const serverMessage = object<ServerMessage>({
@@ -104,7 +116,32 @@ const serverMessage = object<ServerMessage>({
   way: str,
   headers: optional(list(providerHeader)),
   body: optional(str),
+  key: optional(namedKey),
 });
+
+/** The program of a server that gets stored keys of the owner in its environment (`keys` in `config/mcp.json`). */
+export interface ProgramStart {
+  readonly run_id: string;
+  readonly lease_epoch: number;
+  /** A command of the class `mcp`, with the name of the server as its `target`. It is the one of the file, or nothing starts. */
+  readonly request: ActionRequest;
+  /** The yes of a person to exactly this. It is used here, and the next start needs another one. */
+  readonly approval_id?: string;
+}
+
+const programStart = object<ProgramStart>({
+  run_id: contract("Id"),
+  lease_epoch: int,
+  request: actionRequest,
+  approval_id: optional(contract("Id")),
+});
+
+export interface ProgramStarted {
+  /** For `codeidx.talk_server`, which carries the bytes of every program that the kernel holds for a run. */
+  readonly server_id: string;
+}
+
+const programStarted = object<ProgramStarted>({ server_id: str });
 
 export interface ServerPiece {
   /** Null while there is no answer. */
@@ -130,6 +167,7 @@ export interface ToolServerMethods {
   "mcp.sign_out": { params: SignOut; result: SignedOut };
   "mcp.sign_ins": { params: NoParams; result: SignIns };
   "mcp.open_request": { params: ServerMessage; result: ProviderAsked };
+  "mcp.open_program": { params: ProgramStart; result: ProgramStarted };
   "mcp.read_answer": { params: ProviderRead; result: ServerPiece };
 }
 
@@ -165,6 +203,14 @@ export const toolServerSpecs: Specs<ToolServerMethods> = {
     types: { params: "ServerMessage", result: "ProviderAsked" },
     params: serverMessage,
     result: providerAsked,
+  },
+  "mcp.open_program": {
+    principals: SYSTEM,
+    writes: true,
+    repeat: "not_safe",
+    types: { params: "ProgramStart", result: "ProgramStarted" },
+    params: programStart,
+    result: programStarted,
   },
   "mcp.read_answer": {
     principals: WORKER,

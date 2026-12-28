@@ -20,7 +20,7 @@ export async function readOwn(appHome: string): Promise<ProjectSetup> {
     instructions,
     skills: await skillsOf(source, [OWN.skills]),
     commands: await commandsOf(source, [OWN.commands]),
-    servers: await serversOf(source, [[SERVERS, MEMBER]]),
+    servers: await serversOf(source, [[SERVERS, MEMBER]], {}, true),
     notes: source.notes,
   };
 }
