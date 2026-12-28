@@ -357,7 +357,19 @@ class TaskRun {
     if (messages.length === 0) messages.push(...(await this.#goOnFromHistory()));
     if (refusal !== null) this.#control.end("failed", refusal);
     if (model === null || this.#control.stop !== null) return;
+    if (!this.#whole(messages)) return;
     await this.#loop(model, messages, recorded);
+  }
+
+  /** A conversation that a provider would refuse is not sent. The run ends as a broken context, before any request. */
+  #whole(messages: readonly Message[]): boolean {
+    try {
+      mustBeWhole(messages);
+      return true;
+    } catch {
+      this.#control.end("failed", "context_failed");
+      return false;
+    }
   }
 
   /** The system prompt is the one of this run, also when an earlier run of the session had another one. */
@@ -368,7 +380,7 @@ class TaskRun {
     const before = history.messages.filter(({ role }) => role !== "system");
     const timestamp = this.#clock.now();
     const messages: Message[] = [{ role: "system", content: systemPrompt, timestamp }, ...before];
-    mustBeWhole(messages);
+    if (!this.#whole(messages)) return [];
     await this.#journal.context(messages, 0, { entry, turn });
     return messages;
   }
