@@ -95,7 +95,7 @@ result. The judge works on copies, behind a wall: no network, no reading of your
 The receipt names the commit that the change was judged on. A receipt without one counts for nothing. It also says what the judge has not seen:
 
 - `judged` counts the old tests that work behind the wall. Together with `not_judged` that says how much stands behind `nothing_lost`: in a change of one
-  file of `packages/cli`, on 2026-12-28, more than half of the 8,577 old tests in TypeScript did not work there.
+  file of `packages/cli`, on 2026-12-28, 4,453 old tests in TypeScript did not work there, about half of all.
 - `near_not_judged` names at most six files of old tests: those that know most of the changed code and of which not every test could be judged. `REVERT.md` has one
   command that runs them outside of the wall. Run it before you say yes, and once more after the merge.
 - `not_judged` counts the tests that work neither on the old code nor on the new one behind the wall: they open a port, ask for the list of

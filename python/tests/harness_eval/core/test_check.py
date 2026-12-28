@@ -184,6 +184,10 @@ def test_refuses_a_change_about_which_nothing_old_can_speak(tmp_path: Path) -> N
     said = one_wrong(found, "nothing_lost")
     assert said == f"no old test that is near to the change works here: {TEST}"
     assert (found.judged, found.near_not_judged) == (1, [TEST])
+    # No old test can know what is new, so nobody waits for one there.
+    checkout = Checkout(tmp_path / "three", files={TEST: READS, far: FAR})
+    found = checkout.judge(tmp_path / "new", {}, repair())
+    assert (wrong_in(found), found.near_not_judged) == ({}, [TEST])
 
 
 def test_a_test_cannot_write_beside_the_change(checkout: Checkout, tmp_path: Path) -> None:
