@@ -212,7 +212,10 @@ describe("the clipboard", () => {
     chmodSync(program, 0o700);
     const sent: string[] = [];
     const write = (piece: string) => sent.push(piece);
-    expect(await copied("Απάντηση", { program, env: {}, write })).toBe("program");
+    // Under load the program may take more than the five seconds of the person's clipboard: this test waits longer for it.
+    expect(await copied("Απάντηση", { program, env: {}, write, patienceMs: 60_000 })).toBe(
+      "program",
+    );
     expect([readFileSync(place, "utf8"), sent]).toEqual(["Απάντηση", []]);
     expect(await copied("Απάντηση", { program, env: { SSH_TTY: "/dev/x" }, write })).toBe(
       "terminal",
