@@ -95,6 +95,8 @@ const EN = {
     setup: "1 of 3: the libraries of the new version",
     check: "2 of 3: all of its checks. This is the long part",
     demo: "3 of 3: a whole task with it",
+    waits:
+      "All of it has passed. A run of the harness works now, and the files change as soon as it has ended. This waits for an hour at most",
   } as Readonly<Record<string, string>>,
   hasUpdated: (release: string) => `Your overlay stands on ${release} now.`,
   newKernel: `The kernel that runs is still the one from before. Build the one that belongs to the files of now with "scripts/setup.sh" and "cargo build --release -p harness-kernel", and close every window of the harness. The one that runs ends by itself half an hour later, and the next command starts the other one: ${run} doctor`,
@@ -185,6 +187,8 @@ const EL: typeof EN = {
     setup: "1 από 3: οι βιβλιοθήκες της νέας έκδοσης",
     check: "2 από 3: όλοι οι έλεγχοί της. Αυτό παίρνει την πιο πολλή ώρα",
     demo: "3 από 3: μια ολόκληρη εργασία με αυτήν",
+    waits:
+      "Πέρασαν όλα. Τώρα δουλεύει μια εργασία του harness, και τα αρχεία θα αλλάξουν μόλις τελειώσει. Περιμένω το πολύ μία ώρα",
   },
   hasUpdated: (release: string) => `Το overlay σου πατάει τώρα στην έκδοση ${release}.`,
   newKernel: `Ο πυρήνας που τρέχει είναι ακόμη αυτός που έτρεχε πριν. Χτίσε εκείνον που ταιριάζει στα τωρινά αρχεία με «scripts/setup.sh» και «cargo build --release -p harness-kernel», και κλείσε όλα τα παράθυρα του harness. Αυτός που τρέχει σταματά μόνος του μισή ώρα μετά, και η επόμενη εντολή ξεκινά τον άλλον: ${run} doctor`,

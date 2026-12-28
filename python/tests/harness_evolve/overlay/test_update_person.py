@@ -4,13 +4,17 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
 
 import pytest
+from harness_evolve.clock import utc_text
+from harness_evolve.economics.amounts import Amount
 from harness_evolve.overlay.names import BASE, BRANCH, LEFT
 from harness_evolve.overlay.overlay import Overlay
 from harness_evolve.overlay.update import Wish, back, update
+from harness_evolve.propose.runs import make_session, submit
 from tests.harness_evolve.observe.evolve_support import Json
 from tests.harness_evolve.overlay.place import TEXT, Place, a_place, text
 
@@ -175,3 +179,29 @@ def test_a_release_that_moves_after_it_was_shown_is_shown_again(place: Place) ->
     yes = partial(place.shows, release="main", onto=told["onto"], to=told["to"])
     assert place.refuses("ERR_STALE_RELEASE", yes).about == ("main",)
     assert place.folders == []
+
+
+def test_a_run_that_works_when_the_checks_end_is_waited_for(place: Place) -> None:
+    """The question says that the person can go on working while the checks run. They have taken
+    hours, and a run that works in their last moment is no reason to do them again."""
+    desk = place.bench.desk
+    release = place.releases("v2", {TEXT: text(_1="νέα πρώτη")})
+    told, before, heard = place.shows(), place.stands(), list[str]()
+
+    def tells(step: str) -> None:
+        heard.append(step)
+        if step == "checked":
+            make_session(desk.system, "the-person")
+            ends = utc_text(datetime.now(UTC) + timedelta(hours=1))
+            most = Amount.of(0.0, 1000, 0.0)
+            submit(desk.system, "the-person", "run-mine", "κάτι δικό μου", most, ["local"], ends)
+        if step == "waits":
+            assert place.stands() == before, "no file changes below a run"
+            desk.owner.call("run.cancel", {"run_id": "run-mine", "reason": "τέλος"})
+
+    overlay = Overlay(place.repo.root, place.home, desk.system, tells)
+    wish = Wish(str(place.public.root), place.bench.folder, onto=told["onto"], to=told["to"])
+    done = update(overlay, wish)
+    assert heard.count("waits") == 1
+    place.is_whole(done["commit"])
+    assert place.overlay().stands()["base"] == release

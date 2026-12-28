@@ -8,6 +8,7 @@ one switch, and the state before it stays below `refs/harness/kept/`.
 from __future__ import annotations
 
 import contextlib
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -40,6 +41,8 @@ from harness_evolve.overlay.source import Release, Source
 from harness_evolve.overlay.standing import Look, quiet
 
 CONFLICTS: Final = "CONFLICTS.md"
+_LONGEST_WAIT_S: Final = 3600.0
+_LOOKS_EVERY_S: Final = 2.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,7 +87,7 @@ def update(overlay: Overlay, wish: Wish) -> Json:
             # Fails when nobody is there any more, and then no files change.
             overlay.tells("checked")
             # That took a long time, and nobody was kept from working here meanwhile.
-            overlay.ready(seen.commit)
+            _when_nobody_works(overlay, seen.commit)
             _goes(overlay, seen.commit, new, release)
         except BaseException as problem:
             code = problem.code if isinstance(problem, Refused) else ""
@@ -99,6 +102,24 @@ def update(overlay: Overlay, wish: Wish) -> Json:
         forget(overlay.checkout, COMING, most=0)
         forget(overlay.checkout, KEPT, most=MOST_KEPT)
         return {**told, "commit": new}
+
+
+def _when_nobody_works(overlay: Overlay, commit: str) -> None:
+    """The checks take hours, and a run that works in their last moment is no reason to do them
+    again. It is waited for, and everything else that is not in order is said at once."""
+    end = time.monotonic() + _LONGEST_WAIT_S
+    step = "waits"
+    while True:
+        try:
+            overlay.ready(commit)
+            return
+        except Refused as problem:
+            if problem.code != "ERR_IN_USE" or time.monotonic() > end:
+                raise
+        # The first one is for the person. The others only fail when the window is closed.
+        overlay.tells(step)
+        step = "still waits"
+        time.sleep(_LOOKS_EVERY_S)
 
 
 def _clears(trial: Trial) -> None:
