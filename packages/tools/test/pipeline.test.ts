@@ -439,6 +439,25 @@ describe("credentials in a result", () => {
     expect(text.endsWith("\n-a\n+b")).toBe(true);
   });
 
+  it("are taken out of what the hooks hear afterwards", async () => {
+    const heard: string[] = [];
+    const { call } = await world({
+      settings: ALL_OFF,
+      more: [spy([], async () => ({ ok: true, text: `κλειδί ${key}\n${pem}`, value: { github } }))],
+      // stands in: a hook of the owner that answers so. `packages/hooks/test/tools.test.ts` has real ones at this place.
+      hooks: {
+        before: async () => ({ action: "allow", reason: "ok" }),
+        after: async (_input, outcome) => {
+          heard.push(JSON.stringify(outcome));
+        },
+      },
+    });
+    expect((await call("spy", {})).ok).toBe(true);
+    expect(heard).toHaveLength(1);
+    expect(heard[0]).toContain("κλειδί [key removed]");
+    expect(heard[0]).not.toMatch(/Ab1|MIIE|a1B2/);
+  });
+
   it("are taken out of the line that goes into the record and to whoever is asked", async () => {
     const asked: string[] = [];
     const { call, kernel, events } = await world({

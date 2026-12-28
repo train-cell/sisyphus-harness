@@ -13,6 +13,7 @@ import {
 } from "@harness/importers";
 import { namesIn } from "@harness/mcp";
 import { UsageError } from "../errors.ts";
+import { withoutPictures } from "./pasted.ts";
 
 /** An accent can be a sign of its own (`\p{M}`). */
 const CALL = /^\/(?:(own|project):)?([\p{L}\p{N}_][\p{L}\p{M}\p{N}_.:-]*)(?:\s+(.*))?$/su;
@@ -115,7 +116,7 @@ const placeOf = ({ home, thing }: Named): string =>
   `${isCommand(thing) ? thing.path : thing.folder} (${home.name === "own" ? "your own" : "of the project"})`;
 
 async function textFor({ home, thing }: Named, words: string): Promise<string> {
-  if (isCommand(thing)) return withArguments(thing, words);
+  if (isCommand(thing)) return withArguments({ body: withoutPictures(thing.body) }, words);
   const text = await skillText(home.root, thing);
   if (text === null)
     throw new UsageError(`the skill ${thing.name} has changed just now. Try again`);
@@ -124,7 +125,7 @@ async function textFor({ home, thing }: Named, words: string): Promise<string> {
       ? "Its other files cannot be read here."
       : `Its other files are in ${thing.folder}.`;
   return withArguments(
-    { body: `Use the skill "${thing.name}" for this. ${where}\n\n${text}` },
+    { body: `Use the skill "${thing.name}" for this. ${where}\n\n${withoutPictures(text)}` },
     words,
   );
 }

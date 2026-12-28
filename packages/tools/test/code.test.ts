@@ -269,6 +269,27 @@ describe("the answer of a script", () => {
     expect(done.text).toContain('there is no tool "web_fetsh". Did you mean web_fetch?');
   });
 
+  it("shows how far a long call of it is, beside the script that made it", async () => {
+    const slow = toolOf("export", {
+      prepare: async () => ({
+        summary: "export",
+        effects: [],
+        run: async ({ far }) => {
+          far?.({ done: 1, of: 4, text: "first page" });
+          await new Promise((done) => setTimeout(done, 2_200));
+          return { ok: true, text: "exported" };
+        },
+      }),
+    });
+    const { call, events } = await world({ more: [slow] });
+    const done = await call("code", script("return await tools.export({})"));
+    expect(done).toMatchObject({ ok: true });
+    expect(done.text).not.toContain("first page");
+    expect(await events("call_progress")).toMatchObject([
+      { parent: "call-1", inside: 1, tool: "export", done: 1, of: 4, text: "first page" },
+    ]);
+  });
+
   it("does not get lost when it did not wait for calls that only ask", async () => {
     // They are at the kernel with their questions when the script is over.
     const { call } = await world({ files: { a: "x" } });

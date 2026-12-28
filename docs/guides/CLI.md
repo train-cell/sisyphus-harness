@@ -778,9 +778,11 @@ sisyphus run "@reviewer look at what changed since yesterday"
 - **A helper never has more than the run.** `tools` can only take tools away (`read`, `search`, `edit`, `write`, `bash`). The mode, the limits, the
   rules and the questions are those of the run, and a helper that a model asks is paid from what the run has left.
 - `model` and `effort` count when you type no other ones. When a conversation has stayed on this computer, a helper with a model on another
-  one does not take it there: name that model with `--model` when you want that.
+  one does not take it there, also when a helper or an advisor there could be asked a question before: name that model with `--model` when you
+  want that. Before a task begins you read which helpers on other computers the model may ask, and which of them cost money.
 - `name`, `tools`, `model` and `effort` can be left out. The names of tools of other programs, such as `Read` and `Grep`, are understood. A tool that nobody
-  here knows is named in the list and not given.
+  here knows is named in the list and not given. A line about tools that is written in another way (`Tools:`, `disallowedTools:`) makes the helper unusable, and the
+  list says so: without that line it would have every tool of the run.
 
 ### A question to a stronger model
 
@@ -788,7 +790,8 @@ A model of this computer can do the work, and ask a stronger one when it does no
 `routing` ([below](#which-model-does-a-task)). Then each run has the tool `advice`: one short question, at most three times in a run
 ([source](../../packages/tools/src/own/advice.ts)). Without that line there is no such tool.
 
-The advisor sees the task, the names of the files that the run has changed, and what the model writes about where it stands. It has no
+The advisor sees the task, the names of the files that the run has changed, and what the model writes about where it stands. It gets
+nothing else: not your instructions or those of the project, no notes, no skills and no state of git. It has no
 tools and changes nothing: its answer is words, and the run decides. You read each time that it is asked. What it costs counts in the limits of the run, and it stands
 below the run in `inspect`. An advisor on another computer is asked only when `"local_only"` is `false`, and you are told before the run begins
 that something is sent there.
@@ -1101,7 +1104,9 @@ away.
   Over ssh the clipboard is the one of the other computer, so it is not read.
 - **What is kept.** The picture is made anew from its points first, as every one. That copy lies in `pasted/` in the folder of the app, where only
   you can read it, for 14 days and at most 200 of them ([source](../../packages/cli/src/work/pasted.ts)). The mark that is sent has the first letters of its digest at its end, so a message that waits, is taken back or
-  is sent once more still finds it. A run that has read it keeps it in its record.
+  is sent once more still finds it. Each run takes away what is older. A run that has read it keeps it in its record.
+- **Whose words count.** Only a mark in your own words brings a picture along. One in a command, a skill or a helper that you send by its name brings none,
+  because a file of a project can come from anybody.
 
 ### Your own keys and your own line
 

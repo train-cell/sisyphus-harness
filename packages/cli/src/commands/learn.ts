@@ -9,7 +9,7 @@ import { isDamaged, isLesson, standingOf } from "@harness/bff/wire";
 import { BRAND, type ContractTypes, type KernelClient, type Proposal } from "@harness/protocol";
 import type { Command, Invocation } from "../command.ts";
 import { roomIn } from "../daemon/words.ts";
-import { UsageError } from "../errors.ts";
+import { NotAvailable, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { afterYes, shortChange, whatOf } from "../history/about.ts";
 import { readable, sayYes } from "../history/approval.ts";
@@ -264,7 +264,7 @@ export async function proposalOf(
         while (performance.now() < roomEnd && (await reasonsToWait(owner)).length > 0)
           await pause(ROOM_LOOK_MS, null, { signal: io.interrupted });
         if (performance.now() >= roomEnd)
-          throw new UsageError(words.learn.noRoom(roomIn(reasons, language)));
+          throw new NotAvailable(words.learn.noRoom(roomIn(reasons, language)));
         busyEnd = performance.now() + BUSY_MS;
         isAskedInQuiet = false;
         continue;

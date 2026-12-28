@@ -86,6 +86,8 @@ export interface Job {
   readonly webNow?: true;
   /** Nothing of the task leaves this computer (`--local-only`), so no command goes to another one either. */
   readonly staysHome?: true;
+  /** Only a helper or the advisor may be asked on another computer. The conversation itself stays on this one. */
+  readonly asksAway?: true;
   /** For a try of a plugin: the origin of a test, which counts nothing as use. */
   readonly origin?: TestOrigin;
   /** Whoever began it sees no question of its model, such as a program that asks over the local API. */
