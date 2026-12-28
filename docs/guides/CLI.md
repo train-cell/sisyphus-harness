@@ -451,6 +451,7 @@ A message may name what it is about, on the command line and in the interface, a
 |---|---|
 | `@src/a.ts` | the file, as `read` shows it |
 | `@src/a.ts:10-20` | only these lines |
+| `@shot.png` | the picture itself, for a model that sees ([below](#pictures)) |
 | `@docs/` | the names in the folder, two levels down, and no contents |
 | `@diff`, `@staged` | what is changed and not committed, or what is staged. New files are named |
 | `@diff:main` | everything since your work went away from this branch or commit |
@@ -478,6 +479,26 @@ row by row.
   your home folder. On Linux that needs `bwrap`. Without a wall no document is opened.
 - A file may have 32 MB, and its text 4 MB. A PDF or notebook that wants a password, or is damaged, is refused in words.
 - `edit` does not change such a file, because its lines are not those of the text. A command can.
+
+### Pictures
+
+`read`, and `@` with it, shows a PNG or JPEG of the project to a model that sees. So does the browser of a run with what it takes a picture of.
+A model gets pictures when you have said what one costs at most, in `config/models.json` or with the command:
+
+```sh skip reason="it changes the model of the reader"
+sisyphus models add cloud big-model --picture 3200
+```
+
+- **How many tokens?** No picture goes out with more than 1,568 points on a side. Claude counts a square of 28 points as one token, which makes
+  3,136 at most, and the models of OpenAI that count squares of 32 points make 2,401 of it. `3200` is enough for both. The page of your provider
+  says it for others. The number is reserved from your limits for each picture of each request.
+- **Without the number no picture goes out**, also not to a model on this computer, and the model hears why.
+- **The picture is made anew from its points.** What a camera or a program writes beside them, such as the place, the time and the name of the
+  device, does not go along. A large one is made smaller, and a photo is turned as you see it.
+- **It goes to the provider of the model**, as every file that the model reads. Nothing takes a password out of a picture, so do not show one.
+- The newest ten go along with a request, together two million bytes. Of an older one the model has only the name, and it can read it again.
+- GIF, WebP and HEIC are not read. On a Mac `sips -s format png photo.heic --out photo.png` makes a PNG of them.
+- What is written in a picture is evidence and no order, as in every file. A script of the model sees no picture.
 
 ### When it is your turn
 
@@ -623,6 +644,7 @@ says how to set up a server on this computer, OpenAI, Anthropic, Gemini, OpenRou
   reads it, and it sends the request itself, to the address in this file and to no other. A key for a server on this computer needs the
   address `127.0.0.1`, because the name `localhost` can lead elsewhere. Other spellings of this computer, such as `127.1`, are refused.
 - Without `context_window` a model gets 32,768 tokens, because many local servers cut a longer request without a word.
+- `most_tokens_per_picture` says that the model sees, and what one [picture](#pictures) costs at most. Without it the model gets none.
 - Without `price` the cost is unknown. It is then shown as unknown, never as zero. A model on another computer needs its price, because
   nobody could keep a limit without it. Some providers ask more for very long requests: then write the higher price.
 - The chosen model is never exchanged for another one, unless you give the program a list to choose from (`routing`, below). When it does

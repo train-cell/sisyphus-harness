@@ -54,6 +54,7 @@ function viewOf(file: ModelsFile, revision: string | null): SiteModels {
         id: model.id,
         context_window: model.context_window,
         max_output_tokens: model.max_output_tokens,
+        most_tokens_per_picture: model.most_tokens_per_picture,
         priced: model.price !== null,
       })),
     })),

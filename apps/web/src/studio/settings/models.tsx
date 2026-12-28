@@ -140,6 +140,14 @@ function Models({ view }: { view: ModelsView }) {
                 : format.number(row.model.max_output_tokens),
           },
           {
+            name: words.models.picture,
+            isNumber: true,
+            show: (row) =>
+              row.model.most_tokens_per_picture === null
+                ? words.models.noPictures
+                : format.number(row.model.most_tokens_per_picture),
+          },
+          {
             name: words.models.priced,
             show: (row) => (row.model.priced ? words.models.yes : words.models.no),
           },

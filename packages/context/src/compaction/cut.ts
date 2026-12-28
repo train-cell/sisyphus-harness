@@ -6,8 +6,8 @@ import { type ContextMessage, textOf } from "../messages.ts";
 
 /** What a provider writes around a message, at most: its role and the marks of the template. */
 const AROUND = 8;
-/** About what a service counts for a picture. A model that gets none has a little more room than this says. */
-const PICTURE = 1_600;
+/** The most that a service counts for a picture as it goes out. A model that gets none has a little more room than this says. */
+const PICTURE = 3_200;
 
 /** The tokens of each message, as upper bounds. */
 export async function sizesOf(

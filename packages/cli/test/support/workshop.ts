@@ -1,6 +1,13 @@
 /** A kernel of its own, a project with one commit and a model that says exactly what a test wants. */
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import type { ReplayServer, ReplayServerOptions } from "@harness/testkit";
 import {
@@ -139,6 +146,14 @@ export class Workshop {
 
   models(file: unknown): void {
     writeFileSync(join(this.at.home, "config", "models.json"), JSON.stringify(file));
+  }
+
+  /** The owner says of the model of this scene what one picture costs at most. Null: it gets none. */
+  sees(tokens: number | null): void {
+    const file = JSON.parse(readFileSync(join(this.at.home, "config", "models.json"), "utf8"));
+    const [provider] = file.providers;
+    provider.models = [{ ...provider.models[0], most_tokens_per_picture: tokens }];
+    this.models(file);
   }
 
   /** Makes the machine the kernel sees busy (little memory free, a high load) or idle again, without a new kernel. */

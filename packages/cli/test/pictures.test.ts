@@ -1,6 +1,5 @@
 /** A picture of the project in a run: a model that sees gets it beside the words, and no other one does. The command line and the kernel are real. */
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { writeFileSync } from "node:fs";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { writePng } from "../../tools/src/files/picture/png.ts";
@@ -15,16 +14,6 @@ afterAll(() => shop.close());
 
 type Scene = Awaited<ReturnType<Workshop["scene"]>>;
 
-/** The owner has said of the model of this scene what one picture costs. */
-function sees(tokens: number | null): void {
-  const place = join(shop.at.home, "config", "models.json");
-  const file = JSON.parse(readFileSync(place, "utf8"));
-  const { most_tokens_per_picture: _old, ...model } = file.providers[0].models[0];
-  const more = tokens === null ? {} : { most_tokens_per_picture: tokens };
-  file.providers[0].models[0] = { ...model, ...more };
-  shop.models(file);
-}
-
 const shot = (width = 40, height = 30) =>
   writePng({ width, height, data: new Uint8Array(width * height * 4).fill(255) });
 const heard = (server: Scene) =>
@@ -38,7 +27,7 @@ describe("a picture of the project", () => {
       calls(call("c2", "read"), args({ path: "a.txt" })),
       says(text("Είναι άσπρο.")),
     ]);
-    sees(2_000);
+    shop.sees(2_000);
     writeFileSync(shop.inProject("shot.png"), shot(3_136, 200));
     const said = await shop.cli(["run", "Τι δείχνει το shot.png;", "--json"]);
     expect(said.exit, said.err).toBe(0);
@@ -66,7 +55,7 @@ describe("a picture of the project", () => {
 
   it("goes along with the words when the person names it with @", async () => {
     const server = await shop.scene([says(text("Άσπρο.")), says(text("Δεν βλέπω."))]);
-    sees(2_000);
+    shop.sees(2_000);
     writeFileSync(shop.inProject("shot.png"), shot());
     const said = await shop.cli(["run", "Τι δείχνει το @shot.png"]);
     expect(said.exit, said.err).toBe(0);
@@ -75,7 +64,7 @@ describe("a picture of the project", () => {
     expect(first).toContain("Attached by the person");
     expect(first).toContain("shot.png: a picture, 40 × 30 points.");
     expect(first).toContain("[image]");
-    sees(null);
+    shop.sees(null);
     const other = await shop.cli(["run", "Τι δείχνει το @shot.png"]);
     expect(other.err).toContain("shot.png by its name only: this model gets no pictures");
     expect(heard(server)[1]).not.toContain("[image]");
@@ -87,10 +76,10 @@ describe("a picture of the project", () => {
       says(text("Είναι άσπρο.")),
       says(text("Δεν το βλέπω πια.")),
     ]);
-    sees(2_000);
+    shop.sees(2_000);
     writeFileSync(shop.inProject("shot.png"), shot());
     expect((await shop.cli(["run", "Τι δείχνει το shot.png;"])).exit).toBe(0);
-    sees(null);
+    shop.sees(null);
     const said = await shop.cli(["run", "--continue", "Και τώρα;"]);
     expect(said.exit, said.err).toBe(0);
     const last = heard(server).at(-1) ?? "";
@@ -105,7 +94,7 @@ describe("a picture of the project", () => {
       reading(".env.png"),
       says(text("Κρίμα.")),
     ]);
-    sees(2_000);
+    shop.sees(2_000);
     writeFileSync(shop.inProject("a.png"), "no picture");
     writeFileSync(shop.inProject("b.webp"), "RIFF");
     writeFileSync(shop.inProject(".env.png"), shot());
