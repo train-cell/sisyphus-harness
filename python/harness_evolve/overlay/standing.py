@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import stat
+import subprocess
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -64,7 +65,9 @@ def look(checkout: Path) -> Look:
     here = {path: stands(checkout, path, entry) for path, entry in chosen.items()}
     left_out = {path for path in skipped if here[path] is None}
     edited = {path for path, entry in chosen.items() if here[path] != entry} - left_out
-    beside = git.ask("ls-files", "-z", "--others", "--exclude-standard").split(b"\0")[:-1]
+    everywhere = f"core.excludesFile={_left_out_everywhere(checkout)}"
+    unknown = ("ls-files", "-z", "--others", "--exclude-standard")
+    beside = git.ask("-c", everywhere, *unknown).split(b"\0")[:-1]
     return Look(
         branch=branch_of(git),
         commit=commit,
@@ -75,6 +78,20 @@ def look(checkout: Path) -> Look:
         left_out=tuple(sorted(left_out)),
         begun=_begun(git),
     )
+
+
+def _left_out_everywhere(checkout: Path) -> str:
+    """The file that says what the git of the person leaves out in all of their repositories, such
+    as `.DS_Store` or files with keys. `quiet` reads no settings of theirs, and without this one
+    such a file would count as new. To ask for a setting starts no program."""
+    done = subprocess.run(
+        ["git", "-C", str(checkout), "config", "--type=path", "--get", "core.excludesFile"],
+        capture_output=True, text=True, check=False,
+    )  # fmt: skip
+    if done.returncode == 0:
+        return done.stdout.removesuffix("\n")
+    settings = os.environ.get("XDG_CONFIG_HOME") or f"{os.environ.get('HOME', '')}/.config"
+    return f"{settings}/git/ignore"
 
 
 def branch_of(git: Git) -> str | None:
