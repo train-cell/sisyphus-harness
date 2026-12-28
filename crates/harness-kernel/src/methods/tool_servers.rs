@@ -7,6 +7,7 @@ use super::{Context, decode, guarded::once};
 use crate::errors::KernelError;
 use crate::provider::transport::Http;
 use crate::provider::{Flights, company};
+use crate::secret_place::SecretPlace;
 use harness_protocol::brand;
 use harness_trust::rules::Verdict;
 use harness_trust::secrets::broker::{
@@ -89,6 +90,7 @@ struct Ways<'a> {
     server: &'a Http,
     resource: &'a str,
     home: &'a Path,
+    secrets: &'a SecretPlace,
 }
 
 impl Transport for Ways<'_> {
@@ -100,7 +102,7 @@ impl Transport for Ways<'_> {
         if request.url() == self.resource {
             return self.server.send(request, answer);
         }
-        company::way_to(brand::COMMAND, request.url(), self.home)
+        company::way_to(brand::COMMAND, request.url(), self.home, self.secrets)
             .map_err(|error| TrustError::new(Code::Internal, error.message))?
             .send(request, answer)
     }
@@ -165,7 +167,8 @@ pub fn open_request(context: &Context<'_>, params: &Value) -> Result<Value, Kern
         stays_here,
     };
     let app = context.app;
-    let http = company::way_to(brand::COMMAND, &request.resource, app.home.root())?;
+    let secrets = &app.trust.secrets;
+    let http = company::way_to(brand::COMMAND, &request.resource, app.home.root(), secrets)?;
     let whose = (lease.run_id.as_str(), lease.lease_epoch);
     let label = request.server.clone();
     let own = std::sync::Arc::clone(app);
@@ -175,6 +178,7 @@ pub fn open_request(context: &Context<'_>, params: &Value) -> Result<Value, Kern
             server: http,
             resource: &request.resource,
             home: own.home.root(),
+            secrets: &own.trust.secrets,
         };
         own.trust
             .secrets

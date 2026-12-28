@@ -7,7 +7,8 @@ const MOST = 500;
 
 /**
  * The goals of the project's tasks that a person has begun. What a model or the clock has asked for was typed by nobody. Words with a
- * credential in them do not come back to the screen, where somebody else can stand beside it.
+ * credential in them do not come back to the screen, where somebody else can stand beside it. Neither do words with a bang before them, which
+ * another surface takes: in this line they would run as a command.
  */
 export async function typedBefore(
   system: Pick<KernelClient, "call">,
@@ -17,7 +18,7 @@ export async function typedBefore(
   return runs
     .filter((run) => run.parent_run_id === null && !isNoTask(run))
     .map(({ goal }) => goal)
-    .filter((goal) => byForm(goal) === goal);
+    .filter((goal) => byForm(goal) === goal && !goal.startsWith("!"));
 }
 
 /** Without accents and without a difference between large and small letters. */

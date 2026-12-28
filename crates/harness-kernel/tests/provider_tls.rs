@@ -134,7 +134,7 @@ fn whoever_cannot_prove_who_they_are_hears_nothing() {
 /// One request of an export (`trace.export_run`), without a grant and without a key.
 fn post(port: u16, http: &Http) -> Posted {
     let url = format!("https://localhost:{port}/v1/traces");
-    http.post(&url, "{\"planted\":1}", Duration::from_secs(20))
+    http.post(&url, None, "{\"planted\":1}", Duration::from_secs(20))
 }
 
 #[test]

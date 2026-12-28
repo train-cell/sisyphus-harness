@@ -171,6 +171,7 @@ export const en = {
   },
 
   strip: {
+    conversation: "Conversation",
     project: "Project",
     branch: "Branch",
     mode: "Mode",
@@ -182,6 +183,21 @@ export const en = {
     files: "Its files",
     beside: "Show it beside others",
     stop: "Stop",
+  },
+  /** The name that a person gives a conversation. */
+  naming: {
+    none: "no name",
+    /** What is seen, and what is heard behind it. */
+    give: ["Give a name", "to the conversation"],
+    change: ["Change the name", "of the conversation"],
+    title: "The name of this conversation",
+    name: "Name of the conversation",
+    hint: "At most 60 letters. It helps you to find it again, here and in the terminal. No model reads it.",
+    keep: "Keep the name",
+    take: "Take the name away",
+    empty: "Write a name first.",
+    refused:
+      "Another conversation has this name, or it would look like an ID (“last”, “session-…”). Choose another one.",
   },
   stop: {
     title: "Stop this run?",
@@ -378,6 +394,14 @@ export const en = {
     added: "added",
     removed: "removed",
     failed: "The changes cannot be read",
+  },
+  made: {
+    title: "Files that the run wrote",
+    failed: "The files that the run wrote cannot be read",
+    how: { made: "new", changed: "changed" } as Readonly<Record<"made" | "changed", string>>,
+    gone: "not there any more",
+    hidden: "its name says that it holds secrets, so the page does not open it",
+    more: (n: number) => (n === 1 ? "and 1 more file" : `and ${n} more files`),
   },
   checks: {
     title: "Checks",

@@ -194,6 +194,50 @@ describe("the export of a run", () => {
   });
 });
 
+describe("a collector that wants a key", () => {
+  const KEY = ["otel", "K7".repeat(9)].join("-");
+  const withKey = (more: object) => set({ otlp: { url: collector.url, ...more } });
+
+  it("gets the stored one after a question that names it, and nobody sees its value", async () => {
+    expect((await shop.cli(["key", "set", "my-collector"], { input: `${KEY}\n` })).exit).toBe(0);
+    withKey({ key: "my-collector", header: "x-honeycomb-team" });
+    const said = await answered("y");
+    expect(said.exit, said.err).toBe(0);
+    const question = said.err.slice(0, said.err.indexOf("[y/N]"));
+    expect(question).toMatch(/Key +my-collector, in the header x-honeycomb-team/);
+    expect(collector.taken[0]?.headers["x-honeycomb-team"]).toBe(KEY);
+    expect(said.screen).not.toContain(KEY);
+
+    withKey({ key: "my-collector" });
+    const inGreek = await answered("ναι", { env: greek() });
+    expect(inGreek.err).toMatch(/Κλειδί +my-collector, στην κεφαλίδα authorization/);
+    expect(collector.taken[1]?.headers.authorization).toBe(`Bearer ${KEY}`);
+    const dry = await shop.cli([...EXPORT, "--dry-run", "--json"]);
+    expect(dry.json()).toMatchObject({ key_name: "my-collector", key_header: "authorization" });
+    expect(dry.screen).not.toContain(KEY);
+  });
+
+  it("is not asked when the key cannot go, and the person hears what to do", async () => {
+    const before = collector.connections();
+    for (const [more, en, el] of [
+      [{ key: KEY.toLowerCase() }, "key set NAME", "key set NAME"],
+      [{ key: "No Name!" }, "never the key itself", "ποτέ το ίδιο το κλειδί"],
+      [{ key: "my-collector", header: "host" }, "small letters", "μικρά γράμματα"],
+      [{ header: "x-api-key" }, "small letters", "μικρά γράμματα"],
+    ] as const) {
+      withKey(more);
+      for (const [env, words] of [[shop.env, en] as const, [greek(), el] as const]) {
+        const said = await answered("y", { env });
+        expect([words, said.exit]).toEqual([words, 2]);
+        expect(said.err).toContain(words);
+        expect(said.screen).not.toContain(KEY.toLowerCase());
+        expect(said.screen).not.toMatch(/\[y\/N\]|undefined/);
+      }
+    }
+    expect(collector.connections()).toBe(before);
+  });
+});
+
 describe("a collector that does not take it", () => {
   const SAID = "collector-said-this";
   /** The end of the command in both languages. */

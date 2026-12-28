@@ -22,6 +22,10 @@ export const TOOL_FLAGS = {
     flag_id: "tools.shortlist",
     what: "With `tools.deferral`: shows the few tools whose words fit the task at once, so that the model need not search for them",
   },
+  long_commands: {
+    flag_id: "tools.long_commands",
+    what: "Lets a command that takes longer than its call waits go on in the background as a job, instead of ending it. What it prints and its errors stand together then",
+  },
 } as const;
 
 export type ToolFlag = keyof typeof TOOL_FLAGS;
@@ -69,6 +73,8 @@ export interface ToolSettings {
   readonly deferral: boolean;
   /** The search of `tool_search` is asked once with the goal, and its first few are given before the first request. */
   readonly shortlist: boolean;
+  /** A command that takes longer than the call waits goes on as a job. */
+  readonly longCommands: boolean;
   /** Tools beside the six that the model gets at once. */
   readonly direct: readonly string[];
   /** Tools of the six that this model gets only when it asks for them. */
@@ -82,6 +88,7 @@ export const ALL_OFF: ToolSettings = {
   codeMode: false,
   deferral: false,
   shortlist: false,
+  longCommands: false,
   direct: [],
   deferred: [],
   outputBytes: 16_384,
@@ -108,6 +115,7 @@ export function toolSettings(
     codeMode: isOn("code_mode") && (profile?.code_mode ?? true),
     deferral: isOn("deferral"),
     shortlist: isOn("shortlist"),
+    longCommands: isOn("long_commands"),
     direct: profile?.direct_tools ?? [],
     deferred: (profile?.deferred_tools ?? []).filter(
       (name) => name !== TOOL_SEARCH && name !== CODE,

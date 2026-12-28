@@ -147,7 +147,7 @@ pub fn is_plain_address(origin: &str, path: &str) -> bool {
     is_origin(origin) && is_path(path)
 }
 
-fn is_header_name(name: &str) -> bool {
+pub(super) fn is_header_name(name: &str) -> bool {
     !name.is_empty()
         && name
             .bytes()

@@ -213,6 +213,12 @@ export class Worker {
     await this.#client.call("run.dispatch_effect", { run_id: this.#run.run_id, effect_id });
   }
 
+  /** Says that the effect has happened. */
+  async settle(effect_id: string): Promise<void> {
+    const outcome = "confirmed" as const;
+    await this.#client.call("run.settle_effect", { run_id: this.#run.run_id, effect_id, outcome });
+  }
+
   /** So many pieces of text of the model, one event each. */
   async says(...pieces: readonly string[]): Promise<void> {
     for (const text of pieces)

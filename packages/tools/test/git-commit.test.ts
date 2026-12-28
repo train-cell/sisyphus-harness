@@ -4,7 +4,9 @@ import { askedCommit, plainCommit } from "../src/core/git-commit.ts";
 
 const plan = (command: string) => {
   const found = plainCommit(command);
-  return found !== null && "plan" in found ? found.plan : found;
+  if (found === null || !("plan" in found)) return found;
+  const { place, left, ...plan } = found.plan;
+  return { ...plan, ...(place === null ? {} : { place }), ...(left.length === 0 ? {} : { left }) };
 };
 
 describe("a command that commits", () => {
@@ -31,6 +33,45 @@ describe("a command that commits", () => {
     expect(plan(heredoc)).toEqual({ adds: [["a"]], message: 'Title: `a` & $b\n\n- one "thing"' });
   });
 
+  it("leaves out what only looks, and names it", () => {
+    expect(
+      plan("git add a && git commit -m x && git status --short && git --no-pager log --oneline -1"),
+    ).toEqual({
+      adds: [["a"]],
+      message: "x",
+      left: ["git status --short", "git --no-pager log --oneline -1"],
+    });
+    expect(plan("git diff --stat; git commit -am 'x'; git show --stat HEAD")).toEqual({
+      ...{ adds: ["tracked"], message: "x" },
+      left: ["git diff --stat", "git show --stat HEAD"],
+    });
+  });
+
+  it("can begin with the way into a folder, and whoever makes it looks whose folder that is", () => {
+    expect(plan("cd '/work/my project' && git add a && git commit -m x")).toEqual({
+      ...{ adds: [["a"]], message: "x" },
+      place: "/work/my project",
+    });
+    expect(plainCommit("cd lib; npm test && git add a && git commit -m x")).toEqual({
+      place: "lib",
+      why: expect.stringContaining("command of their own"),
+    });
+    expect(plainCommit("cd lib && git add $(ls) && git commit -m x")).toMatchObject({
+      place: "lib",
+    });
+    for (const other of [
+      "cd && git commit -m x",
+      "cd ~ && git commit -m x",
+      "cd $HOME/x && git commit -m x",
+      "cd a b && git commit -m x",
+      "cd - && git commit -m x",
+      "cd a && cd b && git commit -m x",
+      "git add a && cd b && git commit -m x",
+      "pushd a && git commit -m x",
+    ])
+      expect([other, plainCommit(other)]).toEqual([other, null]);
+  });
+
   it("with something else in it is told how it is done, and nobody is asked", () => {
     const why = (command: string) => {
       const found = plainCommit(command);
@@ -44,7 +85,9 @@ describe("a command that commits", () => {
       "git add *.py && git commit -m x",
       "git add a | cat; git commit -m x",
       'git commit -m "$TITLE"',
-      "git status\ngit commit -m x",
+      "git status > out.txt\ngit commit -m x",
+      "git log --output=out.txt && git commit -m x",
+      "git branch new && git commit -m x",
     ])
       expect([mixed, why(mixed)]).toEqual([mixed, expect.stringContaining("command of their own")]);
     expect(why("git add a")).toContain("same command");
@@ -73,9 +116,9 @@ describe("a command that commits", () => {
 
   it("is asked about with every name, and beyond sixty with their number, as one word that a shell reads", () => {
     const look = {
-      plan: { adds: [], message: "It's one" },
-      ...{ folder: null, branch: "main", head: null, moves: 0, notStarted: [] },
-      ...{ tree: "1a2b3c4d5e6f7a8b", added: 62, removed: 0 },
+      plan: { adds: [], message: "It's one", place: null, left: [] },
+      ...{ folder: ".", branch: "main", head: null, moves: 0, notStarted: [] },
+      ...{ tree: "1a2b3c4d5e6f7a8b", added: 62, removed: 0, reads: [] },
     };
     const files = Array.from({ length: 62 }, (_none, at) => ({ how: "A", path: `f${at}.txt` }));
     const few = askedCommit({ ...look, files: files.slice(0, 60) });

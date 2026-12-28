@@ -89,6 +89,7 @@ function Now({ list }: { list: RunList }) {
           </p>
           <p className="text-sm text-secondary">
             {[
+              ...(run.conversation === null ? [] : [oneLine(run.conversation, 80)]),
               plain(list.projects[run.project_id] ?? run.project_id),
               words.modes[run.mode][1],
               `${words.start.begun} ${format.time(run.created_at)}`,

@@ -167,6 +167,8 @@ export class Opened {
           return `changes: ${block.files.map(({ path, how }) => `${path} ${how}`).join(", ")}`;
         case "receipt":
           return `receipt: ${block.receipt.terminal_state}`;
+        case "output":
+          return `output: ${block.head ?? "…"}\n${block.text}`;
         default:
           return `page: ${block.title}`;
       }

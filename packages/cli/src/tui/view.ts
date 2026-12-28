@@ -72,8 +72,21 @@ export type Block = Base &
       }
     /** What a command has said. */
     | { readonly kind: "page"; readonly title: string; readonly text: string }
+    /** What a command that the person runs with `!` prints. */
+    | {
+        readonly kind: "output";
+        text: string;
+        /** So many letters before the text are not here any more. */
+        cut: number;
+        /** How it ended. Null while it works. */
+        head: string | null;
+        tone: Tone;
+      }
   );
 type Call = Extract<Block, { kind: "call" }>;
+type Printed = Extract<Block, { kind: "output" }>;
+/** A command can print without an end. So much of the end of it stays on the screen; the record has all of it. */
+const MOST_PRINTED = 60_000;
 type NewBlock = Block extends infer B ? (B extends Block ? Omit<B, "id" | "rev"> : never) : never;
 
 export interface Waiting {
@@ -225,6 +238,40 @@ export class View {
     this.#closeText();
     this.#add({ kind: "note", tone, text });
     this.onChange();
+  }
+
+  /** A command of the person prints. The block for it is there with the first lines, or with the end of the command. */
+  printing(): { lines(more: string, cut?: number): void; ends(head: string, tone: Tone): void } {
+    let block: Printed | null = null;
+    const open = (): Printed => {
+      this.#closeText();
+      block ??= this.#add({
+        kind: "output",
+        text: "",
+        cut: 0,
+        head: null,
+        tone: "quiet",
+      }) as Printed;
+      block.rev += 1;
+      return block;
+    };
+    return {
+      lines: (more, cut = 0) => {
+        const here = open();
+        here.cut += cut;
+        const text = here.text + more;
+        const over = text.length - MOST_PRINTED;
+        // Cut at the end of a line, and a long time from now again.
+        const from = over <= 0 ? 0 : text.indexOf("\n", over + MOST_PRINTED / 4) + 1;
+        here.text = text.slice(from);
+        here.cut += from;
+        this.onChange();
+      },
+      ends: (head, tone) => {
+        Object.assign(open(), { head, tone });
+        this.onChange();
+      },
+    };
   }
 
   /** Another model goes on with the task. */

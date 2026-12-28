@@ -176,6 +176,26 @@ describe("a task in the terminal", () => {
     expect(await givenBack(at)).toBe(0);
   });
 
+  it("sends a long pasted text as a whole, and gives one back that is too long for a message", async () => {
+    await shop.scene([says(text("Το διάβασα."))]);
+    const lines = (count: number) =>
+      Array.from({ length: count }, (_, at) => `γραμμή ${at} του κειμένου`).join("\n");
+    const at = start();
+    await at.sees("Enter sends");
+    at.pastes(lines(40_000));
+    await at.sees("+40000 lines");
+    at.type(KEY.enter);
+    await at.sees("the goal is too long. Put the text into a file of the project");
+    await at.sees("γραμμή 39999");
+    at.type(KEY.ctrlC);
+    await at.seesNot("γραμμή 39999");
+    at.pastes(lines(2_000));
+    await at.sees("+2000 lines");
+    at.type(KEY.enter);
+    await at.sees("Το διάβασα.");
+    await at.sees("γραμμή 1999 του κειμένου");
+  });
+
   it("takes no pasted text and no early key for an answer", async () => {
     await shop.scene([bash("touch x"), says(text("Όπως είπες."))]);
     const at = start();

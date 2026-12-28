@@ -391,9 +391,12 @@ class Switch:
 
     def _beside(self, one: File, given: Path | None = None) -> None:
         """Somebody has written two versions of it, and none of them is lost."""
+        name = one.path
+        if way := self._blocked(name):
+            name = f"{way}-{name.removeprefix(f'{way}/').replace('/', '-')}"
         for number in count(1):
             more = "" if number == 1 else f"-{number}"
-            place = self.checkout / f"{one.path}.{SECOND}{more}"
+            place = self.checkout / f"{name}.{SECOND}{more}"
             place.parent.mkdir(parents=True, exist_ok=True)
             try:
                 move(given or one.spare, place)
@@ -524,6 +527,8 @@ class Switch:
             return True
         if one.new is None and one.path in told.twins and os.path.lexists(place):
             return False  # Somebody has written it under the letters of the new state.
+        if self._blocked(one.path):
+            return False  # Theirs stands where its folder was. What it said is in git.
         self._old_again(one)
         if one.new is None:
             self._make_way(one, told)
@@ -581,6 +586,12 @@ class Switch:
             for way in links
             for entry in (way.old, way.new)
         )
+
+    def _blocked(self, path: str) -> str | None:
+        """A file on the way to this one, where a folder would have to be."""
+        ways = [str(way) for way in PurePosixPath(path).parents][-2::-1]
+        there = (way for way in ways if os.path.lexists(self.checkout / way))
+        return next((way for way in there if not (self.checkout / way).is_dir()), None)
 
     def _ref(self, name: str) -> str | None:
         found = self._git.line("for-each-ref", "--format=%(objectname)", name)

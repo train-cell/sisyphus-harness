@@ -3,7 +3,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { formText } from "../src/show/form.ts";
+import { formOf } from "../src/work/answer-schema.ts";
 import { killedAtWork } from "./support/cut-off.ts";
+import { many } from "./support/two-models.ts";
 import { Workshop } from "./support/workshop.ts";
 
 let shop: Workshop;
@@ -112,13 +114,68 @@ describe("run --schema", () => {
     await shop.scene([says(text('{"format": "x"}'))]);
     const form = {
       type: "object",
-      properties: { format: { type: "string", pattern: "^y$" }, day: { format: "date" } },
+      properties: { format: { type: "string" }, day: { format: "date", multipleOf: 2 } },
     };
     const said = await shop.cli(["run", "Ποια;", ...schema(form)]);
     expect([
       said.exit,
-      inOne(said.err).includes("not checked in --schema: format, pattern"),
+      inOne(said.err).includes("not checked in --schema: format, multipleOf"),
     ]).toEqual([0, true]);
+  });
+
+  it("measures a pattern, and one that would need hours fits nothing after a moment", async () => {
+    const names = (pattern: string) => ({
+      type: "object",
+      properties: { ids: { type: "array", items: { anyOf: [{ pattern }, { type: "null" }] } } },
+    });
+    const server = await shop.scene([
+      says(text('{"ids": ["ABC-1", "abc"]}')),
+      says(text('{"ids": ["ABC-1", null]}')),
+      ...many(says(text(`{"ids": ["${"a".repeat(60)}b"]}`)), 3),
+    ]);
+    const said = await shop.cli(["run", "Ποια;", ...schema(names("^[A-Z]{3}-\\d+$"))]);
+    expect([said.exit, said.err.includes("not checked")], said.err).toEqual([0, false]);
+    expect(JSON.stringify(server.player.requests[1]?.request)).toContain(
+      "ids[1]: fits none of the allowed forms",
+    );
+    const slow = { type: "object", properties: { ids: { items: { pattern: "^(a+)+$" } } } };
+    const hopeless = await shop.cli(["run", "Ποια;", ...schema(slow)]);
+    expect(hopeless.exit).toBe(1);
+    expect(inOne(`${hopeless.out} ${hopeless.err}`)).toContain(
+      "ids[0]: has a pattern that needs too long",
+    );
+  });
+
+  it("gives all patterns of one answer a second together, and names the one that does not fit", () => {
+    const form = formOf({
+      type: "object",
+      properties: {
+        id: { pattern: "^[α-ω]+$" },
+        all: { items: { anyOf: [{ pattern: "^(a+)+$" }, { type: "string" }] } },
+      },
+    });
+    const all = many(`${"a".repeat(60)}b`, 200);
+    const began = performance.now();
+    expect(form.problemIn(JSON.stringify({ all, id: "άλφα" }))).toBe(
+      "id: has a pattern that needs too long",
+    );
+    expect(performance.now() - began).toBeLessThan(10_000);
+    // The next answer has its own second.
+    expect(form.problemIn('{"id": "Ω"}')).toBe("id: does not fit the pattern ^[α-ω]+$");
+    expect(form.problemIn('{"id": "ω", "all": []}')).toBeNull();
+  });
+
+  it("refuses a pattern that nobody can read, before anything begins", async () => {
+    const server = await shop.scene([says(text(RIGHT))]);
+    const said = await shop.cli([
+      "run",
+      "Ποια;",
+      ...schema({ type: "object", properties: { id: { pattern: "([a-z" } } }),
+    ]);
+    expect([said.exit, inOne(said.err).includes("a pattern that cannot be read: ([a-z")]).toEqual([
+      ...[2, true],
+    ]);
+    expect(server.player.requests).toHaveLength(0);
   });
 
   it("speaks Greek, and shows no sign that the model has hidden in a name", () => {

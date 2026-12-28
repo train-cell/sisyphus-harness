@@ -6,11 +6,11 @@ import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { GitRunner } from "@harness/context";
 import type { KernelClient } from "@harness/protocol";
-import { KernelCode } from "@harness/tools";
+import { KernelCode, ToolError } from "@harness/tools";
 import { messageOf } from "../cause.ts";
 import { lookAt } from "../look-at.ts";
 import { endRun, NO_WORK, ownSession } from "./account.ts";
-import type { OwnChanges } from "./own-changes.ts";
+import { aboutAll, type OwnChanges } from "./own-changes.ts";
 
 export interface Weighed {
   readonly file: string;
@@ -75,7 +75,9 @@ export async function weighed(options: WeighOptions): Promise<Weights> {
 /** Made by a program: known by its name, or because the project says so to git (`linguist-generated`). */
 async function madeOf(git: GitRunner, files: readonly string[]): Promise<ReadonlySet<string>> {
   const made = new Set(files.filter((file) => MADE.test(file)));
-  const said = await git(["check-attr", "-z", "linguist-generated", "--", ...files]);
+  const said = await aboutAll(files, (some) =>
+    git(["check-attr", "-z", "linguist-generated", "--", ...some]),
+  );
   const parts = said.split("\0");
   for (let at = 0; at + 2 < parts.length; at += 3)
     if (["set", "true"].includes(parts[at + 2] ?? "")) made.add(parts[at] ?? "");
@@ -104,8 +106,9 @@ async function usersOf(
             paths: [file],
             ...(text === null ? {} : { before: [{ path: file, text }] }),
           };
-          const { callers, tests, more_test_files } = await code.impact(about, 1, enough);
-          const found = new Set([
+          const known = await code.impact(about, 1, enough).catch(nothingKnown);
+          const { callers, tests, more_test_files } = known;
+          const found = new Set<string>([
             ...[...callers, ...tests].map(({ path }) => path),
             ...more_test_files,
           ]);
@@ -126,7 +129,17 @@ async function usersOf(
     return { users, unknown: why };
   }
   const left = files.length - MOST_ASKED;
-  return { users, unknown: left > 0 ? `${left} more files were not asked about` : null };
+  const rest = left === 1 ? "one more file was" : `${left} more files were`;
+  return { users, unknown: left > 0 ? `${rest} not asked about` : null };
+}
+
+const NOTHING_KNOWN = { callers: [], tests: [], more_test_files: [] } as const;
+
+/** A new text, a picture or an empty file: the index has nothing of it, so it knows of nobody who uses it. That says nothing about the other files. */
+function nothingKnown(error: unknown): typeof NOTHING_KNOWN {
+  if (error instanceof ToolError && ["ERR_CODE_LANGUAGE", "ERR_CODE_UNKNOWN"].includes(error.code))
+    return NOTHING_KNOWN;
+  throw error;
 }
 
 async function openRun(system: KernelClient, run_id: string, root: string) {

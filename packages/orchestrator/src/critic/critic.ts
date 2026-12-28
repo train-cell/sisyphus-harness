@@ -31,6 +31,13 @@ export function criticStep(
 }
 
 /**
+ * Names and lines that others have written, for a question of the harness. In the words of a person `@name` brings a file along, and nobody has
+ * asked for one here. For whoever reads JSON it is still the same sign.
+ */
+export const withoutMentions = (value: unknown): string =>
+  JSON.stringify(value).replaceAll("@", "\\u0040");
+
+/**
  * The same look at what a person has changed, before others read it. Nobody has said what the change is for. `change` and `rules` are words with
  * `@`, so what they name goes along as evidence, with the rules of the project for what a run may read.
  */
@@ -52,7 +59,7 @@ export const ownChangesQuestion = ({
     `Check this change before others read it: ${change}`,
     part === null
       ? ""
-      : `It is the part of the branch ${JSON.stringify(part)} in a stack of branches. A file that you read has the later parts in it too, so judge this part by what the change shows, and take the numbers of the lines from it.`,
+      : `It is the part of the branch ${withoutMentions(part)} in a stack of branches. A file that you read has the later parts in it too, so judge this part by what the change shows, and take the numbers of the lines from it.`,
     `${LOOK} does it do what its own text says, does it break something that uses it, is a case forgotten, is something unsafe?`,
     rules === null
       ? ""

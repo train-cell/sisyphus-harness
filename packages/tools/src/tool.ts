@@ -46,6 +46,8 @@ export interface Action {
   readonly wallMs?: number;
   /** A command that goes on after its turn, as a job. Its yes is a yes of its own, which the kernel keeps apart. */
   readonly background?: boolean;
+  /** The call waits for such a job as for a command, and says how it ended, or that it goes on (`ToolOutcome.goesOn`). */
+  readonly isAwaited?: boolean;
   /** The files of the project that its command names and can change, as far as they are there now. */
   readonly named?: (signal: AbortSignal) => Promise<NamedFiles>;
   run(context: ActContext): Promise<Outcome>;
@@ -61,6 +63,8 @@ export interface CallContext {
 export interface ActContext extends CallContext {
   /** The answer of a person to one of the requests, for the kernel. */
   readonly approvalId?: string;
+  /** Hears what a command prints while it works, for somebody who looks on. The result has it too. */
+  readonly says?: (text: string) => void;
   /** Calls another tool from inside this one. It passes the same checks as a call of the model. A refusal is thrown. */
   inside(name: string, values: unknown, options: InsideOptions): Promise<Outcome>;
 }

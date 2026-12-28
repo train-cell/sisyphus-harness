@@ -700,7 +700,9 @@ provider: `mcp.open_request` and `mcp.read_answer` (the worker of the run alone)
 - **The rules hold.** Each message is judged as `network_connect` of the class `mcp` to this host, and a no of the rules or of the contract ends it. A
   question of the rules is asked by the program of the run before it connects, as for a server without a sign-in.
 - **The way is that of each address.** A server elsewhere is reached through the proxy of `config/network.json`, as a provider is, and so is the place
-  that renews its tokens. What is on this computer never goes through it.
+  that renews its tokens. What is on this computer never goes through it. A proxy can want a password: the file names the person (`user`) and a
+  stored key (`password_key`), and the kernel alone writes it into the request for a way (`Proxy-Authorization: Basic`). The site behind the proxy
+  does not hear it. A key that is not stored, or that a program would have to print, stops the request before anybody is asked.
 - **The places are its own.** At most 8 messages of one run at once, beside the 8 requests to a provider: the stream that a server keeps open takes
   no place from the model.
 - `mcp.sign_ins` lists names, addresses, who gave the tokens and the rights, for the owner and the system. This list is `secrets/servers.json`, and the
@@ -1791,8 +1793,13 @@ no gateway and no job can ask for either.
   answer repeats what stands in it. The address follows the rule of the providers (`is_plain_address`): `https` to a plain host, or `http` to
   `127.0.0.1` or `[::1]`, and a plain path. A host that ends in a number is an address and has one spelling, four numbers: `2130706433`,
   `0x7f000001` and `127.1` lead to this computer, and nobody reads it there. An address with a user name, a password or a question mark is
-  refused. A collector that wants a key is not served: a key would need a grant of the broker, with a name in the file and the value in
-  the secret store.
+  refused.
+- **A key (decision D177).** A collector can want one. The file names it (`key`) and its header (`header`; without it `authorization` with
+  `Bearer`), and the value stays in the secret store. `AuthHeader::for_collector` refuses the headers that no grant may set, and `collector_key`
+  hands the header over once, for this one address: beside the headers of the broker and the password of a proxy it is the third place where a
+  secret leaves `harness-trust`. The look answers both names (`key_name`, `key_header`), and they stand in the digest, so a yes counts for them. A
+  key that is not stored, or that a program would have to print, is `ERR_SETTINGS_INVALID` before the question, and the answer does not
+  repeat the name: somebody can have written the key itself there. A redirect is not followed, so no other host gets it.
 - **What the person sees.** The path goes into the look, because on a host that serves many people it says who gets the spans. Some collectors
   want a key in it, so of a part with 20 signs or more only the first six are said. No other answer, no record and no log has any of it.
 - **What goes.** `src/otlp.rs` has the list of the spans and of the attributes, with the form that each value may have: a number, yes or no, or a
@@ -1805,14 +1812,15 @@ no gateway and no job can ask for either.
   and all of them together two minutes. The first one that is not taken ends the act. The answer says `taken`, `refused` (that request was
   not sent, or the collector said no) or `unknown`, the status, a code for the reason and the numbers. A request was not sent when its body
   was not read yet: that begins after the connection, the certificate and the head, and the kind of an error does not say it. So the head
-  can have left all the same, with the host, the path, the name of this program and the length of the body, and no span. A redirect is a no,
+  can have left all the same, with the host, the path, the key, the name of this program and the length of the body, and no span. A redirect is a no,
   and so is a number from 400 to 511 without 502 and 504. Those two and the ones from 512 on come from somebody in between, and any other
   number is neither a yes nor a no. Nothing that the collector said is in it or in the log. A kernel that dies in between leaves the intent,
   and the next start gives it to the owner (`ERR_NEEDS_REVIEW`): nothing sends it again by itself.
 - **The record.** The run has ended, so it takes no further event. The entry is the row of the command (the run, the host, the number, how it
   ended; the address without its path) and one line of the log. It is kept for 30 days, like the spans.
 - **The connection** is the one of the providers (`provider/transport.rs`): the roots of the system, no redirect, no proxy of the environment.
-  `Http::post` is its one entry without a grant. It sends no other header than the form, the length, the host and the name of this program.
+  `Http::post` is its one entry without a grant. It sends no other header than the form, the length, the host, the name of this program and the
+  key that the look has named.
 
 **Away mode ends with its kernel (M6.5).** The kernel starts `caffeinate -di -w <its own pid>`, one program for as long as away mode is on. The `-w`
 is for a kernel that is killed: nobody is left to stop the program, and macOS lets it end with the pid. Away mode itself is only in the memory of

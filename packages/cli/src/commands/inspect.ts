@@ -1,5 +1,6 @@
 /** `inspect RUN` and `explain RUN`: what a run did turn by turn, and why it cost what it cost (plan H12). Both only read. */
 import type { KernelClient, MethodResults } from "@harness/protocol";
+import { madeFiles } from "@harness/tools";
 import { numberOf, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
@@ -80,7 +81,10 @@ async function read({ given, kernel }: Invocation): Promise<{ told: Told; system
   // In an account of the harness no program was ever at work, so none is gone.
   const is_lost = listed?.is_lost === true && session.model_profile !== NO_MODEL;
   const routes = items.toReversed();
-  return { told: { run, is_lost, story, routes, next_run_id, forked_from, came_from }, system };
+  const { effects } = await system.call("run.review", { run_id });
+  const made = await madeFiles(run.contract.project.root, effects);
+  const about = { run, is_lost, story, routes, next_run_id, forked_from, came_from, made };
+  return { told: about, system };
 }
 
 /** The record of a run does not carry who has asked for it and whether its program is gone, and the list does. */
@@ -98,7 +102,7 @@ async function inList(system: KernelClient, { run_id, session_id }: Told["run"])
   return null;
 }
 
-const plain = ({ run, is_lost, ...told }: Told) => ({
+const plain = ({ run, is_lost, made, ...told }: Told) => ({
   run_id: run.run_id,
   session_id: run.session_id,
   parent_run_id: run.parent_run_id ?? null,
@@ -109,6 +113,8 @@ const plain = ({ run, is_lost, ...told }: Told) => ({
   state_reason: run.state_reason ?? null,
   caps: run.contract.caps,
   usage: run.receipt?.usage ?? null,
+  files: made?.files ?? [],
+  more_files: made?.more ?? 0,
   routes: told.routes,
   next_run_id: told.next_run_id,
   ...told.story,

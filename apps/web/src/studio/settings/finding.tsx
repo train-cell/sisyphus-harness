@@ -35,6 +35,7 @@ const WHOLE = new Set([
   "own_parts.none",
   "own_parts.in_order",
   "network.environment.next",
+  "network.key",
   "network.wrong.next",
   "network.certificates",
   "models.none",
