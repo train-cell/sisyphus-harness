@@ -18,7 +18,7 @@ import {
   tabTo,
   test,
 } from "./support/pages.ts";
-import { phoneIn, TRUSTING } from "./support/phone.ts";
+import { phoneIn, TRUSTING, wordsFor } from "./support/phone.ts";
 import { Stage, type Web } from "./support/stage.ts";
 
 type Scene = Awaited<ReturnType<Stage["shop"]["scene"]>>;
@@ -253,6 +253,8 @@ test.describe("the phone", () => {
       await fitsIn(phone);
       await picture(phone, `pictures-phone-${language}`);
       await phone.getByRole("button", { name: words.out }).tap();
+      // The button that was pressed is gone, and the focus is not lost with it.
+      await expect(phone.getByLabel(language === "el" ? "Μήνυμα" : "Message")).toBeFocused();
       await expect(row.getByRole("img", { name: /90 × 160/u })).toBeVisible();
       const send = phone.getByRole("button", {
         name: language === "el" ? "Αποστολή" : "Send",
@@ -274,6 +276,29 @@ test.describe("the phone", () => {
       expect(run).not.toBe("");
       await phone.close();
     });
+
+  test("keeps nothing of a picture that was not sent, once somebody has signed out", async ({
+    context,
+  }) => {
+    go();
+    await stage.begins("Αρχή");
+    inside = await pageInside(stage.shop, { page: await readPage(PAGE_FOLDER) });
+    const phone = await phoneIn(context, inside.server, "Leaving phone");
+    await phone.getByRole("button", { name: "Chat" }).click();
+    const row = phone.getByRole("list", { name: WORDS.en.going });
+    await comes(phone.getByLabel("Message"), "paste", [png(AMBER)]);
+    await expect(row.getByRole("listitem")).toHaveCount(1);
+    await phone.getByRole("button", { name: "Sign out", exact: true }).click();
+    await phone.getByRole("button", { name: "Yes, sign out" }).click();
+    // Somebody else pairs it in the same open page.
+    await phone.getByLabel("The four words").fill(await wordsFor(inside.server, true));
+    await phone.getByLabel("Name of this phone").fill("Other phone");
+    await phone.getByRole("button", { name: "Pair phone" }).click();
+    await phone.getByRole("button", { name: "Chat" }).click();
+    await expect(phone.getByLabel("Message")).toBeVisible();
+    await expect(row).toHaveCount(0);
+    await phone.close();
+  });
 
   test("says that the model gets none, without a word of the computer", async ({ context }) => {
     stage.shop.sees(null);

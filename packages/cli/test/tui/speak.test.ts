@@ -174,6 +174,7 @@ describe("speaking in the terminal", () => {
   ])("closes the microphone when %s while it listens", async (_when, key) => {
     const env = { ...voices("κάτι", ["tone:2"]), VISUAL: "", EDITOR: "/usr/bin/true" };
     const on = start({ env });
+    // The tests before this one have left runs in the project.
     await on.sees("nothing works and nothing waits");
     on.type("\u0014");
     await on.sees("it listens");

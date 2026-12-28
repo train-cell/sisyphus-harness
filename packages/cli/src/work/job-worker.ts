@@ -7,10 +7,10 @@ import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { TAKEN_CODE, type Work, type WorkerProblem } from "@harness/cron";
+import { NO_MODEL, TAKEN_CODE, type Work, type WorkerProblem } from "@harness/cron";
 import { readOwn, readProject } from "@harness/importers";
 import { decode, type KernelClient, KernelError } from "@harness/protocol";
-import type { RunGrant, TaskContract } from "@harness/runtime";
+import { isCommandRun, type RunGrant, type TaskContract } from "@harness/runtime";
 import { codeOf, messageOf } from "../cause.ts";
 import type { Invocation } from "../command.ts";
 import { BudgetGone, Interrupted, NotAvailable, UsageError } from "../errors.ts";
@@ -18,8 +18,10 @@ import { EXIT, type ExitCode, exitOfRun } from "../exit.ts";
 import { readModels } from "../models/settings.ts";
 import { Output } from "../output.ts";
 import { ofTask, oneRun } from "./attend.ts";
-import { submit } from "./begin.ts";
+import { giveUp, submit } from "./begin.ts";
+import { type CommandSaid, commandOfJob } from "./job-command.ts";
 import { nameOfProfile } from "./job-model.ts";
+import { originIn } from "./origin.ts";
 import { chooseModel, keyMissing, meet, mustBeUsable } from "./provider.ts";
 import { bytesOf, type Chosen, chooseForRun, recordOfChoice } from "./route.ts";
 
@@ -57,6 +59,9 @@ export function workIn(text: string): Work {
   if (!isWhole || format !== "cron_work/1" || typeof model_profile !== "string")
     throw new UsageError("this is no work of a job");
   const read = decode("TaskContract", contract);
+  // Only a command of the person asks no model, and it asks none in any case.
+  if ((model_profile === NO_MODEL) !== isCommandRun(read))
+    throw new UsageError("the work of the job does not say who does it");
   if (typeof repo_root !== "string" || read.project.root !== (worktree ?? repo_root))
     throw new UsageError("the contract of the job names another folder than its work");
   return {
@@ -132,14 +137,17 @@ async function sessionOf(
 async function begun(
   system: KernelClient,
   contract: TaskContract,
-  chosen: Chosen,
+  /** Null: a command, which asks no model. */
+  chosen: Chosen | null,
   signal: AbortSignal,
 ): Promise<RunGrant | null> {
-  const decision = recordOfChoice(chosen, contract.run_id, 0);
   const command_id = `worker-${randomUUID()}`;
   for (const giveUp = Date.now() + ROOM_MS; ; ) {
     if (signal.aborted) throw new Interrupted("the job was stopped before its run began");
     try {
+      if (chosen === null)
+        return await system.call("run.submit", { contract, command_id, ...originIn(process.env) });
+      const decision = recordOfChoice(chosen, contract.run_id, 0);
       return await submit(system, contract, decision, undefined, undefined, command_id);
     } catch (error) {
       if (codeOf(error) === "ERR_COMMAND_CONFLICT") return null;
@@ -156,6 +164,24 @@ const patienceFor = ({ deadline_utc }: TaskContract): number =>
     ? PATIENCE_MS
     : Math.max(0, Math.min(PATIENCE_MS, Date.parse(deadline_utc) - Date.now()));
 
+/** A stop, or a fault of the program around it, leaves no run behind that nobody would ever end. */
+async function workOnCommand(
+  invocation: Invocation,
+  contract: TaskContract,
+  grant: RunGrant,
+  note: (text: string) => void,
+): Promise<CommandSaid> {
+  try {
+    return await commandOfJob(invocation, contract, grant, {
+      note,
+      patienceMs: patienceFor(contract),
+    });
+  } catch (error) {
+    await giveUp(await invocation.kernel.system(), contract.run_id);
+    throw error;
+  }
+}
+
 /** Does the run and says as its last line what came out of it. */
 export async function workOnJob(invocation: Invocation, work: Work): Promise<ExitCode> {
   const { io, kernel, look } = invocation;
@@ -169,12 +195,18 @@ export async function workOnJob(invocation: Invocation, work: Work): Promise<Exi
   const output = new Output("json", io.stdout, log, io.env.HOME);
   const note = (text: string) => output.note(look.quiet(`· ${text}`));
   try {
-    const chosen = await chosenFor(invocation, work, note);
-    await sessionOf(system, work, chosen.model.name);
+    const isCommand = work.model_profile === NO_MODEL;
+    const chosen = isCommand ? null : await chosenFor(invocation, work, note);
+    await sessionOf(system, work, chosen?.model.name ?? NO_MODEL);
     const grant = await begun(system, contract, chosen, io.interrupted);
     if (grant === null) {
       note("another worker has the run of this job, so this one ends");
       return TAKEN_CODE;
+    }
+    if (chosen === null) {
+      const said = await workOnCommand(invocation, contract, grant, note);
+      output.result(said, () => said.answer);
+      return exitOfRun(await system.call("run.get", { run_id: contract.run_id }));
     }
     const job = {
       ...{ grant, model: chosen.model.name, after: null },
