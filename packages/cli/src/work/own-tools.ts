@@ -4,6 +4,8 @@
  */
 import type { KernelClient } from "@harness/protocol";
 import {
+  type AskDesk,
+  askTool,
   browserTool,
   type HelperDesk,
   helperTool,
@@ -38,6 +40,8 @@ export interface OwnToolsGiven {
   /** Null for a run that may have none. */
   readonly browser: RunBrowser | null;
   readonly web: RunWeb | null;
+  /** Null for a run that nobody can answer. */
+  readonly asker: AskDesk | null;
   /** Hears of each search in the notes, also of one that a script makes. */
   readonly watchSearch?: WatchSearch;
 }
@@ -51,11 +55,12 @@ export class OwnTools {
 
   constructor(given: OwnToolsGiven) {
     const { appHome, modelId, isLocal, flags, system, helpers, calendar, watchSearch } = given;
-    const { browser, web } = given;
+    const { asker, browser, web } = given;
     [this.#browser, this.#web] = [browser, web];
     // It only begins to run with the first question.
     this.#memory = memoryProgramOf(appHome);
     const all: Readonly<Record<OwnTool, () => Tool | null>> = {
+      ask: () => (asker === null ? null : askTool(asker)),
       recall: () => recallTool(this.#memory, watchSearch),
       past: () => pastTool(this.#memory),
       note: () =>

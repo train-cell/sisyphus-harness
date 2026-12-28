@@ -79,7 +79,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | `POST /api/v1/sessions/:id/cancel` | a signed-in session | no | none | `command_id`, `expected_revision`, `reason` | yes | yes | Run | `ledger.session_get`, `run.list`, `run.cancel` | built |
 | `GET /api/v1/sessions/:id/events` | a signed-in session | no | none | none | no | no | stream of RunEvent | `ledger.session_get`, `run.list`, `run.events` | built |
 | `GET /api/v1/sessions/search` | a signed-in session | no | `q`, `project_id`, `session_id`, `branch`, `outcome`, `since`, `until`, `limit`, `cursor` | none | no | no | Page of EntryHit | `ledger.session_search` | built |
-| `POST /api/v1/sessions/:id/steer` | a signed-in session | no | none | `command_id`, `text` | yes | no | { run_id }: the words wait for this run, which reads them after its current call. A run that ends before that leaves them unread | `ledger.session_get`, `run.list`, `ledger.outbox_enqueue` | built |
+| `POST /api/v1/sessions/:id/steer` | a signed-in session | yes | none | `command_id`, `text` | yes | no | { run_id }: the words wait for this run, which reads them after its current call. A run that ends before that leaves them unread | `ledger.session_get`, `run.list`, `ledger.outbox_enqueue` | built |
 | `GET /api/v1/jobs` | a signed-in session | no | `session`, `limit` | none | no | no | { jobs: JobView[] }: the commands that run in the background, the newest first, with their session, their state, how they ended and how much they have printed | `jobs.list` | built |
 
 ## Approvals

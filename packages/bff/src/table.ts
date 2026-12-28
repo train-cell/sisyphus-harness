@@ -1257,8 +1257,10 @@ export const TABLE: readonly Entry[] = [
     answer: "Page of EntryHit",
     via: ["ledger.session_search"],
   }),
+  // A phone answers a question of the model with it. Like a message, it is for a phone that answers for the owner and for no other.
   row("POST", "/api/v1/sessions/:id/steer", "sessions", "session", {
     scope: "project",
+    mobile: true,
     body: ["command_id", "text"],
     command: true,
     answer:

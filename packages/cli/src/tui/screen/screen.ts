@@ -8,6 +8,7 @@ import {
   TuiAltScreen,
   VStack,
 } from "@earendil-works/pi-tui";
+import type { AskedWords } from "@harness/tools";
 import { oneLine, visible } from "@harness/tools/text";
 import { FRAMES } from "../../art/boulder.ts";
 import { startLines } from "../../art/start.ts";
@@ -25,8 +26,9 @@ import { activityLine, budgetLine, headLine } from "../strip.ts";
 import { type Colors, type Theme, themeOf } from "../theme.ts";
 import type { View } from "../view.ts";
 import { QuestionBox } from "./box.ts";
+import { ChoiceBox } from "./choice-box.ts";
 import { completionFor } from "./completion.ts";
-import { MessageLine, type OpenQuestion } from "./line.ts";
+import { MessageLine, type OpenChoice, type OpenQuestion } from "./line.ts";
 import { editorLook } from "./looks.ts";
 import { Transcript } from "./transcript.ts";
 
@@ -78,6 +80,9 @@ export class Screen implements Front {
   #question: (OpenQuestion & { readonly end: (yes: boolean | null) => void }) | null = null;
   /** One question after the other. */
   #asked: Promise<unknown> = Promise.resolve();
+  /** The box of a question of the model. One that has been answered here is not shown again before the run has heard it. */
+  #choice: OpenChoice | null = null;
+  #answered: AskedWords | null = null;
   #startedAt = 0;
   #isRunning = false;
   /** The shell has the terminal until somebody brings this program back. */
@@ -115,6 +120,7 @@ export class Screen implements Front {
       this.#editor,
       {
         question: () => this.#question,
+        choice: () => this.#openChoice(),
         isWorking: () => this.#desk?.task != null,
         stop: () => this.#stopTask(),
         queue: (text) => this.#send(text, (desk) => desk.queue(text)),
@@ -208,6 +214,7 @@ export class Screen implements Front {
       this.#isAsleep = false;
       // Whoever comes back has to see the question again before a key counts.
       if (this.#question !== null) this.#question.box.drawnAt = null;
+      if (this.#choice !== null) this.#choice.box.drawnAt = null;
       this.start();
     });
   }
@@ -296,6 +303,27 @@ export class Screen implements Front {
     });
   }
 
+  /** The question of the model that the person can answer now. One about a right goes first. */
+  #openChoice(): OpenChoice | null {
+    const { asks } = this.#options.view;
+    if (asks === null || asks === this.#answered) this.#choice = null;
+    else if (this.#choice?.box.asked !== asks) {
+      const box = new ChoiceBox({
+        asked: asks,
+        theme: (width) => this.#theme(width),
+        room: () => this.#roomForQuestion(),
+        hasDraft: () => this.#line.hasDraft,
+      });
+      const answer = (words: string | null) => {
+        this.#answered = asks;
+        void this.#desk?.answerAsked(words).finally(() => this.changed());
+        this.changed();
+      };
+      this.#choice = { box, answer };
+    }
+    return this.#question === null ? this.#choice : null;
+  }
+
   putBack(text: string): void {
     const draft = this.#editor.getExpandedText();
     // It can come from the record, where another program has written it.
@@ -341,7 +369,7 @@ export class Screen implements Front {
     if (place === null) return null;
     const words = TITLE[this.#options.language ?? "en"];
     const state =
-      this.#question !== null
+      this.#question !== null || this.#openChoice() !== null
         ? words.waits
         : this.#desk?.task != null
           ? words.works
@@ -405,7 +433,7 @@ export class Screen implements Front {
     return new VStack([
       line((theme) => [this.#head(theme)]),
       { component: this.#scroll, basis: 0, grow: 1, shrink: 1, minSize: 1 },
-      line((theme) => this.#question?.box.render(theme.width) ?? []),
+      line((theme) => (this.#question ?? this.#openChoice())?.box.render(theme.width) ?? []),
       line((theme) => this.#waiting(theme)),
       line((theme) => this.#activity(theme)),
       { component: this.#line, shrink: 0 },
