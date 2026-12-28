@@ -26,7 +26,7 @@ from typing import Final
 
 from harness_eval.arena.cleanup import remove_tree
 from harness_eval.core.errors import CoreError
-from harness_eval.core.objects import LINK
+from harness_eval.core.objects import LINK, Git
 from scan_private import Policy
 
 from harness_evolve.core.bundle import REPORT, bundles
@@ -49,7 +49,7 @@ _BESIDE: Final = "beside.json"
 _APPLY: Final = "git am --keep-cr"
 _AS_IT_IS: Final = "--whitespace=nowarn --no-scissors --keep-non-patch"
 GUIDE, REPORTS = "READ-ME.md", "reports"
-RULES: Final = "policy/private-scan.toml"
+_RULES: Final = "policy/private-scan.toml"
 _MAIL: Final = re.compile(r"[^\s<>@,;\"]+@[^\s<>@,;\"]+")
 # With one of these, or with more bytes, `git am` writes the address in the place of the name.
 _NO_NAME: Final = re.compile(r"[<>@\x00-\x1f\x7f]")
@@ -97,7 +97,7 @@ def export(overlay: Overlay, wish: Leaving) -> Json:
             series(overlay.checkout, name, wish.mail, mine) as make,
         ):
             sign = make.sign()
-            reader = reader_for(overlay, _policy(make, base), base, own)
+            reader = reader_for(overlay, policy_of(make.git, base, make.folder), base, own)
             try:
                 leaves, is_one = _named(own, reader, lambda: _leaves(make, base, tip, own, wish))
                 overlay.tells("look")
@@ -291,13 +291,13 @@ def _is_in(one: Own, leaves: Sequence[Leaves]) -> bool:
     return any(one in leaving.own for leaving in leaves)
 
 
-def _policy(make: Series, base: str) -> Policy:
-    """The rules of the release to which the change goes."""
+def policy_of(git: Git, base: str, folder: Path) -> Policy:
+    """The rules of the release, and not the ones that the person has in their own checkout."""
     try:
-        text = make.git.ask("cat-file", "blob", f"{base}:{RULES}")
+        text = git.ask("cat-file", "blob", f"{base}:{_RULES}")
     except CoreError:
-        return Policy.load(ROOT / RULES)
-    held_in = make.folder / "rules.toml"
+        return Policy.load(ROOT / _RULES)
+    held_in = folder / "rules.toml"
     held_in.write_bytes(text)
     return Policy.load(held_in)
 

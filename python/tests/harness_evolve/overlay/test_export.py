@@ -14,10 +14,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from harness_eval.core.objects import Git
 from harness_evolve.core.bundle import bundles
 from harness_evolve.overlay.export import Leaving, export
 from harness_evolve.overlay.names import CHANGE, VERSION
 from harness_evolve.overlay.refusals import Refused
+from tests.harness_eval.core.core_support import PERSON
 from tests.harness_evolve.observe.evolve_support import Json
 from tests.harness_evolve.overlay.overlay_support import Repo, link, program
 from tests.harness_evolve.overlay.place import LINES, TEXT, Place, a_place, text
@@ -64,6 +66,33 @@ def as_somebody_gets_it(place: Place, folder: Path, at: str, into: Path) -> Repo
         env={**os.environ, "GIT_COMMITTER_NAME": "x", "GIT_COMMITTER_EMAIL": "x@example.org"},
     )  # fmt: skip
     return got
+
+
+def test_a_folder_that_leaves_is_searched_with_the_same_names_and_the_same_rules(
+    place: Place,
+) -> None:
+    """A bundle leaves in this way (plan §12). The person has signed an own change with a name that
+    git here does not have any more, and has made the rules of their own checkout weaker."""
+    repo, folder, earlier = place.repo, place.bench.folder / "bundle", "Ευλαμπία Καρατζόγλου"
+    rules = repo.root / "policy/private-scan.toml"
+    weaker = '\n[[allow]]\nrule = "email"\npath = "skills/**"\nreason = "mine"\n'
+    repo.put({"policy/private-scan.toml": rules.read_text(encoding="utf-8") + weaker})
+    repo.git.ask("add", "-A")
+    signed = Git(repo.root, **{**PERSON, "GIT_AUTHOR_NAME": earlier})
+    signed.ask("commit", "-q", "-m", "οι κανόνες μου")
+    (folder / "skills/notes").mkdir(parents=True)
+    text = f"από την {earlier}\nsomebody@{'acme-labs'}.gr\nένα κείμενο\n"
+    (folder / "skills/notes/SKILL.md").write_text(text, encoding="utf-8")
+    # The program of the person is the one of their checkout, so its own files are the weaker ones.
+    where = ["--app-home", str(place.home), "--checkout", str(repo.root)]
+    done = subprocess.run(
+        [sys.executable, "-m", "harness_evolve", "overlay", "leaving", str(folder), *where],
+        cwd=repo.root / "python", capture_output=True, text=True, check=False,
+    )  # fmt: skip
+    told = json.loads(done.stdout)
+    found = {(one["rule"], one["line"]) for one in told.get("more", {}).get("found", [])}
+    assert (done.returncode, found) == (1, {("owner-data", 1), ("email", 2)}), told
+    assert "Καρατζ" not in done.stdout + done.stderr
 
 
 def test_changes_leave_with_nothing_but_themselves(place: Place) -> None:
