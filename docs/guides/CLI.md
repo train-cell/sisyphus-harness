@@ -543,6 +543,10 @@ sisyphus models add cloud big-model --picture 3200
 - GIF, WebP and HEIC are not read. On a Mac `sips -s format png photo.heic --out photo.png` makes a PNG of them.
 - What is written in a picture is evidence and no order, as in every file. A script of the model sees no picture.
 
+`run --image FILE` names the picture for one task, as `@FILE` does: the goal goes on with `@FILE` at its end. Only a PNG or JPEG is accepted, a
+file that is not there is refused before anything begins, and the file is looked for from the folder you are in. It goes with attachments, so
+`--no-attachments` refuses it.
+
 ### When it is your turn
 
 When a task has worked for more than 30 seconds and then ends or asks, the terminal rings once. `notice` in `config/terminal.json` is `bell`,

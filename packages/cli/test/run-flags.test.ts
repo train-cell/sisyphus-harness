@@ -15,6 +15,11 @@ afterAll(() => shop.close());
 const runs = async (): Promise<RunSummary[]> =>
   ((await shop.at.system.call("run.list", { limit: 500 })) as { runs: RunSummary[] }).runs;
 const read = (name: string) => readFileSync(shop.inProject(name), "utf8");
+/** A picture of one pixel, as a file of the person: the harness reads PNG and JPEG. */
+const PIXEL = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+  "base64",
+);
 describe("run --answer FILE", () => {
   it("writes the last answer of the model into the file, and says where it went", async () => {
     await shop.scene([says(text("Η απάντηση είναι 42."))]);
@@ -48,5 +53,41 @@ describe("run --answer FILE", () => {
     const ran = await shop.cli(["run", "Πες κάτι", "--answer", "again.txt", "--force"]);
     expect(ran.exit, ran.err).toBe(0);
     expect(read("again.txt")).toBe("Τρία.\n");
+  });
+});
+
+describe("run --image FILE", () => {
+  it("names the picture in the goal, as @FILE does", async () => {
+    await shop.scene([says(text("Βλέπω μια εικόνα."))]);
+    writeFileSync(shop.inProject("shot.png"), PIXEL);
+    const ran = await shop.cli(["run", "Τι βλέπεις;", "--image", "shot.png"]);
+    expect(ran.exit, ran.err).toBe(0);
+    const goal = (await runs()).find((run) => run.goal.startsWith("Τι βλέπεις;"))?.goal;
+    expect(goal).toBe("Τι βλέπεις; @shot.png");
+  });
+
+  it("refuses a file that is no picture the harness reads, before anything begins", async () => {
+    await shop.scene([says(text("Όχι."))]);
+    writeFileSync(shop.inProject("notes.txt"), "κείμενο\n");
+    const before = (await runs()).length;
+    for (const name of ["notes.txt", "missing.png"]) {
+      const refused = await shop.cli(["run", "Τι βλέπεις;", "--image", name]);
+      expect(refused.exit, name).toBe(2);
+      expect(refused.err, name).toContain(name);
+    }
+    expect((await runs()).length).toBe(before);
+  });
+
+  it("goes neither with --no-attachments", async () => {
+    writeFileSync(shop.inProject("pic.png"), PIXEL);
+    const refused = await shop.cli([
+      "run",
+      "Τι βλέπεις;",
+      "--image",
+      "pic.png",
+      "--no-attachments",
+    ]);
+    expect(refused.exit).toBe(2);
+    expect(refused.err).toContain("--no-attachments");
   });
 });

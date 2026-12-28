@@ -85,6 +85,7 @@ export const run: Command = {
     tools: { type: "string" },
     answer: { type: "string" },
     force: { type: "boolean" },
+    image: { type: "string" },
     ...WAY_OPTIONS,
     ...WORKING_OPTIONS,
     ...BUDGET_OPTIONS,
@@ -104,6 +105,7 @@ ${MODE_HELP}
   --no-check          nothing is measured at the end, not even the tests of the project. You look yourself what came out
   --answer FILE       when the run ends, the last answer of the model is written into this file. A file that is there stays, unless --force
   --force             lets --answer write over a file that is there
+  --image FILE        a PNG or JPEG that goes along with the goal, as @FILE does. Not with --no-attachments
 ${UNTIL_HELP}
   --scope PATH        only this file or folder may change. Can be given more than once
 ${BUDGET_HELP}
@@ -127,7 +129,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const origin = given.options.origin === "test" ? ("test" as const) : undefined;
   // Only an editor says so, which knows its conversation by this ID before the first run is there.
   const newSessionId = textOf(given, "conversation");
-  const typed = await goalOf(invocation);
+  const typed = await withImage(await goalOf(invocation), given, io.cwd);
   const found = await chooseProject(invocation, textOf(given, "project"), typed);
   const isDetached = given.options.detach === true;
   const patienceMs = patienceOf(given, isDetached);
@@ -469,6 +471,24 @@ async function answerFileOf(given: Given, cwd: string): Promise<AnswerFile | nul
   return { path, force };
 }
 
+/**
+ * `--image FILE`: the picture goes along with the goal, as `@FILE` does. Only a PNG or JPEG is named, and a file that is not there is refused
+ * before anything begins. The file is looked for from the folder you are in.
+ */
+async function withImage(goal: string, given: Given, cwd: string): Promise<string> {
+  const typed = textOf(given, "image");
+  if (typed === undefined) return goal;
+  if (given.options["no-attachments"] === true)
+    throw new UsageError("--image goes with attachments: leave out --no-attachments");
+  if (!/\.(png|jpe?g)$/i.test(typed))
+    throw new UsageError(`--image takes a PNG or JPEG file, and ${typed} is none`);
+  // intentionally ignored: whatever the reason, there is no such picture, and that is said below
+  const found = await stat(resolve(cwd, typed)).catch(() => null);
+  if (found?.isFile() !== true) throw new UsageError(`--image: there is no file ${typed}`);
+  const named = /^[\p{L}\p{N}._/-]+$/u.test(typed) ? typed : `"${typed}"`;
+  return `${goal} @${named}`;
+}
+
 /** The same command as the words change it: in another project, or without the right to change anything. Null when they change nothing. */
 function nextOf(given: Given, said: Followed, mode: Mode): Given | null {
   const typed = given.options.mode;
@@ -476,7 +496,7 @@ function nextOf(given: Given, said: Followed, mode: Mode): Given | null {
   const { goesTo, readOnly, wantsChange } = said;
   if (goesTo === null && wantsChange && isReading && typed === undefined) mustGiveRight();
   if (goesTo === null && (!readOnly || isReading)) return null;
-  const { continue: _, session: __, project: ___, ...rest } = given.options;
+  const { continue: _, session: __, project: ___, image: ____, ...rest } = given.options;
   const kept = goesTo === null ? given.options : { ...rest, project: goesTo };
   return { ...given, options: readOnly ? { ...kept, mode: "plan" } : kept };
 }
