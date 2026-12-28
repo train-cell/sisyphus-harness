@@ -145,9 +145,10 @@ sisyphus servers add search --key BRAVE_API_KEY=brave -- npx --prefix=/ -y brave
   rule and no mode answers it. The run gets only what the program says, without the key in it.
 - **What stays possible: the program can give the key to anybody.** It runs outside of the sandbox, as you, and the question says so. A package that `npx` or
   `uvx` fetches is as good as the people who made it, so name its exact version. Another program of yours can read the environment of this one.
-- It starts in a folder of its own and not in your project, and a program, or a word of the command, that leads into the project is refused: a model
-  could have written what lies there. A server that needs a key and your project cannot be used.
-- It gets nothing else of your environment. `PATH`, `HOME`, `TMPDIR` and `LANG` are set by the kernel and take no key.
+- It starts in a folder of its own and not in your project. A program, a word of the command or a variable that leads into a project is refused, also as
+  one folder of a list such as `PATH`: a model could have written what lies there. A server that needs a key and your project cannot be used.
+- It gets nothing else of your environment. `PATH`, `HOME`, `TMPDIR` and `LANG` are set by the kernel and take no key. A `PATH` of your own in `env` has
+  only whole paths.
 - It ends with the run, and when your file changes. What it has started ends with it, but not a program that has left its group on purpose.
 
 ## Give tasks to this program from another agent

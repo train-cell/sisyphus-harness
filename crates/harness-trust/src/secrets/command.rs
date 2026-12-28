@@ -4,6 +4,7 @@
 //! The words are a list and never a line of a shell. The program is a file that nobody but this user or the system can change. It gets no
 //! variable of the kernel but the few below, no input, and little time, and what it prints beside the key is thrown away.
 
+use super::leads::leads_into;
 use super::{Inside, Secret, SecretName, SecretStatus, SecretStore};
 use crate::error::{Code, Result, TrustError};
 use nix::sys::signal::{Signal, killpg};
@@ -139,10 +140,16 @@ impl KeyCommand {
         Ok(real)
     }
 
-    /// Refuses a program that lies in one of these folders, and one with words that lead there, such as a script for a shell. The folders are
-    /// real ones in which a model can write: it could say there what this program does, and no sandbox is around it.
+    /// Refuses a program that lies in one of these folders, and one with words that lead there, such as a script for a shell or a `PATH` for
+    /// `env`. The folders are real ones in which a model can write: it could say there what this program does, and no sandbox is around it.
     pub fn check_apart(&self, folders: &[PathBuf]) -> Result<()> {
-        if self.words.iter().any(|word| leads_into(word, folders)) {
+        // It starts there, and only the administrator writes there.
+        let from = Path::new("/");
+        if self
+            .words
+            .iter()
+            .any(|word| leads_into(word, from, folders))
+        {
             return Err(refused(
                 "the program of this key, or a file in its words, lies in the folder of a project, where a model can change it. Keep it in another folder",
             ));
@@ -183,17 +190,6 @@ impl KeyCommand {
             .map_err(|_| refused("the program of this key cannot be started"))?;
         printed_by(child, Instant::now() + patience)
     }
-}
-
-/// Whether a word of a program is a place in one of these folders, which are real ones. The program begins in a folder with nothing in it, so a word
-/// without a beginning leads nowhere. Most words are no path at all.
-pub(crate) fn leads_into(word: &str, folders: &[PathBuf]) -> bool {
-    let named = Path::new("/").join(word);
-    let real = named.canonicalize().ok();
-    // Whoever can write where a link stands can turn it.
-    let stands_in = named.parent().and_then(|parent| parent.canonicalize().ok());
-    let mut places = [real, stands_in].into_iter().flatten();
-    places.any(|place| folders.iter().any(|folder| place.starts_with(folder)))
 }
 
 /// Ends the program and everything that it has started, however this ends.

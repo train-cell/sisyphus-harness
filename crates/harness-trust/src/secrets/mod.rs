@@ -7,6 +7,8 @@ pub mod broker;
 mod command;
 #[cfg(unix)]
 mod git;
+#[cfg(unix)]
+mod leads;
 #[cfg(debug_assertions)]
 mod memory;
 mod proxy;
@@ -16,11 +18,11 @@ mod vault;
 mod webhook;
 
 #[cfg(unix)]
-pub(crate) use command::leads_into;
-#[cfg(unix)]
 pub use command::{Fetched, KeyCommand};
 #[cfg(unix)]
 pub use git::of_git;
+#[cfg(unix)]
+pub(crate) use leads::leads_into;
 #[cfg(debug_assertions)]
 pub use memory::MemoryStore;
 pub use proxy::proxy_password;

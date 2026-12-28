@@ -245,13 +245,21 @@ fn a_program_in_the_folder_of_a_project_is_not_started() {
     let (link, turned) = (home.path().join("link"), project.path().join("turned"));
     std::os::unix::fs::symlink(&program, &link).unwrap();
     let outside = self::program(&home, &prints_the_key());
-    std::os::unix::fs::symlink(outside, &turned).unwrap();
+    std::os::unix::fs::symlink(&outside, &turned).unwrap();
     let text = |path: &Path| path.to_str().unwrap().to_owned();
+    let inside = |rest: &str| text(&project.path().canonicalize().unwrap().join(rest));
+    std::os::unix::fs::symlink("/usr", project.path().join("usr")).unwrap();
+    let env = |word: String| vec!["/usr/bin/env".to_owned(), word, text(&outside)];
     for (number, words) in [
         vec![text(&program)],
         vec![text(&link)],
         vec![text(&turned)],
         vec!["/bin/sh".to_owned(), text(&program)],
+        // A list of folders is one word, and what stands in one of them can be the program that a word names.
+        env(format!("PATH={}:/usr/bin:/bin", inside("bin"))),
+        env(format!("PATH=/usr/bin:/bin:{}", inside("bin"))),
+        env(format!("PATH={}:/usr/bin:/bin", inside("not/made/yet"))),
+        env(format!("PATH={}:/usr/bin:/bin", inside("usr/bin"))),
     ]
     .into_iter()
     .enumerate()

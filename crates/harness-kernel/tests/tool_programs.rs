@@ -362,6 +362,94 @@ fn a_file_that_does_not_count_and_a_key_that_is_not_stored_start_nothing() {
     );
 }
 
+/// A list of folders is one word, and so are the settings of a language. What a model can write there would run with the key in its environment.
+#[test]
+fn no_piece_of_a_word_or_of_a_variable_leads_into_a_project() {
+    let (home, project) = (Home::new(), tempfile::tempdir().unwrap());
+    let _kernel = world(&home, project.path());
+    let mut system = home.system();
+    let root = project.path().canonicalize().unwrap();
+    let place = |rest: &str| root.join(rest).to_str().unwrap().to_owned();
+    fs::create_dir(root.join("bin")).unwrap();
+    // A model can turn a link that stands there, also in the middle of a way that ends somewhere else.
+    std::os::unix::fs::symlink("/usr", root.join("link")).unwrap();
+    let (bin, link) = (place("bin"), place("link/bin"));
+    // The program starts in a folder of its own below the home. This way goes up from there, and from no other folder does it lead to the same place.
+    let own = home
+        .path()
+        .canonicalize()
+        .unwrap()
+        .join("run/servers/tickets");
+    let both = own.ancestors().find(|one| root.starts_with(one)).unwrap();
+    let steps = own.strip_prefix(both).unwrap().components().count();
+    let rest = root.strip_prefix(both).unwrap().display();
+    let up = format!("{}{rest}/bin", "../".repeat(steps));
+    // Found by its name in a good folder, and what stands there is a link into the project.
+    let inside = root.join("tool");
+    fs::copy(talker(&home), &inside).unwrap();
+    let good = home.marker("good");
+    fs::create_dir(&good).unwrap();
+    std::os::unix::fs::symlink(&inside, good.join("linked")).unwrap();
+    for change in [
+        json!({"env": {"PATH": format!("{bin}:/usr/bin")}}),
+        json!({"env": {"PATH": format!("/usr/bin:{bin}")}}),
+        json!({"env": {"NODE_PATH": format!("/usr/lib:{bin}")}}),
+        json!({"env": {"NODE_OPTIONS": format!("--no-warnings --require {bin}/x.js")}}),
+        json!({"args": [format!("--x=/usr/lib:{bin}")]}),
+        json!({"args": [format!("-I{bin}")]}),
+        json!({"env": {"PYTHONPATH": link}}),
+        // Nobody has made it yet, and a model can.
+        json!({"env": {"PATH": format!("{}:/usr/bin", place("later/on/bin"))}}),
+        json!({"args": [up]}),
+        json!({"command": "linked", "env": {"PATH": good.to_str().unwrap()}}),
+        json!({"env": {"PYTHONPATH": format!("/usr/lib:{up}")}}),
+    ] {
+        let mut one = entry(&home);
+        for (member, value) in change.as_object().unwrap() {
+            one[member] = value.clone();
+        }
+        write(&home, &one);
+        let answer = system.call("trust.approval_create", wish("ask-1", &one));
+        let said = &answer["error"]["data"];
+        assert_eq!(said["code"], json!("ERR_DENIED"), "{change}: {answer}");
+        assert!(
+            answer.to_string().contains("folder of a project"),
+            "{answer}"
+        );
+    }
+    // An empty piece, and one without its beginning, are the folder in which a program works, and it can go to another one.
+    for path in [
+        "",
+        ":/usr/bin",
+        "/usr/bin:",
+        "/usr/bin::/bin",
+        "bin:/usr/bin",
+        "./bin",
+    ] {
+        let mut one = entry(&home);
+        one["env"] = json!({"PATH": path});
+        write(&home, &one);
+        let answer = system.call("trust.approval_create", wish("ask-1", &one));
+        let said = &answer["error"]["data"];
+        assert_eq!(
+            said["code"],
+            json!("ERR_SETTINGS_INVALID"),
+            "{path:?}: {answer}"
+        );
+    }
+    // Lists of other places, and words that only look like a place, are no reason to refuse.
+    let mut fine = entry(&home);
+    fine["args"] = json!([
+        "--x=/usr/lib:/opt",
+        "https://example.com/a",
+        "@me/tool@1.0.0",
+        "-y"
+    ]);
+    fine["env"] = json!({"PATH": "/usr/bin:/bin", "NODE_OPTIONS": "--no-warnings"});
+    write(&home, &fine);
+    yes(&home, "ask-2", &fine);
+}
+
 #[test]
 fn a_program_and_what_it_has_started_end_with_the_file_the_run_and_the_kernel() {
     let (home, project) = (Home::new(), tempfile::tempdir().unwrap());

@@ -719,7 +719,10 @@ provider: `mcp.open_request` and `mcp.read_answer` (the worker of the run alone)
   a device can give one. `mcp.open_program` (the system) compares the entry again, uses the yes once and starts the program; the answer has a
   `server_id`, and `codeidx.talk_server` carries the bytes. The file is read again for each of them, and an entry that has changed ends the program.
   It starts in `run/servers/NAME` and not in the project, with `PATH`, `HOME`, `TMPDIR`, `LANG`, its own variables and the keys, and with nothing of
-  the kernel. A program, a word or a variable that leads into the folder of a run is refused, because a model can write there. What it says has no
+  the kernel. A program, a word or a variable that leads into the folder of a run is refused, because a model can write there. Each piece of a word
+  counts: a folder in a list with `:`, what stands behind a `=` or a space, and the path in `-I/a/path`. The way is gone step by step from the folder
+  in which the program starts, so a link inside of the project counts, and a place that nobody has made yet. `PATH` in `env` has only whole paths
+  (`ERR_SETTINGS_INVALID`). The words of a program that prints a key (`trust.secret_command`) are looked at in the same way. What it says has no
   stored secret in it. It is the second process of a group whose first one is the kernel's own binary (`program-keeper`): the group ends with the
   program, with the run and with the kernel, also with a killed one. The first `stop` of `codeidx.talk_server` closes its input and the second one ends
   it, and its end is told only when nobody of the group is there. Who leaves the group is not found.

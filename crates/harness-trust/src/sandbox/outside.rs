@@ -101,6 +101,11 @@ impl Program {
         {
             return Err("a variable in keys has another meaning, or stands in env too");
         }
+        // Any other piece is the folder in which the program or one of its helpers works at that moment, and that can be a project.
+        let is_whole = |path: &String| path.split(':').all(|folder| folder.starts_with('/'));
+        if !environment.get("PATH").is_none_or(is_whole) {
+            return Err("PATH in env has a folder without its whole path, or an empty one");
+        }
         Ok(Self {
             argv,
             environment,
@@ -128,9 +133,20 @@ impl Program {
         self.environment.get("PATH").map_or(PATHS, String::as_str)
     }
 
-    /// Finds the program, and refuses one that lies in these folders, or that is led there by its words or its variables: a model can write there,
-    /// and then its text would be the program that gets the key.
-    pub fn find(&self, folders: &[PathBuf]) -> Result<PathBuf> {
+    /// Refuses a program that lies in these folders, or that is led there by its words or its variables: a model can write there, and then its text
+    /// would be the program that gets the key. `from` is the folder in which it starts.
+    pub fn check_apart(&self, from: &Path, folders: &[PathBuf]) -> Result<()> {
+        let found = self.found()?;
+        let own = found.to_string_lossy();
+        let words = self.argv.iter().chain(self.environment.values());
+        let mut words = words.map(String::as_str).chain([own.as_ref()]);
+        if words.any(|word| leads_into(word, from, folders)) {
+            return Err(denied("this program, or a place in its words or its variables, lies in the folder of a project, where a model can change it. So it gets no key. Keep it in another folder".to_owned()));
+        }
+        Ok(())
+    }
+
+    fn found(&self) -> Result<PathBuf> {
         let name = &self.argv[0];
         let is_program = |place: &PathBuf| {
             place.is_absolute()
@@ -146,23 +162,9 @@ impl Program {
                 .map(|folder| Path::new(folder).join(name))
                 .find(is_program)
         };
-        let found = found.ok_or_else(|| {
+        found.ok_or_else(|| {
             denied("a program that gets a key is one of the system or of a package manager, or it is written with its whole path. This one is not there".to_owned())
-        })?;
-        let words = self
-            .argv
-            .iter()
-            .chain(self.environment.values())
-            .map(String::as_str);
-        // An option can have a path behind its sign.
-        let mut parts = words
-            .flat_map(|word| [Some(word), word.split_once('=').map(|(_, rest)| rest)])
-            .flatten();
-        let own = found.to_string_lossy();
-        if leads_into(&own, folders) || parts.any(|part| leads_into(part, folders)) {
-            return Err(denied("this program, or a place in its words, lies in the folder of a project, where a model can change it. So it gets no key. Keep it in another folder".to_owned()));
-        }
-        Ok(found)
+        })
     }
 
     /// Takes the values out of the stores. A program that prints a key can ask a person meanwhile.
@@ -204,7 +206,7 @@ impl Program {
             return Ok(None);
         }
         // It was looked at before the yes was used.
-        let program = self.find(&[])?;
+        let program = self.found()?;
         // `npx` starts `node`, which often lies beside it.
         let beside = program.parent().unwrap_or(Path::new("/"));
         let path = format!("{}:{}", beside.display(), self.path());

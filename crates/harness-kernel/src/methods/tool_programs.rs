@@ -6,6 +6,7 @@ use super::sandbox_settings::SandboxSettings;
 use super::trust::{Addressee, Command, Judge, as_it_fits, command_line};
 use super::trust_run::nobody_knows;
 use super::{Context, decode};
+use crate::app::App;
 use crate::errors::KernelError;
 use crate::project_folder;
 use crate::server_file::{self, not_so};
@@ -23,6 +24,7 @@ use harness_trust::secrets::broker::is_server_name;
 use harness_trust::{Code, TrustError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// A question of an approval has no more characters.
@@ -53,7 +55,8 @@ pub(super) fn program_of(
     if request.command != Some(argv) || request.folder.is_some() {
         return Err(not_so());
     }
-    program.find(&project_folder::of_every_run(context.app)?)?;
+    let projects = project_folder::of_every_run(context.app)?;
+    program.check_apart(&folder_of(context.app, &server), &projects)?;
     for name in program.keys().values() {
         must_be_stored(context, name)?;
     }
@@ -197,7 +200,7 @@ pub fn open_program(context: &Context<'_>, params: &Value) -> Result<Value, Kern
     let is_same = action.is_what_was_asked(&stored.row.record);
     let approvals = app.trust.approvals()?;
     let has_yes = is_same && call(|| approvals.is_yes(&approval_id))?;
-    let folder = app.home.run_dir().join("servers").join(&own.server);
+    let folder = folder_of(app, &own.server);
     let keys = if has_yes {
         Servers::has_room(app, &command.run_id)?;
         make_private(&folder)?;
@@ -234,8 +237,13 @@ pub fn open_program(context: &Context<'_>, params: &Value) -> Result<Value, Kern
     }
 }
 
+/// Where the program of this server starts, and what it has as its home.
+fn folder_of(app: &App, server: &str) -> PathBuf {
+    app.home.run_dir().join("servers").join(server)
+}
+
 /// The home of the program. What it keeps there is for this user only.
-fn make_private(folder: &std::path::Path) -> Result<(), KernelError> {
+fn make_private(folder: &Path) -> Result<(), KernelError> {
     use std::os::unix::fs::DirBuilderExt;
     let made = std::fs::DirBuilder::new()
         .recursive(true)
