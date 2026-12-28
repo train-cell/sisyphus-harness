@@ -28,6 +28,8 @@ export interface Job {
   readonly hasServers: boolean;
   /** False when the person has switched the snapshots off (`--no-snapshots`): then nothing before a change is kept. */
   readonly snapshots?: boolean;
+  /** False when no person has written the goal (`--no-attachments`): then a word with `@` in it names nothing. */
+  readonly attachments?: boolean;
   /** How long a question waits for an answer from another surface when nobody sits at this one. */
   readonly patienceMs: number;
   readonly goalMessage?: string;

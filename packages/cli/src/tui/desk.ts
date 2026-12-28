@@ -217,15 +217,16 @@ export class Desk {
     if (this.#task === null) await this.#begin(wish.words);
   }
 
-  /** The pause has ended: the same words begin again, unless a task works or the screen has closed. */
+  /** The pause has ended: the same words begin again, unless the screen has closed. What works now goes first, and then another pause. */
   async #fire(): Promise<void> {
     const again = this.#again;
-    if (again === null || this.#isClosed || this.#task !== null) return;
+    if (again === null || this.#isClosed) return;
+    if (this.#task !== null || this.#command !== null) return again.arm();
     if (this.facts?.model == null) {
       this.#endAgain("no model is set up any more");
       return;
     }
-    await this.#begin(again.words);
+    await this.#begin(again.words, true);
   }
 
   #endAgain(why: string): void {
@@ -317,7 +318,8 @@ export class Desk {
     else this.say("the task has read it already");
   }
 
-  async #begin(goal: string): Promise<void> {
+  /** `isAgain`: nobody has typed the words now, so they never go back into the line, where the person may be writing others. */
+  async #begin(goal: string, isAgain = false): Promise<void> {
     if (this.facts?.model == null) {
       this.front.putBack(goal);
       return this.say(
@@ -326,8 +328,6 @@ export class Desk {
     }
     // On the command line this reads the goal from a pipe, and here is none.
     if (goal.trim() === "-") return this.say("say in your own words what you want");
-    // The person's goal goes first: the pause starts again once its task has ended.
-    this.#again?.disarm();
     const words = [...this.choices.words(this.#sessionId), "--", goal];
     const act = (on: Invocation) => run.run({ ...on, given: readArguments(run, words) });
     const { until } = this.choices;
@@ -335,6 +335,7 @@ export class Desk {
     await this.works(goal, act, () => {
       // Nothing has begun, so the condition waits with the words.
       this.choices.until = until;
+      if (isAgain) return;
       this.front.putBack(goal);
       if (goal.startsWith("/")) this.say("/help lists the commands");
     });
@@ -379,6 +380,8 @@ export class Desk {
     onNothing: () => void = () => undefined,
   ): Promise<void> {
     const how = this.choices.isBackground ? "background" : "here";
+    // Whatever begins now goes first: the pause starts again once this task has ended.
+    this.#again?.disarm();
     const task = this.#newTask(how, goal);
     const since = this.#clock();
     this.#taskSince = since;
@@ -537,8 +540,14 @@ export class Desk {
     this.choices.last = null;
     this.view.wait([]);
     this.view.clear();
+    this.#leaveAgain();
     await this.look();
     await this.#outlook.askKernel();
+  }
+
+  /** `/again` was said in one conversation of one project. Nobody has asked for it in another one. */
+  #leaveAgain(): void {
+    if (this.#again !== null) this.#endAgain("it belongs to the conversation before");
   }
 
   /** Another project. One that is none changes nothing. */
@@ -558,6 +567,7 @@ export class Desk {
     const { sessionId, runs, before, waiting } = await findConversation(system, typed);
     this.#aftermath.stop();
     this.view.clear();
+    this.#leaveAgain();
     this.#sessionId = sessionId;
     this.choices.last = before;
     for (const { run_id } of runs.toReversed()) await this.#readAgain(run_id);

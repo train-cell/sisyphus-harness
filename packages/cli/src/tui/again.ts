@@ -6,6 +6,8 @@ import { UsageError } from "../errors.ts";
 
 /** The smallest pause. A shorter one would run the same task again before anybody has looked at the last one. */
 export const SMALLEST_EVERY_MS = 60_000;
+/** The longest. A timer that is set for more than 24 days ends at once, and what is to come so rarely is a job. */
+const LONGEST_EVERY_MS = 24 * 3_600_000;
 /** Runs in a row that fail end it: the model is down, and the next run would fail the same way. */
 export const MOST_FAILURES = 3;
 
@@ -54,6 +56,8 @@ export function againIn(text: string): AgainWish | "off" {
   const [, count = "0", unit = "m", words = ""] = match;
   const every = Number(count) * UNIT[unit as keyof typeof UNIT];
   if (every < SMALLEST_EVERY_MS) throw new UsageError("the smallest pause is 1 minute");
+  if (every > LONGEST_EVERY_MS)
+    throw new UsageError("the longest pause is 24 hours. For a longer one there is cron");
   return { every, words: words.trim() };
 }
 

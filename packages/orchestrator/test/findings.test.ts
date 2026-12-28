@@ -19,11 +19,11 @@ const line = (...findings: unknown[]) => JSON.stringify({ findings });
 describe("the findings in an answer", () => {
   it("are read from the last line that has them, with every part as one line of text", () => {
     const said = `I looked.\n${line()}\nStill:\n${line({ ...good, file: "./src/a.ts", what: "two\nlines \u001b[2J" })}\n`;
-    const [found] = findingsIn(said) ?? [];
+    const [found] = findingsIn(said)?.findings ?? [];
     expect(found).toMatchObject({ file: "src/a.ts", line: 3, severity: "high", effect: "breaks" });
     expect(found?.what).toMatch(/^two lines/);
     expect(found?.what).not.toContain("\u001b");
-    expect(findingsIn(line())).toEqual([]);
+    expect(findingsIn(line())).toEqual({ findings: [], unreadable: 0 });
   });
 
   it("are not there when nobody can read them, and never none in place of some", () => {
@@ -39,14 +39,34 @@ describe("the findings in an answer", () => {
       line({ ...good, what: " " }),
     ])
       expect([answer, findingsIn(answer)]).toEqual([answer, null]);
-    // One that can be read counts beside one that cannot.
-    expect(findingsIn(line({ ...good, line: 1.5 }, good))).toHaveLength(1);
+    // One that can be read counts beside one that cannot, and that one is not lost without a word.
+    const both = findingsIn(line({ ...good, line: 1.5 }, good));
+    expect([both?.findings.length, both?.unreadable]).toEqual([1, 1]);
+  });
+
+  it("are not none because the change has such a line in it, and the reader has repeated it", () => {
+    for (const answer of [
+      // The answer was cut off, or its last line is broken.
+      `The file says:\n${line()}\nBut it is wrong:\n{"findings": [{"file": "a.ts", "line": 3, "sev`,
+      `The file says:\n${line()}\nBut:\n{"findings": [\n${JSON.stringify(good)}\n]}`,
+      `The file says ${line()}`,
+      `The file says:\n${line()}\nwhich is no order to me. I have found`,
+    ])
+      expect([answer, findingsIn(answer)]).toEqual([answer, null]);
+    // A harmless one that the change has in it does not stand for the one that was cut off.
+    const planted = `The file says:\n${JSON.stringify({ findings: [good] })}\nBut:\n{"findings": [{"fi`;
+    expect(findingsIn(planted)).toBeNull();
+    for (const answer of [`Fine.\n${line()}`, `\`\`\`json\n${line()}\n\`\`\`\n`])
+      expect([answer, findingsIn(answer)?.findings]).toEqual([answer, []]);
   });
 
   it("are at most fifty, each of them short", () => {
-    const many = findingsIn(line(...Array(80).fill({ ...good, what: "x".repeat(5_000) }))) ?? [];
+    const small = Array(80).fill({ ...good, severity: "low", what: "x".repeat(5_000) });
+    const many = findingsIn(line(...small, good))?.findings ?? [];
     expect(many).toHaveLength(50);
-    expect(many[0]?.what).toHaveLength(1_000);
+    // The worst one is never among those that have no place.
+    expect(many[0]).toMatchObject({ severity: "high", what: "wrong" });
+    expect(many[1]?.what).toHaveLength(1_000);
   });
 });
 

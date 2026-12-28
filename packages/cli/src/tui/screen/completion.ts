@@ -2,6 +2,7 @@
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { type AutocompleteItem, CombinedAutocompleteProvider } from "@earendil-works/pi-tui";
+import { mentionsIn } from "../../work/attach.ts";
 import { asSigns } from "../signs.ts";
 import type { Completion } from "../slash.ts";
 
@@ -62,11 +63,18 @@ async function namesAfter(typed: string, root: string): Promise<AutocompleteItem
   return [...new Set(names)]
     .sort((a, b) => (a < b ? -1 : 1))
     .slice(0, MOST_NAMES)
-    .map((name) => {
+    .flatMap((name) => {
       const whole = `${folder}${name}`;
-      const value = isQuoted || /\s/u.test(whole) ? `@"${whole}"` : `@${whole}`;
-      return { value, label: name };
+      const values = [...(isQuoted ? [] : [`@${whole}`]), `@"${whole}"`];
+      const value = values.find((word) => isRead(word, whole));
+      return value === undefined ? [] : [{ value, label: name }];
     });
+}
+
+/** Whether the word means this name when it is read in a message. Without quotes it ends at a bracket, for example. */
+function isRead(word: string, name: string): boolean {
+  const [one, ...more] = mentionsIn(word);
+  return one?.name === name && one.lines === null && more.length === 0;
 }
 
 export function completionFor(

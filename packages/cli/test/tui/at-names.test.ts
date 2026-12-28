@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { completionFor } from "../../src/tui/screen/completion.ts";
+import { mentionsIn } from "../../src/work/attach.ts";
 
 let root = "";
 beforeAll(() => {
@@ -58,6 +59,20 @@ describe("the names after @", () => {
     expect(await offered("@read")).toEqual(["@README.md"]);
     expect(await offered(`@${"Δοκιμή".normalize("NFD")}`)).toEqual(["@Δοκιμή.md"]);
     expect(await offered('@"my docs/one t')).toEqual(['@"my docs/one two.md"']);
+  });
+
+  it("stand in quotes when the words would end before the name does, and are left out when even these do not help", async () => {
+    const odd = ["pages/[id].tsx", "pages/(group)/", "pages/a,b.ts", "pages/v1.", "pages/x:12"];
+    mkdirSync(join(root, "pages/(group)"), { recursive: true });
+    for (const name of [...odd.filter((one) => !one.endsWith("/")), 'pages/q"x.ts', "pages/a@.ts"])
+      writeFileSync(join(root, name), "x\n");
+    const names = (await offered("@pages/")) ?? [];
+    expect(names).toEqual(
+      ["(group)/", "[id].tsx", "a,b.ts", "a@.ts", "v1.", "x:12"].map((one) => `@"pages/${one}"`),
+    );
+    for (const name of names)
+      expect(mentionsIn(`See ${name}`)).toEqual([{ name: name.slice(2, -1), lines: null }]);
+    rmSync(join(root, "pages"), { recursive: true });
   });
 
   it("are none for a whole name, outside the project, and inside a word", async () => {

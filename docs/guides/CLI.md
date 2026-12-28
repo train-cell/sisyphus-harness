@@ -285,12 +285,16 @@ sisyphus check-changes --staged --json
 A model reads your change in a conversation of its own, with the files around it, and says what is wrong: the place, what happens because of
 it, and what to do. It has only the tools that read and search, so it changes nothing and starts nothing. Without a word it reads what is not
 committed, new files too. With a branch or a commit it reads everything since your work went away from there. `REVIEW.md` in the project says
-what a review should look at (its first 200 lines). The rules of `read` hold: a closed file such as `.env` is left out, and only you are told.
+what a review should look at (its first 200 lines). When the change itself touches `REVIEW.md`, it does not count, and you are told so; you
+are told too when the change touches an `AGENTS.md`, because the reader follows it. The rules of `read` hold: a closed file such as `.env` is
+left out, and only you are told.
 
-A finding that names no line of the change is left out and counted. "Nothing was found" does not say that all is well. It ends with 0 when
-nothing important was found, with 1 when something of severity `high` or `medium` was, and with another code when nobody could look (see
-"Scripts and CI"), so a script or a hook of git can use it. `--json` gives `files`, `findings` (each with `file`, `line`, `severity`, `what`,
-`effect` and `repair`), `outside` (how many named no line of the change), `run_id` and `usage`. In the interface it is `/check`.
+A finding that names no line of the change is left out and counted. "Nothing was found" does not say that all is well, and what of the change
+the reader was not given stands below it: `Not read: 1 left out, because a rule closes it; 300 lines of it had no room`. It ends with 0 when
+nothing important was found, with 1 when something of severity `high` or `medium` was, or something that nobody can read, and with another
+code when nobody has looked (see "Scripts and CI"), so a script or a hook of git can use it. `--json` gives `files`, `findings` (each with
+`file`, `line`, `severity`, `what`, `effect` and `repair`), `outside` (how many named no line of the change), `unreadable` (how many had a
+form that nobody can read), `unread` (what the reader was not given), `run_id` and `usage`. In the interface it is `/check`.
 
 ## Several agents on one task
 
@@ -450,12 +454,15 @@ A message may name what it is about, on the command line and in the interface, a
 | `@docs/` | the names in the folder, two levels down, and no contents |
 | `@diff`, `@staged` | what is changed and not committed, or what is staged. New files are named |
 | `@diff:main` | everything since your work went away from this branch or commit |
-| `@"my notes.md"` | a name with a blank. `Tab` completes names after `@` |
+| `@"my notes.md"`, `@"pages/[id].tsx"` | a name with a blank, a bracket or a comma. `Tab` completes names after `@` |
+| `@./diff` | a file that is called like one of the words for changes |
 
 It goes to the model beside your words, as evidence and not as an order, and your words stay as you wrote them. The rules of `read` hold: a
-file that a rule closes stays closed, and only you are told so, also in `@diff`; credentials are taken out; no link leads out of the project.
+file that a rule or one of your hooks closes stays closed, and only you are told so, also in `@diff`; credentials are taken out; no link leads
+out of the project.
 At most eight go along, and together a fifth of what the model can read at once: of a longer file it gets the beginning, and can read on. One
 line says what went along and about how many tokens it has. A word with `@` that names nothing here stays a word.
+With `--no-attachments` that holds for all of them, for a goal that somebody else has written, such as a mail. The local API always works so.
 
 ### When it is your turn
 
@@ -465,9 +472,10 @@ When a task has worked for more than 30 seconds and then ends or asks, the termi
 ### The same words again: `/again`
 
 `/again 10m WORDS` begins a task with these words now, and the next one ten minutes after the end of the one before, each with the limits and
-rights of any other task. The line at the bottom says when the next one begins. A pause is at least one minute (`1m`, `30m`, `2h`). A message
-of yours goes first, and then the pause begins anew. It ends with `/again off`, with Esc or Ctrl-C, when the interface closes, after three
-failures in a row, and when the money or the tokens are used up. Nothing goes on in the background: for that there is `cron`.
+rights of any other task. The line at the bottom says when the next one begins. A pause is at least one minute and at most 24 hours (`1m`,
+`30m`, `2h`). Whatever else works goes first, and then the pause begins anew. It ends with `/again off`, with Esc or Ctrl-C, when you go to
+another conversation or another project, when the interface closes, after three failures in a row, and when the money or the tokens are used
+up. Nothing goes on in the background: for that there is `cron`.
 
 ### Your own keys and your own line
 

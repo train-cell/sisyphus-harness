@@ -45,7 +45,10 @@ export async function conversations(
   const tasks = new Map<string, RunSummary[]>();
   const helped = new Set<string>();
   for (const run of runs.values()) {
-    if (run.parent_run_id !== null) helped.add(run.session_id);
+    // Another model that takes a task over goes on in the same conversation, below the run that it follows.
+    const isHelp =
+      run.parent_run_id !== null && runs.get(run.parent_run_id)?.session_id !== run.session_id;
+    if (isHelp) helped.add(run.session_id);
     else if (!isRewind(run)) tasks.set(run.session_id, [...(tasks.get(run.session_id) ?? []), run]);
   }
   const waiting = new Map<string, OpenQuestion[]>();

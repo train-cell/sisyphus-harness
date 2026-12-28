@@ -18,6 +18,7 @@ export {
   type Instruction,
   instructionsOnTheWay,
   instructionText,
+  isInstruction,
   MOST_INSTRUCTION_BYTES,
 } from "./instructions.ts";
 export { readOwn } from "./own.ts";

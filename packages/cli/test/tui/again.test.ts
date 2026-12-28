@@ -2,6 +2,8 @@
  * `/again EVERY WORDS`: the same goal again, each time after a pause, while the person looks on (extras §4). The pauses are moved by
  * the test, not waited for: the desk takes its pauses from the timers that are passed in, and `Pauses` fires them one at a time.
  */
+import { renameSync } from "node:fs";
+import { setTimeout } from "node:timers/promises";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
 import { down, many } from "../support/two-models.ts";
@@ -119,6 +121,15 @@ describe("/again EVERY WORDS", () => {
     expect(one.desk.stop()).toBe("nothing");
   });
 
+  it("ends with a stop also when nothing else of the harness is at work between two of them", async () => {
+    const { one, pauses } = await opened([says(text("Ένα."))]);
+    await one.desk.submit("/again 1m Πες κάτι");
+    // By then what the harness does of its own after a task has ended too.
+    await setTimeout(1_500);
+    expect(one.desk.stop()).toBe("stops");
+    expect([pauses.pending, one.desk.again]).toEqual([0, null]);
+  });
+
   it("ends when the money of the day is used up, and says so after the first time", async () => {
     shop.limits({ day: { max_tokens: 10 } });
     try {
@@ -137,6 +148,53 @@ describe("/again EVERY WORDS", () => {
     for (const words of ["Άλλο", "Κι άλλο", "Και τρίτο"]) await one.desk.submit(words);
     expect(receipts(one.lines).slice(1)).toEqual(Array(3).fill("receipt: failed"));
     expect([pauses.pending, one.desk.again?.words]).toEqual([1, "Πες κάτι"]);
+  });
+
+  it("takes no pause longer than a day, which the clock of the program would not wait for", async () => {
+    await shop.scene([says(text("Ένα."))]);
+    // The real clock: a timer that is set too far ahead ends at once, and the next task with it.
+    const one = new Opened(shop);
+    open.push(one);
+    await one.desk.open(undefined);
+    for (const every of ["25h", "600h", "99999999999999999999999h", "86401s"]) {
+      await one.desk.submit(`/again ${every} Πες κάτι`);
+      expect(one.lines.at(-1)).toContain("the longest pause is 24 hours");
+    }
+    expect([one.desk.again, goals(one.lines)]).toEqual([null, []]);
+  });
+
+  it("does not go along to another project or another conversation", async () => {
+    const { one, pauses } = await opened([says(text("Ένα.")), says(text("Δύο."))]);
+    const before = shop.root;
+    await one.desk.submit("/again 1m Πες κάτι");
+    await one.desk.moveTo(before);
+    expect([pauses.pending, one.desk.again]).toEqual([0, null]);
+    expect(one.lines.at(-1)).toContain("/again stops: it belongs to the conversation before");
+    await one.desk.submit("/again 1m Πες κάτι");
+    await one.desk.goTo(one.desk.sessionId ?? "");
+    expect([pauses.pending, one.desk.again]).toEqual([0, null]);
+  });
+
+  it("waits for another pause when something else is at work, and puts no words into the line of the person", async () => {
+    const { one, pauses } = await opened([says(text("Ένα.")), says(text("Δύο."))]);
+    await one.desk.submit("/again 1m Πες κάτι");
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const working = one.desk.command(() => promise);
+    pauses.fire();
+    await until(() => pauses.pending === 1);
+    expect(goals(one.lines)).toEqual(["goal: Πες κάτι"]);
+    resolve();
+    await working;
+    // The project is gone when the pause ends, so nothing can begin.
+    const { root } = shop;
+    renameSync(root, `${root} away`);
+    try {
+      pauses.fire();
+      await until(() => pauses.pending === 1 || one.desk.again === null);
+      expect(one.givenBack).toEqual([]);
+    } finally {
+      renameSync(`${root} away`, root);
+    }
   });
 
   it("says how long it is until the next one, and nothing of it while a task works", async () => {

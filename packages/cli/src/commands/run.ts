@@ -69,6 +69,7 @@ export const run: Command = {
     session: { type: "string" },
     "no-servers": { type: "boolean" },
     "no-snapshots": { type: "boolean" },
+    "no-attachments": { type: "boolean" },
     parts: { type: "string" },
     "all-off": { type: "boolean" },
     tools: { type: "string" },
@@ -95,6 +96,7 @@ ${BUDGET_HELP}
 ${WORKING_HELP}
   --no-servers        without the MCP servers of the project
   --no-snapshots      without the copies of the files before and after each change: rewind cannot bring them back
+  --no-attachments    a word with @ in GOAL names no file: for a text that somebody else has written
   --parts DIR         for a trial: what the harness has learned is read from this folder and not from its store
   --all-off           for a comparison: every switch is off in this run, and nothing counts that the harness has learned. Your hooks are
                       behind a switch, so they do not run either
@@ -344,6 +346,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     after: before?.tree.last?.entry.entry_id ?? null,
     hasServers,
     snapshots: given.options["no-snapshots"] !== true,
+    attachments: given.options["no-attachments"] !== true,
     patienceMs,
     preference,
     route: { routed: routedOf(one), tried: [one.choice.selected.route.routeId] },
