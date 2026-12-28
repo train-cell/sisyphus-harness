@@ -212,7 +212,11 @@ export function route(
   app.on(method, path, async (c) => {
     const session = admit(c, server, entry);
     server.limits.ask(session);
-    await stillPaired(server.sessions, session);
+    try {
+      await stillPaired(server.sessions, session);
+    } catch (error) {
+      throw await asShown(server, error);
+    }
     wordsAreKnown(c, entry);
     const input = await inputOf(c, entry, limitsOf(server, session));
     try {
@@ -222,6 +226,10 @@ export function route(
     }
   });
 }
+
+/** Our own refusals have our own words, and give the kernel no work. Any other is cleaned: that of a kernel that cannot start names a folder. */
+const asShown = async (server: Server, error: unknown): Promise<ApiError> =>
+  error instanceof ApiError ? error : server.cleaner.failure(error);
 
 /** The body limits of a session: a device sends less. */
 const limitsOf = (server: Server, session: Session): BodyLimits => ({
@@ -253,8 +261,7 @@ export function openRoute(
     try {
       return checked(await handle(c, input), entry);
     } catch (error) {
-      // Our own refusals have our own words. Whoever has no session yet gives the kernel no work with them.
-      throw error instanceof ApiError ? error : await server.cleaner.failure(error);
+      throw await asShown(server, error);
     }
   });
 }

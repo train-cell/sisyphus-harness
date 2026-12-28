@@ -3,6 +3,7 @@
  * fails, the words go with the owner who asked for them, and a phone that was withdrawn anywhere is out everywhere. The kernel is real,
  * and the phone speaks HTTPS with the home listener.
  */
+import { KernelError } from "@harness/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { proposeJob } from "../../gateways/test/whatsapp/cards.ts";
 import type { WebServer } from "../src/server.ts";
@@ -269,4 +270,29 @@ it("a session for some projects reads what the server can do, like every other o
   const few = await Browser.signIn(server, { projects: new Set(["demo"]) });
   const said = await few.get("/capabilities");
   expect(said.status).toBe(200);
+});
+
+it("a phone hears that the kernel cannot start, and not why, because the reason can name a folder of the owner", async () => {
+  const own = await Lab.open();
+  try {
+    let isGone = false;
+    // stands in: a kernel that cannot start again (`ensureKernel` in the client). The kernel before it is real, and it is really killed.
+    const openDevice: NonNullable<typeof own.ports.openDevice> = (token) => {
+      const message =
+        "the kernel did not start: the folder /srv/nobodys-folder is writable by others";
+      if (isGone) throw new KernelError({ code: "ERR_KERNEL_START", message, outcome: "not_sent" });
+      return own.ports.openDevice?.(token) ?? Promise.reject(new Error("no device"));
+    };
+    const server = await own.serve({ ...atHome(), ports: { ...own.ports, openDevice } });
+    const phone = await phoneOf(server, await Browser.signIn(server));
+    expect((await phone.ask("GET", "/approvals")).status).toBe(200);
+    isGone = true;
+    await own.crash();
+    const answer = await phone.ask("GET", "/approvals");
+    expect([answer.status, codeOf(answer)]).toEqual([500, "ERR_KERNEL_START"]);
+    expect(answer.text).not.toContain("nobodys-folder");
+    expect(answer.text).toContain("the kernel does not answer");
+  } finally {
+    await own.close();
+  }
 });
