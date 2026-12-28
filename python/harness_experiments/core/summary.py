@@ -17,6 +17,8 @@ from harness_experiments.pilot.summary import AFTER, SAID_YES, STAGED, of_story
 B3: Final = "b3"
 # The files of a whole bundle (docs/guides/CORE-CHANGES.md).
 BUNDLE: Final = ("REPORT.md", "REVERT.md", "bundle.json", "change.patch", "evidence")
+# When the search is measured where nothing is compared.
+QUALITY: Final = ("first", "broken", "repaired")
 
 
 def of_repair(case: Case, end: Json, folder: Path) -> Json:
@@ -66,10 +68,13 @@ def of_repair(case: Case, end: Json, folder: Path) -> Json:
         is_accepted = expect["judge"] == "passed" and not is_quick
         found["ok"] = is_right and _works_again(found["talks"], is_accepted)
         if not case.is_compared:
+            # After a no of the judge nobody takes the files, so nobody measures a third time.
             found["quality"] = {
-                name: _needed(steps, f"quality-{name}") for name in ("first", "broken", "repaired")
+                name: step
+                for name in QUALITY
+                if (step := _step(steps, f"quality-{name}")) is not None
             }
-            found["ok"] = found["ok"] and _is_restored(found["quality"])
+            found["ok"] &= len(found["quality"]) == len(QUALITY) and _is_restored(found["quality"])
     elif found["checks"]:
         # A change that the gate refuses leaves nothing that somebody could merge. A yes stands on
         # every check, and the person has to say it too.

@@ -170,7 +170,7 @@ def _quality(found: Json) -> str:
             text, f"{found[name]['el']['hit_at_5']:.2f}", f"{found[name]['en']['hit_at_5']:.2f}",
             str(found[name]["el"]["leaks"] + found[name]["en"]["leaks"]),
         )
-        for name, text in said.items()
+        for name, text in said.items() if name in found
     ]  # fmt: skip
     head = ("the search of the notes", "Hit@5, Greek", "Hit@5, English", "unconfirmed notes shown")
     return markdown.table(head, rows)
