@@ -47,7 +47,7 @@ Each part of the harness that can connect to an address or lets somebody in: wha
 - **In a new profile:** Off
 - **How to switch it off:** Turn the switch off, and stop the lasting program.
 - **Setting:** `gateway.whatsapp`
-- **Code:** `packages/cli/src/gateway/voice.ts`
+- **Code:** `packages/gateways/src/whatsapp/loader.ts`, `packages/cli/src/gateway/voice.ts`
 
 ## Radar of releases
 
@@ -92,7 +92,7 @@ Each part of the harness that can connect to an address or lets somebody in: wha
 - **In a new profile:** Only while its command runs
 - **How to switch it off:** Stop the web command.
 - **Setting:** none
-- **Code:** `packages/bff/src/server.ts`, `packages/bff/src/stream/socket.ts`, `apps/web/src/api/client.ts`, `apps/web/src/run/stream.ts`
+- **Code:** `packages/bff/src/server.ts`, `packages/bff/src/stream/socket.ts`, `apps/web/src/api/client.ts`, `apps/web/src/run/stream.ts`, `apps/desktop/core/src/session.rs`
 
 ## Door for other programs on this computer
 

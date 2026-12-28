@@ -44,7 +44,7 @@ const CALLS: readonly RegExp[] = [
   /\burllib\.request\b/,
   /\b(?:asyncio\.)?(?:open_connection|start_server|create_connection)\(/,
 ];
-const ROOTS = ["packages", "crates", "python", "apps/web/src"];
+const ROOTS = ["packages", "crates", "python", "apps/web/src", "apps/desktop", "vendor/pi-agent"];
 const SKIPPED = new Set(["node_modules", "test", "tests", "examples", "target", "dist", ".cache"]);
 
 function sourceFiles(folder: string): string[] {
@@ -63,6 +63,10 @@ const KERNEL =
  * that stops having the word has to go from the list.
  */
 const NO_ADDRESS: Readonly<Record<string, string>> = {
+  "apps/desktop/measure.py":
+    "it measures the app for whoever builds it, and asks the kernel through a file on this computer (a Unix socket)",
+  "apps/desktop/src-tauri/src/check.rs":
+    "the look of the app at itself (`--check`): it opens doors on this computer, and sees that its page comes to none of them",
   "crates/harness-trust/src/rules/review.rs":
     "a list of the names of programs and of calls that a review looks for in a command",
   "crates/harness-trust/src/windows/native/tests.rs":
@@ -98,10 +102,44 @@ describe("the table of the network", () => {
     expect(callers.filter((path) => !named.has(path) && !(path in NO_ADDRESS))).toEqual([]);
   });
 
-  it("names only files that do so, and the one that starts a program of somebody else", () => {
-    const others = [...named].filter((path) => !callers.includes(path));
-    expect(others).toEqual(["packages/mcp/src/program.ts"]);
-    expect(readFileSync(join(ROOT, "packages/mcp/src/program.ts"), "utf8")).toMatch(/\bspawn\(/);
+  it("names only files that do so, and the two that begin something of somebody else", () => {
+    const others = [...named].filter((path) => !callers.includes(path)).sort();
+    // The first one loads the library that the person has installed for WhatsApp, the second one starts a tool server that is a program.
+    const [library, program] = [
+      "packages/gateways/src/whatsapp/loader.ts",
+      "packages/mcp/src/program.ts",
+    ];
+    expect(others).toEqual([library, program]);
+    expect(readFileSync(join(ROOT, library), "utf8")).toMatch(/\bawait import\(pathToFileURL\(/);
+    expect(readFileSync(join(ROOT, program), "utf8")).toMatch(/\bspawn\(/);
+  });
+
+  it("reads every folder that has code of the product", () => {
+    // What is here instead is for whoever builds the program, or an example to copy.
+    const others = [
+      "defaults",
+      "docs",
+      "evals",
+      "policy",
+      "reuse",
+      "schemas",
+      "scripts",
+      "templates",
+    ];
+    // Tools write these, and they are in no commit.
+    const written = /^(?:\.|__|node_modules$)/;
+    const inside = (folder: string) =>
+      readdirSync(join(ROOT, folder), { withFileTypes: true })
+        .filter((one) => one.isDirectory() && !written.test(one.name))
+        .map(({ name }) => join(folder, name));
+    const isRead = (folder: string) => ROOTS.some((root) => `${root}/`.startsWith(`${folder}/`));
+    expect(
+      inside("")
+        .filter((folder) => !isRead(folder))
+        .sort(),
+    ).toEqual(others);
+    for (const folder of ["apps", "vendor"])
+      expect(inside(folder).filter((part) => !isRead(part))).toEqual([]);
   });
 
   it("has no file on the list of those without an address that is not a caller at all, or that a row names", () => {
