@@ -14,6 +14,7 @@ import { firstSiteOf } from "./first.ts";
 import { hooksOf } from "./hooks.ts";
 import { learnSiteOf } from "./learn.ts";
 import { memoryChangesOf, memoryProgramOf, memorySiteOf } from "./memory.ts";
+import { permissionsOf } from "./permissions.ts";
 import { setupSiteOf } from "./setup.ts";
 import { soulSiteOf } from "./soul.ts";
 import { voiceSiteOf } from "./voice.ts";
@@ -174,5 +175,6 @@ export function siteOf(
       await Promise.all([program?.close(), voice.close(), channel.close()]);
     },
     hooks: () => hooksOf(appHome),
+    permissions: () => permissionsOf(appHome),
   };
 }

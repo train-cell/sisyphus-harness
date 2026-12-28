@@ -536,6 +536,22 @@ export const TABLE: readonly Entry[] = [
     needs: ["review"],
     via: ["trust.approval_list"],
   }),
+  // A yes to all commands like this one is a rule of the person. They read it first, and only at this computer.
+  row("GET", "/api/v1/approvals/:id/always", "approvals", "local", {
+    scope: "project",
+    answer: "AlwaysRule: the rule that it would be, judged by the kernel. Nothing is written",
+    inPlan: false,
+    via: ["trust.approval_list"],
+  }),
+  row("POST", "/api/v1/approvals/:id/always", "approvals", "local", {
+    scope: "project",
+    body: ["command_id", "expected_revision", "payload_sha256", "rule_sha256"],
+    command: true,
+    revision: true,
+    answer: "Decided. The rule counts from here on, and the question has its yes",
+    inPlan: false,
+    via: ["trust.approval_list", "trust.approval_resolve"],
+  }),
   row("POST", "/api/v1/approvals/:id/approve", "approvals", "session", {
     scope: "project",
     // A phone that says yes to a change of the harness also sends the code of its question (D67).
@@ -751,6 +767,14 @@ export const TABLE: readonly Entry[] = [
     answer: "SiteHooks: is_on and the hooks, each with its state",
     needs: ["site"],
     via: ["flags.list"],
+  }),
+  row("GET", "/api/v1/permissions", "organs", "local", {
+    scope: "person",
+    answer:
+      "SitePermissions: the permission rules of the person, and what they have said about project folders. Taking one back is a command of the terminal",
+    inPlan: false,
+    needs: ["site"],
+    via: [],
   }),
   row("GET", "/api/v1/context-policies", "organs", "session", {
     scope: "person",

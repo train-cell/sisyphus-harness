@@ -149,12 +149,14 @@ export function runRoutes(app: App, server: Server): void {
       const known: PhoneRunView = { run: phoneRun(run), is_lost, branch, approvals: seen };
       return answer(c, known, 200, run.lease_epoch);
     }
+    const kinds = open.questions.flatMap(({ approval }) => {
+      const kind = ports.always?.kindOf(approval, run) ?? null;
+      return kind === null ? [] : [[approval.approval_id, kind] as const];
+    });
+    const hasHidden = open.tampered.length > seen.tampered.length;
     const view: RunView = {
-      run,
-      is_lost,
-      branch,
-      effects,
-      approvals: { ...seen, answers, hasHidden: open.tampered.length > seen.tampered.length },
+      ...{ run, is_lost, branch, effects },
+      approvals: { ...seen, answers, hasHidden, always: Object.fromEntries(kinds) },
     };
     return answer(c, view, 200, run.lease_epoch);
   });

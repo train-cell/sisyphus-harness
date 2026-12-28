@@ -84,6 +84,7 @@ export function useRunParts(given: Given) {
           checks={checks}
           files={diff.data?.files.length ?? null}
           now={approvals.now}
+          always={approvals.always}
           onSeeChanges={() => {
             // Drawn at once, because only the tab that is chosen takes the focus.
             flushSync(() => onPanel("changes"));

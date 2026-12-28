@@ -1,10 +1,18 @@
 /** `rules` and `rules check` (plan §6.2, H12): a draft of permission rules, judged by the kernel itself before it counts. The kernel is the real one. */
-import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
-import { rulesIn } from "../src/commands/rules.ts";
+import { rulesIn } from "../src/work/always.ts";
 import { Workshop } from "./support/workshop.ts";
 import { Opened } from "./tui/support/desk.ts";
 
@@ -122,10 +130,17 @@ describe("rules check", () => {
 
   it("leaves nothing behind: no run in the record and no folder among the temporary files", async () => {
     const runs = async () => (await shop.at.system.call("run.list", { limit: 500 })).runs.length;
-    const left = () => readdirSync(tmpdir()).filter((name) => /^rules-\w{6}$/.test(name));
-    const before = [await runs(), left()];
-    await check(draft(RIGHT), "--command", "ls");
-    expect([await runs(), left()]).toEqual(before);
+    // A folder of its own: other tests have rules judged at the same time, and theirs come and go in the common one.
+    const own = mkdtempSync(join(tmpdir(), "own-"));
+    vi.stubEnv("TMPDIR", own);
+    try {
+      const before = await runs();
+      await check(draft(RIGHT), "--command", "ls");
+      expect([await runs(), readdirSync(own)]).toEqual([before, []]);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(own, { recursive: true });
+    }
   });
 });
 

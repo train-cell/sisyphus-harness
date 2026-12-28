@@ -60,12 +60,15 @@ describe("Appendix C", () => {
     expect(plan.filter((key) => !fromTable.includes(key))).toEqual([]);
   });
 
-  it("only the routes named here are beyond Appendix C: the files that a run itself wrote, the name of a conversation that the person gives at the computer, the session of the page, the capability list, the list of runs, what the requests of a run were for, the words that a run had no time to read, the device's redeem, the frame of a preview, the three changes of a note and of the index, the owner's budget, the table of the network, the folders of the home, the look of a fork from a turn, the view and the proposal and the yes of a scheduled job, what the lasting program does, the three of the first guide, and the three of a paired phone (its status, its switch of away mode, and the change that a question is about)", () => {
+  it("only the routes named here are beyond Appendix C: the files that a run itself wrote, the name of a conversation that the person gives at the computer, the session of the page, the capability list, the list of runs, what the requests of a run were for, the words that a run had no time to read, the device's redeem, the frame of a preview, the three changes of a note and of the index, the owner's budget, the table of the network, the folders of the home, the look of a fork from a turn, the view and the proposal and the yes of a scheduled job, what the lasting program does, the three of the first guide, the rule of a yes to all commands like one (read and given at this computer alone) and the list of what counts for good, and the three of a paired phone (its status, its switch of away mode, and the change that a question is about)", () => {
     const beyond = keys(TABLE.filter((entry) => entry.inPlan === false));
     expect(beyond.sort()).toEqual(
       [
         "DELETE /api/v1/auth/session",
         "GET /api/v1/auth/session",
+        "GET /api/v1/approvals/:id/always",
+        "POST /api/v1/approvals/:id/always",
+        "GET /api/v1/permissions",
         "GET /api/v1/approvals/:id/change",
         "GET /api/v1/budget",
         "GET /api/v1/capabilities",
@@ -289,6 +292,7 @@ describe("the routes", () => {
       "POST /api/v1/runs/:id/cancel",
       "POST /api/v1/runs/:id/resume",
       "POST /api/v1/runs/:id/reconcile",
+      "POST /api/v1/approvals/:id/always",
       "POST /api/v1/approvals/:id/approve",
       "POST /api/v1/approvals/:id/deny",
       "POST /api/v1/evolve/candidates/:id/approve",
