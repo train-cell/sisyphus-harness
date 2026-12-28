@@ -13,7 +13,7 @@ from harness_evolve.clock import utc_text
 from harness_evolve.economics import Amount
 from harness_evolve.propose.operators import Draft
 from harness_evolve.propose.part import FILE_OF, RULE, Part, of_model
-from harness_evolve.propose.runs import make_session, submit
+from harness_evolve.propose.runs import make_session, run_of, submit
 from harness_evolve.propose.stage import stage
 from harness_protocol.client import KernelClient, KernelError
 
@@ -86,8 +86,10 @@ def _trial(
 ) -> str:
     """The kernel gives a place for one trial to a run that asks for it."""
     make_session(system, ASKING)
-    ends = utc_text(datetime.now(UTC) + timedelta(days=1))
-    submit(system, ASKING, ASKING, "Suite B.", Amount.of(0.0, 1_000, 0.0), ["here"], ends)
+    # A scenario that broke off here has asked for its run already, with another end.
+    if run_of(system, ASKING) is None:
+        ends = utc_text(datetime.now(UTC) + timedelta(days=1))
+        submit(system, ASKING, ASKING, "Suite B.", Amount.of(0.0, 1_000, 0.0), ["here"], ends)
     lock: Json = {"locks": [{"kind": "artifact", "name": artifact_id}], "owner": "suite-b"}
     asked: Json = {
         "cluster_id": NAME,
