@@ -1519,6 +1519,7 @@ off  orchestration.external …
 | `tools.code_mode` | gives the model one tool that runs a short script over the other tools |
 | `tools.deferral` | shows rare tools with one line only, until the model asks for them |
 | `tools.shortlist` | with `tools.deferral`: gives the few tools whose words fit the task at once |
+| `tools.long_commands` | a command that takes longer than its call waits (120 seconds, or what the model says, up to 600) goes on in the background as a job, for 30 minutes at most, instead of being ended. The model hears its end once. What a command prints and its errors stand together then, in their order |
 | `learning.corrections` | makes a test and a proposal of a correction you make in a conversation, and waits for your yes |
 | `learning.experience` | makes a skill draft of a hard task that worked in the end, after at least two failed attempts. Only while `skills.fitting` is on |
 | `tools.recall` | gives the model a search in the notes of the project. It never sees a private one, one with `ai: no` or one that waits for your yes |

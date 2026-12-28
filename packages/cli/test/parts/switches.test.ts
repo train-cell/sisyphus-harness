@@ -172,6 +172,7 @@ it("a measurement decides about exactly these switches, and each of them is one 
     "skills.fitting",
     "tools.code_mode",
     "tools.deferral",
+    "tools.long_commands",
     "tools.shortlist",
   ]);
   const known = new Map(KNOWN_FLAGS.map((flag) => [flag.flag_id, flag.off.kind]));

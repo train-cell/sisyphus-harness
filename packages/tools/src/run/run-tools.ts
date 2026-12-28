@@ -58,7 +58,7 @@ export interface RunToolsOptions extends PipelineOptions {
   readonly scriptLimits?: Partial<ScriptLimits>;
   /** Watches a background job for words, for the lines that come to the model between its calls. Without it the job cannot be watched. */
   readonly jobWatch?: JobWatching;
-  /** How a command in the foreground runs, when it is no command of its own: for a person who looks on, or so that a long one goes on. */
+  /** How a command in the foreground runs: for a person who looks on. Absent: as the settings say (`longCommands`). */
   readonly commandsAsJobs?: AsJob;
 }
 
@@ -81,6 +81,7 @@ export class RunTools implements ToolHost, ToolGate {
   readonly #undone = new Set<string>();
   readonly #settings: ToolSettings;
   #scripts = 0;
+  #wentOn = 0;
   /** Null until the first request. */
   #shortlisted: readonly string[] | null = null;
 
@@ -97,7 +98,12 @@ export class RunTools implements ToolHost, ToolGate {
       editTool(format, options.watch, options.documents !== undefined, reads),
       writeTool(options.watch, reads),
       {
-        ...bashTool(kernel, settings.outputBytes, options.shorten, options.commandsAsJobs),
+        ...bashTool(
+          kernel,
+          settings.outputBytes,
+          options.shorten,
+          options.commandsAsJobs ?? (settings.longCommands ? "may go on" : undefined),
+        ),
         changes,
       },
       runStatusTool(kernel),
@@ -170,6 +176,7 @@ export class RunTools implements ToolHost, ToolGate {
         return inside.call(name, values, options);
       },
     );
+    if (outcome.goesOn === true) this.#wentOn += 1;
     await inside.settled();
     const { broken, recordFailure, isFlooded } = inside;
     if (recordFailure !== null) throw recordFailure.error;
@@ -257,12 +264,13 @@ export class RunTools implements ToolHost, ToolGate {
 
   /** How often each flag of the tools has changed the run. */
   uses(): Readonly<Record<string, number>> {
-    const { code_mode, deferral, shortlist } = TOOL_FLAGS;
+    const { code_mode, deferral, long_commands, shortlist } = TOOL_FLAGS;
     const times = [
       [code_mode.flag_id, this.#scripts],
       // The list of the prompt was made once. It is another one only when something is left out of it.
       [deferral.flag_id, this.#settings.deferral && this.shelf.deferred().length > 0 ? 1 : 0],
       [shortlist.flag_id, this.shortlisted.length > 0 ? 1 : 0],
+      [long_commands.flag_id, this.#wentOn],
     ] as const;
     return Object.fromEntries(times.filter(([, count]) => count > 0));
   }

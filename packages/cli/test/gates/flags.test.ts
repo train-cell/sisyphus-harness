@@ -151,6 +151,7 @@ const readersOf = <Name extends string>(
 const TOOL_FIELDS = {
   code_mode: "codeMode",
   deferral: "deferral",
+  long_commands: "longCommands",
   shortlist: "shortlist",
 } as const satisfies Record<keyof typeof TOOL_FLAGS, string>;
 

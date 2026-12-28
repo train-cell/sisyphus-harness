@@ -6,6 +6,7 @@ import { commandContract, KernelRunStore, SessionMessages, withSnapshots } from 
 import { afterEach, describe, expect, it } from "vitest";
 import { KernelTools } from "../src/kernel/access.ts";
 import { PrintedLines } from "../src/run/printed.ts";
+import { toolSettings } from "../src/settings.ts";
 import { read, removeFolders, world } from "./support/world.ts";
 
 afterEach(removeFolders);
@@ -110,6 +111,59 @@ describe("a command that runs as a job although the call waits for it", () => {
     expect(outcome.text).toMatch(/^\[stopped, /);
     expect(await jobsWaiting(at)).toEqual([]);
   });
+});
+
+describe("the switch for long commands", () => {
+  const flag = {
+    ...{ flag_id: "tools.long_commands", model_id: "*", proven_benefit: false },
+    ...{ times_fired_30d: 0, updated_at: "2026-03-02T10:00:00Z" },
+    default_value: { kind: "switch" as const, value: false },
+  };
+  const settings = (value: boolean) =>
+    toolSettings("m", [{ ...flag, value: { kind: "switch", value } }]);
+  const wordsOf = ({ tools }: World) =>
+    tools.tools.find(({ name }) => name === "bash")?.description ?? "";
+
+  it("lets a command of the model go on as a job, says so to the model beforehand, and counts how often it did", async () => {
+    const at = await world({ files: PROGRAMS, settings: settings(true) });
+    allow(at);
+    expect(wordsOf(at)).toContain("a command that takes longer goes on as a job");
+    expect(wordsOf(at)).toContain("errors stand together");
+    expect(await at.call("bash", { command: "perl say.pl" })).toMatchObject({ ok: true });
+    expect(at.tools.uses()).toEqual({});
+    const began = await at.call("bash", { command: "perl slow.pl", seconds: 1 });
+    expect(began).toMatchObject({ ok: true, goesOn: true });
+    expect(at.tools.uses()).toEqual({ "tools.long_commands": 1 });
+  });
+
+  it("is off as long as nobody turns it on: a long command ends with its time, as before", async () => {
+    expect(toolSettings("m", []).longCommands).toBe(false);
+    const at = await world({ files: PROGRAMS, settings: settings(false) });
+    allow(at);
+    expect(wordsOf(at)).toContain("Ends after 120 seconds");
+    const { text, code } = await at.call("bash", { command: "perl slow.pl", seconds: 1 });
+    expect(code).toBe("ERR_TOOL_TIMEOUT");
+    expect(text).toMatch(/^\[stopped, because its time was over/);
+  });
+
+  it("refuses no command when all places for jobs are taken: it runs as one of its own, also for a person who looks on", async () => {
+    const at = await world({ files: PROGRAMS, settings: settings(true) });
+    allow(at);
+    for (let n = 0; n < 8; n += 1)
+      expect(await at.call("bash", { command: "perl slow.pl", background: true })).toMatchObject({
+        ok: true,
+      });
+    const full = await at.call("bash", { command: "perl slow.pl", background: true });
+    expect(full).toMatchObject({ ok: false, code: "ERR_PAUSED" });
+    const short = await at.call("bash", { command: "perl fail.pl" });
+    expect(same(short.text)).toBe("[exit 3, T s]\ntwo");
+    let seen = "";
+    const done = await at.tools.ofPerson({ command: "perl say.pl" }, never, (lines) => {
+      seen += lines;
+    });
+    expect(done.ok).toBe(true);
+    expect(seen).toBe("γειά\n");
+  }, 60_000);
 });
 
 describe("the lines of a command for somebody who looks on", () => {
