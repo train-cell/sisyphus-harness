@@ -14,6 +14,27 @@ key, is named with the reason. `servers add` and `servers remove` write your own
 A server lives in a run and nowhere else. A run asks before it starts one, and a program starts only where somebody sits who can say yes. Its tools
 wait on the shelf until the model looks for them, and each call is asked about unless a rule of yours allows it.
 
+## Add one from the registry
+
+The people of many servers describe them in a `server.json`, the form of the public MCP registry. You fetch that file yourself, for example from their
+repository; this program asks no registry.
+
+<!-- check: help it wants a file of somebody else -->
+```bash
+sisyphus servers import server.json
+sisyphus servers import server.json --set folder=/work/notes
+```
+
+You see the whole command with its version, or the address, and everything that the file lets you choose. After your yes it stands in `config/mcp.json`
+like one of `servers add`. Nothing is fetched and nothing starts before a run asks you.
+
+- Taken are packages of npm (with `npx`) and of PyPI (with `uvx`), and addresses that speak `streamable-http`
+  ([source](../../packages/importers/src/registry.ts)). For another kind you read why not, and what to do.
+- Such a file is the text of a stranger. One that names no exact version, another place for packages, an option or a variable that could bring another
+  program, or a place in its address that leads elsewhere, is refused.
+- What is missing is named all at once, with the words `--set NAME=` for each. A value that its people have fixed cannot be changed.
+- A server that needs a key is refused, and the key is not repeated.
+
 ## Name something of a server in a message
 
 | You write | What happens |
