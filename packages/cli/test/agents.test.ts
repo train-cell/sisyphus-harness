@@ -229,6 +229,29 @@ describe("@NAME at the beginning of a task", () => {
     expect(large.player.requests).toHaveLength(2);
   });
 
+  it("goes on with the usual one also when the task was cut off, and is gone on with in the interface", async () => {
+    const { small, large } = await twoModels(shop, [DONE], [needsYes(), DONE, DONE], {});
+    own("big", helper(["model: large/replay-model"]));
+    const run_id = await cutOff(shop, "@big σκέψου το");
+    const at = new Opened(shop);
+    try {
+      await at.desk.open(undefined);
+      const goesOn = at.desk.submit(`/resume ${run_id}`);
+      await until(() => at.question !== null || at.of("receipt").length === 1, 60_000);
+      at.answers(true);
+      await goesOn;
+      await until(() => at.of("receipt").length === 1);
+      expect(at.desk.choices.last).toMatchObject({ model: "small/replay-model" });
+      const asked = large.player.requests.length;
+      await at.desk.submit("Και τώρα εσύ");
+      await until(() => at.of("receipt").length === 2);
+      expect([small.player.requests.length, large.player.requests.length]).toEqual([1, asked]);
+    } finally {
+      await at.desk.close(5_000);
+      await at.kernel.close();
+    }
+  });
+
   it("takes nothing of a conversation of this computer to a model on another one by its name alone", async () => {
     await shop.scene([DONE]);
     const file = JSON.parse(readFileSync(join(shop.at.home, "config/models.json"), "utf8"));
