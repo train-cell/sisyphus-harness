@@ -11,7 +11,8 @@ import { versionDigest } from "../plugin.ts";
 import { contentRing } from "../ring.ts";
 import { findingsOf, refuseFindings } from "../scan.ts";
 import { type Concern, concernsOfFiles, inText } from "./concerns.ts";
-import type { ListedProfile, ListedSkill } from "./index-file.ts";
+import type { ListedProfile, ListedSkill, Withdrawn } from "./index-file.ts";
+import { noteAbout } from "./newer.ts";
 import { mustHaveNoLink, type Place, type Room, type Stopped, stopAt } from "./place.ts";
 
 export type ModelProfile = ContractTypes["ModelProfile"];
@@ -23,6 +24,7 @@ export interface SeenSkill {
   readonly files: readonly PluginFile[];
   readonly stopped: Stopped | null;
   readonly concerns: readonly Concern[];
+  readonly withdrawn: Withdrawn | null;
 }
 
 export interface SeenProfile {
@@ -33,6 +35,7 @@ export interface SeenProfile {
   readonly profile: ModelProfile | null;
   readonly stopped: Stopped | null;
   readonly concerns: readonly Concern[];
+  readonly withdrawn: Withdrawn | null;
 }
 
 export type SeenText = SeenSkill | SeenProfile;
@@ -54,7 +57,7 @@ export function lookAtText(place: Place, id: string, known: readonly string[]): 
 /** Looks at every one of them, as long as there is room. */
 export function lookThroughTexts(place: Place, known: readonly string[], room: Room): SeenText[] {
   const { skills = [], profiles = [] } = place.index ?? {};
-  const [none, full] = [{ concerns: [] }, () => room.stop()];
+  const [none, full] = [{ concerns: [], withdrawn: null }, () => room.stop()];
   return [
     ...skills.map((listed): SeenSkill => {
       const seen = room.isFull ? null : skillIn(place, listed, known);
@@ -85,13 +88,30 @@ function skillIn(place: Place, listed: ListedSkill, known: readonly string[]): S
         `${reason.path} is no text that is only read. A skill with a program comes as a plugin`,
       );
   } catch (error) {
-    return { sort: "skill", listed, files: [], stopped: stopAt(error), concerns: [] };
+    const stopped = stopAt(error);
+    return { sort: "skill", listed, files: [], stopped, concerns: [], withdrawn: null };
   }
-  const isOther = versionDigest(files) !== listed.sha256;
+  const digest = versionDigest(files);
+  const withdrawn = noteAbout(place.index?.withdrawn ?? [], listed.id, null, digest);
+  const about = { known, license: listed.license };
   return {
-    ...{ sort: "skill", listed, files },
-    stopped: isOther ? stopAt(notTheOne()) : null,
-    concerns: concernsOfFiles(listed.id, files, new Set(), { known, license: listed.license }),
+    ...{ sort: "skill", listed, files, withdrawn },
+    stopped: digest !== listed.sha256 ? stopAt(notTheOne()) : withdrawn === null ? null : TAKEN,
+    concerns: concernsOfFiles(listed.id, files, new Set(), about, nameIn(files)),
+  };
+}
+
+/** Where a skill says its name: it has no `organ.json`. */
+function nameIn(files: readonly PluginFile[]): { path: string; line: number } {
+  const page = files.find(({ path }) => path === SKILL_FILE)?.bytes ?? new Uint8Array(0);
+  const lines = new TextDecoder().decode(page).split("\n");
+  return {
+    path: SKILL_FILE,
+    line:
+      Math.max(
+        0,
+        lines.findIndex((one) => /^name\s*:/u.test(one)),
+      ) + 1,
   };
 }
 
@@ -106,13 +126,21 @@ function profileIn(place: Place, listed: ListedProfile): SeenProfile {
     const profile = profileOf(listed.file, text);
     const { model_id, model_version } = profile;
     const isOther = model_id !== listed.model_id || model_version !== listed.model_version;
+    const digest = sha256Of(bytes);
+    const withdrawn = noteAbout(place.index?.withdrawn ?? [], listed.id, null, digest);
     const stopped =
-      sha256Of(bytes) !== listed.sha256 ? stopAt(notTheOne()) : isOther ? OTHER_MODEL : null;
+      digest !== listed.sha256
+        ? stopAt(notTheOne())
+        : isOther
+          ? OTHER_MODEL
+          : withdrawn === null
+            ? null
+            : TAKEN;
     const concerns = inText(listed.file, text);
-    return { sort: "profile", listed, text, profile, stopped, concerns };
+    return { sort: "profile", listed, text, profile, stopped, concerns, withdrawn };
   } catch (error) {
-    const stopped = stopAt(error);
-    return { sort: "profile", listed, text: null, profile: null, stopped, concerns: [] };
+    const none = { text: null, profile: null, concerns: [], withdrawn: null };
+    return { sort: "profile", listed, stopped: stopAt(error), ...none };
   }
 }
 
@@ -128,6 +156,10 @@ function profileOf(path: string, text: string): ModelProfile {
 const OTHER_MODEL: Stopped = {
   ...{ step: "index", code: "ERR_INDEX" },
   detail: "the index names another model, or another version of it",
+};
+const TAKEN: Stopped = {
+  ...{ step: "withdrawn", code: "ERR_WITHDRAWN" },
+  detail: "the hub has withdrawn it",
 };
 const notTheOne = (): OrganError =>
   new OrganError(

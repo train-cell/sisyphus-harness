@@ -64,12 +64,20 @@ export function newsOf(inUse: InUse, there: InUse): News {
 export const withdrawalOf = (
   notes: readonly Withdrawn[],
   { manifest: { organ_id, version }, pin }: InUse,
+): Withdrawn | null => noteAbout(notes, organ_id, version, pin);
+
+/** The same for a skill or a profile (`version` null), with the digest of its files as the pin. */
+export const noteAbout = (
+  notes: readonly Withdrawn[],
+  id: string,
+  version: string | null,
+  pin: string | null,
 ): Withdrawn | null =>
   notes.find(
     (note) =>
-      note.id === organ_id &&
+      note.id === id &&
       ((note.version === null && note.pin === null) ||
-        note.version === version ||
+        (note.version !== null && note.version === version) ||
         (note.pin !== null && note.pin === pin)),
   ) ?? null;
 

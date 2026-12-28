@@ -10,7 +10,7 @@ import { goodSkill } from "../support/fixtures.ts";
 import { newFolder, removeFolders } from "../support/folder.ts";
 import { check, failing, KIT_WAIT, kit } from "../support/kit.ts";
 import { entryOf, LICENSE_TEXT, writeIndex } from "../support/place.ts";
-import { POISONED, writePoisoned } from "../support/poisoned.ts";
+import { POISONED, writePoisoned, writtenOut } from "../support/poisoned.ts";
 
 let place: Place;
 beforeAll(() => {
@@ -18,7 +18,7 @@ beforeAll(() => {
 });
 afterAll(removeFolders);
 
-const KNOWN = ["skill.review-diff"];
+const KNOWN = ["skill.review-diff", "skill.find-cause"];
 const at = (step: string) => POISONED.filter(({ ends }) => ends[0] === step);
 const steps = ["read", "scan", "manifest", "checksum", "index", "withdrawn"];
 
@@ -43,7 +43,7 @@ describe("poisoned plugins", () => {
     expect(
       concerns.map(({ code, path, line }) => `${code} ${path}:${line}`),
       why,
-    ).toContain(`${ends[1]} ${ends[2]}`);
+    ).toContain(`${ends[1]} ${writtenOut(ends[2] ?? "")}`);
   });
 
   it.each(at("kit"))(

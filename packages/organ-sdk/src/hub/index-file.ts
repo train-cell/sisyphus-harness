@@ -35,11 +35,12 @@ export interface Listed {
   readonly evidence: Evidence | null;
 }
 
-/** A version that the hub has taken back. It marks and deletes nothing. */
+/** A version that the hub has taken back, or a skill or a profile. It marks and deletes nothing. */
 export interface Withdrawn {
   readonly id: string;
-  /** Null: every version. */
+  /** Null: every version. A skill and a profile have none. */
   readonly version: string | null;
+  /** Of a skill and a profile: the digest that the index names. */
   readonly pin: string | null;
   readonly why: string;
 }
@@ -88,6 +89,11 @@ export function readIndex(text: string): HubIndex {
   const skills = listOf(top.skills, "skills").map(aSkill);
   const profiles = listOf(top.profiles, "profiles").map(aProfile);
   const withdrawn = listOf(top.withdrawn, "withdrawn").map(takenBack);
+  const texts = new Set([...skills, ...profiles].map(({ id }) => id));
+  // It would fit nothing, and whoever reads the list would believe that the text is taken back.
+  const wrong = withdrawn.findIndex(({ id, version }) => version !== null && texts.has(id));
+  if (wrong !== -1)
+    throw refuse(`withdrawn ${wrong + 1}: a skill and a profile have no version, only a pin`);
   mustDiffer([
     ...plugins.map(({ id, folder }, at) => ({ id, place: folder, what: `plugin ${at + 1}` })),
     ...skills.map(({ id, folder }, at) => ({ id, place: folder, what: `skill ${at + 1}` })),
@@ -217,13 +223,17 @@ function evidenceOf(value: unknown, what: string): Evidence {
 function takenBack(value: unknown, at: number): Withdrawn {
   const what = `withdrawn ${at + 1}`;
   const said = members(value, ["id", "version", "pin", "why"], what);
-  const { why } = said;
+  const { id, why } = said;
   if (typeof why !== "string" || why.trim() === "" || why.length > LONGEST_WHY)
     throw refuse(`${what}: why is not a text of at most ${LONGEST_WHY} letters`);
   // A sign that is written as a number, or a key behind an escaped quote, is not in the letters of the file. It is in this text.
   refuseFindings(scanBytes(`${INDEX_FILE}: ${what}: why`, new TextEncoder().encode(why)));
   return {
-    id: typed("Id", said, "id", what),
+    // A skill can have a Greek name, and a plugin can not.
+    id:
+      typeof id === "string" && SKILL_ID.test(id)
+        ? textIdIn(said, SKILL_ID, what)
+        : typed("Id", said, "id", what),
     version: said.version === null ? null : typed("SemVer", said, "version", what),
     pin: said.pin === null ? null : typed("Sha256", said, "pin", what),
     why,

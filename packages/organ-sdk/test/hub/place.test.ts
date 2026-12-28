@@ -128,6 +128,14 @@ describe("a place", () => {
     expect(codeOf(() => lookAt(place, "alone", []))).toBe("ERR_NO_INDEX");
   });
 
+  it("one plugin with the history of git in it is refused with the way out", () => {
+    const folder = plugin("alone")(newFolder());
+    execFileSync("git", ["-C", folder, "init", "--quiet"]);
+    const [seen] = lookThrough(openPlace(folder), []);
+    expect(endOf(seen as Seen)).toEqual(["read", "ERR_FILE_NAME"]);
+    expect(seen?.stopped?.detail).toMatch(/history of git.*\.git/);
+  });
+
   it("is refused when it is no folder, a link, or holds neither an index nor a plugin", () => {
     const folder = newPlace({ csv: plugin("csv-tools") });
     const link = join(newFolder(), "link");

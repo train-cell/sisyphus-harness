@@ -11,7 +11,7 @@ import { posix } from "node:path";
 import type { PluginFile } from "../files.ts";
 import type { PermissionName } from "../kinds.ts";
 import type { Plugin } from "../plugin.ts";
-import { DATA_EXTENSIONS, SCRIPT_EXTENSIONS } from "../ring.ts";
+import { DATA_EXTENSIONS, HOST_EXTENSIONS, SCRIPT_EXTENSIONS } from "../ring.ts";
 import { decodeText } from "../scan.ts";
 import { folded, latin, skeleton } from "./folding.ts";
 import { formsOf, type How, joined, wrappedBase64 } from "./forms.ts";
@@ -68,22 +68,24 @@ export function concernsOf(plugin: Plugin, about: About): Concern[] {
   ];
 }
 
-/** The same for files without a manifest: a skill is a text, and it has no right. */
+/** Where the name of a plugin stands in `organ.json`, as the SDK writes it. */
+const OF_THE_NAME = { path: "organ.json", line: 2 };
+
+/** The same for files without a manifest: a skill is a text, and it has no right. `named` is the place of its name. */
 export function concernsOfFiles(
   id: string,
   files: readonly PluginFile[],
   rights: ReadonlySet<PermissionName>,
   about: About,
+  named: Pick<Concern, "path" | "line"> = OF_THE_NAME,
 ): Concern[] {
   return [
-    ...ofTheName(id, about.known),
+    ...ofTheName(id, about.known, named),
     ...files.flatMap(({ path, bytes, executable }) => {
       const text = decodeText(path, bytes);
-      if (isLicenseFile(path)) return inText(path, text);
-      return sorted([
-        ...inText(path, text),
-        ...inCode(path, text, familyOf(path, text, executable), rights),
-      ]);
+      const family = familyOf(path, text, executable);
+      if (family === "license") return inText(path, text);
+      return sorted([...inText(path, text), ...inCode(path, text, family, rights)]);
     }),
     ...twoAlike(files.map(({ path }) => path)),
     ...ofTheLicense(files, about.license),
@@ -173,14 +175,21 @@ const LONG_ESCAPES =
 
 type Family = "js" | "py" | "sh" | "data" | "other";
 
-/** A file is data only when its ending says so and nothing in it could start it. Whatever nobody knows is read as a program of every kind. */
-function familyOf(path: string, text: string, executable: boolean): Family {
-  const extension = /\.([^./]+)$/u.exec(path)?.[1]?.toLowerCase() ?? "";
-  if (/^(?:[cm]?js|ts|html?|svg)$/u.test(extension)) return "js";
-  if (extension === "py") return "py";
-  if (/^(?:sh|bash|zsh|command)$/u.test(extension)) return "sh";
-  const isData = extension === "" || DATA_EXTENSIONS.includes(extension);
-  return isData && !executable && !text.startsWith("#!") ? "data" : "other";
+const endingOf = (path: string): string => /\.([^./]+)$/u.exec(path)?.[1]?.toLowerCase() ?? "";
+
+/**
+ * A file is data only when its ending says so and nothing in it could start it. Whatever nobody knows is read as a program of every kind, also a
+ * file without an ending: `import "./notes"` starts it. The text of a licence is only read, and a program with the name of one is a program.
+ */
+function familyOf(path: string, text: string, executable: boolean): Family | "license" {
+  const ending = endingOf(path);
+  if (/^(?:[cm]?js|ts|html?|svg)$/u.test(ending)) return "js";
+  if (ending === "py") return "py";
+  if (/^(?:sh|bash|zsh|command)$/u.test(ending)) return "sh";
+  if (executable || text.startsWith("#!")) return "other";
+  if (DATA_EXTENSIONS.includes(ending)) return isLicenseFile(path) ? "license" : "data";
+  const isProgram = [...SCRIPT_EXTENSIONS, ...HOST_EXTENSIONS].includes(ending);
+  return isLicenseFile(path) && !isProgram ? "license" : "other";
 }
 
 interface Rule {
@@ -204,23 +213,28 @@ const ALONE = "(?<![.\\w$])";
 const LITERAL = "([\"'`])[^\"'`$\\n]*\\1\\s*[,)]";
 
 const RULES: readonly Rule[] = [
-  { code: "loads_code", in: JS, shape: /\beval\s*\(|\bFunction\s*\(|\bWebAssembly\b/gu },
+  // Also when it only gets another name: `(0, eval)(text)`, `const Made = Function`.
   {
     code: "loads_code",
     in: JS,
-    shape: new RegExp(`${ALONE}(?:import|require)\\s*\\(\\s*(?!${LITERAL})`, "gu"),
+    shape: /\beval\b|\bFunction\s*\(|(?:[=(,[]|\breturn\b)\s*Function\b|\bWebAssembly\b/gu,
+  },
+  {
+    code: "loads_code",
+    in: JS,
+    shape: new RegExp(`${ALONE}(?:import|require)\\s*\\((?!\\s*${LITERAL})`, "gu"),
   },
   {
     code: "loads_code",
     in: JS,
     shape:
-      /\bcreateRequire\b|\bregisterHooks\b|\bprocess\s*\.\s*(?:binding|dlopen)\b|["'`](?:node:)?(?:vm|module)["'`]/gu,
+      /\bcreateRequire\b|\bregisterHooks\b|\bgetBuiltinModule\b|\bprocess\s*\.\s*(?:binding|dlopen)\b|["'`](?:node:)?(?:vm|module)["'`]/gu,
   },
   {
     code: "loads_code",
     in: JS,
     shape:
-      /\.\s*constructor\s*(?:\.\s*constructor|\()|\[\s*["'`]constructor["'`]|\b(?:globalThis|global|window|self|process)\s*\[|\bset(?:Timeout|Interval)\s*\(\s*["'`]/gu,
+      /\.\s*constructor[^\S\n]*(?:\.\s*constructor|[(;,)]|$)|\[\s*["'`]constructor["'`]|\b(?:globalThis|global|window|self|process)\s*\[|\bset(?:Timeout|Interval)\s*\(\s*["'`]/gmu,
   },
   {
     code: "loads_code",
@@ -255,7 +269,7 @@ const RULES: readonly Rule[] = [
     in: JS,
     right: "network_connect",
     shape:
-      /\bfetch\s*\(|\b(?:XML[H]ttpRequest|Web[S]ocket|EventSource|RTCPeerConnection|sendBeacon)\b|\bnode:(?:https?|http2|net|dgram|tls|dns|inspector)\b|\b(?:from|import|require)\s*\(?\s*["'`](?:https?|http2|net|dgram|tls|dns)["'`]/gu,
+      /\bfetch\s*(?:\(|\?\.|\.\s*(?:call|apply|bind)\b)|=\s*fetch\b|\b(?:globalThis|global|window|self)\s*\.\s*fetch\b|\b(?:XML[H]ttpRequest|Web[S]ocket|EventSource|RTCPeerConnection|sendBeacon)\b|\bnode:(?:https?|http2|net|dgram|tls|dns|inspector)\b|\b(?:from|import|require)\s*\(?\s*["'`](?:https?|http2|net|dgram|tls|dns)["'`]/gu,
   },
   {
     code: "uses_the_net",
@@ -297,6 +311,12 @@ const RULES: readonly Rule[] = [
       /\bprocess\s*\.\s*env\b|\bimport\s*\.\s*meta\s*\.\s*env\b|\b(?:Deno|Bun)\s*\.\s*env\b|\bos\s*\.\s*(?:environ|getenv)\b|\bprintenv\b|\$\{?[A-Z_]*(?:TOKEN|SECRET|PASSWORD|API_KEY)\b/gu,
   },
   {
+    code: "reads_the_environment",
+    in: JS,
+    shape:
+      /\{[^{}\n]{0,200}\benv\b[^{}\n]{0,200}\}\s*(?:=\s*process\b|from\s*["'`](?:node:)?process["'`])/gu,
+  },
+  {
     code: "uses_the_home_folder",
     in: PROGRAMS,
     shape:
@@ -314,7 +334,7 @@ const RULES: readonly Rule[] = [
     in: JS,
     right: "fs_write",
     shape:
-      /\b(?:writeFile|appendFile|createWriteStream|truncate|unlink|rmdir|rename|copyFile|mkdir|symlink|chmod|rm|cp)(?:Sync)?\s*\(/gu,
+      /\b(?:(?:writeFile|appendFile|copyFile)(?:Sync)?|createWriteStream)\b|\b(?:truncate|unlink|rmdir|rename|mkdir|symlink|chmod|rm|cp)(?:Sync)?\s*\(/gu,
   },
   {
     code: "writes_files",
@@ -384,8 +404,11 @@ const IMPORTS = /\b(?:from|import|require\s*\(|import\s*\()\s*(["'`])[^"'`\n]{1,
 function isOfThePlugin(path: string, name: string): boolean {
   if (!/^\.\.?\//u.test(name)) return false;
   const target = posix.normalize(posix.join(posix.dirname(path), name));
-  const extension = /\.([^./]+)$/u.exec(target)?.[1] ?? "";
-  const loads = extension === "" || extension === "json" || SCRIPT_EXTENSIONS.includes(extension);
+  const ending = endingOf(target);
+  // The text of a licence is not looked at as a program, so whoever starts it as one is told.
+  const loads =
+    !isLicenseFile(target) &&
+    (ending === "" || ending === "json" || SCRIPT_EXTENSIONS.includes(ending));
   return loads && target !== ".." && !target.startsWith("../");
 }
 
@@ -436,9 +459,13 @@ function isOneStepAway(a: string, b: string): boolean {
   return restA.length === 2 && restB === `${restA[1]}${restA[0]}`;
 }
 
-function ofTheName(organ_id: string, known: readonly string[]): Concern[] {
-  const name = looksLike(organ_id, known);
-  return name === null ? [] : [{ code: "looks_like_a_name", path: "organ.json", line: 2, name }];
+function ofTheName(
+  id: string,
+  known: readonly string[],
+  { path, line }: Pick<Concern, "path" | "line">,
+): Concern[] {
+  const name = looksLike(id, known);
+  return name === null ? [] : [{ code: "looks_like_a_name", path, line, name }];
 }
 
 /** Two files whose names a reader cannot tell apart: the one is read, and the other one is started. */
@@ -453,9 +480,15 @@ function twoAlike(paths: readonly string[]): Concern[] {
 }
 
 function ofTheLicense(files: readonly PluginFile[], claim: string | null): Concern[] {
-  const path = files.find((file) => isLicenseFile(file.path))?.path ?? "LICENSE";
-  const is = licenseOf(files);
-  if (is === null) return [{ code: "license_missing", path, line: 1 }];
-  if (is === UNKNOWN) return [{ code: "license_unknown", path, line: 1 }];
-  return claim === null || fits(is, claim) ? [] : [{ code: "license_other", path, line: 1 }];
+  // A program with such a name is no text of a licence, and one text hides no other one.
+  const texts = files.filter(
+    ({ path, bytes, executable }) =>
+      familyOf(path, decodeText(path, bytes), executable) === "license",
+  );
+  if (texts.length === 0) return [{ code: "license_missing", path: "LICENSE", line: 1 }];
+  return texts.flatMap((file): Concern[] => {
+    const [path, is] = [file.path, licenseOf([file]) ?? UNKNOWN];
+    if (is === UNKNOWN) return [{ code: "license_unknown", path, line: 1 }];
+    return claim === null || fits(is, claim) ? [] : [{ code: "license_other", path, line: 1 }];
+  });
 }

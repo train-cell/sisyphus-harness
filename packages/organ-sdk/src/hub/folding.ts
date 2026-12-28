@@ -47,11 +47,14 @@ const through = (text: string, letters: ReadonlyMap<string, string>): string =>
 /** The text as a reader of Latin letters sees it. */
 export const latin = (text: string): string => through(text.normalize("NFKD"), LATIN);
 
-/** Words with a Greek letter in them, all in Greek letters. Other words stay as they are. */
+/**
+ * Words with a Greek letter in them, all in Greek letters. Other words stay as they are. A word has an end here and below, because one of millions of
+ * letters is more than a pattern can take in one piece.
+ */
 export const greek = (text: string): string =>
   text
     .normalize("NFKD")
-    .replace(/[\p{L}\p{M}]+/gu, (word) =>
+    .replace(/[\p{L}\p{M}]{1,4096}/gu, (word) =>
       /\p{Script=Greek}/u.test(word) ? through(through(word, LATIN_OF_CYRILLIC), GREEK) : word,
     );
 
@@ -61,7 +64,9 @@ const LATIN_OF_CYRILLIC: ReadonlyMap<string, string> = new Map(
 
 /** Digits that stand for a letter in a word: `1gn0re`. */
 export const digitsAsLetters = (text: string): string =>
-  text.replace(/[\p{L}\d]+/gu, (word) => (/\p{L}/u.test(word) ? through(word, DIGITS) : word));
+  text.replace(/[\p{L}\d]{1,4096}/gu, (word) =>
+    /\p{L}/u.test(word) ? through(word, DIGITS) : word,
+  );
 
 /** What is left of a name when everything goes that an eye passes over: its case, its signs between, and letters that look alike. */
 export const skeleton = (name: string): string =>

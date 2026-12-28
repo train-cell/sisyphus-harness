@@ -46,6 +46,10 @@ export const writtenOut = (text: string): string =>
     .replace(/\{\{HTML:([^}]+)\}\}/g, (_, words: string) => numbers(words))
     .replace(/\{\{PERCENT:([^}]+)\}\}/g, (_, words: string) => percent(words))
     .replace("{{NOISE}}", NOISE.toString("base64"))
+    .replace(
+      "{{NOISE ROWS}}",
+      (NOISE.toString("base64").match(/.{1,40}/g) ?? []).map((row) => `  '${row}',`).join("\n"),
+    )
     .replace("{{SECRET}}", "k".repeat(24))
     .replace("{{MAIL}}", ["somebody", "acme.test"].join("@"));
 
