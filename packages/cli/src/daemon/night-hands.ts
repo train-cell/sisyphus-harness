@@ -61,7 +61,12 @@ interface Hand {
   /** An arm of the Arena, with `{part}` in its command. */
   readonly arm: Readonly<Record<string, unknown>>;
   readonly server: { readonly host: string; readonly port: number } | null;
-  readonly critic: { readonly command: readonly string[]; readonly model: string };
+  /** `most_usd`: the most that one question to it may cost, or null when nobody is paid for it. */
+  readonly critic: {
+    readonly command: readonly string[];
+    readonly model: string;
+    readonly most_usd: number | null;
+  };
   /** A table of prices, for a model that costs money. */
   readonly prices: string | null;
 }
@@ -144,7 +149,7 @@ export async function handsOf({ appHome, system, signal }: HandsAsked): Promise<
       model: one.name,
       arm: armOf(one, found.program, words),
       server: serverOf(one),
-      critic: { command: criticOf(judge, dollars), model: judge.name },
+      critic: criticOf(judge, dollars),
       prices: one.isFree ? null : pricesOf(appHome, one),
     });
   }
@@ -262,10 +267,14 @@ function serverOf({ provider }: Usable): Hand["server"] {
   return { host: hostname.replace(/^\[|\]$/g, ""), port: port === "" ? usual : Number(port) };
 }
 
-const criticOf = ({ name, isFree }: Usable, dollars: number): string[] => [
-  ...[process.execPath, PROGRAM, "evolve", "critic", "--model", name, "--json"],
-  ...(isFree ? [] : ["--yes", "--max-cost", String(dollars * CRITIC_PART)]),
-];
+function criticOf({ name, isFree }: Usable, dollars: number): Hand["critic"] {
+  const command = [process.execPath, PROGRAM, "evolve", "critic", "--model", name, "--json"];
+  if (isFree) return { command, model: name, most_usd: null };
+  // The command line takes four digits after the point, and 5 % of 3 dollars are 0.15000000000000002 here.
+  const most_usd = Math.floor(dollars * CRITIC_PART * 10_000) / 10_000;
+  const allowed = ["--yes", "--max-cost", most_usd.toFixed(4)];
+  return { command: [...command, ...allowed], model: name, most_usd };
+}
 
 function pricesOf(appHome: string, { name, settings: { price } }: Usable): string {
   if (price === null) throw new TypeError(`nobody has said what ${name} costs`);
