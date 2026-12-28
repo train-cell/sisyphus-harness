@@ -13,7 +13,8 @@ import { oneLine, visible } from "@harness/tools/text";
 import { FRAMES } from "../../art/boulder.ts";
 import { startLines } from "../../art/start.ts";
 import type { Language } from "../../history/language.ts";
-import { fit, type Look } from "../../show/look.ts";
+import { fit } from "../../show/look.ts";
+import type { Colors } from "../../show/palette.ts";
 import { Answering, HOLD_MS } from "../answering.ts";
 import type { Front, SeenDesk } from "../desk.ts";
 import { Earlier } from "../earlier.ts";
@@ -23,7 +24,7 @@ import type { Edited } from "../own-editor.ts";
 import type { Shown } from "../question.ts";
 import { DEFAULTS, keyName, type Preferences, type TerminalSettings } from "../settings.ts";
 import { activityLine, budgetLine, headLine } from "../strip.ts";
-import { type Colors, type Theme, themeOf } from "../theme.ts";
+import { type Theme, themeOf } from "../theme.ts";
 import type { View } from "../view.ts";
 import { QuestionBox } from "./box.ts";
 import { ChoiceBox } from "./choice-box.ts";
@@ -119,9 +120,13 @@ export class Screen implements Front {
       scrollToEndIndicator: more,
     });
     // Eight names at most, the rest by the arrow keys: the list of commands that fits what is typed (M1.9 §1).
-    this.#editor = new Editor(this.#tui, editorLook(this.#theme(80)), {
-      autocompleteMaxVisible: 8,
-    });
+    this.#editor = new Editor(
+      this.#tui,
+      editorLook(() => this.#theme(80)),
+      {
+        autocompleteMaxVisible: 8,
+      },
+    );
     this.#editor.onSubmit = (text) => this.#send(text, (desk) => desk.submit(text));
     this.#line = new MessageLine(
       this.#editor,
@@ -295,7 +300,7 @@ export class Screen implements Front {
 
   // What the desk asks for.
 
-  look(): Look {
+  look(): Theme {
     // As wide as the conversation, which leaves a column for the bar beside it.
     return this.#theme(this.#options.terminal.columns - 1);
   }
@@ -480,7 +485,8 @@ export class Screen implements Front {
   // The picture.
 
   #theme(width: number): Theme {
-    return themeOf({ width, colors: this.#options.colors });
+    const { colors, view } = this.#options;
+    return themeOf({ width, colors, palette: view.palette });
   }
 
   #layout(): Component {

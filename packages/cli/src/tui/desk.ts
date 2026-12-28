@@ -12,13 +12,13 @@ import type { Invocation } from "../command.ts";
 import { run } from "../commands/run.ts";
 import { Interrupted, PersonNeeded, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
+import { inTurn } from "../in-turn.ts";
 import type { Io } from "../io.ts";
 import type { KernelDoor } from "../kernel.ts";
 import { giveName, idIn, readNames, takeName } from "../names.ts";
 import { type Form, withoutHome } from "../output.ts";
 import { findRun, hasEnded, isCommandOfPerson, shortId } from "../runs.ts";
 import { NO_ANSWER } from "../show/asked.ts";
-import type { Look } from "../show/look.ts";
 import type { Asked } from "../work/approver.ts";
 import type { Afterwards, Stage } from "../work/attend.ts";
 import type { Caps } from "../work/budget.ts";
@@ -49,17 +49,24 @@ import { Outlook } from "./outlook.ts";
 import { Paper } from "./paper.ts";
 import { rowsOfAsk, type Shown } from "./question.ts";
 import type { Changed, Reloaded } from "./reload.ts";
-import { type Act, DEFAULTS, type Preferences, type TerminalSettings } from "./settings.ts";
+import {
+  type Act,
+  DEFAULTS,
+  type Preferences,
+  TERMINAL_FILE,
+  type TerminalSettings,
+} from "./settings.ts";
 import { asTyped, type Completion, completionsOf, type OwnText, slashIn } from "./slash.ts";
 import type { Place } from "./strip.ts";
 import { type Ask, type Begun, type How, Task } from "./task.ts";
+import type { Theme } from "./theme.ts";
 import type { Tone, View } from "./view.ts";
 import { NO_SERVERS, spelledIn, textsOf } from "./words.ts";
 
 /** What the desk needs from whatever draws it. */
 export interface Front {
   /** Columns and colors for the text that a command writes. */
-  look(): Look;
+  look(): Theme;
   readonly ask: Ask;
   /** Gives words back to the line that they were typed in. */
   putBack(text: string): void;
@@ -884,6 +891,11 @@ export class Desk {
   async #readTexts(): Promise<readonly OwnText[]> {
     this.#texts = await textsOf(this.facts?.project?.ref.root, this.kernel.appHome);
     return this.#texts;
+  }
+
+  /** Two terminals can remember something in the same moment, and the file is written as a whole. */
+  inTurnOfFile(change: () => Promise<void>): Promise<void> {
+    return inTurn(this.kernel, TERMINAL_FILE, change);
   }
 
   /** A file that is wrong changes nothing: the error is told, and what counted before still does. */

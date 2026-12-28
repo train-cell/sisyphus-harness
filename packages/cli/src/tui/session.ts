@@ -5,12 +5,14 @@ import process from "node:process";
 import { BRAND } from "@harness/protocol";
 import { oneLine } from "@harness/tools";
 import { textOf } from "../arguments.ts";
+import { messageOf } from "../cause.ts";
 import type { Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { languageOf } from "../history/language.ts";
 import { readNames } from "../names.ts";
 import { shortId } from "../runs.ts";
+import { colorsOf } from "../show/palette.ts";
 import { copied, copyProgram } from "./clipboard.ts";
 import { Desk, type Front, type SeenDesk } from "./desk.ts";
 import { type Ending, guard } from "./guard.ts";
@@ -23,7 +25,7 @@ import {
 } from "./line-command.ts";
 import { noticeOf } from "./notice.ts";
 import { edited } from "./own-editor.ts";
-import { changesOf } from "./reload.ts";
+import { changesOf, colorChanges } from "./reload.ts";
 import {
   linksOn,
   type Preferences,
@@ -31,7 +33,7 @@ import {
   readTerminalSettings,
   type TerminalSettings,
 } from "./settings.ts";
-import { colorsOf } from "./theme.ts";
+import { readTheme } from "./theme-files.ts";
 import { View } from "./view.ts";
 
 /** So long a task that is stopped may take for its record before the program ends without it. */
@@ -63,6 +65,12 @@ export async function openInterface(invocation: Invocation): Promise<ExitCode> {
   const view = new View(undefined, languageOf(io.env));
   view.details = terminal.details;
   view.vim = terminal.vim;
+  try {
+    view.palette = await readTheme(kernel.appHome, terminal.theme);
+  } catch (error) {
+    // Nobody is kept from their work by a color.
+    view.note(messageOf(error), "warn");
+  }
   view.guesses = terminal.guess;
   const isPlain = given.plain || io.env.TERM === "dumb";
   // A link is a sequence of signs, and here nothing but words is written.
@@ -79,9 +87,15 @@ export async function openInterface(invocation: Invocation): Promise<ExitCode> {
     keys: terminal.keys,
     reload: async () => {
       const now = await readTerminalSettings(kernel.appHome);
+      const palette = await readTheme(kernel.appHome, now.theme);
       // These commands count at once and stand in the file too.
       const said = { details: view.details, vim: view.vim, guess: view.guesses };
-      const settings = changesOf({ ...terminal, ...said }, now);
+      const theme = view.palette?.name ?? "none";
+      const settings = [
+        ...changesOf({ ...terminal, ...said, theme }, now),
+        ...colorChanges(view.palette, palette),
+      ];
+      view.palette = palette;
       terminal = now;
       view.details = now.details;
       view.vim = now.vim;

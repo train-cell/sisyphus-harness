@@ -6,7 +6,6 @@ import type { Readable } from "node:stream";
 import type { AskedWords } from "@harness/tools";
 import type { Language } from "../history/language.ts";
 import { choiceOf } from "../show/asked.ts";
-import type { Look } from "../show/look.ts";
 import { spoken } from "../show/spoken.ts";
 import { blockLines, changesLines, cutText, noteLines, ownLine } from "./blocks.ts";
 import type { Front, SeenDesk } from "./desk.ts";
@@ -136,7 +135,7 @@ export class Plain implements Front {
     this.#lines.stop();
   }
 
-  look(): Look {
+  look(): Theme {
     return this.#theme;
   }
 

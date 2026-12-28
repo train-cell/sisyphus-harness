@@ -34,7 +34,8 @@ export async function main(typed: readonly string[], io: Io): Promise<ExitCode> 
       const found = await find(rest);
       if (found === null) throw new UsageError(unknown(words, await listed()));
       const typedOptions = readArguments(found.command, [...front, ...found.rest]);
-      const reader = typedOptions.reader || (await isForReader(io));
+      const own = await lookSettingsOf(io);
+      const reader = typedOptions.reader || own?.reader === true;
       const given = { ...typedOptions, reader, plain: typedOptions.plain || reader };
       if (reader) output.speaks = true;
       if (given.help) {
@@ -47,7 +48,7 @@ export async function main(typed: readonly string[], io: Io): Promise<ExitCode> 
           io,
           output,
           kernel,
-          look: lookOf(io, given.plain, reader),
+          look: lookOf(io, given.plain, { speaks: reader, palette: own?.palette }),
         });
       }
     }
@@ -67,11 +68,11 @@ export async function main(typed: readonly string[], io: Io): Promise<ExitCode> 
   return exit;
 }
 
-/** The person has said it once for good, or the system says that a screen reader is there. What goes into a file or to a program stays as it is. */
-async function isForReader(io: Io): Promise<boolean> {
-  if (io.stdout.isTTY !== true) return false;
-  const { readerOf } = await import("./tui/settings.ts");
-  return readerOf(io.env);
+/** What the person has chosen for lines on a terminal. What goes into a file or to a program stays as it is. */
+async function lookSettingsOf(io: Io) {
+  if (io.stdout.isTTY !== true) return null;
+  const { lookSettings } = await import("./tui/settings.ts");
+  return lookSettings(io.env);
 }
 
 async function beforeCommands(words: readonly string[], output: Output): Promise<ExitCode | null> {

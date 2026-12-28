@@ -1,5 +1,6 @@
 /** The conversation as lines. A block is drawn again only when it or the terminal is another one. */
 import { type Component, Markdown, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import type { Palette } from "../../show/palette.ts";
 import { blockLines } from "../blocks.ts";
 import { fewAccents, onlyColors } from "../signs.ts";
 import type { Theme } from "../theme.ts";
@@ -27,6 +28,8 @@ export class Transcript implements Component {
   readonly #options: TranscriptOptions;
   readonly #drawn = new Map<number, Drawn>();
   readonly #texts = new Map<number, Markdown>();
+  /** The theme in which all of these are painted. */
+  #painted: Palette | null = null;
   /** Files whose lines are open. */
   readonly #open = new Set<string>();
   /** Another number after each opening or closing. */
@@ -58,6 +61,12 @@ export class Transcript implements Component {
     // The last column is for the bar that shows where the person reads.
     const room = width - 1;
     let before: Block | null = null;
+    // Other colors: everything is painted again.
+    if (view.palette !== this.#painted) {
+      this.#painted = view.palette;
+      this.#drawn.clear();
+      this.#texts.clear();
+    }
     for (const block of view.blocks) {
       if (isApart(before, block) && lines.length > 0) lines.push("");
       lines.push(...this.#linesOf(block, room));

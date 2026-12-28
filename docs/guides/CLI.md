@@ -998,6 +998,26 @@ them. Every other key drops them, and nothing is sent by itself. The request is 
 every other one is. A new task waits for none, and with `--plain` there are none, because there is no line in which they could stand. A guess that would be a
 command, a line for the shell or a file is not shown. The program remembers the setting in `config/terminal.json` as `"guess": true`.
 
+### The colors: `/theme`
+
+`/theme` lists the themes: `dark` (the standard), `light` for a terminal with a light background, `none` without colors, and your own. `/theme light` changes the
+whole screen at once, and the program remembers it in `config/terminal.json` as `"theme": "light"`. The lines of the other commands follow it on a terminal.
+
+Your own theme is a file in `config/themes`, and its name is the name of the file. `config/themes/paper.json`:
+
+```json
+{
+  "background": "light",
+  "amber": "#875009",
+  "quiet": "#5c6270"
+}
+```
+
+The names are `amber` (the color of the product, also for warnings), `good`, `bad`, `warn`, `quiet`, `strong` and `background`. A color is `#rrggbb`. `background` is
+`dark`, `light` or the color of your terminal: nothing paints it, it says what the others are read on, and where the colors come from that you leave out. A color
+with less than 4.5:1 on it is said when you choose the theme, and in the list. A file with a fault is refused with the line of the fault, and the colors stay as they
+are. `/reload` reads the file anew. `NO_COLOR` and `--plain` stand before every theme.
+
 ### The keys of vim: `/vim`
 
 `/vim` turns the keys of vim in the line on, and the same word turns them off again. The program remembers it in `config/terminal.json` as `"vim": true`. You
@@ -1097,7 +1117,8 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/models.json` | the model servers and the chosen model |
 | `config/limits.json` | what you allow in a turn, a day and a month |
 | `config/router.json` | your own rules for the choice of a model. `config/router-trial.json` has rules on trial |
-| `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false; `notice` (none, bell or terminal); `keys`; `line`; `vim` and `guess`, each true or false; `reader` (auto, on or off) |
+| `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false; `notice` (none, bell or terminal); `keys`; `line`; `vim` and `guess`, each true or false; `reader` (auto, on or off); `theme` (a name) |
+| `config/themes/` | your own themes, one file each |
 | `config/sandbox.json` | the folders that commands may use |
 | `config/copies.json` | what the copies of each project get. `copies` writes it |
 | `config/places.json` | the containers and other computers of `places add` |

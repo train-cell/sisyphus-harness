@@ -52,6 +52,7 @@ import { retry, rewindHere } from "./once-again.ts";
 import { reload } from "./reload.ts";
 import { writeReport } from "./report.ts";
 import { ACTS, type Act, DEFAULTS, keyName } from "./settings.ts";
+import { theme } from "./themes.ts";
 
 export interface Slash {
   /** One word, or two. */
@@ -375,6 +376,12 @@ export const SLASH: readonly Slash[] = [
     summary:
       "what you may want to say next, in grey in the empty line: one request more after each task",
     run: (desk, words) => guess(desk, words),
+  },
+  {
+    name: "theme",
+    takes: "[NAME]",
+    summary: "the colors: dark, light, none or your own. Alone: the list of them",
+    run: (desk, words) => theme(desk, words),
   },
   {
     name: "vim",

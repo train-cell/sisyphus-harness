@@ -34,6 +34,7 @@ const TERMINAL_WORDS: Readonly<Record<keyof TerminalSettings, string>> = {
   details: "How much the lines of the interface tell: less or more",
   links: "File names in the changes are links: auto, on or off",
   reader: "Whole lines with words in the place of signs, for a screen reader: auto, on or off",
+  theme: "The colors: dark, light, none, or a file of your own in config/themes",
   vim: "The keys of vim in the line for words",
   guess: "One request more after each task: what you may want to say next, in the empty line",
 };
@@ -238,9 +239,11 @@ async function terminalSettings(appHome: string): Promise<Setting[]> {
     change:
       name === "details"
         ? "/details less, or /details more"
-        : name === "vim" || name === "guess"
-          ? `/${name}`
-          : null,
+        : name === "theme"
+          ? "/theme NAME"
+          : name === "vim" || name === "guess"
+            ? `/${name}`
+            : null,
   }));
 }
 

@@ -2,7 +2,7 @@
  * The boulder on its slope, in obsidian and amber (plan §14). It is worked out and not kept as text, so one drawing serves both sizes,
  * every place on the slope, and terminals with many, few or no colors. Each cell has two dots, one above the other.
  */
-import type { Colors } from "../tui/theme.ts";
+import type { Colors } from "../show/palette.ts";
 
 export interface BoulderOptions {
   readonly size: "wide" | "compact";
