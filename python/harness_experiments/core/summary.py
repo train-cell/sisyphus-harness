@@ -35,7 +35,7 @@ def of_repair(case: Case, end: Json, folder: Path) -> Json:
     )
     found = of_story(story, end, folder)
     steps = folder / "steps"
-    judged = _step(steps, "judged") or (_step(steps, "word") or {}).get("kit")
+    judged = word_of_the_judge(folder)
     is_accepted = expect.get("decision") == "accept"
     early = _needed(steps, "too-early")
     bundle = end["bundle"]
@@ -45,7 +45,7 @@ def of_repair(case: Case, end: Json, folder: Path) -> Json:
         "files": _needed(steps, "proposed")["kept"]["candidate"]["summary"]["files"],
         "judge": judged,
         "bundle": bundle,
-        "patch": _text(folder / "home/store/prs" / _name(steps) / "change.patch"),
+        "patch": _text(_for_the_person(folder) / "change.patch"),
         "merged": _step(steps, "merge"),
         "early": early["code"],
     }
@@ -93,6 +93,21 @@ def _because(judged: Json | None, wanted: str | None) -> str:
     case is about."""
     failed = [one["check_id"] for one in (judged or {}).get("failed", ())]
     return wanted if wanted is not None and wanted in failed else ", ".join(failed) or "nothing"
+
+
+def word_of_the_judge(folder: Path) -> Json | None:
+    """Its receipt. An older program has kept it only in the folder for the person after a
+    comparison, and after a no of the gate nowhere: the kernel gives it out no more."""
+    steps = folder / "steps"
+    judged = _step(steps, "judged") or (_step(steps, "word") or {}).get("kit")
+    bundle = _text(_for_the_person(folder) / "bundle.json")
+    if judged is None and bundle is not None:
+        judged = json.loads(bundle)["checks"]
+    return judged
+
+
+def _for_the_person(folder: Path) -> Path:
+    return folder / "home/store/prs" / _name(folder / "steps")
 
 
 def _works_again(talks: Json, is_accepted: bool) -> bool:

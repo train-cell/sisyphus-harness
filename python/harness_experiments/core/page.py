@@ -13,7 +13,7 @@ from harness_eval.arena.journal import write_atomically
 from harness_eval.report import markdown
 
 from harness_experiments.core.cases import load_cases
-from harness_experiments.core.summary import B3
+from harness_experiments.core.summary import B3, word_of_the_judge
 from harness_experiments.errors import ExperimentError
 from harness_experiments.kernel import ROOT
 from harness_experiments.pilot.person import Json
@@ -65,6 +65,10 @@ def store(source: Path, shelf: Shelf) -> None:
     found: dict[str, Json] = {
         name: json.loads(place.read_text(encoding="utf-8")) for name, place in places.items()
     }
+    for name, one in found.items():
+        # A story runs out of its own copy of the program, and that can be an older one.
+        if name != B3 and one["judge"] is None:
+            one["judge"] = word_of_the_judge(source / name)
     if any(one["quick"] for one in found.values()):
         raise ExperimentError("ERR_RECORD", "a quick look is no result to report")
     cases = load_cases().sha256
@@ -104,17 +108,33 @@ def _yes(value: bool) -> str:
     return YES if value else NO
 
 
+def _not_judged(judge: Json) -> str:
+    """An older judge has not said how many old tests there are."""
+    count, heard = judge.get("not_judged", 0), judge.get("judged")
+    return f"{count} tests" if heard is None else f"{count} of {count + heard} old tests"
+
+
+def _judged(judge: Json | None) -> str:
+    if judge is None:
+        return (
+            "the judge: its receipt is not kept with a no. What the gate has read in it stands "
+            "below, as `contracts` and `negative`"
+        )
+    return (
+        f"the judge: {judge['checks_passed']} of {judge['checks_total']} checks. "
+        f"{judge['negative_refused']} of {judge['negative_total']} tests of a refusal were seen "
+        f"to fail on a wrong version. {_not_judged(judge)} cannot run behind the wall of the judge"
+    )
+
+
 def _repair(name: str, one: Json) -> str:
-    judge, talks = one["judge"], one["talks"]
+    talks = one["talks"]
     lines = [
         f"the mistake: {one['broken']}",
         f"the weakness that the harness has seen: {one['weakness']}",
         f"smaller changes that the person did not want before that: {one['smaller']}",
         "files of the repair: " + ", ".join(f"`{path}`" for path in one["files"]),
-        f"the judge: {judge['checks_passed']} of {judge['checks_total']} checks. "
-        f"{judge['negative_refused']} of {judge['negative_total']} tests of a refusal were seen "
-        f"to fail on a wrong version. {judge.get('not_judged', 0)} tests cannot run behind the "
-        "wall of the judge",
+        _judged(one["judge"]),
         f"the end: {_end(one['got'])}. It had to be: {_end(one['wanted'])}",
         f"the folder for the person: {', '.join(one['bundle']) if one['bundle'] else 'none'}. "
         f"Asked for before anybody had judged the change, the answer was `{one['early']}`",

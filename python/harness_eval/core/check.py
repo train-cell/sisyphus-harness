@@ -287,17 +287,21 @@ class Check:
         came with the change."""
         if not left_over:
             return Known(), set()
-        texts = {path: after for path, _, _, after in self._texts()}
-        old = [path for path in self.room.base if is_old_test(path)]
-        read = {path: (self.base.tree / path).read_text("utf-8", "replace") for path in old}
         stand, limit_s = self._stand(has_history=True), self.clock.left() / 3
         return leave_the_count(
             lambda code, files: self._on(stand, code, files),
-            near(texts, read),
+            self._near_ones(),
             self.code,
             left_over,
             limit_s,
         )
+
+    def _near_ones(self) -> list[str]:
+        """The files of old tests that know most of the changed code."""
+        texts = {path: after for path, _, _, after in self._texts()}
+        old = [path for path in self.room.base if is_old_test(path)]
+        read = {path: (self.base.tree / path).read_text("utf-8", "replace") for path in old}
+        return near(texts, read)
 
     def _texts(self) -> Iterable[tuple[str, str, File, str]]:
         for path, file in sorted(self.code.items()):
@@ -352,9 +356,23 @@ class Check:
         kept = self._stand(self.code, has_history=True)
         asked = NothingLost(self.base, kept, self.code, self._judged, self.clock.left)
         lost = asked.find()
+        self.found.judged = len(asked.judged - self.idle)
         self.found.not_judged = asked.not_judged | self.idle
         self.found.not_run = asked.not_run
-        return self.found.add("nothing_lost", lost)
+        near_ones, closed = self._near_ones(), set(map(file_of, self.found.not_judged))
+        self.found.near_not_judged = [path for path in near_ones if path in closed]
+        return self.found.add("nothing_lost", lost or self._unheard(near_ones, asked.judged))
+
+    def _unheard(self, near_ones: list[str], heard: Collection[str]) -> list[str]:
+        """Where nothing old works that could speak about the change, nobody knows what it breaks.
+        New files are something else: no old test can know them."""
+        tried = len(self.found.not_judged)
+        if tried and not heard:
+            return [f"no old test works here ({tried} tried)"]
+        is_new = all(path not in self.old for path in self.code)
+        if not near_ones or is_new or not set(map(file_of, heard)).isdisjoint(near_ones):
+            return []
+        return [f"no old test that is near to the change works here: {', '.join(near_ones)}"]
 
     def _report(self) -> bool:
         """Every test that had to fail did, and no program of a test is left."""

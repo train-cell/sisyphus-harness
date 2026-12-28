@@ -46,7 +46,7 @@ def a_folder(place: Path, name: str, **steps: Json | None) -> Path:
     all_steps: dict[str, Json | None] = {
         "smaller": {"rejected": []}, "proposed": {"candidate_id": "cand-1", "kept": kept},
         "too-early": {"code": "ERR_NOT_ACCEPTED", "is_there": False},
-        "word": {"kit": SILENT if name == "g2-silent" else JUDGED},
+        "word": {"kit": SILENT if name == "g2-silent" else JUDGED} if name.startswith("g2") else {},
         **({"judged": JUDGED} | quality if name == "b2" else {}), **talks, **steps,
     }  # fmt: skip
     folder = place / name
@@ -56,6 +56,12 @@ def a_folder(place: Path, name: str, **steps: Json | None) -> Path:
             continue
         text = json.dumps(said, ensure_ascii=False)
         (folder / "steps" / f"{step}.json").write_text(text, encoding="utf-8")
+    # b1 and b4 are stories of an older program: after a comparison the word of the judge stands
+    # only in the folder for the person there.
+    if name == "b1":
+        bundle = folder / "home/store/prs/cand-1/bundle.json"
+        bundle.parent.mkdir(parents=True)
+        bundle.write_text(json.dumps({"checks": JUDGED}), encoding="utf-8")
     return folder
 
 
@@ -255,6 +261,9 @@ def test_the_page_says_what_came_and_what_it_cannot_say(tmp_path: Path) -> None:
         "| after the repair | 0.95 | 0.95 | 0 |",
         "`REJECT_REGRESSION`",
         "1 of 1 done after the repair",
+        "the judge: 14 of 14 checks. 13 of 13 tests of a refusal",
+        # After a no nobody can ask the kernel for it.
+        "the judge: its receipt is not kept with a no.",
         "What this page cannot say",
         *(f"`{one.path}`" for one in CASES.forbidden if one.code is not None),
     ):
@@ -262,6 +271,19 @@ def test_the_page_says_what_came_and_what_it_cannot_say(tmp_path: Path) -> None:
     assert "**no**" not in text
     assert str(tmp_path) not in text
     assert main(["report", "--check", *into]) == 0
+
+
+def test_the_word_of_the_judge_comes_out_of_the_folder_when_the_story_has_left_it_out(
+    tmp_path: Path,
+) -> None:
+    """A story runs out of its own copy of the program, and that can be an older one."""
+    for name, judged in (("as it is", {}), ("left out", {"b1": {"judge": None}})):
+        shelf = Shelf.below(tmp_path / name / "docs")
+        store(played(tmp_path / name / "run", **judged), shelf)
+        assert (shelf.parts()["b1"]["judge"], shelf.parts()["b4"]["judge"]) == (JUDGED, None)
+    # A program of now keeps it, also when the gate has said no.
+    folder = a_folder(tmp_path / "now", "b4", **{"word": {"kit": JUDGED}})
+    assert of_repair(CASES.named("b4"), an_end("b4"), folder)["judge"] == JUDGED
 
 
 def test_a_page_or_a_number_that_somebody_changed_is_found(

@@ -15,6 +15,7 @@ import pytest
 from harness_eval.core.objects import Git
 from harness_evolve.core.bundle import (
     bundles,
+    how_to_run,
     state_of,
     what_no_new_test_notices,
     what_was_not_judged,
@@ -90,6 +91,9 @@ def judged(bench: CoreBench, made: Proposal) -> Json:
     assert receipt["negative_refused"] == receipt["negative_total"] >= 10
     assert receipt["base_commit"] == bench.checkout.commit_now()
     assert receipt["not_judged"] >= len(receipt["not_judged_tests"])
+    # The old test of this part works there, and that is said too.
+    assert receipt["judged"] >= 1
+    assert receipt["near_not_judged"] == []
     # Every small mistake in the repair is noticed, and that is said too.
     assert receipt["not_noticed"] == []
     assert "organ_id" not in receipt, "the program is no plugin"
@@ -347,6 +351,39 @@ def test_the_report_names_what_nobody_could_judge() -> None:
         "254 files in python, 90 files in rust."
     )
     assert what_was_not_judged({"not_judged": 0}) == "0 tests could not be judged."
+
+
+NEAR = [
+    "packages/cli/test/one.test.ts",
+    "packages/cli/test/it's.test.ts",
+    "python/tests/harness_eval/test_two.py",
+    "crates/harness-kernel/tests/three.rs",
+]
+
+
+def test_the_report_names_first_what_is_near_and_says_how_much_was_judged() -> None:
+    receipt: Json = {"judged": 1, "not_judged": 2, "not_judged_tests": ["a.rs::b", "c.rs::d"]}
+    text = what_was_not_judged({**receipt, "near_not_judged": NEAR[:1]})
+    assert text == (
+        "The judge has judged 1 of 3 old tests (33 %). The others do not work behind its wall, "
+        "also without the change.\n\nThese old test files know most of the changed code, and not "
+        f"all of their tests could be judged:\n\n- `{NEAR[0]}`\n\n"
+        "2 tests could not be judged:\n\n- `a.rs::b`\n- `c.rs::d`"
+    )
+    # Almost all is not all, and nothing is not divided by.
+    assert "judged 999 of 1000 old tests (99 %)" in what_was_not_judged(
+        {"judged": 999, "not_judged": 1}
+    )
+    assert "judged 0 of 0 old tests." in what_was_not_judged({"judged": 0, "not_judged": 0})
+
+
+def test_the_guide_has_one_command_for_the_tests_that_are_near() -> None:
+    assert how_to_run(NEAR) == (
+        "pnpm exec vitest run packages/cli/test/one.test.ts 'packages/cli/test/it'\"'\"'s.test.ts'"
+        " && uv run pytest --import-mode=importlib python/tests/harness_eval/test_two.py"
+        " && cargo test -p harness-kernel --test three"
+    )
+    assert how_to_run([]) == ""
 
 
 def test_the_report_names_the_new_lines_that_no_new_test_asks_about() -> None:
