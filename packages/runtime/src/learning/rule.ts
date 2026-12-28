@@ -183,9 +183,10 @@ function contradict(one: Claim, two: Claim): boolean {
   if (isReplaced && one.uses.length > 0 && two.uses.length > 0) {
     if (!one.uses.some((name) => two.uses.includes(name))) return true;
   }
-  if (one.language !== null && two.language !== null) return one.language !== two.language;
-  if (one.comments !== undefined && two.comments !== undefined)
-    return one.comments !== two.comments;
+  // A rule can speak of the answers and of the comments at once, so one that is the same says nothing about the other.
+  const differ = (mine?: Language | null, other?: Language | null): boolean =>
+    mine != null && other != null && mine !== other;
+  if (differ(one.language, two.language) || differ(one.comments, two.comments)) return true;
   return one.limits.some((limit) =>
     two.limits.some((other) => other !== limit && other.split(" ")[0] === limit.split(" ")[0]),
   );

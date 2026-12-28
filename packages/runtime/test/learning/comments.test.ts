@@ -46,6 +46,18 @@ describe("a wish about the comments", () => {
     ["Write the comments in English, please.", "en"],
     ["Comments and docstrings must be in English, not Greek.", "en"],
     ["Always use Greek comments.", "el"],
+    ["Σου είπα: σχόλια μόνο στα ελληνικά!", "el"],
+    ["Από εδώ και πέρα τα σχόλια του κώδικα στα ελληνικά.", "el"],
+    ["Προτιμώ αγγλικά σχόλια", "en"],
+    ["Γράψε μου τα σχόλια στα ελληνικά, διόρθωσέ τα.", "el"],
+    ["Ωραία, αλλά τα σχόλια τα θέλω στα ελληνικά.", "el"],
+    ["Στο project αυτό τα σχόλια είναι στα ελληνικά.", "el"],
+    ["Write the comments in Greek and run the tests again.", "el"],
+    ["The comments must be Greek, not English", "el"],
+    ["Use English for all comments", "en"],
+    ["Can you write the comments in Greek?", "el"],
+    ["Please keep code comments in English.", "en"],
+    ["Comments in English only.", "en"],
   ])("is heard in «%s»", (said, language) => {
     expect(wishOf(said)).toEqual([language]);
   });
@@ -68,6 +80,47 @@ describe("a wish about the comments", () => {
   ])("is not heard in «%s»", (said) => {
     expect(wishOf(said)).toEqual([]);
   });
+
+  // Each of them tells something, asks for other work or speaks of the comments of a page. Whatever was written before it, it is no rule.
+  it.each([
+    "Η σελίδα δείχνει τα σχόλια στα ελληνικά όταν η γλώσσα είναι el.",
+    "Διάβασα τα σχόλια, είναι στα αγγλικά και είναι μια χαρά.",
+    "Τα μηνύματα λάθους στα ελληνικά, τα σχόλια άστα όπως είναι.",
+    "Τα σχόλιά μου είναι στα ελληνικά.",
+    "Τα σχόλια στο blog είναι στα ελληνικά.",
+    "Τα σχόλια είναι στα ελληνικά όταν ο χρήστης είναι από εδώ.",
+    "Show the comments in Greek when the user's locale is el.",
+    "The comments in English were great, thank you!",
+    "Delete the comments and write the docs in English.",
+    "The parser breaks on comments in Greek, fix it.",
+    "The comments in this file should be in Greek.",
+    "Comments in Greek, that is how our users write them.",
+    "The comments are in Greek and use UTF-8.",
+    "Some comments are in English.",
+    "This Greek project must have comments.",
+    "Why are the comments in English? In Greek, please.",
+    "Τα σχόλια δεν μου αρέσουν. Στα ελληνικά!",
+  ])("becomes no rule out of «%s»", (said) => {
+    for (const written of [ENGLISH, GREEK]) {
+      const before = [{ ...wrote("dates.py", written), answer: "It is done." }];
+      const found = recognize({ said, before, undone: [] });
+      expect([found.verdict, found.lesson]).not.toEqual(["correction", expect.anything()]);
+    }
+  });
+});
+
+describe("a question about the comments", () => {
+  it.each(["Why are the comments in English?", "Γιατί είναι τα σχόλια στα αγγλικά;"])(
+    "is heard as one, and teaches nothing: «%s»",
+    (said) => {
+      const found = recognize({ said, before: [wrote("dates.py", ENGLISH)], undone: [] });
+      expect([found.verdict, found.reason, found.signals]).toEqual([
+        "unclear",
+        "only_a_question",
+        expect.arrayContaining(["why"]),
+      ]);
+    },
+  );
 });
 
 describe("the comments of a text", () => {
@@ -90,6 +143,14 @@ describe("the comments of a text", () => {
     ["README.md", "# A title\n", []],
     ["a.unknown", "# what is this", []],
     ["Makefile", "all: # everything\n", ["everything"]],
+    ["c.py", 'def f():\n    r"""What it does."""\n    return 1\n', ["What it does."]],
+    ["d.py", 'db.execute(\n    """\n    select name from users\n    """\n)\n', []],
+    ["e.py", 'HELP = [\n    "a",\n    """shows all the files""",\n]\n', []],
+    ["f.py", 'class A:  # one\n\n    """What it is."""\n', ["one", "What it is."]],
+    ["b.ts", "const isGlob = /[/*]/.test(path);\nstart(all, files);\n// the end\n", ["the end"]],
+    ["c.ts", "const isGlob = /[^a/*]/.test(path);\nstart();\n", []],
+    ["a.tsx", "return <p>{/* the menu */}</p>;\n", ["the menu"]],
+    ["d.ts", "f(/* the name */ a);\n", ["the name"]],
   ])("of %s are found", (path, text, found) => {
     expect(commentsIn(path, text)).toEqual(found);
   });
@@ -144,6 +205,19 @@ describe("a comment that was there before", () => {
     );
     const changed = old.replace("does here.", "does here, and why it is so.");
     expect(holds(inGreek, act(old, changed))).toBe(false);
+  });
+});
+
+describe("a rule about the answers and the comments at once", () => {
+  const both = (answers: string, comments: string) =>
+    claimOfText(`Answer in ${answers}. Write the comments in ${comments}.`);
+  it.each<[string, string, string]>([
+    ["Greek", "Greek", "same"],
+    ["Greek", "English", "opposite"],
+    ["English", "Greek", "opposite"],
+  ])("against answers in %s and comments in %s is %s", (answers, comments, relation) => {
+    expect(relationOf(both("Greek", "Greek"), both(answers, comments))).toBe(relation);
+    expect(relationOf(both(answers, comments), both("Greek", "Greek"))).toBe(relation);
   });
 });
 

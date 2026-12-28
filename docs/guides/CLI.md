@@ -1096,8 +1096,8 @@ A proposal prints its own command: `sisyphus learn yes ARTIFACT DIGEST`. In the 
   changed back. Only your words count: what a command, a file, a page, a job or a helper says teaches nothing. In a conversation of 500 tasks or more nobody
   can tell any more whether all of them are yours, so it says that and learns again in a new conversation.
 - **What it understands.** Which tool or name to use and which not, which file to leave alone, how long an answer may be, in which language you want the
-  answers, and in which language the comments in the code are ("comments are always in Greek"). A wish in other words is not guessed: it says that it is not
-  sure, and `sisyphus learn "…"` with the rule in short words is the way.
+  answers, and in which language the comments in the code are ("comments are always in Greek"). A wish in other words is not guessed. When
+  it sounds like a correction, you read that it is not clear, and otherwise nothing. `sisyphus learn "…"` with the rule in short words is the way.
 - **How a lesson is tried.** Twice, in a copy of the last commit that is thrown away: once without the lesson and once with it. Your task has its result before
   that. You read first what is tried, with which model, and what it takes at most: 10 minutes and 60,000 tokens. Ctrl-C ends only the try. When it works
   without the lesson, or goes wrong with it, nothing is proposed. One try of each kind is a hint and no proof, and the proposal says so.
@@ -1376,5 +1376,7 @@ says nothing about how good a model is.
 - `sisyphus doctor` names each thing that is missing, with the next step.
 - A run that was cut off (a crash, a closed computer) stands as `program gone` in `sisyphus sessions` and `sisyphus history --open`, a few
   seconds after its program has ended. `sisyphus resume RUN` goes on from its record. The Studio and the phone say the same of it.
+  Right after the end nobody can know yet whether the program is gone. `resume` then says so and waits, up to 7 seconds. When somebody still
+  works on the run after that, or another terminal was faster, it says that and changes nothing. Ctrl-C ends the wait, and the run stays.
 - `sisyphus explain RUN` says why a run ended as it did. `sisyphus inspect RUN --turn 3` shows one turn, with what the model had before it.
 - How fast the harness itself is on this computer: `scripts/bench_local.sh`, and `docs/SPEED.md`.

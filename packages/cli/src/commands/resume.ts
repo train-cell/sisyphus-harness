@@ -33,13 +33,15 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const patienceMs = patienceOf(given, isDetached);
   const system = await kernel.system();
   const run_id = await findRun(system, given.places[0] ?? "");
-  const run = await system.call("run.get", { run_id });
-  if (run.receipt !== undefined) {
+  const openRun = async () => {
+    const found = await system.call("run.get", { run_id });
+    if (found.receipt === undefined) return found;
     throw new UsageError(
-      `this run has ended (${run.state.replaceAll("_", " ")}). To go on with its conversation: ${BRAND.command} run --session ${run.session_id} "…"`,
+      `this run has ended (${found.state.replaceAll("_", " ")}). To go on with its conversation: ${BRAND.command} run --session ${found.session_id} "…"`,
     );
-  }
-  const story = await storyOf(system, run_id);
+  };
+  const run = await openRun();
+  const atFirst = await storyOf(system, run_id);
   const { model_profile } = await system.call("ledger.session_get", {
     session_id: run.session_id,
   });
@@ -47,7 +49,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const decisions = items.map(({ decision }) => decision);
   const named = textOf(given, "model");
   // The newest decision says who does it, also when nobody has begun yet. The session says it only for its first run.
-  const usual = modelIn(decisions[0]) ?? story.setup?.model ?? model_profile;
+  const usual = modelIn(decisions[0]) ?? atFirst.setup?.model ?? model_profile;
   const chosen = chooseModel(await readModels(kernel.appHome), named ?? usual);
   const model = await meet(chosen, invocation.io.interrupted);
   const { allowed_providers, local_only } = run.contract.privacy;
@@ -56,32 +58,36 @@ async function start(invocation: Invocation): Promise<ExitCode> {
       `this run may only use ${allowed_providers.join(", ")}${local_only ? " on this computer" : ""}, and ${model.name} is another place`,
     );
   mustBeUsable(model);
-  if (named === undefined) await sameModel(invocation, story.setup, model);
-  const after = await placeAfter(system, run, story);
+  if (named === undefined) await sameModel(invocation, atFirst.setup, model);
   const change =
     named === undefined || named === usual
       ? null
-      : await anotherModel(invocation, run.contract, story, decisions, named);
+      : await anotherModel(invocation, run.contract, atFirst, decisions, named);
   const { output, look } = invocation;
   const note = (text: string) => output.note(look.quiet(`· ${text}`));
   let isTold = false;
-  const take = () =>
-    takeAgain(system, run, note).catch((error: unknown) => {
+  const take = async () => {
+    // While this waits, the run can come to its end, or another terminal can go on with it.
+    const now = await openRun();
+    return takeAgain(system, now, note).catch((error: unknown) => {
       if (codeOf(error) === "ERR_WORKER_ALIVE" && !isTold) {
         isTold = true;
         note("somebody works on this run, or has just left it. A few seconds show which");
       }
       throw error;
     });
+  };
   const { interrupted } = invocation.io;
-  const grant = await whenGone("ERR_WORKER_ALIVE", take, interrupted, JUST_LEFT_MS).catch(
-    (error: unknown) => {
-      if (codeOf(error) !== "ERR_WORKER_ALIVE") throw error;
-      throw new UsageError(
-        `somebody works on this run already. Follow it with: ${BRAND.command} watch ${shortId({ run_id })}`,
-      );
-    },
-  );
+  const passing = ["ERR_WORKER_ALIVE", "ERR_INVALID_TRANSITION"];
+  const grant = await whenGone(passing, take, interrupted, JUST_LEFT_MS).catch((error: unknown) => {
+    if (!passing.includes(codeOf(error))) throw error;
+    throw new UsageError(
+      `somebody works on this run already. Follow it with: ${BRAND.command} watch ${shortId({ run_id })}`,
+    );
+  });
+  // Its program may have written until a moment ago, for example with which options the run was begun.
+  const story = isTold ? await storyOf(system, run_id) : atFirst;
+  const after = await placeAfter(system, run, story);
   if (change !== null) await system.call("route.record", change);
   if (story.setup === null)
     note(

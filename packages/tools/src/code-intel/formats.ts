@@ -81,16 +81,14 @@ function anchored(code: Code): EditFormat {
     },
     async apply(file, values, signal) {
       const given = values.edits as readonly Values[];
-      const edits = given.some(hasLine)
-        ? withoutLines(
-            given,
-            await this.lines(file, { from: 1, to: linesOf(file.text).length }, signal),
-          )
-        : given;
-      const marks = edits.flatMap(({ from, to, after }) => [from, to, after]).filter(isText);
       // Old text that stands in the file once is a place in any version of it. An anchor is one in the version that was read.
       if (values.digest !== undefined) mustBeFor(file, values.digest);
-      else if (marks.length > 0)
+      const edits = await withoutLines(given, file, async (line) => {
+        const [shown] = await this.lines(file, { from: line, to: line }, signal);
+        return shown?.mark ?? "";
+      });
+      const marks = edits.flatMap(({ from, to, after }) => [from, to, after]).filter(isText);
+      if (values.digest === undefined && marks.length > 0)
         throw wrong(`an anchor needs the digest beside path and edits: ${DIGEST_IS}.`);
       const numbers = marks.filter((mark) => mark.startsWith(NUMBER));
       if (numbers.length > 0) return byNumbers(file, values.digest, edits);
@@ -107,17 +105,51 @@ function anchored(code: Code): EditFormat {
 /** Before the text of a line, as `read` shows it. */
 const BAR = "|";
 const MARKS = ["from", "to", "after"] as const;
-const hasLine = (edit: Values): boolean =>
-  MARKS.some((name) => String(edit[name] ?? "").includes(BAR));
+/** The part of an anchor that is made of nothing but the text of its line. The rest says which of several equal lines it is. */
+const ofText = (mark: string): string => mark.split(/[+.]/)[0] ?? "";
 
-/** Models copy the whole line that `read` has shown. When its text is the one of this anchor, nothing else can be meant. */
-function withoutLines(edits: readonly Values[], shown: readonly ShownLine[]): Values[] {
-  const marks = new Map(shown.map(({ mark, text }) => [`${mark}${BAR}${text}`.trimEnd(), mark]));
-  const short = (given: Given) => (isText(given) ? (marks.get(given.trimEnd()) ?? given) : given);
-  return edits.map((edit) => {
-    const own = MARKS.flatMap((name) => (name in edit ? [[name, short(edit[name])]] : []));
-    return { ...edit, ...Object.fromEntries(own) };
-  });
+/**
+ * Models copy the whole line that `read` has shown. When its text is the one of this anchor, nothing else can be meant. Any line with this text
+ * shows that, so `markOf` asks for one line and not for the whole file. Whether the anchor is still there says the program.
+ */
+async function withoutLines(
+  edits: readonly Values[],
+  file: TextFile,
+  markOf: (line: number) => Promise<string>,
+): Promise<readonly Values[]> {
+  if (!edits.some((edit) => MARKS.some((name) => String(edit[name] ?? "").includes(BAR))))
+    return edits;
+  const lines = linesOf(file.text);
+  const known = new Map<string, string>();
+  const isOf = async (mark: string, line: string): Promise<boolean> => {
+    if (mark.startsWith(NUMBER)) return lines[Number(mark.slice(NUMBER.length)) - 1] === line;
+    const shown = known.get(line) ?? ofText(await markOf(lines.indexOf(line) + 1));
+    known.set(line, shown);
+    // The program does not answer now, so it is the one that says so, and not a line that fits.
+    if (shown.startsWith(NUMBER)) return true;
+    const own = ofText(mark);
+    return shown !== "" && (shown.startsWith(own) || own.startsWith(shown));
+  };
+  const short = async (name: string, given: Given): Promise<Given> => {
+    const at = isText(given) ? given.indexOf(BAR) : -1;
+    if (!isText(given) || at < 0) return given;
+    const [mark, text] = [given.slice(0, at), given.slice(at + BAR.length).trimEnd()];
+    // The text of a line can have this sign too, and then there is no anchor at all.
+    if (!ANCHOR.test(mark) && !/^#\d{1,9}$/.test(mark)) return given;
+    // Lines that differ only in the spaces at their end have different anchors.
+    for (const line of new Set(lines.filter((one) => one.trimEnd() === text)))
+      if (await isOf(mark, line)) return mark;
+    throw wrong(
+      `${name} has an anchor and the text of another line. Give only the signs before |, or read the file again.`,
+    );
+  };
+  const all: Values[] = [];
+  for (const edit of edits) {
+    const own: Values = {};
+    for (const name of MARKS) if (name in edit) own[name] = (await short(name, edit[name])) ?? null;
+    all.push({ ...edit, ...own });
+  }
+  return all;
 }
 
 /** What `read` shows while the program does not answer: the number of each line. The digest says that they are still true. */
