@@ -1,0 +1,267 @@
+/**
+ * A plain `git add … && git commit -m …` (plan Appendix B, sandbox; D149). The sandbox keeps the data of git closed for every command, because
+ * its settings and hooks name programs that git starts later. So such a command never runs: the harness makes the commit itself, after the same
+ * question to a person that the kernel has for every `git commit`, and starts no program of the project for it. This file only reads the
+ * command. What is not read here for certain is no plain commit.
+ */
+import type { Values } from "@harness/runtime";
+import { ToolError } from "../errors.ts";
+import type { ActionRequest, CallContext, Outcome, Tool } from "../tool.ts";
+
+/** `all`: every change of the project. `tracked`: what git knows. Else the places as they were written. */
+export type Adds = "all" | "tracked" | readonly string[];
+
+export interface CommitPlan {
+  readonly adds: readonly Adds[];
+  readonly message: string;
+}
+
+/** What the commit will be. Nothing of it stands in the data of git before a yes. */
+export interface CommitLook {
+  readonly plan: CommitPlan;
+  /** Where the places of the plan are counted from. */
+  readonly folder: string | null;
+  readonly branch: string;
+  /** Null: the first commit of the project. */
+  readonly head: string | null;
+  /** How often the branch has moved, as git remembers it. A commit that was taken back is another question than the first one. */
+  readonly moves: number;
+  /** The digest of git over everything that the commit has. */
+  readonly tree: string;
+  readonly files: readonly { readonly how: string; readonly path: string }[];
+  readonly added: number;
+  readonly removed: number;
+  /** Programs of the project that a commit at the terminal starts afterwards, and this one does not. */
+  readonly notStarted: readonly string[];
+}
+
+export interface CommitHands {
+  /** Throws what stands against it, with nothing changed. */
+  look(plan: CommitPlan, folder: string | null, signal: AbortSignal): Promise<CommitLook>;
+  /** Makes exactly the commit of the look, or none. Gives its ID. */
+  make(look: CommitLook, signal: AbortSignal): Promise<string>;
+}
+
+export const refusedCommit = (text: string): ToolError =>
+  new ToolError("ERR_COMMIT_REFUSED", text, "none");
+
+const ALONE =
+  'the data of git is closed to commands, also after a yes. The harness makes a commit itself, when git add and git commit stand in a command of their own: git add FILE… && git commit -m "WORDS". Write the files with their names, without patterns, variables or anything else in the command';
+const MOST_MESSAGE = 20_000;
+
+/** One word of the command, or a sign between two commands. `isPlain`: nothing in it was quoted. */
+type Piece = { readonly word: string; readonly isPlain: boolean } | "next";
+
+/** Models give long words this way. The body is taken as it stands, as the shell does it for a quoted mark. */
+const HEREDOC = /"\$\(cat <<-?\s*(['"])(\w+)\1\n([\s\S]*?)\n[ \t]*\2[ \t]*\n?[ \t]*\)"/gu;
+/** A place holder that nobody can type: the sign is taken out of every command before. */
+const HELD = "\u0001";
+
+/** The words of a command that a shell would read exactly so. Null: there is something in it that only a shell knows. */
+function piecesOf(command: string): Piece[] | null {
+  if (command.includes(HELD)) return null;
+  const held: string[] = [];
+  const text = command.replace(HEREDOC, (_all, _quote, _mark, body: string) => {
+    held.push(body);
+    return `${HELD}${held.length - 1}${HELD}`;
+  });
+  const pieces: Piece[] = [];
+  let word = null as string | null;
+  let isPlain = true;
+  const end = () => {
+    if (word !== null) pieces.push({ word, isPlain });
+    word = null;
+    isPlain = true;
+  };
+  for (let at = 0; at < text.length; at += 1) {
+    const sign = text[at] as string;
+    if (sign === " " || sign === "\t") end();
+    else if (sign === ";" || sign === "\n") {
+      end();
+      pieces.push("next");
+    } else if (text.startsWith("&&", at)) {
+      end();
+      pieces.push("next");
+      at += 1;
+    } else if (word === null && /^2>&1(?=[\s;&]|$)/u.test(text.slice(at))) at += 3;
+    else if (sign === HELD) {
+      const close = text.indexOf(HELD, at + 1);
+      word = `${word ?? ""}${held[Number(text.slice(at + 1, close))]}`;
+      isPlain = false;
+      at = close;
+    } else if (sign === "'") {
+      const close = text.indexOf("'", at + 1);
+      if (close < 0) return null;
+      word = `${word ?? ""}${text.slice(at + 1, close)}`;
+      isPlain = false;
+      at = close;
+    } else if (sign === '"') {
+      let inside = "";
+      for (at += 1; text[at] !== '"'; at += 1) {
+        const one = text[at];
+        if (one === undefined || one === "$" || one === "`" || one === HELD) return null;
+        if (one === "\\" && /["\\$`\n]/u.test(text[at + 1] ?? "")) {
+          at += 1;
+          if (text[at] !== "\n") inside += text[at];
+        } else inside += one;
+      }
+      word = `${word ?? ""}${inside}`;
+      isPlain = false;
+    } else if (sign === "\\") {
+      at += 1;
+      if (text[at] === undefined) return null;
+      if (text[at] !== "\n") word = `${word ?? ""}${text[at]}`;
+      isPlain = false;
+    } else if (/[$`*?[\]{}~!#()<>|&\r]/u.test(sign)) return null;
+    else word = `${word ?? ""}${sign}`;
+  }
+  end();
+  return pieces;
+}
+
+/** A command that begins with git and writes a commit, where a shell would begin one. */
+const BEGINS = /(?:^|[;&|(\n])[ \t]*git[ \t]+(?:add|commit)(?=[\s;&|]|$)/u;
+/** It works in another place, or makes a repository of its own: the sandbox and its rules decide about that as before. */
+const ELSEWHERE =
+  /(?:^|[;&|(\s])(?:cd|pushd|GIT_\w+=\S*|git[ \t]+(?:init|clone|-\S+))(?=[\s;&|]|$)/u;
+
+/** Null: this is no commit for the harness. `why`: it is one that cannot be made in this form. */
+export function plainCommit(
+  command: string,
+): { readonly plan: CommitPlan } | { readonly why: string } | null {
+  // Words in quotes are no command.
+  const bare = command.replace(HEREDOC, "W").replace(/'[^']*'|"(?:[^"\\]|\\[\s\S])*"/gu, "W");
+  if (!BEGINS.test(bare) || ELSEWHERE.test(bare)) return null;
+  const pieces = piecesOf(command);
+  if (pieces === null) return { why: ALONE };
+  const parts: string[][] = [[]];
+  for (const piece of pieces)
+    if (piece === "next") parts.push([]);
+    else parts.at(-1)?.push(piece.word);
+  const adds: Adds[] = [];
+  let message: string | null = null;
+  for (const words of parts.filter((one) => one.length > 0)) {
+    const [program, what, ...rest] = words;
+    if (program !== "git" || (what !== "add" && what !== "commit") || message !== null)
+      return { why: ALONE };
+    const found = what === "add" ? addsOf(rest) : commitOf(rest);
+    if ("why" in found) return found;
+    adds.push(...found.adds);
+    message = found.message ?? null;
+  }
+  if (message === null)
+    return {
+      why: `git add alone changes nothing here. Put it into the same command as the commit: git add FILE… && git commit -m "WORDS"`,
+    };
+  return { plan: { adds, message } };
+}
+
+type Read =
+  { readonly adds: readonly Adds[]; readonly message?: string } | { readonly why: string };
+
+const unknown = (option: string, what: string) => ({
+  why: `${option} is no option of git ${what} that the harness knows. What rewrites the history or leaves a check of the project out is for the user, at their own terminal`,
+});
+
+function addsOf(words: readonly string[]): Read {
+  const places: string[] = [];
+  let whole: Adds | null = null;
+  let isOver = false;
+  for (const word of words) {
+    if (isOver || !word.startsWith("-")) places.push(word);
+    else if (word === "--") isOver = true;
+    else if (word === "-A" || word === "--all") whole = "all";
+    else if (word === "-u" || word === "--update") whole = "tracked";
+    else if (word !== "-v" && word !== "--verbose") return unknown(word, "add");
+  }
+  if (places.includes("")) return { why: "one of the names after git add is empty" };
+  if (places.length > 0) return { adds: [places] };
+  return whole === null ? { why: "git add names no file" } : { adds: [whole] };
+}
+
+function commitOf(words: readonly string[]): Read {
+  const said: string[] = [];
+  let isAll = false;
+  for (let at = 0; at < words.length; at += 1) {
+    const word = words[at] as string;
+    if (word === "--all") isAll = true;
+    else if (word === "--quiet" || word === "--verbose") continue;
+    else if (word.startsWith("--message=")) said.push(word.slice("--message=".length));
+    else if (word === "--message" || /^-[aqv]*m$/u.test(word)) {
+      if (word.startsWith("-a") || /^-[qv]*a/u.test(word)) isAll = true;
+      at += 1;
+      const next = words[at];
+      if (next === undefined) return { why: "the words of the commit are missing after -m" };
+      said.push(next);
+    } else if (/^-[aqv]+$/u.test(word)) isAll ||= word.includes("a");
+    else return unknown(word, "commit");
+  }
+  if (said.length === 0) return { why: 'give the words of the commit with it: -m "WORDS"' };
+  const message = said
+    .map((one) => one.trim())
+    .join("\n\n")
+    .trim();
+  if (message === "") return { why: "the words of the commit are empty" };
+  if (message.length > MOST_MESSAGE)
+    return { why: `the words of the commit are longer than ${MOST_MESSAGE} letters` };
+  return { adds: isAll ? ["tracked"] : [], message };
+}
+
+const MOST_SHOWN = 60;
+const quoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
+
+/**
+ * What the person is asked about, as a command: the words, and behind them the branch, the size, the digest and every file. The yes is
+ * bound to this text, so it counts for this content alone.
+ */
+export function askedCommit(look: CommitLook): string {
+  const { plan, branch, head, moves, tree, files, added, removed } = look;
+  const names = files.slice(0, MOST_SHOWN).map(({ how, path }) => `${how} ${path}`);
+  const more = files.length > MOST_SHOWN ? [`and ${files.length - MOST_SHOWN} more`] : [];
+  const after = head === null ? "the first commit" : `after ${head.slice(0, 12)}`;
+  const about = `on ${branch}, ${after}, move ${moves + 1}, +${added} -${removed}, tree ${tree.slice(0, 12)}`;
+  return `git commit -m ${quoted(plan.message)} # ${about}: ${[...names, ...more].join(", ")}`;
+}
+
+/** The tool for commands, which gives a plain commit to these hands and everything else to the sandbox. */
+export function commitsThrough(bash: Tool, hands: CommitHands): Tool {
+  const looks = new WeakMap<ActionRequest, CommitLook>();
+  return {
+    ...bash,
+    async asks(values: Values, context: CallContext) {
+      const found = values.background === true ? null : plainCommit(String(values.command));
+      if (found === null) return bash.asks(values, context);
+      if ("why" in found) throw refusedCommit(found.why);
+      const folder = typeof values.folder === "string" ? values.folder : null;
+      const look = await hands.look(found.plan, folder, context.signal);
+      const request: ActionRequest = {
+        permission: "process_exec",
+        tool_class: "shell",
+        command: { shell: askedCommit(look) },
+      };
+      looks.set(request, look);
+      return [request];
+    },
+    async prepare(values, context, asks) {
+      const [request] = asks;
+      const look = request === undefined ? undefined : looks.get(request);
+      if (look === undefined) return bash.prepare(values, context, asks);
+      const { branch, files, plan, notStarted } = look;
+      const [title = ""] = plan.message.split("\n");
+      const size = `${files.length} ${files.length === 1 ? "file" : "files"}, +${look.added} -${look.removed}`;
+      return {
+        summary: `commit on ${branch}: ${title} (${size})`,
+        effects: [{ kind: "git_commit", target: branch, after_sha256: null }],
+        async run({ signal }): Promise<Outcome> {
+          const id = await hands.make(look, signal);
+          const left =
+            notStarted.length === 0
+              ? ""
+              : `\n[${notStarted.join(", ")} of this project did not run: only a commit at the user's terminal starts it]`;
+          const text = `[committed ${id.slice(0, 12)} on ${branch}: ${size}] ${title}${left}`;
+          return { ok: true, effect: "done", text, value: { commit: id, branch } };
+        },
+      };
+    },
+  };
+}

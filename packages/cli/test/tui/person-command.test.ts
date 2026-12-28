@@ -57,6 +57,19 @@ describe("a command of the person in the terminal", () => {
     expect(at.lines.at(-1)).toContain("hallo");
   });
 
+  it("a commit that they type is made by the harness, after the same question", async () => {
+    const at = await conversation();
+    shop.git("config", "user.name", "Ένας Άνθρωπος");
+    shop.git("config", "user.email", "person@example.org");
+    const typed = at.desk.submit("! git add say.pl && git commit -m 'Λέει hallo'");
+    expect(await at.asks()).toMatch(/A say\.pl/u);
+    at.answers(true);
+    await typed;
+    expect(at.lines.at(-1)).toMatch(/committed [0-9a-f]+ on main/u);
+    expect(shop.git("log", "-1", "--format=%an: %s")).toBe("Ένας Άνθρωπος: Λέει hallo\n");
+    expect(shop.git("status", "--porcelain")).toBe("?? wait.pl\n");
+  });
+
   it("two bangs run it, and say that the model does not hear of it", async () => {
     const at = await conversation();
     await at.desk.submit("!! perl say.pl");

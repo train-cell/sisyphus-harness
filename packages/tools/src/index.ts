@@ -6,6 +6,12 @@ export { CodeIntel, type CodeIntelOptions } from "./code-intel/code-intel.ts";
 export type { FormatName } from "./code-intel/formats.ts";
 export { CODE_SOURCE } from "./code-intel/tools.ts";
 export type { ShortenOutput } from "./core/bash-tool.ts";
+export {
+  type CommitHands,
+  type CommitLook,
+  type CommitPlan,
+  refusedCommit,
+} from "./core/git-commit.ts";
 export { CORE, CORE_TOOLS } from "./core/names.ts";
 export {
   type CodemodeResult as ScriptResult,
