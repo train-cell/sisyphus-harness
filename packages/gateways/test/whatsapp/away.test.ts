@@ -3,6 +3,7 @@
  * decides who may ask. The battery is a file of the test, and no test keeps this computer awake.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { awayWordsOf } from "../../../cli/src/away/words.ts";
 import { freeLock, HOME_LOCK, takeLock } from "../../../cli/src/daemon/lock.ts";
 import { batteryOf, homeWithBattery } from "../../../cli/test/support/battery.ts";
 import { killKernel, removeHome } from "../../../protocol/test/client/support/real-kernel.ts";
@@ -65,6 +66,16 @@ describe("/away on", () => {
     expect(greek).toContain(say("away_on", "el", { until: until(until_utc) }));
     const both = await awayText(at.system, "both", true, message("m2"));
     expect(both).toBe(`${greek}\n${await awayText(at.system, "en", true, message("m3"))}`);
+  });
+
+  it("calls the lasting program by the name that the terminal has for it", () => {
+    for (const [language, name] of [
+      ["en", "the lasting program"],
+      ["el", "το συνεχές πρόγραμμα"],
+    ] as const) {
+      expect(awayWordsOf(language).noProgram).toContain(name);
+      expect(say("away_no_program", language)).toContain(name);
+    }
   });
 
   it("changes nothing when it is on already: a longer time and other work that the person chose at the computer stay", async () => {
