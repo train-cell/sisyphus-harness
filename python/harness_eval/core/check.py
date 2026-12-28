@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 import secrets
 import time
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping, Set
 from typing import Final
 
 from harness_eval.core.errors import CoreError
@@ -55,6 +55,8 @@ RUST_STEPS: Final = ("lint-rust", "build-rust")
 # So many of so many mistakes have to be noticed. Some small ones change nothing at all.
 MOST: Final = 4
 OF: Final = 5
+# So often more mistakes are drawn for a refusal that has not said no to any of the first ones.
+MORE_DRAWS: Final = 3
 # Two of the versions that are wrong. The others have the words of their mistake as a name.
 OLD, HOLLOW = "the code as it was", "functions without anything in them"
 # How the name of a test begins when it is about something that the code must not do.
@@ -234,23 +236,25 @@ class Check:
         always: dict[str, Change] = {OLD: old_code, **({HOLLOW: hollow} if count else {})}
         made = self._mistakes()
         negative = sorted(name for name in self.new if is_refusal(name))
-        lot = Lot(lambda code: self._on(self.variant, code, self.new_files), self.code, self.new)
+        lot = self._lot(self.new_files)
         try:
             said, sure = lot.ask_twice(always, made, negative)
+            old, on_hollow = said[OLD], said.get(HOLLOW, {})
+            red = red_ones(self.new, old, on_hollow, sure)
+            # In Rust an empty function ends the test, whatever that has asked. That proves nothing.
+            noes = {name for name in red if SAYS_NO in (old.get(name), on_hollow.get(name))}
+            noticed = sure | noes
+            noticed |= self._heard_later(made.values(), set(negative) - noticed)
         except KnowsTheRightOne as error:
             why = [f"{name} says no to the same code in other words" for name in error.names]
             return self.found.add("asks_the_code", why)
         self.found.add("asks_the_code")
-        old, on_hollow = said[OLD], said.get(HOLLOW, {})
         # A version that nobody could build or load says nothing, neither for the tests nor against
         # them.
         is_silent = bool(count) and self.new.isdisjoint(on_hollow)
-        red = red_ones(self.new, old, on_hollow, sure)
         is_red = self.found.add(
             "red_first", () if red else [never_red(self.new, old, on_hollow, is_silent)]
         )
-        # In Rust an empty function ends the test, whatever that has asked. So this proves nothing.
-        noticed = sure | {name for name in red if SAYS_NO in (old.get(name), on_hollow.get(name))}
         unnoticed = [HOLLOW] if count and not is_silent and not red else []
         tried = [what for what in made if not could_load(said[what]).isdisjoint(self.new_files)]
         left_over = {what: made[what] for what in tried if not lot.noes(said[what])}
@@ -273,6 +277,27 @@ class Check:
         self.found.negative_refused = sum(name in noticed for name in negative)
         idle = [f"{name} passes on every wrong version" for name in negative if name not in noticed]
         return self.found.add("refusals", idle) and is_red and are_noticed
+
+    def _lot(self, files: Collection[str]) -> Lot:
+        """The new tests in these files. The others are not started, so they say nothing."""
+        tests = {name for name in self.new if file_of(name) in files}
+        return Lot(lambda code: self._on(self.variant, code, files), self.code, tests)
+
+    def _heard_later(self, first: Iterable[Change], silent: Set[str]) -> set[str]:
+        """Who of the silent ones says no to a mistake that is not one of the first ones. A long
+        file has many more than are drawn, so a good refusal can miss its own by bad luck. How many
+        mistakes the tests notice is counted with the first ones alone. Half of the time that is
+        left stays for the old tests."""
+        heard, tried, until = set[str](), list(first), self.clock.left() / 2
+        for _ in range(MORE_DRAWS):
+            left = silent - heard
+            more = self._mistakes(tried) if left and self.clock.left() > until else {}
+            if not more:
+                break
+            tried += more.values()
+            lot = self._lot(sorted(set(map(file_of, left))))
+            heard |= silent & lot.ask_twice({}, more, left)[1]
+        return heard
 
     def _on(self, stand: Stand, code: Change, files: Collection[str]) -> Results:
         """These tests on this code in other words, and then the base is there again."""
@@ -324,11 +349,13 @@ class Check:
                 count += 1
         return made, count
 
-    def _mistakes(self) -> dict[str, Change]:
-        """Each with its place and its words. Two of them in one line can have the same ones."""
+    def _mistakes(self, tried: Collection[Change] = ()) -> dict[str, Change]:
+        """Each with its place and its words, and none of those that were tried. Two of them in one
+        line can have the same ones."""
         made: dict[str, Change] = {}
         for path, before, file, after in self._texts():
-            for one in mistakes(path, before, after):
+            known = {it.data.decode() for code in tried if (it := code[path]) and it != file}
+            for one in mistakes(path, before, after, known):
                 what = f"{path}:{one.line}: {one.change}"
                 name = f"{what} ({len(made)})" if what in made else what
                 made[name] = {**self.code, path: File(one.text.encode(), file.mode)}

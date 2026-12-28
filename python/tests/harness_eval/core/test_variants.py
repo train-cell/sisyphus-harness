@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from harness_eval.core.variants import MOST_MISTAKES, emptied, mistakes, same
+from harness_eval.graders.mutants import changes_of
 
 PYTHON = '''"""A module."""
 LIMIT = 3
@@ -283,6 +284,15 @@ def test_the_mistakes_come_from_everywhere_and_nobody_knows_them_before() -> Non
         assert min(it.line for it in one) < last / 10
         assert max(it.line for it in one) > last * 0.9
     assert all(one.text != after for one in found)
+
+
+def test_a_mistake_that_was_drawn_does_not_come_again() -> None:
+    after = "\n\n".join(f"def f{number}(a):\n    return a < {number}\n" for number in range(9, 19))
+    every = {one.text for one in changes_of("python/a/b.py", "", after)}
+    drawn = {one.text for one in mistakes("python/a/b.py", "", after)}
+    more = {one.text for one in mistakes("python/a/b.py", "", after, drawn)}
+    assert (len(drawn), drawn & more, drawn | more) == (MOST_MISTAKES, set(), every)
+    assert mistakes("python/a/b.py", "", after, every) == []
 
 
 def test_a_line_that_was_there_has_no_mistake() -> None:
