@@ -25,6 +25,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
+from harness_eval.arena.errors import ArenaError
+from harness_eval.arena.journal import JOURNAL, Journal
 from harness_eval.gate.policy import load as load_policy
 from harness_eval.gate.trial import version_of
 from harness_memory.distill.place import keep
@@ -81,6 +83,10 @@ STOPPED: Final = "ERR_RUN_STOPPED"
 # In the folder of a trial: the critic that the night has asked, so that nobody hears the same
 # question again each night.
 ASKED: Final = "night-critic.json"
+# So many attempts in a row without an answer of the model, and how the arena writes down each of
+# them: our own program ends with 6 then (`packages/cli/src/exit.ts`, plan H12).
+UNSERVED: Final = 3
+NO_ANSWER: Final = "ERR_EXIT: exit code 6"
 # After these answers of the engine no other case gets a trial tonight either.
 NOT_TONIGHT: Final = frozenset({"off", "rests", "queued"})
 
@@ -131,6 +137,7 @@ class Night:
         # when the work began.
         self._before = len(self._book.steps)
         self._allowed = 0.0
+        self._has_tried = False
 
     # ---------- what there is to do ----------
 
@@ -555,7 +562,7 @@ class Night:
         critic = _Asked(self._home, hand, self._book)
         prover = Prover(
             self._system, self._home, self._clock, hand.tried, critic,
-            tasks=self._tasks, prices=hand.price_table, pauses=lambda: self._pause(hand),
+            tasks=self._tasks, prices=hand.price_table, pauses=lambda: self._pause(hand, name),
         )  # fmt: skip
         self._leave_another_program(prover, name, hand)
         with self._book.step(PROVE, name, **more) as step:
@@ -634,7 +641,7 @@ class Night:
 
     # ---------- a person goes first ----------
 
-    def _pause(self, hand: Hand) -> str | None:
+    def _pause(self, hand: Hand, candidate_id: str) -> str | None:
         """Asked before each attempt."""
         machine = self._system.call("kernel.resource_status", {})["machine"]
         found = sorted(STOPS_WORK.intersection(machine["background_waits_for"]))
@@ -644,8 +651,12 @@ class Night:
             self._paused = f"the work of the night waits: {hand.model} does not answer"
         elif not hand.is_free and number_of(self._system, DOLLARS) < self._allowed:
             self._paused = f"the work of the night waits: {DOLLARS} allows less than before"
+        elif self._has_tried and _is_unserved(folder_for(self._home, candidate_id)):
+            self._paused = f"the work of the night waits: {hand.model} answers only with errors"
         elif self._brake() is not None:
             self._paused = "the work of the night waits: too many changes have failed in a row"
+        # A later look has to try one attempt to see whether the model answers again.
+        self._has_tried = True
         return self._paused or None
 
     @contextmanager
@@ -706,6 +717,27 @@ class _Asked:
         if not why and folder is not None:
             keep(folder / ASKED, self._hand.critic_model)
         return why
+
+
+def _is_unserved(folder: Path | None) -> bool:
+    """Whether the last attempts of a trial all ended because their model gave no answer. The arms
+    take turns, so the old version is among them, and it is not the change that breaks them. What
+    they have lost stays in the numbers, and the rest of the night is not lost too."""
+    journals = [] if folder is None else [*folder.glob(f"*/{JOURNAL}")]
+    last: list[Json] = []
+    # Each suite of each stage has a journal of its own, so the last ones can stand in two of them.
+    for place in sorted(journals, key=lambda place: place.stat().st_mtime_ns, reverse=True):
+        journal = Journal(place.parent)
+        try:
+            journal.load()
+        except ArenaError:
+            # intentionally ignored: a journal that cannot be read is for the runner to say
+            return False
+        ends = [line for line in journal.lines if line["event"] == "end"]
+        last = [*ends, *last][-UNSERVED:]
+        if len(last) == UNSERVED:
+            break
+    return len(last) == UNSERVED and all(NO_ANSWER in line["incidents"] for line in last)
 
 
 def _of_the_tries(folder: Path) -> Used:

@@ -8,6 +8,7 @@ import json
 import re
 import subprocess
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from harness_evolve.errors import EvolveFailure
@@ -24,7 +25,7 @@ from tests.harness_evolve.night.test_night_missing import allows, nothing_was_be
 from tests.harness_evolve.night.test_night_turn import shown_and_proposed, status_of, with_words
 from tests.harness_evolve.observe.evolve_support import Call, Json, Task
 from tests.harness_evolve.propose.propose_support import a_case, using
-from tests.harness_evolve.prove.prove_support import SEEN
+from tests.harness_evolve.prove.prove_support import SEEN, attempts_in
 from tests.harness_evolve.rollout.rollout_support import SETTING
 
 __all__ = ["nights"]
@@ -245,6 +246,48 @@ def test_the_big_switch_in_the_middle_ends_the_night_and_no_other_weakness_is_tr
     assert [one["about"] for one in told["steps"]] == [waits.candidate_id]
     assert told["code"] == "switched_off"
     assert "Nothing was tried" not in told["said"]["en"]
+
+
+def test_a_server_that_answers_everybody_with_an_error_stops_the_proof_after_three_attempts(
+    nights: Nights,
+) -> None:
+    """Its port is open, so nobody saw it, and every attempt of the night was lost to it. Three in a
+    row are attempts of the old version too, so it is not the change that breaks them."""
+    shown_and_proposed(nights)
+    given = ("--hands", str(nights.hands(nights.hand())))
+    night = nights.started(*given)
+    trials = nights.desk.home / "evals" / "trials"
+    # Before it the old version alone shows what each task needs.
+    nights.waits_until(
+        lambda: any(map(repairs, trials.glob("*"))),
+        "the turns of both versions",
+        night,
+    )
+    broken = nights.folder / "broken"
+    broken.touch()
+    problem = ends_soon(nights, night, "the errors of the server")
+    assert "ERR_PAUSED" in problem and "errors" in problem, problem
+    assert lost_to_it(nights) == 3
+    # As long as it is so, a later look loses one attempt and not the rest of the night.
+    problem = ends_soon(nights, nights.started(*given), "one more error")
+    assert ("ERR_PAUSED" in problem, lost_to_it(nights)) == (True, 4), problem
+
+    broken.unlink()
+    made = nights.attempts()
+    night = nights.started(*given)
+    nights.waits_until(lambda: nights.attempts() >= made + 5, "the proof goes on", night)
+    stop(night)
+
+
+def repairs(trial: Path) -> bool:
+    """Whether the versions take turns on the examples of the weakness already."""
+    return any('"end"' in one.read_text("utf-8") for one in trial.glob("repair-*/attempts.jsonl"))
+
+
+def lost_to_it(nights: Nights) -> int:
+    trials = nights.desk.home / "evals" / "trials"
+    ends = [one for folder in trials.glob("*") for one in attempts_in(folder)]
+    return len([one for one in ends if "ERR_EXIT: exit code 6" in one["incidents"]])
 
 
 # ---------- the sentences ----------

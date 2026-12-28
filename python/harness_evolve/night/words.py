@@ -73,7 +73,8 @@ _SAYS: Final[dict[str, Say]] = {
         "Δεν δοκιμάστηκε τίποτα, γιατί το {model} δεν απαντά. Ξεκίνα τον server του.",
     ),
     NOT_THERE: (
-        "Nothing was tried, because the server of {model} answers and does not have this model now.",
+        "Nothing was tried, because the server of {model} answers and does not have this model "
+        "now.",
         "Δεν δοκιμάστηκε τίποτα, γιατί ο server του {model} απαντά και δεν έχει τώρα αυτό το "
         "μοντέλο.",
     ),
