@@ -33,6 +33,7 @@ import type { Copied } from "./clipboard.ts";
 import { findConversation } from "./conversation.ts";
 import { typedBefore } from "./earlier.ts";
 import type { Facts } from "./facts.ts";
+import { guessNext } from "./guess.ts";
 import { startNext } from "./next.ts";
 import type { Turn } from "./notice.ts";
 import { whyOf } from "./once-more.ts";
@@ -60,8 +61,12 @@ export interface Front {
   changed(): void;
   /** The person wants to leave. */
   leave(): void;
+  /** A guess of the next words can stand in its empty line. Where it cannot, nobody pays for one. */
+  readonly takesGuess?: boolean;
   /** Reads what Tab can complete in this project. */
   offer?(root: string): Promise<void>;
+  /** One line of a command of the person, at the bottom. Null takes it away. */
+  ownLine?(line: string | null): void;
   /** From now on these settings count, as far as the terminal can still change. */
   use?(own: TerminalSettings, preferences: Preferences): void;
 }
@@ -69,7 +74,16 @@ export interface Front {
 /** What a front reads of the desk, and what its keys do there. */
 export type SeenDesk = Pick<
   Desk,
-  "facts" | "place" | "caps" | "submit" | "answerAsked" | "queue" | "stop" | "completions" | "typed"
+  | "facts"
+  | "place"
+  | "caps"
+  | "submit"
+  | "answerAsked"
+  | "queue"
+  | "stop"
+  | "completions"
+  | "typed"
+  | "dropGuess"
 > & {
   readonly task: Pick<Task, "how" | "isStopping" | "known"> | null;
   readonly again?: Desk["again"];
@@ -112,6 +126,7 @@ export class Desk {
   readonly #io: Io;
   readonly #outlook: Outlook;
   readonly #aftermath = new Aftermath((error) => this.tell(error));
+  #guessing: { readonly stop: AbortController; readonly over: Promise<void> } | null = null;
   #sessionId: string | null = null;
   #name: string | null = null;
   #task: Task | null = null;
@@ -539,7 +554,34 @@ export class Desk {
     if (isDone) await this.safely(() => this.next());
     else if (this.view.waiting.length > 0) this.say(STILL_WAITS);
     // What the person has asked for goes first, so this begins when no task has followed.
-    if (this.#task === null && !this.#isClosed) this.#aftermath.begin();
+    if (this.#task !== null || this.#isClosed) return;
+    this.#aftermath.begin();
+    if (isDone && this.view.waiting.length === 0) this.#guess();
+  }
+
+  #guess(): void {
+    if (!this.view.guesses || this.front.takesGuess !== true) return;
+    const stop = new AbortController();
+    // A model on this computer does one thing at a time, and what was learned from this task goes first.
+    const over = this.#aftermath
+      .idle()
+      .then(() => (stop.signal.aborted ? null : guessNext(this, stop.signal)))
+      // intentionally ignored: nobody has asked for exactly this one, and the next task says what is wrong with the model
+      .catch(() => null)
+      .then((words) => {
+        if (stop.signal.aborted) return;
+        this.view.guess = words;
+        this.front.changed();
+      });
+    this.#guessing = { stop, over };
+  }
+
+  /** The person has gone on without it. One that is still thought about ends. */
+  dropGuess(): void {
+    this.#guessing?.stop.abort();
+    if (this.view.guess === null) return;
+    this.view.guess = null;
+    this.front.changed();
   }
 
   /** Follows a run that somebody else works on. */
@@ -567,6 +609,7 @@ export class Desk {
   #newTask(how: How, goal: string | null): Task {
     const { view, kernel, front } = this;
     this.#aftermath.stop();
+    this.dropGuess();
     const onBegin = (begun: Begun) => {
       this.#hasBegun(begun);
       // It can be another place: a copy with a branch of its own.
@@ -647,7 +690,8 @@ export class Desk {
       timer = setTimeout(done, patienceMs, false);
     });
     // The copy of a try goes with it. No task is at stake there, so nobody is told when that takes too long.
-    const cleaned = this.#aftermath.close();
+    this.dropGuess();
+    const cleaned = Promise.all([this.#aftermath.close(), this.#guessing?.over]);
     if (task === null) {
       await Promise.race([cleaned, late]);
       clearTimeout(timer);
@@ -672,6 +716,7 @@ export class Desk {
   /** Another conversation begins with the next task. */
   async leaveConversation(): Promise<void> {
     this.#aftermath.stop();
+    this.dropGuess();
     this.#sessionId = null;
     this.#name = null;
     this.choices.last = null;
@@ -713,6 +758,7 @@ export class Desk {
     const id = await idIn(this.kernel.appHome, typed);
     const { sessionId, runs, before, waiting } = await findConversation(system, id);
     this.#aftermath.stop();
+    this.dropGuess();
     this.view.clear();
     this.#leaveAgain();
     this.#sessionId = sessionId;
@@ -754,7 +800,8 @@ export class Desk {
   }
 
   /** With `only`, what the command says beside its result is shown only in this tone. */
-  paper(form: Form, stop: AbortSignal, only?: Tone): Paper {
+  /** With `only` the notes of one tone are shown, and with `none` no note at all. */
+  paper(form: Form, stop: AbortSignal, only?: Tone | "none"): Paper {
     return new Paper({
       form,
       stop,

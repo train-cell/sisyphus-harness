@@ -3,6 +3,7 @@
 import { stat } from "node:fs/promises";
 import process from "node:process";
 import { BRAND } from "@harness/protocol";
+import { oneLine } from "@harness/tools";
 import { textOf } from "../arguments.ts";
 import type { Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
@@ -13,6 +14,13 @@ import { shortId } from "../runs.ts";
 import { copied, copyProgram } from "./clipboard.ts";
 import { Desk, type Front, type SeenDesk } from "./desk.ts";
 import { type Ending, guard } from "./guard.ts";
+import {
+  LINE_FILE,
+  LineCommand,
+  lineFacts,
+  type OwnLine,
+  readLineCommand,
+} from "./line-command.ts";
 import { noticeOf } from "./notice.ts";
 import { edited } from "./own-editor.ts";
 import { changesOf } from "./reload.ts";
@@ -55,8 +63,10 @@ export async function openInterface(invocation: Invocation): Promise<ExitCode> {
   const view = new View(undefined, languageOf(io.env));
   view.details = terminal.details;
   view.vim = terminal.vim;
+  view.guesses = terminal.guess;
   view.links = linksOn(terminal.links, io.env);
   const isPlain = given.plain || io.env.TERM === "dumb";
+  let own = await readLineCommand(kernel.appHome);
   const front = await (isPlain ? plainOf : screenOf)(invocation, preferences, terminal, view, end);
   const desk = new Desk({
     io,
@@ -68,14 +78,22 @@ export async function openInterface(invocation: Invocation): Promise<ExitCode> {
     keys: terminal.keys,
     reload: async () => {
       const now = await readTerminalSettings(kernel.appHome);
-      // `/details` and `/vim` count at once and stand in the file too.
-      const settings = changesOf({ ...terminal, details: view.details, vim: view.vim }, now);
+      // These commands count at once and stand in the file too.
+      const said = { details: view.details, vim: view.vim, guess: view.guesses };
+      const settings = changesOf({ ...terminal, ...said }, now);
       terminal = now;
       view.details = now.details;
       view.vim = now.vim;
+      view.guesses = now.guess;
       view.links = linksOn(now.links, io.env);
       front.use?.(now, preferencesOf(given, io.env, now));
-      return { settings, keys: now.keys };
+      const [before, line] = [own, await readLineCommand(kernel.appHome)];
+      if (lineText(before) === lineText(line)) return { settings, keys: now.keys };
+      own = line;
+      await asks?.stop();
+      askForLine();
+      const another = { name: LINE_FILE, before: lineText(before), now: lineText(line) };
+      return { settings: [...settings, { ...another, isLater: false }], keys: now.keys };
     },
     notify: (turn, elapsedMs) => {
       const text = noticeOf(
@@ -99,6 +117,22 @@ export async function openInterface(invocation: Invocation): Promise<ExitCode> {
       }),
   });
   front.attach(desk);
+  let asks = null as LineCommand | null;
+  const askForLine = () => {
+    front.ownLine?.(null);
+    // Where no line can stand, nothing is started for one.
+    asks =
+      own === null || front.ownLine === undefined
+        ? null
+        : new LineCommand({
+            ...own,
+            env: io.env,
+            facts: () => lineFacts(desk),
+            onLine: (line) => front.ownLine?.(line),
+            onFault: (why) => view.note(why, "warn"),
+          });
+    asks?.start();
+  };
   let isEnding = false;
   const release = guard(
     { program: process, stdin: io.stdin, stdout: io.stdout, stderr: io.stderr },
@@ -111,22 +145,28 @@ export async function openInterface(invocation: Invocation): Promise<ExitCode> {
   );
   try {
     front.start();
+    askForLine();
     void desk
       .open(textOf(given, "session"))
       .then(() => front.offer?.(desk.facts?.project?.ref.root ?? io.cwd))
       .catch((error: unknown) => end({ why: "broken", error }));
     const ending = await ended;
     isEnding = true;
+    void asks?.stop();
     if (ending.why !== "gone") await front.drain?.();
     front.stop();
     return await close(invocation, desk, ending, isHurried);
   } finally {
     front.stop();
+    await asks?.stop();
     // What was written to a terminal that has gone fails only now.
     await new Promise((done) => setImmediate(done));
     release();
   }
 }
+
+const lineText = (own: OwnLine | null): string =>
+  own === null ? "none" : `${oneLine(own.command, 200)} (${own.seconds} s)`;
 
 const isFolder = (path: string): Promise<boolean> =>
   stat(path).then(

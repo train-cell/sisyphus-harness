@@ -69,6 +69,8 @@ export interface TerminalSettings {
   readonly links: LinkSetting;
   /** The keys of vim in the line for words: `/vim` sets it and remembers it here. */
   readonly vim: boolean;
+  /** One request more after each task: what the person may want to say next. `/guess` sets it and remembers it here. */
+  readonly guess: boolean;
 }
 
 export const DEFAULTS: TerminalSettings = {
@@ -85,6 +87,7 @@ export const DEFAULTS: TerminalSettings = {
   details: "less",
   links: "auto",
   vim: false,
+  guess: false,
 };
 
 export async function readTerminalSettings(appHome: string): Promise<TerminalSettings> {
@@ -99,7 +102,7 @@ export async function readTerminalSettings(appHome: string): Promise<TerminalSet
 }
 
 /** Sets one thing that a command of the interface remembers. The other keys of the file stay as they are. */
-export async function rememberTerminal<Name extends "details" | "vim">(
+export async function rememberTerminal<Name extends "details" | "guess" | "vim">(
   appHome: string,
   name: Name,
   value: TerminalSettings[Name],

@@ -134,15 +134,11 @@ describe("a question of the model", () => {
 
   it("is open in the record until its answer, or until somebody goes on with the run", async () => {
     const asked = { phase: "asks", ...WHICH };
-    const openIn = (...payloads: readonly object[]) => {
+    const openIn = (...written: readonly object[]) => {
+      const events = written.map((payload) => ({ payload }));
+      const page = { head_seq: events.length, events };
       // stands in: the kernel, which gives the events of a run as they were written.
-      const system = {
-        call: async () => ({
-          head_seq: payloads.length,
-          events: payloads.map((payload) => ({ payload })),
-        }),
-      } as unknown as Parameters<typeof openAsk>[0];
-      return openAsk(system, "run-1");
+      return openAsk({ call: async () => page } as unknown as Parameters<typeof openAsk>[0], "r");
     };
     expect(await openIn(asked)).toEqual(WHICH);
     expect(await openIn(asked, { phase: "asks_over" })).toBeNull();

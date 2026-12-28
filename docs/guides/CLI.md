@@ -189,6 +189,8 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `rules check [FILE]` | whether a draft of such a file is right, and with `--command TEXT` which rule a command would meet. The kernel judges, no command is run and nothing is written. 0 when the file is right, 1 when it is not |
 | `config [WORDS]` | every setting: the switches, the model, the limits, the interface and the files, or only the ones with these words. Each with its value, where that is written, and what changes it. A file that can have an address or the name of a key in it is only named |
 | `config set KEY VALUE` | changes a switch or the model of the next runs, as `flags set` and `models use` do. For any other setting it says in which file it stands and writes nothing |
+| `config export FILE` | your settings, instructions, skills, commands and notes as one file. See [To another computer](#to-another-computer) |
+| `config import FILE` | brings in what `config export` has written on another computer, after you have seen it |
 | `doctor` | checks the setup and changes nothing |
 | `report [RUN]` | one file for a report of a problem: the versions, the system, what `doctor` says, the codes of the last errors and the shape of a run, without a word of yours and without a name of a file or a model. You see all of it first. It is written below `reports/` of the app folder, or to `--to FILE`, and sent nowhere |
 | `demo` | the offline demo. With `--studio`: six tasks and a page, for [a trial with a person](TRIAL.md) |
@@ -228,7 +230,7 @@ Only you write this file: a project cannot name such a command, and a file that 
 and without network, for at most ten minutes, and the rules ask about it as about every command: a rule of yours in `config/rules.toml` allows it for
 good, and where nobody can answer it is not allowed. When the command
 fails, you see what it printed, the copy goes away again and the run does not begin; the exit code is 6, 4 after your no and 3 when nobody was there to
-answer. The harness's own trials of a lesson do not run it.
+answer ([source](../../packages/cli/src/exit.ts)). The harness's own trials of a lesson do not run it.
 
 **Tools.** `--tools read,bash` gives the model only these of `read`, `edit`, `write`, `bash` and `search`, and no MCP server.
 `search` is all that asks about the whole project, such as `code_search`. With `--tools none` it can only answer. That takes away and never adds: a mode that changes no files does not change them with `--tools edit` either.
@@ -452,6 +454,7 @@ of a task that was done before stands in its record: `sisyphus watch RUN` shows 
 | `AI?` | a question: it is answered in the terminal, with tools that only read. The comment stays |
 | `AI` | nothing yet. The next task gets it to know |
 
+<!-- check: reason it is a comment in a file of yours, and nothing that is run -->
 ```python
 # Read this file once,
 # and keep it for the day. AI!
@@ -776,11 +779,12 @@ file that is not there is refused before anything begins, and the file is looked
 `run --schema FILE` is for a program that reads the answer: the last one is a single JSON value that fits the JSON Schema in this file. When it does not
 fit, the model hears which place is wrong and is asked again, twice at most. Then the run has failed with `answer_misfit`, and the exit code is 1.
 The file has at most 16 KiB and describes an object. `pattern`, `format` and a few other words are not measured, and the run names those that stand in
-your file. One agent does the task. With `--json` the answer stands under `answer`, and `--answer FILE` writes it into a file.
+your file. One agent does the task. With `--json` the answer stands under `answer`, and `--answer FILE` writes it into a file
+([source](../../packages/cli/src/work/answer-schema.ts)).
 
 `run --set KEY=VALUE` sets one thing for this run only: `width` (columns of what is written), `prefer` (as `--prefer`), `manner` (`economy`, `balanced` or
 `thorough`: only the words that say how to go about the work) and `parallelism` (1 to 8 calls that only read, at the same time). A right, a limit, a
-model or an address is refused, with the place where you say it instead.
+model or an address is refused, with the place where you say it instead ([source](../../packages/cli/src/work/set-once.ts)).
 
 `run --web` gives the model the tool `web` for this run only, when a search service is set up in `config/search.json`; without one the command says so before anything begins. No switch is written, so `tools.web` stays as it was for the next task, and each host still has to be allowed as before. The tool is there only with a person at the terminal; without one the run says that nobody is here to allow a host. `--web` goes neither with `--all-off`.
 
@@ -894,6 +898,34 @@ Ghostty, Kitty, Windows Terminal and the terminals of VTE from version 0.50
 ([`settings.ts`](../../packages/cli/src/tui/settings.ts) decides it). `"links": "auto"` (the default) asks the terminal; `"on"` and `"off"` say
 it. Only the file names of the program's own lines are links. The text that a model writes never is, and the program writes no other address as a link yet.
 
+### A line of your own at the bottom
+
+A command of yours can fill one more line at the bottom of the interface, for example with the state of your repository. Name it in `config/line.json` of the
+app folder:
+
+<!-- check: parse -->
+```json config/line.json
+{ "command": "git -C \"$(jq -r .project)\" status --short | wc -l", "seconds": 10 }
+```
+
+The command gets one JSON object on its input: `project` (the folder), `branch`, `mode`, `model`, `is_local`, `session_id`, `state` (`works` or `idle`),
+`tokens`, `turns`, `cost_usd`, `context_used` and `context_window`. What nobody knows is `null`, and no word of the conversation is in it. The first line that
+it writes is shown, without its colors. `seconds` is the time from the end of one to the beginning of the next, 10 when you leave it out
+([source](../../packages/cli/src/tui/line-command.ts)).
+
+It is a program of yours, as your editor is: it runs outside of the sandbox, no model hears of it, and it stands in no record. So only this file can name one,
+and no project can. It begins in your home folder, so that a name without a folder is never a program of the project, and it gets your `PATH`, your language and
+none of the keys in your shell. After 5 seconds it is ended with everything that it has begun ([source](../../packages/cli/src/tui/line-command.ts)). When it
+fails there is no line, and the conversation says once why. `/reload` reads the file again. With `--plain` there is no such line.
+
+### What you may want to say next: `/guess`
+
+`/guess` turns on a guess of your next message, and off again. It is off until you say so, because each one is a request more: after a task that ended well
+the model reads the conversation once more, without a tool, and its words stand in grey in the empty line. Tab takes them into the line, where you can change
+them. Every other key drops them, and nothing is sent by itself. The request is no part of the conversation. It is counted in the costs and in your limits as
+every other one is. A new task waits for none, and with `--plain` there are none, because there is no line in which they could stand. A guess that would be a
+command, a line for the shell or a file is not shown. The program remembers the setting in `config/terminal.json` as `"guess": true`.
+
 ### The keys of vim: `/vim`
 
 `/vim` turns the keys of vim in the line on, and the same word turns them off again. The program remembers it in `config/terminal.json` as `"vim": true`. You
@@ -993,12 +1025,13 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/models.json` | the model servers and the chosen model |
 | `config/limits.json` | what you allow in a turn, a day and a month |
 | `config/router.json` | your own rules for the choice of a model. `config/router-trial.json` has rules on trial |
-| `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false; `notice` (none, bell or terminal); `keys`; `line`; `vim`, true or false |
+| `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false; `notice` (none, bell or terminal); `keys`; `line`; `vim` and `guess`, each true or false |
 | `config/sandbox.json` | the folders that commands may use |
 | `config/copies.json` | what the copies of each project get. `copies` writes it |
 | `config/places.json` | the containers and other computers of `places add` |
 | `config/network.json` | the proxy and the certificates of a company |
 | `config/worktrees.json` | the command of a project that gets each new copy of it ready |
+| `config/line.json` | your own command for a line at the bottom of the interface |
 | `config/mcp.json` | your own MCP servers |
 | `config/external.json` | the programs of others that you have switched on. `external on` writes it |
 | `config/hooks.json` | which hooks you have approved. The program writes it |
@@ -1006,6 +1039,24 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `instructions/`, `skills/`, `commands/`, `hooks/`, `rules/` | what counts in every project |
 | `profiles/` | how to work with a model, one file for each |
 | `state/`, `store/`, `candidates/`, `secrets/`, `logs/`, `run/` | of the kernel. Do not change them by hand |
+
+### To another computer
+
+<!-- check: help it needs a home that somebody has used -->
+```bash
+sisyphus config export mine.json      # on the computer that you have
+sisyphus config import mine.json      # on the new one
+```
+
+The file holds what you have written: the settings, `SOUL.md`, instructions, skills, commands, profiles, hooks and notes. Never in it: a key, a yes that you
+have given, `config/private-words.toml`, conversations and the record of the runs. A file with something that looks like a key, a link, a picture and what lies
+in a folder named `private` stays, and each is named. The path of your home folder is taken out of the settings and put in again on the other side.
+
+On the new computer nothing that is there is written over. You are asked twice. The first question is about words: they change how the AI speaks and works, and
+give no right. The second one is about what gives a right, names an address or starts a program, such as `config/rules.toml`, `config/sandbox.json` and
+`config/models.json`. You see each of these whole first, so a file of a stranger cannot bring in more than you have read. `--yes` answers the first question
+only, and `--yes --rights` both. Then type the keys again (`key status` says which are missing), and say yes to the hooks (`hooks approve`) and to the facts
+among the notes (`memory`): no yes comes along. Conversations go one by one, with `sessions export` and `sessions import`.
 
 ### Bring back what the harness changed
 
@@ -1200,7 +1251,8 @@ than three times of what such tasks usually do, you are told, and it is written 
 
 Before a limit ends the work, one line says that it is near: at 70 and at 85 percent of the money or the tokens of the run, of what you
 allow one provider in a day, and of what you allow in a day and in a month. Each step is said once in a run, while it works and again in
-the receipt, in `inspect` and on the page of the run. `run --json` has it as `near_limits`. The model hears nothing of it.
+the receipt, in `inspect` and on the page of the run. `run --json` has it as `near_limits`. The model hears nothing of it
+([source](../../packages/runtime/src/loop/near-limits.ts)).
 
 Days and months are counted in UTC. A new one brings a new budget only when it is later than every one before, so a changed clock gives
 nothing twice. When the clock of the computer once stood far in the future, your limits would wait for that day. `costs` and the refused

@@ -64,7 +64,8 @@ sisyphus memory forget note-api-port
 
 `memory` begins with the three switches and says how to turn one on. The notes that wait for your yes come first. A note is named by its ID or by
 the beginning of it. `confirm`, `refuse` and `forget` show the whole note and ask once. Your yes counts for the text that you were shown: when the
-file changes while the question stands there, nothing happens and the command ends with 7. Where nobody sits, nothing happens without `--yes`. In
+file changes while the question stands there, nothing happens and the command ends with 7
+([source](../../packages/cli/src/exit.ts)). Where nobody sits, nothing happens without `--yes`. In
 the interface the same words begin with `/memory`, and the question stands on the screen. Correcting a note is done on the page, or in its file.
 
 ## What the AI may use

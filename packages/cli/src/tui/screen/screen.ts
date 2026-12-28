@@ -75,6 +75,7 @@ export class Screen implements Front {
   readonly #tui: SafeTui;
   readonly #editor: Editor;
   readonly #line: MessageLine;
+  readonly takesGuess = true;
   readonly #transcript: Transcript;
   readonly #scroll: ScrollView;
   #desk: SeenDesk | null = null;
@@ -97,6 +98,7 @@ export class Screen implements Front {
   ]);
   #timer: NodeJS.Timeout | null = null;
   #said: string | null = null;
+  #ownLine: string | null = null;
   /** The first screen says how things were when the conversation began. */
   #first: Facts | null = null;
   /** The title that the terminal has now, and whether this program has put the one of the shell aside. */
@@ -125,6 +127,8 @@ export class Screen implements Front {
         choice: () => this.#openChoice(),
         isWorking: () => this.#desk?.task != null,
         isVim: () => options.view.vim,
+        guess: () => options.view.guess,
+        dropGuess: () => this.#desk?.dropGuess(),
         stop: () => this.#stopTask(),
         queue: (text) => this.#send(text, (desk) => desk.queue(text)),
         toggleChanges: () => this.toggleChanges(null),
@@ -191,6 +195,12 @@ export class Screen implements Front {
     this.#line.keys = own.keys;
     if (own.title) this.#putTitleAside();
     else this.#takeTitleBack();
+    this.changed();
+  }
+
+  ownLine(line: string | null): void {
+    if (line === this.#ownLine) return;
+    this.#ownLine = line;
     this.changed();
   }
 
@@ -461,6 +471,9 @@ export class Screen implements Front {
       line((theme) => this.#activity(theme)),
       { component: this.#line, shrink: 0 },
       line((theme) => [this.#foot(theme)]),
+      line((theme) =>
+        this.#ownLine === null ? [] : [theme.quiet(fit(this.#ownLine, theme.width))],
+      ),
     ]);
   }
 
@@ -472,6 +485,10 @@ export class Screen implements Front {
     return place === null ? theme.quiet("reading the project …") : headLine(place, theme, line);
   }
 
+  get #around(): number {
+    return this.#ownLine === null ? AROUND : AROUND + 1;
+  }
+
   #start(width: number): string[] {
     const { view, terminal } = this.#options;
     const facts = this.#desk?.facts ?? null;
@@ -481,7 +498,7 @@ export class Screen implements Front {
     const now = Date.now();
     return startLines({
       width,
-      rows: Math.max(4, terminal.rows - AROUND),
+      rows: Math.max(4, terminal.rows - this.#around),
       vitals: vitalsOf(this.#first),
       answers: answersOf(this.#first, now),
       persona: this.#first.persona,
@@ -501,7 +518,7 @@ export class Screen implements Front {
   #roomForQuestion(): number {
     const waiting = Math.min(this.#options.view.waiting.length, MOST_WAITING + 1);
     const { rows } = this.#options.terminal;
-    const most = Math.max(6, Math.min(rows - AROUND - waiting - 2, Math.floor(rows * 0.7)));
+    const most = Math.max(6, Math.min(rows - this.#around - waiting - 2, Math.floor(rows * 0.7)));
     // In a very low window the line for words is cut off, and never a line of the question. The head and one line are above it.
     return Math.min(most, rows - 2);
   }

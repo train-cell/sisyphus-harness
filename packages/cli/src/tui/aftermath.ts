@@ -36,6 +36,11 @@ export class Aftermath {
     this.#now = { stop, over };
   }
 
+  /** Until nothing is at work and nothing waits. */
+  async idle(): Promise<void> {
+    while (this.#now !== null) await this.#now.over;
+  }
+
   /** Ends what is at work now. It takes a moment until its copy of the project is gone, and nobody has to wait for that. */
   stop(): void {
     this.#now?.stop.abort();

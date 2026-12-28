@@ -196,6 +196,10 @@ export class View {
   details: Details = "less";
   /** The keys of vim in the line for words: see `/vim`. */
   vim = false;
+  /** The person wants guesses of what comes next: see `/guess`. */
+  guesses = false;
+  /** The words that stand in the empty line now. They are the words of a model, so no command and no file stands in them. */
+  guess: string | null = null;
   /** Whether file names are links: see `linksOn` in settings.ts. */
   links = false;
 
