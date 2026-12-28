@@ -30,7 +30,7 @@ import { withOutside } from "../team/external-ready.ts";
 import { askedWay, needsParts, WAY_HELP, WAY_OPTIONS, wayText } from "../team/ways.ts";
 import { begin, type Earlier, earlier, type Job, newRunId } from "../work/begin.ts";
 import { outsideTools } from "../work/browser.ts";
-import { BUDGET_HELP, BUDGET_OPTIONS, capsOf } from "../work/budget.ts";
+import { BUDGET_HELP, BUDGET_OPTIONS, capsOf, timeoutIn, withTimeLimit } from "../work/budget.ts";
 import { checksFor, testCommandOf } from "../work/checks.ts";
 import { chooseProject } from "../work/choose.ts";
 import { goalIn, kindsOf, MODE_HELP, type Mode, modeOf, TOOLS_HELP } from "../work/contract.ts";
@@ -67,6 +67,7 @@ export const run: Command = {
     check: { type: "string", multiple: true },
     "no-check": { type: "boolean" },
     until: { type: "string" },
+    timeout: { type: "string" },
     scope: { type: "string", multiple: true },
     continue: { type: "boolean", short: "c" },
     session: { type: "string" },
@@ -96,6 +97,7 @@ ${MODE_HELP}
 ${UNTIL_HELP}
   --scope PATH        only this file or folder may change. Can be given more than once
 ${BUDGET_HELP}
+  --timeout MINUTES   the run ends when this time is over: its receipt is written, and the exit code is 8. Not with --max-minutes
   -c, --continue      go on with the last conversation of the project, within the same limits
   --session ID        go on with this one, by the beginning of its ID or by its name
 ${WORKING_HELP}
@@ -169,10 +171,13 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     );
   }
   const hasBudget = Object.keys(BUDGET_OPTIONS).some((name) => given.options[name] !== undefined);
-  const caps =
+  const timeoutMs = timeoutIn(given);
+  const caps = withTimeLimit(
     before !== null && !hasBudget
       ? before.contract.caps
-      : capsOf(given, EFFORTS[preference].budget);
+      : capsOf(given, EFFORTS[preference].budget),
+    timeoutMs,
+  );
   // A conversation that began in a copy goes on there.
   const base = before === null ? found : await projectAt(before.contract.project.root, io.env);
   const kept: FoundProject = {
@@ -359,6 +364,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     patienceMs,
     preference,
     ...(effort === undefined ? {} : { effort }),
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
     route: { routed: routedOf(one), tried: [one.choice.selected.route.routeId] },
     ...(planner === null ? {} : { planner }),
     ...(reviewer === null ? {} : { reviewer }),

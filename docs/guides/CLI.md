@@ -236,6 +236,11 @@ read, the condition is not met and the task does not succeed, but nobody is sent
 minutes, is kept for the checks: no request begins in it. The checks also run when another limit has ended the work, so the receipt
 says where it stands.
 
+`--timeout MINUTES` sets the time of the run in place of the time of `--budget`. It goes neither with `--max-minutes` (refused, exit 2).
+A run that reaches it ends as the others do, with its receipt written and the checks run, and the exit code is 8. A run that ends by
+`--max-minutes` or by the time of `--budget` keeps 5. The record of a run does not keep `--timeout`, so `watch` and `resume` say 5 for
+such a run, and so does a run started with `--detach`, which ends in its own worker: 8 is only the exit code of the `run` that waits.
+
 **How much it may cost.** `--prefer economy` takes the cheapest model that is good enough, reads little and repeats little.
 `--prefer balanced` is the usual way: the fastest right result within the limits. `--prefer thorough` checks more widely, within a
 larger budget, and lets another agent read every change (see "A second look"). None of them gives a run another right. `--kind bug_fix`
@@ -714,6 +719,7 @@ in time. The rule for these versions is in [version.ts](../../packages/cli/src/v
 | 5 | the budget is used up |
 | 6 | something that is needed is not available |
 | 7 | a person must look at what happened before it goes on |
+| 8 | the time of --timeout is over: the run ended, and its receipt is written |
 | 130 | interrupted |
 
 A number never gets another meaning. 7 means that nobody knows whether an action has happened. Look with `review`, then `resume`. The meanings are in [`exit.ts`](../../packages/cli/src/exit.ts).
