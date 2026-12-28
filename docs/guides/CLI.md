@@ -860,6 +860,7 @@ number is a candidate for going away.
 | `backend.docker` | a run can ask for a command in a container that you have stored. You are asked about every single one ([BACKENDS](BACKENDS.md)) |
 | `backend.ssh` | the same on another computer that you have stored. There a command can do what its user can do |
 | `browser.enabled` | gives the model the tool `browser`: it opens a web page, reads it and takes a picture of it. You are asked about each host, so only a run at which you sit has it ([BROWSER.md](BROWSER.md)) |
+| `tools.web` | gives the model the tool `web`: it reads a web page as text without a browser, and searches with the service that you have written down. You are asked about each host, so only a run at which you sit has it ([WEB.md](WEB.md)) |
 | `context.background_compaction` | writes the summary beside the conversation, so that you do not wait for it. You can type meanwhile |
 | `context.compaction` | makes room when the window of the model fills up. Without it a full window ends the run |
 | `context.evidence_lines` | shows the lines of a long output that matter, instead of its beginning and its end |

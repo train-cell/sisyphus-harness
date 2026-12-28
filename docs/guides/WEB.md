@@ -1,0 +1,60 @@
+# Web pages as text, and search
+
+A run can read a page of the internet as text and ask a search service. No browser starts for it. The tool is off until you switch it on (plan §7.2,
+decision D82).
+
+## Use it
+
+```
+sisyphus flags set tools.web on
+sisyphus run "Read https://example.org/guide and tell me what changed" -m accept-edits
+```
+
+The model has one tool then, `web`:
+
+- `read` gives the words of a page and where its links go, 12,000 letters at a time. The part that the page itself calls its main one comes first. Text,
+  JSON and XML come as they are. A PDF or a picture is refused with its kind.
+- `search` asks your search service for words, and gives the first ten results with their title, address and a few lines. It is there only when you have
+  set up a service.
+
+The scripts of a page do not run. A page that is made by its scripts comes back almost empty; the [browser of a run](BROWSER.md) can read it.
+
+With `tools.deferral` on, the tool is one line in the list until the model asks for it. With the switch off, nothing in what a model reads is different.
+
+**You are asked about each host, once in a run.** The question names the host with its port, and then the whole address, or the words of the search. A yes
+ends with the run. It counts for the browser too, and the browser's yes counts here, because the question is the same: whether this run may send something
+there. When a page has moved to another host, the run does not follow it. It gets the new address, and you are asked about that one.
+
+**Who does not have it:** a plan, an agent that another agent has asked, a member of a team, a trial, and every run at which nobody sits. With
+`--local-only` nobody has it either. The run says so in one line.
+
+## Your search service
+
+There is none by itself, and the harness proposes none. Write the address of a SearXNG that you run, or that you trust, into `config/search.json` of the
+app folder:
+
+```json
+{ "searxng": "http://127.0.0.1:8888" }
+```
+
+A project cannot write that file. The service may stand on this computer or in your network; that opens no page there. SearXNG answers a program only when
+`json` stands under `search.formats` in its settings. The words of a search are sent as a form, so they stand in no address.
+
+For a service that wants a key, connect its MCP server (`config/mcp.json`, [CLI.md](CLI.md)): the key stays with the kernel, and you are asked about its tools.
+
+## What a page cannot do
+
+- **It is reached through the door of the browser** (`packages/browser/src/door.ts`): the name is asked for once, every address behind it is judged, and the
+  connection goes to exactly that one. Pages on this computer and in your network stay closed until you open them in
+  [`config/browser.json`](BROWSER.md#pages-on-this-computer-or-in-your-network).
+- **It learns nothing about you.** The request has the address, the name of this program and the kinds of answer that it takes. No cookie, no page
+  before, no language.
+- **It cannot fill the memory or the time.** 4 MB of a page are read, also when it comes packed and unpacks to more, and 40 seconds are waited for.
+- **It gives no orders.** Its words come in the frame of every foreign text. What a page hides from the eye (`hidden`, `display:none`, a size of zero,
+  comments) is left out, because hidden words are the usual place for an order to a program. A page can still hide words with a style that stands
+  elsewhere in it, and then they do reach the model, in that frame.
+
+## What is not there
+
+- `robots.txt` is not asked for: you have said yes to the host.
+- Nothing is kept for another run. In one run the last four pages are kept, so that reading on asks for nothing again.

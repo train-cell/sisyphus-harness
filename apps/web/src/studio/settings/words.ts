@@ -288,6 +288,12 @@ export const useSettingsWords = wordsOf(
               "What a page asks for, to the hosts that you have allowed in that run and to nobody else. It has no cookies and no sign-in of yours, but an address that a model writes can have words of the run in it.",
             off: "Turn the switch off.",
           },
+          web_pages: {
+            title: "Web pages as text, and search",
+            sends:
+              "The address of a page, to the hosts that you have allowed in that run and to nobody else. It has no cookies and no sign-in of yours, but an address that a model writes can have words of the run in it. The words of a search go only to the service that you have written down yourself.",
+            off: "Turn the switch off.",
+          },
           other_computers: {
             title: "Commands on another computer",
             sends:
@@ -1366,6 +1372,12 @@ export const useSettingsWords = wordsOf(
             title: "Φυλλομετρητής μιας εκτέλεσης",
             sends:
               "Όσα ζητά μια σελίδα, μόνο προς τους διακομιστές που έχεις επιτρέψει σε εκείνη την εκτέλεση. Δεν έχει cookies ούτε συνδέσεις δικές σου, όμως μια διεύθυνση που γράφει το μοντέλο μπορεί να έχει μέσα λόγια της εκτέλεσης.",
+            off: "Κλείσε τον διακόπτη.",
+          },
+          web_pages: {
+            title: "Σελίδες του διαδικτύου ως κείμενο, και αναζήτηση",
+            sends:
+              "Τη διεύθυνση μιας σελίδας, μόνο προς τους διακομιστές που έχεις επιτρέψει σε εκείνη την εκτέλεση. Δεν έχει cookies ούτε συνδέσεις δικές σου, όμως μια διεύθυνση που γράφει το μοντέλο μπορεί να έχει μέσα λόγια της εκτέλεσης. Τα λόγια μιας αναζήτησης πάνε μόνο στην υπηρεσία που έχεις γράψει εσύ.",
             off: "Κλείσε τον διακόπτη.",
           },
           other_computers: {

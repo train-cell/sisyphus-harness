@@ -48,6 +48,10 @@ export const OWN_TOOL_FLAGS = {
     flag_id: "browser.enabled",
     what: "Gives the model the tool `browser` while you sit at the terminal: it opens web pages without a window, reads them and keeps pictures. You are asked about each host. A plan, a helper and a run in the background never have it",
   },
+  web: {
+    flag_id: "tools.web",
+    what: "Gives the model the tool `web` while you sit at the terminal: it reads a web page as text, and searches with the service that you have written into `config/search.json`. You are asked about each host. A plan, a helper and a run in the background never have it",
+  },
   helper: {
     flag_id: "tools.helper",
     what: "Gives the model the tool `helper`: another agent reads the project and answers one question. It changes nothing, and the run that asks pays for it, at most a quarter of what it has left",

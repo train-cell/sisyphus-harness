@@ -86,6 +86,15 @@ export const NETWORK_ROWS: readonly NetworkRow[] = [
     canBeOff: true,
   },
   {
+    // The same door and the same yes as the browser's. Of its own it has the search service of the person.
+    id: "web_pages",
+    files: ["packages/browser/src/reader.ts", "packages/cli/src/work/web.ts"],
+    setting: OWN_TOOL_FLAGS.web.flag_id,
+    default: "off",
+    reach: "allowed_hosts",
+    canBeOff: true,
+  },
+  {
     id: "other_computers",
     files: ["crates/harness-trust/src/sandbox/relay.rs"],
     setting: SSH_FLAG.flag_id,
@@ -218,6 +227,7 @@ export async function networkNow(
     radar_feeds: isOn(RADAR),
     // The switch opens no way yet: each host still waits for a yes in its run.
     browser: isOn(OWN_TOOL_FLAGS.browser.flag_id),
+    web_pages: isOn(OWN_TOOL_FLAGS.web.flag_id),
     // The same here: each command still waits for a yes, and without a stored computer there is none to reach.
     other_computers: isOn(SSH_FLAG.flag_id),
     local_api: isOn(GATEWAY_FLAGS.api.flag_id),

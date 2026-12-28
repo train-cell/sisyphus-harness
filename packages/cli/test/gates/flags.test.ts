@@ -47,7 +47,9 @@ import {
   KNOWN_FLAGS,
   storedFlags,
 } from "../../src/work/flags.ts";
+import { RunHosts } from "../../src/work/hosts.ts";
 import { OwnTools } from "../../src/work/own-tools.ts";
+import { RunWeb } from "../../src/work/web.ts";
 import { Workshop } from "../support/workshop.ts";
 
 const run = promisify(execFile);
@@ -172,6 +174,7 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
           ...{ folder: shop.at.home, allowed: NOTHING_ALLOWED, system: shop.at.system },
           projectId: "none",
         }),
+        web: new RunWeb({ allowed: NOTHING_ALLOWED, service: null, hosts: new RunHosts() }),
       }).tools.some((tool) => tool.name === name),
     ),
   ),

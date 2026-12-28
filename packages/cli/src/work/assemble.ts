@@ -99,6 +99,7 @@ import { runContext } from "./context.ts";
 import { outputFilters } from "./filters.ts";
 import { EVERY_MODEL, flagsFor, isOn, WHATSAPP } from "./flags.ts";
 import { FolderRules } from "./folder-rules.ts";
+import { RunHosts } from "./hosts.ts";
 import { inputCheck } from "./input-check.ts";
 import { scheduleDesk } from "./job-wish.ts";
 import { withLook } from "./look.ts";
@@ -114,6 +115,7 @@ import { SCRATCH, sweepScratch } from "./scratch.ts";
 import { AT_HOME, type Setup, setupOfRun } from "./story.ts";
 import { Triage } from "./triage.ts";
 import { usedIn } from "./used.ts";
+import { webOf } from "./web.ts";
 
 export interface WorkOptions {
   readonly appHome: string;
@@ -286,10 +288,11 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   };
   const person = new RunApprover({ ...options.asking, system, run, note, tell });
   const { reviewer, lineOf } = options;
-  const browser = await browserOf(
-    { appHome, contract, system, note, hasPerson: mayAllow(options.asking.sitting) },
-    (flag) => isOn(flag, model.info.id, rows),
-  );
+  const hosts = new RunHosts();
+  const around = { appHome, contract, note, hosts, hasPerson: mayAllow(options.asking.sitting) };
+  const isSwitchedOn = (flag: string) => isOn(flag, model.info.id, rows);
+  const browser = await browserOf({ ...around, system }, isSwitchedOn);
+  const web = await webOf(around, isSwitchedOn);
   const reviewed = reviewedBy(
     {
       ...{ appHome, system, run, rows, model, tell },
@@ -298,7 +301,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     },
     person,
   );
-  const approver = browser === null ? reviewed : oncePerHost(reviewed, browser);
+  const approver = browser === null && web === null ? reviewed : oncePerHost(reviewed, hosts);
 
   const registry = new ToolRegistry();
   const code = opened.add(await CodeIntel.connect({ appHome, run, kernel }), close);
@@ -325,7 +328,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const ownTools = opened.add(
     new OwnTools({
       ...{ appHome, modelId: model.info.id, isLocal: model.isLocal },
-      ...{ flags: isTrial ? [] : rows, system, helpers, browser },
+      ...{ flags: isTrial ? [] : rows, system, helpers, browser, web },
       // The contract says whether the run may, and it says so only for a run of a person (`begin`).
       calendar: contract.tool_classes.includes("cron")
         ? scheduleDesk({

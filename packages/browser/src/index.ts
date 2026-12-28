@@ -8,6 +8,14 @@ export {
   NOTHING_ALLOWED,
 } from "./policy.ts";
 export {
+  type Fetched,
+  type Moved,
+  PageReader,
+  ReaderError,
+  type ReaderOptions,
+  type ReaderProblem,
+} from "./reader.ts";
+export {
   BrowserError,
   type BrowserProblem,
   BrowserRun,
@@ -21,3 +29,4 @@ export {
   SIZES,
   type Size,
 } from "./run.ts";
+export { wordsOf } from "./words.ts";
