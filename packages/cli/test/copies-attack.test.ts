@@ -35,7 +35,7 @@ beforeEach(() => {
   mkdirSync(root);
   mkdirSync(join(home, "config"), { recursive: true });
   git("init", "--quiet", "-b", "main");
-  put(".gitignore", "node_modules\n.venv\ncache\n");
+  put(".gitignore", "node_modules\n.venv\ncache/\n");
   put("a.txt", "eins\n");
   commit();
 });
@@ -132,7 +132,7 @@ describe("what never goes into a copy", () => {
   });
 
   it("is a folder that the commit of the copy does not leave out, because all of it would be work there", async () => {
-    put(".gitignore", "node_modules\n.venv\ncache\nbuild/\n");
+    put(".gitignore", "node_modules\n.venv\ncache/\nbuild/\n");
     put("build/x.js", "1\n");
     put("cache/x", "1\n");
     put('strange "one"\n/cache/x', "1\n");
@@ -166,6 +166,7 @@ describe("what names the project itself", () => {
     put(`${inPackages}/__editable__.one.pth`, `${root}/src\n${root}-two/src\n${root}\n`);
     put(`${inPackages}/__editable___one_finder.py`, `MAPPING = {'one': '${root}/src/one'}\n`);
     put(`${inPackages}/one/words.py`, `WHERE = "${root}/src"\n`);
+    put("node_modules/four/bin/run", `#!${root}/tool\n`);
     await setCopies(home, root, ["node_modules", ".venv"], process.env);
     const { notes, folder, at } = await made();
     expect(notes).toEqual([]);
@@ -181,9 +182,18 @@ describe("what names the project itself", () => {
     );
     expect(read(`${inPackages}/__editable___one_finder.py`)).toContain(`'${folder}/src/one'`);
     // The words of a package are its own.
+    expect(read("node_modules/four/bin/run")).toBe(`#!${root}/tool\n`);
     expect(read(`${inPackages}/one/words.py`)).toBe(`WHERE = "${root}/src"\n`);
     expect(readFileSync(join(root, ".venv/bin/pytest"), "utf8")).toContain(`#!${root}/.venv`);
   });
+});
+
+it("a file that the commit has keeps its words, also when they name the project", async () => {
+  const copy = join(base, "copy");
+  put(".venv/pyvenv.cfg", `home = ${root}/python\n`);
+  putAt(join(copy, ".venv/pyvenv.cfg"), `home = ${root}/other\n`);
+  expect(await bringInto(root, copy, [".venv"])).toEqual([]);
+  expect(readFileSync(join(copy, ".venv/pyvenv.cfg"), "utf8")).toBe(`home = ${root}/other\n`);
 });
 
 describe("the file of the names", () => {
@@ -210,7 +220,8 @@ describe("work in a place that was brought", () => {
       if (name !== "one" && name !== "two") putAt(join(copy, `cache/${name}`), "1\n");
     }
     writeFileSync(join(copy, "cache/four"), "2\n");
-    symlinkSync("/dev", join(copy, "cache/one"));
+    // As long as the file was.
+    symlinkSync("/x", join(copy, "cache/one"));
     mkdirSync(join(copy, "cache/two"));
     const names = ["one", "two", "three", "four"].map((name) => `cache/${name}`);
     expect(await madeIn(root, copy, names, names)).toEqual([
