@@ -497,6 +497,30 @@ mod tests {
         );
     }
 
+    /// The list is as long as the kernel allows for its own requests, and what is not counted can be settled and begun like the others.
+    #[test]
+    fn the_list_of_requests_has_an_end_for_one_run_and_for_all() {
+        let flights = Flights::default();
+        for (run, entry) in (0..20).flat_map(|run| (0..20).map(move |entry| (run, entry))) {
+            let (run_id, entry_id) = (format!("run-{run}"), format!("entry-{run}-{entry}"));
+            let whose = (run_id.as_str(), 1);
+            assert!(
+                flights
+                    .sent_by_run(whose, &entry_id, "here", || Ok(true))
+                    .unwrap()
+            );
+            assert_eq!(flights.begun_by_run(whose, &entry_id), run < 8 && entry < 8);
+            if (run, entry) == (0, 19) {
+                assert_eq!(flights.now()["here"].open, MOST_OF_RUN);
+            }
+        }
+        let all = Load {
+            open: MOST,
+            waiting: 0,
+        };
+        assert_eq!(flights.now()["here"], all);
+    }
+
     /// The ledger has one connection for reading. While a long page is read, the look of the server waits for it, and nobody else may wait for
     /// the look: not a settlement, not a new request, and not the monitor.
     #[test]

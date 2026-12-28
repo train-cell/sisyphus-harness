@@ -154,6 +154,7 @@ fn a_pattern_opens_nothing_that_its_names_would_not() {
         "git show names/*",
         // A program whose name nobody knows.
         "c?t README.md",
+        "$'cat' README.md",
         "./c* README.md",
     ] {
         let found = shell(&engine, text);
@@ -202,6 +203,7 @@ fn a_range_that_shells_read_differently_can_be_any_letter() {
     for text in [
         "cat .en[a-Z]",
         "cat .en[é-z]",
+        "cat .en[z-a]",
         "cat .e[a-Z][a-Z]",
         "cat keys/server.p[a-Z]m",
         "cat docs/id[!-0]rsa",
@@ -295,6 +297,7 @@ fn an_address_and_the_value_of_an_option_can_be_a_file() {
         "cat docs://../.env",
         "grep -e --include .env",
         "grep -- --include .env",
+        "grep -- x --include .env",
         "grep -rne --exclude .env",
         "grep --regexp --exclude-dir .env",
         "grep -r --exclude --include .env src",
