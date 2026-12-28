@@ -972,6 +972,7 @@ the model that its server gave.
 `parallelism` says how many calls of one answer may run at the same time (1 to 8). Only calls that read anything run side by side; a call
 that changes something waits for everything before it, and a read after it waits for the change. A call that hangs ends at its own time
 limit, and a cancel or the end of the budget starts none of the calls that have not begun yet.
+`retry` says when a refused request is sent again, and `output_limits.max_tool_output_bytes` how much of a tool result the model reads at once.
 
 <!-- check: schema ModelProfile -->
 ```json profiles/qwen3-coder.json
