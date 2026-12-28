@@ -213,10 +213,14 @@ def step_lint_python(context: Context) -> Outcome:
     return command(context, "lint-python", tool("ruff", "check", "."))
 
 
-def step_types_python(context: Context) -> Outcome:
+def python_type_commands() -> list[list[str]]:
     # The files of the release are no package: they run from their own folder, with its own path.
     release = tool("mypy", "--config-file", "packaging/mypy.ini", "packaging")
-    return in_order(context, "types-python", tool("mypy", "python", "scripts"), release)
+    return [tool("mypy", "python", "scripts", "docs/guides/check"), release]
+
+
+def step_types_python(context: Context) -> Outcome:
+    return in_order(context, "types-python", *python_type_commands())
 
 
 def step_types_typescript(context: Context) -> Outcome:

@@ -232,6 +232,15 @@ def test_the_guides_wait_for_the_program_and_run_in_the_full_check_only() -> Non
     assert step.full_only and step.language is None and "build-rust" in step.needs
 
 
+def test_the_types_check_of_python_reads_the_check_of_the_guides_and_the_release() -> None:
+    """mypy reads the scripts, the check of the guides and the release, each of them by its own path:
+    a step that names only the older folders lets a type error in the other two pass."""
+    commands = steps.python_type_commands()
+    assert any("docs/guides/check" in command for command in commands)
+    assert any("scripts" in command for command in commands)
+    assert any(command[-1] == "packaging" for command in commands)
+
+
 def test_a_frozen_suite_without_its_checksums_is_checked(tmp_path: Path) -> None:
     (tmp_path / "evals/frozen").mkdir(parents=True)
     step = next(item for item in steps.STEPS if item.name == "frozen-suite")
