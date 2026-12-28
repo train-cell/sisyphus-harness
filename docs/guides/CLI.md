@@ -173,6 +173,8 @@ not on the list of known harmless ones is asked about, and key files stay closed
 **Tools.** `--tools read,bash` gives the model only these of `read`, `edit`, `write`, `bash` and `search`, and no MCP server.
 `search` is all that asks about the whole project, such as `code_search`. With `--tools none` it can only answer. That takes away and never adds: a mode that changes no files does not change them with `--tools edit` either.
 
+A server's resources and prompts are never offered to a model as tools. A person names a resource with `@server:address` and gets its text, marked as text from outside, cut to the output limit and without credentials. `/server:prompt key=value` starts a prompt the same way. In this build the message line does not call these yet, and `/mcp` and `servers` are not there either (traces M1.5-R37 and M8.2-R43).
+
 Beside a plan stands what it and the work after it may use. It is an estimate: the middle of what the newest runs that succeeded in this
 project have used, with the least and the most. Without such a run there is none. Then it says what is missing: files that the goal
 names and that are not there, a way to test the project, a commit. With `--json` both are in the field `plan`.

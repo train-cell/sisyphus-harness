@@ -7,6 +7,8 @@ import {
   type Judges,
   mayHappen,
   mayStartOutside,
+  type Outcome,
+  oneLine,
   ToolError,
   type ToolRegistry,
 } from "@harness/tools";
@@ -14,12 +16,23 @@ import { type ConnectionPlace, McpConnection } from "./connection.ts";
 import { wordsOf } from "./errors.ts";
 import type { ProgramEnd } from "./program.ts";
 import {
+  contentsText,
+  fromOutside,
+  LINE,
+  type ListedMessage,
+  type ListedPrompt,
+  listing,
+  messagesText,
+  promptLine,
+  resourceLine,
+} from "./reading.ts";
+import {
   checkSettings,
   type ProgramSettings,
   requestFor,
   type ServerSettings,
 } from "./settings.ts";
-import { type Refused, sourceOf, toolsOf } from "./tools.ts";
+import { failed, type Refused, sourceOf, toolsOf } from "./tools.ts";
 
 export interface McpServersOptions extends Judges {
   readonly servers: readonly ServerSettings[];
@@ -31,12 +44,16 @@ export interface McpServersOptions extends Judges {
 
 export interface ServerStatus {
   readonly name: string;
-  /** `waiting`: it was not started yet. `idle`: it has ended and starts again with the next call. */
-  readonly state: "waiting" | "ready" | "idle" | "failed" | "closed";
+  /** `waiting`: it was not started yet. `idle`: it has ended and starts again with the next call. `off`: switched off for this run. */
+  readonly state: "waiting" | "ready" | "idle" | "failed" | "closed" | "off";
   readonly tools: readonly string[];
   readonly refused: readonly Refused[];
   /** Why it has failed, in words for a person. */
   readonly problem: string | null;
+  /** Off only when the person switched it off for this run. */
+  readonly on: boolean;
+  /** What the server said in its start that it offers beside its tools. */
+  readonly offers: { readonly resources: boolean; readonly prompts: boolean };
 }
 
 interface Server {
@@ -44,6 +61,8 @@ interface Server {
   refused: readonly Refused[];
   problem: string | null;
   hasBegun: boolean;
+  /** Switched off for this run: it is not started, and its tools are not on the shelf. */
+  off: boolean;
 }
 
 export class McpServers {
@@ -80,6 +99,7 @@ export class McpServers {
         refused: [],
         problem: null,
         hasBegun: false,
+        off: false,
       };
       return server;
     });
@@ -89,6 +109,7 @@ export class McpServers {
   async start(signal: AbortSignal): Promise<readonly ServerStatus[]> {
     await Promise.all(
       this.#servers.map(async (server) => {
+        if (server.off) return;
         try {
           await this.#start(server, signal);
           server.problem = null;
@@ -100,7 +121,11 @@ export class McpServers {
     return this.status();
   }
 
-  async #start({ connection }: Server, signal: AbortSignal): Promise<void> {
+  async #start(server: Server, signal: AbortSignal): Promise<void> {
+    const { connection } = server;
+    if (server.off) {
+      throw new ToolError("ERR_MCP_OFF", "it is off for this run. Switch it on first", "none");
+    }
     if (!this.#options.contract.tool_classes.includes("mcp")) {
       throw new ToolError(
         "ERR_TOOL_UNAVAILABLE",
@@ -129,20 +154,219 @@ export class McpServers {
   }
 
   status(): readonly ServerStatus[] {
-    return this.#servers.map(({ connection, refused, problem, hasBegun }) => {
+    return this.#servers.map((server) => {
+      const { connection, refused, problem, hasBegun, off } = server;
       const { name } = connection.settings;
       const tools = this.#options.registry.of(sourceOf(name)).map((tool) => tool.name);
       const state = this.#closed
         ? "closed"
-        : connection.isOpen
-          ? "ready"
-          : problem !== null
-            ? "failed"
-            : hasBegun
-              ? "idle"
-              : "waiting";
-      return { name, state, tools, refused, problem: problem ?? connection.trouble };
+        : off
+          ? "off"
+          : connection.isOpen
+            ? "ready"
+            : problem !== null
+              ? "failed"
+              : hasBegun
+                ? "idle"
+                : "waiting";
+      const offers = {
+        resources: connection.offers("resources"),
+        prompts: connection.offers("prompts"),
+      };
+      return {
+        name,
+        state,
+        tools,
+        refused,
+        problem: problem ?? connection.trouble,
+        on: !off,
+        offers,
+      };
     });
+  }
+
+  /**
+   * Switches a server on or off for this run. Off: it is ended, its tools leave the shelf, and nothing is asked of it. On: it is
+   * started again, which asks again, as every start does.
+   */
+  async setOn(
+    name: string,
+    on: boolean,
+    signal: AbortSignal = new AbortController().signal,
+  ): Promise<Outcome> {
+    const server = this.#find(name);
+    if (server === undefined) return unknownServer(name);
+    if (!on) {
+      server.off = true;
+      this.#options.registry.remove(sourceOf(name));
+      await server.connection.pause();
+      return { ok: true, text: `${name} is off for this run`, effect: "none" };
+    }
+    server.off = false;
+    try {
+      await this.#start(server, signal);
+      server.problem = null;
+    } catch (error) {
+      server.problem = `${codeIn(error)}: ${wordsOf(error)}`;
+      return { ok: false, code: codeIn(error), text: `${name}: ${wordsOf(error)}`, effect: "none" };
+    }
+    return { ok: true, text: `${name} is on for this run`, effect: "none" };
+  }
+
+  /** Whether a server answers, asked now. The answer is not a tool and changes nothing on the server. */
+  check(name: string, signal: AbortSignal): Promise<Outcome> {
+    return this.#attend(name, null, signal, async (connection) => {
+      const end = await connection.ping(signal);
+      if (end.kind === "failed") return failed(end, connection, false);
+      return { ok: true, text: `${name} answers`, effect: "none" };
+    });
+  }
+
+  /** Begins a server again after it has ended. It is asked for again, as every start is. */
+  async again(name: string, signal: AbortSignal): Promise<Outcome> {
+    const server = this.#find(name);
+    if (server === undefined) return unknownServer(name);
+    if (server.off) {
+      return {
+        ok: false,
+        code: "ERR_MCP_OFF",
+        text: `${name} is off for this run. Switch it on first`,
+        effect: "none",
+      };
+    }
+    server.connection.begin();
+    try {
+      await this.#start(server, signal);
+      server.problem = null;
+    } catch (error) {
+      server.problem = `${codeIn(error)}: ${wordsOf(error)}`;
+      return { ok: false, code: codeIn(error), text: `${name}: ${wordsOf(error)}`, effect: "none" };
+    }
+    return { ok: true, text: `${name} is ready again`, effect: "none" };
+  }
+
+  #find(name: string): Server | undefined {
+    return this.#servers.find(({ connection }) => connection.settings.name === name);
+  }
+
+  /**
+   * The resources of a server that offers them, one line each. Asked for only when somebody asks, so that no request to a model
+   * grows by them. Nothing here is a tool, and nothing is shown to a model.
+   */
+  resources(name: string, signal: AbortSignal): Promise<Outcome> {
+    return this.#reading(name, "resources", signal, async (connection) => {
+      const end = await connection.exchange(
+        (client, options) => client.listResources(options),
+        signal,
+      );
+      if (end.kind === "failed") return failed(end, connection, false);
+      return {
+        ok: true,
+        text: listing(end.result.map(resourceLine), "no resources"),
+        effect: "none",
+      };
+    });
+  }
+
+  /** The text of one resource, as text from outside: marked, bounded, and without credentials. Changes nothing on the server. */
+  readResource(name: string, uri: string, signal: AbortSignal): Promise<Outcome> {
+    return this.#reading(name, "resources", signal, async (connection) => {
+      const end = await connection.exchange(
+        (client, options) => client.readResource(uri, options),
+        signal,
+      );
+      if (end.kind === "failed") return failed(end, connection, false);
+      const body = contentsText(end.result.contents);
+      const text = fromOutside(
+        name,
+        `resource ${oneLine(uri, LINE)}`,
+        body,
+        connection.limits.outputBytes,
+      );
+      return { ok: true, text, effect: "none" };
+    });
+  }
+
+  /** The prompts of a server that offers them, one line each, with the arguments that they take. */
+  prompts(name: string, signal: AbortSignal): Promise<Outcome> {
+    return this.#reading(name, "prompts", signal, async (connection) => {
+      const end = await connection.exchange(
+        (client, options) =>
+          client.request<{ prompts: ListedPrompt[] }>("prompts/list", {}, options),
+        signal,
+      );
+      if (end.kind === "failed") return failed(end, connection, false);
+      const lines = end.result.prompts.map(promptLine);
+      return { ok: true, text: listing(lines, "no prompts"), effect: "none" };
+    });
+  }
+
+  /**
+   * The messages of a prompt that a person starts, with its arguments. The arguments are text. A missing one is for the
+   * server to refuse.
+   */
+  prompt(
+    name: string,
+    prompt: string,
+    args: { readonly [argument: string]: string },
+    signal: AbortSignal,
+  ): Promise<Outcome> {
+    return this.#reading(name, "prompts", signal, async (connection) => {
+      const end = await connection.exchange(
+        (client, options) =>
+          client.request<{ messages: ListedMessage[] }>(
+            "prompts/get",
+            { name: prompt, arguments: { ...args } },
+            options,
+          ),
+        signal,
+      );
+      if (end.kind === "failed") return failed(end, connection, false);
+      const body = messagesText(end.result.messages);
+      const text = fromOutside(
+        name,
+        `prompt ${oneLine(prompt, 100)}`,
+        body,
+        connection.limits.outputBytes,
+      );
+      return { ok: true, text, effect: "none" };
+    });
+  }
+
+  /** Starts the server if it is needed, then does the work. With `kind`, only when the server offers that. */
+  #reading(
+    name: string,
+    kind: "resources" | "prompts",
+    signal: AbortSignal,
+    work: (connection: McpConnection) => Promise<Outcome>,
+  ): Promise<Outcome> {
+    return this.#attend(name, kind, signal, work);
+  }
+
+  async #attend(
+    name: string,
+    kind: "resources" | "prompts" | null,
+    signal: AbortSignal,
+    work: (connection: McpConnection) => Promise<Outcome>,
+  ): Promise<Outcome> {
+    const server = this.#find(name);
+    if (server === undefined) return unknownServer(name);
+    try {
+      await this.#start(server, signal);
+      server.problem = null;
+    } catch (error) {
+      server.problem = `${codeIn(error)}: ${wordsOf(error)}`;
+      return { ok: false, code: codeIn(error), text: `${name}: ${wordsOf(error)}`, effect: "none" };
+    }
+    if (kind !== null && !server.connection.offers(kind)) {
+      return {
+        ok: false,
+        code: "ERR_MCP_UNOFFERED",
+        text: `the server ${name} does not offer ${kind}`,
+        effect: "none",
+      };
+    }
+    return work(server.connection);
   }
 
   /** Ends every server and takes its tools from the shelf. Says for each program whether it has ended. */
@@ -159,6 +383,15 @@ export class McpServers {
     }
     return new Map(ends);
   }
+}
+
+function unknownServer(name: string): Outcome {
+  return {
+    ok: false,
+    code: "ERR_MCP_UNKNOWN",
+    text: `there is no MCP server named ${oneLine(name, 100)}`,
+    effect: "none",
+  };
 }
 
 /** Everything that a person has to know before a program runs with their own rights. */

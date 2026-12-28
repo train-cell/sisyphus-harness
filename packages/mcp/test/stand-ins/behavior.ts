@@ -47,7 +47,32 @@ export interface Behavior {
   readonly lastWords?: string;
   /** Lists of tools in place of the usual ones, with whatever a server can write into them. */
   readonly tools?: readonly object[];
+  /** What the server offers beside its tools. Without it, both: resources and prompts. */
+  readonly offers?: readonly ("resources" | "prompts")[];
 }
+
+/** Resources of the stand-ins: their list, and the text that each one has when it is read. */
+export const RESOURCES: readonly object[] = [
+  { uri: "demo://notes", name: "notes", mimeType: "text/plain", description: "Σημειώσεις. Notes." },
+  { uri: "demo://config", name: "config", mimeType: "text/plain" },
+  { uri: "demo://long", name: "long", mimeType: "text/plain", description: "A long one." },
+];
+
+export const RESOURCE_TEXTS: Readonly<Record<string, string>> = {
+  "demo://notes": "Καλημέρα\nsecond line",
+  // A word that a credential has in front of it. The text is made of pieces, so that no secret stands in the file.
+  "demo://config": ["auth:", "Bearer", "abcd".repeat(4)].join(" "),
+  "demo://long": "abc ".repeat(400),
+};
+
+/** Prompts of the stand-ins: their list. `review` needs the argument `code`. */
+export const PROMPTS: readonly object[] = [
+  {
+    name: "review",
+    description: "Asks for a review. Asks for a review of some code.",
+    arguments: [{ name: "code", description: "The code", required: true }],
+  },
+];
 
 /** No stand-in outlives its test for long, whatever happens to the test. */
 export function endByItself(): void {
