@@ -65,7 +65,12 @@ export function phoneRoutes(app: App, server: Server): void {
       utc === null || utc === undefined ? Number.POSITIVE_INFINITY : Date.parse(utc);
     on.sort((a, b) => timeOf(a.next_run_utc) - timeOf(b.next_run_utc));
     const status: PhoneStatus = {
-      away: away && { is_on: away.is_on, until_utc: away.until_utc },
+      away: away && {
+        is_on: away.is_on,
+        until_utc: away.until_utc,
+        keeps_awake: away.keeps_awake,
+        may_run: away.may_run,
+      },
       switches: switches && {
         evolution_enabled: switches.evolution_enabled,
         growth_enabled: switches.growth_enabled,
@@ -98,7 +103,10 @@ export function phoneRoutes(app: App, server: Server): void {
       input.commandId,
       { act: "phone-away", enabled },
       "asks",
-      () => switchAway(session, input.commandId, enabled),
+      () => {
+        const press = () => switchAway(session, input.commandId, enabled);
+        return enabled ? server.awayTurns.run(press) : press();
+      },
     );
     return answer(c, done);
   });
@@ -164,7 +172,10 @@ async function oneAtOnce<T>(
   }
 }
 
-/** The mode gives no right to anything. One that is on already is what the person chose, a longer time or other work, and it stays. */
+/**
+ * The mode gives no right to anything. One that is on already is what the person chose, a longer time or other work, and it stays. The page of
+ * the computer waits for its turn (`awayTurns`); a terminal or the chat that turns it on between this look and the change is still written over.
+ */
 async function switchAway(
   { kernel: line }: Session,
   command_id: string,

@@ -5,6 +5,7 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { batteryOf, homeWithBattery } from "../../cli/test/support/battery.ts";
+import { kernelHome } from "../../runtime/test/support/kernel-run.ts";
 import type { WebServer } from "../src/server.ts";
 import type { PhoneAway, PhoneStatus } from "../src/wire.ts";
 import { Phone, type TestCertificate, testCertificate, typeWords } from "./support/home.ts";
@@ -57,9 +58,12 @@ describe("away mode from a phone", () => {
     expect(until).toBeGreaterThanOrEqual(before + 10 * HOUR);
     expect(until).toBeLessThanOrEqual(Date.now() + 10 * HOUR);
     expect(said).toMatchObject({ may_run: ["cron"], max_tokens: null, max_cost_usd: null });
+    // What away mode does not do here is for the page to say, as the chat says it: a computer that is not kept awake, and work that may not begin.
     expect((await reader.read<PhoneStatus>("/mobile/status")).away).toEqual({
       is_on: true,
       until_utc: said.until_utc,
+      keeps_awake: true,
+      may_run: ["cron"],
     });
     const off = dataOf<PhoneAway>(await press(acting, false));
     expect(off).toEqual({ is_on: false, until_utc: null, refused: null });
@@ -73,6 +77,26 @@ describe("away mode from a phone", () => {
     const chosen = await kernelSays();
     expect(dataOf<PhoneAway>(await press(acting, true)).until_utc).toBe(chosen.until_utc);
     expect(await kernelSays()).toEqual(chosen);
+  });
+
+  it("leaves the choice of the computer also when both are pressed at the same moment", async () => {
+    const lost: unknown[] = [];
+    for (let round = 0; round < 40; round += 1) {
+      await lab.at.owner.call("kernel.away_mode_set", { until_utc: null });
+      const until_utc = new Date(Date.now() + 30 * HOUR).toISOString();
+      const mine = { until_utc, reason: "at work", may_run: ["cron", "trials"], max_cost_usd: 2 };
+      const presses = press(acting, true);
+      // The phone needs a moment longer, so the computer comes a little later each time, and meets each of its steps.
+      await new Promise((done) => setTimeout(done, round / 2));
+      const [studioSaid, phoneSaid] = await Promise.all([
+        studio.post("/away", { command_id: command(), enabled: true, ...mine }),
+        presses,
+      ]);
+      expect([studioSaid.status, phoneSaid.status]).toEqual([200, 200]);
+      const { max_cost_usd, may_run } = await kernelSays();
+      if (max_cost_usd !== 2) lost.push({ round, max_cost_usd, may_run });
+    }
+    expect(lost).toEqual([]);
   });
 
   it("does it once for one press, also when the phone sends it again", async () => {
@@ -137,5 +161,35 @@ describe("the program that begins the jobs", () => {
       await lab.at.system.call("guards.release_lock", lock);
     }
     expect(await programOf()).toBe(false);
+  });
+});
+
+/** The last one of this file: its home closes every server that the file has opened. */
+describe("a kernel that is gone", () => {
+  it("is no off and no on: the press fails, the page hears that nobody knows, and the next kernel has the mode off", async () => {
+    // The right of a phone to act has a mark of the kernel, and the next kernel knows it only by a key that was kept.
+    const other = Lab.in(await kernelHome({ keepsSecrets: true }));
+    try {
+      const { cert, key } = certificate;
+      const home = { address: "127.0.0.1", port: 0, cert, key };
+      const its = await other.serve({ home });
+      const made = await (await Browser.signIn(its)).post("/devices/pair", {
+        acts_for_owner: true,
+      });
+      const { words } = dataOf<{ words: string }>(made);
+      const phone = new Phone(its, certificate, await typeWords(its, certificate, words));
+      const name = command();
+      expect(dataOf<PhoneAway>(await press(phone, true)).is_on).toBe(true);
+      await other.crash();
+      const failed = await press(phone, false, name);
+      expect([503, 504], failed.text).toContain(failed.status);
+      await other.start();
+      expect((await phone.read<PhoneStatus>("/mobile/status")).away?.is_on).toBe(false);
+      // The same press once more is done now, and a new one begins the mode again.
+      expect(dataOf<PhoneAway>(await press(phone, false, name)).is_on).toBe(false);
+      expect(dataOf<PhoneAway>(await press(phone, true)).is_on).toBe(true);
+    } finally {
+      await other.close();
+    }
   });
 });

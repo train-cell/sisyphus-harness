@@ -12,7 +12,7 @@ import { proposeJobOf, saveJobOf } from "../../../packages/cli/src/work/jobs.ts"
 import { batteryOf, homeWithBattery } from "../../../packages/cli/test/support/battery.ts";
 import { SystemClock } from "../../../packages/cron/src/index.ts";
 import { expect, fitsIn, isAccessible, prefers, test } from "./support/pages.ts";
-import { phoneIn } from "./support/phone.ts";
+import { phoneIn, smallControls } from "./support/phone.ts";
 
 const IN_TIME = { timeout: 20_000 };
 type Site = NonNullable<Lab["ports"]["site"]>;
@@ -114,6 +114,8 @@ test.describe("the status on a phone", () => {
     expect((await studio.post("/away", away)).status).toBe(200);
     await expect(block(phone, "Away mode")).toContainText(/On, until \d/, IN_TIME);
     await expect(phone.getByText("At the doctor")).toHaveCount(0);
+    // The kernel of this home knows no program that keeps the computer awake, as on Linux.
+    await expect(block(phone, "Away mode")).toContainText("The computer is not kept awake");
     await phone.close();
   });
 
@@ -340,13 +342,96 @@ test.describe("the switch of away mode on a phone", () => {
     await phone.getByRole("button", { name: "Ελληνικά" }).click();
     await card(phone).getByRole("button", { name: "Άνοιξέ την για δέκα ώρες" }).click();
     await expect(card(phone).getByRole("status")).toHaveText(
-      "Η λειτουργία απουσίας είναι ανοικτή.",
+      "Η λειτουργία απουσίας είναι ανοιχτή.",
       IN_TIME,
     );
     await card(phone).getByRole("button", { name: "Κλείσε την", exact: true }).click();
     await expect(card(phone)).toContainText("Ο υπολογιστής μπορεί τότε να κοιμηθεί.");
     await isAccessible(phone);
     await fitsIn(phone);
+    await phone.close();
+  });
+
+  test("keeps the place of the keyboard, and its words never say something else than the state above them", async ({
+    context,
+  }) => {
+    const phone = await opened(context, "Keys phone");
+    const box = card(phone);
+    const on = box.getByRole("button", { name: "Turn it on for ten hours" });
+    await on.focus();
+    await phone.keyboard.press("Enter");
+    await expect(box.getByRole("status")).toHaveText("Away mode is on.", IN_TIME);
+    await expect(box.getByRole("button", { name: "Turn it off", exact: true })).toBeFocused();
+    // Somebody ends it at the computer. What the press has said is over then.
+    await lab.at.owner.call("kernel.away_mode_set", { until_utc: null });
+    await expect(on).toBeVisible(IN_TIME);
+    await expect(box.getByRole("status")).toHaveText("");
+    // The question was about a mode that is over, so it does not stand there by itself when another one begins.
+    const later = { until_utc: new Date(Date.now() + 3_600_000).toISOString(), may_run: [] };
+    await on.click();
+    await box.getByRole("button", { name: "Turn it off", exact: true }).click(IN_TIME);
+    await lab.at.owner.call("kernel.away_mode_set", { until_utc: null });
+    await expect(on).toBeVisible(IN_TIME);
+    await lab.at.owner.call("kernel.away_mode_set", later);
+    await expect(box.getByRole("button", { name: "Turn it off", exact: true })).toBeVisible(
+      IN_TIME,
+    );
+    // The person has chosen at the computer that nothing begins. The phone does not let anybody believe something else.
+    await expect(box).toContainText("Your scheduled jobs wait meanwhile");
+    await phone.close();
+  });
+
+  test("says that no job begins without the lasting program, and that the mode can end before its time then", async ({
+    context,
+  }) => {
+    const phone = await opened(context, "Honest phone");
+    const box = card(phone);
+    await expect(box).toContainText("away mode can end before its time: daemon start");
+    await box.getByRole("button", { name: "Turn it on for ten hours" }).click();
+    await expect(box).toContainText(/On, until \d/, IN_TIME);
+    await expect(box).toContainText("no scheduled job begins");
+    await expect(box).not.toContainText("The computer is not kept awake");
+    const lock = { locks: [{ kind: "resource" as const, name: "daemon" }], owner: "the-program" };
+    await lab.at.system.call("guards.acquire_lock", { ...lock, wait_ms: 0 });
+    try {
+      await expect(box).not.toContainText("daemon start", IN_TIME);
+    } finally {
+      await lab.at.system.call("guards.release_lock", lock);
+    }
+    await phone.close();
+  });
+
+  test("fits 320 pixels with text at 200 percent in Greek, and no word of a button is torn", async ({
+    context,
+  }) => {
+    const phone = await opened(context, "Large phone");
+    await phone.setViewportSize({ width: 320, height: 640 });
+    await phone.getByRole("button", { name: "Ελληνικά" }).click();
+    await phone.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+    const whole = async () => {
+      await fitsIn(phone);
+      expect(await smallControls(phone)).toEqual([]);
+      const torn = await card(phone).evaluate((box) =>
+        [...box.querySelectorAll("button")].flatMap((button) => {
+          const node = button.firstChild as Text;
+          return [...node.data.matchAll(/\S+/g)].flatMap((word) => {
+            const range = document.createRange();
+            range.setStart(node, word.index);
+            range.setEnd(node, word.index + word[0].length);
+            return range.getClientRects().length > 1 ? [word[0]] : [];
+          });
+        }),
+      );
+      expect(torn).toEqual([]);
+      await isAccessible(phone);
+    };
+    await whole();
+    await card(phone).getByRole("button", { name: "Άνοιξέ την για δέκα ώρες" }).click();
+    await card(phone).getByRole("button", { name: "Κλείσε την", exact: true }).click(IN_TIME);
+    await expect(card(phone).getByRole("button", { name: "Άφησέ την ανοιχτή" })).toBeFocused();
+    await whole();
     await phone.close();
   });
 });

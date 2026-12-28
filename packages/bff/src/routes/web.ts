@@ -11,6 +11,7 @@ import { type BodyLimits, bodyOf, commandIn, type Fields, numberIn } from "../bo
 import type { Cleaner } from "../clean.ts";
 import type { Commands } from "../commands.ts";
 import { ApiError, apiErrorOf, badRequest } from "../errors.ts";
+import type { InTurn } from "../in-turn.ts";
 import { BODY_MS, LARGE_BODY_MS, LIMITS, type Limits } from "../limits.ts";
 import type { Metrics } from "../metrics.ts";
 import { reasonOf, stillPaired } from "../paired.ts";
@@ -32,6 +33,8 @@ export interface Server {
   readonly cleaner: Cleaner;
   readonly sessions: Sessions;
   readonly commands: Commands;
+  /** Whoever turns away mode on here does it alone: a phone leaves a mode that is on as it is, and has to look first. */
+  readonly awayTurns: InTurn;
   readonly places: Places;
   /** The name of the cookie. It has the port in it, because browsers send a cookie to every port of a host. */
   readonly cookie: () => string;
