@@ -21,6 +21,7 @@ BASE = {
     "docs/guides/check/run.py": 0,
     "evals/frozen/FROZEN.sha256": 0,
     "packages/context/src/share.ts": 0,
+    "packaging/tests/test_archive.py": 0,
     "python/harness_memory/__init__.py": 0,
     "python/tests/harness_memory/test_a.py": 0,
     "scripts/harness_dev/check.py": 0,
@@ -68,6 +69,12 @@ def test_what_a_right_change_brings_has_its_place(path: str) -> None:
         ("packages/context/vitest.config.mts", "settings of a tool"),
         ("python/harness_memory/pyproject.toml", "settings of a tool"),
         ("packages/context/src/most.test.ts", "no program of the tests looks there"),
+        # Only the full check runs these. A change could weaken one, and nobody here would say it.
+        ("packaging/tests/test_archive.py", "is among tests that only the full check runs"),
+        ("packaging/tests/conftest_archive.py", "is among tests that only the full check runs"),
+        ("Packaging/Tests/test_new.py", "is among tests that only the full check runs"),
+        ("docs/guides/check/tests/test_words.py", "is among tests that only the full check runs"),
+        ("apps/desktop/core/tests/lock.rs", "is among tests that only the full check runs"),
         ("python/sitecustomize.py", "is a new name in python/"),
         ("python/json/__init__.py", "is a new name in python/"),
         ("json.py", "is a new name in the top folder"),
@@ -94,9 +101,11 @@ def test_never_a_file_that_a_tool_loads_by_its_place(path: str, words: str) -> N
     said = why(path)
     assert all(one.startswith(path) for one in said)
     assert any(words in one for one in said)
-    # A change may take such a file away.
+    # A change may take such a file away, but no test that nobody here asks.
     if path.startswith("crates/"):
         assert misplaced({path: None}, BASE) == []
+    if "only the full check" in words:
+        assert misplaced({path: None}, BASE) == said
 
 
 def test_never_a_new_name_where_the_tests_or_the_types_look_first() -> None:

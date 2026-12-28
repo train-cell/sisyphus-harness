@@ -13,7 +13,7 @@ import tomllib
 from collections.abc import Collection, Iterator
 from typing import Any, Final
 
-from harness_eval.core.room import CALLED_A_TEST, PROOF, Change, is_a_measure
+from harness_eval.core.room import CALLED_A_TEST, PROOF, Change, is_a_measure, is_elsewhere
 from harness_eval.core.steps import GENERATED
 
 # No change of the code has a file in the folders of the tools: no step reads one, and no person.
@@ -42,6 +42,8 @@ def _by_name(change: Change, base: Collection[str]) -> Iterator[str]:
             yield f"{path} is written by a build"
         elif is_a_measure(plain):
             yield f"{path} belongs to what a change is measured with"
+        elif is_elsewhere(plain):
+            yield f"{path} is among tests that only the full check runs"
         elif path not in base and any(part.startswith(".") for part in parts):
             yield f"{path} is hidden, and tools take such files for their settings"
         elif path not in base and _SETTINGS.fullmatch(parts[-1]):
