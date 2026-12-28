@@ -149,6 +149,57 @@ describe("edit", () => {
     expect([done.ok, done.text.includes("gone")]).toEqual([true, false]);
   });
 
+  // The first one stands in a recorded task of E5: four of its thirty edits were told that a line is gone.
+  it.each([
+    [
+      "    return round(cm / 2.54)",
+      "    return round(cm / 2.54, 2)\n\n\ndef centimetres(inch):\n    x = inch * 2.54\n    y = round(x, 2)\n    return y",
+    ],
+    ["def f(a):", "def f(a, b=None):\n    if b:\n        g(b)\n        h(b)\n        i(b)"],
+    ["    pass", "    x = 1\n    y = 2\n    z = x + y\n    return z"],
+    ["    # TODO: write it", "    x = 1\n    y = 2\n    z = x + y\n    return z"],
+    ['    raise NotImplementedError("later")', "    x = 1\n    y = 2\n    z = x + y\n    return z"],
+  ])("says nothing about a line that was only changed or held a place: %s", async (line, text) => {
+    const before = `a\n${line}\nz\n`;
+    const { call } = await world({ files: { "a.py": before } });
+    const edits = [{ from: 2, text }];
+    const done = await call("edit", { path: "a.py", digest: digest(before), edits });
+    expect([done.ok, done.text.includes("gone")]).toEqual([true, false]);
+  });
+
+  it("still names a line of signs alone, such as the end of a part", async () => {
+    const before = "f() {\n  g();\n}\n";
+    const { call } = await world({ files: { "a.ts": before } });
+    const edits = [{ from: 3, text: "h(1);\ni(2);\nj(3);\nk(4);" }];
+    const done = await call("edit", { path: "a.ts", digest: digest(before), edits });
+    expect(done.text).toContain("[gone from the file: `}`.");
+  });
+
+  it("does not show a credential in the note that read has hidden", async () => {
+    const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    // Longer than the note shows of a line, so its end is cut off, and what is left has not the form of a token any more.
+    const token = `${part({ alg: "none" })}.${part({ sub: "x".repeat(150) })}.${"s".repeat(43)}`;
+    const inside = "MIIEv".repeat(12);
+    const [begin, end] = ["BEGIN", "END"].map((word) => `-----${word} PRIVATE KEY-----`);
+    const key = [begin, inside, end];
+    const before = ["a", `t: ${token}`, "b", "c", "d", ...key, "e", ""].join("\n");
+    for (const [from, hidden] of [
+      [2, token.slice(0, 40)],
+      [7, inside],
+    ] as const) {
+      const { call } = await world({ files: { "a.txt": before } });
+      const shown = await call("read", { path: "a.txt" });
+      expect(shown.text).not.toContain(hidden);
+      const edits = [{ from, text: "1\n2\n3\n4\n5" }];
+      const done = await call("edit", { path: "a.txt", digest: digest(before), edits });
+      expect(done.ok).toBe(true);
+      expect(done.text.split("\n").at(-1)).toBe(
+        "[gone from the file: a line with a credential that is not shown. If it should stay, put it back]",
+      );
+      expect(done.text).not.toContain(hidden);
+    }
+  });
+
   it("keeps the note about lost lines short, whatever they hold", async () => {
     const before = `a\n${"`x` ".repeat(400)}\nb\n`;
     const { call } = await world({ files: { "a.txt": before } });
