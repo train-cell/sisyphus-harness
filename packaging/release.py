@@ -104,6 +104,38 @@ def _commit_time(root: Path) -> int:
     return int(done.stdout.strip())
 
 
+def check_committed(root: Path) -> None:
+    """The archive and its provenance name one commit, so everything that is packed has to be in it:
+    a changed file would be named wrongly, and a new one is perhaps for nobody."""
+    options = ["--porcelain", "-z", "--no-renames", "--untracked-files=all", "--ignored=matching"]
+    done = subprocess.run(
+        ["git", "-C", str(root), "status", *options], capture_output=True, text=True, check=False
+    )
+    if done.returncode != 0:
+        raise Refused("ERR_NO_COMMIT", f"{root} is no git checkout: {done.stderr.strip()[-200:]}")
+    entries = [(entry[:2], entry[3:]) for entry in done.stdout.split("\0") if entry]
+    found = [name for state, name in entries if state != "!!" or _is_in_a_tree(name)]
+    if found:
+        more = f" and {len(found) - 5} more" if len(found) > 5 else ""
+        named = f"{', '.join(found[:5])}{more}"
+        raise Refused(
+            "ERR_NOT_COMMITTED", f"no commit has this: {named}. Commit it, or take it away"
+        )
+
+
+def _is_in_a_tree(name: str) -> bool:
+    """Whether a file that git ignores lies in a folder that is packed whole. A cache does not go
+    along, but a private `.env.local` beside the sources would."""
+    contents = manifest()["contents"]
+    parts = name.rstrip("/").split("/")
+    if any(part in contents["skip_caches"] for part in parts):
+        return False
+    is_deep = len(parts) > 2
+    is_source = is_deep and parts[0] == "packages" and parts[2] in contents["package_folders"]
+    is_python = is_deep and parts[0] == "python" and parts[1].startswith(contents["python_prefix"])
+    return is_source or is_python or any(name.startswith(f"{it}/") for it in contents["trees"])
+
+
 def _brand(root: Path) -> dict[str, Any]:
     with (root / "brand.toml").open("rb") as handle:
         return dict(tomllib.load(handle))
@@ -329,6 +361,7 @@ def arguments() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = arguments().parse_args(argv)
     try:
+        check_committed(args.root)
         folder = args.parts or args.out / "parts"
         if args.parts is None:
             make(args.root, folder)

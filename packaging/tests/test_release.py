@@ -22,7 +22,7 @@ from parts import Parts, check_is_release, is_for_tests, other_names, whole, wit
 from release import KIT, arguments, build, npm_packages, reuse_sources
 from sbom import build_sbom, key_of, not_read_here, packages_of
 
-from conftest import ROOT
+from conftest import PACKAGING, ROOT
 from crates import linked
 
 
@@ -391,6 +391,45 @@ def test_a_release_with_a_part_missing_is_refused(parts: Path, tmp_path: Path) -
     with pytest.raises(Refused) as caught:
         whole(less)
     assert caught.value.code == "ERR_PARTS" and "page/index.html" in caught.value.message
+
+
+def test_what_no_commit_has_is_not_packed(tmp_path: Path) -> None:
+    """The archive names one commit, so everything in it has to come from there. A draft that lies
+    beside the guides would go to everybody."""
+    checkout = tmp_path / "έργο"
+    (checkout / "docs" / "guides").mkdir(parents=True)
+    guide = checkout / "docs" / "guides" / "A.md"
+    guide.write_text("a guide\n", encoding="utf-8")
+    (checkout / ".gitignore").write_text(".cache/\n.env.*\n", encoding="utf-8")
+    git = ["git", "-C", str(checkout), "-c", "user.name=t", "-c", "user.email=t"]
+    for words in (["init", "-q"], ["add", "."], ["commit", "-q", "-m", "first"]):
+        subprocess.run([*git, *words], check=True, capture_output=True)
+
+    def packed() -> str:
+        words = ["--root", str(checkout), "--out", str(tmp_path / "out")]
+        done = subprocess.run(
+            [sys.executable, str(PACKAGING / "release.py"), *words, "--parts", str(tmp_path)],
+            capture_output=True, text=True, check=False,
+        )  # fmt: skip
+        assert done.returncode == 2 and not (tmp_path / "out").exists(), done.stdout
+        return done.stderr
+
+    draft = checkout / "docs" / "guides" / "πρόχειρο.md"
+    draft.write_text("for nobody\n", encoding="utf-8")
+    assert "ERR_NOT_COMMITTED" in packed() and "πρόχειρο.md" in packed()
+    draft.unlink()
+    guide.write_text("another guide\n", encoding="utf-8")
+    assert "ERR_NOT_COMMITTED" in packed() and "A.md" in packed()
+    guide.write_text("a guide\n", encoding="utf-8")
+    # Git keeps quiet about a file that it ignores, and in a folder that ships it would be packed.
+    private = checkout / "docs" / "guides" / ".env.local"
+    private.write_text("for nobody\n", encoding="utf-8")
+    assert "ERR_NOT_COMMITTED" in packed() and ".env.local" in packed()
+    private.unlink()
+    # A cache is left out in any case, so the next question is the one for the parts.
+    (checkout / ".cache").mkdir()
+    (checkout / ".cache" / "x").write_text("x", encoding="utf-8")
+    assert "ERR_PARTS" in packed()
 
 
 def test_a_file_that_names_the_folder_of_the_builder_is_not_packed(
