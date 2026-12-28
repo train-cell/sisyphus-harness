@@ -91,7 +91,10 @@ export class Screen implements Front {
       mouse: preferences.mouse,
       scrollToEndIndicator: more,
     });
-    this.#editor = new Editor(this.#tui, editorLook(this.#theme(80)));
+    // Eight names at most, the rest by the arrow keys: the list of commands that fits what is typed (M1.9 §1).
+    this.#editor = new Editor(this.#tui, editorLook(this.#theme(80)), {
+      autocompleteMaxVisible: 8,
+    });
     this.#editor.onSubmit = (text) => this.#send(text, (desk) => desk.submit(text));
     this.#line = new MessageLine(
       this.#editor,

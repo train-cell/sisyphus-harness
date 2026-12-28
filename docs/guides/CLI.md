@@ -466,7 +466,7 @@ questions and receipts as `run`.
 | PageUp, PageDown | read back and forth |
 | y, n, l | at a question: yes, no, look closer. Enter, pasted text and a key from before the question are no answer |
 
-`/help` lists the commands, for example `/mode plan`, `/budget small`, `/prefer economy`, `/until the tests pass` (for the next task only), `/project FOLDER`, `/review`, `/fork` and `/diff`. A command or a
+`/help` lists the commands, for example `/mode plan`, `/budget small`, `/prefer economy`, `/until the tests pass` (for the next task only), `/project FOLDER`, `/review`, `/fork` and `/diff`. Typing `/` opens the list of the commands that fit what you have typed so far: eight at a time, the arrow keys go on, and each has its one line of help beside it. Tab or Enter takes one into the line; the list never sends anything, and a second Enter sends. Esc closes the list. A command or a
 skill of the project is sent by `/NAME` too. Each message is planned first while `orchestration.planned` is on; `--part`, `--split` and `--script` belong to `run`. A task that works here ends when you leave. After `/background on` the next ones work on, and
 `/watch` comes back to them. The first line says `background` then.
 

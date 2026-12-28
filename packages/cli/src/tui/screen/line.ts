@@ -39,6 +39,8 @@ export interface KeyMeanings {
 
 /** A key that is held down comes again and again. It is meant once. */
 const SAME_PRESS_MS = 250;
+/** What the list of offers takes: the same key as Tab. */
+const KEY_TAB = "\t";
 /** So long a Ctrl-C is remembered. */
 const TWICE_MS = 5_000;
 
@@ -113,10 +115,15 @@ export class MessageLine implements Component, Focusable {
       !text.trimStart().startsWith("/") &&
       !isOffered;
     if (!isForLater) {
+      // Enter takes what the list offers, as Tab does, and sends nothing by itself. Only when the line already is what
+      // stands in it, the person means to send it: then Enter is passed on.
+      if (isOffered && matchesKey(data, "enter")) {
+        this.#editor.handleInput(KEY_TAB);
+        if (this.#editor.getExpandedText().trimEnd() === text.trimEnd())
+          this.#editor.handleInput(data);
+        return;
+      }
       this.#editor.handleInput(data);
-      // Enter takes what Tab offers. When that is what stands there already, the person means to send it.
-      const isSame = text !== "" && this.#editor.getExpandedText() === text;
-      if (isOffered && isSame && matchesKey(data, "enter")) this.#editor.handleInput(data);
       return;
     }
     this.#editor.setText("");
