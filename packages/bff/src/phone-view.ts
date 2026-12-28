@@ -73,7 +73,9 @@ const PHASES: Readonly<Record<string, Names>> = {
   asks: ["question", "choices"],
   resumed: ["drop_text"],
   answer: ["refused"],
-  retry: ["drop_text", "reason"],
+  retry: ["drop_text", "reason", "until", "pictures_left"],
+  // The names as the person wrote them, and why one of them did not go along.
+  attached: ["went", "stayed"],
   // How near, and nothing of how much it is.
   near_limit: ["limit", "percent"],
   input: ["delivers", "role"],

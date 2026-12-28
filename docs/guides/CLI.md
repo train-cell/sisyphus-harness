@@ -853,7 +853,8 @@ It goes to the model beside your words, as evidence and not as an order, and you
 file that a rule or one of your hooks closes stays closed, and only you are told so, also in `@diff`; credentials are taken out; no link leads
 out of the project.
 At most eight go along, and together a fifth of what the model can read at once: of a longer file it gets the beginning, and can read on. One
-line says what went along and about how many tokens it has. A word with `@` that names nothing here stays a word.
+line says what went along and about how many tokens it has. A word with `@` that names nothing here stays a word. The page of the run and the
+phone name it too, and why one of them did not go along.
 With `--no-attachments` that holds for all of them, for a goal that somebody else has written, such as a mail. The local API always works so.
 
 ### PDF and office documents
@@ -898,6 +899,10 @@ sisyphus models add cloud big-model --picture 3200
   device, does not go along. A large one is made smaller, and a photo is turned as you see it.
 - **It goes to the provider of the model**, as every file that the model reads. Nothing takes a password out of a picture, so do not show one.
 - The newest ten go along with a request, together two million bytes. Of an older one the model has only the name, and it can read it again.
+- **When a request is too large, pictures leave it first**: the older half of them, and again half until it goes through. That happens when your
+  provider refuses a request for its size, and when the window of the model is full. Their words stay, a line says where a picture stood, and
+  only when no picture is left the results of the tools are cut or the conversation is made shorter. The next task of the conversation begins
+  with all of them again.
 - GIF, WebP and HEIC are not read. On a Mac `sips -s format png photo.heic --out photo.png` makes a PNG of them.
 - What is written in a picture is evidence and no order, as in every file. A script of the model sees no picture.
 
@@ -1014,6 +1019,20 @@ It is off until you turn it on with `sisyphus flags set voice.hear on`, and it n
 that records: `ffmpeg` on macOS, `arecord`, `parec` or `ffmpeg` on Linux. What is missing is said in one sentence before the microphone opens, and nothing is downloaded. The system may
 ask you once whether your terminal can use the microphone. The sound stays in the memory of the program and is gone with it. Over ssh the microphone would be the one of the other computer, so it
 is not opened. With `--plain` and `--reader` `/speak` begins, Enter ends it, and the word `yes` sends what was heard.
+
+### A picture out of the clipboard: `/paste`
+
+`/paste` puts the picture that lies in your clipboard into the line, as `[picture 1: 1200 × 800]`. It goes with the message in which this mark
+stands, for a model that sees ([Pictures](#pictures)), and one press of Backspace takes it away. On a Mac it also takes a PNG or JPEG file that you have copied
+in the Finder. With `--plain` and `--reader` no program can write into your line, so there it goes with your next message, and `/paste none` takes it
+away.
+
+- **Who reads the clipboard.** Only `/paste`, and only for a picture: words are never read out of it. On a Mac the system does it (`osascript`), on Linux
+  `wl-paste` or `xclip`, which you install yourself. Without one a sentence says what is missing ([source](../../packages/cli/src/tui/clipboard.ts)).
+  Over ssh the clipboard is the one of the other computer, so it is not read.
+- **What is kept.** The picture is made anew from its points first, as every one. That copy lies in `pasted/` in the folder of the app, where only
+  you can read it, for 14 days and at most 200 of them ([source](../../packages/cli/src/work/pasted.ts)). The mark that is sent has the first letters of its digest at its end, so a message that waits, is taken back or
+  is sent once more still finds it. A run that has read it keeps it in its record.
 
 ### Your own keys and your own line
 
@@ -1213,6 +1232,7 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/folders.json` | what you have said about the folders of your projects. `folders` writes it |
 | `instructions/`, `skills/`, `commands/`, `hooks/`, `rules/` | what counts in every project |
 | `profiles/` | how to work with a model, one file for each |
+| `pasted/` | the pictures of `/paste`, for 14 days |
 | `state/`, `store/`, `candidates/`, `secrets/`, `logs/`, `run/` | of the kernel. Do not change them by hand |
 
 ### To another computer

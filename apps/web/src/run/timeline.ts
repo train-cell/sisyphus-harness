@@ -35,9 +35,13 @@ export interface Checked {
 }
 
 /** What the page says itself about the course of a run. */
-type Remark =
+export type Remark =
   | "resumed"
   | "retry"
+  | "waits"
+  | "pictures_left"
+  | "attached"
+  | "not_attached"
   | "near_run"
   | "near_provider"
   | "near_day"
@@ -87,11 +91,23 @@ export type Item =
       readonly id: string;
       readonly remark: Remark;
       readonly detail: string;
+      /** A time that belongs to it, for the clock and the language of the page. */
+      readonly until?: string;
     }
   | { readonly kind: "gap"; readonly id: string; readonly why: ResetReason; readonly to: number };
 
 export type Doing =
-  | { readonly what: "nothing" | "begins" | "thinks" | "writes" | "works" | "checks" | "asks" }
+  | {
+      readonly what:
+        | "nothing"
+        | "begins"
+        | "thinks"
+        | "waits"
+        | "writes"
+        | "works"
+        | "checks"
+        | "asks";
+    }
   | { readonly what: "calls"; readonly summary: string };
 
 export interface Spent {
@@ -282,8 +298,15 @@ class Draft {
       case "retry":
         if (payload.drop_text === true) this.#dropText();
         this.#uses(payload.use);
-        this.#say(id, "retry", textOf(payload.reason).replaceAll("_", " "));
+        this.#again(id, payload);
         break;
+      case "attached": {
+        const went = wordsOf(payload.went);
+        if (went.length > 0) this.#say(id, "attached", went.join(", "));
+        for (const [nth, why] of wordsOf(payload.stayed).entries())
+          this.#say(`${id}/${nth}`, "not_attached", why);
+        break;
+      }
       case "near_limit": {
         const { limit } = payload;
         if (limit === "run" || limit === "provider" || limit === "day" || limit === "month")
@@ -340,15 +363,26 @@ class Draft {
       this.#say(id, state);
   }
 
+  /** The request goes out once more: later, when a limit is over, with fewer pictures, or as it was. */
+  #again(id: string, { until, pictures_left, reason }: Payload): void {
+    if (typeof until === "string" && !Number.isNaN(Date.parse(until))) {
+      this.#closeText();
+      this.#items.push({ kind: "remark", id, remark: "waits", detail: "", until });
+      this.#to.doing = { what: "waits" };
+    } else if (typeof pictures_left === "number" && pictures_left > 0)
+      this.#say(id, "pictures_left", `${pictures_left}`);
+    else this.#say(id, "retry", textOf(reason).replaceAll("_", " "));
+  }
+
   #asks(id: string, { question, choices }: Payload): void {
     this.#closeText();
     this.#closeAsks();
-    const words = Array.isArray(choices) ? choices.map((one) => plain(textOf(one))) : [];
+    const words = wordsOf(choices);
     this.#items.push({
       kind: "asks",
       id,
       question: plain(textOf(question)),
-      choices: words.filter((one) => one !== ""),
+      choices: words,
       isOpen: true,
     });
     this.#to.doing = { what: "asks" };
@@ -541,6 +575,10 @@ const firstHandle = (handles: unknown): string | null =>
 
 /** A number of any language: a point in 150.000 is not a point everywhere. */
 const grouped = (value: number): string => `${value}`.replace(/\B(?=(\d{3})+$)/g, "\u00a0");
+
+/** A list of words of somebody else. */
+const wordsOf = (value: unknown): string[] =>
+  Array.isArray(value) ? value.map((one) => plain(textOf(one))).filter((one) => one !== "") : [];
 
 /** How much of a limit is used. A phone gets only the share. */
 function howNear({ percent, what, spent, most }: Payload): string {

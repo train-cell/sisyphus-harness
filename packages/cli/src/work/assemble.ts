@@ -125,6 +125,7 @@ import type { LimitWaits } from "./limit-wait.ts";
 import { withLook } from "./look.ts";
 import { isCall } from "./named.ts";
 import { OwnTools } from "./own-tools.ts";
+import { readPasted } from "./pasted.ts";
 import type { PersonaFile } from "./persona.ts";
 import { addPlaceTools } from "./place-tools.ts";
 import { fitted, type RunProfile, runProfile } from "./profile.ts";
@@ -683,6 +684,12 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
               inputCheck({ flags, goal: contract.goal, root, kernel, signal }),
               attachedSteering(isAsked ? words : null, brought, {
                 ...{ root, git, signal, note, inbox: messages.inboxOf(run.run_id, watches) },
+                record: async (attached) => {
+                  await store.append({
+                    type: "status",
+                    payload: { ...attached, phase: "attached" },
+                  });
+                },
                 ...(servers === null ? {} : { servers }),
                 shows: (values, stop) => tools.shows(values, stop),
                 mayShow: (path) => tools.mayShow(path, signal),
@@ -691,6 +698,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
                 mostTokens: Math.floor(model.info.contextWindow * ATTACHED_SHARE),
                 mostBytes: settings.outputBytes,
                 ...(sees ? { pictureTokens } : {}),
+                pasted: (id) => readPasted(appHome, id),
               }),
             ),
           ),

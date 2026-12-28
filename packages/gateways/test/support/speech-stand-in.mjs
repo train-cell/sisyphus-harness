@@ -31,6 +31,8 @@ function silence(seconds) {
 }
 
 note(`started ${process.pid}`);
+// One with a large model in its memory does not leave at once when nobody asks any more: it goes when it is told to.
+if (process.env.STAND_IN_STAYS === "1") setInterval(() => undefined, 1_000);
 for await (const line of createInterface({ input: process.stdin })) {
   const request = JSON.parse(line);
   note(`${request.op} ${request.id}`);

@@ -48,6 +48,7 @@ import type { Turn } from "./notice.ts";
 import { whyOf } from "./once-more.ts";
 import { Outlook } from "./outlook.ts";
 import { Paper } from "./paper.ts";
+import { Pictures } from "./paste.ts";
 import { rowsOfAsk, type Shown } from "./question.ts";
 import type { Changed, Reloaded } from "./reload.ts";
 import {
@@ -74,6 +75,8 @@ export interface Front {
   putBack(text: string): void;
   /** Words that the person has said: they go where the person writes. Without it they come as `putBack` gives them. */
   takeWords?(text: string): void;
+  /** The mark of a picture goes where the person writes. Without it no line shows one, and it waits for the next message. */
+  takePicture?(mark: string): void;
   /** Opens or closes the changes of one file, or of all. */
   toggleChanges(path: string | null): void;
   /** Something beside the view is another one now. */
@@ -148,6 +151,8 @@ export class Desk {
   readonly #outlook: Outlook;
   /** What the person says into the microphone, after `/speak`. */
   readonly speech: Speech;
+  /** What `/paste` has taken out of the clipboard here. */
+  readonly pictures = new Pictures();
   readonly #aftermath = new Aftermath((error) => this.tell(error));
   #guessing: { readonly stop: AbortController; readonly over: Promise<void> } | null = null;
   readonly #inside: Inside;
@@ -345,8 +350,9 @@ export class Desk {
     if (called?.command.name !== "helpers") this.leadBack();
     if (called !== null)
       return this.safely(async () => called.command.run(this, called.words, called.rest));
-    if (this.#task !== null) return this.#send(text, "steer");
-    return this.#begin(text);
+    const words = this.pictures.into(text);
+    if (this.#task !== null) return this.#send(words, "steer");
+    return this.#begin(words);
   }
 
   /**
@@ -432,9 +438,10 @@ export class Desk {
       this.front.putBack(text);
       return this.say(`/${called.command.name} is done at once, it does not wait`);
     }
+    const words = this.pictures.into(text);
     // Before its first task a conversation has none after which something could wait.
-    if (this.#task === null && this.view.runId === null) return this.#begin(text);
-    await this.#send(text, "queue");
+    if (this.#task === null && this.view.runId === null) return this.#begin(words);
+    await this.#send(words, "queue");
     if (this.#task === null) await this.next();
   }
 
@@ -444,7 +451,7 @@ export class Desk {
    * comes after the end of the task begins no other one.
    */
   async answerAsked(words: string | null): Promise<boolean> {
-    const text = words ?? NO_ANSWER[this.view.language];
+    const text = words === null ? NO_ANSWER[this.view.language] : this.pictures.into(words);
     try {
       const known = (await this.#task?.begun) ?? null;
       if (known !== null) {

@@ -14,6 +14,7 @@ import type { EditWatch } from "../files/edit-watch.ts";
 import { goneNote } from "../files/gone.ts";
 import {
   isPicture,
+  looksLikePicture,
   MAX_PICTURE_BYTES,
   type PictureMaker,
   shownOf,
@@ -125,8 +126,11 @@ export function readTool(
               };
               return page(shown, values, context, outputBytes);
             }
-          : async () => {
+          : async ({ signal }: CallContext) => {
               const { bytes, total } = await wholeBlob(kernel, digest, MAX_EVIDENCE_BYTES);
+              // One that a page of the browser gave, or a person by hand: its bytes are no text for anybody.
+              if (total === bytes.length && looksLikePicture(bytes))
+                return shownPicture(given, bytes, pictures, context, signal);
               const text = firstBytes(bytes, MAX_EVIDENCE_BYTES);
               const name =
                 total > bytes.length ? `${given} (its first ${bytes.length} bytes)` : given;
@@ -146,14 +150,32 @@ async function pictureAt(
   { reader }: CallContext,
   signal: AbortSignal,
 ): Promise<Outcome> {
+  mustSee(pictures, reader);
+  const bytes = await readFileBytes(place, MAX_PICTURE_BYTES);
+  if (bytes === null) throw missing(place);
+  return shownPicture(place.relative, bytes, pictures, { reader }, signal);
+}
+
+function mustSee(
+  pictures: PictureMaker | undefined,
+  reader: CallContext["reader"],
+): asserts pictures is PictureMaker {
   if (pictures === undefined) throw unseen();
   if (reader === "script")
     throw new ToolError("ERR_PICTURE", "a script sees no picture: call read by itself", "none");
-  const bytes = await readFileBytes(place, MAX_PICTURE_BYTES);
-  if (bytes === null) throw missing(place);
+}
+
+async function shownPicture(
+  name: string,
+  bytes: Buffer,
+  pictures: PictureMaker | undefined,
+  { reader }: Pick<CallContext, "reader">,
+  signal: AbortSignal,
+): Promise<Outcome> {
+  mustSee(pictures, reader);
   const made = await pictures(bytes, signal);
   const from = made.was.width === made.width ? "" : `, ${sizeOf(made.was)} in the file`;
-  const text = `${place.relative}: a picture, ${sizeOf(made)} points${from}. You see it beside these words.`;
+  const text = `${name}: a picture, ${sizeOf(made)} points${from}. You see it beside these words.`;
   return { ok: true, text, pictures: [shownOf(made)] };
 }
 
