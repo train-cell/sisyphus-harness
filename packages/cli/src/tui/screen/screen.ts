@@ -108,6 +108,7 @@ export class Screen implements Front {
         suspend: () => this.#suspend(),
         write: () => this.#write(),
         earlier: () => void this.#recall(),
+        rewind: () => this.#rewindFromKey(),
         say: (text) => {
           this.#said = text;
         },
@@ -308,6 +309,12 @@ export class Screen implements Front {
     this.#sent.push(text);
     this.#scroll.scrollToEnd();
     void act(this.#desk).finally(() => this.changed());
+  }
+
+  /** Two Esc on the empty line: the same as `/rewind`, which says what it would bring back and asks. */
+  #rewindFromKey(): void {
+    if (this.#desk === null) return;
+    void this.#desk.submit("/rewind").finally(() => this.changed());
   }
 
   #stopTask(): boolean {
