@@ -259,6 +259,41 @@ fn a_run_reaches_only_a_server_at_which_the_owner_has_signed_in_and_only_when_it
     assert_eq!(served.got().len(), 1);
 }
 
+/// The log of the kernel has a line for each message with the name of its server, and that name comes from the run.
+#[test]
+fn a_run_writes_no_line_of_its_own_into_the_log() {
+    let served = server("first");
+    let address = served.address();
+    let (home, project) = (Home::new(), tempfile::tempdir().unwrap());
+    let _kernel = start(&home);
+    ok(home.owner().call("mcp.sign_in", sign_in(&address)));
+    let token_of_run = submit(&home, project.path(), "run-1", |_| {});
+    let mut worker = worker(&home, &token_of_run);
+    for name in [
+        "tickets\nstopped by the owner".to_owned(),
+        "tickets\u{1b}[2K".to_owned(),
+        "words of the run ".repeat(100),
+        String::new(),
+    ] {
+        let mut wish = message("run-1", &address);
+        wish["server"] = json!(name);
+        assert_eq!(
+            code_of(&worker.call("mcp.open_request", wish)),
+            "ERR_DENIED"
+        );
+    }
+    let begun = worker.call("mcp.open_request", message("run-1", &address));
+    assert_eq!(all_of(&mut worker, "run-1", begun).0["status"], json!(200));
+    let log = fs::read_to_string(home.path().join("logs/kernel.log")).unwrap();
+    assert!(
+        log.contains("\nserver of tools tickets answered status=200 "),
+        "{log}"
+    );
+    for words in ["stopped by the owner", "\u{1b}", "words of the run"] {
+        assert!(!log.contains(words), "{log}");
+    }
+}
+
 #[test]
 fn only_the_owner_signs_in_and_out_and_nobody_reads_a_token() {
     let served = server("first");

@@ -10,7 +10,7 @@ use crate::provider::{Flights, company};
 use harness_protocol::brand;
 use harness_trust::rules::Verdict;
 use harness_trust::secrets::broker::{
-    Event, NewSignIn, Sealed, ServerRequest, SignedIn, Transport, Way,
+    Event, NewSignIn, Sealed, ServerRequest, SignedIn, Transport, Way, is_server_name,
 };
 use harness_trust::{Code, TrustError};
 use serde::{Deserialize, Serialize};
@@ -128,6 +128,10 @@ pub fn open_request(context: &Context<'_>, params: &Value) -> Result<Value, Kern
         .app
         .guards
         .allow_command(&context.app.ledger, &lease.run_id)?;
+    // The run has written this name, and the log of the kernel has it in a line.
+    if !is_server_name(&wish.server) {
+        return Err(denied("the server has no plain name"));
+    }
     // The rules can say no to a host, and the contract to every server of tools. Where they would ask a person, the program of the run has asked
     // before it connected, as it does for a server without a sign-in.
     let is_here = wish.resource.starts_with(OPEN);
