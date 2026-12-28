@@ -63,7 +63,7 @@ test.describe("channels and webhooks, in a fresh home", () => {
     await expect(whatsapp.getByRole("button")).toHaveCount(0);
   });
 
-  test("pairing a phone says that it needs a home address here, and offers no button", async ({
+  test("pairing a phone is done on the Devices page, and the channels page leads there with a link", async ({
     page,
     context,
   }) => {
@@ -74,17 +74,23 @@ test.describe("channels and webhooks, in a fresh home", () => {
     await expect(phones).toContainText("No phone is connected to this computer.");
     const pairing = page.getByRole("region", { name: "Connect a phone" });
     await expect(pairing).toContainText(
-      "A phone gets no right to a project or to publishing from this.",
+      "The words that pair a phone are made on the Devices page, which also lists the phones that are paired.",
     );
-    await expect(pairing).toContainText(
-      "To connect a phone, the page needs an address in your home network.",
-    );
-    await expect(pairing).toContainText("this server has no address there");
     await expect(pairing.getByRole("button")).toHaveCount(0);
-    await expect(phones).toContainText("No phone is connected to this computer.");
+    await pairing.getByRole("link", { name: "Open Devices to connect a phone" }).click();
+    await expect(page).toHaveURL(/\/settings\/devices$/);
+    await settled(page);
+    const devices = page.getByRole("region", { name: "Pair a phone" });
+    await expect(devices).toContainText(
+      "To pair a phone, this server needs an address on your home network.",
+    );
+    await expect(devices.getByRole("button")).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Paired devices" })).toContainText(
+      "No device is paired with this computer.",
+    );
   });
 
-  test("when the server offers the pairing, the words are shown once with the time they stop, and then they go", async ({
+  test("on the Devices page, when the server offers the pairing, the words are shown once with the time they stop, and then they go", async ({
     page,
     context,
   }) => {
@@ -106,13 +112,15 @@ test.describe("channels and webhooks, in a fresh home", () => {
           data: {
             words: "amber-quiet-river-stone",
             expires_at: new Date(Date.now() + 4_000).toISOString(),
+            // The server does not know its address here, so the page shows the words and no picture.
+            address: null,
           },
         },
       });
     });
-    await open(page);
+    await signIn(page, `${new URL(web.url).origin}/settings/devices`, await web.anotherCode());
     await settled(page);
-    const pairing = page.getByRole("region", { name: "Connect a phone" });
+    const pairing = page.getByRole("region", { name: "Pair a phone" });
     await pairing.getByRole("button", { name: "Make the words" }).click();
     await expect(pairing).toContainText("Type these words in the phone. They are shown once.");
     await expect(pairing.locator("code")).toHaveText("amber-quiet-river-stone");
@@ -122,8 +130,8 @@ test.describe("channels and webhooks, in a fresh home", () => {
     await expect(pairing).toContainText("The time of these words is over. Make new ones.");
     await expect(pairing.locator("code")).toHaveCount(0);
     // The words are not a phone: the list stays as it was until a phone types them.
-    await expect(page.getByRole("region", { name: "Phones" })).toContainText(
-      "No phone is connected to this computer.",
+    await expect(page.getByRole("region", { name: "Paired devices" })).toContainText(
+      "No device is paired with this computer.",
     );
   });
 
@@ -237,6 +245,12 @@ test.describe("channels and webhooks, in a fresh home", () => {
     await expect(page.getByRole("region", { name: "WhatsApp" })).toContainText(
       "Για να συνδέσεις το τηλέφωνό σου, άνοιξε πρώτα το WhatsApp.",
     );
+    const pairing = page.getByRole("region", { name: "Σύνδεση τηλεφώνου" });
+    await expect(pairing).toContainText("στη σελίδα Συσκευές");
+    await expect(pairing.getByRole("button")).toHaveCount(0);
+    await expect(
+      pairing.getByRole("link", { name: "Άνοιξε τις Συσκευές για να συνδέσεις τηλέφωνο" }),
+    ).toBeVisible();
   });
 });
 
