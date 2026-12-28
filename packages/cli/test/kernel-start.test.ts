@@ -5,7 +5,7 @@
 import { chmodSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { BRAND, ensureKernel } from "@harness/protocol";
+import { BRAND, ensureKernel, KernelError } from "@harness/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   kernelBinary,
@@ -13,6 +13,7 @@ import {
   removeHomes,
   stopKernelAt,
 } from "../../protocol/test/client/support/real-kernel.ts";
+import { nextStepOf } from "../src/kernel-start.ts";
 import { cli } from "./support/terminal.ts";
 
 const DIFFERS = "migration 1 differs from the one this build knows";
@@ -70,4 +71,47 @@ describe("a kernel that cannot start", () => {
     expect(said.err).toContain(`${BRAND.command} doctor`);
     expect(said.err).not.toContain("Put that folder aside");
   });
+
+  it("does not say that a folder is of another version when another program holds the ledger", async () => {
+    const used = await makeHome();
+    await ensureKernel({ appHome: used, binary: kernelBinary() });
+    await stopKernelAt(used);
+    // stands in: nothing. This is what a copy or a look with another program does to the file.
+    const other = new DatabaseSync(join(used, "state", "ledger.sqlite"));
+    other.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE");
+    const said = await started(used, ["history"]).finally(() => other.close());
+    expect(said.err).toMatch(/the kernel did not start: the ledger is locked/);
+    expect(said.err).toContain(`${BRAND.command} doctor`);
+    expect(said.err).not.toContain("Put that folder aside");
+    // Nothing was wrong with the folder: with the other program gone it works.
+    const again = await started(used, ["history"]);
+    await stopKernelAt(used);
+    expect(again.exit, again.err).toBe(0);
+  });
+
+  it("does not take the name of the folder for the reason", async () => {
+    const open = join(await makeHome(), "my database");
+    mkdirSync(join(open, "state"), { recursive: true });
+    chmodSync(open, 0o777);
+    const said = await started(open, ["history"]);
+    chmodSync(open, 0o700);
+    expect(said.err).toMatch(/the folder .*my database is writable by others/);
+    expect(said.err).toContain(`${BRAND.command} doctor`);
+    expect(said.err).not.toContain("Put that folder aside");
+  });
+});
+
+/** In the words of the ledger (`crates/harness-ledger/src/error.rs`), where nobody can cause it here: a full disk, a file that is closed. */
+it.each([
+  ["the ledger has migration 41, which this build does not know (its newest is 40)", true],
+  ["the ledger is damaged: integrity check failed: row 3 missing", true],
+  ["free disk space is too low: database or disk is full", false],
+  ["internal ledger error: unable to open database file: state/ledger.sqlite", false],
+  ["internal ledger error: attempt to write a readonly database", false],
+])("%s: put the folder aside is the right advice: %s", (reason, isAside) => {
+  const message = `the kernel did not start: ${reason}`;
+  const error = new KernelError({ code: "ERR_KERNEL_START", message, outcome: "not_sent" });
+  const next = nextStepOf(error, {});
+  expect(next?.includes("Put that folder aside")).toBe(isAside);
+  expect(next?.includes(`${BRAND.command} doctor`)).toBe(!isAside);
 });

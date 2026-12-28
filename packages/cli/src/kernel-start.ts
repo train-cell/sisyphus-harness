@@ -5,8 +5,13 @@ import { type Language, languageOf } from "./history/language.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-/** What was kept there was written by a newer or another build, or it is damaged. No command of this one can repair that. */
-const OTHER_VERSION = /\b(?:migration \d+|ledger|schema|database)\b/i;
+/**
+ * What was kept there was written by a newer or another build, or it is damaged. No command of this one can repair that. These are the words of
+ * the ledger from their beginning (`crates/harness-ledger/src/error.rs`): a full disk, a ledger that another program holds and the name of a
+ * folder have such words in them too, and nobody has to put a good folder aside for them.
+ */
+const OTHER_VERSION =
+  /^the kernel did not start: the ledger (?:has migration \d+, which this build does not know|is damaged:)/;
 
 const NEW_FOLDER = `APP_HOME=/a/new/folder ${BRAND.command}`;
 const DOCTOR = `${BRAND.command} doctor`;
