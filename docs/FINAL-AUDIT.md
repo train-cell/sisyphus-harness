@@ -139,11 +139,11 @@ played models. They took 24 and 16 rules away in a copy; a test noticed 21 and 1
 
 | Chunk | What was tried | What was wrong and is repaired | What stays |
 | --- | --- | --- | --- |
-| M0.5 the evaluation | A Greek task judged four times (untouched, right, wrong, with a changed test), its self-test, sealed and private tasks from a new seed, a changed frozen file | Nothing | No known public benchmark is among the tasks, and three files of `evals/contracts` are run against nothing of the product |
+| M0.5 the evaluation | A Greek task judged four times (untouched, right, wrong, with a changed test), its self-test, sealed and private tasks from a new seed, a changed frozen file | Three files of `evals/contracts` were asked of nothing in the product · `8bc49817e` | No known public benchmark is among the tasks (D372) |
 | M2.4 permissions and the automatic review | The review with yes, no, "ask" and two answers at once; `--until` with a bent test, with red tests and without git | A no of the review ended as "succeeded" with nothing done · D360 · `38342cdc8`. "Another model answers", also where it is the same one · `1274b02fa`. The second lock for words that may not leave this computer had no test · `9040dd009` | Nothing |
 | M2.6 programs of others | The list, `external on` with and without a terminal, a part for a stand-in, an answer that nobody can read | Nothing | Nothing |
 | M2.8 the experiments | E1 and E4 in the short form, the same folder again, changed settings, a changed number | The page of the experiments spoke of a run with a real model as if there were a command for it · `1274b02fa` | There is no such command |
-| M3.6 distillation | A Greek run up to the skill, a wrong digest, an unknown run, three distillations with this harness as the student | This harness as the student passed over the skill without a word, and 36 attempts proved nothing. The guide promised a gate that no command leads to · `e07ef893c`. A check had no test · `843c88842` | The proposal goes nowhere by itself. A student that can never start is tried 36 times. The name of the teacher is what the person types |
+| M3.6 distillation | A Greek run up to the skill, a wrong digest, an unknown run, three distillations with this harness as the student | This harness as the student passed over the skill without a word, and 36 attempts proved nothing. The guide promised a gate that no command leads to · `e07ef893c`. A check had no test · `843c88842`. A student that could never start was tried 36 times, and any name went into the proposal as the teacher · `88b51ee13` | The proposal goes nowhere by itself |
 | M5.3 changes of the code | A change while another was left, a patch with a file that is not its own, a yes too early, a good repair up to its trial | The guide of a change left out the own branch of the person, which is the way of the plan · `882b8eef8`. One state had two names · `45839b3bd` | Nothing |
 | M5.4 what a plugin is worth | 100 days on the clock of the kernel, the list, a review, a plugin put away and brought back letter for letter | The head of its trace was old · `1274b02fa` | The money of a plugin is always unknown, also when prices are written down |
 | M5.6 the count of tokens | 241 requests (the plain guess is wrong by half, what was learned by less than 1 %), a small window, another tokenizer behind the same name | `flags set … --model near/played` said yes, and no run read it · `d3daf0796` | After the window of a model has changed, the advice whether the learned count is worth it can be wrong. The count is not |
@@ -154,7 +154,7 @@ there, and no text named them · `de2b3cec4`.
 
 ## What is still open
 
-The open cases of the section above and of `docs/VERIFICATION.md` belong here too. These are the ones of the two looks. Those of the nine chunks stand in the last column of their table.
+The open cases of the section above and of `docs/VERIFICATION.md` belong here too. These are the ones of the two looks. The last four come from the nine chunks.
 
 None of the following loses work or allows something that needs a yes.
 
@@ -169,6 +169,10 @@ None of the following loses work or allows something that needs a yes.
 | After a task has changed something, the answer to the next plain question in the same chat shows that change again | The answer tells what is in the copy, and the second question works in the same copy |
 | On a computer with a load of 40 on 18 cores the program of the first task in a new home stayed for 20 to 60 seconds after its end, and later ones for less than a second. It keeps its compiled code for the next start | Not measured on a quiet computer |
 | `models check` asks a provider with its first key only, and a key that is stored while a run works counts from the next run on | Small, and the run itself takes the next key |
+| `models tokens` and `doctor` can advise the learned count wrongly after the window of a model was changed. The count itself stays right | The line that is wrong is in Ring 0 (`crates/harness-tokenizer/src/growth/worth.rs`). It needs the window of the request nearest in time, and two readers |
+| The money of a plugin is always "unknown", also when the prices of the models are written down | The sum is written and tested, and nothing hands it a price. The nightly review would have to give it the price of the model that worked |
+| A skill that the distillation has found lies in a folder, and the person has to carry it into a project by hand | No command brings `proposal.json` to the gate. It needs one that hands it over with its origin |
+| Nobody can start one of the experiments E1 to E5 with a real model | The program knows played models only (`python/harness_experiments/run.py`). It needs a command with a budget and the yes of the person |
 
 ## What nobody has looked at
 
