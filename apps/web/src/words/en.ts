@@ -490,7 +490,7 @@ export const en = {
       Record<"new" | "changed" | "deleted", string>
     >,
     byRun: "The run wrote it",
-    notByRun: "By a command, or by somebody else",
+    notByRun: "By a command, by somebody else, or from before",
     updating: "The files have changed. The page reads them again…",
     left: "equal lines are left out",
     more: (n: number) => (n === 1 ? "Show 1 more line" : `Show ${n} more lines`),

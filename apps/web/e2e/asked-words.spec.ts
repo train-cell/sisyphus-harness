@@ -43,6 +43,8 @@ test("a change of a file and a command are asked about in Greek on every page, a
   await expect(main).not.toContainText(IN_ENGLISH);
 
   await page.goto(at(`/runs/${run}`));
+  // The model is on this computer, so no money can run out: the bar says so, as the terminal does.
+  await expect(main).toContainText(/Απομένουν.*tokens · χωρίς τιμή · /);
   await expect(main).toContainText('Αλλαγή στο "έργο 1" με write: "νέο.txt" (νέο, +2)');
   expect(await answers()).toBe(0);
   await expect(main).toContainText('Εκτέλεση στο "έργο 1": shell: date -u');
