@@ -70,6 +70,8 @@ everything. A job that works by itself needs your yes at the computer, because t
 
 A signed webhook brings an event ([GATEWAYS.md](GATEWAYS.md#webhooks)). Such a job has no next moment, so the proposal says "each time it happens"
 and with which command somebody may send it. A name has small Latin letters, digits and `_`. `gateway hooks` says which jobs a sender starts.
+"When monday comes" and "each time it happens" are no events, because nobody sends one with such a name: you are asked for a time. When an event of
+yours has the name of a time, write it in quotation marks: `'when "monday" happens'`.
 
 ## A command without a model
 
@@ -198,6 +200,12 @@ pause was not missed. A run that a person cancels does not count as a failure.
 
 The list says who paused a job and when: you, the harness on your word from another place such as the chat, or the kernel after five failures.
 A second pause changes nothing of that, and `resume` forgets it. A job that was paused before the harness kept this says nothing about it.
+`cron` names the command that lets the job go on, and after five failures first the one that shows why it stopped (`cron history JOB`). The page
+`/settings/jobs` says the same with a button. A job that its failures have paused is also among what waits for you, in `daemon status` and on
+`/settings/away`.
+
+A job for one moment is **over** when that moment has passed and its run has ended. The list and the page say so, and it stays there with its
+history. Nothing starts it by itself any more, and it cannot be resumed; `cron run JOB` still asks for one run of it.
 
 Tokens are written as unknown (`null`), and never as none, when nobody can say how many were used.
 

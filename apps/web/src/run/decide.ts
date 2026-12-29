@@ -48,8 +48,11 @@ const HOW = { approve: "allowed", deny: "denied", always: "forGood" } as const;
 
 export interface Deciding {
   readonly cards: readonly Card[];
-  /** `rule`: the digest of the rule, for `always`. */
-  readonly decide: (question: Question, word: Word, rule?: string) => Promise<void>;
+  /**
+   * One answer to a question, or to all that came together (D291). Each goes to the server with the revision and the digest that the page has shown.
+   * `rule`: the digest of the rule, for `always`. It goes with the first, and the others get their yes only when it counts.
+   */
+  readonly decideAll: (questions: readonly Question[], word: Word, rule?: string) => Promise<void>;
   /** Asks the server how things stand. */
   readonly look: () => Promise<unknown>;
 }
@@ -74,9 +77,9 @@ export function useDeciding(known: Known | undefined, look: () => Promise<unknow
   }, []);
 
   const decide = useCallback(
-    async (question: Question, word: Word, rule?: string) => {
+    async (question: Question, word: Word, rule?: string): Promise<boolean> => {
       const { approval_id: id, decision_revision, payload_sha256 } = question;
-      if (sending.current.has(id)) return;
+      if (sending.current.has(id)) return false;
       sending.current.add(id);
       put(id, { word, step: { at: "sending", word } });
       const key = [id, word, decision_revision, payload_sha256, rule ?? ""].join(" ");
@@ -98,8 +101,19 @@ export function useDeciding(known: Known | undefined, look: () => Promise<unknow
       sending.current.delete(id);
       put(id, { step });
       await look();
+      return step.at === "settled";
     },
     [look, put],
+  );
+  const decideAll = useCallback(
+    async ([first, ...others]: readonly Question[], word: Word, rule?: string) => {
+      if (first === undefined) return;
+      const said = decide(first, word, rule);
+      if (word === "always" && !(await said)) return;
+      const same = word === "always" ? "approve" : word;
+      await Promise.all([said, ...others.map((one) => decide(one, same))]);
+    },
+    [decide],
   );
 
   const cards = [...kept.values()].map(({ question, step, word }) => ({
@@ -107,7 +121,7 @@ export function useDeciding(known: Known | undefined, look: () => Promise<unknow
     step,
     isMine: word !== null,
   }));
-  return { cards, decide, look };
+  return { cards, decideAll, look };
 }
 
 function stepAfter(error: unknown, word: Word): Step {
@@ -167,4 +181,17 @@ function settledBy(
   if (step.at === "uncertain" && answer.surface === "studio" && answer.status === own)
     return settled(HOW[word ?? "approve"]);
   return settled("elsewhere");
+}
+
+/** The cards as the person answers them: those that came together are one. */
+export function groupsOf(cards: readonly Card[]): (readonly [Card, ...Card[]])[] {
+  const groups = new Map<string, [Card, ...Card[]]>();
+  for (const card of cards) {
+    const { approval_id, together } = card.question;
+    const mark = together ?? approval_id;
+    const group = groups.get(mark);
+    if (group === undefined) groups.set(mark, [card]);
+    else group.push(card);
+  }
+  return [...groups.values()];
 }

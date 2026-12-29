@@ -42,6 +42,37 @@ describe("a run without --mode", () => {
     expect(out).not.toContain("succeeded");
   });
 
+  it("says after a red test how the work goes on, and what gives the model a red test by itself", async () => {
+    await project("false", writes("b.txt", "δύο\n"));
+    const around = { isTerminal: true, replies: Array(8).fill(yes) };
+    const red = await shop.cli(["run", "Γράψε το b.txt"], around);
+    const said = red.out.replace(/\s+/g, " ");
+    expect(said).toContain("✗ failed: check failed");
+    expect(said).toContain(`run --continue "repair what the check found"`);
+    expect(said).toContain("flags set runtime.check_repair NUMBER");
+    // The words that it names do what it says of them.
+    const repairs = bash(String.raw`printf 'test:\n\ttrue\n' > Makefile`);
+    const green = {
+      terminal_state: "succeeded",
+      checks: [{ check_id: "tests", outcome: "passed" }],
+    };
+    await shop.modelSays([repairs, says(text("Έτοιμο."))]);
+    const words = ["repair what the check found", "--json"];
+    const goneOn = await shop.cli(["run", "--continue", ...words], around);
+    expect(goneOn.json(), goneOn.err).toMatchObject(green);
+
+    await project("false");
+    expect((await shop.cli(["flags", "set", "runtime.check_repair", "1"])).exit).toBe(0);
+    try {
+      const done = says(text("Έτοιμο."));
+      await shop.modelSays([writes("b.txt", "δύο\n"), done, repairs, done]);
+      const byItself = await shop.cli(["run", "Γράψε το b.txt", "--json"], around);
+      expect(byItself.json(), byItself.err).toMatchObject(green);
+    } finally {
+      await shop.cli(["flags", "set", "runtime.check_repair", "0"]);
+    }
+  });
+
   it("has succeeded when they are green, and when it has changed nothing", async () => {
     await project("true", writes("b.txt", "δύο\n"));
     const replies = Array(8).fill(yes);
@@ -178,6 +209,17 @@ describe("a question in a mode that may change files", () => {
     expect(ran.exit, ran.err).toBe(1);
     expect(ran.out).toContain("✗ tests: exit 2");
   });
+
+  it.each(["Γιατί κοκκινίζει το τεστ; Διόρθωσέ το.", "Why is the test red? Fix it."])(
+    "is none when an order stands behind it, so red tests are no success: %s",
+    async (goal) => {
+      await project("false");
+      const around = { isTerminal: true, replies: Array(8).fill(yes) };
+      const ran = await shop.cli(["run", goal, "--mode", "accept-edits"], around);
+      expect(ran.exit, ran.err).toBe(1);
+      expect(ran.out).toContain("✗ tests: exit 2");
+    },
+  );
 
   it("decides anew with each task of a conversation", async () => {
     await project("false");

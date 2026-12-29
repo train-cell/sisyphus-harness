@@ -144,6 +144,7 @@ describe("the shared form of settings", () => {
         ["9f2c9f2c", "9f2c", "49f2", "89f2", "9f2c9f2c9f2c"].join("-"),
       ].flatMap((alike) => [
         { ...at, key: { name: alike } },
+        { ...at, key: { name: "tickets", header: alike } },
         { command: "x", keys: { TICKETS: alike } },
         // The two were changed over.
         { command: "x", keys: { [`K${"9F2c".repeat(6)}`]: "tickets" } },

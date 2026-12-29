@@ -48,14 +48,42 @@ const ORDER: readonly SkillSource[] = ["project", "own", "installed", "harness"]
 /** Before every task that there can be. */
 const EVER = "1970-01-01T00:00:00.000Z";
 
+export type SkillUse = Pick<SkillRow, "uses" | "last_used_utc">;
+
+export interface SkillsUse {
+  readonly counts_use: boolean;
+  /** `source` as the memory program names it. */
+  readonly of: (one: { readonly skill: string; readonly source: string }) => SkillUse;
+}
+
+/** How often tasks got each skill, as the kernel has counted it. The terminal and the page say the same. */
+export async function skillsUse(system: KernelClient): Promise<SkillsUse> {
+  const [use, counts_use] = await Promise.all([
+    system.call("ledger.organ_usage", { since_utc: EVER }),
+    isCounted(system),
+  ]);
+  const used = new Map(use.map((one) => [one.organ_id, one]));
+  return {
+    counts_use,
+    of: ({ skill, source }) => {
+      const seen = used.get(skill);
+      // The model opens a file of the project by itself, and a task that ended while nobody counted is in no account.
+      const isKnown = source !== "project" && (counts_use || seen !== undefined);
+      return {
+        uses: isKnown ? (seen?.uses ?? 0) : null,
+        last_used_utc: seen?.last_used_utc ?? null,
+      };
+    },
+  };
+}
+
 export async function skillsFor(kernel: KernelDoor, root: string): Promise<SkillRows> {
   const system = await kernel.system();
-  const [list, use, counts_use, project, own] = await Promise.all([
+  const [list, use, project, own] = await Promise.all([
     withMemory(kernel.appHome, async (program) =>
       skillsIn(await program.ask("skills", { project_root: root })),
     ),
-    system.call("ledger.organ_usage", { since_utc: EVER }),
-    isCounted(system),
+    skillsUse(system),
     readProject(root),
     readOwn(kernel.appHome),
   ]);
@@ -64,18 +92,13 @@ export async function skillsFor(kernel: KernelDoor, root: string): Promise<Skill
       .filter(({ isOnlyByName }) => !isOnlyByName)
       .map((found) => [found.name, lineTokens(skillLine(found))]),
   );
-  const used = new Map(use.map((one) => [one.organ_id, one]));
   const rows = list.skills.map((one): SkillRow => {
     const source = SOURCES[one.source] ?? "installed";
-    const seen = used.get(one.skill);
-    // The model opens a file of the project by itself, and a task that ended while nobody counted is in no account.
-    const isKnown = source !== "project" && (counts_use || seen !== undefined);
     return {
       ...{ skill: one.skill, name: one.name, description: oneLine(one.description, 1_000), source },
       is_locked: one.is_pinned,
       line_tokens: source === "project" ? (costs.get(one.name) ?? 0) : 0,
-      uses: isKnown ? (seen?.uses ?? 0) : null,
-      last_used_utc: seen?.last_used_utc ?? null,
+      ...use.of(one),
     };
   });
   const mine = own.skills.map(
@@ -86,7 +109,7 @@ export async function skillsFor(kernel: KernelDoor, root: string): Promise<Skill
   );
   const rank = ({ source }: SkillRow) => ORDER.indexOf(source);
   return {
-    counts_use,
+    counts_use: use.counts_use,
     skills: [...rows, ...mine].sort(
       (a, b) => rank(a) - rank(b) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
     ),
@@ -191,8 +214,8 @@ function openedIn(value: unknown): { skill: string; name: string; source: string
   return { skill, name, source };
 }
 
-async function isCounted(system: Pick<KernelClient, "call">): Promise<boolean> {
-  return (await storedFlags(system as KernelClient)).some(
+async function isCounted(system: KernelClient): Promise<boolean> {
+  return (await storedFlags(system)).some(
     ({ flag_id, value }) => flag_id === OBSERVE && value.kind === "switch" && value.value,
   );
 }

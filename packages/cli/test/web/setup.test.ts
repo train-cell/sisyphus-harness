@@ -2,8 +2,9 @@
  * What a person has set up on this computer, through the page (plan Appendix C): the real `web` command beside the real kernel, and the
  * same things asked of the commands in the terminal. Nothing is replaced but the model, which is played from a cassette.
  */
+import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { SessionMessages } from "@harness/runtime";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { says, text } from "../../../runtime/test/support/replay.ts";
@@ -12,6 +13,7 @@ import { measured } from "../support/profile.ts";
 import { signedIn, startPage, stopPages } from "../support/web-page.ts";
 import { bash, Workshop } from "../support/workshop.ts";
 
+const ROOT = resolve(import.meta.dirname, "../../../..");
 let shop: Workshop;
 let ask: Awaited<ReturnType<typeof signedIn>>;
 let commands = 0;
@@ -97,6 +99,48 @@ describe("the skills", () => {
     expect(await listed()).toContain(skill);
     const again = await change("POST", `${at}/restore`);
     expect(again).toMatchObject({ status: 409, error: { code: "ERR_INVALID_TRANSITION" } });
+  }, 120_000);
+
+  it("say how often tasks got each one and when the last time was, as the terminal does, and that nobody counts while nobody does", async () => {
+    interface Used {
+      readonly counts_use: boolean;
+      readonly skills: readonly {
+        readonly skill: string;
+        readonly uses: number | null;
+        readonly last_used_utc: string | null;
+      }[];
+    }
+    const seen = async (from: Used) => ({
+      counts_use: from.counts_use,
+      skills: Object.fromEntries(
+        from.skills
+          .filter(({ skill }) => skill.startsWith("skill."))
+          .map(({ skill, uses, last_used_utc }) => [skill, [uses, last_used_utc]]),
+      ),
+    });
+    const both = async () => [
+      await seen((await said<Used>("/skills")).data),
+      await seen((await printed("skills")) as unknown as Used),
+    ];
+    const [before, inTerminal] = await both();
+    expect(before).toEqual(inTerminal);
+    expect(before?.counts_use).toBe(false);
+    expect(before?.skills["skill.fix-failing-test"]).toEqual([null, null]);
+
+    for (const flag of ["evolve.observe", "skills.fitting"])
+      expect((await shop.cli(["flags", "set", flag, "on"])).exit).toBe(0);
+    // Its words fit the skill `fix-failing-test`, so the skill goes along.
+    expect((await shop.cli(["run", "Ένα τεστ αποτυγχάνει, φτιάξε το"])).exit).toBeLessThan(2);
+    execFileSync(
+      join(ROOT, ".venv/bin/python"),
+      ["-m", "harness_evolve", "observe", "--app-home", shop.at.home],
+      { cwd: ROOT },
+    );
+    const [after, thenInTerminal] = await both();
+    expect(after).toEqual(thenInTerminal);
+    expect(after?.counts_use).toBe(true);
+    expect(after?.skills["skill.fix-failing-test"]).toEqual([1, expect.stringMatching(/^20\d\d-/)]);
+    expect(after?.skills["skill.commit-message"]).toEqual([0, null]);
   }, 120_000);
 
   it("a name that is none is refused before anybody is asked, and one that nobody knows is not there", async () => {

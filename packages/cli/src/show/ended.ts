@@ -37,6 +37,10 @@ const NEXT: Readonly<Record<string, Readonly<Record<Language, string>>>> = {
     ["rate_limit", "overloaded", "error", "timeout"].map((kind) => [`provider_${kind}`, LATER]),
   ),
   answer_cut: LATER,
+  check_failed: {
+    en: `Go on where it stopped: ${C} run --continue "repair what the check found". How many times a failed check goes back to the model by itself, before a run ends: ${C} flags set runtime.check_repair NUMBER`,
+    el: `Συνέχισε από εκεί που σταμάτησε: ${C} run --continue "διόρθωσε όσα βρήκε ο έλεγχος". Πόσες φορές γυρίζει μόνος του στο μοντέλο ένας έλεγχος που απέτυχε, πριν τελειώσει η εκτέλεση: ${C} flags set runtime.check_repair ΑΡΙΘΜΟΣ`,
+  },
   calls_refused: {
     en: `One call after the other was not allowed, by a rule or because nobody is here, so the run has ended before its last turn. After how many it ends: ${C} flags set run.refused_calls NUMBER`,
     el: `Η μία κλήση μετά την άλλη δεν επιτράπηκε, από κανόνα ή επειδή δεν είναι κανείς εδώ, γι' αυτό η εκτέλεση τελείωσε πριν από τον τελευταίο της γύρο. Μετά από πόσες τελειώνει: ${C} flags set run.refused_calls ΑΡΙΘΜΟΣ`,

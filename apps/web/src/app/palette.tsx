@@ -184,7 +184,7 @@ function useEntries(say: (note: string) => void): readonly Entry[] {
   const { language, theme, set } = useLayout();
   const { command } = useSigned();
   const { data: known } = useRead<Capabilities>("/capabilities");
-  const { data: list } = useRead<RunList>("/runs?limit=50");
+  const { data: list } = useRead<RunList>("/runs?limit=50&origin_id=user");
   const asking = useAsking();
 
   return useMemo(() => {

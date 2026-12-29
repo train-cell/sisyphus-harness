@@ -216,9 +216,15 @@ export const statusText = (status: ContractTypes["CronStatus"], language: Langua
   STATUS[status][language];
 
 /** Whether a job runs, as a list shows it. */
-export function stateText(isEnabled: boolean, isReadable: boolean, language: Language): string {
+export function stateText(
+  isEnabled: boolean,
+  isReadable: boolean,
+  language: Language,
+  isOver = false,
+): string {
   const isGreek = language === "el";
   const paused = isGreek ? "σε παύση" : "paused";
+  if (isEnabled && isOver) return isGreek ? "τελείωσε" : "over";
   if (isReadable && isEnabled) return isGreek ? "ενεργή" : "active";
   if (isReadable) return paused;
   const unreadable = isGreek ? "δεν διαβάζεται" : "unreadable";
@@ -242,6 +248,12 @@ const PAUSED_BY: Record<Pause["by"], Record<Language, string>> = {
 /** Who paused a job, for whoever wonders why it does not run. `at` is a time on the clock of the job. */
 export const pausedByText = ({ by }: Pause, at: string, language: Language): string =>
   `${PAUSED_BY[by][language]}, ${at}.`;
+
+/** Of a one-time job that is over. How its run ended stands in its history. */
+export const overText = (language: Language): string =>
+  language === "el"
+    ? "Η μία της στιγμή πέρασε. Τίποτα δεν την ξεκινά πια από μόνο του."
+    : "Its one moment has passed. Nothing starts it by itself any more.";
 
 /** What a live blueprint of the store is: an offer, which is not a job until the owner registers it. */
 export const offerText = (language: Language): string =>

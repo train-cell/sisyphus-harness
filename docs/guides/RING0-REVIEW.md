@@ -282,8 +282,8 @@ It is the one door: everybody else asks here. Its [README](../../crates/harness-
 | Does the gate take its facts from the kernel alone? | `gate.rs`: `decide`, `facts`, `rules`. `proposed.rs`: `ring_of`, `ring0_of`, `check_rights`. `word.rs`: `write_in`, `check` |
 | What is asked before each step into use, and which programs start with your rights? | `rollout.rs`: `check`, `check_yes`, `is_automatic`, `roll_back`. `own_program.rs`: `installation`, `ask` |
 
-Know this: "the owner at this computer" is whoever holds the token of the owner (`methods/guards.rs`: `set_autopromote`). `gate.rs` (`facts`) says
-`"conformance": null`, so no change of Ring 2B or Ring 1 can pass on main yet. A debug build can keep secrets in plain memory (`secret_place.rs`:
+Know this: "the owner at this computer" is whoever holds the token of the owner (`methods/guards.rs`: `set_autopromote`). `gate.rs` (`facts`)
+takes the word of the kit about a plugin from the receipt of the kernel's own check (`kit::of_now`), and without one it is `null`. A debug build can keep secrets in plain memory (`secret_place.rs`:
 `Kind`) and does not wait for the drive (`crates/harness-ledger/src/open.rs`: `waits_for_the_drive`). Use a release build.
 
 ### 3.8 The judge: `python/harness_eval` (21,612, tests 27,196)
@@ -567,7 +567,65 @@ question with each path and the digest of its bytes, and `trust.approval_use` ta
 the kernel name the new method) were read by the orchestrator, who has written none of them, and are in order. What was looked for: a file that changes
 between the question and the yes needs a new yes; lines that had no room are counted, so nobody takes the shown ones for all; a stored secret is covered at
 its place, and what nobody would see is written as its number; a phone hears of the change, and its yes is given where the lines are shown.
+A second reader of `28e19b31b`, who has not written it, found one gap: a last line that lost its end in a file with the line ends of Windows stood there twice with the same
+words, and a new file with such ends did not say so. `e5334be83` closes it. What is left: a file of 8 MB with only empty lines takes the
+kernel some hundred megabytes for a moment (counted, not measured).
 
 **What a search in earlier conversations may give to a model elsewhere.** `75db6c3cc`, `a2bfba1cb` and `b8b56c71d` (`crates/harness-ledger/src/entry_search.rs`) were read by the writer of the
 rows of gate M8, who has not written them. In order: they only keep more on this computer.
 
+**The judge asks a second time with more patience.** `c00aada6d` (`python/harness_eval/core/lost.py`, `tests.py`, `wall.py`) has a second reader, who has not written it. In
+order. An old test that did not pass on the new code is asked once more, and its program may then be silent for ten times the limit of a test and not for three times. What
+hangs is still lost: shown by a test in Python and in TypeScript, and by a trial in Rust. Judged code can learn that it is asked again, because the time stands in the command
+line of vitest, and it wins nothing: the same test has to pass on the same code. When the time of the whole check ends there is a no, or in Rust an end without a receipt, and
+never a yes. The reason in the answer is one of our own sentences. What is left: a test that became minutes slower is no longer called lost, and the answer does not say so.
+Five breaks by hand, all noticed.
+
+**Git in the sandbox reads no settings of the computer.** `4b7f58822` (`sandbox/plan.rs`) has a second reader, who has not written it. In order by reading, no break by hand.
+Two variables tell git to leave the settings of the system alone, which lie in a closed folder. It opens nothing: git reads less than before.
+
+**The observer counts short forms that were not enough.** `306837745` (`crates/harness-ledger/src/observe/steps.rs`, `observe.rs`, `table.rs`) has a second reader, who has not
+written it. In order by reading. A name counts only when it looks like one of ours, else it is `other`; the number has a limit, and there are at most as many names as in the
+other lists. No word of a person and no output is in it.
+
+**Twelve accepted cases in the template of a tool pack.** `4e14f4941` (`packages/organ-sdk/test/templates.test.ts`, `templates/organs/toolpack_template/cases.json`) has a second
+reader, who has not written it. In order: ten more cases, each answer counted again by hand. A trial asks for twelve (`EXAMPLES` in `prove/ability.py`).
+
+`015922caf` changes one comment of `wall.py` and adds the test in TypeScript. It was read by the orchestrator, who has not written it, and is in order.
+
+**A kernel that is asked by many at once, and a lesson of the person on a busy computer.** `51a662506` (the first connection of both clients tries five
+times more, for less than half a second, when the system refuses it because its queue is full; a call after a lost connection does not) and `9a43bd28f` (a
+trial of what the ledger knows as taught by a person waits neither for a quiet computer nor for the next day; the name of a lesson alone opens nothing, three
+trials for one case and the limit of a day stay) were read by the orchestrator, who has written neither, and are in order.
+A second reader, who has written neither, found the first one in order on a Mac and not on Linux: there a full queue has a word of its own (`EAGAIN`),
+which neither client knew, and the new Python test would have waited for ever on GitHub's computer. `992de6c88` repairs both;
+Linux itself was not tried. The second one is in order: only an event that no worker can write makes a lesson one, the kill switch is asked as before, and the
+yes counts also in away mode, because it is the owner's own.
+
+**An act that was certainly never begun.** `f21bc59c6` (`run.settle_effect` takes `not_applied` and closes the effect in one transaction, as an unknown one that somebody
+has looked at) and `08b6611cf` (two sentences of the benchmark page) were read by the orchestrator, who has written neither, and are in order. The worker gains no power: it could
+always say `confirmed`. After somebody has said that nobody knows, `not_applied` is refused, and while the kernel runs the command of an effect the worker can say nothing about it.
+A second reader, who has not written `f21bc59c6` either, finds the same: a run that waits for another effect goes on waiting, and of several files the runtime says it only before
+the first one is written.
+
+**Everybody who waits comes in.** `8b3b3745c` (one turn of the loop takes in all clients who wait, at most 64
+([`server.rs`](../../crates/harness-kernel/src/server.rs)), and nobody after the word to stop) and `992de6c88` (the word of Linux
+for a full queue counts as a refusal too; not tried on Linux) were read by the orchestrator, who has written neither, and are in order. Nothing is read from a client in that turn,
+so a silent one holds nobody up. `e5334be83` (the lines of a change say that a file gets or loses the line ends of Windows) was read by the orchestrator too, and is in order.
+
+**Four small ones that no part above names.** `e218f388f` (the table of methods as a program writes it), `fc3ab4b0c` (a new test about what was taken from other projects), `82b648daf`
+(two lines of a test in another form) and `141432bd4` (a client that starts a kernel says at once why the kernel refuses; only after a start that has ended for another kernel does
+that one keep its ten seconds) were read by the orchestrator, who has written none of them, and are in order.
+
+**A rule of the owner about one value of a tool.** `fc8af5a57` (`rules/set/tools.rs`, `permission/engine.rs#judge_call`, `server_file.rs#names`) has a second reader, who has
+not written it. As it was: NO. The kernel knew the server of a call by its name and its command, or its host and port, and a project can have a server with the same ones
+and another environment, other headers or another place at the same host. The run uses that one when it cannot read the file of the owner, or when the owner wrote theirs after
+the run had begun, and then the rule about the owner's server opened calls to it. `9c4a532ab` closes it (D301) and, with the test in `e2e06eae6`, needs a reader of its own. With it: YES. A
+refusal, a question of the owner, a ring, and the modes `ask`, `plan` and `sandbox_eval` stay above an allowance; a value that stands twice, deeper, in another type or
+spelling opens nothing. What is left: a server that the owner starts by a name inside of the project (`node server.js`) is a program that a model can have written; its
+start is asked about each time, as before, and the rule about its calls does not ask again.
+
+**A rule about one value of a call.** `fc8af5a57`, `9c4a532ab` and `e2e06eae6` were read by the orchestrator, who has written none of them. The first one is in order only together
+with the second one, as the second reader says above: they are landed together. A right gets wider on purpose. What an allowance needs was looked for in the code: the exact text at
+the top of the values, no other member of that name in any depth, the word of the run and the file of the owner, no question of a ring or of the owner about the server, and never
+the mode `ask`.

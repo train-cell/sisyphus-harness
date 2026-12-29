@@ -29,8 +29,15 @@ export function jobLineText(line: JobLine, words: CronWords): string {
     ...(line.schedule === null ? [] : [`   ${oneLine(line.schedule, TEXT_LETTERS)}`]),
     ...(line.next === null ? [] : [`   ${words.next}: ${oneLine(line.next, TEXT_LETTERS)}`]),
     ...line.notes.map((note) => `   ${oneLine(note, TEXT_LETTERS)}`),
+    ...onwardLines(line, words).map((way) => `   ${way}`),
     ...(line.problem === null ? [] : [`   ${oneLine(line.problem, TEXT_LETTERS)}`]),
   ].join("\n");
+}
+
+/** What a person types so that a paused job goes on. One that is over cannot be resumed. */
+function onwardLines({ job_id, job, is_over }: JobLine, words: CronWords): string[] {
+  if (job?.paused === undefined || is_over) return [];
+  return [job.paused.by === "failures" ? words.goesOnRepaired(job_id) : words.goesOn(job_id)];
 }
 
 /** The jobs first, then the offers under their own heading, which says that nothing runs from them. */

@@ -16,6 +16,7 @@ import { byForm } from "@harness/tools";
 import { wordsIn } from "../history/words.ts";
 import { memoryProgram, SKILLS_FLAG } from "../parts/skill.ts";
 import { isOn, storedFlags } from "./flags.ts";
+import { handOverFirst } from "./hand-over.ts";
 import {
   beforeLines,
   brokeLines,
@@ -121,6 +122,9 @@ export async function learnAfter(
       tried = line;
     });
     if (isWorthALine(learned)) for (const line of learnedLines(learned, look)) note(line);
+    // The words of the proposal stand on the screen, and from now on the lesson is found without them too.
+    const io = { env: place.trial.env, interrupted: signal };
+    await handOverFirst(system, place.appHome, learned, io);
   } catch (error) {
     const words = wordsIn(language).learn;
     if (signal.aborted) {

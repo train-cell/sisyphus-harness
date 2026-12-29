@@ -76,7 +76,8 @@ export function toolSearchTool(shelf: Shelf, changes: boolean, outputBytes: numb
           const { value: _data, ...outcome } = await context.inside(name, values.arguments ?? {}, {
             reader: "model",
           });
-          return { ...outcome, effect: "done" };
+          // Its changes are in the record by themselves. When it has not begun, nothing at all has happened here.
+          return { ...outcome, effect: outcome.effect === "none" ? "none" : "done" };
         },
       };
     },

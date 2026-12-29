@@ -28,6 +28,14 @@ function dutyOfStep(key: string): Duty {
   return key === "repair" ? "retries" : "work";
 }
 
+/**
+ * Whether a model on this computer did all of it, so that there is no price (plan §11.3 "local work is never reported as free"). A run whose
+ * model was changed on the way to or from one with a price has a cost.
+ */
+export const isUnpriced = ({ decision, charged }: Pick<RouteRecord, "decision" | "charged">) =>
+  charged.cost_usd === 0 &&
+  decision.eligible.some(({ route_id, local }) => local && route_id === decision.selected);
+
 export async function costsOfRun(system: Reads, run_id: string): Promise<RunCosts> {
   const run = await system.call("run.get", { run_id });
   const { origin, below, isMore } = await runsBelow(system, run);

@@ -39,7 +39,8 @@ export async function askedCalls(words: readonly string[], appHome: string): Pro
     shown[server] = Object.fromEntries(
       Object.entries(entry).filter(([member]) => COMPARED.includes(member)),
     );
-    return { ...requestFor(found.settings), tool: { server, name, values: valuesIn(values) } };
+    const tool = { server, name, is_own: true, values: valuesIn(values) };
+    return { ...requestFor(found.settings), tool };
   });
   const { mode } = await lstat(join(appHome, FILE));
   return { requests, servers: { text: JSON.stringify({ mcpServers: shown }), mode: mode & 0o777 } };

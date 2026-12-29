@@ -51,12 +51,14 @@ Each command has an English and a Greek name, and both work, with or without acc
 |---|---|---|
 | `/help` | `/βοήθεια` | this list |
 | `/status` | `/κατάσταση` | the computer: connections, memory, disk and waiting questions |
-| `/models` | `/μοντέλα` | the model profiles that are set up, and how fast each model was at its last call in the last 24 hours. A model that nobody called in that time is not in that line, and an answer in one piece has no speed |
+| `/models` | `/μοντέλα` | the model profiles that are set up, and how fast each one was at its last call |
 | `/away on\|off` | `/λείπω ναι\|όχι` | keeps the computer awake for ten hours while you are away, or ends that |
 | `/screenshot` | `/οθόνη` | a picture of this program's own page, when you have allowed it at the computer |
 | `/subscribe <number> <days>` | `/εγγραφή <αριθμός> <μέρες>` | alerts go to a number that the owner has allowed, for some days |
 | `/unsubscribe` | `/ακύρωση` | alerts stop |
 | `/briefing HH:MM\|off` | `/ενημέρωση ΩΩ:ΛΛ\|όχι` | a daily briefing at a time, or off |
+
+The speeds of `/models` are those of the last 24 hours ([source](../../packages/gateways/src/whatsapp/words.ts)). A model that nobody called in that time is not in that line, and an answer in one piece has no speed.
 
 ## What the kernel decides
 
@@ -164,7 +166,8 @@ sisyphus gateway whatsapp deny-screenshots    # takes it back, also for a pictur
 - **What is hidden:** the goal of a task, its words, commands, files and folders. A grey bar stands in their place. They are left out before the page is
   made, so they are not under the bar either.
 - **What is never in it:** the screen of your computer, its windows and other programs. No message can ask for that.
-- It goes to your own chat and to no other one. It goes through the servers of WhatsApp, as every message does.
+- It goes to your own chat and to no other one. It goes through the servers of WhatsApp, as every message does. No file keeps it: only the library
+  writes it, encrypted, into the temporary folder while it sends it, as was read in its code.
 - It needs the browser of the harness ([BROWSER.md](BROWSER.md)). When that is missing, the first command says how to get it.
 
 ## Second deliveries

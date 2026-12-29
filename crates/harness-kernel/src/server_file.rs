@@ -148,11 +148,13 @@ pub fn target_of(address: &str) -> String {
     format!("{host}:80")
 }
 
-/// Whether the owner has written down the server of this call, with the command or the host that the request has. A file that cannot be read names none.
+/// Whether the run has the server of this call from the file of the owner, and that file has it with the command or the host that the request has. A file
+/// that cannot be read names none.
 pub fn names(home: &Path, request: &Request) -> bool {
     let Some(entry) = request
         .tool
         .as_ref()
+        .filter(|call| call.is_own)
         .and_then(|call| entry(home, &call.server).ok())
     else {
         return false;
@@ -210,7 +212,7 @@ mod tests {
             std::fs::set_permissions(place, std::fs::Permissions::from_mode(mode)).unwrap();
         }
         let is_named = |server: &str, target: &str| {
-            let tool = json!({"server": server, "name": "x", "values": {}});
+            let tool = json!({"server": server, "name": "x", "is_own": true, "values": {}});
             let request = json!({"permission": "network_connect", "tool_class": "mcp", "target": target, "tool": tool});
             names(home.path(), &Request::parse(&request).unwrap())
         };

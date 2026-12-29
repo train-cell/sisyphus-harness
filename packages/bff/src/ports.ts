@@ -134,6 +134,10 @@ export interface SiteJob {
   readonly job_id: string;
   readonly name: string;
   readonly enabled: boolean;
+  /** One sentence: who has paused it, and when. Null for a job that is not paused, and for one that cannot be read. */
+  readonly paused: string | null;
+  /** One sentence of a one-time job whose moment has passed: nothing starts it by itself, and it cannot be resumed. Else null. */
+  readonly over: string | null;
   readonly schedule: string | null;
   readonly timezone: string | null;
   readonly next: readonly SiteJobMoment[];
@@ -142,6 +146,7 @@ export interface SiteJob {
   readonly asked_utc: string | null;
   readonly consecutive_failures: number;
   readonly rights: readonly { readonly permission: string; readonly scopes: readonly string[] }[];
+  /** The kernel holds every run of it to them. */
   readonly rights_applied: boolean;
   readonly last: SiteJobRun | null;
   readonly history: readonly SiteJobRun[];
@@ -308,6 +313,8 @@ export interface SiteDaemon {
     readonly changes: readonly string[];
     /** Messages of which nobody knows whether they arrived. */
     readonly deliveries: number;
+    /** Jobs that their failures have paused. They run again when the person has repaired the cause and resumes them. */
+    readonly jobs: readonly { readonly job_id: string; readonly name: string }[];
   };
   /** The last recovery after a sleep: what was skipped and which questions have expired. */
   readonly woken: {
@@ -515,6 +522,9 @@ export interface SiteSkill {
   readonly asks_for: readonly string[];
   readonly state: "new" | "active" | "stale" | "archived" | string;
   readonly is_pinned: boolean;
+  /** Tasks that got its text. Null when nobody can know. */
+  readonly uses: number | null;
+  readonly last_used_utc: string | null;
 }
 
 /** The skills of the person: the part of the prompt about them, each skill, the ones put away, and the folders that are no skill. */
@@ -528,6 +538,8 @@ export interface SiteSkills {
     readonly counted_with: string;
   };
   readonly skills: readonly SiteSkill[];
+  /** Whether the use of the skills is counted now. */
+  readonly counts_use: boolean;
   /** The IDs of the skills that are put away: a person can bring them back. */
   readonly away: readonly string[];
   readonly problems: readonly {
@@ -763,6 +775,8 @@ export interface SiteCostGroup {
   readonly inputCached: SiteCostCounted;
   readonly output: SiteCostCounted;
   readonly usd: SiteCostCounted;
+  /** So many tries have no price, because a model on this computer did them. */
+  readonly unpriced: number;
   readonly wallMs: SiteCostCounted;
   readonly cacheShare: number | null;
   readonly usdPerVerified: number | null;

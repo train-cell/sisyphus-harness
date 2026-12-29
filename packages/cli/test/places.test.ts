@@ -63,6 +63,31 @@ describe("the owner", () => {
     expect(await listed()).toEqual({ places: [] });
   });
 
+  it("reads why a tag is no image for a place, with the command that shows the digest", async () => {
+    for (const image of ["alpine:latest", "alpine", "alpine@sha256:abc"]) {
+      const { exit, err } = await cli("places", "add", "box", "--image", image);
+      expect(exit).toBe(2);
+      const said = err.replace(/\s+/g, " ");
+      expect(said).toContain("--image takes an image by its digest: NAME@sha256: and 64 signs.");
+      expect(said).toContain("a tag can be another program tomorrow");
+      expect(said).toContain(
+        `docker image inspect --format '{{index .RepoDigests 0}}' ${image.split("@")[0]}`,
+      );
+    }
+    expect(await listed()).toEqual({ places: [] });
+  });
+
+  it("reads that a name is taken, with the command that frees it, and the place stays as it was", async () => {
+    expect((await cli(...container())).exit).toBe(0);
+    const before = await listed();
+    const { exit, err } = await cli(...container(), "--write");
+    expect(exit).toBe(2);
+    expect(err).toContain("a place called tests is stored already");
+    expect(err).toContain("places remove tests");
+    expect(await listed()).toEqual(before);
+    expect((await cli("places", "remove", "tests")).exit).toBe(0);
+  });
+
   it("stores another computer, and gets the public half of a key that the kernel has made", async () => {
     const added = await cli(
       ...["places", "add", "build-box", "--host", "build.example.com", "--user", "builder"],
@@ -180,6 +205,39 @@ describe("a run", () => {
     expect(answers(server.player.requests)).toContain("ένα\nτέλος");
     // The last question to Docker is whether the container is gone.
     expect(daemon.calls().map(([word]) => word)).toEqual(["version", "image", "run", "ps"]);
+  });
+
+  it("tells the person why it could not begin, and does not say that something is not known", async () => {
+    // There is no socket at this place, as when Docker does not run.
+    const words = [
+      "places",
+      "add",
+      "away",
+      "--image",
+      IMAGE,
+      "--program",
+      daemon.place.program ?? "",
+    ];
+    expect((await cli(...words, "--socket", join(shop.at.home, "no.sock"))).exit).toBe(0);
+    const server = await shop.modelSays([
+      ...uses.slice(0, 2),
+      calls(call("s3", "container_run"), args({ ...wish, place: "away" })),
+      says(text("Έτοιμο.")),
+    ]);
+    const done = await shop.cli(["run", "Τρέξε το σε container"], {
+      isTerminal: true,
+      replies: [["Allow this once?", "y"]],
+    });
+    const seen = (done.out + done.err).replace(/\s+/g, " ");
+    expect(seen).toContain(
+      "✗ tool_search: Docker is not running: its socket is not there. Start Docker",
+    );
+    expect(seen).toContain("(ERR_SANDBOX_UNAVAILABLE)");
+    expect(seen).not.toContain("nobody knows what became of a change");
+    // The model reads the same reason, and nothing about what may have happened.
+    expect(answers(server.player.requests)).toContain("Docker is not running");
+    expect(answers(server.player.requests)).not.toContain("It was not certain");
+    expect((await cli("places", "remove", "away")).exit).toBe(0);
   });
 
   it("starts nothing when nobody is there to say yes", async () => {

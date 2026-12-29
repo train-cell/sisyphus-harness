@@ -22,6 +22,7 @@ import { isNoTask, limitsOf, taskOf } from "../runs.ts";
 import type { AnswerSchema } from "./answer-schema.ts";
 import { type ContractParts, contractOf } from "./contract.ts";
 import { maySchedule } from "./flags.ts";
+import { homeOfGone } from "./leave-copy.ts";
 import { originIn } from "./origin.ts";
 import { type Chosen, type Routed, recordOfChoice } from "./route.ts";
 import { scopeOf } from "./scope.ts";
@@ -236,6 +237,8 @@ export interface Earlier {
   readonly hasCopy: boolean;
   /** The project itself, also when the conversation works in a copy of it. */
   readonly home: string | null;
+  /** Its copy had nothing of its own and is gone. It goes on with the project, and what works in a copy gets a new one. */
+  readonly isCopyGone: boolean;
 }
 
 /** The conversation that somebody has named by the beginning of its ID, or the last one of the project. */
@@ -297,15 +300,23 @@ export async function earlier(
     made === undefined
       ? run.contract.project
       : (await system.call("run.get", { run_id: made.run_id })).contract.project;
-  const contract = { ...run.contract, project, caps: await limitsOf(system, run) };
+  const { repo_root } = session;
+  const gone =
+    repo_root === null ? null : await homeOfGone({ home: repo_root, folder: project.root });
+  const contract = {
+    ...run.contract,
+    project: gone === null ? project : { ...project, root: gone },
+    caps: await limitsOf(system, run),
+  };
   return {
     tree,
     contract,
     scope: await scopeOf(system, session.session_id, contract),
     model: session.model_profile.includes("/") ? session.model_profile : null,
     isFork: works.length === 0,
-    hasCopy: made !== undefined,
+    hasCopy: made !== undefined && gone === null,
     home: session.repo_root,
+    isCopyGone: gone !== null,
   };
 }
 

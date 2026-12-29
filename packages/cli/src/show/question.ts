@@ -1,6 +1,7 @@
 /** A question of the kernel to a person: exactly what would happen after a yes (plan H12). */
 import { type ApprovalQuestion, askedFiles } from "@harness/protocol";
 import type { FileAsked } from "@harness/tools";
+import type { Language } from "../history/language.ts";
 import { filesText } from "./asked-files.ts";
 import { duration, facts, type Look, localTime, wrapped } from "./look.ts";
 import { linesOfJob, proposedJob } from "./proposed-job.ts";
@@ -9,16 +10,21 @@ import { exact } from "./spoken.ts";
 
 type Values = { readonly [name: string]: unknown };
 
-/** `files`: those that it would change. `most`: so many of their lines, and how many more there are. */
+/**
+ * `files`: those that it would change. `most`: so many of their lines, and how many more there are. `others`: the questions that the same answer is for
+ * (D291). They differ in nothing but what they do, so that stands here for each of them, whole.
+ */
 export function questionText(
   question: ApprovalQuestion,
   look: Look,
   files: readonly FileAsked[] | null = null,
   most = Infinity,
+  others: readonly ApprovalQuestion[] = [],
 ): string {
   const { approval, short_code } = question;
   const isJob = proposedJob(question) !== null;
   const lines = [...(isJob ? linesOfJob(approval, look.language ?? "en") : linesOfAct(approval))];
+  for (const other of others) lines.push(["and", `${doneBy(other)}  (${other.short_code})`]);
   lines.push(["until", localTime(approval.expires_at_utc)]);
   if (approval.base_revision !== null) lines.push(["commit", approval.base_revision.slice(0, 12)]);
   const body = lines.map(([name, text]) => {
@@ -32,8 +38,25 @@ export function questionText(
   const kind = isJob ? "new job" : isChange ? "file change" : approval.kind.replaceAll("_", " ");
   const whole = [look.strong(`${short_code}  ${kind}`), ...body].join("\n");
   const facts = look.speaks === true ? exact(whole) : whole;
-  return files === null ? facts : `${facts}\n${filesText(files, look, most)}`;
+  const rows = files === null ? facts : `${facts}\n${filesText(files, look, most)}`;
+  return others.length === 0
+    ? rows
+    : `${rows}\n${look.strong(togetherText(1 + others.length, look.language))}`;
 }
+
+/** What this one alone does: its whole command, or what it does to which files. */
+export function doneBy({ approval }: Pick<ApprovalQuestion, "approval">): string {
+  const { command } = ((approval.payload as Values).request ?? {}) as {
+    readonly command?: { argv?: string[]; shell?: string };
+  };
+  return command === undefined ? approval.summary : commandText(command);
+}
+
+/** What one answer to several questions means, in the words of the person. */
+export const togetherText = (count: number, language: Language = "en"): string =>
+  language === "el"
+    ? `${count} όμοια: το ναι είναι για ακριβώς αυτά, από μία φορά το καθένα, και το όχι για όλα`
+    : `${count} that are alike: a yes is for exactly these, once each, and a no is for all of them`;
 
 type Line = readonly [name: string, text: string];
 

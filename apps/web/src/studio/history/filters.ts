@@ -16,6 +16,8 @@ export interface Filters {
   readonly words: string;
   /** One conversation, by its ID: a place that the search has found leads to its runs. It is no field of the form. */
   readonly session: string;
+  /** Empty: what the person has asked for, as `history` in the terminal. `all`: also the jobs, and what the harness tries for itself. */
+  readonly whose: "" | "all";
 }
 
 export const NO_FILTERS: Filters = {
@@ -26,6 +28,7 @@ export const NO_FILTERS: Filters = {
   to: "",
   words: "",
   session: "",
+  whose: "",
 };
 
 /** The ways a run can end, in the order the list offers them. */
@@ -45,6 +48,7 @@ export function filtersOf(hash: string): Filters {
     to: found.get("to") ?? "",
     words: found.get("words") ?? "",
     session: found.get("session") ?? "",
+    whose: found.get("whose") === "all" ? "all" : "",
   };
 }
 
@@ -100,6 +104,8 @@ export function pathOf(filters: Filters): string {
     found.set("q", filters.words.trim());
     return `/sessions/search?${found.toString()}`;
   }
+  // Of one conversation there is everything, whoever has begun it: the person has asked for exactly this one.
+  if (filters.whose === "" && filters.session === "") found.set("origin_id", "user");
   return `/runs?${found.toString()}`;
 }
 

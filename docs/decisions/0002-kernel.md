@@ -165,6 +165,11 @@ while its model thinks), because its parts ask at the same time and some have a 
 seven fill 64. Clients that find no place ask again until their time for connecting is over, five seconds. A run in the background that finds none in that
 time ends as `failed`, and its log says why.
 
+**Many at once.** One turn of the loop that takes clients in lets in everybody who waits, at most 64 (`take_in` in `server.rs`), and then looks after the
+commands in the sandbox, its socket and its end. Nothing is read from a client there. With one in each turn at most 200 came in during a second, and the queue
+of the system (128 on a Mac) was full. Whoever still finds it full hears from the system the same word as without a kernel, so the first connection of a
+client tries five times more.
+
 **Values that the ledger refuses** by a rule of its schema (CHECK, foreign key, length) are answered with `ERR_CONTRACT_RULE` and the name of the field, never
 with `ERR_INTERNAL` and never with SQL text.
 
@@ -882,8 +887,11 @@ them. A script that nobody can see through fails there with "Operation not permi
 
 **A rule about one value of a call.** A request of the kind `mcp` can have a `tool`: the `server`, the `name` of its tool and the `values` of the call. The
 rules of the owner of the kind `[[tool]]` are then asked too, after everything that holds for the server itself. A refusal and a question count for every
-server of this name. An allowance counts only when `config/mcp.json` of the owner has a server of this name, switched on, with exactly the command and the
-words, or the host and the port, of the request: the kernel reads the file itself, and a request cannot say whose server it is. It never takes away a
+server of this name. An allowance counts only when both sides say that the server is the owner's. The run says with `is_own` that it took the server from
+their file, and without that word it did not. And `config/mcp.json` of the owner has a server of this name, switched on, with exactly the command and the
+words, or the host and the port, of the request: the kernel reads the file itself. Neither is enough alone. The file cannot show that a project has a server
+of the same name and command with another environment, or another place at the same host (D301), and the word of a run opens nothing that does not stand in
+the file. An allowance never takes away a
 refusal, a question of the owner about the server, or one of a ring, and in the mode `ask` everything is asked as before. A text allows only when it stands
 word for word at the top of the values and no other member there has this name in any spelling or depth. A refusal and a question are read the other way
 round: whatever looks like the value, stands deeper, has another type or was too long to be sent (`values` is absent) is a question.
@@ -1460,7 +1468,7 @@ its token: a request names no epoch, and an effect or a receipt of another run i
 |---|---|
 | `run.append_event` | One event of the run, with the state that the run moves to, the effects that it prepares and the message that it names, in one transaction. The answer has the event's `run_seq`, the state, the IDs of the effects, the handle of the message and the ID of its entry |
 | `run.dispatch_effect` | `prepared` → `dispatched`. The worker acts only after it has the answer |
-| `run.settle_effect` | `confirmed`, or `unknown`: the run then reconciles. Allowed also after the run has ended, and on low disk |
+| `run.settle_effect` | `confirmed`, or `unknown`: the run then reconciles. `not_applied` is for an act that was certainly never begun: the effect is `reconciled` at once, the run stays as it is, and nobody has to look (D281). It is refused for an effect that is confirmed or unknown already. Allowed also after the run has ended, and on low disk |
 | `run.finish` | Ends the run with the receipt of its worker, and with what the run used when the worker says it (D48) |
 | `run.take_over`, `run.close` | For the owner and the system, see "A lost worker" |
 

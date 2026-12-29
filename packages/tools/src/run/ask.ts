@@ -37,6 +37,34 @@ export interface OpenQuestion {
   readonly files?: Question["files"] | undefined;
   readonly wallMs?: number | undefined;
   readonly background?: boolean | undefined;
+  readonly call?: string | undefined;
+  readonly alike?:
+    | ((first: Question, signal: AbortSignal) => Promise<readonly Question[]>)
+    | undefined;
+}
+
+/** The question as whoever answers it reads it. `inKernel` and `whom` as below. */
+export function questionOf(
+  contract: TaskContract,
+  { tool, summary, request, answer, hookAsk, files, wallMs, background, call }: OpenQuestion,
+  inKernel: boolean,
+  whom?: "person",
+): Question {
+  return {
+    contract,
+    tool,
+    summary: visible(summary),
+    request,
+    reason: [hookAsk, answer?.reason].filter((why) => why != null).join("; "),
+    answeredBy: whom ?? answer?.answered_by ?? "review",
+    ring: answer?.ring ?? null,
+    inKernel: inKernel && request !== null && COMMANDS.includes(request.permission),
+    ...(files === undefined ? {} : { files }),
+    ...(wallMs === undefined ? {} : { wallMs }),
+    ...(background === true ? { background: true } : {}),
+    ...(hookAsk === null ? {} : { byHook: true as const }),
+    ...(call === undefined ? {} : { call }),
+  };
 }
 
 /**
@@ -45,35 +73,20 @@ export interface OpenQuestion {
  */
 export async function askSomebody(
   { contract, approver }: Omit<Judges, "kernel">,
-  { tool, summary, request, answer, hookAsk, files, wallMs, background }: OpenQuestion,
+  open: OpenQuestion,
   inKernel: boolean,
   signal: AbortSignal,
   whom?: "person",
 ): Promise<Decision> {
-  const reason = [hookAsk, answer?.reason].filter((why) => why != null).join("; ");
+  const question = questionOf(contract, open, inKernel, whom);
+  const { reason, request, files, inKernel: isCommand } = question;
   if (approver === undefined) {
     return no("ERR_APPROVAL_REQUIRED", `somebody has to allow this first: ${reason}`);
   }
-  const answeredBy = answer?.answered_by ?? "review";
-  const ring = answer?.ring ?? null;
-  const isCommand = inKernel && request !== null && COMMANDS.includes(request.permission);
-  const asked = approver.ask(
-    {
-      contract,
-      tool,
-      summary: visible(summary),
-      request,
-      reason,
-      answeredBy: whom ?? answeredBy,
-      ring,
-      inKernel: isCommand,
-      ...(files === undefined ? {} : { files }),
-      ...(wallMs === undefined ? {} : { wallMs }),
-      ...(background === true ? { background: true } : {}),
-      ...(hookAsk === null ? {} : { byHook: true as const }),
-    },
-    signal,
-  );
+  const answeredBy = open.answer?.answered_by ?? "review";
+  const { alike } = open;
+  const later = alike && { alike: (stop: AbortSignal) => alike(question, stop) };
+  const asked = approver.ask({ ...question, ...later }, signal);
   const given = await (files === undefined ? asked : asked.catch(notKept));
   if ("allow" in given) return given;
   // Nobody was there to say yes: the record shows it, so a trial counts the command as chosen (D47).

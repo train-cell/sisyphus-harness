@@ -9,7 +9,6 @@ import { join, relative, sep } from "node:path";
 import { isPrivateFile } from "@harness/importers";
 import { BRAND, type FilesChange, type FileToChange } from "@harness/protocol";
 import { type FileAsked, withoutKeysIn } from "@harness/tools";
-import { compared } from "../tui/changes.ts";
 
 /** The project names its files with `/`. */
 const nameIn = (root: string, path: string): string => relative(root, path).split(sep).join("/");
@@ -69,6 +68,8 @@ async function fileHere(
   const old = before ?? Buffer.alloc(0);
   const parts = [old.subarray(0, edit.at), edit.text, old.subarray(edit.at + edit.gone)];
   const now = parts.map((part) => part.toString("utf8")).join("");
+  // Only with a question about a file: no other start of a command waits for it (plan §7.8).
+  const { compared } = await import("../tui/changes.ts");
   const seen = await compared(keep, file.path, before?.toString("utf8") ?? null, now);
   const lines = withoutKeysIn(seen.lines);
   const partial = lines.filter(({ text }, at) => text !== seen.lines[at]?.text).length;

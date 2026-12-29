@@ -26,6 +26,7 @@ import type { Caps } from "../work/budget.ts";
 import type { Copy } from "../work/copy.ts";
 import { getReady, type Places } from "../work/copy-command.ts";
 import { goOn, patienceOf } from "../work/go-on.ts";
+import { homeOfGone, leaveCopyOf } from "../work/leave-copy.ts";
 import {
   type Bang,
   bangOf,
@@ -791,7 +792,7 @@ export class Desk {
       ...this.#onTheirWay,
     ]);
     if (task === null) {
-      await Promise.race([cleaned, late]);
+      await Promise.race([cleaned.then(() => this.#leaveCopy()), late]);
       clearTimeout(timer);
       return true;
     }
@@ -815,6 +816,7 @@ export class Desk {
   async leaveConversation(): Promise<void> {
     this.#aftermath.stop();
     this.dropGuess();
+    await this.#leaveCopy();
     this.#sessionId = null;
     this.#name = null;
     this.choices.last = null;
@@ -854,10 +856,11 @@ export class Desk {
   async goTo(typed: string): Promise<void> {
     const system = await this.kernel.system();
     const id = await idIn(this.kernel.appHome, typed);
-    const { sessionId, runs, shown, before, waiting } = await findConversation(system, id);
+    const { sessionId, runs, shown, before, home, waiting } = await findConversation(system, id);
     const commands = await commandsBefore(system, sessionId, shown.filter(isCommandOfPerson));
     this.#aftermath.stop();
     this.dropGuess();
+    if (sessionId !== this.#sessionId) await this.#leaveCopy();
     this.view.clear();
     this.#leaveAgain();
     this.#sessionId = sessionId;
@@ -868,6 +871,7 @@ export class Desk {
       if (command === undefined) await this.#readAgain(run_id);
       else this.#commandAgain(command);
     }
+    await this.#withoutCopy(home);
     this.view.wait(waiting);
     if (waiting.length > 0) this.say(STILL_WAITS);
     const [last] = runs;
@@ -878,6 +882,28 @@ export class Desk {
       );
     }
     await this.look();
+  }
+
+  /** The copy of a conversation in which nothing was changed is gone, and the conversation goes on with the project itself. */
+  async #withoutCopy(home: string | null): Promise<void> {
+    const { last } = this.choices;
+    if (last === null || home === null) return;
+    const { contract } = last;
+    const root = await homeOfGone({ home, folder: contract.project.root });
+    if (root === null) return;
+    const project = { ...contract.project, root };
+    this.choices.last = { ...last, contract: { ...contract, project }, isCopyGone: true };
+  }
+
+  /** Nobody goes on here with this conversation. Its copy goes too when nothing was changed in it. */
+  async #leaveCopy(): Promise<void> {
+    const [session_id, folder] = [this.#sessionId, this.choices.last?.contract.project.root];
+    if (session_id === null || folder === undefined || this.#task !== null) return;
+    const { appHome } = this.kernel;
+    const around = { appHome, env: this.#io.env };
+    await this.safely(async () => {
+      await leaveCopyOf(await this.kernel.system(), { session_id, folder }, around);
+    });
   }
 
   #commandAgain({ text, cut, head, ok, ...bang }: CommandBefore): void {

@@ -374,7 +374,7 @@ export const useSettingsWords = wordsOf(
             name: "Another model when the first one does not answer: only the ones you have listed for it",
             state: "built",
           },
-          { name: "Messages through a messenger", state: "notBuilt" },
+          { name: "Messages through a messenger (WhatsApp)", state: "built" },
           { name: "Work in the background: the switches of evolution and growth", state: "built" },
           { name: "Automatic promotion", state: "built" },
           { name: "Uploads to a public registry", state: "notBuilt" },
@@ -653,7 +653,12 @@ export const useSettingsWords = wordsOf(
       nothingAsked: "Nothing",
       onlyByName: "Only when you name it",
       used: "Use",
-      notMeasured: "Not measured yet",
+      notCounted: "Not counted",
+      neverUsed: "Never used",
+      lastUsed: (at: string, times: number) =>
+        `Last ${at}, ${times === 1 ? "once" : `${times} times`} in all`,
+      countsAbout:
+        "Whether a skill is used is not counted now, because the harness does not look at tasks that have ended. To count from now on:",
       sources: {
         installed: "Installed by you",
         "built-in": "Built in",
@@ -750,7 +755,12 @@ export const useSettingsWords = wordsOf(
         "Background runs are a different thing: each run has its own page, and the last run of a job links to it.",
       none: "No scheduled job yet.",
       listTitle: "Jobs",
-      states: { active: "Active", paused: "Paused", unreadable: "This job cannot be read" },
+      states: {
+        active: "Active",
+        paused: "Paused",
+        over: "Over",
+        unreadable: "This job cannot be read",
+      },
       clock: (zone: string) => `on the clock of ${zone}`,
       more: "Show more jobs",
       due: (since: string) => `Due since ${since}, and not started yet.`,
@@ -775,8 +785,8 @@ export const useSettingsWords = wordsOf(
       failures: (count: number) => `${count} failed in a row`,
       rights: "What it may do",
       rightsNone: "It has no rights of its own.",
-      rightsKept: "These rights are kept with the job. They do not limit it yet.",
-      pausedBy: "It starts nothing until you resume it. Who paused it, and why, is not kept.",
+      rightsHeld: "Its runs can do nothing else.",
+      pausedBy: "It starts nothing until you resume it.",
       rightNames: {
         fs_read: (scopes: string) => `Read files in ${scopes}`,
         fs_write: (scopes: string) => `Change files in ${scopes}`,
@@ -1504,7 +1514,7 @@ export const useSettingsWords = wordsOf(
             name: "Άλλο μοντέλο όταν το πρώτο δεν απαντά: μόνο όσα έχεις βάλει εσύ στη λίστα γι' αυτό",
             state: "built",
           },
-          { name: "Μηνύματα μέσα από εφαρμογή μηνυμάτων", state: "notBuilt" },
+          { name: "Μηνύματα μέσα από εφαρμογή μηνυμάτων (WhatsApp)", state: "built" },
           {
             name: "Δουλειά στο παρασκήνιο: οι διακόπτες της εξέλιξης και της ανάπτυξης",
             state: "built",
@@ -1787,7 +1797,12 @@ export const useSettingsWords = wordsOf(
       nothingAsked: "Τίποτα",
       onlyByName: "Μόνο όταν τη λες με το όνομά της",
       used: "Πόσο χρησιμοποιείται",
-      notMeasured: "Δεν έχει μετρηθεί ακόμη",
+      notCounted: "Δεν μετριέται",
+      neverUsed: "Καμία φορά",
+      lastUsed: (at, times) =>
+        `Τελευταία ${at}, ${times === 1 ? "μία φορά" : `${times} φορές`} συνολικά`,
+      countsAbout:
+        "Η χρήση των δεξιοτήτων δεν μετριέται τώρα, γιατί το harness δεν κοιτάζει τις εργασίες που τελείωσαν. Για να μετριέται από εδώ και πέρα:",
       sources: {
         installed: "Την έβαλες εσύ",
         "built-in": "Ήρθε με το harness",
@@ -2001,7 +2016,12 @@ export const useSettingsWords = wordsOf(
         "Οι εκτελέσεις στο παρασκήνιο είναι κάτι άλλο: κάθε εκτέλεση έχει τη δική της σελίδα, και από εδώ ανοίγεις την τελευταία κάθε δουλειάς.",
       none: "Δεν υπάρχει ακόμη προγραμματισμένη δουλειά.",
       listTitle: "Δουλειές",
-      states: { active: "Ενεργή", paused: "Σε παύση", unreadable: "Αυτή η δουλειά δεν διαβάζεται" },
+      states: {
+        active: "Ενεργή",
+        paused: "Σε παύση",
+        over: "Τελείωσε",
+        unreadable: "Αυτή η δουλειά δεν διαβάζεται",
+      },
       clock: (zone) => `με την ώρα ${zone}`,
       more: "Δείξε κι άλλες δουλειές",
       due: (since) => `Έπρεπε να ξεκινήσει ${since}, και δεν ξεκίνησε ακόμη.`,
@@ -2028,9 +2048,8 @@ export const useSettingsWords = wordsOf(
         count === 1 ? "Απέτυχε την τελευταία φορά" : `Απέτυχε ${count} φορές στη σειρά`,
       rights: "Τι επιτρέπεται να κάνει",
       rightsNone: "Δεν έχει δικά της δικαιώματα.",
-      rightsKept: "Είναι γραμμένα στη δουλειά, αλλά δεν την περιορίζουν ακόμη.",
-      pausedBy:
-        "Δεν ξεκινά τίποτα ώσπου να τη συνεχίσεις. Ποιος την έβαλε σε παύση, και γιατί, δεν γράφεται πουθενά.",
+      rightsHeld: "Οι εκτελέσεις της δεν μπορούν τίποτα άλλο.",
+      pausedBy: "Δεν ξεκινά τίποτα ώσπου να τη συνεχίσεις.",
       rightNames: {
         fs_read: (scopes: string) => `Ανάγνωση αρχείων στο ${scopes}`,
         fs_write: (scopes: string) => `Αλλαγή αρχείων στο ${scopes}`,

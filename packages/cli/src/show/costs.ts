@@ -24,6 +24,11 @@ export interface CostsTold {
   readonly adds: readonly Added[] | null;
 }
 
+/** Never "$0": local work takes power and time, and nobody has given it a price (plan §11.3). */
+export const NO_PRICE = "no price";
+const LOCAL_WORK =
+  "No price: a model on this computer did it. It takes power and time, and nobody bills that.";
+
 const HEAD = ["kind", "tries", "finished", "read", "written", "cost", "a finished one"];
 
 export function costsText(told: CostsTold, look: Look): string {
@@ -40,6 +45,7 @@ export function costsText(told: CostsTold, look: Look): string {
         : `${Math.round(all.cacheShare * 100)}% of what was read came from the cache of the provider.`,
     ),
   ];
+  if (all.unpriced > 0) lines.push(quiet(LOCAL_WORK));
   if (at_most_tokens > 0)
     lines.push(
       quiet(
@@ -57,12 +63,11 @@ export function costsText(told: CostsTold, look: Look): string {
     );
   if (shared.tokens === null || shared.tokens > 0) {
     const tokens = shared.tokens === null ? "unknown" : count(shared.tokens, "token");
-    const whole = usdText(allInUsdPerVerified);
-    lines.push(
-      quiet(
-        `Work that belongs to no single task: ${tokens}, ${usdText(shared.usd)}. With it a finished task costs ${whole}.`,
-      ),
-    );
+    // Tokens that nobody has billed are work of a model on this computer.
+    const money = shared.usd === 0 && shared.tokens !== 0 ? NO_PRICE : usdText(shared.usd);
+    const whole =
+      all.unpriced > 0 ? "" : ` With it a finished task costs ${usdText(allInUsdPerVerified)}.`;
+    lines.push(quiet(`Work that belongs to no single task: ${tokens}, ${money}.${whole}`));
   }
   for (const [provider, all] of Map.groupBy(keys, ({ provider_id }) => provider_id)) {
     const each = all.map(({ key, requests }) => `${key} ${count(requests, "request")}`);
@@ -73,7 +78,7 @@ export function costsText(told: CostsTold, look: Look): string {
 }
 
 function rowOf(group: CostGroup): string[] {
-  const { taskClass, tries, verified, inputFresh, inputCached, output, usd } = group;
+  const { taskClass, tries, verified, inputFresh, inputCached, output } = group;
   const read = {
     sum: inputFresh.sum + inputCached.sum,
     unknown: Math.max(inputFresh.unknown, inputCached.unknown),
@@ -84,9 +89,17 @@ function rowOf(group: CostGroup): string[] {
     `${verified}`,
     knownText(read, numberText),
     knownText(output, numberText),
-    knownText(usd, usdText),
-    verified === 0 ? "none" : `${usdText(group.usdPerVerified)}, ${timeText(group)}`,
+    moneyText(group),
+    verified === 0
+      ? "none"
+      : `${group.unpriced > 0 ? NO_PRICE : usdText(group.usdPerVerified)}, ${timeText(group)}`,
   ];
+}
+
+/** The money that is known, and that a part of the work has no price: `$0.0200, 3 without a price`. */
+function moneyText({ usd, unpriced, tries }: CostGroup): string {
+  if (unpriced === 0) return knownText(usd, usdText);
+  return unpriced === tries ? NO_PRICE : `${knownText(usd, usdText)}, ${unpriced} without a price`;
 }
 
 const timeText = ({ msPerVerified }: CostGroup): string =>

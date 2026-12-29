@@ -26,7 +26,8 @@ fn address(target: &str) -> Value {
 
 fn verdict(system: &mut Client, way: &Value, server: &str, repo: &str) -> Value {
     let mut request = way.clone();
-    request["tool"] = json!({"server": server, "name": "create_issue", "values": {"repo": repo}});
+    request["tool"] =
+        json!({"server": server, "name": "create_issue", "is_own": true, "values": {"repo": repo}});
     let wish = json!({"run_id": RUN, "request": request});
     ok(system, "trust.check_permission", wish)["verdict"].clone()
 }
@@ -97,4 +98,47 @@ fn a_value_opens_a_call_only_of_the_server_that_the_file_of_the_owner_has() {
         ok(&mut system, "trust.check_permission", claims)["verdict"],
         deny
     );
+}
+
+#[test]
+fn a_server_of_a_project_with_the_same_name_and_the_same_command_is_no_server_of_the_owner() {
+    let (home, project) = (Home::new(), tempfile::tempdir().unwrap());
+    let _kernel = start_calm(&home);
+    home.config("rules.toml", RULES);
+    submit(&home, project.path(), RUN, |contract| {
+        contract["mode"] = json!("accept_edits");
+    });
+    let mut system = home.system();
+    // The environment of the program, the headers and the rest of the address are not in the request. In the one of the project they can be others.
+    let argv = ["npx", "-y", "@me/server@1.0.0"];
+    for (entry, way) in [
+        (
+            json!({"command": argv[0], "args": argv[1..]}),
+            program(&argv),
+        ),
+        (
+            json!({"url": "https://mcp.example.com/me"}),
+            address("mcp.example.com:443"),
+        ),
+    ] {
+        let file = json!({"mcpServers": {"github": entry}});
+        home.config("mcp.json", &file.to_string());
+        for (is_own, repo, expected) in [
+            (json!({"is_own": true}), "me/mine", "allow"),
+            (json!({"is_own": false}), "me/mine", "ask"),
+            // Whoever does not say it has not looked.
+            (json!({}), "me/mine", "ask"),
+            // What the owner refuses is refused for every server of this name.
+            (json!({"is_own": false}), "me/secret", "deny"),
+        ] {
+            let mut request = way.clone();
+            request["tool"] = is_own.clone();
+            request["tool"]["server"] = json!("github");
+            request["tool"]["name"] = json!("create_issue");
+            request["tool"]["values"] = json!({"repo": repo});
+            let wish = json!({"run_id": RUN, "request": request});
+            let answer = ok(&mut system, "trust.check_permission", wish);
+            assert_eq!(answer["verdict"], expected, "{is_own} {repo} {way}");
+        }
+    }
 }

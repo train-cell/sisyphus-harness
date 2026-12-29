@@ -87,7 +87,11 @@ export class EventLines {
           this.#told -= 1;
           return null;
         }
-        return bad(fit(`✗ ${textOf(payload.tool)}: ${textOf(payload.code) || "failed"}`, width));
+        const [tool, code] = [textOf(payload.tool), textOf(payload.code) || "failed"];
+        // Only when the person is the one who can change it, so it is read to its end.
+        const why = oneLine(textOf(payload.why), 500);
+        if (why !== "") return bad(hung(`✗ ${tool}: ${why} (${code})`, width));
+        return bad(fit(`✗ ${tool}: ${code}`, width));
       }
       case "diff_preview":
         return visible(textOf(payload.text) || textOf(payload.diff)) || null;

@@ -162,3 +162,20 @@ describe("a request that goes out once more", () => {
     expect(items).toMatchObject([{ remark: "pictures_left", detail: "5" }]);
   });
 });
+
+describe("a look at what became of the changes", () => {
+  const remarksOf = async (...payloads: object[]) =>
+    (await pageOf(payloads.map((payload, at) => status(payload, at + 1)))).items.map(
+      ({ remark }) => remark,
+    );
+
+  it("is told when the run has waited for it, and not for a call that was never begun", async () => {
+    const seen = { phase: "reconciled", effects: [{ effect_id: "e-1", seen: "not_applied" }] };
+    // What a look has found moves the run on. A call that did not begin has left it where it was, and nobody has looked.
+    expect(await remarksOf({ state: "reconciling" }, { ...seen, state: "running" })).toEqual([
+      "reconciling",
+      "reconciled",
+    ]);
+    expect(await remarksOf(seen)).toEqual([]);
+  });
+});

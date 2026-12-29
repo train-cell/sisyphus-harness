@@ -51,6 +51,11 @@ export interface NamedFiles {
 
 export interface PlannedCall extends ToolCall {
   readonly plan: ToolPlan;
+  /**
+   * The calls of the same answer that stand behind this one, in their order. Nobody has planned them, and each comes to the gate at its turn. Whoever
+   * asks a person about this call can ask about them, too (plan §6.2).
+   */
+  readonly later?: readonly ToolCall[];
 }
 
 /** Numbers about the work of a call, for its trace alone (plan §15): never a word of it. What nobody knows is left out. */
@@ -78,6 +83,8 @@ export interface ToolOutcome {
   readonly effect?: "done" | "none" | "unknown";
   /** The command has not ended: it goes on as a job, and nobody has seen what it changes from here on. */
   readonly goesOn?: boolean;
+  /** Of a failure: only the person can change what stands in its way, so its text is for them too, and not for the model alone. */
+  readonly tellsPerson?: true;
   readonly facts?: WorkFacts;
   /** What the model sees beside the text, when it is a model that sees. The loop keeps them. */
   readonly pictures?: readonly ShownPicture[];

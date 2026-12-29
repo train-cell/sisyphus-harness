@@ -38,11 +38,18 @@ export interface ServerCall {
   readonly server: string;
   /** As the server names it. */
   readonly name: string;
+  /** Whether the run took the server from the file of the person. Without it no rule allows the call, also when a server there has the same name. */
+  readonly is_own?: boolean;
   /** Absent when they are too long to be looked at. Then no rule allows the call, and one that refuses or asks is a question. */
   readonly values?: JsonValue;
 }
 
-const serverCall = object<ServerCall>({ server: str, name: str, values: optional(anyJson) });
+const serverCall = object<ServerCall>({
+  server: str,
+  name: str,
+  is_own: optional(bool),
+  values: optional(anyJson),
+});
 
 export interface ActionRequest {
   readonly permission: PermissionName;

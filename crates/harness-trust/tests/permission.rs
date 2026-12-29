@@ -882,6 +882,37 @@ fn a_value_opens_a_call_of_a_server_of_the_owner_and_nothing_else() {
 }
 
 #[test]
+fn a_question_about_a_value_takes_the_place_of_no_stricter_one() {
+    let place = place();
+    let asks = VALUES.replacen("\"allow\"", "\"ask\"", 1);
+    let engine = engine_with(&place, rights(RunMode::AcceptEdits), owned(&place, &asks));
+    let judge = |argv: &[&str]| {
+        engine.check_value(&json!({
+            "permission": "process_exec", "tool_class": "mcp", "command": {"argv": argv},
+            "tool": {"server": "github", "name": "create_issue", "is_own": true, "values": {"repo": "me/mine"}},
+        }))
+    };
+    // The server reaches another machine by itself, and only a person says yes to that.
+    let far = judge(&["ssh", "host", "server"]);
+    assert_eq!(
+        (far.verdict, far.ring, far.answered_by),
+        (Verdict::Ask, Some(Ring::Ring3), Some(Answerer::Person))
+    );
+    // Where the rules had no word of their own, the one of the owner is said.
+    let near = judge(&["npx", "-y", "@me/server@1.0.0"]);
+    assert_eq!(
+        (near.verdict, near.rule_id.as_str()),
+        (Verdict::Ask, "mine")
+    );
+    // What reads only and needs no question gets one.
+    let open = judge(&["echo", "x"]);
+    assert_eq!(
+        (open.verdict, open.rule_id.as_str()),
+        (Verdict::Ask, "mine")
+    );
+}
+
+#[test]
 fn a_call_of_a_tool_stands_only_in_a_request_about_a_server() {
     let tool = json!({"server": "github", "name": "x", "values": {}});
     let command = json!({"argv": ["server"]});

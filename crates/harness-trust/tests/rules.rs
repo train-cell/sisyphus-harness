@@ -452,6 +452,7 @@ fn call(values: Value) -> ServerCall {
     ServerCall {
         server,
         name,
+        is_own: true,
         values,
     }
 }

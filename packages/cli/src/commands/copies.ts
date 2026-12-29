@@ -1,13 +1,38 @@
 /** `copies`: what the copies of a project get although git does not know it, such as `node_modules` (f-more-2 §2). */
+import { basename, dirname } from "node:path";
 import { BRAND } from "@harness/protocol";
 import { textOf } from "../arguments.ts";
 import type { Command } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT } from "../exit.ts";
 import { inTurn } from "../in-turn.ts";
+import { count } from "../show/look.ts";
 import { missingIn, placesOf } from "../work/bring.ts";
 import { COPIES_FILE, nameIn, readCopies, setCopies } from "../work/copy-names.ts";
+import { copiesThere, type Kept } from "../work/leave-copy.ts";
 import { projectAt } from "../work/project.ts";
+
+/** The copies that tasks have left, because something is in them. Their removal is a word of the person to git, and never ours. */
+function thereText(root: string, there: readonly Kept[]): string[] {
+  if (there.length === 0) return [];
+  const lines = there.map(({ folder, changed, commits, unseen }) => {
+    const parts = [
+      ...(changed === 0
+        ? []
+        : [count(changed, "changed file in no commit", "changed files in no commit")]),
+      ...(commits === 0
+        ? []
+        : [count(commits, "commit that nothing else has", "commits that nothing else has")]),
+      ...(unseen ? ["files that git status does not show"] : []),
+    ];
+    return `  ${basename(folder)}: ${parts.length === 0 ? "nothing of its own" : parts.join(", ")}`;
+  });
+  return [
+    `Copies that are there, in ${dirname(there[0]?.folder ?? root)}:`,
+    ...lines,
+    `When you need one no more: git worktree remove --force FOLDER, and git branch -D ${BRAND.command}/NAME`,
+  ];
+}
 
 export const copies: Command = {
   name: "copies",
@@ -18,7 +43,7 @@ export const copies: Command = {
 run has no network to fetch it. NAME is a folder or a file that each new copy gets from now on. Without a slash it is meant in every folder of
 the project, as in .gitignore, and with one it is one place:
   ${BRAND.command} copies node_modules .venv      each copy has its own. What a run changes there changes nothing in the project
-  ${BRAND.command} copies                         what the copies of this project get
+  ${BRAND.command} copies                         what the copies of this project get, and which ones are there
   ${BRAND.command} copies --remove node_modules   not any more
 Files with the names of keys, such as .env, never go into a copy. It is kept in ${COPIES_FILE} of the folder of the program.
   -C, --project DIR   the project (the folder you are in)`,
@@ -47,7 +72,8 @@ Files with the names of keys, such as .env, never go into a copy. It is kept in 
     };
     const names = named.length === 0 ? await kept() : await inTurn(kernel, COPIES_FILE, change);
     const missing = await missingIn(root, names);
-    output.result({ project: root, names, missing }, () =>
+    const there = await copiesThere(root, { appHome: kernel.appHome, env: io.env });
+    output.result({ project: root, names, missing, there }, () =>
       [
         names.length === 0
           ? `A copy of ${root} has what its commit has, and nothing else.`
@@ -55,6 +81,7 @@ Files with the names of keys, such as .env, never go into a copy. It is kept in 
         ...missing.map(
           (name) => `Not in it: ${name}. To have it there: ${BRAND.command} copies ${name}`,
         ),
+        ...thereText(root, there),
       ].join("\n"),
     );
     return EXIT.success;

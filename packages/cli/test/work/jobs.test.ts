@@ -1,6 +1,6 @@
 /**
  * The jobs of the settings page (plan §13, H9): the next three moments of a job on the clock of its zone, also over the change to summer
- * time; the last run and the moments that were missed; the rights of a job, which the kernel says are not applied yet; a proposal that is
+ * time; the last run and the moments that were missed; the rights of a job, to which the kernel holds its runs; a proposal that is
  * refused with its sentence; and a yes that saves only the moments that were shown. The kernel is a fake here: it answers the four methods
  * that the page reads and writes, and each answer has the shape of the contract.
  */
@@ -55,7 +55,7 @@ function kernelOf(
         last_run_utc: null,
         asked_utc: null,
         consecutive_failures: 0,
-        permissions_applied: false,
+        permissions_applied: true,
       };
       registered.push(job);
       return job;
@@ -78,7 +78,7 @@ const athensJob = (over: Row = {}): Row => ({
   quiet_hours: null,
   missed_run_policy: "run_once",
   permissions: [],
-  permissions_applied: false,
+  permissions_applied: true,
   enabled: true,
   last_run_utc: null,
   next_run_utc: "2027-03-28T01:00:00.000Z",
@@ -229,13 +229,17 @@ describe("the view of the jobs", () => {
     expect(job?.history[0]?.run_path).toBeNull();
   });
 
-  it("says the rights of a job in their names, and that the kernel does not apply them yet", async () => {
+  it("says the rights of a job in their names, and that the kernel holds its runs to them", async () => {
     const granted = [{ permission: "fs_read", scopes: ["/work/notes"] }];
     const { call } = kernelOf([athensJob({ permissions: granted })]);
     const page = await jobsViewOf(call, { language: "en" }, at("2027-03-27T12:00:00Z"));
     const [job] = page.items;
     expect(job?.rights).toEqual(granted);
-    expect(job?.rights_applied).toBe(false);
+    expect(job?.rights_applied).toBe(true);
+    // A kernel that does not say it is not taken to have said it.
+    const { call: silent } = kernelOf([athensJob({ permissions_applied: undefined })]);
+    const other = await jobsViewOf(silent, { language: "en" }, at("2027-03-27T12:00:00Z"));
+    expect(other.items[0]?.rights_applied).toBe(false);
   });
 
   it("lists a job that cannot be read with its problem, and no moments", async () => {

@@ -19,6 +19,7 @@ import { Page, Part } from "../../ui/page.tsx";
 import { Button, State } from "../../ui/parts.tsx";
 import { oneLine } from "../../ui/text.ts";
 import { useWords } from "../../words/index.ts";
+import { OWN_RUNS } from "../work/listed.tsx";
 import {
   ENDS,
   type Filters,
@@ -50,7 +51,7 @@ export default function History() {
   const runs = useList<Run>(isSearch ? null : pathOf(filters), "runs");
   const hits = useList<NamedHit>(isSearch ? pathOf(filters) : null, "items");
   // The projects of the newest runs. The overview asks the same, so the answer is often there already.
-  const newest = useRead<RunList>("/runs?limit=100");
+  const newest = useRead<RunList>(OWN_RUNS);
   const names = { ...newest.data?.projects, ...runs.projects };
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -87,6 +88,16 @@ export default function History() {
                 ...ENDS.map((end) => [end, usual.states[end] ?? end] as const),
               ]}
               onChange={(ends) => setDraft({ ...draft, ends })}
+            />
+            <Choice
+              label={words.whose}
+              hint={words.whoseHint}
+              value={draft.whose}
+              options={[
+                ["", words.whoseMine],
+                ["all", words.whoseAll],
+              ]}
+              onChange={(whose) => setDraft({ ...draft, whose })}
             />
             <TextField
               label={words.from}
