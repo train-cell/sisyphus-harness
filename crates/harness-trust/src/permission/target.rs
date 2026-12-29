@@ -60,7 +60,8 @@ pub(super) fn covers_path(places: &[String], relative: &str) -> bool {
 }
 
 /// A host and a port, as `example.com`, `example.com:8443`, `192.0.2.1:80` or `[::1]:80`. Without a port it is 443.
-pub(super) fn host_and_port(text: &str) -> Option<(String, u16)> {
+#[must_use]
+pub fn host_and_port(text: &str) -> Option<(String, u16)> {
     let (host, port) = if let Some(rest) = text.strip_prefix('[') {
         let (address, rest) = rest.split_once(']')?;
         address.parse::<std::net::Ipv6Addr>().ok()?;

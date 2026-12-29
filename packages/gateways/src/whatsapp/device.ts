@@ -65,10 +65,8 @@ export async function denyApprovals(owner: KernelClient, appHome: string): Promi
   rmSync(deviceFileOf(appHome), { force: true, recursive: true });
 }
 
-/** Whether a card can be answered here: a device file with the right rights is there. Its device is not asked. */
-export const canAnswerHere = (appHome: string): boolean => storedId(appHome) !== null;
-
-function storedId(appHome: string): string | null {
+/** The device that answers from here, by its own file: one with the right rights is there. The kernel is not asked. */
+export function storedId(appHome: string): string | null {
   try {
     return readStored(appHome).device_id;
   } catch (error) {

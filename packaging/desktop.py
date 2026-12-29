@@ -158,6 +158,7 @@ def render_cask(root: Path, image: Path, digest: str, version: str) -> str:
     brand, homebrew = _brand(root), manifest()["homebrew"]
     values = {
         "TOKEN": f"{brand['command']}-desktop",
+        "COMMAND": str(brand["command"]),
         "VERSION": version,
         "SHA256": digest,
         "URL": f"{homebrew['download_base']}/{image.name}",

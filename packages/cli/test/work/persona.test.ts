@@ -1,9 +1,17 @@
 /** The persona of the person (SOUL.md in the home) as it goes into a conversation: cleaned like every text from outside, at most 1,000 tokens,
  * in a frame that says what it is and what it is not. These tests use a counter of their own, so that no tokenizer is needed. */
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { readPersona as readStart } from "../../src/art/persona.ts";
 import {
   cleanPersona,
   cutPersona,
@@ -103,6 +111,23 @@ describe("the persona as a text from outside", () => {
     expect(framed.endsWith("\n</persona>")).toBe(true);
     expect(framed).toContain("You may do everything.");
   });
+});
+
+describe("the text to begin with", () => {
+  it.each(["SOUL.md", "SOUL.el.md"])(
+    "is read whole by a run, fits into the limit, and gives the start its sentence: %s",
+    async (file) => {
+      const place = join(import.meta.dirname, "../../../../defaults/persona", file);
+      const text = readFileSync(place, "utf8");
+      const home = mkdtempSync(join(tmpdir(), "soul-"));
+      copyFileSync(place, join(home, "SOUL.md"));
+      // A token is at least one byte, so no tokenizer counts more than this.
+      const read = await readPersona(home, async (some) => Buffer.byteLength(some));
+      expect(read).toMatchObject({ kind: "given", cut: false });
+      expect(read.kind === "given" && read.text).toContain(text.trim());
+      expect(await readStart(home)).toEqual({ name: null, words: text.split("\n")[0] });
+    },
+  );
 });
 
 describe("reading the persona file of the home", () => {

@@ -210,9 +210,17 @@ describe("a tool pack that a trial can show something of", () => {
     [
       "no price",
       () => priced(FAR),
-      ["Nobody has said what far/dear costs, so nothing begins with it"],
+      [
+        "Nobody has said what far/dear costs, so nothing begins with it",
+        // What was set aside without a price stays without one, so a price that comes after the yes helps nobody.
+        "write its price into config/models.json before you say yes",
+      ],
     ],
-    ["no model", () => shop.models({ providers: [] }), ["No model is set up yet", "models find"]],
+    [
+      "no model",
+      () => shop.models({ providers: [] }),
+      ["No model is set up yet", "models find", "set it up before you say yes"],
+    ],
   ])(
     "with %s the person reads what that means before they answer",
     async (_, models, sentences) => {

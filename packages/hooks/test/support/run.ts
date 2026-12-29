@@ -9,7 +9,13 @@ import { fileURLToPath } from "node:url";
 import type { ContractTypes } from "@harness/protocol";
 import { KernelRunStore, type RunDeps, type RunGrant, type TaskContract } from "@harness/runtime";
 import { eventsOf, takeOver } from "../../../runtime/test/support/kernel-run.ts";
-import { closeReplays, replay, says, text } from "../../../runtime/test/support/replay.ts";
+import {
+  closeReplays,
+  replay,
+  says,
+  testModel,
+  text,
+} from "../../../runtime/test/support/replay.ts";
 import { KernelTools } from "../../../tools/src/kernel/access.ts";
 import { ToolRegistry } from "../../../tools/src/registry.ts";
 import { RunTools, type RunToolsOptions } from "../../../tools/src/run/run-tools.ts";
@@ -39,6 +45,8 @@ export interface Given {
   readonly contract?: Partial<TaskContract>;
   readonly files?: Readonly<Record<string, string>>;
   readonly deps?: Partial<RunDeps>;
+  /** So many tokens the model reads at once, where the usual window is too small for what a test sends. */
+  readonly contextWindow?: number;
   readonly options?: Partial<HookedRunOptions>;
   readonly hooks?: Partial<RunHooksOptions>;
   readonly tools?: Partial<RunToolsOptions>;
@@ -110,7 +118,10 @@ export async function hooked(all: readonly TestHook[], given: Given = {}): Promi
     ...given.tools,
   });
   onClose(async () => tools.close());
-  const { adapter, bodies } = await replay("openai", given.turns ?? [END]);
+  const { contextWindow = testModel.contextWindow } = given;
+  const { adapter, bodies } = await replay("openai", given.turns ?? [END], {
+    models: [{ ...testModel, contextWindow }],
+  });
   const parts: Parts = { ...test, at, store, tools };
   given.prepare?.(parts);
   const deps: RunDeps = {

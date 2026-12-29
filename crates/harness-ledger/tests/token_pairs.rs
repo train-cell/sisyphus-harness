@@ -143,13 +143,14 @@ fn an_older_ledger_gets_the_table_and_loses_nothing() {
     raw.execute_batch(
         "DROP TABLE token_pairs;
          ALTER TABLE organ_metrics DROP COLUMN state_before;
+         ALTER TABLE budget_entries DROP COLUMN key_name;
          DELETE FROM schema_migrations WHERE version >= 24;
          PRAGMA user_version = 23;",
     )
     .unwrap();
     drop(raw);
     let ledger = open_at(&home.ledger_path());
-    assert_eq!(ledger.schema_version().unwrap(), 25);
+    assert_eq!(ledger.schema_version().unwrap(), 26);
     keep(&ledger, &model("m", "1"), &pair(Some(12))).unwrap();
     let raw = rusqlite::Connection::open(home.ledger_path()).unwrap();
     let count = |sql: &str| raw.query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap();
@@ -163,8 +164,8 @@ fn an_older_ledger_gets_the_table_and_loses_nothing() {
         0
     );
     assert_eq!(
-        count("SELECT count(*) FROM schema_migrations WHERE version IN (23, 24, 25)"),
-        3
+        count("SELECT count(*) FROM schema_migrations WHERE version IN (23, 24, 25, 26)"),
+        4
     );
 }
 

@@ -70,6 +70,7 @@ export const en = {
     mode: "What it may do",
     begin: "Begin",
     beginning: "Beginning…",
+    search: "Look for models",
     uncertain: "No answer came. Nobody knows yet whether the run has begun.",
     onceMore: "Press Begin again. The same task does not begin twice by that.",
     openTitle: "Open a run",
@@ -355,6 +356,7 @@ export const en = {
       screenshot: "The run wants to take a picture of the screen once",
     } as Readonly<Record<string, string>>,
     otherKind: "The run asks for this once",
+    commands: (n: number) => `The run wants to run these ${n} commands once each`,
     files: {
       change: (n: number) =>
         n === 1
@@ -378,6 +380,7 @@ export const en = {
           : `${n} lines are not whole: a key is covered in them, or they are too long`,
     },
     command: "Command",
+    nameOf: (name: string, at: number, of: number) => `${name} ${at} of ${of}`,
     where: "Folder",
     may: "It gets",
     with: "It can also use",
@@ -404,6 +407,8 @@ export const en = {
     codeHint: "The terminal shows the same one.",
     exact: "Everything that the yes covers",
     allow: "Allow once",
+    allowAll: (n: number) => `Allow these ${n} once`,
+    denyAll: "Allow none of them",
     deny: "Do not allow",
     always: (kind: string) => `Always for ${kind}…`,
     allowAlways: "Allow from now on",
@@ -413,6 +418,8 @@ export const en = {
     soon: "This is new. The yes works in a moment, so that you can read it first.",
     tooEarly: "That press came too early and did not count. Read the question and press again.",
     onlyThis: "The yes is for exactly this, once. It does not allow a merge or anything after it.",
+    onlyThese: (n: number) =>
+      `The yes is for exactly these ${n}, once each. When one of them changes what another is about, that one is asked again. A no is for all of them.`,
     hidden:
       "This command has signs that one cannot see, or that only look like a space. They are written out here as ⟨U+…⟩.",
     allowed: "Allowed once.",
@@ -590,6 +597,8 @@ export const en = {
     codes: {
       ERR_NOT_FOUND: "This is not here, or this page may not see it.",
       ERR_UNAVAILABLE: "This is not available here.",
+      ERR_EXISTS: "This name is taken already. Nothing was changed.",
+      ERR_NO_MODEL: "You have not chosen a model yet, and no task begins without one.",
       ERR_FILE_CLOSED:
         "A file of the app folder is closed for the program. `doctor` says which one, and how to open it.",
       ERR_UNREACHABLE: "The server does not answer.",

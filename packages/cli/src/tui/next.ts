@@ -22,7 +22,7 @@ import { wayText } from "../team/ways.ts";
 import type { Job } from "../work/begin.ts";
 import { fullCopy } from "../work/bring.ts";
 import { outsideTools } from "../work/browser.ts";
-import { type Copy, dropCopy, dropFilled, leftOut } from "../work/copy.ts";
+import { type Copy, dropCopy, dropFilled, leftOut, noteReady } from "../work/copy.ts";
 import type { Places } from "../work/copy-command.ts";
 import { isOn, maySchedule, storedFlags } from "../work/flags.ts";
 import type { FoundProject } from "../work/project.ts";
@@ -101,6 +101,7 @@ export async function startNext(given: Given): Promise<Next | null> {
     const left = leftOut(project);
     if (left !== null) note(left);
     isReady = await given.ready(copy.made, { home: repo_root ?? from, from });
+    await noteReady(copy.made.folder);
     note(`it works in ${copy.made.folder} on the branch ${copy.made.branch}`);
     return copy.made.project;
   };

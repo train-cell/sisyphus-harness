@@ -15,6 +15,8 @@ const NAME: &str = "models.json";
 /// The same as in `packages/cli/src/work/provider.ts`: what a model may write of which nobody has said it.
 const CAREFUL_OUTPUT: u64 = 4_096;
 const LONGEST_ANSWER: u64 = 64 << 20;
+/// The same as in `packages/cli/src/models/settings.ts`.
+const MOST_KEYS: usize = 8;
 /// Writing to a cache for an hour costs twice the price of the input, and no other token of the input costs more
 /// (<https://platform.claude.com/docs/en/build-with-claude/prompt-caching>, read on 2026-12-23).
 const DEAREST_INPUT: u64 = 2;
@@ -67,6 +69,9 @@ struct Provider {
     base_url: String,
     #[serde(default)]
     secret: Option<String>,
+    /// Several keys in the order of the owner, in the place of `secret`.
+    #[serde(default)]
+    keys: Option<Vec<String>>,
     #[serde(default)]
     models: Vec<Model>,
 }
@@ -88,7 +93,10 @@ struct ModelsFile {
 /// One provider of the owner, ready for the broker.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Granted {
+    /// With the first of its keys, until a request takes another one.
     pub grant: ProviderGrant,
+    /// The names of all its keys, in the order of the owner.
+    keys: Vec<SecretName>,
     /// Before the path of every address. Empty, or with a slash in front.
     folder: String,
     /// Nothing leaves this computer.
@@ -143,6 +151,7 @@ fn granted(provider: &Provider) -> Result<Granted, KernelError> {
     let name = |text: &str| {
         SecretName::new(text).map_err(|_| invalid("the name of a provider or of its key"))
     };
+    let keys = keys_of(provider)?;
     let (origin, folder) = place_of(&provider.base_url)?;
     let is_local = is_here(&origin);
     let mut models = Vec::new();
@@ -209,7 +218,7 @@ fn granted(provider: &Provider) -> Result<Granted, KernelError> {
         grant: ProviderGrant {
             alias: name(&provider.id)?,
             origin,
-            secret: provider.secret.as_deref().map(name).transpose()?,
+            secret: keys.first().cloned(),
             auth,
             headers,
             endpoints,
@@ -218,10 +227,30 @@ fn granted(provider: &Provider) -> Result<Granted, KernelError> {
             ceiling_micro_usd: u64::MAX,
             longest_answer_bytes: LONGEST_ANSWER,
         },
+        keys,
         folder,
         is_local,
         unpriced,
     })
+}
+
+fn keys_of(provider: &Provider) -> Result<Vec<SecretName>, KernelError> {
+    let names = match (&provider.secret, &provider.keys) {
+        (secret, None) => secret.as_slice(),
+        (Some(_), Some(_)) => return Err(invalid("a provider has secret or keys, and not both")),
+        (None, Some(keys)) if (1..=MOST_KEYS).contains(&keys.len()) => keys,
+        (None, Some(_)) => return Err(invalid("keys of a provider are one to eight names")),
+    };
+    let mut keys = Vec::new();
+    for text in names {
+        let name =
+            SecretName::new(text).map_err(|_| invalid("the name of the key of a provider"))?;
+        if keys.contains(&name) {
+            return Err(invalid("a provider has the same key twice"));
+        }
+        keys.push(name);
+    }
+    Ok(keys)
 }
 
 /// The address is a number of this computer itself. A name can lead anywhere, so no name counts.
@@ -253,6 +282,15 @@ fn place_of(base_url: &str) -> Result<(String, String), KernelError> {
 }
 
 impl Granted {
+    /// The same provider with the key that a request names. Nothing when the owner has not given it this one.
+    pub fn with_key(mut self, wished: Option<&str>) -> Option<Self> {
+        if let Some(wished) = wished {
+            let mut keys = self.keys.iter();
+            self.grant.secret = Some(keys.find(|name| name.as_str() == wished)?.clone());
+        }
+        Some(self)
+    }
+
     pub fn is_encrypted(&self) -> bool {
         self.grant.origin.starts_with("https://")
     }

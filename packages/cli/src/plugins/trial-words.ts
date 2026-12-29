@@ -20,8 +20,8 @@ const EN = {
   costs: (dollars: string, allowed: string) =>
     `It can cost up to ${dollars} dollars. The night spends at most what you allow it, which is ${allowed} now: ${run} flags set trust.night_dollars DOLLARS.`,
   noPrice: (model: string) =>
-    `Nobody has said what ${model} costs, so nothing begins with it: write its price into config/models.json, or choose a model on this computer (${run} models find).`,
-  noModel: `No model is set up yet, and without one no trial begins: ${run} models find.`,
+    `Nobody has said what ${model} costs, so nothing begins with it: write its price into config/models.json before you say yes, because your yes sets aside what the trial may cost, and that stays as it is. Or choose a model on this computer (${run} models find).`,
+  noModel: `No model is set up yet, and without one no trial begins: ${run} models find. One that costs money has to be there first: set it up before you say yes, because your yes sets aside what the trial may cost.`,
   night: `2. The night begins it while the daemon runs (${run} daemon start). You need not wait for it: ${run} evolve prove CHANGE.`,
   approve: `3. When the trial is won, you say yes once more, and then it is in use: ${run} evolve approve CHANGE.`,
   switches: (names: string) =>
@@ -63,8 +63,8 @@ const EL: typeof EN = {
   costs: (dollars, allowed) =>
     `Μπορεί να κοστίσει ως ${dollars} δολάρια. Η νύχτα ξοδεύει το πολύ όσα της επιτρέπεις, και τώρα αυτά είναι ${allowed}: ${run} flags set trust.night_dollars ΔΟΛΑΡΙΑ.`,
   noPrice: (model) =>
-    `Κανείς δεν έχει πει πόσο κοστίζει το ${model}, οπότε δεν ξεκινά τίποτα με αυτό: γράψε την τιμή του στο config/models.json, ή διάλεξε μοντέλο σε αυτόν τον υπολογιστή (${run} models find).`,
-  noModel: `Δεν έχει οριστεί ακόμα μοντέλο, και χωρίς μοντέλο δεν ξεκινά καμία δοκιμή: ${run} models find.`,
+    `Κανείς δεν έχει πει πόσο κοστίζει το ${model}, οπότε δεν ξεκινά τίποτα με αυτό: γράψε την τιμή του στο config/models.json πριν πεις ναι, γιατί με το ναι σου κρατιέται όσο μπορεί να κοστίσει η δοκιμή, και αυτό δεν αλλάζει μετά. Ή διάλεξε μοντέλο σε αυτόν τον υπολογιστή (${run} models find).`,
+  noModel: `Δεν έχει οριστεί ακόμα μοντέλο, και χωρίς μοντέλο δεν ξεκινά καμία δοκιμή: ${run} models find. Αν κοστίζει χρήματα, όρισέ το πριν πεις ναι, γιατί με το ναι σου κρατιέται όσο μπορεί να κοστίσει η δοκιμή.`,
   night: `2. Την ξεκινά η νύχτα, όσο δουλεύει ο daemon (${run} daemon start). Δεν χρειάζεται να την περιμένεις: ${run} evolve prove ΑΛΛΑΓΗ.`,
   approve: `3. Όταν κερδίσει τη δοκιμή, λες ακόμα ένα ναι και τότε είναι σε χρήση: ${run} evolve approve ΑΛΛΑΓΗ.`,
   switches: (names) =>

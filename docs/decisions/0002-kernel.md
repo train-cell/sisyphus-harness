@@ -621,7 +621,7 @@ cannot name an address. Appendix B has no method for this, so M2.1 adds two, bot
 |---|---|
 | `provider.has_begun` | The first word of a request is there that the run has sent itself, to a server on this computer that wants no key. The kernel hears of such a request with `tokenizer.weigh_request`, and `guards.settle` ends it, or the end of the run, or the loss of its worker. Without this call it counts as one that waits. Appendix B has no method for it |
 | `provider.now` | How many requests each provider has now (`open`), and how many of them wait for the first piece of their answer (`waiting`): they stand behind others in front of the server, or the model still reads. For the owner and the system: names of providers and two numbers, no run and nothing of what was asked. A provider without a request is not there. Appendix B has no method for it; the monitor and `/metrics` of §14 and §15 need it |
-| `provider.open_request` | Checks the request and sends it. `entry_id` names the reservation of `guards.reserve` that pays for it (see below); without a good one it is refused (`ERR_NOT_RESERVED`). The contract of the run must name the provider, and a run that stays on this computer reaches only `127.0.0.1` or `[::1]`. A model elsewhere without a price is refused (`ERR_PRICE_UNKNOWN`), because nobody could keep a limit |
+| `provider.open_request` | Checks the request and sends it. `entry_id` names the reservation of `guards.reserve` that pays for it (see below); without a good one it is refused (`ERR_NOT_RESERVED`). The contract of the run must name the provider, and a run that stays on this computer reaches only `127.0.0.1` or `[::1]`. A model elsewhere without a price is refused (`ERR_PRICE_UNKNOWN`), because nobody could keep a limit. `key_name` names one of the keys that the owner has listed for this provider (`keys` in `config/models.json`), and any other name is refused before the reservation is used. Without it the first one goes along |
 | `provider.read_answer` | The next part of the answer, at most 1 MiB, after at most `wait_ms` (30 seconds at most). What was taken once is gone. With `stop` the request ends now. At the end `failed` says what went wrong, or `most_micro_usd` says what the request can have cost at most, in millionths of a dollar |
 
 - **What is checked** by the broker of `harness-trust` before anything is sent: the whole address letter by letter, the model, the members of
@@ -633,6 +633,10 @@ cannot name an address. Appendix B has no method for this, so M2.1 adds two, bot
   before the request leaves, in one write, so of two callers one gets it. A change of the lease and a start of the kernel close
   every open reservation, so none pays a second time after a crash. A repeat is a new attempt with a reservation of its own, and so is
   a list of models, which costs nothing. A request that finds no free place (`ERR_PAUSED`) has not used its reservation.
+- **Several keys** (D243). The run says which name of the list a request takes, because it is the one that reads what the provider answers. The kernel
+  reads the list again for each request, sends this one key, and writes its name beside the reservation in the same write (`key_name`, migration 26).
+  Money and use stay those of the provider, so a second key gives no second budget. Which one takes over is no question of safety: every key of the
+  list may go to this address and to no other.
 - **How heavy a request is.** For money the kernel takes every letter of the body for a token and adds what a provider can add by itself. That
   is several times what the input will really cost, and it is no guess that a strange text could pass. For tokens it takes a third of
   the bytes and everything that may be written. Both sides work this out from the same body (`packages/runtime/src/providers/weight.ts` and
@@ -725,7 +729,7 @@ provider: `mcp.open_request` and `mcp.read_answer` (the worker of the run alone)
   `server_id`, and `codeidx.talk_server` carries the bytes. The file is read again for each of them, and an entry that has changed ends the program.
   It starts in `run/servers/NAME` and not in the project, with `PATH`, `HOME`, `TMPDIR`, `LANG`, its own variables and the keys, and with nothing of
   the kernel. A program, a word or a variable that leads into the folder of a run is refused, because a model can write there. Each piece of a word
-  counts: a folder in a list with `:`, what stands behind a `=` or a space, and the path in `-I/a/path`. The way is gone step by step from the folder
+  counts: a folder in a list with `:`, `,` or `;`, what stands behind a `=` or a space, and the path in `-I/a/path`. The way is gone step by step from the folder
   in which the program starts, so a link inside of the project counts, and a place that nobody has made yet. `PATH` in `env` has only whole paths
   (`ERR_SETTINGS_INVALID`). The words of a program that prints a key (`trust.secret_command`) are looked at in the same way. What it says has no
   stored secret in it. It is the second process of a group whose first one is the kernel's own binary (`program-keeper`): the group ends with the
@@ -880,6 +884,17 @@ person. A plain commit is no such command: after the yes the harness makes it it
 The price: after a formatter has changed a file, git does not have the new state, and the next command that changes the same file asks a person until
 somebody adds or commits it. The results of a build that `.gitignore` does not name are new files like others, so the second build cannot write over
 them. A script that nobody can see through fails there with "Operation not permitted".
+
+**A rule about one value of a call.** A request of the kind `mcp` can have a `tool`: the `server`, the `name` of its tool and the `values` of the call. The
+rules of the owner of the kind `[[tool]]` are then asked too, after everything that holds for the server itself. A refusal and a question count for every
+server of this name. An allowance counts only when both sides say that the server is the owner's. The run says with `is_own` that it took the server from
+their file, and without that word it did not. And `config/mcp.json` of the owner has a server of this name, switched on, with exactly the command and the
+words, or the host and the port, of the request: the kernel reads the file itself. Neither is enough alone. The file cannot show that a project has a server
+of the same name and command with another environment, or another place at the same host (D301), and the word of a run opens nothing that does not stand in
+the file. An allowance never takes away a
+refusal, a question of the owner about the server, or one of a ring, and in the mode `ask` everything is asked as before. A text allows only when it stands
+word for word at the top of the values and no other member there has this name in any spelling or depth. A refusal and a question are read the other way
+round: whatever looks like the value, stands deeper, has another type or was too long to be sent (`values` is absent) is a question.
 
 **What a yes is bound to.** `trust.check_permission` with `files` gives every file that the command names or starts, with the SHA-256 of its content;
 `runs` says that the command starts it, and `only_reads` beside the list says that the command changes nothing: then the sandbox gives it no place to
@@ -1053,7 +1068,7 @@ Appendix A has a table for the choice of a model, and Appendix B no method for i
 
 | Method | What it does |
 |---|---|
-| `guards.owner_budget` | What all runs have used today and in this month, the limits of the owner, and whether they would let a call of this size through now. It belongs to no run and reserves nothing: whoever chooses a model asks it before there is a run |
+| `guards.owner_budget` | What all runs have used today and in this month, the limits of the owner, and whether they would let a call of this size through now. It belongs to no run and reserves nothing: whoever chooses a model asks it before there is a run. `keys` counts the requests of this month by the name of the stored key that went with them |
 | `route.record` | The runtime keeps a decision (`RouteDecision`), once for each step of a run and before the work. The same decision again gives the stored one, and another one for the same step is a conflict. It is refused when one of its eligible routes leaves the contract of the run (a model far away for a run that stays here, a provider that the contract does not name), when it calls a model one of this computer whose provider `config/models.json` has on another one, when it chooses or shadows a route that was not eligible, when it says itself what was used, and when the run has ended |
 | `route.list` | Decisions with what became of them, the newest first, or those of one run: the state of the run, whether a check of it passed, its time, and what its attempts and those of its helpers were charged. A caller that works for one project gets the decisions of that project |
 | `route.outcomes` | From the newest 2,000 decisions, for each model and kind of task: how many ended, how many of them with a passed check, what they cost and how long they took |

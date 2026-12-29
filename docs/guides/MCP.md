@@ -1,7 +1,8 @@
 # Servers of tools (MCP)
 
 An MCP server is a program or an address of somebody else that gives a run more tools. Yours stand in `config/mcp.json` of the app folder and count
-in every project. A project has its own in `.mcp.json`. Where both have one with the same name, yours counts.
+in every project. A project has its own in `.mcp.json`. Where both have one with the same name, yours counts,
+also when something in it is wrong and it is left out: then no server has this name, and the reason is said.
 
 <!-- check: help it lists the servers of the project in which it stands -->
 ```bash
@@ -12,7 +13,8 @@ sisyphus servers
 key, is named with the reason. `servers add` and `servers remove` write your own file ([CLI.md](CLI.md)).
 
 A server lives in a run and nowhere else. A run asks before it starts one, and a program starts only where somebody sits who can say yes. Its tools
-wait on the shelf until the model looks for them, and each call is asked about unless a rule of yours allows it.
+wait on the shelf until the model looks for them, and each call is asked about unless a rule of yours allows it, also by [one value of the call](CLI.md)
+such as a repository.
 
 ## Add one from the registry
 
@@ -164,7 +166,7 @@ sisyphus servers add search --key BRAVE_API_KEY=brave -- npx --prefix=/ -y brave
 - **What stays possible: the program can give the key to anybody.** It runs outside of the sandbox, as you, and the question says so. A package that `npx` or
   `uvx` fetches is as good as the people who made it, so name its exact version. Another program of yours can read the environment of this one.
 - It starts in a folder of its own and not in your project. A program, a word of the command or a variable that leads into a project is refused, also as
-  one folder of a list such as `PATH`: a model could have written what lies there. A server that needs a key and your project cannot be used.
+  one folder of a list such as `PATH`, with `:`, `,` or `;` between its folders: a model could have written what lies there. A server that needs a key and your project cannot be used.
 - It gets nothing else of your environment. `PATH`, `HOME`, `TMPDIR` and `LANG` are set by the kernel and take no key. A `PATH` of your own in `env` has
   only whole paths.
 - It ends with the run, and when your file changes. What it has started ends with it, but not a program that has left its group on purpose.

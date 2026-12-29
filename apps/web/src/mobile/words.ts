@@ -212,6 +212,8 @@ export const en = {
   answerNotSent:
     "Nothing was sent: the server did not answer before the press went out. Try again when the line is back.",
   answerWaits: "Answering waits until the line is back.",
+  cameTogether: (count: number) =>
+    `${count} like this wait together. The run goes on when each of them has an answer.`,
   jobAtComputer:
     "This job goes on when the phone is gone, so you say yes to it on the computer. You can deny it here.",
   detailsHidden:
@@ -632,6 +634,8 @@ export const el: Words = {
   answerNotSent:
     "Δεν στάλθηκε τίποτα: ο διακομιστής δεν απάντησε πριν φύγει το πάτημα. Δοκίμασε ξανά όταν επιστρέψει η γραμμή.",
   answerWaits: "Η απάντηση περιμένει να επιστρέψει η γραμμή.",
+  cameTogether: (count: number) =>
+    `Περιμένουν ${count} όμοια μαζί. Η εκτέλεση συνεχίζει όταν το καθένα πάρει απάντηση.`,
   jobAtComputer:
     "Αυτή η δουλειά συνεχίζει και χωρίς το τηλέφωνο, γι' αυτό το ναι το λες στον υπολογιστή. Μπορείς να την απορρίψεις εδώ.",
   detailsHidden:

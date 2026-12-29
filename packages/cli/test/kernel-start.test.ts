@@ -3,7 +3,16 @@
  * program, the kernel and the ledger are the real ones.
  */
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+} from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BRAND, ensureKernel, KernelError } from "@harness/protocol";
@@ -46,6 +55,45 @@ describe("a kernel that cannot start", () => {
     expect(said.err).toContain("Put that folder aside under another name");
     expect(said.err).toContain(`APP_HOME=/a/new/folder ${BRAND.command}`);
     expect(readFileSync(join(foreign, "state", "ledger.sqlite")).equals(before)).toBe(true);
+  });
+
+  it("sends the person to the newer version when that one has written here, and the copy from before it works", async () => {
+    const used = await makeHome();
+    await ensureKernel({ appHome: used, binary: kernelBinary() });
+    await stopKernelAt(used);
+    const ledger = join(used, "state", "ledger.sqlite");
+    const copies = join(used, "state", "backups");
+    mkdirSync(copies, { recursive: true });
+    // stands in: a build of tomorrow. It would first make a copy in this way, and then write its own migration.
+    const newer = new DatabaseSync(ledger);
+    newer.exec(`VACUUM INTO '${join(copies, "ledger-v25-1800000000000.sqlite")}'`);
+    newer
+      .prepare(
+        "INSERT INTO schema_migrations SELECT 9999, name, sha256, applied_utc FROM schema_migrations WHERE version = 1",
+      )
+      .run();
+    newer.close();
+    const before = readFileSync(ledger);
+    const said = await started(used, ["history"]);
+    expect(said.exit).toBe(6);
+    expect(said.err).toContain("the ledger has migration 9999, which this build does not know");
+    const words = said.err.replace(/\s+/gu, " ");
+    expect(words).toContain("A newer version has worked in this folder. Use that one again");
+    expect(words).toContain("state/backups");
+    expect(words).not.toContain("Put that folder aside");
+    expect(readFileSync(ledger).equals(before)).toBe(true);
+    const greek = await started(used, ["history"], { LANG: "el_GR.UTF-8" });
+    expect(greek.err.replace(/\s+/gu, " ")).toContain(
+      "Σε αυτόν τον φάκελο δούλεψε νεότερη έκδοση. Χρησιμοποίησε ξανά εκείνη",
+    );
+    // What the words say, done.
+    for (const end of ["", "-wal", "-shm"])
+      if (existsSync(`${ledger}${end}`)) renameSync(`${ledger}${end}`, `${ledger}${end}.newer`);
+    const [copy = ""] = readdirSync(copies);
+    copyFileSync(join(copies, copy), ledger);
+    const again = await started(used, ["history"]);
+    await stopKernelAt(used);
+    expect(again.exit, again.err).toBe(0);
   });
 
   it("says the next step in Greek to a person who reads Greek", async () => {
@@ -148,7 +196,6 @@ describe("a kernel that cannot start", () => {
 
 /** In the words of the ledger (`crates/harness-ledger/src/error.rs`), where nobody can cause it here: a full disk, a file that is closed. */
 it.each([
-  ["the ledger has migration 41, which this build does not know (its newest is 40)", true],
   ["the ledger is damaged: integrity check failed: row 3 missing", true],
   ["free disk space is too low: database or disk is full", false],
   [

@@ -9,6 +9,8 @@ import type { Language } from "../ui/layout.ts";
 /** In the order in which a person sees them. */
 export const AREAS = ["work", "review", "history", "learn", "settings"] as const;
 export type Area = (typeof AREAS)[number];
+/** The address that the name of an area opens. */
+export const rootOf = (area: Area): string => (area === "work" ? "/" : `/${area}`);
 
 /** A name in every language of the page. The palette finds a page by any of them. */
 export type Named = Readonly<Record<Language, string>>;

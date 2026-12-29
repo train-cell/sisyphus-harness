@@ -17,7 +17,7 @@ import { Choice, TextField } from "../../ui/fields.tsx";
 import { useFormat } from "../../ui/format.ts";
 import { Empty, Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
-import { Button, CommandLine, Notice } from "../../ui/parts.tsx";
+import { Button, CommandLine, LinkButton, Notice } from "../../ui/parts.tsx";
 import { Table } from "../../ui/table.tsx";
 import { exposedName, plain } from "../../ui/text.ts";
 import { useEveryPage } from "./every-page.ts";
@@ -53,6 +53,7 @@ export default function ModelsAndKeys(_: PageProps) {
           view.providers.length === 0 ? (
             <Empty sign="dot" title={words.models.noProviders}>
               <p>{words.models.noProvidersAbout}</p>
+              <LinkButton to="/learn/first">{words.models.search}</LinkButton>
             </Empty>
           ) : (
             <div className="space-y-6">

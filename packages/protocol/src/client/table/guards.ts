@@ -203,7 +203,19 @@ const ownerBudgetWish = object<OwnerBudgetWish>({
 });
 
 /** What the owner allows for all runs together. The limits of a run come on top. */
-export type OwnerBudget = Omit<BudgetCheck, "run" | "turn">;
+export interface OwnerBudget extends Omit<BudgetCheck, "run" | "turn"> {
+  /** The requests of this month by the stored key that went with them. The limits count for the provider, whatever key it was. */
+  readonly keys: readonly KeyUse[];
+}
+
+export interface KeyUse {
+  readonly provider_id: string;
+  /** Its name. */
+  readonly key: string;
+  readonly requests: number;
+}
+
+const keyUse = object<KeyUse>({ provider_id: str, key: str, requests: int });
 
 const ownerBudget = object<OwnerBudget>({
   fits: bool,
@@ -214,6 +226,7 @@ const ownerBudget = object<OwnerBudget>({
   later_day: nullable(str),
   later_month: nullable(str),
   limits: list(limitShown),
+  keys: list(keyUse),
 });
 
 export interface AutoPromoteState {

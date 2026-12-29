@@ -78,6 +78,10 @@ export const useSettingsWords = wordsOf(
       notReady: "The harness is not ready. Each line below says what is missing and what to do.",
       missingNone: "This server has every part of the page.",
       unavailable: (what: string) => `${what} is not on the server yet.`,
+      pairing: "Pairing a phone",
+      noPairing:
+        "A phone comes in over the home network, and this server has no address there. Stop it and start it like this, with the address of this computer and a certificate for it:",
+      other: "A part of this page",
       details: "Every check of the doctor",
     },
     models: {
@@ -131,6 +135,7 @@ export const useSettingsWords = wordsOf(
       noProviders: "No provider is set up yet.",
       noProvidersAbout:
         "Models are added to the models file at this computer. Until one is there, no run can call a model.",
+      search: "Look for models",
     },
     logs: {
       title: "Logs",
@@ -829,14 +834,18 @@ export const useSettingsWords = wordsOf(
         "First the schedule, then the yes. Nothing is saved until you say yes to what you see.",
       name: "Name",
       nameHint: "One line, up to 64 characters.",
+      noName: "Write a name.",
       when: "When",
+      noWhen: "Write when.",
       whenHint:
         "In words, in Greek or English. For example: every Monday at 9, on weekdays at 8:30, in 20 minutes. Or the name of an event: when calendar_changed happens.",
       what: "What the job says",
+      noWhat: "Write what it says.",
       whatHint: "The job says exactly this. It asks no model.",
       zone: "Time zone",
       zoneHint:
         "Every moment is on the clock of this zone. The zone of this browser is filled in first.",
+      zoneWrong: "This is no time zone. One is, for example, Europe/Athens.",
       look: "Look at the next moments",
       before: "Before you say yes",
       schedule: "Schedule",
@@ -1089,6 +1098,9 @@ export const useSettingsWords = wordsOf(
         "The text in force now is kept as the version before, so you can change your mind.",
       backYes: "Yes, go back",
       none: "You have not written a persona. The harness speaks as always.",
+      ready: "Begin with a ready text",
+      readyAbout:
+        "It goes into the field and nowhere else. Change it as you like: nothing is saved before you say so.",
     },
     tools: {
       title: "Tool servers",
@@ -1115,6 +1127,10 @@ export const useSettingsWords = wordsOf(
       noneAbout: "Add one below. Until then, runs have only the tools that come with the harness.",
       add: "Add a tool server",
       addName: "Name of the server",
+      nameWrong:
+        "Latin letters, digits, - and a single _, up to 32. It begins and ends with a letter or a digit.",
+      noCommand: "Write which program.",
+      urlWrong: "Write the whole address. It begins with https:// or http://.",
       addKind: "Kind",
       addCommand: "Program to run",
       addArgs: "Arguments, one line each",
@@ -1213,7 +1229,11 @@ export const useSettingsWords = wordsOf(
       notReady:
         "Το harness δεν είναι έτοιμο. Κάθε γραμμή από κάτω λέει τι λείπει και τι να κάνεις.",
       missingNone: "Αυτός ο διακομιστής έχει όλα τα μέρη της σελίδας.",
-      unavailable: (what: string) => `Το ${what} δεν υπάρχει ακόμη στον διακομιστή.`,
+      unavailable: (what: string) => `Δεν υπάρχει ακόμη στον διακομιστή: ${what}.`,
+      pairing: "Σύνδεση τηλεφώνου",
+      noPairing:
+        "Ένα τηλέφωνο έρχεται από το οικιακό δίκτυο, και αυτός ο διακομιστής δεν έχει διεύθυνση εκεί. Σταμάτησέ τον και ξεκίνα τον έτσι, με τη διεύθυνση αυτού του υπολογιστή και ένα πιστοποιητικό για αυτή:",
+      other: "Ένα μέρος αυτής της σελίδας",
       details: "Όλοι οι έλεγχοι της διάγνωσης",
     },
     models: {
@@ -1267,6 +1287,7 @@ export const useSettingsWords = wordsOf(
       noProviders: "Δεν έχει ρυθμιστεί κανένας πάροχος ακόμη.",
       noProvidersAbout:
         "Τα μοντέλα μπαίνουν στο αρχείο των μοντέλων, σε αυτόν τον υπολογιστή. Ώσπου να υπάρξει ένα, καμία εκτέλεση δεν μπορεί να ρωτήσει μοντέλο.",
+      search: "Ψάξε για μοντέλα",
     },
     logs: {
       title: "Καταγραφές",
@@ -2091,14 +2112,18 @@ export const useSettingsWords = wordsOf(
         "Πρώτα βλέπεις πότε θα τρέχει, και μετά λες ναι. Πριν από το ναι δεν αποθηκεύεται τίποτα.",
       name: "Όνομα",
       nameHint: "Μία γραμμή, το πολύ 64 χαρακτήρες.",
+      noName: "Γράψε ένα όνομα.",
       when: "Πότε",
+      noWhen: "Γράψε πότε.",
       whenHint:
         "Με λόγια, στα ελληνικά ή στα αγγλικά. Για παράδειγμα: κάθε Δευτέρα στις 9, τις καθημερινές στις 8 και μισή, σε 20 λεπτά. Ή το όνομα ενός συμβάντος: όταν συμβεί calendar_changed.",
       what: "Τι λέει η δουλειά",
+      noWhat: "Γράψε τι θα λέει.",
       whatHint: "Λέει ακριβώς αυτό. Δεν ρωτά κανένα μοντέλο.",
       zone: "Ζώνη ώρας",
       zoneHint:
         "Όλες οι ώρες είναι με το ρολόι αυτής της ζώνης. Στην αρχή έχει τη ζώνη του browser σου.",
+      zoneWrong: "Αυτή δεν είναι ζώνη ώρας. Μια ζώνη είναι, για παράδειγμα, η Europe/Athens.",
       look: "Δες τις επόμενες φορές",
       before: "Πριν πεις ναι",
       schedule: "Πρόγραμμα",
@@ -2359,6 +2384,9 @@ export const useSettingsWords = wordsOf(
         "Το κείμενο που ισχύει τώρα κρατιέται ως προηγούμενη έκδοση, για να μπορείς να αλλάξεις γνώμη.",
       backYes: "Ναι, φέρε την πίσω",
       none: "Δεν έχεις γράψει περσόνα. Το harness μιλά όπως πάντα.",
+      ready: "Ξεκίνα από ένα έτοιμο κείμενο",
+      readyAbout:
+        "Μπαίνει μόνο στο πεδίο. Άλλαξέ το όπως θέλεις: δεν αποθηκεύεται τίποτα πριν το πεις εσύ.",
     },
     tools: {
       title: "Διακομιστές εργαλείων",
@@ -2385,6 +2413,10 @@ export const useSettingsWords = wordsOf(
       noneAbout: "Πρόσθεσε έναν πιο κάτω. Ως τότε, υπάρχουν μόνο τα εργαλεία του harness.",
       add: "Νέος διακομιστής",
       addName: "Όνομα",
+      nameWrong:
+        "Λατινικά γράμματα, ψηφία, - και ένα μόνο _ τη φορά, έως 32. Αρχίζει και τελειώνει με γράμμα ή ψηφίο.",
+      noCommand: "Γράψε ποιο πρόγραμμα.",
+      urlWrong: "Γράψε όλη τη διεύθυνση. Αρχίζει με https:// ή http://.",
       addKind: "Είδος",
       addCommand: "Πρόγραμμα",
       addArgs: "Ορίσματα, ένα σε κάθε γραμμή",

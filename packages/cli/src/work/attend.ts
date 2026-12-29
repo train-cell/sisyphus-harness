@@ -3,7 +3,7 @@ import { basename } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type { Brought } from "@harness/acp";
 import { readOwn, readProject } from "@harness/importers";
-import { Cancelled } from "@harness/runtime";
+import { Cancelled, type TaskContract } from "@harness/runtime";
 import { Person } from "../ask.ts";
 import type { Invocation } from "../command.ts";
 import { EXIT, type ExitCode, exitOfRun } from "../exit.ts";
@@ -115,15 +115,13 @@ export async function attend(
       const exit = await tell(surface, job.grant.run.run_id, result, seen, {
         timeoutMs: job.timeoutMs,
         answerTo: first.answerTo,
+        advice: adviceOf(job.grant.run.contract.mode, task.word),
       });
       // The task has its result and its exit code now, and nothing that follows changes them.
       if (!io.interrupted.aborted && first.allOff !== true) await learnFrom(surface, first, model);
       // On a screen the conversation goes on in its copy.
-      if (stage === undefined) {
-        const mayHaveWritten = job !== first || result.mayHaveWritten;
-        if (await leaveOwnCopy(surface, first.grant.run, mayHaveWritten))
-          output.note(look.quiet("· nothing was changed, so its copy is gone again"));
-      }
+      if (stage === undefined && (await leaveOwnCopy(surface, first.grant.run)))
+        output.note(look.quiet("· nothing was changed, so its copy is gone again"));
       return exit;
     }
     // The receipt of a run that is not the last one is no result of the command, and its record keeps it.
@@ -143,12 +141,11 @@ export async function attend(
 async function leaveOwnCopy(
   { kernel, io }: Surface,
   { run_id, session_id, contract }: Job["grant"]["run"],
-  mayHaveWritten: boolean,
 ): Promise<boolean> {
   const { root: folder } = contract.project;
-  // An earlier task of the conversation can have made something there that git ignores, and only its own words say so.
+  // A copy that an earlier task of the conversation has left has something in it.
   if (basename(folder) !== shortId({ run_id })) return false;
-  const around = { appHome: kernel.appHome, env: io.env, mayHaveWritten };
+  const around = { appHome: kernel.appHome, env: io.env };
   return leaveCopyOf(await kernel.system(), { session_id, folder }, around);
 }
 
@@ -420,6 +417,23 @@ function sittingAt({ io, output, look }: Surface, lines: Pick<Lines, "endText">)
   };
 }
 
+const RULES = "config/rules.toml";
+
+/** What would have spared the question that nobody has answered. What does not hold for it is not said: no rule allows a push, and none counts in the mode `ask`. */
+function adviceOf(mode: TaskContract["mode"], { spared }: PersonsWord): string {
+  const { command, file } = spared;
+  const isAsk = mode === "ask" && (command || file);
+  return [
+    ...(isAsk
+      ? [
+          `With --mode accept-edits the files of the project need no question${command ? `, and a rule in ${RULES} allows a command from now on. In the mode ask no rule does` : ""}`,
+        ]
+      : []),
+    ...(command && !isAsk ? [`A rule in ${RULES} allows such a command from now on`] : []),
+    "With --wait-minutes N a run waits for your answer from another terminal",
+  ].join(". ");
+}
+
 async function tell(
   { output, kernel, look, io, more }: Surface,
   run_id: string,
@@ -428,7 +442,12 @@ async function tell(
   {
     timeoutMs,
     answerTo,
-  }: { readonly timeoutMs: number | undefined; readonly answerTo: AnswerFile | undefined },
+    advice,
+  }: {
+    readonly timeoutMs: number | undefined;
+    readonly answerTo: AnswerFile | undefined;
+    readonly advice: string;
+  },
 ): Promise<ExitCode> {
   const { receipt, unanswered, refused, answer, nearLimits } = result;
   const system = await kernel.system();
@@ -452,7 +471,7 @@ async function tell(
   if (unanswered > 0 && exit !== EXIT.reconcile) {
     output.note(
       look.warn(
-        `? ${unanswered === 1 ? "one question" : `${unanswered} questions`} of this run had no answer, so it did less than it wanted. A rule in config/rules.toml allows a command from now on, and with --wait-minutes N a run waits for your answer from another terminal`,
+        `? ${unanswered === 1 ? "one question" : `${unanswered} questions`} of this run had no answer, so it did less than it wanted. ${advice}`,
       ),
     );
     // A run that has left its work undone for this has the same number, and says so in its record (`undoneBy`).

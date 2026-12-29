@@ -1235,6 +1235,16 @@ pub const SHAPES: &[Shape] = &[
             ("command", "?CommandText"),
             ("folder", "?string"),
             ("target", "?string"),
+            ("tool", "?ServerCall"),
+        ],
+    },
+    Shape {
+        name: "ServerCall",
+        fields: &[
+            ("server", "string"),
+            ("name", "string"),
+            ("is_own", "?boolean"),
+            ("values", "?any"),
         ],
     },
     Shape {
@@ -2100,6 +2110,15 @@ pub const SHAPES: &[Shape] = &[
             ("later_day", "string|null"),
             ("later_month", "string|null"),
             ("limits", "[LimitShown]"),
+            ("keys", "[KeyUse]"),
+        ],
+    },
+    Shape {
+        name: "KeyUse",
+        fields: &[
+            ("provider_id", "string"),
+            ("key", "string"),
+            ("requests", "integer"),
         ],
     },
     Shape {
@@ -3555,6 +3574,7 @@ pub const SHAPES: &[Shape] = &[
             ("provider", "string"),
             ("path", "string"),
             ("body", "?any"),
+            ("key_name", "?string"),
         ],
     },
     Shape {

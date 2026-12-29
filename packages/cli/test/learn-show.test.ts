@@ -2,7 +2,7 @@
  * "Show me once" at the terminal (plan §9.2): from recorded events to a skill on probation, with a played person, the real kernel and the real
  * memory program. No screen is looked at: the recorder of macOS stays off here, and nothing starts it.
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BRAND, KernelClient } from "@harness/protocol";
@@ -101,7 +101,12 @@ describe("learn show", () => {
     const [system] = player.requests[0]?.request.messages ?? [];
     const name = /name: "(.+)"/.exec(text)?.[1] ?? "none";
     expect(system?.text).toContain(`(read .agents/skills/${name}/SKILL.md first)`);
-    expect(readFileSync(shop.inProject(`.agents/skills/${name}/SKILL.md`), "utf8")).toBe(text);
+    const own = shop.inProject(`.agents/skills/${name}/SKILL.md`);
+    expect(readFileSync(own, "utf8")).toBe(text);
+    // Typed a second time it takes nothing away that the person has written there meanwhile: `cp` asks first, and here nobody answers.
+    writeFileSync(own, "του ανθρώπου\n");
+    spawnSync("/bin/sh", ["-c", take], { cwd: shop.root, stdio: "ignore" });
+    expect(readFileSync(own, "utf8")).toBe("του ανθρώπου\n");
   });
 
   it("speaks Greek, and forgets everything after a no", async () => {

@@ -19,6 +19,8 @@ export interface ProviderAsk {
   readonly path: string;
   /** Null or absent for a list of models. */
   readonly body?: JsonValue;
+  /** The name of one of the keys that the person has given this provider. Absent: the first one. */
+  readonly key_name?: string;
 }
 
 const providerAsk = object<ProviderAsk>({
@@ -27,6 +29,7 @@ const providerAsk = object<ProviderAsk>({
   provider: str,
   path: str,
   body: optional(anyJson),
+  key_name: optional(str),
 });
 
 export interface ProviderAsked {

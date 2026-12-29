@@ -1,6 +1,6 @@
 /** One question and its answer. Everything that a yes covers stands here before the buttons (plan H13 "Review flow"). */
 import type { Question, Run } from "@harness/bff/wire";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useFormat } from "../ui/format.ts";
 import { useNow } from "../ui/hooks.ts";
 import { Icon, type Sign } from "../ui/icons.tsx";
@@ -10,7 +10,7 @@ import { useWords } from "../words/index.ts";
 import { Always } from "./always.tsx";
 import { Answers, type Quiet, useQuiet } from "./answers.tsx";
 import { AskedFiles, useAskedFiles } from "./asked-files.tsx";
-import type { Card, Deciding, Step } from "./decide.ts";
+import { type Card, type Deciding, groupsOf, type Step } from "./decide.ts";
 import { yoursOf } from "./proof.ts";
 import { commandOf, exactOf, folderOf, openedOf, scopeOf } from "./record.ts";
 import type { Checked } from "./timeline.ts";
@@ -63,12 +63,11 @@ export function Questions({
       {settled.map((card) => (
         <Settled key={card.question.approval_id} card={card} />
       ))}
-      {open.map(({ question, step }) => (
+      {groupsOf(open).map((group) => (
         <Asked
-          key={question.approval_id}
+          key={group[0].question.approval_id}
           run={run}
-          question={question}
-          step={step}
+          group={group}
           deciding={deciding}
           quiet={quiet}
           checks={checks}
@@ -83,31 +82,37 @@ export function Questions({
 }
 
 interface AskedProps extends Omit<QuestionsProps, "now"> {
-  readonly question: Question;
-  readonly step: Step;
+  /** One question, or all that one answer is for. They differ in nothing but what they do. */
+  readonly group: readonly [Card, ...Card[]];
   readonly quiet: Quiet;
   readonly offset: number;
 }
 
 function Asked(props: AskedProps) {
-  const { run, question, step, deciding, quiet, checks, files, offset, onSeeChanges, always } =
-    props;
+  const { run, group, deciding, quiet, checks, files, offset, onSeeChanges, always } = props;
   const words = useWords();
   const format = useFormat();
   const now = useNow(true) + offset;
-  const left = Date.parse(question.expires_at_utc) - now;
+  const [{ question }] = group;
+  const questions = group.map((card) => card.question);
+  const ends = questions.map((one) => one.expires_at_utc).sort()[0] ?? question.expires_at_utc;
+  const left = Date.parse(ends) - now;
   const isTooOld = left <= 0;
   const id = `question-${question.approval_id}`;
-  const command = commandOf(question);
-  const shown = exposed(command ?? question.summary);
-  const isBusy = step.at === "sending" || step.at === "uncertain" || isTooOld;
-  const found = useAskedFiles(question);
+  // The first one about which there is something to say says how the answer stands.
+  const isSaid = ({ step }: Card) => step.at !== "open" || step.note !== null;
+  const { step } = group.find(isSaid) ?? group[0];
+  const isBusy =
+    isTooOld || group.some(({ step: { at } }) => at === "sending" || at === "uncertain");
   const isForFiles = question.files !== undefined;
   const isRead = question.scopes[0] === "fs_read";
   // Nobody says yes to lines that have not come yet. A no needs none of them.
-  const isWaiting = isForFiles && found.data === undefined;
+  const [read, setRead] = useState<ReadonlySet<string>>(new Set());
+  const onRead = useCallback((one: string) => setRead((before) => new Set(before).add(one)), []);
+  const isWaiting = isForFiles && questions.some((one) => !read.has(one.approval_id));
   const isAllowing = step.at === "sending" && step.word !== "deny";
-  const kind = always[question.approval_id];
+  const [kind, ...kinds] = questions.map((one) => always[one.approval_id]);
+  const isOneKind = kind !== undefined && kinds.every((other) => other === kind);
   const [isAlways, setAlways] = useState(false);
   return (
     <article
@@ -117,29 +122,21 @@ function Asked(props: AskedProps) {
       <h3 id={id} className="flex items-baseline gap-2 font-semibold">
         <Icon sign="ask" className="translate-y-[0.15em] text-warn" />
         {isForFiles
-          ? words.question.files.change(question.files.length)
+          ? words.question.files.change(questions.flatMap((one) => one.files ?? []).length)
           : isRead
             ? words.question.files.read
-            : (words.question.kinds[question.kind] ?? words.question.otherKind)}
+            : questions.length > 1
+              ? words.question.commands(questions.length)
+              : (words.question.kinds[question.kind] ?? words.question.otherKind)}
       </h3>
-      {isForFiles ? (
-        <AskedFiles found={found} />
-      ) : (
-        // As high as its text. A box that ends before the command does would hide the rest of what the yes allows.
-        <Box
-          label={isRead ? words.question.files.name : words.question.command}
-          className="rounded-md border border-strong bg-canvas"
-        >
-          <pre className="p-3 font-mono whitespace-pre-wrap">{shown}</pre>
-        </Box>
-      )}
-      {!isForFiles && shown !== (command ?? question.summary) && (
-        <p>
-          <State sign="warn" tone="bad">
-            {words.question.hidden}
-          </State>
-        </p>
-      )}
+      {questions.map((one, at) => (
+        <Act
+          key={one.approval_id}
+          question={one}
+          place={questions.length === 1 ? null : [at + 1, questions.length]}
+          onRead={onRead}
+        />
+      ))}
       <Facts>
         <Fact name={words.question.where}>
           <span className="font-mono text-sm">{exposedName(folderOf(question))}</span>
@@ -167,12 +164,11 @@ function Asked(props: AskedProps) {
         )}
         <Fact name={words.question.expires}>
           <span className={left < 60_000 ? "font-semibold text-warn" : ""}>
-            {format.time(question.expires_at_utc)} (
-            {words.question.remaining(format.duration(Math.max(0, left)))})
+            {format.time(ends)} ({words.question.remaining(format.duration(Math.max(0, left)))})
           </span>
         </Fact>
         <Fact name={words.question.code}>
-          <span className="font-mono">{question.short_code}</span>{" "}
+          <span className="font-mono">{questions.map((one) => one.short_code).join(", ")}</span>{" "}
           <span className="text-sm text-muted">{words.question.codeHint}</span>
         </Fact>
         <Fact name={words.question.evidence}>
@@ -189,31 +185,49 @@ function Asked(props: AskedProps) {
           className="mt-1 max-h-72 rounded-md border border-subtle bg-canvas"
         >
           <pre className="p-3 font-mono whitespace-pre-wrap">
-            {exposed(JSON.stringify(exactOf(question), null, 2))}
+            {exposed(
+              JSON.stringify(
+                questions.length === 1 ? exactOf(question) : questions.map(exactOf),
+                null,
+                2,
+              ),
+            )}
           </pre>
         </Box>
       </details>
-      <p className="text-sm text-secondary">{words.question.onlyThis}</p>
+      <p className="text-sm text-secondary">
+        {questions.length === 1
+          ? words.question.onlyThis
+          : words.question.onlyThese(questions.length)}
+      </p>
       <Note step={step} isTooOld={isTooOld} look={deciding.look} />
       <Answers
         id={question.approval_id}
         labelledBy={id}
         quiet={quiet}
         isBusy={isBusy || isWaiting}
-        yes={isAllowing ? words.question.allowing : words.question.allow}
-        onYes={() => void deciding.decide(question, "approve")}
+        yes={
+          isAllowing
+            ? words.question.allowing
+            : questions.length === 1
+              ? words.question.allow
+              : words.question.allowAll(questions.length)
+        }
+        onYes={() => void deciding.decideAll(questions, "approve")}
       >
         <Button
           sign="cross"
           isBusy={isBusy}
           aria-describedby={id}
-          onClick={() => void deciding.decide(question, "deny")}
+          onClick={() => void deciding.decideAll(questions, "deny")}
         >
           {step.at === "sending" && step.word === "deny"
             ? words.question.denying
-            : words.question.deny}
+            : questions.length === 1
+              ? words.question.deny
+              : words.question.denyAll}
         </Button>
-        {kind !== undefined && !isAlways && (
+        {isOneKind && !isAlways && (
           <Button
             look="quiet"
             isBusy={isBusy}
@@ -224,15 +238,58 @@ function Asked(props: AskedProps) {
           </Button>
         )}
       </Answers>
-      {kind !== undefined && isAlways && (
+      {isOneKind && isAlways && (
         <Always
           id={question.approval_id}
           isBusy={isBusy}
-          onYes={(rule) => void deciding.decide(question, "always", rule)}
+          onYes={(rule) => void deciding.decideAll(questions, "always", rule)}
           onBack={() => setAlways(false)}
         />
       )}
     </article>
+  );
+}
+
+/** What one question would do, whole: its command, or the lines of its files. `onRead` hears its ID when these are there. */
+function Act({
+  question,
+  place,
+  onRead,
+}: {
+  readonly question: Question;
+  /** Which one of how many it is, when there are several. */
+  readonly place: readonly [number, number] | null;
+  readonly onRead: (approvalId: string) => void;
+}) {
+  const words = useWords();
+  const found = useAskedFiles(question);
+  const { approval_id } = question;
+  const isThere = found.data !== undefined;
+  useEffect(() => {
+    if (isThere) onRead(approval_id);
+  }, [isThere, onRead, approval_id]);
+  if (question.files !== undefined) return <AskedFiles found={found} />;
+  const isRead = question.scopes[0] === "fs_read";
+  const text = commandOf(question) ?? question.summary;
+  const shown = exposed(text);
+  const name = isRead ? words.question.files.name : words.question.command;
+  return (
+    <>
+      {/* As high as its text. A box that ends before the command does would hide the rest of what the yes allows. */}
+      <Box
+        label={place === null ? name : words.question.nameOf(name, ...place)}
+        className="rounded-md border border-strong bg-canvas"
+      >
+        <pre className="p-3 font-mono whitespace-pre-wrap">{shown}</pre>
+      </Box>
+      {shown !== text && (
+        <p>
+          <State sign="warn" tone="bad">
+            {words.question.hidden}
+          </State>
+        </p>
+      )}
+    </>
   );
 }
 
@@ -270,7 +327,7 @@ function Evidence({
   checks,
   files,
   onSeeChanges,
-}: Omit<AskedProps, "question" | "step" | "deciding" | "quiet" | "offset" | "always">) {
+}: Omit<AskedProps, "group" | "deciding" | "quiet" | "offset" | "always">) {
   const words = useWords();
   const bad = checks.filter(({ outcome }) => outcome !== "passed");
   const wanted = run.contract.acceptance_checks.length - yoursOf(run).size;

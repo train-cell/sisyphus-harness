@@ -232,7 +232,7 @@ describe("a whole task", () => {
     );
   });
 
-  it("goes on after a change inside a script that did not happen", {
+  it("a script goes on after a change of it that did not happen, and the file of the other one stays (D281)", {
     timeout: 60_000,
   }, async () => {
     const at = await kernelWorld(
@@ -277,7 +277,13 @@ describe("a whole task", () => {
       [{ outcome: "passed" }],
     ]);
     expect(read(at.root, "a.txt")).toBe("of somebody else\n");
-    expect(existsSync(join(at.root, "b.txt"))).toBe(false);
-    expect(bodies[1]).toContain("- a.txt: it did not happen");
+    expect(read(at.root, "b.txt")).toBe("x");
+    // The record says what became of each change, and nobody has to look at the world for it.
+    const states = (await at.effects()).map(({ target, state }) => [target, state]);
+    expect(states.slice(0, 2)).toEqual([
+      ["a.txt", "reconciled"],
+      ["b.txt", "confirmed"],
+    ]);
+    expect(bodies[1]).not.toContain("happen");
   });
 });

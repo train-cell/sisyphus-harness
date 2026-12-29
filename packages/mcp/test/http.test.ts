@@ -54,11 +54,13 @@ describe("a server over HTTP", () => {
     // The question, and again after the yes, because the rules can be others by then.
     expect(at.kernel.asked).toEqual([request, request]);
     await at.call("mcp__demo__echo", { text: "x" });
+    // The call says which tool gets which values, for the rules of the person about one of them.
+    const asked = { ...request, tool: { server: "demo", name: "echo", values: { text: "x" } } };
     // Before anything is planned, right before the call, and after the yes.
-    expect(at.kernel.asked).toEqual(Array(5).fill(request));
+    expect(at.kernel.asked).toEqual([request, request, asked, asked, asked]);
     expect(about).toEqual([
       ["mcp:demo", request],
-      ["mcp__demo__echo", request],
+      ["mcp__demo__echo", asked],
     ]);
     isAllowed = false;
     expect((await at.call("mcp__demo__echo", { text: "x" })).code).toBe("ERR_APPROVAL_DENIED");
@@ -66,6 +68,9 @@ describe("a server over HTTP", () => {
       .log()
       .filter(({ http, method }) => http === "POST" && method === "tools/call");
     expect(sent).toHaveLength(1);
+    // Values that are too long are not looked at, and the kernel hears that nobody has.
+    await at.call("mcp__demo__echo", { text: "x".repeat(64 << 10) });
+    expect(at.kernel.asked.at(-1)).toEqual({ ...request, tool: { server: "demo", name: "echo" } });
   });
 
   it("is not reached without a yes", async () => {

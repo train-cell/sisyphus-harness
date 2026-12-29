@@ -325,19 +325,23 @@ const sayAbout = (
     ? `${sayAbout(key, "el", summary, values)}\n${sayAbout(key, "en", summary, values)}`
     : say(key, language, { ...values, summary: summaryIn(language, summary) });
 
-/** Sends a card for each question that has none yet, to the owner's chat. A change of the harness has a card of its own (`change-cards.ts`). */
-export async function sendNewCards(desk: CardDesk, viaDevice: boolean): Promise<void> {
+/**
+ * Sends a card for each question that has none yet, to the owner's chat. A change of the harness has a card of its own (`change-cards.ts`).
+ * `device` is the device of the owner that answers here, or null.
+ */
+export async function sendNewCards(desk: CardDesk, device: string | null): Promise<void> {
   const { kernel, book } = desk;
-  for (const { approval, short_code: code } of await openQuestions(kernel)) {
+  for (const { approval, short_code: code, owner_devices } of await openQuestions(kernel)) {
     const { approval_id, summary } = approval;
     if (askedChange(approval) !== null || book.byApproval(approval_id) !== undefined) continue;
     const n = book.next();
-    // A card says how to answer it: from WhatsApp when the device is paired, else at the computer with the command. The card of a job that works
-    // goes to the computer always, because it shows only the beginning of what the job does. So does a change of files, whose lines are not here.
+    // A card says how to answer it: from WhatsApp when the kernel takes the answer of this device, else at the computer with the command. The
+    // kernel takes it from no device for what leaves this computer. The card of a job that works goes to the computer always, because it shows
+    // only the beginning of what the job does. So does a change of files, whose lines are not here.
     const id = `SIS-${n}`;
     const command = `${BRAND.command} approve ${code}`;
     const text =
-      viaDevice && !isForComputer(approval)
+      device !== null && owner_devices.includes(device) && !isForComputer(approval)
         ? sayAbout("card", "both", summary, { id, code })
         : sayAbout("card_at_computer", "both", summary, { id, command });
     await makeCard(desk, { n, approval_id, text });

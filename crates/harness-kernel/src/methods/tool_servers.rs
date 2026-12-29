@@ -9,7 +9,7 @@ use crate::errors::KernelError;
 use crate::provider::transport::Http;
 use crate::provider::{Flights, company};
 use crate::secret_place::SecretPlace;
-use crate::server_file::{AddressKey, NamedKey, key_for};
+use crate::server_file::{AddressKey, NamedKey, OPEN, key_for, target_of};
 use harness_protocol::brand;
 use harness_trust::rules::Verdict;
 use harness_trust::secrets::SecretStore;
@@ -22,9 +22,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Arc;
-
-/// Only an address on this computer begins like this. The door takes no other one without encryption.
-const OPEN: &str = "http://";
 
 fn denied(why: &str) -> KernelError {
     KernelError::new(-32001, "ERR_DENIED", why)
@@ -114,18 +111,6 @@ impl Transport for Ways<'_> {
             .map_err(|error| TrustError::new(Code::Internal, error.message))?
             .send(request, answer)
     }
-}
-
-/// The host and the port of an address, as the rules are asked about them. An address without a port has that of its kind.
-fn target_of(address: &str) -> String {
-    let rest = address.split_once("://").map_or(address, |(_, rest)| rest);
-    let host = rest.split('/').next().unwrap_or_default();
-    // The colons in brackets are those of a number.
-    let has_port = host.rsplit(']').next().is_some_and(|end| end.contains(':'));
-    if has_port || !address.starts_with(OPEN) {
-        return host.to_owned();
-    }
-    format!("{host}:80")
 }
 
 /// The key that goes with the messages of this run to a server, and the store that has it. Nothing was sent yet when there is none.
@@ -229,23 +214,4 @@ pub fn read_answer(context: &Context<'_>, params: &Value) -> Result<Value, Kerne
         members.remove("most_micro_usd");
     }
     Ok(answer)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::target_of;
-
-    #[test]
-    fn the_rules_are_asked_about_the_host_and_the_port_that_are_reached() {
-        for (address, target) in [
-            ("https://mcp.example.com/v1/mcp", "mcp.example.com"),
-            ("https://mcp.example.com:8443", "mcp.example.com:8443"),
-            ("http://127.0.0.1/mcp", "127.0.0.1:80"),
-            ("http://127.0.0.1:8123/mcp", "127.0.0.1:8123"),
-            ("http://[::1]/mcp", "[::1]:80"),
-            ("http://[::1]:8123/mcp", "[::1]:8123"),
-        ] {
-            assert_eq!(target_of(address), target);
-        }
-    }
 }

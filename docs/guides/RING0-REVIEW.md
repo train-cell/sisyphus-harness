@@ -567,6 +567,9 @@ question with each path and the digest of its bytes, and `trust.approval_use` ta
 the kernel name the new method) were read by the orchestrator, who has written none of them, and are in order. What was looked for: a file that changes
 between the question and the yes needs a new yes; lines that had no room are counted, so nobody takes the shown ones for all; a stored secret is covered at
 its place, and what nobody would see is written as its number; a phone hears of the change, and its yes is given where the lines are shown.
+A second reader of `28e19b31b`, who has not written it, found one gap: a last line that lost its end in a file with the line ends of Windows stood there twice with the same
+words, and a new file with such ends did not say so. `e5334be83` closes it. What is left: a file of 8 MB with only empty lines takes the
+kernel some hundred megabytes for a moment (counted, not measured).
 
 **What a search in earlier conversations may give to a model elsewhere.** `75db6c3cc`, `a2bfba1cb` and `b8b56c71d` (`crates/harness-ledger/src/entry_search.rs`) were read by the writer of the
 rows of gate M8, who has not written them. In order: they only keep more on this computer.
@@ -594,15 +597,72 @@ reader, who has not written it. In order: ten more cases, each answer counted ag
 times more, for less than half a second, when the system refuses it because its queue is full; a call after a lost connection does not) and `9a43bd28f` (a
 trial of what the ledger knows as taught by a person waits neither for a quiet computer nor for the next day; the name of a lesson alone opens nothing, three
 trials for one case and the limit of a day stay) were read by the orchestrator, who has written neither, and are in order.
+A second reader, who has written neither, found the first one in order on a Mac and not on Linux: there a full queue has a word of its own (`EAGAIN`),
+which neither client knew, and the new Python test would have waited for ever on GitHub's computer. `992de6c88` repairs both;
+Linux itself was not tried. The second one is in order: only an event that no worker can write makes a lesson one, the kill switch is asked as before, and the
+yes counts also in away mode, because it is the owner's own.
 
 **An act that was certainly never begun.** `f21bc59c6` (`run.settle_effect` takes `not_applied` and closes the effect in one transaction, as an unknown one that somebody
 has looked at) and `08b6611cf` (two sentences of the benchmark page) were read by the orchestrator, who has written neither, and are in order. The worker gains no power: it could
 always say `confirmed`. After somebody has said that nobody knows, `not_applied` is refused, and while the kernel runs the command of an effect the worker can say nothing about it.
+A second reader, who has not written `f21bc59c6` either, finds the same: a run that waits for another effect goes on waiting, and of several files the runtime says it only before
+the first one is written.
 
-**Everybody who waits comes in.** `8b3b3745c` (one turn of the loop takes in all clients who wait, at most 64, and nobody after the word to stop) and `992de6c88` (the word of Linux
+**Everybody who waits comes in.** `8b3b3745c` (one turn of the loop takes in all clients who wait, at most 64
+([`server.rs`](../../crates/harness-kernel/src/server.rs)), and nobody after the word to stop) and `992de6c88` (the word of Linux
 for a full queue counts as a refusal too; not tried on Linux) were read by the orchestrator, who has written neither, and are in order. Nothing is read from a client in that turn,
 so a silent one holds nobody up. `e5334be83` (the lines of a change say that a file gets or loses the line ends of Windows) was read by the orchestrator too, and is in order.
 
 **Four small ones that no part above names.** `e218f388f` (the table of methods as a program writes it), `fc3ab4b0c` (a new test about what was taken from other projects), `82b648daf`
 (two lines of a test in another form) and `141432bd4` (a client that starts a kernel says at once why the kernel refuses; only after a start that has ended for another kernel does
 that one keep its ten seconds) were read by the orchestrator, who has written none of them, and are in order.
+
+**A rule of the owner about one value of a tool.** `fc8af5a57` (`rules/set/tools.rs`, `permission/engine.rs#judge_call`, `server_file.rs#names`) has a second reader, who has
+not written it. As it was: NO. The kernel knew the server of a call by its name and its command, or its host and port, and a project can have a server with the same ones
+and another environment, other headers or another place at the same host. The run uses that one when it cannot read the file of the owner, or when the owner wrote theirs after
+the run had begun, and then the rule about the owner's server opened calls to it. `9c4a532ab` closes it (D301) and, with the test in `e2e06eae6`, needs a reader of its own. With it: YES. A
+refusal, a question of the owner, a ring, and the modes `ask`, `plan` and `sandbox_eval` stay above an allowance; a value that stands twice, deeper, in another type or
+spelling opens nothing. What is left: a server that the owner starts by a name inside of the project (`node server.js`) is a program that a model can have written; its
+start is asked about each time, as before, and the rule about its calls does not ask again.
+
+**A rule about one value of a call.** `fc8af5a57`, `9c4a532ab` and `e2e06eae6` were read by the orchestrator, who has written none of them. The first one is in order only together
+with the second one, as the second reader says above: they are landed together. A right gets wider on purpose. What an allowance needs was looked for in the code: the exact text at
+the top of the values, no other member of that name in any depth, the word of the run and the file of the owner, no question of a ring or of the owner about the server, and never
+the mode `ask`.
+
+**The whole list, made by a program (2026-12-29).** Each commit of `main..build/orch-next` and of `main..build/o-mcp-keys` was held against the rules
+of `policy/ring0.toml` as they are now: 1,624 commits, 276 of them change a protected file, and 40 of these 276 are joins. 160 of the other 236 lie in
+the range that both readers of 12-28 have read, as they say above. A third reader, who has written no line of any of the rest, has read the remaining
+76 whole, and what 16 of the joins say in a protected file that stands in neither of their two sides. So every commit of the list has two readers who
+have not written it, but for three: `551837347` (a reason in words), `fd3014fca` (tests alone) and `a5cfdd870` (several keys of a provider) had none
+before and need one more. `360988f5b` and `99d5f7e65` were written in this reading and need two. No commit got a no.
+
+**What this reader tried.** The commits that had one reader, against a real debug kernel in a home of its own where a kernel was needed:
+
+- `9c4a532ab` and `e2e06eae6` (whose server it is): in order. The word `is_own` is said by the one object that was read out of the file of the owner,
+  the kernel looks into that file too, and no request can write the answer of the kernel (`is_of_owner`). A lie of the run about its own server wins
+  nothing that the file does not say. That a line for a shell names no server had no test (`99d5f7e65`).
+- `e5334be83` (the line ends of a change): in order with `360988f5b`. All pairs of texts with up to five signs out of a small alphabet were put
+  through it, 1,861,860 of them. A last line that ends with CR alone after the change looked the same as one with a whole line end. Now no pair that
+  differs is shown without a difference; in 534 pairs a gone and a new line have equal words, each time because lines have changed their order.
+- `8b3b3745c` (everybody who waits comes in): in order. Eight threads opened about 90,000 connections in twelve seconds. 65 honest clients were served
+  meanwhile, the slowest after 0.6 seconds, 14 heard that the kernel is not there, because the queue of the system was full six times in a row, and
+  the word to stop ended the kernel in the middle of it after 0.1 seconds.
+- `992de6c88` (the word of Linux for a full queue): in order by reading. Linux itself is still not tried.
+- `f21bc59c6` (an act that was certainly never begun): in order, a third reader of it.
+- `a5cfdd870` (the run names a key out of the list of the owner): in order. Eleven values that are no listed name were sent to the kernel, among them
+  a list, a number, another spelling, a name with a sign behind it and the names of the kernel's own secrets: all refused, and nothing left the
+  computer. Neither can a run name a key where the settings have no list, and a worker cannot ask for the names (`guards.owner_budget`). An answer
+  that repeats two of the keys comes back without both. What is left: a listed key that nobody has stored takes the reservation with it, so the next
+  key needs another one, and the month counts one request of it although nothing was sent.
+
+20 rules of these commits were taken out by hand, one of them unnoticed and with a test now.
+
+**What was read and not tried again.** The keys and the sign-ins of servers of tools (`50aa9a901`, `0fe907b35`, `1e08eef59`, `ca60a2227`, `19d70656d`,
+`ecaa79086`, `3975f603c`), a program that prints a key (`e9a75939e`, `cafc91585`), the scan of a plugin (`b11a5f294`, `72a056b86`, `8e85d2a60`), the
+judge (`f727271da`, `467327daf`, `ae325e554`, `98ca7bbec`, `f119dd72e`, `c00aada6d`, `b9772113f`) and all the others: in order. Seen, and no reason
+for a no: a path behind an `@` in the words of a program is not looked at (`java @/project/args`), as one behind a quotation mark is not; the
+certificates that `config/network.json` names can lie in a project, where a model writes; `config/names.json` is written without a look at its length.
+
+**The joins.** In 16 of the 40 somebody had to write a word in a protected file. Each was held against its two sides. What stands there comes from one
+of the two or from both, and no rule was lost: where both sides had closed the same gap of a pattern in a command, both answers stay (`6cda32c78`).

@@ -73,7 +73,7 @@ export async function fileLines(
   words: Words,
   look: Look,
 ): Promise<string[]> {
-  const { diffLines } = await import("../tui/blocks.ts");
+  const { diffLines } = await import("../show/diff-lines.ts");
   const { asSigns } = await import("../tui/signs.ts");
   return files.flatMap(({ path, how, lines, why }) => [
     `${look.strong(asSigns(path))}  ${look.quiet(words.files[how])}`,

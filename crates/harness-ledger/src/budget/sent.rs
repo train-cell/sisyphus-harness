@@ -2,12 +2,13 @@
 //! no limit has seen.
 
 use super::{BudgetEntry, entry_on};
-use crate::clock::utc_text;
+use crate::clock::{day_text, utc_text};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
 use crate::runs;
 use harness_protocol::contracts_generated::run_generated::BudgetEntryKind;
 use rusqlite::{Connection, params};
+use serde::Serialize;
 
 /// A request that is about to leave.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,6 +19,8 @@ pub struct Sending<'a> {
     pub provider_id: &'a str,
     /// The model that the body names, or nothing for a request that asks no model.
     pub model_id: Option<&'a str>,
+    /// The name of the stored key that goes with it. Nothing for a provider that wants none.
+    pub key: Option<&'a str>,
 }
 
 fn refused(message: impl Into<String>) -> LedgerError {
@@ -75,8 +78,8 @@ pub fn use_once(ledger: &Ledger, wish: &Sending<'_>) -> Result<BudgetEntry> {
         }
         let found = open_one(tx, wish)?;
         let changed = tx.execute(
-            "UPDATE budget_entries SET sent_utc = ?2 WHERE entry_id = ?1 AND sent_utc IS NULL",
-            params![wish.entry_id, utc_text(ledger.now_ms())],
+            "UPDATE budget_entries SET sent_utc = ?2, key_name = ?3 WHERE entry_id = ?1 AND sent_utc IS NULL",
+            params![wish.entry_id, utc_text(ledger.now_ms()), wish.key],
         )?;
         if changed == 0 {
             return Err(refused(
@@ -84,5 +87,35 @@ pub fn use_once(ledger: &Ledger, wish: &Sending<'_>) -> Result<BudgetEntry> {
             ));
         }
         Ok(found)
+    })
+}
+
+/// How many requests went out with one stored key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct KeyUse {
+    pub provider_id: String,
+    /// Its name.
+    pub key: String,
+    pub requests: i64,
+}
+
+/// The requests of this month by the key that went with them. It is no limit: the money and the use are those of the provider.
+pub fn keys_of_month(ledger: &Ledger) -> Result<Vec<KeyUse>> {
+    let today = day_text(ledger.now_ms());
+    let month = &today[..7];
+    ledger.read(|connection| {
+        let mut statement = connection.prepare_cached(
+            "SELECT provider_id, key_name, count(*) FROM budget_entries
+             WHERE day_utc >= ?1 AND day_utc <= ?2 AND key_name IS NOT NULL
+             GROUP BY provider_id, key_name ORDER BY provider_id, key_name",
+        )?;
+        let rows = statement.query_map([format!("{month}-01"), format!("{month}-31")], |row| {
+            Ok(KeyUse {
+                provider_id: row.get(0)?,
+                key: row.get(1)?,
+                requests: row.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     })
 }

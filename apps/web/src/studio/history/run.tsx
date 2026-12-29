@@ -18,6 +18,7 @@ import { oneLine } from "../../ui/text.ts";
 import { useWords } from "../../words/index.ts";
 import { useActionWords } from "./action-words.ts";
 import { FIGURES, FourActions } from "./actions.tsx";
+import { ChooseRun } from "./choose-run.tsx";
 import { MonitorLink } from "./monitor.tsx";
 import { RunReceipt } from "./receipt.tsx";
 import { useReceiptWords } from "./receipt-words.ts";
@@ -42,7 +43,8 @@ export default function RunTurns({ rest }: PageProps) {
   if (!isRunId(runId))
     return (
       <Page title={words.title} about={words.about}>
-        <Empty sign="find" title={words.noRun} />
+        {runId !== "" && <Empty sign="find" title={words.noRun} />}
+        <ChooseRun to="/history/run" />
       </Page>
     );
   return <Turns runId={runId} />;
@@ -117,7 +119,10 @@ function Turns({ runId }: { runId: string }) {
     return (
       <Page title={words.title} about={words.about}>
         {isMissing(view.error) ? (
-          <Empty sign="find" title={words.noRun} />
+          <>
+            <Empty sign="find" title={words.noRun} />
+            <ChooseRun to="/history/run" />
+          </>
         ) : (
           <Wrong error={view.error} onAgain={() => void view.refetch()} />
         )}

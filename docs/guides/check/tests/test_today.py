@@ -415,6 +415,9 @@ OLD = {
     r"no change of Ring 2B or Ring 1 can pass": "plugin add",
     r"What the program itself cannot do yet": "web",
     r"the product \(M1 and M2\)": "run",
+    # The terminal speaks and hears, and reads a sound file for a task.
+    r"not a part of the command `[^`]+`:\*\* \[speech": "tui",
+    r"όχι μέρος της εντολής `[^`]+`:\*\* η \[φωνή": "tui",
 }
 
 

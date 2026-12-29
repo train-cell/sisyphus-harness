@@ -14,7 +14,7 @@ use harness_guards::limits::Limits;
 use harness_guards::locks::{Kind, LockName};
 use harness_guards::loops::{self, Ask};
 use harness_guards::pressure::Battery;
-use harness_ledger::budget::AtMost;
+use harness_ledger::budget::{AtMost, keys_of_month};
 use harness_ledger::clock::utc_text;
 use harness_ledger::evolution::brake::can_be_lesson;
 use harness_ledger::evolution::cases;
@@ -275,6 +275,7 @@ pub fn owner_budget(context: &Context<'_>, params: &Value) -> Result<Value, Kern
         "later_day": days.later_day,
         "later_month": days.later_month,
         "limits": shown,
+        "keys": keys_of_month(ledger)?,
     }))
 }
 

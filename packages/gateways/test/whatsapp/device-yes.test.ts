@@ -122,6 +122,22 @@ describe("a job that a run proposes", () => {
   });
 });
 
+describe("what leaves this computer", () => {
+  it("goes to the computer for its yes: its card has the command and no code to send from here", async () => {
+    await allowApprovals(home.owner, home.system, home.home);
+    const push = await makeCard(home, "git push origin main");
+    await cardOut(push);
+    const cardOf = (code: string) => sentTexts().find((text) => text.includes(code)) ?? "";
+    expect(cardOf(push.short_code)).toContain(`${BRAND.command} approve ${push.short_code}`);
+    expect(cardOf(push.short_code)).not.toContain("approve SIS-1");
+    // A question that this device may answer has its code, as before.
+    const local = await makeCard(home);
+    await cardOut(local);
+    expect(cardOf(local.short_code)).toContain(`approve SIS-2 ${local.short_code}`);
+    expect(await waitingIds()).toHaveLength(2);
+  });
+});
+
 describe("the owner's yes through the paired device", () => {
   it("a yes from the owner's chat, given by the paired device, is decided by the kernel, and the command that waited runs", async () => {
     await allowApprovals(home.owner, home.system, home.home);

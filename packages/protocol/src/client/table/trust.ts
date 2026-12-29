@@ -33,6 +33,24 @@ const commandText = object<CommandText>({
   shell: optional(str),
 });
 
+/** A call of a tool of a server of tools, for the rules of the person about one of its values. */
+export interface ServerCall {
+  readonly server: string;
+  /** As the server names it. */
+  readonly name: string;
+  /** Whether the run took the server from the file of the person. Without it no rule allows the call, also when a server there has the same name. */
+  readonly is_own?: boolean;
+  /** Absent when they are too long to be looked at. Then no rule allows the call, and one that refuses or asks is a question. */
+  readonly values?: JsonValue;
+}
+
+const serverCall = object<ServerCall>({
+  server: str,
+  name: str,
+  is_own: optional(bool),
+  values: optional(anyJson),
+});
+
 export interface ActionRequest {
   readonly permission: PermissionName;
   readonly tool_class: ToolClass;
@@ -40,6 +58,7 @@ export interface ActionRequest {
   readonly command?: CommandText;
   readonly folder?: string;
   readonly target?: string;
+  readonly tool?: ServerCall;
 }
 
 export const actionRequest = object<ActionRequest>({
@@ -49,6 +68,7 @@ export const actionRequest = object<ActionRequest>({
   command: optional(commandText),
   folder: optional(str),
   target: optional(str),
+  tool: optional(serverCall),
 });
 
 export interface ApprovalAsk {
