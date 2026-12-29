@@ -91,6 +91,7 @@ export function proposalText(proposal: Proposal, words: CronWords): string {
     `${words.next}: ${proposal.next.join(" · ")}`,
     `${words.says}: ${says}`,
     `${words.rights}: ${job.permissions.length === 0 ? words.noRights : job.permissions.map(({ permission }) => permission).join(", ")}`,
+    `${words.channel}: ${job.delivery_channel ?? words.noChannel}`,
     ...proposal.notes,
   ].join("\n");
 }

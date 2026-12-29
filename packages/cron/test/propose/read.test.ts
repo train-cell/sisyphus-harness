@@ -299,6 +299,11 @@ describe("words that change when something happens", () => {
     ["remind me tomorrow at 9 to answer the mail of yesterday", "to answer the mail of yesterday"],
     ["θύμισέ μου αύριο στις 9 να μην ξεχάσω τα χάπια", "να μην ξεχάσω τα χάπια"],
     ["θύμισέ μου αύριο στις 9 να ρωτήσω πότε ανοίγει", "να ρωτήσω πότε ανοίγει"],
+    // Only its accent tells "when" from "never".
+    [
+      "θύμισέ μου αύριο στις 9 να ρωτήσω πότε τη Δευτέρα ανοίγει",
+      "να ρωτήσω πότε τη Δευτέρα ανοίγει",
+    ],
     ["remind me every day at 9 it is coffee time", "it is coffee time"],
     ["θύμισέ μου κάθε βράδυ στις 9 ώρα για ύπνο", "ώρα για ύπνο"],
     ["remind me tomorrow at 9 to buy 2 or 3 apples", "to buy 2 or 3 apples"],

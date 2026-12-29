@@ -118,6 +118,11 @@ test.describe("away mode", () => {
     const saved = await shop.cli([...add, "--tz", "Europe/Athens", "--yes", "--json"]);
     const { job_id } = saved.json() as { job_id: string };
     await shop.scene([says(text("Εντάξει."))]);
+    const command = ["cron", "command", "κάθε μέρα στις 7", "--name", "Δες", "--", "git status"];
+    const yes = { isTerminal: true, replies: [["Save this job?", "y"]] } as const;
+    expect((await shop.cli(command, yes)).exit).toBe(0);
+    const { items } = await system.call("cron.list", { limit: 10 });
+    const looks = items.find(({ name }) => name === "Δες")?.job_id ?? "";
     const project = { project_id: "demo", root: shop.root, display_name: "Έργο" };
     const wish = { project, mode: "ask", tool_classes: ["shell"] } as const;
     const { grant } = await submit(system, "run-asks", { ...wish, tool_classes: ["shell"] });
@@ -140,11 +145,13 @@ test.describe("away mode", () => {
 
     try {
       expect((await shop.cli(["daemon", "start"])).exit).toBe(0);
-      expect((await shop.cli(["cron", "run", job_id])).exit).toBe(0);
-      // The run that asks is the person's, and it goes first.
+      expect((await shop.cli(["cron", "run", looks])).exit).toBe(0);
+      // The run that asks is the person's, and it goes first. Only a reminder, which starts no program, goes out beside it.
       await page.reload();
       await expect(program.getByText("It waits: a run of yours is at work")).toBeVisible();
       await isAccessible(page);
+      expect((await shop.cli(["cron", "pause", looks])).exit).toBe(0);
+      expect((await shop.cli(["cron", "run", job_id])).exit).toBe(0);
       expect((await shop.cli(["cancel", "run-asks"])).exit).toBe(0);
       await expect
         .poll(async () => (await system.call("cron.history", { job_id, limit: 1 }))[0]?.status)
@@ -170,6 +177,13 @@ test.describe("away mode", () => {
         scheduler: { last: { job_id, run_path: null }, next: { job_id } },
         waiting: { count: 0 },
       });
+      // The job has no channel, so the first page says its words, on a narrow window too.
+      await page.goto(`${new URL(web.url).origin}/`);
+      const reminders = page.getByRole("region", { name: "Υπενθυμίσεις" });
+      await expect(reminders.getByText("Πάρε τα χάπια", { exact: true })).toBeVisible();
+      await isAccessible(page);
+      await fitsIn(page);
+      await picture(page, "start-reminder-greek-narrow", true);
     } finally {
       await shop.cli(["daemon", "stop"]);
     }
