@@ -22,7 +22,7 @@ import { readModels } from "../models/settings.ts";
 import { hung } from "../show/look.ts";
 import { sittingIn } from "../work/attend.ts";
 import { BUDGET_HELP, BUDGET_OPTIONS, capsOf } from "../work/budget.ts";
-import { checksFor } from "../work/checks.ts";
+import { checksFor, forGoal } from "../work/checks.ts";
 import { chooseProject } from "../work/choose.ts";
 import { classesFor, goalIn, kindsOf, TOOLS_HELP } from "../work/contract.ts";
 import { askFolder, testsFor } from "../work/folder-gate.ts";
@@ -130,7 +130,11 @@ async function blueprintFor(
   const { appHome } = invocation.kernel;
   const { root } = found.ref;
   const checksNow = async () =>
-    checksFor(mode, wordsOf(given.options.check), await testsFor(appHome, root));
+    forGoal(
+      checksFor(mode, wordsOf(given.options.check), await testsFor(appHome, root)),
+      mode,
+      goal,
+    );
   const { io, look, output } = invocation;
   const asked = await askFolder({
     ...{ appHome, root, mode, checks: await checksNow() },

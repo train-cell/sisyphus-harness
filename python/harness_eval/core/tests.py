@@ -18,7 +18,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, Final
 
-from harness_eval.core.closed import cause_in
+from harness_eval.core.closed import CLOSED, cause_in
 from harness_eval.core.errors import CoreError
 from harness_eval.core.room import is_elsewhere
 from harness_eval.core.talk import AT_ONCE, Heard, Program
@@ -65,7 +65,8 @@ LOOSE: Final = "(an error outside of its tests)"
 _BEHIND: Final = "python/harness_eval/core/behind"
 
 Results = dict[str, str]
-# For a test that did not pass: what of all that is closed to it was the reason (`closed.py`).
+# For a test that did not pass: what of all that is closed to it was the reason (`closed.py`), or
+# that nothing came from it. The second one can stand at its file.
 type Why = dict[str, str]
 
 
@@ -135,7 +136,9 @@ def _tell(why: Why, name: str, outcome: str, error: str) -> None:
 
 def because(why: Why, name: str) -> str:
     """For a person, behind what became of a test."""
-    return f": behind the wall a test cannot {why[name]}" if name in why else ""
+    said = why.get(name) or why.get(f"{file_of(name)}::{NOT_LOADED}", "")
+    is_closed = any(said == one.does for one in CLOSED)
+    return f": {'behind the wall a test cannot ' if is_closed else ''}{said}" if said else ""
 
 
 def _below(tree: Path, name: str) -> str:
@@ -171,6 +174,8 @@ def _vitest(wall: Wall, tree: Path, files: list[str], limit_s: float, why: Why) 
             name = f"{path}::{test['name']}"
             _worst(found, name, outcome)
             _tell(why, name, outcome, "\n".join([*told, *test["causes"]]))
+            if test["how"] == "pending":
+                why.setdefault(name, "it did not end")
         if file["errors"] or (file["how"] == "failed" and not file["tests"]):
             # A hook that fails behind its tests lets them all pass.
             name = f"{path}::{LOOSE if file['tests'] else NOT_LOADED}"
@@ -218,7 +223,7 @@ type _Told = dict[str, list[list[str]]]
 
 
 def _ask_pytest(
-    wall: Wall, tree: Path, what: str, files: list[str], limit_s: float
+    wall: Wall, tree: Path, what: str, files: list[str], limit_s: float, why: Why
 ) -> dict[str, tuple[int, _Told] | None]:
     """The end and the report of each file. Nothing when it could not be loaded, or when its report
     is no whole one."""
@@ -226,7 +231,15 @@ def _ask_pytest(
     words = [str(wall.tools.python), "-P", f"{_BEHIND}/pytest_run.py", what]
     asked = [Program([*words, one], reports=True, quiet_s=wall.quiet_s) for one in files]
     said = wall.run_all(asked, tree, limit_s)
+    for file, heard in zip(files, said, strict=True):
+        _nothing_came(why, file, heard)
     return {file: _of_pytest(heard) for file, heard in zip(files, said, strict=True)}
+
+
+def _nothing_came(why: Why, file: str, heard: Heard) -> None:
+    """The judge itself has stopped the program, or could not use what it said."""
+    if heard.problem:
+        why[f"{file}::{NOT_LOADED}"] = heard.problem
 
 
 def _of_pytest(heard: Heard) -> tuple[int, _Told] | None:
@@ -251,7 +264,7 @@ def _of_pytest(heard: Heard) -> tuple[int, _Told] | None:
 
 def _pytest(wall: Wall, tree: Path, files: list[str], limit_s: float, why: Why) -> Results:
     found: Results = {}
-    for file, report in _ask_pytest(wall, tree, "run", files, limit_s).items():
+    for file, report in _ask_pytest(wall, tree, "run", files, limit_s, why).items():
         if report is None:
             found[f"{file}::{NOT_LOADED}"] = BROKEN
             continue
@@ -282,7 +295,7 @@ def _outcome(said: list[list[str]]) -> str:
 
 
 def _pytest_names(wall: Wall, tree: Path, files: list[str], limit_s: float) -> set[str]:
-    reports = _ask_pytest(wall, tree, "names", files, limit_s).values()
+    reports = _ask_pytest(wall, tree, "names", files, limit_s, {}).values()
     return {name for report in reports if report is not None for name in report[1]}
 
 
@@ -352,6 +365,7 @@ def _cargo(wall: Wall, tree: Path, files: list[str], limit_s: float, why: Why) -
             if hanging:
                 # One test that waits for ever would take all others in its file with it.
                 hung |= {f"{file}::{name}": BROKEN for name in hanging}
+                why.update({f"{file}::{name}": heard.problem for name in hanging})
                 again.append((file, _without(one, hanging)))
             else:
                 found |= rust_results(file, heard, why)
@@ -382,6 +396,7 @@ def rust_results(file: str, heard: Heard, why: Why) -> Results:
         and heard.code == (101 if "FAILED" in states else 0)
     )
     if not is_whole:
+        _nothing_came(why, file, heard)
         return {f"{file}::{NOT_LOADED}": BROKEN}
     found: Results = {}
     for name, state in lines:

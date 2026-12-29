@@ -21,7 +21,8 @@ async function attemptsOfLastRun(): Promise<Span[]> {
 
 it("every model attempt and every tool call of a turn names that turn as its parent", async () => {
   await shop.scene([writes("β.txt", "δύο\n"), says(text("Έγραψα το β.txt."))]);
-  expect((await shop.cli(["run", "Γράψε το β.txt"])).exit).toBe(0);
+  // Nobody says yes to its file, so somebody is needed (D219). The trace is there all the same.
+  expect((await shop.cli(["run", "Γράψε το β.txt"])).exit).toBe(3);
 
   const spans = await spansOfLastRun();
   const turns = spans.filter((span) => span.name === "harness.turn");
@@ -43,7 +44,8 @@ const reported = (pieces: unknown[]) => ({
 
 it("one piece of text gives a null decode speed, and the attempt says what it got", async () => {
   await shop.scene([writes("γ.txt", "τρία\n"), reported([text("Έγινε.")])]);
-  expect((await shop.cli(["run", "Γράψε το γ.txt"])).exit).toBe(0);
+  // Nobody says yes to its file, so somebody is needed (D219). The trace is there all the same.
+  expect((await shop.cli(["run", "Γράψε το γ.txt"])).exit).toBe(3);
 
   const answer = (await attemptsOfLastRun()).at(-1);
   expect(answer?.attributes.provider_id).toBe("replay");
@@ -77,7 +79,8 @@ it("the decode speed runs from the first piece to the last one", async () => {
       },
     ],
   });
-  expect((await shop.cli(["run", "Γράψε το δ.txt"])).exit).toBe(0);
+  // Nobody says yes to its file, so somebody is needed (D219). The trace is there all the same.
+  expect((await shop.cli(["run", "Γράψε το δ.txt"])).exit).toBe(3);
 
   const answer = (await attemptsOfLastRun()).at(-1);
   const decode = answer?.attributes.decode_tps;

@@ -40,13 +40,15 @@ interface Wish {
   /** The computer of a second model that the run may go to. */
   readonly orElse?: string;
   readonly around?: Parameters<Workshop["cli"]>[1];
+  /** How the command ends. */
+  readonly exit?: number;
 }
 
 /** What the model reads after each of its calls. */
 async function answersTo(turns: unknown[], wish: Wish = {}) {
-  const { sendsOn = null, orElse = null, words = EDITS, around = {} } = wish;
+  const { sendsOn = null, orElse = null, words = EDITS, around = {}, exit = 0 } = wish;
   const server = await places.model([...turns, DONE], sendsOn, orElse);
-  const run = await places.ran(["Κράτα το.", ...words], around);
+  const run = await places.ran(["Κράτα το.", ...words], around, exit);
   const requests = server.player.requests.map(({ request }) => request);
   const told = requests.slice(1).map(({ messages }) => messages.at(-1)?.text ?? "");
   return { ...run, told, tools: requests[0]?.tools.map(({ name }) => name) ?? [] };
@@ -201,7 +203,8 @@ describe("the mode of the run", () => {
   });
 
   it("asks the person first when every change is asked for, with the words of the note", async () => {
-    const alone = await answersTo([note(PORT)], { words: ["-m", "ask"] });
+    // Nobody says yes to the note, so it is not kept, and somebody is needed (D219).
+    const alone = await answersTo([note(PORT)], { words: ["-m", "ask"], exit: 3 });
     expect(alone.told[0]).toContain("ERR_APPROVAL_DENIED");
     expect(await mineIn("20_semantic")).toEqual([]);
     const around = { isTerminal: true, replies: [["Allow this once?", "y"]] } as Wish["around"];

@@ -28,7 +28,7 @@ keyboard alone.
 
 | Page | What it is for |
 |---|---|
-| Overview (`/`) | The project and its branch, what a run may do, what works or waits, the proof of the last result, and a new task |
+| Overview (`/`) | The project and its branch, what a run may do, what your reminders without a channel have said since yesterday, what works or waits, the proof of the last result, and a new task |
 | A run (`/runs/ID`) | Its activity, changes, checks and details, the questions it asks, and a word to it while it works |
 | A link to a conversation (`/s/ID`) | Goes to its newest run. It only shows, and says so when there is no such conversation. The desktop app has `sisyphus://session/ID` for it |
 | Side by side (`/work/split`) | One to four runs in panes |

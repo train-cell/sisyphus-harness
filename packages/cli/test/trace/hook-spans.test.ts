@@ -60,7 +60,8 @@ const answered = (line: string): Around => ({
 
 it("a hook around a tool call hangs below that call's span", async () => {
   await shop.modelSays([writes("β.txt", "δύο\n"), says(text("Έγραψα το β.txt."))]);
-  expect((await shop.cli(["run", "Γράψε το β.txt"])).exit).toBe(0);
+  // Nobody says yes to its file, so somebody is needed (D219). The trace is there all the same.
+  expect((await shop.cli(["run", "Γράψε το β.txt"])).exit).toBe(3);
 
   const spans = await spansOfLastRun();
   const tool = spans.find((span) => span.name === "harness.tool.exec");

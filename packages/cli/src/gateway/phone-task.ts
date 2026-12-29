@@ -16,6 +16,7 @@ import { readHeadInside } from "@harness/tools";
 import type { Io } from "../io.ts";
 import { appHomeOf } from "../kernel.ts";
 import { shortId } from "../runs.ts";
+import { wantsChange } from "../work/checks.ts";
 import { testsOfPhone } from "../work/folder-gate.ts";
 import { projectId } from "../work/project.ts";
 import { beginRun } from "./begin.ts";
@@ -60,7 +61,10 @@ export function phoneTasks(options: PhoneTaskOptions): TaskPort {
       const run_id = runIdOf(key, session_id);
       // The message may come again: when its run is there, that run is followed, and no other one begins.
       if ((await runNamed(options.system, run_id)) === null) {
-        const testing = await testsOfPhone(appHomeOf(options.io.env), project.root);
+        // Whoever only asks something names no test: the run finds them by itself, and they count when it has changed something.
+        const testing = wantsChange(goal)
+          ? await testsOfPhone(appHomeOf(options.io.env), project.root)
+          : null;
         const checks = testing === null ? [] : ["--check", testing];
         // The first message of a chat has a conversation with no run yet: the run begins it. The next ones go on with it.
         const { runs } = await options.system.call("run.list", { session_id, limit: 1 });

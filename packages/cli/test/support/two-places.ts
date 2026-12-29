@@ -53,9 +53,10 @@ export class TwoPlaces {
   async ran(
     words: readonly string[],
     around: Parameters<Workshop["cli"]>[1] = {},
+    exit = 0,
   ): Promise<{ run_id: string; session_id: string; said: Said }> {
     const said = await this.#shop.cli(["run", "--json", ...words], around);
-    expect(said.exit, said.err).toBe(0);
+    expect(said.exit, said.err).toBe(exit);
     const { run_id } = said.json() as { run_id: string };
     const { runs } = await this.#shop.at.system.call("run.list", { limit: 50 });
     const found = runs.find((one) => one.run_id === run_id);

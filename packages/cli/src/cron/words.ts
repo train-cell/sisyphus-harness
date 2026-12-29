@@ -14,6 +14,8 @@ export interface CronWords {
   readonly says: string;
   readonly rights: string;
   readonly noRights: string;
+  readonly channel: string;
+  readonly noChannel: string;
   readonly noNext: string;
   readonly noRuns: string;
   readonly needsWhen: string;
@@ -40,6 +42,9 @@ const ENGLISH: CronWords = {
   says: "It says",
   rights: "Rights",
   noRights: "none: it only says its text",
+  channel: "Answer to",
+  noChannel:
+    "only its history, daemon status and the first page of the Studio. No message is sent (--channel whatsapp sends one)",
   noNext: "no moment is left",
   noRuns: "no runs yet",
   needsWhen: 'cron add needs WHEN: the schedule in words, such as "every day at 9"',
@@ -67,6 +72,9 @@ const GREEK: CronWords = {
   says: "Λέει",
   rights: "Δικαιώματα",
   noRights: "κανένα: μόνο λέει το κείμενό της",
+  channel: "Απάντηση σε",
+  noChannel:
+    "μόνο στο ιστορικό της, στο daemon status και στην πρώτη σελίδα του Studio. Δεν στέλνεται μήνυμα (με --channel whatsapp στέλνεται)",
   noNext: "δεν μένει καμία στιγμή",
   noRuns: "δεν έχει τρέξει ακόμη",
   needsWhen: "η cron add χρειάζεται WHEN: το πρόγραμμα με λόγια, π.χ. «κάθε μέρα στις 9»",

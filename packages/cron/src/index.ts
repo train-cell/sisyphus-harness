@@ -15,7 +15,7 @@ export {
 } from "./blueprint.ts";
 export { type Clock, SimClock, SystemClock } from "./clock.ts";
 export { CronError } from "./errors.ts";
-export { CRON_PROJECT } from "./execution.ts";
+export { CRON_PROJECT, reasonsFor } from "./execution.ts";
 export { type Call, KernelLink, reasonsToWait } from "./kernel.ts";
 export type { Notice, SchedulerOptions } from "./options.ts";
 export { PhraseError, type PhraseReason } from "./propose/errors.ts";

@@ -22,6 +22,9 @@ interface Ended {
 async function project(tests: "true" | "false", ...turns: Parameters<Workshop["scene"]>[0]) {
   await shop.scene([...turns, ...Array(4).fill(says(text("Όλα τα τεστ περνούν!")))]);
   writeFileSync(shop.inProject("Makefile"), `test:\n\t${tests}\n`);
+  // A copy of the project has what stands in its last commit.
+  shop.git("add", "Makefile");
+  shop.git("commit", "--quiet", "-m", "tests");
 }
 const yes = ["Allow this once?", "y"] as const;
 const no = ["Allow this once?", "n"] as const;
@@ -107,5 +110,40 @@ describe("a run without --mode", () => {
     await project("true", writes("b.txt", "δύο\n"));
     const ran = await shop.cli(["run", "Γράψε το b.txt", "--check", "true"]);
     expect(ran.exit, ran.err).toBe(0);
+  });
+});
+
+describe("a question in a mode that may change files", () => {
+  const checksOf = (ran: { json: () => unknown }) => (ran.json() as Ended).checks;
+
+  it("has succeeded although the tests were red before, when it has changed nothing", async () => {
+    for (const mode of ["worktree", "accept-edits"]) {
+      await project("false");
+      const asked = await shop.cli(["run", "Τι κάνει αυτό;", "--mode", mode, "--json"]);
+      expect(asked.exit, asked.err).toBe(0);
+      expect(checksOf(asked)).toMatchObject([{ check_id: "tests", outcome: "skipped" }]);
+    }
+  });
+
+  it("has failed over the same tests when it has changed something all the same", async () => {
+    await project("false", writes("b.txt", "δύο\n"));
+    const around = { isTerminal: true, replies: Array(8).fill(yes) };
+    const ran = await shop.cli(["run", "Τι κάνει αυτό;", "--mode", "accept-edits"], around);
+    expect(ran.exit, ran.err).toBe(1);
+    expect(ran.out).toContain("✗ tests: exit 2");
+  });
+
+  it("decides anew with each task of a conversation", async () => {
+    await project("false");
+    const mode = ["--mode", "accept-edits"];
+    const first = await shop.cli(["run", "Τι κάνει αυτό;", ...mode, "--json"]);
+    expect(first.exit, first.err).toBe(0);
+    // The next task is there to change something, and it changes nothing: its tests have to pass.
+    const around = { isTerminal: true, replies: Array(8).fill(yes) };
+    const next = await shop.cli(["run", "--continue", "Διόρθωσε το τεστ", ...mode], around);
+    expect(next.exit, next.err).toBe(1);
+    const last = await shop.cli(["run", "--continue", "Τι έκανες;", ...mode, "--json"]);
+    expect(last.exit, last.err).toBe(0);
+    expect(checksOf(last)).toMatchObject([{ check_id: "tests", outcome: "skipped" }]);
   });
 });

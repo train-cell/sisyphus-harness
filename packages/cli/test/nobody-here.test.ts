@@ -70,7 +70,7 @@ it("tells the model after the fourth question that no other way gets a yes eithe
   const asks = ["Y", "m", "d", "H", "M"].map((part) => bash(`date -u +%${part}`));
   const server = await shop.scene([...asks, says(text("Χωρίς ναι δεν γίνεται."))]);
   const ran = await shop.cli(["run", "Τρέξε κάτι"]);
-  expect(ran.exit, ran.err).toBe(0);
+  expect(ran.exit, ran.err).toBe(3);
   const heard = server.player.requests
     .map(({ request: { messages } }) => messages.at(-1)?.text ?? "")
     .slice(1);

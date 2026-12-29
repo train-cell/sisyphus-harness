@@ -7,7 +7,7 @@
  * word is the kernel's own work.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { PAGE_CHECK, SAMPLES } from "../../../organ-sdk/test/support/pages.ts";
+import { PAGE_CHECK, SAMPLES, type Sample } from "../../../organ-sdk/test/support/pages.ts";
 import {
   args,
   call,
@@ -40,21 +40,31 @@ afterAll(() => shop.close());
 
 const search = (id: string, input: unknown) => calls(call(id, "tool_search"), args(input));
 
-/** One task in which the model has written this page and asks whether it may be shown. What the model reads of the check comes back. */
-async function check(file: string): Promise<string> {
-  const sample = SAMPLES.find((one) => one.file === file);
-  if (sample === undefined) throw new Error(`there is no sample ${file}`);
-  const { html, strangers, works } = sample;
+/** One task in which the model has written these pages and asks whether they may be shown. What the model reads of the check, for each page. */
+async function checked(samples: readonly Sample[]): Promise<string[]> {
+  const asks = samples.flatMap(({ html, strangers, works }, index) => [
+    call(`p-${index + 3}`, "tool_search"),
+    args({ call: TOOL, arguments: { html, strangers, works } }),
+  ]);
   const server = await shop.modelSays([
     search("p-1", { query: "page" }),
     search("p-2", { load: [TOOL] }),
-    search("p-3", { call: TOOL, arguments: { html, strangers, works } }),
+    calls(...asks),
     says(text("Τέλος.")),
   ]);
   const done = await shop.cli(["run", "Φτιάξε μου μια σελίδα", "-m", "ask", "--json"]);
   expect(done.exit, done.out + done.err).toBe(0);
   const last = server.player.requests.at(-1)?.request.messages ?? [];
-  return last.flatMap(({ role, text: said }) => (role === "tool" ? [said] : [])).join("\n");
+  const told = last.flatMap(({ role, text: said }) => (role === "tool" ? [said] : []));
+  // The first two are the search for the tool and its loading.
+  return told.slice(2);
+}
+
+/** The same for one page of the samples, by its name. */
+async function check(file: string): Promise<string> {
+  const sample = SAMPLES.find((one) => one.file === file);
+  if (sample === undefined) throw new Error(`there is no sample ${file}`);
+  return (await checked([sample])).join("\n");
 }
 
 /** Whether a model is told of the check at all. */
@@ -89,6 +99,34 @@ describe("the check of a page as a part that the owner has said yes to", () => {
     expect(dead, dead).toContain("ERR_PAGE_STATIC");
     expect(dead, dead).not.toMatch(/"ok":true/);
   });
+
+  it("lets every known good page through, and refuses each broken, unsafe and static one with its code", async () => {
+    // A good one ends each task, so a check that refuses whatever comes later is seen too.
+    const good = SAMPLES.filter(({ code }) => code === null);
+    const bad = SAMPLES.filter(({ code }) => code !== null);
+    const each = Math.ceil(bad.length / good.length);
+    const tasks = good.map((one, index) => [...bad.slice(index * each, (index + 1) * each), one]);
+    expect(tasks.flat()).toHaveLength(SAMPLES.length);
+    const wrong: string[] = [];
+    for (const task of tasks) {
+      const answers = await checked(task);
+      expect(answers).toHaveLength(task.length);
+      for (const [index, { file, code }] of task.entries()) {
+        const said = answers[index] ?? "";
+        const isRight =
+          code === null
+            ? said.includes('"ok":true')
+            : said.includes(code) && !said.includes('"ok":true');
+        if (!isRight) wrong.push(`${file}, wanted ${code ?? "yes"}: ${said.slice(0, 200)}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+    // What the plan asks for at least: ten, and of each of the three kinds.
+    const codes = bad.map(({ code }) => code);
+    for (const kind of ["ERR_PAGE_BROKEN", "ERR_PAGE_UNSAFE", "ERR_PAGE_STATIC"])
+      expect(codes).toContain(kind);
+    expect(bad.length).toBeGreaterThanOrEqual(10);
+  }, 600_000);
 
   it("goes with one word of the owner, and comes back with one", async () => {
     const off = await shop.cli(["plugin", "off", PACK]);
