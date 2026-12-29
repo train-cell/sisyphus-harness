@@ -150,7 +150,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `jobs stop JOB` | ends a running job. A job that has ended is left as it is |
 | `cron` | the jobs that start by themselves, each with its state and its next moment, and what the harness offers as a job ([CRON.md](CRON.md)) |
 | `cron add WHEN` | makes a job that tells you something at the times that WHEN says, such as "every Monday at 9", or after an event: "when calendar_changed happens" ([CRON.md](CRON.md#when-a-job-runs)), after your yes. With `--channel whatsapp` the words come as a message. Without a channel no message is sent: they stand in `cron history`, in `daemon status` and on the first page of the Studio for a day |
-| `cron task WHEN GOAL` | makes a job that works on a project at the times that WHEN says, such as "every day at 8", after your yes ([CRON.md](CRON.md)). `--ready NAME` takes the words of a job that comes with the program ([CRON.md](CRON.md#ready-jobs)) |
+| `cron task WHEN GOAL` | makes a job that works on a project at the times that WHEN says, such as "every day at 8", after your yes ([CRON.md](CRON.md)). `--ready NAME` takes the words of a job that comes with the program ([CRON.md](CRON.md#ready-jobs)), and `--offer NAME` a job that is offered because you ask for it again and again ([CRON.md](CRON.md#offered-jobs)) |
 | `cron command WHEN -- COMMAND` | makes a job that runs one command at the times that WHEN says and asks no model, after your yes to the whole line ([CRON.md](CRON.md)) |
 | `cron run JOB` | asks for one run of a job now, when it is free |
 | `cron pause JOB` | stops a job until you resume it |
@@ -184,7 +184,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `evolve release MODEL` | lets a model go on that was stopped after bad changes |
 | `evolve costs` | what the harness has spent on changing itself, and what each change saves in real work |
 | `evolve go-on [CASE]` | lets the harness try changes again after a month that did not pay, or only for this one case |
-| `grow [WORDS]` | makes a new tool for what you ask, or for one that was missing twice. First it looks for what is there already, and the tool waits for your yes |
+| `grow [WORDS]` | makes a new tool for what you ask, or for one that was missing twice. First it looks for what is there already, and the tool waits for your yes. `grow --job` offers a job for what you ask for at the same time on three days or more |
 | `overlay` | your own branch of the harness: its release, your changes on it, what waits. See [OVERLAY.md](OVERLAY.md) |
 | `overlay begin` | begins that branch at the state of now |
 | `overlay take CHANGE` | puts an accepted change of the program on it |
@@ -2129,6 +2129,7 @@ you have said yes, unless you have switched on `evolve auto on` for the harmless
 ```bash
 sisyphus grow                 # for the tool that your runs have missed most often
 sisyphus grow count the rows  # for what you need
+sisyphus grow --job           # a job for what you ask for every morning
 ```
 
 The model that you work with writes it, or the one of `--model`. `bench model` has to have shown that it can: until then nothing is asked, and the exit code is 6. It looks first whether a tool, a skill, a plugin, a switch, a command or a guide does it already, and names that with the command that helps.
@@ -2136,6 +2137,7 @@ The model that you work with writes it, or the one of `--model`. `bench model` h
 model has written and with ours beside them, and then it waits: it comes into use only after a trial and your yes. The night begins that trial while
 `daemon` runs, or you do with `evolve prove CHANGE`. A run gets such
 tools only with the flags `tools.grown` and `tools.deferral` on, and without them no trial begins either. How it works stands in [EVOLVE.md](EVOLVE.md).
+`--job` goes alone, and no model writes anything: the words, the time and the rights are those of your own runs ([EVOLVE.md](EVOLVE.md#a-job-for-what-you-ask-again-and-again)).
 
 In the interface the same things are `/evolve`, `/evolve show`, `/evolve approve`, `/evolve reject`, `/grow`, `/history` and `/undo`, with one key
 for the answer, and with a whole word (`yes`, `no`, `ναι`, `όχι`) in the plain mode. What is said about the changes comes in Greek when the
