@@ -8,7 +8,7 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { Writable } from "node:stream";
 import { visible } from "@harness/tools/text";
 import { codeOf, messageOf } from "./cause.ts";
-import { Interrupted, Refused } from "./errors.ts";
+import { Interrupted, PluginRefused, Refused } from "./errors.ts";
 import type { ExitCode } from "./exit.ts";
 import { cells } from "./show/look.ts";
 import { spoken } from "./show/spoken.ts";
@@ -144,7 +144,8 @@ export class Output {
       this.#hasResult = true;
       // What a person reads on the screen beside it, such as each place that a check has found.
       const more = error instanceof Refused ? error.more : undefined;
-      const told = { error: { code, message, exit_code: exit, more } };
+      const facts = error instanceof PluginRefused ? { refused: code, ...error.facts } : {};
+      const told = { error: { code, message, exit_code: exit, more }, ...facts };
       const plain = (_: string, value: unknown) =>
         typeof value === "string" ? withoutHome(words.hide(value), this.#home) : value;
       this.#write(`${JSON.stringify(told, plain)}\n`);

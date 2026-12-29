@@ -31,7 +31,7 @@ import {
 import type { KernelClient } from "@harness/protocol";
 import { askYes } from "../ask.ts";
 import type { Invocation } from "../command.ts";
-import { PersonNeeded, Refused } from "../errors.ts";
+import { PersonNeeded, PluginRefused, Refused } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { shortChange } from "../history/about.ts";
 import { languageOf } from "../history/language.ts";
@@ -103,11 +103,9 @@ export async function addFrom(
   const [words, hub, way] = [addWords(language), hubWords(language), trialWords(language)];
   const got = getWords(languageOf(io.env));
   let folder = place;
-  const refuse = (code: string, text: string): ExitCode => {
+  const refuse = (code: string, text: string): never => {
     // A folder of a fetch is gone when somebody reads this.
-    const where = from === null ? { folder } : from;
-    output.result({ refused: code, ...where }, () => look.warn(text));
-    return EXIT.invalidRequest;
+    throw new PluginRefused(code, text, from === null ? { folder } : from);
   };
   const no = await whyNoPlace(hub, words, typed, place, kernel.appHome);
   if (no !== null) return refuse(no.code, no.text);
@@ -183,15 +181,13 @@ export async function addFrom(
     const numbers = numberLines(hub, compared(chosen?.listed.evidence ?? null, conformance));
     if (!conformance.passed) {
       const failing = conformance.checks.filter((check) => !check.ok);
-      const facts = { refused: "ERR_KIT", organ_id: manifest.organ_id, failing };
-      output.result(withoutOrders(facts), () =>
-        [
-          look.warn(words.refused("ERR_KIT", `${manifest.organ_id} does not pass the kit`)),
-          ...failing.map((check) => words.failing(check.id, everySignInALine(check.detail))),
-          ...(chosen === null ? [] : numbers),
-        ].join("\n"),
-      );
-      return EXIT.failedCheck;
+      const text = [
+        words.refused("ERR_KIT", `${manifest.organ_id} does not pass the kit`),
+        ...failing.map((check) => words.failing(check.id, everySignInALine(check.detail))),
+        ...(chosen === null ? [] : numbers),
+      ].join("\n");
+      const facts = withoutOrders({ organ_id: manifest.organ_id, failing });
+      throw new PluginRefused("ERR_KIT", text, facts, EXIT.failedCheck);
     }
 
     const rows = await storedFlags(system);
@@ -261,14 +257,12 @@ export async function addFrom(
       // The kernel begins no trial while the computer is busy. The gate has not looked at the plugin, so nothing is wrong with it.
       if (code === "ERR_PAUSED") throw new Refused(code, words.later);
       if (proposed.later === true) throw new Refused(code ?? "ERR_GATE", reasons.join(" "));
-      output.result({ refused: code ?? "ERR_GATE", organ_id, reasons }, () =>
-        [
-          look.warn(words.rejected(organ_id)),
-          ...reasons.map((reason) => `· ${everySignInALine(reason)}`),
-          ...(code === "ERR_MORE_RIGHTS" ? [words.wayOut(organ_id)] : []),
-        ].join("\n"),
-      );
-      return EXIT.failedCheck;
+      const text = [
+        words.rejected(organ_id),
+        ...reasons.map((reason) => `· ${everySignInALine(reason)}`),
+        ...(code === "ERR_MORE_RIGHTS" ? [words.wayOut(organ_id)] : []),
+      ].join("\n");
+      throw new PluginRefused(code ?? "ERR_GATE", text, { organ_id, reasons }, EXIT.failedCheck);
     }
     const { candidate_id } = proposed;
     // After the proposal, so that a refusal leaves the switches as they were.

@@ -47,6 +47,25 @@ export class Refused extends Error {
   }
 }
 
+/**
+ * A refusal of `plugin`, with what the command knows of it. Before every failure was an `error`, these commands gave `refused` with the code and such
+ * facts at the top of their value. A program can have read that, so both stand there.
+ */
+export class PluginRefused extends Error {
+  readonly code: string;
+  readonly facts: object;
+  /** 1: a check failed. 2: the request is not valid. */
+  readonly exit: 1 | 2;
+
+  /** Some words begin with the code, and every failure ends with it. */
+  constructor(code: string, message: string, facts: object = {}, exit: 1 | 2 = 2) {
+    super(message.startsWith(`${code}: `) ? message.slice(code.length + 2) : message);
+    this.code = code;
+    this.facts = facts;
+    this.exit = exit;
+  }
+}
+
 /** A part that this command needs is not there. The message names the next step. */
 export class NotAvailable extends Error {
   readonly code = "ERR_UNAVAILABLE";

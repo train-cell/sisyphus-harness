@@ -85,6 +85,12 @@ describe("a key anywhere else in a command", () => {
     expect(message).toContain(KNOWN);
   });
 
+  it("is not repeated beside the message either, such as the address of a plugin", async () => {
+    const { all, message } = await refused(["plugin", "get", `https://a.example/x?key=${LONG}`]);
+    expect(all).not.toContain(LONG);
+    expect(message).toContain(KNOWN);
+  });
+
   it("is not repeated when it stands in the middle of a text", async () => {
     const { all } = await refused([`use ${DASHED} for it`]);
     expect(all).toContain("for it");

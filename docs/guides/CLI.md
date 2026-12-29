@@ -1344,14 +1344,15 @@ sisyphus history --json
 ```
 
 - `--json` gives one JSON value on standard output, also when the command fails. `--jsonl` gives one event in each line. A failure is `error` with `code`,
-  `message` and `exit_code`. The `overlay` commands add `more`, such as every place that an export has found.
+  `message` and `exit_code`. The `overlay` commands add `more`, such as every place that an export has found. A refusal of `plugin` has `refused` beside `error`,
+  with the same code, and what the command knows of it, such as `place`, `id` or `failing`: a program that has read these before still finds them.
   `--json`, `--jsonl`, `--plain`, `--reader` and `--no-banner` may stand in front of the command as well: `sisyphus --json run "…"` means the same as `sisyphus run "…" --json`.
 - `run --json` gives the receipt of the run that ended the task, with `answer`, the last words of the model, and `task`, what everybody
   has taken who worked for it: `runs`, `turns` (answers of a model), `tool_errors` and `usage`. The receipt alone does not have the run that
   failed before another model took the task over, nor whoever looked at the change afterwards. What nobody knows is `null`, never zero.
   `rollback_available` is `true` when [`rewind`](#bring-back-what-the-harness-changed) could bring something back at the moment when the run ended, and `corrections` has what
   you said to the run while it worked. The receipt is written once, so what you say or change later is not in it.
-- Everything for people (progress, questions, warnings) goes to standard error.
+- Everything for people (progress, questions, warnings) goes to standard error, and so does every refusal: standard output is empty then.
 - `--plain` and `NO_COLOR` take colors and signs away. `--no-banner` takes the picture away. No picture is ever in machine output. A question is asked only when standard input and standard error are terminals and the variable `CI` is not set (`packages/cli/src/io.ts`).
 - Ctrl-C asks the run to stop, also while a question is open, and the program waits until its commands have ended. In `watch` it only
   stops the watching. A second Ctrl-C ends the program at once. While `--detach` gives a run away, Ctrl-C takes the run back.

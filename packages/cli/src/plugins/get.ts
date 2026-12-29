@@ -11,7 +11,7 @@ import { INDEX_FILE, newsOf, openPlace, withdrawalOf } from "@harness/organ-sdk/
 import type { KernelClient } from "@harness/protocol";
 import { askYes } from "../ask.ts";
 import type { Invocation } from "../command.ts";
-import { PersonNeeded, UsageError } from "../errors.ts";
+import { PersonNeeded, PluginRefused, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { languageOf } from "../history/language.ts";
 import { hasPerson } from "../io.ts";
@@ -41,9 +41,8 @@ export async function getFrom(invocation: Invocation): Promise<ExitCode> {
   const words = getWords(languageOf(io.env));
   const [typed = "", said] = given.places;
   const name = said?.normalize("NFC");
-  const refuse = (code: string, text: string): ExitCode => {
-    output.result({ refused: code, address: typed }, () => look.warn(everySignInALine(text)));
-    return EXIT.invalidRequest;
+  const refuse = (code: string, text: string): never => {
+    throw new PluginRefused(code, everySignInALine(text), { address: typed });
   };
   const address = addressIn(typed);
   if (address === null) return refuse("ERR_ADDRESS", words.noAddress);
@@ -219,9 +218,8 @@ export async function updateOne(invocation: Invocation): Promise<ExitCode> {
   const { given, io, output, kernel, look } = invocation;
   const words = getWords(languageOf(io.env));
   const [id = ""] = given.places;
-  const refuse = (code: string, text: string): ExitCode => {
-    output.result({ refused: code, id }, () => look.warn(everySignInALine(text)));
-    return EXIT.invalidRequest;
+  const refuse = (code: string, text: string): never => {
+    throw new PluginRefused(code, everySignInALine(text), { id });
   };
   const at = atIn(given, words);
   const system: KernelClient = await kernel.system();

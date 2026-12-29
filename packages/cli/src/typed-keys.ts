@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { byForm } from "@harness/tools";
 import { messageOf } from "./cause.ts";
-import { KEY_IS_KNOWN, UsageError } from "./errors.ts";
+import { KEY_IS_KNOWN, PluginRefused, UsageError } from "./errors.ts";
 import { looksLikeKey } from "./models/settings.ts";
 
 /** What the harness calls its own things. The rest of such a name is as long as a key, and the person has to see which one is meant. */
@@ -53,7 +53,8 @@ export function withoutTypedKeys(
     const message = messageOf(error);
     const clean = hide(message);
     // A request that is wrong can be so because the key stands in a wrong place, also when the message does not have it.
-    const isAboutKey = clean !== message || (keys.length > 0 && error instanceof UsageError);
+    const isWrong = error instanceof UsageError || error instanceof PluginRefused;
+    const isAboutKey = clean !== message || (keys.length > 0 && isWrong);
     return isAboutKey && !clean.includes(KEY_IS_KNOWN) ? `${clean}. ${KEY_IS_KNOWN}` : clean;
   };
   return { hide, told };

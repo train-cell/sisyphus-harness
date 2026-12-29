@@ -30,7 +30,7 @@ import {
 import { readProfiles } from "@harness/router";
 import { askYes } from "../ask.ts";
 import type { Invocation } from "../command.ts";
-import { PersonNeeded, UsageError } from "../errors.ts";
+import { PersonNeeded, PluginRefused, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { languageOf } from "../history/language.ts";
 import { hasPerson } from "../io.ts";
@@ -341,9 +341,8 @@ export async function takeText(
   const [hub, own] = [hubWords(languageOf(io.env)), textWords(languageOf(io.env))];
   const { stopped, item, other, seen } = found;
   const { id } = seen.listed;
-  const refuse = (code: string, text: string): ExitCode => {
-    output.result({ refused: code, id }, () => look.warn(everySignInALine(text)));
-    return EXIT.invalidRequest;
+  const refuse = (code: string, text: string): never => {
+    throw new PluginRefused(code, everySignInALine(text), { id });
   };
   if (given.options.rights !== undefined || given.options.license !== undefined)
     throw new UsageError(own.noRights);
@@ -374,10 +373,8 @@ export async function takeText(
     signal: io.interrupted,
   });
   if (done?.result !== "copied") {
-    output.result({ refused: "ERR_COPY", id, why: done?.why }, () =>
-      look.warn(everySignInALine(`${done?.why ?? ""}. ${own.unchanged}`)),
-    );
-    return EXIT.failedCheck;
+    const text = everySignInALine(`${done?.why ?? ""}. ${own.unchanged}`);
+    throw new PluginRefused("ERR_COPY", text, { id, why: done?.why }, EXIT.failedCheck);
   }
   output.result({ added: true, id, to: item.to, concerns: seen.concerns }, () =>
     everySignInALine(
