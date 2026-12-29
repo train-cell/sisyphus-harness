@@ -20,6 +20,7 @@ import { differences, PINNED_FIELDS, type PinnedState } from "../state.ts";
 import { coveredBy, coverLine, cutAt, sizesOf } from "./cut.ts";
 import { lostFacts, MOST_FAILURES, openFailures } from "./facts.ts";
 import type { Handoff, HandoffStore } from "./handoffs.ts";
+import { isNewTaskNote } from "./new-task.ts";
 import type { CompactionDiff, SnapshotStore } from "./snapshots.ts";
 import { heldFields, readStateMessage, stateMessage } from "./state-message.ts";
 import { MOST_SUMMARY_CHARS, type SummaryWriter } from "./summary.ts";
@@ -154,7 +155,8 @@ export async function compact(
     ...(input.prefix === undefined ? {} : { prefix: input.prefix }),
     sessionId: conversation.sessionId,
     epoch: handoff.epoch,
-    messages: [state, ...messages.slice(covered)],
+    // The state is the one of now, so what a note said about an older one is over.
+    messages: [state, ...messages.slice(covered).filter((message) => !isNewTaskNote(message))],
   });
   const live = await readState(ports);
   const diff = comparePinned(next, live, covered);
