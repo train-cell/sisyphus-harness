@@ -472,7 +472,7 @@ describe("the time zone of the owner, from the gateway command (reminders)", () 
 });
 
 describe("the ports of the channel, from the gateway command (cards)", () => {
-  it("3 · review: a change that waits gets one card from the gateway, and `diff` (English) and `δες` (Greek) give the lines of the change", async () => {
+  it("3 · review: a change that waits gets one card from the gateway, and 'diff' (English) and 'δες' (Greek) give the lines of the change", async () => {
     // A change of the harness that waits for the owner, in the real kernel: proposed, accepted and shadowed, as the review tests make it.
     const changes = await Changes.in(shop);
     await changes.propose(CHANGE, SETTING, settingOf(0.6, 900));
