@@ -6,6 +6,7 @@ import { broken } from "../art/card.ts";
 import { cells, count, duration, fit, type Look, lettersOf } from "../show/look.ts";
 import { usageText } from "../show/receipt.ts";
 import type { DiffLine, FileChange } from "./changes.ts";
+import type { Drawing } from "./picture/drawing.ts";
 import type { Details } from "./settings.ts";
 import { asSigns } from "./signs.ts";
 import type { Theme } from "./theme.ts";
@@ -21,18 +22,19 @@ export function blockLines(
   switch (block.kind) {
     case "person": {
       const lines = personLines(block, theme);
+      const drawn = drawnLines(block.pictures, theme);
       return details === "more" && block.at !== undefined
-        ? [theme.quiet(hourOf(block.at)), ...lines]
-        : lines;
+        ? [theme.quiet(hourOf(block.at)), ...lines, ...drawn]
+        : [...lines, ...drawn];
     }
     case "call":
-      return callLines(block, theme, details);
+      return [...callLines(block, theme, details), ...drawnLines(block.pictures, theme)];
     case "note":
       return noteLines(block.text, block.tone, theme);
     case "check":
       return hanging(`${signOf(block.outcome, theme)} `, `${block.name}: ${block.detail}`, theme);
     case "changes":
-      return changesLines(block.files, theme, isOpen, block.root);
+      return changesLines(block.files, theme, isOpen, block.root, block.pictures);
     case "receipt":
       return receiptLines(block, theme);
     case "output":
@@ -42,6 +44,9 @@ export function blockLines(
       return block.text.split("\n").flatMap((line) => broken(asSigns(line), theme.width));
   }
 }
+
+const drawnLines = (pictures: readonly Drawing[] | undefined, theme: Theme): string[] =>
+  (pictures ?? []).flatMap((one) => one.lines(theme.width));
 
 /** The first line begins with the sign, and the others below its words. */
 function hanging(
@@ -178,6 +183,7 @@ export function changesLines(
   theme: Theme,
   isOpen: (path: string) => boolean,
   root: string | null = null,
+  pictures?: Of<"changes">["pictures"],
 ): string[] {
   const added = files.reduce((sum, file) => sum + file.added, 0);
   const removed = files.reduce((sum, file) => sum + file.removed, 0);
@@ -185,7 +191,11 @@ export function changesLines(
   const head = `${count(files.length, "file")}${all === "" ? "" : `, ${all}`}`;
   return [
     `${theme.amber("±")} ${theme.strong(head)}`,
-    ...files.flatMap((file) => fileLines(file, theme, isOpen(file.path), root)),
+    ...files.flatMap((file) => {
+      const drawing = pictures?.get(file.path);
+      const lines = fileLines(file, theme, isOpen(file.path), root);
+      return drawing === undefined ? lines : [...lines, ...drawing.lines(theme.width)];
+    }),
   ];
 }
 

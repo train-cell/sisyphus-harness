@@ -5,7 +5,7 @@ you have installed yourself. The harness downloads nothing and brings no model. 
 write, or the answer stays text.
 
 Both parts are off until you turn them on: the switches `voice.hear` and `voice.speak`, on the page Settings, Voice, or with
-`sisyphus flags set voice.hear on`. Four places use them: the terminal (`/speak` and Ctrl-T, see [CLI.md](CLI.md)), the voice notes of WhatsApp and the answers to them, the large button of the phone
+`sisyphus flags set voice.hear on`. Five places use them: the terminal (`/speak` and Ctrl-T, see [CLI.md](CLI.md)), a sound file that a task reads ([CLI.md](CLI.md#sound-files)), the voice notes of WhatsApp and the answers to them, the large button of the phone
 page, and the button "Read it aloud" beside every answer in the Studio and on a phone that may act for you. The program behind all of them is
 `.venv/bin/python -m harness_voice`.
 
@@ -19,7 +19,7 @@ page, and the button "Read it aloud" beside every answer in the Studio and on a 
 | Speaking | The voices of macOS | `{"kind": "system", "voices": {"el": "Melina", "en": "Samantha"}}` |
 | | Piper with a voice file for each language | `{"kind": "piper", "voices": {"el": "/voices/el.onnx"}}` |
 | | Kokoro (English only) | `{"kind": "kokoro", "model": "…", "voices_file": "…"}` |
-| Voice notes of messengers | `ffmpeg`. A WAV file needs none | |
+| Voice notes of messengers, and MP3, M4A and Ogg files | `ffmpeg`. A WAV file needs none | |
 
 <!-- check: parse -->
 ```json
@@ -43,7 +43,7 @@ nothing for that.
 - **The sound is removed at once**, also after an error, a time-out, a full disk or a kill. It lies only in `$APP_HOME/plugins/voice/tmp`, in a folder for you alone, while
   a program works on it. When the voice is killed, the guard of the program ends it and removes the sound. Only a kill in the moment between two programs
   leaves something, until the voice starts again. It is in no log, no cache, no backup and no ledger. If it cannot be removed, you are told where it is.
-- **A file is judged by its content** before a program sees it: WAV, Ogg with Opus or M4A, at most 60 seconds from a phone or a messenger, 10 minutes
+- **A file is judged by its content** before a program sees it: WAV, Ogg with Opus, M4A or MP3, at most 60 seconds from a phone or a messenger, 10 minutes
   from this computer, 25 MiB ([source](../../packages/voice/src/voice.ts)). A film, a playlist or a damaged file is refused. The length is measured again in the sound itself, because a file can lie.
   WebM, and the M4A that a browser records piece by piece, are not read.
 - **Programs of others** start without a shell, with a clean environment and a deadline (5 minutes to understand, 1 minute for the rest). `ffmpeg` gets

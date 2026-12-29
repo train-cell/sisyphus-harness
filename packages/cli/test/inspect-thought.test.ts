@@ -1,7 +1,10 @@
 /** `inspect RUN --turn N` shows what the model thought, as far as its provider tells it (plan H12, §7.3). The kernel, the run and the record are real; the model is played. */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, replay, says, text } from "../../runtime/test/support/replay.ts";
 import { bash, Workshop } from "./support/workshop.ts";
+import { lastSpans } from "./trace/spans.ts";
 
 let shop: Workshop;
 beforeAll(async () => {
@@ -62,6 +65,19 @@ describe("the thinking of a model", () => {
     const { thought } = await seen("1");
     expect(thought?.text).toContain("βήμα 60");
     expect(thought?.text).not.toContain(key);
+  });
+
+  it("is in no step of the trace, in no number and in no support bundle", async () => {
+    await shop.scene([says(thinks("Κρυφή σκέψη για τον κήπο."), text("Ναι."))]);
+    expect((await shop.cli(["run", "Σκέψου και πες ναι"])).exit).toBe(0);
+    expect((await seen("1")).thought?.text).toContain("κήπο");
+    const spans = await lastSpans(shop);
+    expect(spans.map(({ name }) => name)).toContain("harness.llm.call");
+    expect(JSON.stringify(spans)).not.toContain("κήπο");
+    const file = join(shop.root, "..", "bundle.json");
+    const said = await shop.cli(["doctor", "--no-servers", "--bundle", file, "--yes"]);
+    expect(said.exit, said.err).toBe(0);
+    expect(readFileSync(file, "utf8") + said.out).not.toContain("κήπο");
   });
 
   it("is told as closed when the provider keeps the words to itself", async () => {

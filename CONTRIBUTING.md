@@ -43,6 +43,8 @@ agreement to sign. The public check refuses a pull request with an unsigned comm
 
 - No secrets, personal paths or personal data. Use `/Users/example` and `example.com`.
 - Reused code needs a permitted license, an entry in `reuse/MANIFEST.toml` and the original notice.
+- Closed programs are studied through their public pages and by normal use. No copied prompts, nothing decompiled, no leaked source.
+  [`reuse/TAKEN.md`](reuse/TAKEN.md) says what came from which project, and what was left out.
 - A package from outside is at least one day old. pnpm refuses a younger one itself, and the step `licenses` does it for crates and Python packages.
 - Every font, icon, picture, sound and data file needs an `[[asset]]` entry there: origin and license.
   Model weights are never part of the repository.

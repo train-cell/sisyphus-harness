@@ -51,6 +51,7 @@ import { Paper } from "./paper.ts";
 import { Pictures } from "./paste.ts";
 import { rowsOfAsk, type Shown } from "./question.ts";
 import type { Changed, Reloaded } from "./reload.ts";
+import { Replies } from "./reply.ts";
 import {
   type Act,
   DEFAULTS,
@@ -110,6 +111,8 @@ export type SeenDesk = Pick<
   readonly task: Pick<Task, "how" | "isStopping" | "known"> | null;
   readonly again?: Desk["again"];
   readonly speech?: Pick<Speech, "drop" | "now" | "press">;
+  readonly replies?: Pick<Replies, "aboutIn">;
+  readonly sessionId?: Desk["sessionId"];
   readonly leadBack?: Desk["leadBack"];
 };
 
@@ -153,6 +156,8 @@ export class Desk {
   readonly speech: Speech;
   /** What `/paste` has taken out of the clipboard here. */
   readonly pictures = new Pictures();
+  /** The answer of before that the next message is about, after `/reply`. */
+  readonly replies = new Replies();
   readonly #aftermath = new Aftermath((error) => this.tell(error));
   #guessing: { readonly stop: AbortController; readonly over: Promise<void> } | null = null;
   readonly #inside: Inside;
@@ -340,6 +345,11 @@ export class Desk {
     else again.arm();
   }
 
+  /** The words with what goes along with them: the pictures, and which answer they are about. */
+  #outgoing(text: string): string {
+    return this.replies.into(this.pictures.into(text), this.#sessionId);
+  }
+
   /** Enter: words for the task that works, a command, or a new task. */
   async submit(text: string): Promise<void> {
     if (text.trim() === "" || (this.#opening !== null && !(await this.#isOpen()))) return;
@@ -350,7 +360,7 @@ export class Desk {
     if (called?.command.name !== "helpers") this.leadBack();
     if (called !== null)
       return this.safely(async () => called.command.run(this, called.words, called.rest));
-    const words = this.pictures.into(text);
+    const words = this.#outgoing(text);
     if (this.#task !== null) return this.#send(words, "steer");
     return this.#begin(words);
   }
@@ -438,7 +448,7 @@ export class Desk {
       this.front.putBack(text);
       return this.say(`/${called.command.name} is done at once, it does not wait`);
     }
-    const words = this.pictures.into(text);
+    const words = this.#outgoing(text);
     // Before its first task a conversation has none after which something could wait.
     if (this.#task === null && this.view.runId === null) return this.#begin(words);
     await this.#send(words, "queue");

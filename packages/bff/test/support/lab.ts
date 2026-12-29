@@ -133,11 +133,8 @@ export class Lab {
   }
 
   /** A worker for a run that was resumed: the kernel gives its token to the resume, and the lab takes it as a worker would. */
-  async resume(runId: string): Promise<Worker> {
-    const resumed = await this.at.system.call("run.resume", {
-      run_id: runId,
-      command_id: `resume-${runId}`,
-    });
+  async resume(runId: string, command_id = `resume-${runId}`): Promise<Worker> {
+    const resumed = await this.at.system.call("run.resume", { run_id: runId, command_id });
     const client = await KernelClient.connectWith({
       socketPath: join(this.at.home, "run", "kernel.sock"),
       token: new Token(resumed.run_token),

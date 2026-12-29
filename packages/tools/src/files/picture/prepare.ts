@@ -36,7 +36,7 @@ export function prepared(bytes: Buffer): Prepared {
   throw new PictureFault("it stays too large, however small it is made");
 }
 
-function read(bytes: Buffer): Pixels {
+export function read(bytes: Buffer): Pixels {
   if (isPng(bytes)) return readPng(bytes);
   if (isJpeg(bytes)) return readJpeg(bytes);
   throw new PictureFault("it is no PNG and no JPEG");
