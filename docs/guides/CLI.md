@@ -138,6 +138,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `models check PROVIDER/MODEL` | asks a model server on this computer whether it does all that a run needs |
 | `models tokens PROVIDER/MODEL` | how well the tokens of a model are counted, what was learned about it, and whether it would have helped. Without a name: all models. [More](EVOLVE.md#counting-tokens) |
 | `models prices FILE` | prices, windows and longest answers of the models that are set up, out of the list of models.dev that you have fetched (`curl -o list.json https://models.dev/api.json`). It shows what would change and writes it after a yes or with `--yes`. This program connects to nobody for it |
+| `models trial` | how often your rules on trial (`config/router-trial.json`) would have taken another model than the one that did the task, by kind of task. It asks no model ([below](#which-model-does-a-task)) |
 | `models use PROVIDER/MODEL` | chooses the model for the next runs |
 | `models alias NAME PROVIDER/MODEL` | a second name for a model that is set up: `--model NAME`, `models use NAME` and `models tokens NAME` take the model it stands for. A name has no slash and stands for a model only, never for another name. When its model goes, the name waits for it: `models` shows that, and only a use of the name is refused. `--remove` takes a name away. The names are kept in `config/aliases.json`, which the kernel does not read |
 | `key set NAME` | keeps a key in the kernel, under a name |
@@ -1617,7 +1618,8 @@ Your own table lies in `config/router.json`. It is used as a whole or not at all
 ```
 
 The same table as `config/router-trial.json` is on trial. It decides nothing, and no request is made for it. The record keeps what it would
-have chosen, so that both can be compared later.
+have chosen: `explain TASK` says it of one task, and `models trial` counts it for all tasks since the file was last written, by kind of task. Nobody
+does a task twice for that, so it shows where the two tables differ and not which one is better. To use the table, give the file the name `config/router.json`.
 
 A request that the provider says is too large (HTTP 413, or a 400 about the context window) is sent once more, with every tool result
 cut to its first 1,024 characters ([`shorter.ts`](../../packages/runtime/src/loop/shorter.ts)); the cut says so. A second refusal ends the run with the reason `request_too_large`.

@@ -64,6 +64,7 @@ import { models, modelsAlias, modelsFind, modelsTokens, modelsUse } from "./comm
 import { modelsAdd } from "./commands/models-add.ts";
 import { modelsCheck } from "./commands/models-check.ts";
 import { modelsPrices } from "./commands/models-prices.ts";
+import { modelsTrial } from "./commands/models-trial.ts";
 import { evalPilot } from "./commands/pilot.ts";
 import { placesAdd, placesList, placesRemove } from "./commands/places.ts";
 import {
@@ -223,6 +224,7 @@ export const COMMANDS: readonly Command[] = [
   modelsFind,
   modelsAdd,
   modelsPrices,
+  modelsTrial,
   modelsCheck,
   modelsTokens,
   modelsUse,

@@ -78,6 +78,7 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
   ["models add", () => import("./commands/models-add.ts")],
   ["models check", () => import("./commands/models-check.ts")],
   ["models prices", () => import("./commands/models-prices.ts")],
+  ["models trial", () => import("./commands/models-trial.ts")],
   ["key set, key command, key status, key delete", () => import("./commands/key.ts")],
   ["jobs, jobs read, jobs stop", () => import("./commands/jobs.ts")],
   [
