@@ -138,11 +138,12 @@ The judge
 ```bash
 scripts/setup.sh                    # installs the packages inside this folder. Only this needs the network
 (source scripts/env.sh && cargo build --locked --release --workspace)      # builds the kernel
+(source scripts/env.sh && pnpm --filter @harness/web build)               # builds the page that `sisyphus web` opens
 alias sisyphus="node $PWD/packages/cli/src/bin.ts"
 ```
 
 Η πρώτη εντολή κατεβάζει τα πακέτα, και μόνο αυτή χρειάζεται δίκτυο. Η δεύτερη φτιάχνει τον πυρήνα, δηλαδή το μικρό πρόγραμμα που κρατά τα δεδομένα και τα κλειδιά σου. Η τρίτη
-δίνει στο τερματικό την εντολή `sisyphus`. Κράτα το `--release` και τις παρενθέσεις: χωρίς αυτά φτιάχνεται ένας πυρήνας για δοκιμές, που ξεχνά κάθε κλειδί μόλις κλείσει. Τίποτα δεν
+φτιάχνει τη σελίδα που ανοίγει το `sisyphus web`, και η τέταρτη δίνει στο τερματικό την εντολή `sisyphus`. Κράτα το `--release` και τις παρενθέσεις: χωρίς αυτά φτιάχνεται ένας πυρήνας για δοκιμές, που ξεχνά κάθε κλειδί μόλις κλείσει. Τίποτα δεν
 εγκαθίσταται έξω από τον φάκελο. Μετά δες αν δουλεύει:
 
 <!-- check: run timeout=600 -->
