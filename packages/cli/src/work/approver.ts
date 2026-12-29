@@ -11,6 +11,7 @@ import {
   BRAND,
   type ContractTypes,
   type KernelClient,
+  KernelError,
 } from "@harness/protocol";
 import type { NewEvent, RunGrant } from "@harness/runtime";
 import {
@@ -27,10 +28,11 @@ import { NOT_ALLOWED } from "../show/events.ts";
 import { type Look, wrapped } from "../show/look.ts";
 import { questionText } from "../show/question.ts";
 import { everySign } from "../show/signs.ts";
-import { type Draft, kindOf, kindText } from "./always.ts";
+import { type Draft, type Kind, kindOf, kindText } from "./always.ts";
 import { alwaysWordsOf } from "./always-words.ts";
 import { decisionOn } from "./decision.ts";
 import { filesHere, withoutPrivate } from "./files-here.ts";
+import { type Given, GivenAnswers } from "./given.ts";
 
 export type Reply = boolean | "always" | null;
 
@@ -69,8 +71,10 @@ export const mayAllow = (sitting: Sitting | null): sitting is Sitting =>
 export interface Asked {
   readonly question: Question;
   readonly kept: ApprovalQuestion | null;
-  /** The files that would change, with every line, or null when it is about something else. */
+  /** The files that would change, with every line, or null when it is about something else. Those of `others` are among them. */
   readonly files: readonly FileAsked[] | null;
+  /** The questions of later calls that the same answer is for (plan §6.2, D291). The surface shows each of them whole. */
+  readonly others: readonly ApprovalQuestion[];
   /** The kind of command that the person can allow for good, in words. Without it there is only a yes for this one time. */
   readonly always?: string;
 }
@@ -81,6 +85,13 @@ export interface AlwaysDesk {
   draft(shell: string, signal: AbortSignal): Promise<Draft>;
   /** From here on it counts. */
   keep(draft: Draft): Promise<void>;
+}
+
+/** A question of one call that the kernel keeps. */
+interface Kept {
+  readonly question: Question;
+  readonly asked: ApprovalQuestion;
+  readonly files: readonly FileAsked[] | null;
 }
 
 /** What the person has said and is asked in one task. All runs of the task that this program works on have the same one. */
@@ -113,7 +124,6 @@ export interface RunApproverOptions {
   readonly always?: AlwaysDesk;
 }
 
-const LOOK_EVERY_MS = 400;
 /** A question on a screen waits as long as somebody may be away from it. The limits of the run end it earlier. */
 const SITTING_MS = 4 * 3_600_000;
 /** The shortest life of a question in the kernel. */
@@ -133,10 +143,14 @@ export class RunApprover implements PersonApprover {
   /** One question after the other: a person cannot answer two at once. */
   #last: Promise<unknown> = Promise.resolve();
   #unanswered = 0;
+  readonly #answers: GivenAnswers;
+  /** What was said to a call before its turn, together with one before it. Null: nobody has answered it. */
+  readonly #early = new Map<string, boolean | null>();
 
   constructor(options: RunApproverOptions) {
     this.#options = options;
     this.#word = options.word ?? new PersonsWord();
+    this.#answers = new GivenAnswers(options.system, options.run.run_id);
   }
 
   get theirWord(): string | null {
@@ -186,12 +200,12 @@ export class RunApprover implements PersonApprover {
       this.#textOf(question),
       ...(files === null ? [] : [filesText(files, this.#options.look, FIRST_LINES)]),
     ].join("\n");
-    const yes = await sitting.ask(text, signal, { question, kept: null, files });
+    const yes = await sitting.ask(text, signal, { question, kept: null, files, others: [] });
     return this.#answer(yes === true || (yes === false ? false : null), undefined, signal);
   }
 
   async #inKernel(question: Question, signal: AbortSignal): Promise<Answer> {
-    const { sitting, tell, note, look, patienceMs } = this.#options;
+    const { sitting, note, look, patienceMs } = this.#options;
     const isProven = mayAllow(sitting);
     if (!isProven && patienceMs === 0) {
       // A person can have said yes before this program began, for example to the last question of a run that was cut off.
@@ -201,62 +215,108 @@ export class RunApprover implements PersonApprover {
       // Nothing waits in the kernel for an answer that this run would not hear any more.
       return this.#here(question, signal, true);
     }
-    const asked = await this.#create(question);
-    const { approval, short_code } = asked;
-    const { approval_id } = approval;
-    if (approval.status === "approved") return { yes: true, approvalId: approval_id };
-    const files = await filesAsked(this.#options.system, approval);
-    await tell({
-      type: "approval_needed",
-      payload: { approval_id, short_code, summary: approval.summary, reason: question.reason },
-    });
-    if (!isProven) {
-      note(look.warn(`? it waits for you: ${BRAND.command} approve ${short_code}`));
+    // A yes from before is an approval in the kernel, as long as it is still about exactly this. A no and no answer count for this call as they are.
+    const early = question.call === undefined ? undefined : this.#early.get(question.call);
+    if (early === false || early === null) return this.#answer(early, undefined, signal);
+    const first = await this.#keep(question);
+    const { approval_id, status } = first.asked.approval;
+    if (status === "approved") return { yes: true, approvalId: approval_id };
+    const all = [first, ...(await this.#later(question, approval_id, signal))];
+    const given = await this.#hearAll(all, signal);
+    for (const { question: later, asked } of all.slice(1))
+      if (later.call !== undefined)
+        this.#early.set(later.call, given.get(asked.approval.approval_id) ?? null);
+    return this.#answer(given.get(approval_id) ?? null, approval_id, signal);
+  }
+
+  /** The questions of the calls behind this one that one yes can be for. All of them wait in the kernel at once, each with a code of its own. */
+  async #later(first: Question, firstId: string, signal: AbortSignal): Promise<Kept[]> {
+    // An editor asks one question after the other, and its yes counts for none.
+    if (first.alike === undefined || this.#options.sitting?.through !== undefined) return [];
+    const kept: Kept[] = [];
+    const ids = new Set([firstId]);
+    for (const question of await first.alike(signal)) {
+      if (question.call === undefined || this.#early.has(question.call)) continue;
+      const one = await this.#keep(question).catch(notNow);
+      const id = one?.asked.approval.approval_id;
+      // The same words twice are one question in the kernel, and its yes is for one call.
+      if (one === null || id === undefined || ids.has(id)) continue;
+      if (one.asked.approval.status === "approved") continue;
+      ids.add(id);
+      kept.push(one);
+    }
+    return kept;
+  }
+
+  /** Waits until each of them has an answer, or nobody comes. So nothing changes under one that still waits. */
+  async #hearAll(all: readonly Kept[], signal: AbortSignal): Promise<Given> {
+    const { sitting, tell, note, look } = this.#options;
+    const isProven = mayAllow(sitting);
+    for (const { question, asked } of all) {
+      const { approval, short_code } = asked;
+      const { approval_id, summary } = approval;
+      await tell({
+        type: "approval_needed",
+        payload: { approval_id, short_code, summary, reason: question.reason },
+      });
+    }
+    for (const { asked, files } of isProven ? [] : all) {
+      note(look.warn(`? it waits for you: ${BRAND.command} approve ${asked.short_code}`));
       // `approve` shows every line of a change before it asks.
       if (sitting === null) note(questionText(asked, look, files, FIRST_LINES));
     }
+    const ids = all.map(({ asked }) => asked.approval.approval_id);
     const over = new AbortController();
     const either = AbortSignal.any([signal, over.signal]);
     try {
-      const elsewhere = this.#elsewhere(approval_id, either);
+      const elsewhere = this.#answers.all(ids, either);
       // Where nobody can say yes, the time that the person has given for it runs from the beginning.
-      const others = isProven ? [elsewhere] : [elsewhere, this.#late(either)];
-      if (sitting === null) return this.#answer(await Promise.race(others), approval_id, signal);
-      const here = this.#hear(sitting, question, asked, files, either).then(async (yes) => {
+      const others = isProven ? [elsewhere] : [elsewhere, this.#late(ids, either)];
+      if (sitting === null) return await Promise.race(others);
+      const here = this.#hear(sitting, all, either).then(async (yes) => {
         // Somebody who leaves without an answer leaves the question to the others, as if nobody had been here.
         if (yes === null || (yes && !isProven))
-          return Promise.race([elsewhere, this.#late(either)]);
-        try {
-          await this.#resolve(asked, yes);
-          return yes;
-        } catch (error) {
-          // Somebody else may have answered in the same moment. What the kernel has is the answer.
-          note(look.warn(`your answer did not count: ${(error as Error).message}`));
-          return elsewhere;
-        }
+          return Promise.race([elsewhere, this.#late(ids, either)]);
+        let isAll = true;
+        for (const { asked } of all)
+          try {
+            await this.#resolve(asked, yes);
+          } catch (error) {
+            // Somebody else may have answered in the same moment. What the kernel has is the answer.
+            note(look.warn(`your answer did not count: ${(error as Error).message}`));
+            isAll = false;
+          }
+        return isAll ? new Map(ids.map((id) => [id, yes])) : elsewhere;
       });
-      return this.#answer(await Promise.race([here, ...others]), approval_id, signal);
+      return await Promise.race([here, ...others]);
     } finally {
       over.abort();
     }
   }
 
-  /** What the person here says to this one command. A yes to all like it is asked for in a question of its own, and then it is a yes to this one too. */
+  /**
+   * What the person here says to all of them. A yes to all commands like these is asked for in a question of its own, and then it is a yes to these too.
+   */
   async #hear(
     sitting: Sitting,
-    question: Question,
-    kept: ApprovalQuestion,
-    files: readonly FileAsked[] | null,
+    all: readonly Kept[],
     signal: AbortSignal,
   ): Promise<boolean | null> {
     const { look, note } = this.#options;
     const words = alwaysWordsOf(look.language);
+    const [first, ...rest] = all;
+    if (first === undefined) return null;
+    const { question, asked: kept } = first;
+    const others = rest.map(({ asked }) => asked);
+    const found = all.flatMap(({ files }) => files ?? []);
+    const files = first.files === null ? null : found;
     const shell = this.#shellOf(question);
-    for (let kind = shell === null ? null : kindOf(shell); ; ) {
-      const about = { question, kept, files, ...(kind === null ? {} : { always: kindText(kind) }) };
+    for (let kind = this.#kindOf(all); ; ) {
+      const always = kind === null ? {} : { always: kindText(kind) };
+      const about = { question, kept, files, others, ...always };
       // An editor cannot ask for the rest, so it gets every line at once.
       const most = sitting.through === undefined ? FIRST_LINES : Infinity;
-      const said = await sitting.ask(questionText(kept, look, files, most), signal, about);
+      const said = await sitting.ask(questionText(kept, look, files, most, others), signal, about);
       if (said !== "always") return said;
       const { always: desk } = this.#options;
       if (desk === undefined || shell === null || kind === null) continue;
@@ -275,6 +335,16 @@ export class RunApprover implements PersonApprover {
         kind = null;
       }
     }
+  }
+
+  /** The kind of command that all of them are, when a rule of the person could answer for each. */
+  #kindOf(all: readonly Kept[]): Kind | null {
+    const kinds = all.map(({ question }) => {
+      const shell = this.#shellOf(question);
+      return shell === null ? null : kindOf(shell);
+    });
+    const [first = null] = kinds;
+    return kinds.every((kind) => kind?.id === first?.id) ? first : null;
   }
 
   /**
@@ -335,24 +405,18 @@ export class RunApprover implements PersonApprover {
     await owner.call("trust.approval_resolve", decisionOn(approval, yes, sitting?.through));
   }
 
-  /** Nobody has answered in the time that the person has given for it. */
-  #late(signal: AbortSignal): Promise<null> {
-    // intentionally ignored: it ends early when the question is over, and then nobody looks at it
-    return pause(this.#options.patienceMs, null, { signal }).catch(() => null);
+  async #keep(question: Question): Promise<Kept> {
+    const asked = await this.#create(question);
+    const isOpen = asked.approval.status !== "approved";
+    const files = isOpen ? await filesAsked(this.#options.system, asked.approval) : null;
+    return { question, asked, files };
   }
 
-  /** What somebody at another surface has said. Null: the question is over without an answer. */
-  async #elsewhere(approvalId: string, signal: AbortSignal): Promise<boolean | null> {
-    const { system, run } = this.#options;
-    while (!signal.aborted) {
-      const { approvals } = await system.call("run.review", { run_id: run.run_id });
-      const given = approvals.answers.find((answer) => answer.approval_id === approvalId);
-      if (given !== undefined) return given.status === "approved";
-      const isOpen = approvals.questions.some((open) => open.approval.approval_id === approvalId);
-      if (!isOpen) return null;
-      await pause(LOOK_EVERY_MS, null, { signal }).catch(() => null); // intentionally ignored: the loop looks at the signal
-    }
-    return null;
+  /** The time that the person has given for an answer is over. What somebody has said until now counts. */
+  async #late(ids: readonly string[], signal: AbortSignal): Promise<Given> {
+    // intentionally ignored: it ends early when the question is over, and then nobody looks at it
+    await pause(this.#options.patienceMs, null, { signal }).catch(() => null);
+    return signal.aborted ? new Map() : (await this.#answers.now(ids)).given;
   }
 
   #answer(yes: boolean | null, approvalId: string | undefined, signal: AbortSignal): Answer {
@@ -388,6 +452,12 @@ export class RunApprover implements PersonApprover {
     });
     return [look.strong("? may this happen"), ...body].join("\n");
   }
+}
+
+/** The kernel does not keep it as things are now. Its call asks at its turn, and hears why. */
+function notNow(error: unknown): null {
+  if (error instanceof KernelError && error.outcome === "answered") return null;
+  throw error;
 }
 
 /** The lines of a file that may hold keys stay away from every surface. */

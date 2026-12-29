@@ -37,6 +37,8 @@ import type { ToolRegistry } from "../registry.ts";
 import { ALL_OFF, TOOL_FLAGS, type ToolSettings } from "../settings.ts";
 import { oneLine } from "../text.ts";
 import type { Seen, Tool } from "../tool.ts";
+import { areAlike, canHaveAlike, MOST_TOGETHER, shareFile } from "./alike.ts";
+import type { Question } from "./approver.ts";
 import { InsideCalls, type InsideLimits, type RunRecord, tooManyCalls } from "./inside.ts";
 import { Pipeline, type PipelineOptions, type Prepared } from "./pipeline.ts";
 import { progressIn } from "./progress.ts";
@@ -72,6 +74,9 @@ export interface RunToolsOptions extends PipelineOptions {
   /** How a command in the foreground runs: for a person who looks on. Absent: as the settings say (`longCommands`). */
   readonly commandsAsJobs?: AsJob;
 }
+
+/** The model names its calls within one answer only. */
+const nameOf = ({ turn, callId }: ToolCall): string => `${turn}/${callId}`;
 
 const INSIDE_LIMITS: InsideLimits = { calls: 200, width: 4 };
 const MAX_SUMMARY = 2_000;
@@ -165,7 +170,32 @@ export class RunTools implements ToolHost, ToolGate {
     if (prepared === undefined) {
       return { allow: false, code: "ERR_TOOL_HOST", reason: "this call was not planned" };
     }
-    return this.#pipeline.judge(prepared, signal);
+    return this.#pipeline.judge(prepared, signal, {
+      call: nameOf(call),
+      alike: (first, stop) => this.#alike(first, call.later ?? [], stop),
+    });
+  }
+
+  /** What the later calls would ask that is like `first`. Where another change stands between them, they are asked about at their turn. */
+  async #alike(
+    first: Question,
+    later: readonly ToolCall[],
+    signal: AbortSignal,
+  ): Promise<readonly Question[]> {
+    const found: Question[] = [];
+    if (!canHaveAlike(first)) return found;
+    for (const call of later) {
+      const { tool, values } = call;
+      const isKnown = tool.name === first.tool && !this.#callers.has(tool.name);
+      const question = isKnown
+        ? await this.#pipeline.foresee(this.shelf.find(tool.name), values, nameOf(call), signal)
+        : null;
+      const isOne = question !== null && areAlike(first, question);
+      if (isOne && ![first, ...found].some((one) => shareFile(one, question))) found.push(question);
+      else if (tool.changes) break;
+      if (found.length === MOST_TOGETHER - 1) break;
+    }
+    return found;
   }
 
   async run(call: PlannedCall, signal: AbortSignal): Promise<ToolOutcome> {

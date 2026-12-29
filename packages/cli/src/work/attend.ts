@@ -348,24 +348,28 @@ const allLines = {
   el: "το l δείχνει όλες τις γραμμές, και μετά ρωτάει ξανά",
 } as const;
 
+const onceOf = (count: number): string =>
+  count === 1 ? "Allow this once?" : `Allow these ${count} once?`;
+
 /** One question after the other at this terminal. Between them the keyboard belongs to the terminal, so Ctrl-C stops the run. */
 function sittingAt({ io, output, look }: Surface, lines: Pick<Lines, "endText">): Sitting {
   const words = alwaysWordsOf(look.language);
   return {
-    async ask(text, signal, { always, files }) {
+    async ask(text, signal, { always, files, others }) {
       const person = new Person(io);
+      const once = onceOf(1 + others.length);
       try {
         lines.endText();
         output.note(text);
         while (files !== null && hasMore(files)) {
           output.note(look.quiet(allLines[look.language ?? "en"]));
-          const said = await person.yesOrAll("Allow this once?", signal);
+          const said = await person.yesOrAll(once, signal);
           if (said !== "all") return said;
           output.note(filesText(files, look));
         }
-        if (always === undefined) return await person.yesToThis("Allow this once?", signal);
+        if (always === undefined) return await person.yesToThis(once, signal);
         output.note(rowsText([[words.always, words.offer(always)]], look));
-        return await person.yesOrAlways("Allow this once?", signal);
+        return await person.yesOrAlways(once, signal);
       } finally {
         person.close();
       }

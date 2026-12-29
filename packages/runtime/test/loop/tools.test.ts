@@ -117,6 +117,35 @@ describe("the gate", () => {
     ]);
   });
 
+  it("hears with each call which ones of the same answer stand behind it, in their order", async () => {
+    const { adapter } = await replay("openai", [
+      calls(...write("w1", "a.md"), ...write("w2", "b.md"), ...write("w3", "c.md")),
+      calls(...write("w4", "d.md")),
+      done,
+    ]);
+    const at = await Place.make();
+    const seen: unknown[] = [];
+    // watches: what comes with a call when the real gate is asked.
+    const gate: ToolGate = {
+      check: async (planned, signal) => {
+        const later = planned.later?.map(({ callId, values }) => [callId, values.path]);
+        seen.push([planned.callId, later]);
+        return at.tools.check(planned, signal);
+      },
+    };
+    await at.run(adapter, { gate });
+    const [second, third] = [
+      ["w2", "b.md"],
+      ["w3", "c.md"],
+    ];
+    expect(seen).toEqual([
+      ["w1", [second, third]],
+      ["w2", [third]],
+      ["w3", []],
+      ["w4", []],
+    ]);
+  });
+
   it("a call that it refuses does not run and leaves no effect, and the model hears why", async () => {
     for (const [when, words] of [
       ["before it is planned", /^ERR_DENIED: Το αρχείο είναι κλειδωμένο\./],

@@ -12,7 +12,7 @@ import {
   type KernelClient,
 } from "@harness/protocol";
 import type { TaskContract } from "@harness/runtime";
-import { type FileAsked, filesAsked } from "@harness/tools";
+import { type FileAsked, filesAsked, togetherIn } from "@harness/tools";
 import { oneLine } from "@harness/tools/text";
 import { UsageError } from "../errors.ts";
 import type { Language } from "../history/language.ts";
@@ -23,6 +23,7 @@ import { ASKS } from "../show/asked.ts";
 import { changeOf } from "../show/asked-files.ts";
 import type { RunEvent } from "../show/events.ts";
 import { proposedJob } from "../show/proposed-job.ts";
+import { doneBy, togetherText } from "../show/question.ts";
 import { everySign, everySignInALine } from "../show/signs.ts";
 import { isDone } from "../undone.ts";
 import { alwaysWordsOf } from "../work/always-words.ts";
@@ -101,6 +102,9 @@ export class Task {
   #written = new Set<string>();
   #looks: Promise<void> | null = null;
   #servers: TaskServers | null = null;
+  /** The questions of a run elsewhere that were brought to the person here, one look after the other. */
+  readonly #asked = new Set<string>();
+  #gathered: Promise<unknown> = Promise.resolve();
 
   constructor(options: TaskOptions) {
     this.#options = options;
@@ -288,7 +292,8 @@ export class Task {
         reason?: string;
       };
       if (event.event_type === "approval_needed" && id !== undefined) {
-        answering = new AbortController();
+        // Several questions can come at once, and all of them are over when the run goes on.
+        answering ??= new AbortController();
         const over = AbortSignal.any([signal, answering.signal]);
         void this.#answers(id, reason ?? "", over).catch((error: unknown) =>
           this.#options.view.note(`the question cannot be answered here: ${String(error)}`, "bad"),
@@ -296,6 +301,7 @@ export class Task {
       } else if (event.event_type.startsWith("tool_")) {
         // The run goes on, so somebody has answered.
         answering?.abort();
+        answering = null;
       }
     }
     return !signal.aborted;
@@ -339,21 +345,46 @@ export class Task {
   /** A question of a run that works in another program. Whoever answers first has answered. */
   async #answers(approvalId: string, reason: string, over: AbortSignal): Promise<void> {
     const owner = await this.#options.kernel.owner();
-    const { questions } = await owner.call("trust.approval_list", {});
-    const kept = questions.find(({ approval }) => approval.approval_id === approvalId);
+    const gathered = this.#gathered.then(() => this.#gather(owner, approvalId));
+    this.#gathered = gathered.catch(() => undefined); // intentionally ignored: `gathered` reports it below
+    const [kept, ...others] = await gathered;
     if (kept === undefined || this.#known === null) return;
-    const files = shownFiles(await filesAsked(owner, kept.approval), this.#options.view);
-    const shown = { ...ofKernel(kept, this.#known.contract, reason), ...files };
+    const files: FileAsked[] = [];
+    for (const { approval } of [kept, ...others])
+      files.push(...((await filesAsked(owner, approval)) ?? []));
+    const { view } = this.#options;
+    const shown = {
+      ...ofKernel(kept, this.#known.contract, reason, others, view.language),
+      ...shownFiles(files, view),
+    };
     const yes = yesOrNo(await this.#options.ask(shown, over));
-    if (yes !== null && !over.aborted)
-      await owner.call("trust.approval_resolve", decisionOn(kept.approval, yes));
+    if (yes === null || over.aborted) return;
+    for (const { approval } of [kept, ...others])
+      await owner.call("trust.approval_resolve", decisionOn(approval, yes));
   }
 
-  async #shown({ question, kept, files, always }: Asked): Promise<Shown> {
+  /** This question and those that came with it, when nobody was asked about it here yet. */
+  async #gather(owner: KernelClient, approvalId: string): Promise<readonly ApprovalQuestion[]> {
+    if (this.#asked.has(approvalId)) return [];
+    const { questions } = await owner.call("trust.approval_list", {});
+    const kept = questions.find(({ approval }) => approval.approval_id === approvalId);
+    if (kept === undefined) return [];
+    const key = togetherIn(kept.approval);
+    const others = questions.filter(
+      (one) => one !== kept && key !== null && togetherIn(one.approval) === key,
+    );
+    for (const { approval } of [kept, ...others]) this.#asked.add(approval.approval_id);
+    return [kept, ...others];
+  }
+
+  async #shown({ question, kept, files, always, others }: Asked): Promise<Shown> {
     const { contract } = question;
     if (kept !== null) {
       const changes = shownFiles(files, this.#options.view);
-      const shown = { ...ofKernel(kept, contract, question.reason), ...changes };
+      const shown = {
+        ...ofKernel(kept, contract, question.reason, others, this.#options.view.language),
+        ...changes,
+      };
       if (always === undefined) return shown;
       const { always: name, offer } = alwaysWordsOf(this.#options.view.language);
       const row = { name, text: everySignInALine(offer(always)) };
@@ -507,11 +538,24 @@ function shownFiles(
   return { change, others, text: null };
 }
 
-const ofKernel = (kept: ApprovalQuestion, contract: Contract, reason: string): Shown => ({
+const ofKernel = (
+  kept: ApprovalQuestion,
+  contract: Contract,
+  reason: string,
+  alike: readonly ApprovalQuestion[] = [],
+  language: Language = "en",
+): Shown => ({
   runId: contract.run_id,
   change: null,
   text: null,
-  rows: (now, isClose) => rowsOf(kept, { reason, scope: contract.editable_scope, now, isClose }),
+  rows: (now, isClose) => {
+    const context = { reason, scope: contract.editable_scope, now, isClose };
+    const [what, ...rest] = rowsOf(kept, context);
+    if (what === undefined || alike.length === 0) return rowsOf(kept, context);
+    const others = alike.map((one) => ({ name: what.name, text: everySign(doneBy(one)) }));
+    const all = { name: "together", text: togetherText(1 + alike.length, language) };
+    return [what, ...others, all, ...rest];
+  },
 });
 
 /** What the model can read at once. Null when it is not set up any more. */
