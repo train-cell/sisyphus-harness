@@ -415,12 +415,16 @@ OLD = {
     # The terminal speaks and hears, and reads a sound file for a task.
     r"not a part of the command `[^`]+`:\*\* \[speech": "tui",
     r"όχι μέρος της εντολής `[^`]+`:\*\* η \[φωνή": "tui",
+    r"no change of Ring 2B or Ring 1 can pass": "plugin add",
+    r"What the program itself cannot do yet": "web",
+    r"the product \(M1 and M2\)": "run",
 }
 
 
 def test_no_guide_has_a_sentence_that_was_true_once() -> None:
     old = []
-    for path in [README, README_EL, MAP, "CHANGELOG.md", "docs/NETWORK.md", *guides()]:
+    pages = [README, README_EL, MAP, "CHANGELOG.md", "docs/NETWORK.md", "docs/BENCHMARKS.md"]
+    for path in [*pages, *guides()]:
         for sentence, command in OLD.items():
             assert command in commands(), command
             old += [f"{path}: {found[0]}" for found in re.finditer(sentence, text(path))]

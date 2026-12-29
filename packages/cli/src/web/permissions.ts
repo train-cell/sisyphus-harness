@@ -2,7 +2,8 @@
  * What the person has allowed for good, for the page: their rules, their answers about folders, and a yes to all commands like the one of a
  * question (plan §6.2). It is the way of the terminal: the same kinds, the same rule, judged by the same kernel, and the same file.
  */
-import type { AlwaysPort, AlwaysRule, SitePermissions } from "@harness/bff";
+import { createHash } from "node:crypto";
+import type { AlwaysPort, AlwaysRule, SiteFolderAsk, SitePermissions } from "@harness/bff";
 import type { Io } from "../io.ts";
 import { appHomeOf } from "../kernel.ts";
 import {
@@ -14,7 +15,9 @@ import {
   kindText,
   ownRules,
 } from "../work/always.ts";
-import { answersIn, standOf } from "../work/folders.ts";
+import { questionRows } from "../work/folder-gate.ts";
+import { folderWordsOf } from "../work/folder-words.ts";
+import { actsOf, answersIn, isUnasked, keepAnswer, saidOf, standOf } from "../work/folders.ts";
 
 type Approval = Parameters<AlwaysPort["kindOf"]>[0];
 type Run = Parameters<AlwaysPort["kindOf"]>[1];
@@ -30,6 +33,46 @@ export async function permissionsOf(appHome: string): Promise<SitePermissions> {
     }),
     folders,
   };
+}
+
+/** The question of `folders allow`, for the project of the page. Null: it starts nothing. */
+export async function folderAskOf(appHome: string, root: string): Promise<SiteFolderAsk | null> {
+  return askAbout(appHome, root, await actsOf(root));
+}
+
+async function askAbout(
+  appHome: string,
+  root: string,
+  acts: Awaited<ReturnType<typeof actsOf>>,
+): Promise<SiteFolderAsk | null> {
+  if (acts.length === 0) return null;
+  const answered = await answersIn(appHome);
+  const said = acts.map((act) => saidOf(answered, root, act));
+  const [en, el] = [folderWordsOf("en"), folderWordsOf("el")];
+  return {
+    root,
+    sha256: createHash("sha256")
+      .update(acts.map(({ sha256 }) => sha256).join("\n"))
+      .digest("hex"),
+    // One that is new or another one since has no answer, and then the whole folder has none.
+    answer: said.every((one) => one === said[0]) ? (said[0] ?? null) : null,
+    waits: acts.some((act, at) => isUnasked(act) && said[at] === null),
+    title: { en: en.question, el: el.question },
+    rows: { en: questionRows(root, acts, en), el: questionRows(root, acts, el) },
+  };
+}
+
+/** Keeps the answer of the person for exactly what they have read: what is compared is what is kept, however fast the folder changes. */
+export async function answerFolderOf(
+  appHome: string,
+  root: string,
+  sha256: string,
+  answer: "yes" | "no",
+): Promise<SiteFolderAsk | null> {
+  const acts = await actsOf(root);
+  if ((await askAbout(appHome, root, acts))?.sha256 !== sha256) return null;
+  await keepAnswer(appHome, { root, answer, acts });
+  return askAbout(appHome, root, acts);
 }
 
 export function alwaysPort(io: Pick<Io, "env" | "interrupted">): AlwaysPort {

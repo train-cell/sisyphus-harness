@@ -86,7 +86,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `hooks approve ID` | lets one hook run |
 | `hooks withdraw ID` | lets it run no more |
 | `folders` | what your project folders may start by themselves, as you have said, and what has changed since |
-| `folders allow [FOLDER]` | shows what a folder starts and asks whether it may. Only at a terminal |
+| `folders allow [FOLDER]` | shows what a folder starts and asks whether it may. Only at a terminal; the page of this computer has the same question |
 | `folders refuse [FOLDER]` | keeps the tests and the servers of a folder off |
 | `folders withdraw [FOLDER]` | takes your answer back, so that the next task there asks again. It works for a folder that has gone, too |
 | `plugin try FOLDER GOAL` | checks a plugin folder with the kit, and has its tools in a conversation that counts nothing as use |
@@ -111,7 +111,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `learn` | says whether learning from your words is on, and what it may write |
 | `learn on` | turns learning on: the two learning flags, and the two switches of the kernel, which count for `evolve` too. A lesson may then change a rule or a skill that is in use, and make a new one. Everything is off at the beginning |
 | `learn off` | switches the two learning flags off and nothing else. What you have said yes to stays, and undo takes it back |
-| `learn FOCUS...` | keeps a lesson from the last correction of the conversation, or from the words of FOCUS. It is only proposed |
+| `learn FOCUS...` | keeps a lesson from the last correction of the conversation, or from the words of FOCUS. It is only proposed. A rule that nothing in the conversation went against cannot be tried: the answer says so, with exit code 1, and what you can do instead |
 | `learn yes ARTIFACT DIGEST` | says yes to a proposed lesson, so that it counts from the next run on |
 | `learn show TITLE...` | you show a workflow once, change the list of its steps, and say yes to the text that is kept as a skill (below) |
 | `away` | whether this computer is kept awake while you are not here, until when, and what the battery says ([AWAY.md](AWAY.md)) |
@@ -176,6 +176,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `memory refuse NOTE` | your no to a note that waits. No answer uses it |
 | `memory forget NOTE` | takes a note away with its file, after one question |
 | `evolve show CHANGE` | what a change does line by line, why, how it was tested, and how it goes |
+| `evolve prove CHANGE` | begins the trial of a change now, or goes on with it, and does not wait for the night |
 | `evolve approve CHANGE` | your yes to a change that waits for you |
 | `evolve reject CHANGE` | your no, also to a change that nobody has tried yet or whose trial is at work |
 | `evolve keep` | keeps the present state as the last good one |
@@ -275,7 +276,7 @@ names and that are not there, a way to test the project, a commit. With `--json`
 tests of the project (`package.json`, `Cargo.toml`, `go.mod`, `pytest.ini` and others). A run that has changed something has failed when
 its check is red, or could not run because it got no yes, whatever its mode: exit code 1, or 3 when nobody was there for the question. In the mode `ask`,
 and in every mode when you only ask something ("what does this do?"), the tests of the project are left out when the run has changed nothing, and the
-receipt says so. A check that you have named is never left out. What you had changed yourself before does not count as
+receipt says so. Your words decide that, and no model: with an order behind the question ("why does it fail? fix it") the tests count. A check that you have named is never left out. What you had changed yourself before does not count as
 its work. Without any check the receipt says that only you can judge the answer: `succeeded` then means that the run came to its end, and not
 that somebody has measured it. A task that was there to change something, got no yes and changed nothing ends with 3 too
 ([source](../../packages/cli/src/exit.ts)). No place calls it a success: the receipt, `history`, `sessions` and the page say `not done`. For a program
@@ -391,6 +392,8 @@ Only what you type after a question answers it. What was typed before is thrown 
 
 An approval is for exactly one action: this command, these files, these settings. When anything of it changes, it is asked again.
 
+When the model wants several things in one answer that a yes would say the same about, they are one question (D291): `Allow these 3 once?` with each command, or each change of a file, whole. That is so only for the same program in the same folder, with the same rights, the same time and the same hosts, or for files of one folder, and only when nothing else changes something between them. Everything else is asked by itself. The kernel still keeps an approval for each, so a yes is for exactly these, once each, and one no is for all of them. When a step of the group changes what a later one is about, that one is asked again. `approve` and `deny` answer one at a time and say which ones the run still waits for. With hooks of your own each step is asked at its turn, because a hook looks at it right before it.
+
 **Your own rules.** `config/rules.toml` has the form of [the rules of the program](../../defaults/permissions/default.toml): each rule names a
 command or files, says `allow`, `ask` or `deny`, and brings examples, which run each time the file is read. While the file is wrong every
 command is refused, so look at a draft first: `rules check draft.toml --command "make docs"` says whether it is right, which rule the command
@@ -428,8 +431,8 @@ scripts behind the tests. Nothing of it has started then, and no model was asked
   `--check "npm test"` is your own word for one task.
 
 A folder whose tests ask anyway (`make test`, `pytest`) gets no such question, and neither does one that only has servers. Hooks never come from a project.
-`folders` lists what you have said, and `folders allow`, `folders refuse` and `folders withdraw` say it, change it or take it back. The answers stand in
-`config/folders.json`, which only you can write; a file that is damaged or that others can change counts as no answer.
+`folders` lists what you have said, and `folders allow`, `folders refuse` and `folders withdraw` say it, change it or take it back. The [page](STUDIO.md) of this computer shows the same
+list and takes the yes or the no, too. The answers stand in `config/folders.json`, which only you can write; a file that is damaged or that others can change counts as no answer.
 
 **A model that answers for you.** With this switch another model answers the simple questions of the modes `accept-edits` and `worktree`:
 
@@ -484,7 +487,7 @@ each new copy gets its own:
 <!-- check: help it changes what the copies of a project get -->
 ```bash
 sisyphus copies node_modules
-sisyphus copies                          # what the copies of this project get
+sisyphus copies                          # what the copies of this project get, and which ones are there
 sisyphus copies --remove node_modules
 ```
 
@@ -499,6 +502,11 @@ out. Only what lies in `node_modules`, `site-packages` or `vendor` belongs to a 
 A virtual environment knows its own place, and a package of your project that is installed for editing knows the place of your project. Both name the copy
 after they were brought, so a test there runs the files of the copy. Other tools can keep whole paths as well, for example in `target` or `build`: such a
 folder is better made anew in the copy, with the command in `config/worktrees.json`.
+
+**When a copy goes.** A copy in which a task has changed nothing is gone at the end of the task, with its branch, and the task says so. In `tui` it goes when
+you leave the conversation. You can go on with the conversation: whatever works in a copy gets a new one from the project as it is then. Every other copy stays
+until you take it away: one with a changed file, with a commit of its own, or with a file that git ignores and the task may have made. `copies` names them,
+with what is in each one and the words of git that take it away. This program never does that for you.
 
 ### Several tasks from a file: `run --batch`
 
@@ -1355,6 +1363,7 @@ in time. The rule for these versions is in [version.ts](../../packages/cli/src/v
 | 7 | a person must look at what happened before it goes on |
 | 130 | interrupted |
 
+A command that has to ask and finds nobody at the terminal ends with 3 at once: it waits for no answer, and says what to add, such as `--yes`.
 A number never gets another meaning. 7 means that nobody knows whether an action has happened. Look with `review`, then `resume`. The meanings are in [`exit.ts`](../../packages/cli/src/exit.ts).
 On a full disk the command ends with 6 and says the words of the kernel with its code, `ERR_LOW_DISK`; nothing new begins. A ledger, or another part of the app folder, that the system does not let it write ends with 6 as well: `ERR_FILE_CLOSED`, or `ERR_KERNEL_START` when the kernel cannot start for it. The words name the part, and `doctor` gives the command that opens it. Reading goes on over a ledger that is only closed for writing.
 
@@ -1996,6 +2005,7 @@ Each change has an ID, here `0a1b`:
 <!-- check: help the ID is made up: a new home has no change -->
 ```bash
 sisyphus evolve show 0a1b          # the lines that would change, why, and how it was tested
+sisyphus evolve prove 0a1b         # try it now. Else the night does. Ctrl-C stops it, and nothing is lost
 sisyphus evolve approve 0a1b       # yes to exactly these lines. Or: evolve reject 0a1b
 sisyphus undo 0a1b                 # back to the version before
 ```
@@ -2039,8 +2049,9 @@ sisyphus grow count the rows  # for what you need
 
 The model that you work with writes it, or the one of `--model`. `bench model` has to have shown that it can. It looks first whether a tool, a skill, a plugin, a switch, a command or a guide does it already, and names that with the command that helps.
 `grow --new WORDS` goes on when it is not what you mean. The tool is checked in the sandbox with at least ten wrong inputs that the
-model has written and with ours beside them, and then it waits: it comes into use only after a trial and your yes, and nothing begins that trial by itself yet. A run gets such
-tools only with the flags `tools.grown` and `tools.deferral` on. How it works stands in [EVOLVE.md](EVOLVE.md).
+model has written and with ours beside them, and then it waits: it comes into use only after a trial and your yes. The night begins that trial while
+`daemon` runs, or you do with `evolve prove CHANGE`. A run gets such
+tools only with the flags `tools.grown` and `tools.deferral` on, and without them no trial begins either. How it works stands in [EVOLVE.md](EVOLVE.md).
 
 In the interface the same things are `/evolve`, `/evolve show`, `/evolve approve`, `/evolve reject`, `/grow`, `/history` and `/undo`, with one key
 for the answer, and with a whole word (`yes`, `no`, `ναι`, `όχι`) in the plain mode. What is said about the changes comes in Greek when the

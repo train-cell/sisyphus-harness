@@ -24,8 +24,19 @@ const PHRASES = [
 const FIELDS = /^\S+(?: \S+){4}$/;
 const OF_FIELDS = /^[\d*][\d*/,-]* [\d*][\d*/,-]* /;
 
-/** Null: it is something else, so whoever reads times reads it. */
-export function readOther(text: string): Trigger | null {
+/** Nobody calls an event so. "When it happens" says nothing, and the rest are times that the reader of times does not know alone. */
+const NO_NAMES = new Set([
+  ...["it", "this", "that", "something", "anything", "nothing", "everything"],
+  ...["morning", "afternoon", "evening", "night", "lunch", "dinner", "week", "month", "year"],
+  ...["spring", "summer", "autumn", "fall", "winter", "january", "february", "march", "april"],
+  ...["may", "june", "july", "august", "september", "october", "november", "december"],
+]);
+
+/**
+ * Null: it is something else, so whoever reads times reads it. `isTime` tells whether a word alone is one: nobody sends an event "monday", so a job
+ * that waits for it would never run. Whoever has such an event writes its name in quotation marks.
+ */
+export function readOther(text: string, isTime: (word: string) => boolean): Trigger | null {
   const source = text
     .normalize("NFC")
     .replace(/\s+/gu, " ")
@@ -36,9 +47,13 @@ export function readOther(text: string): Trigger | null {
     const found = phrase.exec(source)?.groups;
     if (found === undefined) continue;
     const { said, quoted, bare = "", happens } = found;
-    // "On Monday" and "after lunch" name no event: without a mark, a word for it or a `_` in it, it is something else.
-    if (quoted === undefined && said === undefined && happens === undefined && !/_/.test(bare))
-      return null;
+    // Nobody writes a `_` or quotation marks into a time.
+    if (quoted === undefined && !bare.includes("_")) {
+      const word = bare.toLowerCase();
+      // "On Monday" and "after lunch" name no event: without a word for it they are something else.
+      if (said === undefined && (happens === undefined || NO_NAMES.has(word))) return null;
+      if (isTime(word)) return null;
+    }
     const event = quoted ?? bare;
     if (!EVENT.test(event))
       throw new PhraseError("event_name", explain("event_name", languageOf(text), event));

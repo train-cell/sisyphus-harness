@@ -458,6 +458,19 @@ export interface SiteFolder {
   }[];
 }
 
+/** What the folder of this project starts by itself, as it is now, for the yes or the no of the person (plan §6.1). */
+export interface SiteFolderAsk {
+  readonly root: string;
+  /** Of everything that it starts. The answer is for exactly this. */
+  readonly sha256: string;
+  /** What the person has said about all of it, as it is now. */
+  readonly answer: "yes" | "no" | null;
+  /** Its tests start without any other question, so without an answer they do not run. */
+  readonly waits: boolean;
+  readonly title: Both<string>;
+  readonly rows: Both<readonly (readonly [name: string, text: string])[]>;
+}
+
 /** Every yes and no of the person that counts from one task to the next. */
 export interface SitePermissions {
   readonly rules: readonly SiteRule[];
@@ -691,6 +704,17 @@ export interface SiteOrgan {
   readonly came_back_utc?: string;
 }
 
+/** A plugin, or a newer version of one, that is not in use yet: it has to win its trial first, and then the person says yes to it. */
+export interface SiteOrganComing {
+  readonly organ_id: string;
+  readonly candidate_id: string;
+  /** What is set aside for its trial, or that nobody can try it, in the words of the terminal. */
+  readonly text: string;
+  /** What begins the trial in the terminal, or takes the change back when nobody can try it. */
+  readonly command: string;
+  readonly can_be_tried: boolean;
+}
+
 /** A change of a plugin that waits for the person, as the terminal lists it under "waits". */
 export interface SiteOrganWait {
   readonly organ_id: string;
@@ -711,6 +735,8 @@ export type SiteOrgansView =
       readonly kinds: readonly { readonly kind: string; readonly text: string }[];
       readonly metrics: readonly string[];
       readonly organs: readonly SiteOrgan[];
+      /** What is on its way into use. Absent: this server does not say it. */
+      readonly coming?: readonly SiteOrganComing[];
       readonly waits: readonly SiteOrganWait[];
       readonly problems: readonly { readonly code: string; readonly text: string }[];
     }
@@ -825,6 +851,10 @@ export interface Site {
   readonly hooks?: () => Promise<SiteHooks>;
   /** Reading only: whoever takes something back does it in the terminal. */
   readonly permissions?: () => Promise<SitePermissions>;
+  /** Null: the server stands in no project, or its folder starts nothing. */
+  readonly folder?: () => Promise<SiteFolderAsk | null>;
+  /** Null when the folder starts something else than what has this digest, and then nothing is written. */
+  readonly answerFolder?: (sha256: string, answer: "yes" | "no") => Promise<SiteFolderAsk | null>;
   /** What the `doctor` command finds. It changes nothing, sends no key and starts no model. */
   readonly doctor?: () => Promise<SiteDoctor>;
   /** The skills with their descriptions, as the curator lists them. */

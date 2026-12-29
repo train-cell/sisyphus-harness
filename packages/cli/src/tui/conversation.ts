@@ -15,6 +15,8 @@ export interface Conversation {
   readonly shown: readonly RunSummary[];
   /** For a fork without a run of its own: the limits of the conversation that it is from, as on the command line. */
   readonly before: Last | null;
+  /** The project itself, also when the conversation works in a copy of it. */
+  readonly home: string | null;
   /** The words that no run has read yet. */
   readonly waiting: readonly Waiting[];
 }
@@ -45,6 +47,7 @@ export async function findConversation(system: KernelClient, typed: string): Pro
     runs,
     shown,
     before: isFork ? await earlier(system, session_id, "") : null,
+    home: session.repo_root,
     // The ends of jobs, the lines of watched jobs and what helpers say go to the run: they are no words of the person that wait.
     waiting: waiting.flatMap(({ id, text, kind }) =>
       kind === "steer" || kind === "queue" ? [{ id, text, kind }] : [],

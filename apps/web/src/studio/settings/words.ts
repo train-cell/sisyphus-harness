@@ -374,7 +374,7 @@ export const useSettingsWords = wordsOf(
             name: "Another model when the first one does not answer: only the ones you have listed for it",
             state: "built",
           },
-          { name: "Messages through a messenger", state: "notBuilt" },
+          { name: "Messages through a messenger (WhatsApp)", state: "built" },
           { name: "Work in the background: the switches of evolution and growth", state: "built" },
           { name: "Automatic promotion", state: "built" },
           { name: "Uploads to a public registry", state: "notBuilt" },
@@ -571,7 +571,7 @@ export const useSettingsWords = wordsOf(
     permissions: {
       title: "Rules and folders",
       about:
-        "What you have allowed or refused for good. It counts from one task to the next until you take it back, and this page only shows it. What a rule allows still runs in the sandbox.",
+        "What you have allowed or refused for good. It counts from one task to the next until you take it back. Here you can answer for this folder, and the rest is only shown. What a rule allows still runs in the sandbox.",
       rules: "Your permission rules",
       noRules:
         "You have none, so the rules of the program count. At a question about a command you can say yes to all commands like it, and then its rule stands here.",
@@ -1514,7 +1514,7 @@ export const useSettingsWords = wordsOf(
             name: "Άλλο μοντέλο όταν το πρώτο δεν απαντά: μόνο όσα έχεις βάλει εσύ στη λίστα γι' αυτό",
             state: "built",
           },
-          { name: "Μηνύματα μέσα από εφαρμογή μηνυμάτων", state: "notBuilt" },
+          { name: "Μηνύματα μέσα από εφαρμογή μηνυμάτων (WhatsApp)", state: "built" },
           {
             name: "Δουλειά στο παρασκήνιο: οι διακόπτες της εξέλιξης και της ανάπτυξης",
             state: "built",
@@ -1715,7 +1715,7 @@ export const useSettingsWords = wordsOf(
     permissions: {
       title: "Κανόνες και φάκελοι",
       about:
-        "Ό,τι έχεις επιτρέψει ή αρνηθεί για πάντα. Ισχύει από εργασία σε εργασία μέχρι να το πάρεις πίσω, και αυτή η σελίδα μόνο το δείχνει. Ό,τι επιτρέπει ένας κανόνας τρέχει πάντα στο sandbox.",
+        "Ό,τι έχεις επιτρέψει ή αρνηθεί για πάντα. Ισχύει από εργασία σε εργασία μέχρι να το πάρεις πίσω. Εδώ απαντάς για αυτόν τον φάκελο, και τα υπόλοιπα μόνο φαίνονται. Ό,τι επιτρέπει ένας κανόνας τρέχει πάντα στο sandbox.",
       rules: "Οι κανόνες σου",
       noRules:
         "Δεν έχεις κανέναν, άρα ισχύουν οι κανόνες του προγράμματος. Σε μια ερώτηση για εντολή μπορείς να πεις ναι σε κάθε τέτοια εντολή, και τότε ο κανόνας της φαίνεται εδώ.",

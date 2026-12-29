@@ -282,8 +282,8 @@ It is the one door: everybody else asks here. Its [README](../../crates/harness-
 | Does the gate take its facts from the kernel alone? | `gate.rs`: `decide`, `facts`, `rules`. `proposed.rs`: `ring_of`, `ring0_of`, `check_rights`. `word.rs`: `write_in`, `check` |
 | What is asked before each step into use, and which programs start with your rights? | `rollout.rs`: `check`, `check_yes`, `is_automatic`, `roll_back`. `own_program.rs`: `installation`, `ask` |
 
-Know this: "the owner at this computer" is whoever holds the token of the owner (`methods/guards.rs`: `set_autopromote`). `gate.rs` (`facts`) says
-`"conformance": null`, so no change of Ring 2B or Ring 1 can pass on main yet. A debug build can keep secrets in plain memory (`secret_place.rs`:
+Know this: "the owner at this computer" is whoever holds the token of the owner (`methods/guards.rs`: `set_autopromote`). `gate.rs` (`facts`)
+takes the word of the kit about a plugin from the receipt of the kernel's own check (`kit::of_now`), and without one it is `null`. A debug build can keep secrets in plain memory (`secret_place.rs`:
 `Kind`) and does not wait for the drive (`crates/harness-ledger/src/open.rs`: `waits_for_the_drive`). Use a release build.
 
 ### 3.8 The judge: `python/harness_eval` (21,612, tests 27,196)
@@ -571,3 +571,38 @@ its place, and what nobody would see is written as its number; a phone hears of 
 **What a search in earlier conversations may give to a model elsewhere.** `75db6c3cc`, `a2bfba1cb` and `b8b56c71d` (`crates/harness-ledger/src/entry_search.rs`) were read by the writer of the
 rows of gate M8, who has not written them. In order: they only keep more on this computer.
 
+**The judge asks a second time with more patience.** `c00aada6d` (`python/harness_eval/core/lost.py`, `tests.py`, `wall.py`) has a second reader, who has not written it. In
+order. An old test that did not pass on the new code is asked once more, and its program may then be silent for ten times the limit of a test and not for three times. What
+hangs is still lost: shown by a test in Python and in TypeScript, and by a trial in Rust. Judged code can learn that it is asked again, because the time stands in the command
+line of vitest, and it wins nothing: the same test has to pass on the same code. When the time of the whole check ends there is a no, or in Rust an end without a receipt, and
+never a yes. The reason in the answer is one of our own sentences. What is left: a test that became minutes slower is no longer called lost, and the answer does not say so.
+Five breaks by hand, all noticed.
+
+**Git in the sandbox reads no settings of the computer.** `4b7f58822` (`sandbox/plan.rs`) has a second reader, who has not written it. In order by reading, no break by hand.
+Two variables tell git to leave the settings of the system alone, which lie in a closed folder. It opens nothing: git reads less than before.
+
+**The observer counts short forms that were not enough.** `306837745` (`crates/harness-ledger/src/observe/steps.rs`, `observe.rs`, `table.rs`) has a second reader, who has not
+written it. In order by reading. A name counts only when it looks like one of ours, else it is `other`; the number has a limit, and there are at most as many names as in the
+other lists. No word of a person and no output is in it.
+
+**Twelve accepted cases in the template of a tool pack.** `4e14f4941` (`packages/organ-sdk/test/templates.test.ts`, `templates/organs/toolpack_template/cases.json`) has a second
+reader, who has not written it. In order: ten more cases, each answer counted again by hand. A trial asks for twelve (`EXAMPLES` in `prove/ability.py`).
+
+`015922caf` changes one comment of `wall.py` and adds the test in TypeScript. It was read by the orchestrator, who has not written it, and is in order.
+
+**A kernel that is asked by many at once, and a lesson of the person on a busy computer.** `51a662506` (the first connection of both clients tries five
+times more, for less than half a second, when the system refuses it because its queue is full; a call after a lost connection does not) and `9a43bd28f` (a
+trial of what the ledger knows as taught by a person waits neither for a quiet computer nor for the next day; the name of a lesson alone opens nothing, three
+trials for one case and the limit of a day stay) were read by the orchestrator, who has written neither, and are in order.
+
+**An act that was certainly never begun.** `f21bc59c6` (`run.settle_effect` takes `not_applied` and closes the effect in one transaction, as an unknown one that somebody
+has looked at) and `08b6611cf` (two sentences of the benchmark page) were read by the orchestrator, who has written neither, and are in order. The worker gains no power: it could
+always say `confirmed`. After somebody has said that nobody knows, `not_applied` is refused, and while the kernel runs the command of an effect the worker can say nothing about it.
+
+**Everybody who waits comes in.** `8b3b3745c` (one turn of the loop takes in all clients who wait, at most 64, and nobody after the word to stop) and `992de6c88` (the word of Linux
+for a full queue counts as a refusal too; not tried on Linux) were read by the orchestrator, who has written neither, and are in order. Nothing is read from a client in that turn,
+so a silent one holds nobody up. `e5334be83` (the lines of a change say that a file gets or loses the line ends of Windows) was read by the orchestrator too, and is in order.
+
+**Four small ones that no part above names.** `e218f388f` (the table of methods as a program writes it), `fc3ab4b0c` (a new test about what was taken from other projects), `82b648daf`
+(two lines of a test in another form) and `141432bd4` (a client that starts a kernel says at once why the kernel refuses; only after a start that has ended for another kernel does
+that one keep its ten seconds) were read by the orchestrator, who has written none of them, and are in order.

@@ -198,6 +198,9 @@ def _of_the_night(command: argparse.ArgumentParser) -> None:
         "and `prices`, and `without`, why there are not more of them",
     )
     command.add_argument("--look", action="store_true", help="only say whether there is a task")
+    command.add_argument(
+        "--candidate", help="only the trial of this change, because a person wants it now"
+    )
     command.add_argument("--text", choices=LANGUAGES, help="a sentence, and not JSON")
 
 
@@ -351,9 +354,18 @@ def _core(system: KernelClient, given: argparse.Namespace, case: Case) -> object
 
 def _night(system: KernelClient, given: argparse.Namespace) -> object:
     hands = NO_HANDS if given.hands is None else hands_in(given.hands)
-    night = Night(system, given.app_home, SystemClock(), given.night, hands)
+    only = given.candidate
+    progress = None if only is None else _tell_attempts
+    night = Night(
+        system, given.app_home, SystemClock(), given.night, hands, only=only, progress=progress
+    )
     told = night.look() if given.look else night.go()
     return told if given.text is None else told["said"][given.text]
+
+
+def _tell_attempts(number: int) -> None:
+    """A person waits for it, and a trial takes hours."""
+    print(f"evolve: attempts {number}", file=sys.stderr, flush=True)
 
 
 def _flags(system: KernelClient, given: argparse.Namespace) -> object:

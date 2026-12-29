@@ -39,6 +39,10 @@ ON_ITS_WAY: Final = "on_its_way"
 FILTER_HIDES: Final = "filter_hides"
 TOO_DEAR: Final = "too_dear"
 NO_EXAMPLES: Final = "no_examples"
+NOT_PAID: Final = "not_paid"
+TOO_LATE: Final = "too_late"
+TOOLS_OFF: Final = "tools_off"
+NOT_WAITING: Final = "not_waiting"
 # What has become of a change.
 GOES_ON: Final = "goes_on"
 FAILED: Final = "failed"
@@ -184,6 +188,29 @@ _SAYS: Final[dict[str, Say]] = {
         "prove it yet: {command} evolve.",
         "Ένα μάθημα για το {part} περιμένει. Έχει ένα παράδειγμα και μια απόδειξη χρειάζεται "
         "{needed}, οπότε ακόμα δεν μπορεί να αποδειχτεί: {command} evolve.",
+    ),
+    NOT_PAID: (
+        "A change of {part} waits, and nobody can try it: nothing is set aside for its trial. "
+        "What it is: {command} evolve show {change}. Take it back: {command} undo {change}.",
+        "Μια αλλαγή στο {part} περιμένει, και κανείς δεν μπορεί να τη δοκιμάσει: δεν έχει κρατηθεί "
+        "τίποτα για τη δοκιμή της. Δες τη: {command} evolve show {change}. Πάρ' την πίσω: "
+        "{command} undo {change}.",
+    ),
+    TOO_LATE: (
+        "The time for the trial of a change of {part} is over, so it makes room: {command} evolve "
+        "show {change}.",
+        "Ο χρόνος για τη δοκιμή μιας αλλαγής στο {part} πέρασε, οπότε αφήνει τη θέση της: "
+        "{command} evolve show {change}.",
+    ),
+    TOOLS_OFF: (
+        "The trial of {part} waits: a conversation gets the tools of a plugin only with the switch "
+        "{flag}, and it is off: {command} flags set {flag} on.",
+        "Η δοκιμή του {part} περιμένει: μια συνομιλία παίρνει τα εργαλεία ενός πρόσθετου μόνο με "
+        "τον διακόπτη {flag}, και είναι κλειστός: {command} flags set {flag} on.",
+    ),
+    NOT_WAITING: (
+        "The change {change} does not wait for a trial: {command} evolve show {change}.",
+        "Η αλλαγή {change} δεν περιμένει δοκιμή: {command} evolve show {change}.",
     ),
     TOO_DEAR: (
         "The whole trial can cost {cost} dollars, and {left} of what you allow the night are left.",

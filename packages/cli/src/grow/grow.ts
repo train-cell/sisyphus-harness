@@ -10,8 +10,10 @@ import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { shortChange } from "../history/about.ts";
 import { languageOf } from "../history/language.ts";
+import { askedIn, offFor } from "../plugins/trial.ts";
 import { everySignInALine } from "../show/signs.ts";
 import { ASKS, wantedIn } from "../work/ask-alone.ts";
+import { storedFlags } from "../work/flags.ts";
 import { type Done, make, writerOf } from "./making.ts";
 import { type GrowWords, growWords } from "./words.ts";
 
@@ -49,19 +51,33 @@ async function growth({ given, io, output, kernel }: Invocation): Promise<ExitCo
   const writer =
     own === undefined ? await writerOf(wantedIn(given), appHome, signal) : resolve(io.cwd, own);
   // Whoever has no kernel is told so here, and not by a program that finds no socket.
-  await kernel.system();
+  const system = await kernel.system();
   const done = await make({
     ...{ appHome, writer, language, signal, env: io.env },
     words: given.places,
     isNew: given.options.new === true,
     onStep: (step) => output.note(`· ${step}`),
   });
-  output.result(done, () => growText(words, done, appHome, given.places));
+  const rows = await storedFlags(system);
+  const off = offFor(await askedIn(appHome, rows), rows).map(({ flag_id }) => flag_id);
+  output.result(done, () => growText(words, done, { appHome, wish: given.places, off }));
   return EXIT.success;
 }
 
 /** A model wrote the description of its tool, so every sign that a terminal obeys is written out. */
-function growText(words: GrowWords, done: Done, appHome: string, wish: readonly string[]): string {
+function growText(
+  words: GrowWords,
+  done: Done,
+  {
+    appHome,
+    wish,
+    off,
+  }: {
+    readonly appHome: string;
+    readonly wish: readonly string[];
+    readonly off: readonly string[];
+  },
+): string {
   if (done.outcome === "staged") {
     const short = shortChange(done.candidate_id);
     const { artifact_id, sha256 } = done;
@@ -69,6 +85,8 @@ function growText(words: GrowWords, done: Done, appHome: string, wish: readonly 
       words.ready(everySignInALine(done.change)),
       words.checked(done.kit),
       words.waits,
+      ...(off.length === 0 ? [] : [words.switchesOff(off)]),
+      words.beginIt(short),
       words.tryIt(join(appHome, "store", "artifacts", artifact_id, "versions", sha256)),
       words.lookAtIt(short),
       words.takeItBack(short),

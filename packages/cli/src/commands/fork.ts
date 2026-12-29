@@ -28,6 +28,7 @@ import { dropFilled } from "../work/copy.ts";
 import { aroundIn, getReady } from "../work/copy-command.ts";
 import { gapsOf, notKeptGap } from "../work/fork-look.ts";
 import { gapText, othersGap } from "../work/forking.ts";
+import { placeNow } from "../work/leave-copy.ts";
 import { projectAt } from "../work/project.ts";
 import { storyOf } from "../work/story.ts";
 import { carryStyle } from "../work/style.ts";
@@ -137,7 +138,7 @@ async function withFiles(
 ): Promise<WithFiles> {
   const { io, kernel, output, look } = invocation;
   const { run_id, session_id } = run;
-  const { root } = run.contract.project;
+  const root = await placeNow(system, run);
   const project = await projectAt(root, io.env).catch(() => {
     throw new UsageError(
       `the folder of the project is not there any more, so there is nothing to copy: ${root}`,
@@ -149,11 +150,15 @@ async function withFiles(
     ...at,
     root: project.ref.root,
     session: session_id,
-    project: run.contract.project,
+    project: { ...run.contract.project, root: project.ref.root },
   };
   const [busy] = await busyOthers(owner, system, here, null);
   if (busy !== undefined) throw inUse(busy.run_id);
-  const records = await recordsFrom(owner, system, here);
+  // What was done stands under the folder in which it was done, also when that was a copy that is gone.
+  const records = await recordsFrom(owner, system, {
+    session: session_id,
+    root: run.contract.project.root,
+  });
   const [first] = records;
   const changed =
     first === undefined ? [] : logOf(records, { session: session_id, run: first.runId }).paths;

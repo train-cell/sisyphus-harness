@@ -304,10 +304,13 @@ describe("the clipboard", () => {
     const folder = join(shop.at.home, "copy-stuck");
     mkdirSync(folder, { recursive: true });
     const [program, place] = [join(folder, "waits"), join(folder, "pid")];
-    writeFileSync(program, `#!/bin/sh\ntrap '' TERM\necho $$ > '${place}'\nexec /bin/sleep 600\n`);
+    const stays = `trap '' TERM\necho $$ > '${place}'\nexec /bin/sleep 600`;
+    writeFileSync(program, `#!/bin/sh\n[ -e '${place}' ] || exit 0\n${stays}\n`);
     chmodSync(program, 0o700);
-    // Its first start on a busy computer takes some time, and the shell has to have written its number before the end comes.
-    await copied("Α", { program: "/bin/sh", env: {}, write: null, patienceMs: 60_000 });
+    // The first start of a new program can take a Mac under load many seconds, and the shell has to have written its number before the end
+    // comes. So this very program starts once before, and ends at once.
+    await copied("Α", { program, env: {}, write: null, patienceMs: 60_000 });
+    writeFileSync(place, "");
     const sent: string[] = [];
     const write = (piece: string) => sent.push(piece);
     expect(await copied("Απάντηση", { program, env: {}, write, patienceMs: 3_000 })).toBe(
