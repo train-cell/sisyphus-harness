@@ -62,6 +62,26 @@ it("the page, the local API and the webhooks listen to this computer alone", asy
   expect(doors.filter((door) => !isHere(door))).toEqual([]);
 });
 
+it("the local API alone opens no door for webhooks, and webhooks alone none for the local API", async () => {
+  const flags = ["gateway.api", "gateway.webhooks"] as const;
+  for (const alone of flags) {
+    for (const flag of flags) {
+      const { exit } = await shop.cli(["flags", "set", flag, flag === alone ? "on" : "off"]);
+      expect(exit, flag).toBe(0);
+    }
+    const gateway = await startGatewayProcess(shop, {});
+    const { api, webhooks } = gateway.first;
+    expect([alone, api !== null, webhooks !== null]).toEqual([
+      alone,
+      alone === "gateway.api",
+      alone === "gateway.webhooks",
+    ]);
+    // One door on each of the two names of this computer.
+    expect(doorsOf(gateway.pid), alone).toHaveLength(2);
+    await gateway.stop();
+  }
+});
+
 it("the page for a phone opens on one address that is not a public one, and on no other", async () => {
   const address = privateAddress();
   if (address === null) return;
@@ -106,7 +126,9 @@ it("every other address, and every name, is refused before anything is opened", 
       "0",
     ];
     const { status, stdout, stderr } = spawnSync(process.execPath, [PROGRAM, ...words], {
-      ...{ cwd: shop.root, env: { ...shop.env, NO_COLOR: "1" }, encoding: "utf8", timeout: 60_000 },
+      // Without the compiled code, which the first command of a new home writes at its end: on a busy disk that took more than a minute.
+      env: { ...shop.env, NO_COLOR: "1", NODE_DISABLE_COMPILE_CACHE: "1" },
+      ...{ cwd: shop.root, encoding: "utf8", timeout: 60_000 },
     });
     expect([address, status], stderr).toEqual([address, 2]);
     expect(`${stdout}${stderr}`).toMatch(/ERR_HOME_[A-Z_]+/u);

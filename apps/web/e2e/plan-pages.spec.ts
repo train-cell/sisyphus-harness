@@ -105,9 +105,14 @@ test.describe("the addresses of the list show pages", () => {
         ).toBeVisible();
         await expect(page.getByRole("main")).toContainText(only);
         await expect(page.getByText(NOWHERE)).toHaveCount(0);
+        const said = await page.getByRole("main").innerText();
+        const others = Object.values(ADDRESSES)
+          .flatMap((addresses) => Object.entries(addresses))
+          .filter(([other]) => other !== address);
+        expect(others.filter(([, [, theirs]]) => said.includes(theirs))).toEqual([]);
       });
 
-  test("what stands for each page stands on no other page of the list", () => {
+  test("no two pages of the list are known by the same sentence", () => {
     const all = Object.values(ADDRESSES).flatMap((addresses) => Object.values(addresses));
     const only = all.map(([, sentence]) => sentence);
     expect(new Set(only).size).toBe(only.length);
