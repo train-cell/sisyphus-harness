@@ -207,6 +207,19 @@ describe("the model of a run", () => {
     expect(second?.options.maxTokens).toBeLessThanOrEqual(16_384);
   });
 
+  it("has a price in the record when one is written down, also on this computer", async () => {
+    await scene([says(text("Ναι."))]);
+    const priced = await run(["Τι κάνει;"]);
+    expect(await setupOf(idOf(priced))).toMatchObject({ is_local: true, has_price: true });
+    const replay = await shop.scene([says(text("Ναι."))]);
+    const models = [{ id: "no-price", context_window: 128_000 }];
+    const here = { id: "here", dialect: "openai", base_url: `${replay.url}/v1`, models };
+    shop.models({ default: "here/no-price", providers: [here] });
+    const other = await run(["Τι κάνει;"]);
+    expect(other.exit, other.err).toBe(0);
+    expect(await setupOf(idOf(other))).toMatchObject({ is_local: true, has_price: false });
+  });
+
   it("is not called local when its server hands the words on to another computer", async () => {
     const { named } = await scene([says(text("Ναι."))]);
     named.remote = "https://models.example:443";

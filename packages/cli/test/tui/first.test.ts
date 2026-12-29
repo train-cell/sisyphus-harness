@@ -117,7 +117,7 @@ describe("the four answers", () => {
       expect(text(answersOf(now, NOW), "may").includes("$1")).toBe(isCounted);
       expect(hasPriceIn({ facts: now, place })).toBe(isCounted);
     }
-    // The task on the screen can have another model than the next one gets. Nobody knows a price for it.
+    // The task on the screen can have another model than the next one gets. The screen has no price for it, so it names none.
     const other = facts({
       model: { ...local, name: "local/b", info: { contextWindow: 1, price } },
     });
