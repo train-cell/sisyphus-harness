@@ -12,7 +12,8 @@ import { ensurePluginFolder } from "./paths.ts";
 /** What the channel needs to hear a voice note: the speech program, the owner's switches, and the bytes of a note from the phone. */
 export interface VoiceWiring {
   readonly program: VoiceProgram;
-  readonly flags: VoiceFlags;
+  /** Asked for each note and each answer, so a switch that the owner turns off counts at once. */
+  readonly flags: () => Promise<VoiceFlags>;
   /**
    * The bytes of a voice note, by its reference. The real socket gets them from the WhatsApp library (pending-live: the library is not
    * installed); a mock build gets them from the test.
