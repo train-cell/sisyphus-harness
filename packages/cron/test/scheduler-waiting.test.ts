@@ -79,6 +79,44 @@ describe("a machine without room", () => {
     expect(lab.outbox().map((message) => message.payload.kind)).toEqual(["cron_skipped"]);
   });
 
+  it("lets a reminder go out on time: it starts no program, so neither a busy machine nor other jobs hold it back", async () => {
+    await open("2026-12-23T09:58:30Z");
+    const long = { trigger: "59 9 * * *", does: taskText("work") };
+    for (const name of ["a", "b"]) await lab.job({ name, ...long });
+    const pills = await lab.job({
+      name: "pills",
+      does: remind("Πάρε τα χάπια"),
+      channel: "chat-1",
+    });
+    const work = await lab.job({ name: "work" });
+    const scheduler = lab.scheduler({ atOnce: 2 });
+    lab.clock.advance(MINUTE);
+    await scheduler.tick();
+    // Both work on, so there is no place for another job.
+    expect(scheduler.running).toHaveLength(2);
+    // What the kernel says at a load of two programs for each core, while a run of the person works.
+    lab.waits = ["foreground", "load", "memory", "battery", "heat"];
+    lab.clock.advance(MINUTE);
+    await scheduler.tick();
+    const said = async () => await lab.rows(pills);
+    await expect.poll(said, { timeout: 60_000 }).toEqual(["10:00 succeeded"]);
+    expect(lab.outbox().map((message) => message.payload.text)).toEqual(["Πάρε τα χάπια"]);
+    expect(await lab.rows(work)).toEqual([]);
+  });
+
+  it("holds a reminder while the person is away and has allowed no jobs", async () => {
+    await open("2026-12-23T09:59:00Z");
+    const job = await lab.job({ name: "pills", does: remind("Πάρε τα χάπια"), policy: "skip" });
+    const scheduler = lab.scheduler();
+    lab.waits = ["load", "away"];
+    await live(lab, scheduler, 5);
+    expect(await lab.rows(job)).toEqual([]);
+    expect(lab.notices).toMatchObject([{ kind: "held", waitsFor: ["away"] }]);
+    lab.waits = ["load"];
+    await look(scheduler);
+    expect(await lab.rows(job)).toEqual(["10:00 succeeded"]);
+  });
+
   it("keeps a timer waiting, because nothing would come after it", async () => {
     await open("2026-12-23T09:59:00Z");
     const at_utc = "2026-12-23T10:00:00.000Z";
@@ -86,7 +124,6 @@ describe("a machine without room", () => {
       name: "timer",
       policy: "skip",
       trigger: { kind: "once", at_utc },
-      does: remind("Πάρε τηλέφωνο"),
       channel: "chat-1",
     });
     const scheduler = lab.scheduler();
@@ -96,7 +133,7 @@ describe("a machine without room", () => {
     await look(scheduler);
     expect(await lab.rows(job)).toEqual(["10:00 succeeded"]);
     expect((await lab.read(job)).next_run_utc).toBeNull();
-    expect(lab.outbox().map((message) => message.payload.text)).toEqual(["Πάρε τηλέφωνο"]);
+    expect(lab.outbox().map((message) => message.payload.kind)).toEqual(["cron_result"]);
   });
 });
 

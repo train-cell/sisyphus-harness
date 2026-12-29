@@ -4,7 +4,7 @@
  */
 import type { ContractTypes } from "@harness/protocol";
 import { type Decision, decide, GRACE_MS, type MissedSummary, type PlannedJob } from "./decide.ts";
-import { Activity, type Outcome } from "./execution.ts";
+import { Activity, type Outcome, readBlueprint } from "./execution.ts";
 import { codeOf, mayPass } from "./kernel.ts";
 import type { Notice, SchedulerOptions } from "./options.ts";
 import { PlanKeeper } from "./plan-again.ts";
@@ -29,6 +29,8 @@ const OWN_LOCK: {
   locks: [{ kind: "resource", name: "cron-scheduler" }],
   owner: "cron-scheduler",
 };
+/** The person is away and has allowed no jobs for that time (`reasonsToWait`). */
+const WHILE_AWAY = "away";
 const MINUTE_MS = 60_000;
 /** So often an end that the kernel refuses is tried. After that it is written without the words of the job, and then left alone. */
 const REFUSALS = 5;
@@ -325,7 +327,7 @@ export class Scheduler {
       const held = this.#held.get(job.job_id);
       const isPatient = asked !== null || held?.moment !== planned;
       if (held !== undefined && !isPatient && this.#isTooLate(plan, held)) {
-        const waitsFor = await askRoom();
+        const waitsFor = await this.#roomFor(job, askRoom);
         if (waitsFor.length > 0) {
           const next = nextMoment(plan.trigger, plan.zone, held.moment);
           await skip("skipped_pressure", held.moment, next, { waits_for: [...waitsFor] });
@@ -360,6 +362,27 @@ export class Scheduler {
     return planned;
   }
 
+  /**
+   * Why a job has to wait now. A reminder starts no program and no model, so what is short on the machine does not hold it back: the person would
+   * hear of it too late, or never. What the person has closed while away stays closed for it too.
+   */
+  async #roomFor(job: Job, askRoom: () => Promise<readonly string[]>): Promise<readonly string[]> {
+    const waitsFor = await askRoom();
+    if (waitsFor.length === 0 || !(await this.#isReminder(job))) return waitsFor;
+    return waitsFor.filter((why) => why === WHILE_AWAY);
+  }
+
+  /** A text that is only sent. */
+  async #isReminder(job: Job): Promise<boolean> {
+    try {
+      const { kind } = await readBlueprint(this.#options.call, job.blueprint_sha256);
+      return kind === "remind";
+    } catch {
+      // intentionally ignored: it waits like every other job, and its run says what is wrong with it
+      return false;
+    }
+  }
+
   /** Begins a run when it has a place and the machine has room. Without them it waits, and `moment` says what waits. */
   async #begin(
     job: Job,
@@ -368,7 +391,8 @@ export class Scheduler {
     decideIt: () => Promise<Execution>,
   ): Promise<boolean> {
     const { atOnce, clock } = this.#options;
-    const waitsFor = this.#active.size >= atOnce ? ["slot"] : await askRoom();
+    const isFull = this.#active.size >= atOnce && !(await this.#isReminder(job));
+    const waitsFor = isFull ? ["slot"] : await this.#roomFor(job, askRoom);
     if (waitsFor.length > 0) {
       const held = this.#held.get(job.job_id);
       const why = waitsFor[0] === "slot" ? "slot" : "room";
