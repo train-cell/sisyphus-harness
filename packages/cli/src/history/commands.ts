@@ -6,6 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { type AnyChange, standingOf } from "@harness/bff/wire";
 import { BRAND, type ContractTypes, type KernelClient } from "@harness/protocol";
+import { oneLine } from "@harness/tools/text";
 import { numberOf, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
@@ -336,14 +337,28 @@ the last finished month is not below zero any more, or when you say so (${BRAND.
 export const evolveGoOn: Command = {
   name: "evolve go-on",
   places: ["CASE?"],
-  options: {},
+  options: YES,
   summary: "let the harness try changes again after a month that did not pay",
-  help: `With the ID of a CASE only that one gets a trial, once, and the pause stays for the rest.`,
+  help: `With the ID of a CASE only that one gets a trial, once, and the pause stays for the rest.
+${YES_HELP}`,
   async run(invocation) {
     const { given, output, kernel, look } = invocation;
     const words = wordsFor(invocation);
     const cluster_id = given.places[0] ?? null;
     const owner = await kernel.owner();
+    if (cluster_id === null) {
+      const { pause } = await owner.call("promotion.accounts", { limit: 1 });
+      // Nothing waits, so there is nothing to ask.
+      if (pause === null) {
+        output.result({ ended: null }, () => words.notPaused);
+        return EXIT.success;
+      }
+    }
+    const [shown, question] =
+      cluster_id === null
+        ? [`! ${words.paused}\n${words.goesOn}`, words.askGoOn]
+        : [words.goesOnOne(oneLine(cluster_id, 200)), words.askGoOnOne];
+    await mustAgree(invocation, wrapped(shown, look.width), question, words);
     const done = await owner.call("promotion.go_on", { command_id: randomUUID(), cluster_id });
     output.result(done, () => {
       if (cluster_id !== null) return look.good(words.mayTryOne(cluster_id));

@@ -218,6 +218,12 @@ const EN = {
   paused:
     "No new trial begins by itself, because the last ones have cost more than they saved. This ends when they have paid for themselves.",
   letItTry: `let it try again: ${run} evolve go-on`,
+  goesOn:
+    "With your yes new trials begin by themselves again, within the limits of the day and the month. What was spent until now does not count any more.",
+  askGoOn: "Let it try again?",
+  goesOnOne: (id: string) =>
+    `The next trial for ${id} may begin, once, whatever the month has cost. For all others nothing changes.`,
+  askGoOnOne: "Let this one trial begin?",
   mayTry: "✓ The harness may try again. What it has spent until now does not count any more.",
   mayTryOne: (id: string) => `✓ One trial may begin for ${id}.`,
   notPaused: "It was not waiting: no month has cost more than it saved.",
@@ -433,6 +439,12 @@ const EL: Words = {
   paused:
     "Καμία νέα δοκιμή δεν ξεκινά μόνη της, γιατί οι τελευταίες κόστισαν περισσότερο από όσο γλίτωσαν. Αυτό τελειώνει όταν βγάλουν το κόστος τους.",
   letItTry: `να ξαναδοκιμάσει: ${run} evolve go-on`,
+  goesOn:
+    "Με το ναι σου οι νέες δοκιμές ξεκινούν πάλι μόνες τους, μέσα στα όρια της ημέρας και του μήνα. Όσα ξόδεψε ως τώρα δεν μετράνε πια.",
+  askGoOn: "Να ξαναδοκιμάσει;",
+  goesOnOne: (id) =>
+    `Μπορεί να ξεκινήσει η επόμενη δοκιμή για ${id}, μία φορά, όσο κι αν κόστισε ο μήνας. Για τις άλλες δεν αλλάζει τίποτα.`,
+  askGoOnOne: "Να ξεκινήσει αυτή η μία δοκιμή;",
   mayTry: "✓ Μπορεί να ξαναδοκιμάσει. Όσα ξόδεψε ως τώρα δεν μετράνε πια.",
   mayTryOne: (id) => `✓ Μπορεί να ξεκινήσει μία δοκιμή για ${id}.`,
   notPaused: "Δεν περίμενε κάτι: κανένας μήνας δεν κόστισε περισσότερο από όσο γλίτωσε.",

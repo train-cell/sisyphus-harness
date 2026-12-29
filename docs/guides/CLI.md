@@ -189,7 +189,7 @@ Library ([source](../../packages/cli/src/work/choose.ts)). The list says so, and
 | `evolve keep` | keeps the present state as the last good one |
 | `evolve release MODEL` | lets a model go on that was stopped after bad changes |
 | `evolve costs` | what the harness has spent on changing itself, and what each change saves in real work |
-| `evolve go-on [CASE]` | lets the harness try changes again after a month that did not pay, or only for this one case |
+| `evolve go-on [CASE]` | lets the harness try changes again after a month that did not pay, or only for this one case. It asks first, and `--yes` answers that |
 | `grow [WORDS]` | makes a new tool for what you ask, or for one that was missing twice. First it looks for what is there already, and the tool waits for your yes. `grow --job` offers a job for what you ask for at the same time on three days or more |
 | `overlay` | your own branch of the harness: its release, your changes on it, what waits. See [OVERLAY.md](OVERLAY.md) |
 | `overlay begin` | begins that branch at the state of now |
@@ -2159,7 +2159,7 @@ you have said yes, unless you have switched on `evolve auto on` for the harmless
 - **After three bad changes** in a row a model may change nothing more, and after five nobody may, until you let them go on
   (`evolve release`). Changes that you have refused count too. What you teach is held by none of this.
 - **After a month that did not pay** the harness begins no trial by itself. `evolve` says so, `evolve costs` shows the numbers, and `evolve
-  go-on` lets it try again. A saving counts only when the conversations with the new version surely used less.
+  go-on` lets it try again after your yes. A saving counts only when the conversations with the new version surely used less.
 - `explain RUN` names the parts that a run worked with, and their versions.
 
 ### A new tool

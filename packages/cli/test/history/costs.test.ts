@@ -13,7 +13,7 @@ import { accountsText } from "../../src/history/costs.ts";
 import { cells, lookOf } from "../../src/show/look.ts";
 import { TRIAL_SURFACE } from "../../src/work/begin.ts";
 import { Changes, RULE, ruleOf } from "../support/changes.ts";
-import type { Around } from "../support/terminal.ts";
+import type { Around, Reply } from "../support/terminal.ts";
 import { Workshop } from "../support/workshop.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -40,6 +40,9 @@ const inGreek = (around: Around = {}): Around => ({
   ...around,
   env: { ...shop.env, LANG: "el_GR.UTF-8" },
 });
+
+/** A person at the terminal, who types this after these words. */
+const answers = (...replies: Reply[]): Around => ({ isTerminal: true, replies });
 
 /** A run of the engine below the one that asks for its trials, and what it uses. `null`: nobody knows the price. */
 async function compares(
@@ -189,15 +192,15 @@ describe("what the harness spends on itself", () => {
     }
     vi.stubEnv("TZ", undefined);
     // One case.
-    const one = await shop.cli(["evolve", "go-on", "case-cand-two"], inGreek());
+    const one = await shop.cli(["evolve", "go-on", "case-cand-two", "--yes"], inGreek());
     expect(one.out).toBe("✓ Μπορεί να ξεκινήσει μία δοκιμή για case-cand-two.\n");
     await changes.propose("cand-two", "rule.two", ruleOf("Δύο"));
     const three = () => changes.propose("cand-three", "rule.three", ruleOf("Τρία"));
     await expect(three()).rejects.toMatchObject({ code: "ERR_MONTH_NEGATIVE" });
-    const wrong = await shop.cli(["evolve", "go-on", "δύο λέξεις"]);
+    const wrong = await shop.cli(["evolve", "go-on", "δύο λέξεις", "--yes"]);
     expect([wrong.exit, wrong.out]).toEqual([2, ""]);
     // Everything.
-    const all = await shop.cli(["evolve", "go-on"]);
+    const all = await shop.cli(["evolve", "go-on", "--yes"]);
     expect(all.out).toContain("✓ The harness may try again.");
     await three();
     expect(await costs()).toMatchObject({ pause: null, last_30_days: { spent: { tokens: 0 } } });
@@ -218,10 +221,60 @@ describe("what the harness spends on itself", () => {
     expect(doctor).toMatch(
       /! Its own parts the harness: the record of the pause .* `evolve go-on`/,
     );
-    const all = await shop.cli(["evolve", "go-on"]);
+    const all = await shop.cli(["evolve", "go-on", "--yes"]);
     expect([all.exit, all.out]).toEqual([0, expect.stringContaining("may try again")]);
     await four();
     expect((await shop.cli(["doctor", "--no-servers"])).out).toMatch(/Its own parts +in order/);
+  });
+
+  it("goes on only with a yes, and where nobody sits only with --yes", async () => {
+    await compares("run-asked", 90);
+    pass(93);
+    const five = () => changes.propose("cand-five", "rule.five", ruleOf("Πέντε"));
+    const stillWaits = async () => {
+      expect(await costs()).toMatchObject({ pause: { began_at: expect.any(String) } });
+      await expect(five()).rejects.toMatchObject({ code: "ERR_MONTH_NEGATIVE" });
+    };
+    await expect(five()).rejects.toMatchObject({ code: "ERR_MONTH_NEGATIVE" });
+    const everything = ["evolve", "go-on"];
+    const oneCase = [...everything, "case-cand-five"];
+
+    // Nobody sits here, so it says what would happen and what is missing.
+    for (const [words, what] of [
+      [everything, "What was spent until now does not count any more."],
+      [oneCase, "The next trial for case-cand-five may begin, once"],
+    ] as const) {
+      const alone = await shop.cli(words);
+      expect([alone.exit, alone.out]).toEqual([3, ""]);
+      expect(alone.err.replace(/\s+/g, " ")).toContain(what);
+      expect(alone.err).toContain("--yes");
+      await stillWaits();
+    }
+    for (const [words, question] of [
+      [everything, "Let it try again?"],
+      [oneCase, "Let this one trial begin?"],
+    ] as const) {
+      const no = await shop.cli(words, answers([question, "n"]));
+      expect([no.exit, no.out]).toEqual([3, ""]);
+      expect(no.err).toContain("nothing was changed");
+      await stillWaits();
+    }
+
+    const one = await shop.cli(
+      oneCase,
+      inGreek(answers(["Να ξεκινήσει αυτή η μία δοκιμή;", "ναι"])),
+    );
+    expect(one.exit, one.err).toBe(0);
+    expect(one.out).toContain("✓ Μπορεί να ξεκινήσει μία δοκιμή για case-cand-five.\n");
+    await five();
+    expect(await costs()).toMatchObject({ pause: { began_at: expect.any(String) } });
+    const all = await shop.cli(everything, inGreek(answers(["Να ξαναδοκιμάσει;", "ναι"])));
+    expect(all.exit, all.err).toBe(0);
+    expect(all.out).toContain("✓ Μπορεί να ξαναδοκιμάσει.");
+    expect(await costs()).toMatchObject({ pause: null });
+    // Nothing waits any more, so nobody is asked.
+    const none = await shop.cli(everything);
+    expect([none.exit, none.out]).toEqual([0, expect.stringContaining("It was not waiting")]);
   });
 
   it("does not look free when nobody knows the price", async () => {
