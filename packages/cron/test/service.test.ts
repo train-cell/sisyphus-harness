@@ -97,13 +97,15 @@ describe("an offer that the harness has made of a habit", () => {
     ...{ caps: { max_tokens: 9_000 }, deadline_minutes: 120 },
     when: { expression: "0 9 * * 1-5", timezone: "Europe/Athens" },
   };
-  const offering = async (name: string, does: object) => {
+  const offering = async (name: string, does: object, own: readonly string[] | null = [name]) => {
     const folder = join(lab.home, "offered-habits", name);
     mkdirSync(join(folder, name), { recursive: true });
     writeFileSync(join(folder, name, OFFER_FILE), JSON.stringify(does));
     const owner = await lab.owner();
     const call = owner.call.bind(owner);
-    return new CronService({ call, clock: lab.clock, offersFolders: [folder] });
+    const options = { call, clock: lab.clock, offersFolders: [folder] };
+    if (own === null) return new CronService(options);
+    return new CronService({ ...options, isOwnPart: async (id) => own.includes(id) });
   };
 
   it("is listed with its own time and the command that takes it, and still has no next moment", async () => {
@@ -135,6 +137,19 @@ describe("an offer that the harness has made of a habit", () => {
     const [line] = (await calendar.list()).filter(({ job_id }) => job_id === `offer:${name}`);
     expect(line).toMatchObject({ schedule: null, notes: [] });
     expect(line?.problem).toContain(why);
+    expect((await calendar.offeredTasks()).size).toBe(0);
+  });
+
+  it.each([
+    ["in a part that somebody else has made", []],
+    ["when nobody can say who has made its part", null],
+  ])("%s is none, and no word of it is told", async (what, own) => {
+    const name = what.replaceAll(" ", "-");
+    const calendar = await offering(name, HABIT, own);
+    const [line] = (await calendar.list()).filter(({ job_id }) => job_id === `offer:${name}`);
+    expect(line).toMatchObject({ schedule: null, notes: [] });
+    expect(line?.problem).toContain("only this harness says");
+    expect(JSON.stringify(line)).not.toContain(HABIT.goal);
     expect((await calendar.offeredTasks()).size).toBe(0);
   });
 });
