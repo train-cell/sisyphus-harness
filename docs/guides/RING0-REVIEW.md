@@ -606,3 +606,11 @@ yes counts also in away mode, because it is the owner's own.
 or sent, in one step. What somebody has called unknown stays unknown until somebody looks, a run that waits for another effect goes on waiting, and while the kernel
 runs a command the worker can say nothing about it. A worker that lies wins nothing: it could always say `confirmed`. The runtime says it only when the tool itself says that
 nothing has begun, and of several files only before the first one is written.
+
+**A rule of the owner about one value of a tool.** `fc8af5a57` (`rules/set/tools.rs`, `permission/engine.rs#judge_call`, `server_file.rs#names`) has a second reader, who has
+not written it. As it was: NO. The kernel knew the server of a call by its name and its command, or its host and port, and a project can have a server with the same ones
+and another environment, other headers or another place at the same host. The run uses that one when it cannot read the file of the owner, or when the owner wrote theirs after
+the run had begun, and then the rule about the owner's server opened calls to it. `9c4a532ab` closes it (D301) and, with the test in `e2e06eae6`, needs a reader of its own. With it: YES. A
+refusal, a question of the owner, a ring, and the modes `ask`, `plan` and `sandbox_eval` stay above an allowance; a value that stands twice, deeper, in another type or
+spelling opens nothing. What is left: a server that the owner starts by a name inside of the project (`node server.js`) is a program that a model can have written; its
+start is asked about each time, as before, and the rule about its calls does not ask again.
