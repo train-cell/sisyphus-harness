@@ -113,6 +113,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `learn off` | switches the two learning flags off and nothing else. What you have said yes to stays, and undo takes it back |
 | `learn FOCUS...` | keeps a lesson from the last correction of the conversation, or from the words of FOCUS. It is only proposed |
 | `learn yes ARTIFACT DIGEST` | says yes to a proposed lesson, so that it counts from the next run on |
+| `learn show TITLE...` | you show a workflow once, change the list of its steps, and say yes to the text that is kept as a skill (below) |
 | `away` | whether this computer is kept awake while you are not here, until when, and what the battery says ([AWAY.md](AWAY.md)) |
 | `away on` | keeps it awake: `--until 18:30` or `--until 3h`, `--reason TEXT`. It ends by itself, also below 20 % of battery, and gives no right to anything |
 | `away off` | you are back |
@@ -1815,6 +1816,7 @@ off  orchestration.external …
 | `backend.docker` | a run can ask for a command in a container that you have stored. You are asked about every single one ([BACKENDS](BACKENDS.md)) |
 | `backend.ssh` | the same on another computer that you have stored. There a command can do what its user can do |
 | `browser.enabled` | gives the model the tool `browser`: it opens a web page, reads it and takes a picture of it. You are asked about each host, so only a run at which you sit has it ([BROWSER.md](BROWSER.md)) |
+| `record.screen` | lets `learn show` record what you click on this Mac, while you show a workflow ([below](#show-it-once)). It begins only with that command, and a red sign stands on the screen |
 | `tools.web` | gives the model the tool `web`: it reads a web page as text without a browser, and searches with the service that you have written down. You are asked about each host, so only a run at which you sit has it ([WEB.md](WEB.md)) |
 | `context.background_compaction` | writes the summary beside the conversation, so that you do not wait for it. You can type meanwhile |
 | `context.compaction` | makes room early, at the part of the window that the profile of the model names. Without it the conversation is shortened only when the window is full. When nothing in it can be made shorter, the run ends before the request and says so |
@@ -1927,6 +1929,31 @@ A proposal prints its own command: `sisyphus learn yes ARTIFACT DIGEST`. In the 
 - **When there is no try.** A project without a commit has nothing to copy. When the computer has no room, or the budget of the day or the month is used up,
   the try does not begin and you read why, at once. `learn` with the same words tries again later. A lesson about a git command that writes, such as
   `git commit`, cannot be shown to help, because no command of a run can write in `.git`.
+
+### Show it once
+
+What you do again and again on this computer you can show once. You get a list of the steps, change it, and say yes to the text that is kept.
+
+<!-- check: help it needs a person at a terminal, and the recording of the screen -->
+```bash
+sisyphus flags set record.screen on
+sisyphus learn show "Export the weekly report" --input Week
+sisyphus learn show --from events.jsonl     # from a file with events: no screen is looked at
+```
+
+- **The recording is off until you switch it on**, and it begins only at a terminal where you are. While it goes on, a red sign stands on the screen, and the
+  Escape key ends it. It is for macOS alone, which asks you for a permission of its own. **Nobody has tried it on a real screen yet**: the tests play the events
+  from files. What to look at first is in [its README](../../packages/runtime/src/record/README.md).
+- **What is kept** are the names of what you click, and never a picture. Passwords, codes, payments, banks, private windows and what you type are not kept. Only
+  what goes into a field that you have named with `--input` is.
+- **You change the list by its numbers**: `3 TEXT` says step 3 in other words, `-3` takes it out, `3 > 1` moves it, `+3 TEXT` adds one after it, `3 = {name}` makes
+  what is typed there another one each time, `end TEXT` says how the end is seen. `?` shows all of them.
+- **You see the whole text before your yes**, letter by letter, and exactly that is stored. After a no nothing is left.
+- **The events go with your decision**, and after 24 hours at the latest: with the next command that you use, or while `daemon` runs. When you leave before you
+  have decided, `sisyphus learn show --go-on ID` goes on in that time.
+- **The skill then waits, and is in no use.** Nothing compares a workflow that was shown with and without its skill yet, so no assistant reads it. The command
+  says where its text lies.
+- Without a person at the terminal you get the list, exit code 3, and nothing is kept.
 
 ## What the harness changes in itself
 
