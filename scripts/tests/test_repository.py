@@ -76,6 +76,19 @@ def test_a_run_of_the_tests_names_what_failed_and_what_did_not_run(tmp_path: Pat
     assert re.search(r"^SKIPPED .*no such thing$", said, re.M), said
 
 
+def test_only_a_computer_of_github_asks_for_a_kernel_of_a_release() -> None:
+    """Such a kernel writes into the keychain of whoever starts it. So no script of ours asks for
+    the two tests that build one, and whoever leaves them out reads it."""
+    switch = "HARNESS_RELEASE_KERNEL"
+    workflow = text_of(".github/workflows/ci.yml")
+    step = workflow[workflow.index("- name: Check\n") : workflow.index("- name: Keep the logs")]
+    assert workflow.count(switch) == step.count(f"{switch}: build\n") == 1
+    asked = ["git", "-C", str(REPO), "grep", "-l", switch, "--", ".", ":!docs"]
+    named = subprocess.run(asked, check=True, capture_output=True, text=True).stdout.split()
+    own = "scripts/tests/test_repository.py"
+    assert named == [".github/workflows/ci.yml", "packaging/tests/test_release.py", own]
+
+
 def test_the_check_on_windows_begins_by_hand_and_needs_nothing_new() -> None:
     """A private repository pays for these computers, and `ci.yml` has every action already."""
     windows, main = (text_of(f".github/workflows/{name}.yml") for name in ("windows", "ci"))
