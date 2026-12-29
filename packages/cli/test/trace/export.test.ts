@@ -30,7 +30,8 @@ beforeAll(async () => {
   sendTo(collector.url);
   // The whole run works with the address set.
   const done = await shop.cli(["run", `Γράψε το ${GREEK_MARK} και ${ENGLISH_MARK}`]);
-  expect(done.exit, done.err).toBe(0);
+  // Nobody says yes to its file, so somebody is needed (D219). The trace is there all the same.
+  expect(done.exit, done.err).toBe(3);
   alone = collector.connections();
 });
 beforeEach(() => {
