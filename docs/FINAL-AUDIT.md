@@ -175,6 +175,8 @@ None of the following loses work, and none of them allows something that needs a
 | The money of a plugin is always "unknown", also when the prices of the models are written down | The sum is written and tested, and nothing hands it a price. The nightly review would have to give it the price of the model that worked |
 | A skill that the distillation has found lies in a folder, and the person has to carry it into a project by hand | No command brings `proposal.json` to the gate. It needs one that hands it over with its origin |
 | Nobody can start one of the experiments E1 to E5 with a real model | The program knows played models only (`python/harness_experiments/run.py`). It needs a command with a budget and the yes of the person |
+| A tool pack that the harness has grown cannot be given to somebody else: `plugin bundle` says that its files cannot be read, and they can | The `organ.json` that the harness writes lists no files, and the look at a version in use wants one (`packages/cli/src/plugins/standing.ts`) |
+| A critic that is a model away from this computer reads the words of the request behind a grown job, also when every run had kept them here. [EVOLVE.md](guides/EVOLVE.md) says it | Which model is the critic is a choice of the person. Nothing asks once more |
 | On the disk of a Mac `s.md` and `ſ.md` (the old long s) are one file, and the store takes them for two. The ring of a plugin does not change by it. This was read and not tried | `fold_key` (`crates/harness-store/src/names.rs`, Ring 0) writes small letters and does not fold further. It needs the folding of the disk |
 
 ## What nobody has looked at
