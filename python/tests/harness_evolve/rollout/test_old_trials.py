@@ -1,0 +1,183 @@
+"""Trials that are open for longer than thirty days (plan §10.6). So long the kernel knows a command
+again. After that it neither makes the reservation of the trial a second time nor says what the
+first one was. The kernel, its ledger and its store are the real ones, on a moved clock."""
+
+from __future__ import annotations
+
+import json
+import signal
+import sqlite3
+import subprocess
+import sys
+import textwrap
+from collections.abc import Iterator
+from dataclasses import dataclass
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from harness_evolve.economics.amounts import Amount
+from harness_evolve.propose.part import POLICY, part_of
+from harness_evolve.propose.proposal import Searched
+from harness_evolve.propose.standing import switches_id
+from tests.harness_evolve.observe.evolve_support import Json
+from tests.harness_evolve.propose.propose_support import Desk, a_case, held_tokens, runs_of
+from tests.harness_evolve.propose.test_search_left import MODEL, Stopped, a_question
+from tests.harness_evolve.rollout.rollout_support import GOOD, RULE, Road, a_road
+from tests.harness_evolve.rollout.test_drift import CHECKS, PAIRS, PYTHON_FOLDER, Course, course
+from tests.harness_memory.memory_support import PATIENCE_S
+
+__all__ = ["course"]
+DAY_MS = 24 * 60 * 60 * 1000
+# One day more than the kernel remembers a command (`harness-ledger`, `retention.rs`).
+FORGOTTEN = 31
+
+
+@dataclass
+class Later:
+    """The clocks of the kernel and of the engine, moved together."""
+
+    road: Road
+    file: Path
+    day: int = 0
+
+    @property
+    def desk(self) -> Desk:
+        return self.road.desk
+
+    def days(self, number: int) -> None:
+        self.day += number
+        for clock in (self.desk.clock, self.desk.work.clock):
+            clock.advance(timedelta(days=number))
+        self.file.write_text(str(self.day * DAY_MS))
+
+    def begins_anew(self) -> None:
+        """The computer goes off and on. At its start the kernel forgets the old commands. It does
+        so once a day too, when nobody asks anything."""
+        assert self._remembered() > 0
+        with self.desk.work.lab.stopped():
+            pass
+        assert self._remembered() == 0
+
+    def _remembered(self) -> int:
+        [[number]] = self.ledger("SELECT count(*) FROM commands WHERE command_id LIKE 'distill-%'")
+        return int(number)
+
+    def booked(self) -> list[tuple[str, int]]:
+        """Every reservation of the engine and what became of it."""
+        rows = self.ledger("SELECT kind, tokens FROM budget_entries WHERE run_id LIKE 'evolve-%'")
+        return [(str(kind), int(tokens)) for kind, tokens in rows]
+
+    def ledger(self, sql: str) -> list[Any]:
+        path = self.desk.home / "state" / "ledger.sqlite"
+        with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as ledger:
+            return ledger.execute(sql).fetchall()
+
+    def held_in_the_month(self) -> int:
+        ask: Json = {"provider_id": "unknown", "tokens_high": 0, "cost_usd_high": 0}
+        month = self.desk.owner.call("guards.owner_budget", ask)["month"]
+        return int(month["reserved_tokens"] + month["uncertain_tokens"])
+
+
+@pytest.fixture
+def later(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Later]:
+    file = tmp_path / "clock"
+    file.write_text("0")
+    # A debug build of the kernel moves its clock by the number in this file.
+    monkeypatch.setenv("HARNESS_CLOCK", str(file))
+    for road in a_road():
+        road.desk.switches(True, True)
+        yield Later(road, file)
+
+
+@pytest.mark.parametrize("stands", ["awaiting_approval", "canary"])
+def test_a_trial_that_the_kernel_has_forgotten_ends_and_nothing_is_booked_twice(
+    later: Later, stands: str
+) -> None:
+    road, desk = later.road, later.desk
+    made = road.proposed()
+    whole = held_tokens(desk)[0]
+    road.decided(made)
+    road.way()
+    later.days(10)
+    if stands == "canary":
+        road.yes(made)
+        road.session(lambda _: GOOD)
+        road.way()
+        road.watched()
+        road.way()
+    later.days(FORGOTTEN - 10)
+    later.begins_anew()
+
+    [step] = road.way()
+    assert (step.status, step.held) == (stands, None)
+    assert set(runs_of(desk).values()) == {"accepted"}, "it goes on, and its trial is still open"
+
+    if stands == "canary":
+        road.tried(made)
+        [step] = road.way()
+        assert step.status == "promoted"
+    else:
+        no: Json = {"candidate_id": made.candidate_id, "reason": "δεν το θέλω"}
+        desk.owner.call("promotion.reject", no)
+        assert road.way() == []
+    assert set(runs_of(desk).values()) == {"cancelled"}
+    # Nobody can give the rest back, so all of it stays booked, once, in the month in which it was
+    # set aside. This month has all of its money.
+    assert later.booked() == [("uncertain", whole)]
+    assert (held_tokens(desk), later.held_in_the_month()) == ((0, 0), 0)
+
+    # The next step of the way and the next change find nothing that stands in their way.
+    assert road.way() == []
+    assert road.proposed(RULE, a_case("wrong_tool")).candidate_id != made.candidate_id
+
+
+def test_a_search_that_the_kernel_has_forgotten_ends_too(later: Later) -> None:
+    """It has two reservations: what it may use itself, and the comparison after it."""
+    desk = later.desk
+    case, most = a_question(desk), Amount.of(None, 1_000_000, 0.0)
+    part = part_of(desk.system, desk.home, switches_id(MODEL), POLICY)
+
+    def stops(_: str) -> Searched:
+        raise Stopped
+
+    with pytest.raises(Stopped):
+        desk.proposer().search(case, part, most, stops, is_free=True, is_only_told=False)
+    booked = later.booked()
+    assert len(booked) == 2 and (1_000_000 in dict(map(reversed, booked)))  # type: ignore[arg-type]
+    later.days(FORGOTTEN)
+    later.begins_anew()
+
+    desk.proposer().tidy()
+
+    assert set(runs_of(desk).values()) == {"cancelled"}
+    assert sorted(later.booked()) == sorted(("uncertain", tokens) for _, tokens in booked)
+    assert (held_tokens(desk), later.held_in_the_month()) == ((0, 0), 0)
+
+
+def test_a_comparison_of_a_month_that_the_kernel_has_forgotten_ends_too(
+    course: Course, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    road = course.road
+    suites = json.dumps([*map(str, course.open_suites)])
+    given = (str(road.desk.home), json.dumps(course.arm()), suites, str(PAIRS))
+    done = subprocess.run(
+        [sys.executable, "-c", textwrap.dedent(CHECKS), *given, "arena.register_experiment",
+         "before"],
+        cwd=PYTHON_FOLDER, capture_output=True, text=True, check=False, timeout=PATIENCE_S,
+    )  # fmt: skip
+    assert done.returncode == -signal.SIGKILL, done.stderr
+    assert held_tokens(road.desk)[0] > 0
+    later = Later(road, tmp_path / "clock")
+    monkeypatch.setenv("HARNESS_CLOCK", str(later.file))
+    later.days(FORGOTTEN)
+    later.begins_anew()
+
+    # Other versions are live by now, so nobody goes on with it.
+    undo: Json = {"candidate_id": course.made.candidate_id, "reason": "δεν το θέλω"}
+    road.desk.owner.call("promotion.roll_back", undo)
+
+    assert course.check()["due"] is None
+    assert course.runs() == {"cancelled"}
+    assert held_tokens(road.desk) == (0, 0)
