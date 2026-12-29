@@ -2,9 +2,9 @@
  * The answers to the commands of H15 that the kernel can give today (plan H15, function 6). Each answer is built from what the kernel says
  * at the time it is asked. A command that is not connected yet says so, in the language of the message, and does nothing.
  */
-import type { KernelClient } from "@harness/protocol";
+import { BRAND, type KernelClient } from "@harness/protocol";
 import { GatewayError } from "../core/errors.ts";
-import { COMMAND_NAMES, type Command } from "./commands.ts";
+import { COMMAND_NAMES, type Command, slashRowOf } from "./commands.ts";
 import type { MemoryPort } from "./memory.ts";
 import { type Language, say } from "./words.ts";
 
@@ -14,8 +14,42 @@ async function waitingApprovals(kernel: KernelClient): Promise<number> {
   return questions.length;
 }
 
+/** One model that the owner has set up, by its name `provider/model`. */
+export interface OwnModel {
+  readonly model_id: string;
+  /** The model of a task that names none. */
+  readonly isUsual: boolean;
+}
+
+/** The models that the owner has set up on the computer. Null: their file cannot be read. */
+export type ModelsPort = () => Promise<readonly OwnModel[] | null>;
+
+/** The names of the models for a reader: those of the owner's file, then the profiles of the kernel for other models. Null: the file cannot be read. */
+async function modelNames(
+  kernel: KernelClient,
+  language: Language,
+  port: ModelsPort | undefined,
+): Promise<readonly string[] | null> {
+  const own = port === undefined ? [] : await port();
+  if (own === null) return null;
+  const { items } = await kernel.call("profiles.list", {});
+  const names = new Set(own.map(({ model_id }) => model_id));
+  return [
+    ...own.map(({ model_id, isUsual }) =>
+      isUsual ? `${model_id} (${say("model_usual", language)})` : model_id,
+    ),
+    ...items
+      .filter(({ model_id }) => !names.has(model_id))
+      .map(({ model_id, status }) => `${model_id} (${status})`),
+  ];
+}
+
 /** `/status`: the connections, the memory and the load of the machine, the disk, the sessions, the models and the questions that wait. */
-export async function statusText(kernel: KernelClient, language: Language): Promise<string> {
+export async function statusText(
+  kernel: KernelClient,
+  language: Language,
+  port?: ModelsPort,
+): Promise<string> {
   const resources = await kernel.call("kernel.resource_status", {});
   const { machine } = resources;
   const disk =
@@ -30,9 +64,9 @@ export async function statusText(kernel: KernelClient, language: Language): Prom
     machine.load_per_core === null
       ? say("disk_unknown", language)
       : machine.load_per_core.toFixed(2);
-  // The sessions are the kernel's own list, up to 500; the models are the profiles that are set up.
+  // The sessions are the kernel's own list, up to 500.
   const { sessions } = await kernel.call("ledger.session_list", { limit: 500 });
-  const { items } = await kernel.call("profiles.list", {});
+  const models = await modelNames(kernel, language, port);
   return say("status_line", language, {
     clients: String(resources.clients),
     max: String(resources.max_clients),
@@ -40,7 +74,7 @@ export async function statusText(kernel: KernelClient, language: Language): Prom
     load,
     disk,
     sessions: String(sessions.length),
-    models: String(items.length),
+    models: models === null ? say("disk_unknown", language) : String(models.length),
     approvals: String(await waitingApprovals(kernel)),
   });
 }
@@ -60,18 +94,20 @@ export interface CallsPort {
   readonly nowMs: number;
 }
 
-/** `/models`: the model profiles that are set up, with their status, and how fast each model was that has worked lately (plan §13, function 6). */
+/** `/models`: the models that are set up, which one works when a task names none, and how fast each was that has worked lately (plan §13, function 6). */
 export async function modelsText(
   kernel: KernelClient,
   language: Language,
   port?: CallsPort,
+  own?: ModelsPort,
 ): Promise<string> {
-  const { items } = await kernel.call("profiles.list", {});
-  const names = items.map((item) => `${item.model_id} (${item.status})`).join(", ");
+  const names = await modelNames(kernel, language, own);
   const line =
-    items.length === 0
-      ? say("no_models", language)
-      : say("models_line", language, { models: names });
+    names === null
+      ? say("models_unreadable", language, { command: `${BRAND.command} models` })
+      : names.length === 0
+        ? say("no_models", language)
+        : say("models_line", language, { models: names.join(", ") });
   if (port === undefined) return line;
   const calls = await port.calls();
   if (calls === null) return `${line}\n${say("models_speed_later", language)}`;
@@ -166,6 +202,16 @@ export function helpText(language: Language): string {
   return [say("help_title", language), ...rows, say("help_other", language)].join("\n");
 }
 
+/** The answer to a slash that is no command. When only what stands behind the name is wrong, it says how the command is written and what it does. */
+export function unknownText(text: string, language: Language): string {
+  const row = slashRowOf(text);
+  const unknown = say("unknown_command", language);
+  if (row === undefined) return unknown;
+  const how = language === "en" ? row.english : row.greek;
+  const what = say(`help_${row.command}` as const, language);
+  return `${unknown}\n${say("command_use", language, { how, what })}`;
+}
+
 /**
  * The answer to one command. The memory commands need the memory program and the project of the chat; without them they say that the
  * command is not connected. The commands that need a run or a voice are not connected yet, and they say so.
@@ -181,12 +227,13 @@ export async function answerCommand(
     readonly names: readonly string[];
   },
   calls?: CallsPort,
+  models?: ModelsPort,
 ): Promise<string> {
   switch (command.kind) {
     case "status":
-      return statusText(kernel, language);
+      return statusText(kernel, language, models);
     case "models":
-      return modelsText(kernel, language, calls);
+      return modelsText(kernel, language, calls, models);
     case "help":
       return helpText(language);
     case "unknown_slash":
