@@ -274,13 +274,17 @@ Off ends no trial that has begun in real conversations. The answer names it, and
   },
 };
 
+/** So many of the changes that failed are named before the question. */
+const NEWEST_BAD = 5;
+
 export const evolveRelease: Command = {
   name: "evolve release",
   places: ["MODEL"],
-  options: {},
+  options: YES,
   summary: "let a model change the harness again after three bad changes",
   help: `MODEL is PROVIDER/MODEL as ${BRAND.command} evolve shows it, or "all" for the stop that holds every model.
-A model that is stopped for itself has to be named.`,
+A model that is stopped for itself has to be named.
+${YES_HELP}`,
   async run(invocation) {
     const { given, output, kernel, look } = invocation;
     const words = wordsFor(invocation);
@@ -291,13 +295,30 @@ A model that is stopped for itself has to be named.`,
     const model =
       typed === "all" ? null : { provider_id: typed.slice(0, at), model_id: typed.slice(at + 1) };
     const owner = await kernel.owner();
-    const done = await owner.call("ability.release_brake", { command_id: randomUUID(), model });
-    const who = typed === "all" ? words.everybody : typed;
+    const who = model === null ? words.everybody : oneLine(typed, 200);
+    const { everybody, models } = await owner.call("ability.brake", {});
+    const row =
+      model === null
+        ? everybody
+        : models.find(
+            (one) => one.provider_id === model.provider_id && one.model_id === model.model_id,
+          )?.row;
+    let released = false;
+    // The count begins anew also for one that is not stopped yet, so that needs a yes too. Where nothing has failed, there is nothing to ask.
+    if (row !== undefined && row.failed > 0) {
+      const state = row.holds ? words.brakeHolds : words.notYetHeld;
+      const newest = row.candidates.slice(0, NEWEST_BAD).map(shortChange).join(", ");
+      const lines = [`! ${state(who, row.failed)}`, words.newestBad(newest), words.countNoMore];
+      const shown = lines.map((line) => wrapped(line, look.width)).join("\n");
+      await mustAgree(invocation, shown, words.askRelease, words);
+      const wish = { command_id: randomUUID(), model };
+      ({ released } = await owner.call("ability.release_brake", wish));
+    }
     const seen = await statusOf(owner);
     // Another one may still be stopped, so the whole state comes with it.
-    output.result({ ...done, ...seen }, () =>
+    output.result({ released, ...seen }, () =>
       [
-        done.released ? look.good(words.released(who)) : words.notHeld(who),
+        released ? look.good(words.released(who)) : words.notHeld(who),
         statusText(seen, languageOf(invocation.io.env), look),
       ].join("\n\n"),
     );

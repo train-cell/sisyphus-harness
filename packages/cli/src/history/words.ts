@@ -182,6 +182,12 @@ const EN = {
   needsSeal: "on, and it still asks you: Ring 0 is not sealed",
   broken: "off: the file with the switches cannot be read",
   brakeHolds: (who: string, failed: number) => `Stopped after ${failed} bad changes: ${who}`,
+  notYetHeld: (who: string, failed: number) =>
+    `Not stopped, after ${failed === 1 ? "1 bad change" : `${failed} bad changes`}: ${who}`,
+  newestBad: (ids: string) =>
+    `The newest of them: ${ids}. To look at one: ${run} evolve show CHANGE`,
+  countNoMore: "With your yes these count no more for the stop. None of them comes back.",
+  askRelease: "Let it go on?",
   everybody: "every model",
   brakeFree: "No model is stopped.",
   release: `let it go on: ${run} evolve release MODEL, or all`,
@@ -404,6 +410,11 @@ const EL: Words = {
   needsSeal: "ναι, αλλά σε ρωτά ακόμη: δεν έχει σφραγιστεί το Ring 0",
   broken: "όχι: δεν διαβάζεται το αρχείο με τους διακόπτες",
   brakeHolds: (who, failed) => `Σταμάτησε μετά από ${failed} κακές αλλαγές: ${who}`,
+  notYetHeld: (who, failed) =>
+    `Δεν έχει σταματήσει, μετά από ${failed === 1 ? "1 κακή αλλαγή" : `${failed} κακές αλλαγές`}: ${who}`,
+  newestBad: (ids) => `Οι πιο πρόσφατες: ${ids}. Για να δεις μία: ${run} evolve show CHANGE`,
+  countNoMore: "Με το ναι σου δεν μετρούν πια για το σταμάτημα. Καμία από αυτές δεν επιστρέφει.",
+  askRelease: "Να συνεχίσει;",
   everybody: "κάθε μοντέλο",
   brakeFree: "Κανένα μοντέλο δεν έχει σταματήσει.",
   release: `να συνεχίσει: ${run} evolve release MODEL ή all`,
