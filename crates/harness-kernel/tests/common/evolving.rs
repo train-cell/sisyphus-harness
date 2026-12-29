@@ -128,6 +128,7 @@ impl Lab {
     }
 
     /// Starts the kernel again, after a stop or a kill.
+    #[track_caller]
     pub fn again(&mut self, env: &[(&str, &str)]) {
         self.kernel.stop();
         self.kernel = begin(&self.home, &self.program, env);
@@ -730,7 +731,11 @@ impl Lab {
         assert_proof(&marker, point, self.kernel.child.id());
     }
 
+    /// Starts the next kernel when the killed one is gone, and not when its last caller has heard that. The system closes the files of a killed
+    /// program one after the other, the newest first, so for a moment the old socket still takes connections, as if the next kernel were there.
+    #[track_caller]
     pub fn next_kernel(&mut self) {
+        wait_death(&mut self.kernel);
         self.kernel = begin(&self.home, &self.program, &[]);
         (self.system, self.owner) = (self.home.system(), self.home.owner());
     }

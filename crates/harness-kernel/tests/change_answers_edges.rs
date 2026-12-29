@@ -83,8 +83,7 @@ fn hello(token: &str) -> Value {
         "capabilities": ["kernel"], "session_token": token})
 }
 
-/// The device comes in and answers. False when the kernel has died before one of its replies. It also writes what nobody has asked for, so on a
-/// busy computer it can be gone before the device comes.
+/// The device comes in and answers. False when the kernel has died before one of its replies, or before the device came.
 fn is_answered(lab: &Lab, token: &str, answer: &Value) -> bool {
     let Some(mut client) = Client::try_connect(&lab.home.socket()) else {
         return false;
