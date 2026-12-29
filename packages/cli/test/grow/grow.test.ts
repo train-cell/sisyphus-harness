@@ -82,7 +82,7 @@ describe("grow", () => {
 
   it("asks no model that has not shown what it can", async () => {
     const said = await shop.cli(["grow", "sum", "my", "receipts", "--writer", writer]);
-    expect(said.exit, said.err).toBe(0);
+    expect(said.exit, said.err).toBe(6);
     expect(said.out).toContain("Nothing was made: small may not write a tool yet");
     expect(existsSync(asked)).toBe(false);
   });

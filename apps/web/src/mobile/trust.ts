@@ -7,7 +7,8 @@
  */
 import { useEffect, useState } from "react";
 
-const WORKER = "./sw.js";
+/** By its whole path: the page answers at `/m` too, and from there `./sw.js` would be another file, so that nobody would hear of the certificate. */
+const WORKER = `${import.meta.env.BASE_URL}sw.js`;
 
 // Where the browser checks script addresses, the address comes from the one policy the page allows, which returns the same address and
 // nothing else. Some browsers have no trusted types; the page then takes the plain address.

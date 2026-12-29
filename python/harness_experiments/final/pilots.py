@@ -16,10 +16,9 @@ from typing import Any
 
 from harness_eval.report import markdown as md
 
-from harness_experiments.core.cases import load_cases
+from harness_experiments.core.cases import B3, load_cases
 from harness_experiments.core.page import FORMAT as CORE_FORMAT
 from harness_experiments.core.page import NAMES as CORE_NAMES
-from harness_experiments.core.summary import B3
 from harness_experiments.errors import ExperimentError
 from harness_experiments.final.errors import FinalError
 from harness_experiments.pilot.page import load_stored

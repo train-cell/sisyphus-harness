@@ -237,6 +237,8 @@ describe("the events that a phone follows", () => {
     await status({ phase: "attached", ...attached });
     await status({ phase: "near_limit", limit: "day", percent: 71, spent: 7.25, most: 4_321 });
     await status({ phase: "waits_for_turn", below: "run-of-agent", asked_by: "HIDDEN-title" });
+    await status({ phase: "waits_for_turn", loaded: ["chat:30b"], server: "HIDDEN-server" });
+    await status({ phase: "puts_out", model: "HIDDEN-model", loaded: ["chat:7b"] });
     const far = { turn: 1, call: "c", tool: "mcp__demo__far", done: 4, of: 10 };
     await status({ phase: "call_progress", ...far, text: "HIDDEN-folder" });
     await worker.event({
@@ -284,6 +286,9 @@ describe("the events that a phone follows", () => {
         expect(text).toMatch(/"limit":"day","percent":71|"percent":71,"limit":"day"/);
         // An agent of the run waits for its turn, and not the run itself.
         expect(text).toContain('"below":"run-of-agent"');
+        // Which models are in memory, as its page of the computer says it too.
+        expect(text).toContain('"loaded":["chat:30b"]');
+        expect(text).toContain('"loaded":["chat:7b"]');
         expect(text).toContain('"terminal_state":"cancelled"');
       }
     }

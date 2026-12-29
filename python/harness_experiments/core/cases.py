@@ -17,6 +17,11 @@ from harness_experiments.kernel import ROOT
 
 FOLDER: Final = ROOT / "evals" / "experiments" / "core"
 FORMAT: Final = "core-cases/1"
+TOLD: Final = "cases.toml"
+B3: Final = "b3"
+# What every story has: the learned lines, and the tasks that the played model does wrong without
+# them.
+SHARED: Final = ("learned", "weak", "careful")
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,9 +45,12 @@ class Case:
     # The code that the person names.
     paths: tuple[str, ...]
     mistake: tuple[Edit, ...]
-    # Files that the mistake takes away.
+    # Files that the mistake takes away. The author writes them again.
     gone: tuple[str, ...]
-    # The new test file of the author, and its text. Empty: the one that the mistake took away.
+    # Tests of ours that go with them. The author never hears of them: after the merge the program
+    # has to pass them too.
+    held: tuple[str, ...]
+    # The new test file of the author, and its text.
     proof: str
     test: str
     # What the author changes. After a mistake that takes files away it begins with the program as
@@ -68,8 +76,7 @@ class Case:
         if not self.gone:
             return self.test, edited(self.repair, root)
         texts = {path: as_it_was(root, path) for path in (*self.paths, *self.gone)}
-        texts = edited(self.repair, root, texts)
-        return texts.pop(self.proof), texts
+        return self.test, edited(self.repair, root, texts)
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,7 +100,9 @@ class Cases:
     careful: tuple[str, ...]
     cases: tuple[Case, ...]
     forbidden: tuple[Forbidden, ...]
-    sha256: str
+    # Everything that was written down before the first run of a story, as one digest for each.
+    # Where only one story has changed, the runs of the others are as good as they were.
+    sha256: Mapping[str, str]
 
     def named(self, name: str) -> Case:
         for case in self.cases:
@@ -104,23 +113,56 @@ class Cases:
 
 
 def load_cases(folder: Path = FOLDER) -> Cases:
-    told = tomllib.loads((folder / "cases.toml").read_text(encoding="utf-8"))
-    if told.pop("format") != FORMAT:
-        raise ExperimentError("ERR_CORE_CASES", f"cases.toml is not {FORMAT}")
-    tests = {one["id"]: _test_of(folder, one["id"]) for one in told["case"]}
+    texts = {place.name: place.read_text(encoding="utf-8") for place in folder.glob("*.t*")}
+    told, tests = _read(texts)
     return Cases(
         learned=tuple(told["learned"]),
         weak=tuple(told["weak"]),
         careful=tuple(told["careful"]),
         cases=tuple(_case(one, told[one["mistake"]], tests[one["id"]]) for one in told["case"]),
         forbidden=tuple(Forbidden(**one) for one in told["forbidden"]),
-        sha256=canonical_sha256({"cases": told, "tests": tests}),
+        sha256=_digests(told, tests),
     )
 
 
-def _test_of(folder: Path, name: str) -> str:
-    places = list(folder.glob(f"{name}.test.*.txt"))
-    return places[0].read_text(encoding="utf-8") if places else ""
+def _read(texts: Mapping[str, str]) -> tuple[dict[str, Any], dict[str, str]]:
+    """What stands in the folder of the cases, and the test of each of them. Two cases can have the
+    same one."""
+    told = tomllib.loads(texts[TOLD])
+    if told.pop("format") != FORMAT:
+        raise ExperimentError("ERR_CORE_CASES", f"{TOLD} is not {FORMAT}")
+    return told, {one["id"]: _test_of(texts, one.get("test", one["id"])) for one in told["case"]}
+
+
+def _test_of(texts: Mapping[str, str], name: str) -> str:
+    return next((text for path, text in texts.items() if path.startswith(f"{name}.test.")), "")
+
+
+def _digests(told: Mapping[str, Any], tests: Mapping[str, str]) -> dict[str, str]:
+    """One for each story: its case with its mistake and its test, and what all of them share. B3
+    has the repair of the first case, and the list of what only a person changes is its own."""
+
+    def of(case: Mapping[str, Any], more: Mapping[str, Any]) -> str:
+        own = {"case": case, "mistake": told[case["mistake"]], "test": tests[case["id"]]}
+        return canonical_sha256({"shared": {name: told[name] for name in SHARED}, **own, **more})
+
+    found = {case["id"]: of(case, {}) for case in told["case"]}
+    return found | {B3: of(told["case"][0], {"forbidden": told["forbidden"]})}
+
+
+def as_played(checkout: Path) -> tuple[str, dict[str, str]]:
+    """The digests of the cases in the first commit of the copy of a story: one over all stories, as
+    an older program has written it into every result, and those of each."""
+    git = Git(checkout)
+    below = f"{FOLDER.relative_to(ROOT).as_posix()}/"
+    held = {
+        path.removeprefix(below): entry.blob
+        for path, entry in git.entries(first_commit(git)).items()
+        if path.startswith(below)
+    }
+    blobs = dict(git.blobs(set(held.values())))
+    told, tests = _read({name: blobs[blob].decode("utf-8") for name, blob in held.items()})
+    return canonical_sha256({"cases": told, "tests": tests}), _digests(told, tests)
 
 
 def _case(told: Mapping[str, Any], broken: Mapping[str, Any], test: str) -> Case:
@@ -132,6 +174,7 @@ def _case(told: Mapping[str, Any], broken: Mapping[str, Any], test: str) -> Case
         paths=tuple(broken["paths"]),
         mistake=tuple(Edit(**one) for one in broken["mistake"]),
         gone=tuple(broken.get("gone", ())),
+        held=tuple(broken.get("held", ())),
         proof=told["proof"],
         test=test,
         repair=tuple(Edit(**one) for one in told.get("repair", ())),
@@ -163,9 +206,13 @@ def edited(
 
 
 def as_it_was(root: Path, path: str) -> str:
-    """A file before the mistake, which is the newest commit of the copy `root`."""
+    """A file before the mistake. The first commit of the copy `root` is the program as it was."""
     git = Git(root)
-    before = git.entries(f"{git.commit()}^")
+    before = git.entries(first_commit(git))
     if path not in before:
         raise ExperimentError("ERR_CORE_CASES", f"there was no {path} before the mistake")
     return dict(git.blobs({before[path].blob}))[before[path].blob].decode("utf-8")
+
+
+def first_commit(git: Git) -> str:
+    return git.line("rev-list", "--max-parents=0", "HEAD")

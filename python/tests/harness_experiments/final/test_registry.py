@@ -150,9 +150,9 @@ def test_check_complete_names_everything_that_is_missing(tree: Path) -> None:
     )
     assert done.returncode == 1
     line = next(line for line in done.stderr.splitlines() if "ERR_FINAL_INCOMPLETE" in line)
-    for name in ("e6 (M4.8)", "A3 (M5.3)", "A9 (M7.5)", "G2 (gate-M5)"):
+    for name in ("e6 (M4.8)", "A3 (M5.3)", "A9 (M7.5)", "G2 (gate-M5)", "G4 (M5.6)"):
         assert name in line
-    assert "A5" not in line and "suite-a" not in line
+    assert not [name for name in ("A5", "suite-a") if name in line]
 
 
 def test_a_missing_result_says_not_run_yet_and_who_brings_it(tree: Path) -> None:

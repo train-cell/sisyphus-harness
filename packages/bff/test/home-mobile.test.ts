@@ -55,6 +55,15 @@ const built = (text: string, type: string): PageFile => ({
   isFixed: false,
 });
 
+/** The build of both pages. */
+const page: Page = new Map([
+  ["/index.html", built("<!doctype html><title>studio</title>", "text/html; charset=utf-8")],
+  ["/assets/studio-1.js", built("export {};", "text/javascript; charset=utf-8")],
+  ["/m/index.html", built("<!doctype html><title>phone</title>", "text/html; charset=utf-8")],
+  ["/m/assets/phone-1.js", built("export {};", "text/javascript; charset=utf-8")],
+  ["/m/sw.js", built("self.onfetch = () => {};", "text/javascript; charset=utf-8")],
+]);
+
 describe("the bundle of the phone", () => {
   let lab: Lab;
   let certificate: TestCertificate;
@@ -65,13 +74,6 @@ describe("the bundle of the phone", () => {
   afterAll(() => lab.close());
 
   it("the home-network listener serves the phone's files and not one file of the Studio, and this computer serves both", async () => {
-    const page: Page = new Map([
-      ["/index.html", built("<!doctype html><title>studio</title>", "text/html; charset=utf-8")],
-      ["/assets/studio-1.js", built("export {};", "text/javascript; charset=utf-8")],
-      ["/m/index.html", built("<!doctype html><title>phone</title>", "text/html; charset=utf-8")],
-      ["/m/assets/phone-1.js", built("export {};", "text/javascript; charset=utf-8")],
-      ["/m/sw.js", built("self.onfetch = () => {};", "text/javascript; charset=utf-8")],
-    ]);
     const home = await lab.serve({
       page,
       home: { address: "127.0.0.1", port: 0, cert: certificate.cert, key: certificate.key },
@@ -102,6 +104,38 @@ describe("the bundle of the phone", () => {
     for (const name of [...page.keys(), "/m", "/m/"]) {
       const answer = await send(local, "GET", name, { origin: local.origin });
       expect(answer.status, name).toBe(200);
+    }
+  });
+});
+
+describe("an address that is no page", () => {
+  it("says so to a person in the language of the browser, with the way to the start, and to a program in one line", async () => {
+    const lab = await Lab.open();
+    try {
+      const local = await lab.serve({ page });
+      const asks = (language: string, accept = "text/html,*/*") =>
+        send(local, "GET", "/memory", { accept, "accept-language": language });
+      const greek = await asks("el-GR,el;q=0.9,en;q=0.8");
+      expect([greek.status, greek.headers["content-type"]]).toEqual([
+        404,
+        "text/html; charset=UTF-8",
+      ]);
+      expect(greek.text).toContain("Εδώ δεν υπάρχει τέτοια σελίδα.");
+      expect(greek.text).toContain('<a href="/">Πήγαινε στην αρχή</a>');
+      expect((await asks("en-US,el;q=0.5")).text).toContain("There is no such page here.");
+      const program = await asks("el", "*/*");
+      expect([program.status, program.text]).toEqual([404, "There is no such page here."]);
+      const certificate = testCertificate();
+      const home = await lab.serve({
+        home: { address: "127.0.0.1", port: 0, cert: certificate.cert, key: certificate.key },
+        page,
+      });
+      const phone = await homeSend(home, certificate, "GET", "/settings/devices", {
+        ...{ accept: "text/html", "accept-language": "el" },
+      });
+      expect([phone.status, phone.text]).toEqual([404, expect.stringContaining('<a href="/m/">')]);
+    } finally {
+      await lab.close();
     }
   });
 });

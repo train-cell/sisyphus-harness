@@ -163,6 +163,8 @@ export const en = {
   readFailed: "The server does not answer. Whatever stands here is from before.",
   needsHttps:
     "This page is open without a secure address (https), so this phone gives it no microphone and cannot install it. Reading, writing and answering work. MOBILE.md on the computer says how to set up the certificate.",
+  notHere:
+    "This is the address of the computer itself, and no phone is paired here. The address for the phone begins with https: on the computer, Settings and then Devices shows it.",
   untrusted:
     "This phone does not trust the certificate of the computer, so it is not paired and gets no microphone here: somebody else in this network could have shown you this page. MOBILE.md on the computer says how to set up the certificate.",
   firstProof: "What proves the last result",
@@ -401,6 +403,11 @@ export const en = {
     waits:
       "The limit of the provider is reached. The run waits, and goes on by itself at this time:",
     queues: "Another task asks this model now, so this one waits for its turn.",
+    holds_back:
+      "Another model is in the memory of the model server. Work in the background puts none out, so this one waits. In memory:",
+    puts_out: "The model of this task is not in memory yet. Its server may put out what is there:",
+    loaded_unknown:
+      "The model server does not say what it has in memory, so nobody knows whether this puts another model out.",
     pictures_left:
       "The request was too large, so pictures have left the conversation, the oldest ones first. So many:",
     other_key: "One of your keys is at a limit of the provider, so another one goes on:",
@@ -586,6 +593,8 @@ export const el: Words = {
   readFailed: "Ο διακομιστής δεν απαντά. Ό,τι φαίνεται εδώ είναι από πριν.",
   needsHttps:
     "Η σελίδα άνοιξε χωρίς ασφαλή διεύθυνση (https), γι' αυτό το τηλέφωνο δεν της δίνει μικρόφωνο και δεν μπορεί να την εγκαταστήσει. Η ανάγνωση, το γράψιμο και οι απαντήσεις δουλεύουν. Το MOBILE.md στον υπολογιστή λέει πώς στήνεται το πιστοποιητικό.",
+  notHere:
+    "Αυτή είναι η διεύθυνση του ίδιου του υπολογιστή, και εδώ δεν συνδέεται τηλέφωνο. Η διεύθυνση για το τηλέφωνο αρχίζει με https: τη δείχνουν στον υπολογιστή οι Ρυθμίσεις, στις Συσκευές.",
   untrusted:
     "Αυτό το τηλέφωνο δεν εμπιστεύεται το πιστοποιητικό του υπολογιστή, γι' αυτό εδώ δεν γίνεται σύνδεση και δεν δίνεται μικρόφωνο: τη σελίδα μπορεί να σου την έδειξε κάποιος άλλος στο δίκτυο. Το MOBILE.md στον υπολογιστή λέει πώς στήνεται το πιστοποιητικό.",
   firstProof: "Τι αποδεικνύει το τελευταίο αποτέλεσμα",
@@ -826,6 +835,12 @@ export const el: Words = {
     waits:
       "Το όριο του παρόχου εξαντλήθηκε. Η εκτέλεση περιμένει, και συνεχίζει μόνη της αυτή την ώρα:",
     queues: "Άλλη εργασία ρωτά τώρα αυτό το μοντέλο, οπότε αυτή περιμένει τη σειρά της.",
+    holds_back:
+      "Στη μνήμη του διακομιστή των μοντέλων είναι άλλο μοντέλο. Μια δουλειά στο παρασκήνιο δεν βγάζει κανένα, οπότε αυτή περιμένει. Στη μνήμη:",
+    puts_out:
+      "Το μοντέλο αυτής της εργασίας δεν είναι ακόμη στη μνήμη. Ο διακομιστής του ίσως βγάλει ό,τι είναι εκεί:",
+    loaded_unknown:
+      "Ο διακομιστής των μοντέλων δεν λέει τι έχει στη μνήμη, οπότε κανείς δεν ξέρει αν έτσι βγαίνει από εκεί άλλο μοντέλο.",
     pictures_left:
       "Το αίτημα ήταν πολύ μεγάλο, οπότε έφυγαν εικόνες από τη συνομιλία, πρώτα οι παλιότερες. Τόσες:",
     other_key: "Ένα κλειδί σου έφτασε σε όριο του παρόχου, οπότε συνεχίζει άλλο:",

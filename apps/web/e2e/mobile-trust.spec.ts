@@ -25,7 +25,7 @@ const FORM = {
 /** As a person has chosen it on the phone before. */
 const speaks = (context: BrowserContext, language: "en" | "el") =>
   context.addInitScript((kept) => {
-    if (location.protocol === "https:") localStorage.setItem("phone.language", kept);
+    if (location.protocol.startsWith("http")) localStorage.setItem("phone.language", kept);
   }, language);
 
 test.describe("a phone that does not trust the certificate", () => {
@@ -93,6 +93,35 @@ test.describe("a phone that does not trust the certificate", () => {
       await expect(other.locator("nav.tabs")).toBeVisible();
       expect(await devices()).toBe(before + 1);
       await trusting.close();
+    });
+
+  test("hears it at the address without its last sign too", async ({ context }) => {
+    await prefers(context, { language: "en" });
+    const phone = await context.newPage();
+    await phone.goto(`${homeOf(server)}/m`);
+    await expect(phone.getByRole("alert").filter({ hasText: SAID.en })).toBeVisible();
+    await expect(phone.getByRole("button", { name: FORM.en.pair })).toBeDisabled();
+    await phone.close();
+  });
+
+  for (const [language, said] of [
+    ["en", "This is the address of the computer itself"],
+    ["el", "Αυτή είναι η διεύθυνση του ίδιου του υπολογιστή"],
+  ] as const)
+    test(`reads at the address of the computer itself that no phone is paired there: ${language}`, async ({
+      context,
+    }) => {
+      await speaks(context, language);
+      const page = await context.newPage();
+      // The browser asks for the worker itself, so the request is one of the context.
+      const worker = context.waitForEvent("response", (one) => one.url().endsWith("/sw.js"));
+      await page.goto(`${server.origin}/m`);
+      await expect(page.getByText(said)).toBeVisible();
+      await expect(page.getByRole("button", { name: FORM[language].pair })).toBeDisabled();
+      const came = await worker;
+      expect([new URL(came.url()).pathname, came.status()]).toEqual(["/m/sw.js", 200]);
+      await isAccessible(page);
+      await page.close();
     });
 
   test("gives the page no microphone, also when it was paired before", async ({

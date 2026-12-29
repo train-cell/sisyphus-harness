@@ -183,6 +183,19 @@ for ask in (os.listdir, lambda at: open(at + "/secret").read(), lambda at: os.st
         assert (done.stdout.splitlines() == said) if said else "closed" not in done.stdout
 
 
+def test_a_link_from_the_top_of_the_disk_can_lead_to_another_one(tmp_path: Path) -> None:
+    """The way of an installed harness: a whole path to a link of Homebrew, which is a short one."""
+    top = tmp_path.resolve()
+    (top / "bin").mkdir()
+    (top / "Cellar").mkdir()
+    (top / "Cellar" / "python").touch()
+    (top / "bin" / "python3.12").symlink_to("../Cellar/python")
+    (top / "env").mkdir()
+    python = top / "env" / "python"
+    python.symlink_to(top / "bin" / "python3.12")
+    assert wall.links_to(python) == (python, top / "bin" / "python3.12")
+
+
 def test_links_that_go_in_a_circle_end(tmp_path: Path) -> None:
     (tmp_path / "a").symlink_to("b")
     (tmp_path / "b").symlink_to("a")

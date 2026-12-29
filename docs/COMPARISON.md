@@ -82,11 +82,12 @@ good it is, and for how long the others have had it.
 | What | Here | Others, for example |
 | --- | --- | --- |
 | Questions before something happens | four modes, rules for commands, files and servers, and a yes that counts from now on ("always") ([SECURITY](../SECURITY.md)) | [Claude Code](https://code.claude.com/docs/en/permissions.md), [OpenCode](https://opencode.ai/docs/permissions), [Gemini CLI](https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/policy-engine.md). Pi [does not ask before each call](https://raw.githubusercontent.com/earendil-works/pi/main/packages/coding-agent/docs/security.md) |
-| A rule about one value of a tool of a server | not here: a rule names the whole tool | [Claude Code](https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md), since 2.1.352 |
+| A rule about one value of a tool of a server | `[[tool]]` in the rules, for exact texts and no patterns ([CLI](guides/CLI.md#a-task)) | [Claude Code](https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md), since 2.1.352 |
 | A sandbox for commands | on from the first run, without any network. Tried on macOS only | Codex has it [on by default, for three systems](https://learn.chatgpt.com/docs/agent-approvals-security.md). In Claude Code [you turn it on](https://code.claude.com/docs/en/sandboxing.md). Pi leaves it to [a container](https://raw.githubusercontent.com/earendil-works/pi/main/packages/coding-agent/docs/containerization.md) |
 | A model answers the questions | `trust.auto_review`, off until you switch it on | [Codex](https://github.com/openai/codex/releases/tag/rust-v0.180.0), [Claude Code](https://code.claude.com/docs/en/permission-modes.md) |
 | A new folder is asked about | once, before its tests or servers would start | [Gemini CLI](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/trusted-folders.md), [Pi](https://raw.githubusercontent.com/earendil-works/pi/main/packages/coding-agent/docs/security.md) |
 | Keys stay out of what a model reads | the kernel keeps them, and takes them out of outputs and records | [Crush](https://github.com/charmbracelet/crush/releases/tag/v1.1.0), which also writes them back into files |
+| Several keys for one provider | the next one takes over at a limit, and the run says which one ([CLI](guides/CLI.md#several-keys-for-one-provider)). Tried with played providers alone | [Hermes](https://hermesagent.com/docs/user-guide/features/credential-pools) |
 | Programs of yours at certain moments (hooks) | ten moments. A guard that breaks says no. After a call it hears how the call ended | [Claude Code](https://code.claude.com/docs/en/hooks.md), [Goose](https://github.com/aaif-goose/goose/releases/tag/v1.64.0) |
 
 ### What it knows and uses
@@ -145,8 +146,7 @@ These were looked at and left out, because each breaks a rule of this project ([
 
 Nothing in this list is against a rule of this project. It is not built.
 
-- **Bedrock, Vertex and Foundry**, acting on a page in the browser, a rule about one value of a server's tool, and the newest revision of MCP: all of them stand above.
-- **Several keys for one provider**, so that the next one takes over when one is at its limit. Hermes has [pools of keys](https://hermesagent.com/docs/user-guide/features/credential-pools).
+- **Bedrock, Vertex and Foundry**, acting on a page in the browser, and the newest revision of MCP: all of them stand above.
 - **An image for Docker** with the program in it. Hermes [has one](https://hermesagent.com/docs/user-guide/docker).
 - **Video as something to read.** OpenCode [reads it](https://github.com/anomalyco/opencode/releases/tag/v2.4.6) with the models of Google.
 
@@ -162,7 +162,8 @@ Nothing in this list is against a rule of this project. It is not built.
 On 2026-12-26 and 2026-12-28 the public documentation and the release notes of the others were read: Claude Code up to 2.1.358, Codex 0.180.0, Pi 1.12.0, Hermes 1.1.2, OpenCode 2.6.7,
 Gemini CLI 0.75.0-preview, Goose 1.64.0, Cline CLI 3.0.77, Crush 1.2.0, and Aider up to its last change in May 2026. Each feature became a row. A row counts as "here" only when a test of
 it was seen green on the day of this page. Where a row needs a model, it was a played one. We counted the rows ourselves, and left out what Sisyphus has and the pages of the other program
-did not name. The list of rows is not in the repository.
+did not name. The list of rows is not in the repository. Two rows are
+of 2026-12-29: several keys for one provider, and a rule about one value of a tool.
 
 The names belong to their owners, and none of them has anything to do with this project. Something wrong or old here is a mistake to be reported
 like any other ([CONTRIBUTING](../CONTRIBUTING.md)).

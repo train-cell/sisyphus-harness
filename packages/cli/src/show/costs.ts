@@ -66,7 +66,9 @@ export function costsText(told: CostsTold, look: Look): string {
     // Tokens that nobody has billed are work of a model on this computer.
     const money = shared.usd === 0 && shared.tokens !== 0 ? NO_PRICE : usdText(shared.usd);
     const whole =
-      all.unpriced > 0 ? "" : ` With it a finished task costs ${usdText(allInUsdPerVerified)}.`;
+      all.unpriced > 0 || allInUsdPerVerified === null
+        ? ""
+        : ` With it a finished task costs ${usdText(allInUsdPerVerified)}.`;
     lines.push(quiet(`Work that belongs to no single task: ${tokens}, ${money}.${whole}`));
   }
   for (const [provider, all] of Map.groupBy(keys, ({ provider_id }) => provider_id)) {

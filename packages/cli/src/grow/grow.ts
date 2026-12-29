@@ -61,8 +61,12 @@ async function growth({ given, io, output, kernel }: Invocation): Promise<ExitCo
   const rows = await storedFlags(system);
   const off = offFor(await askedIn(appHome, rows), rows).map(({ flag_id }) => flag_id);
   output.result(done, () => growText(words, done, { appHome, wish: given.places, off }));
-  return EXIT.success;
+  // What is there already, or waits already, is an answer. A wish that could not even be tried is none.
+  return done.outcome === "none" && NOT_TRIED.has(done.code) ? EXIT.unavailable : EXIT.success;
 }
+
+/** Why nobody began (`python/harness_evolve/grow/grow.py`): the model has not shown enough, it is off, nobody knows the price, or a day is not over. */
+const NOT_TRIED: ReadonlySet<string> = new Set(["level", "off", "no_price", "cooldown"]);
 
 /** A model wrote the description of its tool, so every sign that a terminal obeys is written out. */
 function growText(

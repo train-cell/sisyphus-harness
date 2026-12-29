@@ -31,6 +31,7 @@ import { alwaysWordsOf } from "./always-words.ts";
 import { writeAnswer } from "./answer-file.ts";
 import { PersonsWord, type Sitting } from "./approver.ts";
 import { type WorkOptions, type WorkResult, work } from "./assemble.ts";
+import { pipedText } from "./attach.ts";
 import type { AnswerFile, Job } from "./begin.ts";
 import { flagsFor, isOn } from "./flags.ts";
 import { askFolder, type FolderWord, folderWord, homeOf } from "./folder-gate.ts";
@@ -329,7 +330,10 @@ export async function oneRun(
       own: job.hasServers ? own : { ...own, servers: [] },
       snapshots: job.snapshots !== false,
       attachments: job.attachments !== false,
-      ...(stage?.brought === undefined ? {} : { brought: stage.brought }),
+      brought: [
+        ...(stage?.brought ?? []),
+        ...(job.piped === undefined ? [] : [pipedText(job.piped)]),
+      ],
       helpers: (own) =>
         new Helpers(own, {
           ...{ around, env: io.env, worker: model.name, described },

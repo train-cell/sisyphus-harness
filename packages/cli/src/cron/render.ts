@@ -23,11 +23,20 @@ export interface HistoryRow {
 
 export const isOffer = (line: JobLine): boolean => line.job_id.startsWith("offer:");
 
+/** So long after its moment a job that is still waiting for it has missed it: nothing was running that could begin it. */
+const MISSED_MS = 60_000;
+
+const isMissed = ({ next, job }: JobLine): boolean =>
+  next !== null &&
+  job?.next_run_utc != null &&
+  Date.now() - Date.parse(job.next_run_utc) > MISSED_MS;
+
 export function jobLineText(line: JobLine, words: CronWords): string {
   return [
     `${line.job_id}  ${line.state}  ${oneLine(line.name, NAME_LETTERS)}`,
     ...(line.schedule === null ? [] : [`   ${oneLine(line.schedule, TEXT_LETTERS)}`]),
     ...(line.next === null ? [] : [`   ${words.next}: ${oneLine(line.next, TEXT_LETTERS)}`]),
+    ...(isMissed(line) ? [`   ${words.missed}`] : []),
     ...line.notes.map((note) => `   ${oneLine(note, TEXT_LETTERS)}`),
     ...onwardLines(line, words).map((way) => `   ${way}`),
     ...(line.problem === null ? [] : [`   ${oneLine(line.problem, TEXT_LETTERS)}`]),

@@ -201,7 +201,8 @@ Whoever gets the results of the job also gets one message about everything that 
 - **Quiet hours** belong to a job and may go over midnight. A repeated job skips them with one line for the whole night. A timer or an
   event waits until they end. Results wait too: the outbox does not send them earlier. A run that a person asks for starts at once.
 - **No room:** under memory pressure, heat, a low battery, or while the user works, a job is held. After half an hour, or when its next
-  moment comes, the moment is skipped as `skipped_pressure`, with what it waited for. A timer waits on, because nothing would come after it.
+  moment comes, the moment is skipped as `skipped_pressure`, with what it waited for. So is a job whose model would put
+  [another one out of the memory](CLI.md#one-line-before-a-model-of-this-computer) of its server. A timer waits on, because nothing would come after it.
   A reminder (`cron add`) starts no program and no model, so it goes out on time all the same, also beside two jobs that work. Only away mode
   without jobs holds it.
 - **Too many at once:** two jobs run at the same time. The others keep their place in line, and that is not a missed moment.

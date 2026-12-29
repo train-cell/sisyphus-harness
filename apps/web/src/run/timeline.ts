@@ -40,6 +40,9 @@ export type Remark =
   | "retry"
   | "waits"
   | "queues"
+  | "holds_back"
+  | "puts_out"
+  | "loaded_unknown"
   | "pictures_left"
   | "other_key"
   | "no_key"
@@ -326,6 +329,13 @@ class Draft {
       case "waits_for_turn":
         this.#queues(id, payload);
         break;
+      case "puts_out":
+        if (payload.below === undefined)
+          this.#say(id, "puts_out", wordsOf(payload.loaded).join(", "));
+        break;
+      case "loaded_unknown":
+        if (payload.below === undefined) this.#say(id, "loaded_unknown");
+        break;
       case "has_turn":
         if (this.#to.doing.what === "queues") this.#to.doing = { what: "thinks" };
         break;
@@ -415,10 +425,12 @@ class Draft {
   }
 
   /** Another task asks the model of this computer. The run says it once, however often it waits, and an agent of it says it in its own row. */
-  #queues(id: string, { below }: Payload): void {
+  #queues(id: string, { below, loaded }: Payload): void {
     if (below !== undefined) return;
-    if (!this.#items.some((item) => item.kind === "remark" && item.remark === "queues"))
-      this.#say(id, "queues");
+    const names = wordsOf(loaded).join(", ");
+    const remark = names === "" ? "queues" : "holds_back";
+    if (!this.#items.some((item) => item.kind === "remark" && item.remark === remark))
+      this.#say(id, remark, names);
     this.#to.doing = { what: "queues" };
   }
 

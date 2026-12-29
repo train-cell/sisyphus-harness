@@ -4,7 +4,6 @@
  */
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import type { Brought } from "@harness/acp";
 import {
   buildPrefix,
   ContextFlags,
@@ -103,6 +102,7 @@ import { type AnswerSchema, formOf, schemaWords } from "./answer-schema.ts";
 import { mayAllow, RunApprover, type RunApproverOptions } from "./approver.ts";
 import { askerOf } from "./asker.ts";
 import {
+  type Along,
   ATTACHED_SHARE,
   attachedSteering,
   hasAttached,
@@ -158,7 +158,7 @@ export interface WorkOptions {
   /** False when the goal has words of somebody else, so that no `@` in it names a file. */
   readonly attachments?: boolean;
   /** What the editor of the person has sent along with their words. */
-  readonly brought?: readonly Brought[];
+  readonly brought?: readonly Along[];
   /** The servers of the whole task: which ones the person has switched off, and a handle to those that work. */
   readonly servers?: TaskServers;
   readonly grant: RunGrant;
@@ -359,7 +359,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   // A measurement asks as often at once as it wants to know about, so it stands in no line.
   const rooms = options.around === undefined ? new Rooms(system) : null;
   const ofTask: Rooms["at"] | undefined =
-    options.lineOf ?? (rooms === null ? undefined : (one, onWait) => rooms.at(one, onWait));
+    options.lineOf ?? (rooms === null ? undefined : (one, onTurn) => rooms.at(one, onTurn));
   const lineOf = ofTask && ((one: KnownModel) => ofTask(one, turn));
   const line = await lineOf?.(model);
   const hosts = new RunHosts();

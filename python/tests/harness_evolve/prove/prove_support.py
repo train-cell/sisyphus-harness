@@ -32,7 +32,7 @@ from tests.harness_evolve.propose.propose_support import Desk, a_case, using
 from tests.harness_memory.memory_support import PATIENCE_S
 
 PYTHON_FOLDER = Path(__file__).parents[3]
-PLAYED: Path = Path(__file__).with_name("played_arm.py")
+PLAYED: Path = Path(__file__).with_name("played_arm_of_many.py")
 SETTING = f"context.for-{of_model('small')}"
 # A process makes up to some hundred attempts, on a computer that may do other work at that time.
 LONG_S = 10 * PATIENCE_S

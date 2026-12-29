@@ -636,8 +636,9 @@ the range that both readers of 12-28 have read, as they say above. A third reade
 76 whole, and what 16 of the joins say in a protected file that stands in neither of their two sides. So every commit of the list has two readers who
 have not written it, but for three: `551837347` (a reason in words), `fd3014fca` (tests alone) and `a5cfdd870` (several keys of a provider) had none
 before. The orchestrator, who has written none of them, has read them after this reader: YES to all three. `360988f5b` and `99d5f7e65` were written in
-this reading. The orchestrator says YES to both, and they need one more reader. So does `eaf03938d` (tests alone), which needs two. No commit got a
-no.
+this reading. The reader of the keys (k-keys) and the orchestrator have read both: YES. The reader of the keys has measured the pairs of texts again:
+620 that differ looked the same before `360988f5b`, and what is left afterwards are other orders of the same lines. `eaf03938d` (tests alone) has the
+YES of the orchestrator and needs one more reader, and `e7effa2a9` (tests alone) needs two. No commit got a no.
 
 **What this reader tried.** The commits that had one reader, against a real debug kernel in a home of its own where a kernel was needed:
 
@@ -691,3 +692,30 @@ The kernel needs its exception because three words of its rules stand one behind
 asks whether each exception is needed cannot say that: its kernel is one for tests, which names the folders of the computer that has built it. The
 exception is not the only guard there. `packaging/parts.py` refuses to pack a program that names a folder of its builder (`check_names_nobody`). Not
 run in this reading: the tests of the commit, which build a whole archive.
+
+**A reader that is too slow.** `e4433829a` changes two protected files, `packages/protocol/src/client/follow.ts` and `live.ts`, and its title does not
+say so. The orchestrator says YES, and so does this reader. Whoever follows a run and does not draw it from its snapshot gets the events that the
+kernel has left out from the ledger, with the call and the token that they have already: no right is new. Looked at: the end of a run inside of these
+events, live events that come twice, an answer beyond the size of a line (an event holds a summary, so a page stays far below it), and a gap, which
+the kernel never gives as a page. Its tests were run, the one with a real kernel too, and six rules were taken out by hand. One of them says what the
+kernel says already. Two others no test noticed, and they have one now (`e7effa2a9`). What is left: when the ledger has lost events, nobody is told
+that some are missing.
+
+**The links on the way to Python.** `18ec85734` (Ring 0, `python/harness_documents/wall.py`), written by the orchestrator: YES of this reader, and it
+needs one more. The reader of documents may now see that each link on the way to its own Python is there, and where it leads. Tried behind the real
+wall of this Mac, with a link that lies in a folder of somebody else and leads to a file of the person, to a link in their folder, to that folder and
+to the top of the disk. No file and no list of names became readable that was closed before. What such a link gives away is that the folders above it
+are there, and the size and the time of the link. Whoever can turn a link on this way chooses the program that opens the documents, and that was so
+before. Seven rules were taken out by hand. The one that no test noticed is the way of an installed harness, a whole path to a link of Homebrew, and
+it has a test now (`e7effa2a9`). What is left: on Linux the wall shows no links, so a Python that is reached through one outside of the folders of the
+system opens no document there. Nothing is open by that, and it was not tried.
+
+**Several gates at the end of one landing.** `6ba49a44b` and `6d40c6138` change `scripts/land.sh` and its tests (D314), and the orchestrator has
+written both. YES of this reader to both, and YES of the reader of the keys (k-keys) to both, who attacked the second one in a clone. A landing may
+name several gates after its chunks, in their order. The full check and the tests without a network run once, on the result of all. Then each gate is
+asked for itself, after the records of everything before it are committed, and one that is open keeps the whole batch away from `main`. With the second
+commit no gate lands without the one before it, which has to be `done` on `main` or to stand in the same batch. Read with it: `record.py`, `gate.py`,
+and which checks of the phases a gate has to prove once the others have passed. Tried in an unpacked copy: the tests of the gates and of the batches,
+and ten rules taken out by hand. No test noticed two of them, both about the state on `main`: that a gate which is `done` there counts, and that no
+other state does. The same line was asked about the real `main` instead, where gate-M4 has passed and gate-M5 has not, and it said so. A test for both
+came with `038bac109` (test only), written by this reader: YES of the orchestrator and of k-keys, who saw it red with three breaks.

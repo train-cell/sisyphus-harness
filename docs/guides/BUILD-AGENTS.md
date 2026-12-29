@@ -114,7 +114,8 @@ without uncommitted changes. The landing writes `Status: done` and `Merge:`; nob
 A batch lands with `scripts/land.sh <chunk> "<claim>" <chunk> "<claim>" ...`. Every branch gets a
 merge commit of its own, in this order, and a branch that goes on from another one stands after it.
 The full check runs once, on the result of all of them. When it fails, or when one trace is not
-complete, none of them lands. A gate may be the last one of a batch.
+complete, none of them lands. Gates may stand at the end of a batch, in
+their order: each one is asked for itself, after the records of all before it.
 
 Report findings ordered by importance, what you fixed, what you ran, and what is still open. Say it
 plainly if the chunk is not done.

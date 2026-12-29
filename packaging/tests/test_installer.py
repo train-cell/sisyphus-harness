@@ -151,6 +151,38 @@ def test_a_folder_that_others_can_write_into_is_refused(life: Life, release: Arc
     assert done.code == 2 and "ERR_PLACE" in done.err and "somebody else" in done.err
 
 
+def test_a_folder_below_one_that_others_can_write_into_is_refused(
+    life: Life, release: Archive, tmp_path: Path
+) -> None:
+    """They cannot write into the place, but they can move it away and put their own one there."""
+    shared = tmp_path / "shared"
+    life.place = shared / "mine" / "program"
+    for made in (False, True):
+        life.place.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if made:
+            life.place.mkdir(mode=0o700)
+        shared.chmod(0o777)
+        done = life.install(release)
+        assert done.code == 2 and "ERR_PLACE" in done.err, made
+        assert (
+            f"everybody can write into {shared.resolve()}" in done.err and "chmod o-w" in done.err
+        )
+        assert life.place.exists() == made and not list(life.place.glob("*"))
+
+
+@pytest.mark.parametrize("right", [0o1777, 0o775])
+def test_a_folder_below_one_like_tmp_or_one_of_a_group_is_taken(
+    life: Life, release: Archive, tmp_path: Path, right: int
+) -> None:
+    """In `/tmp` only the owner of a thing can move it. Folders of Homebrew belong to a group."""
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    shared.chmod(right)
+    life.place = shared / "program"
+    assert life.install(release).code == 0
+    assert life.version() == "0.1.0"
+
+
 def test_nobody_else_can_change_the_program_whatever_the_shell_allows(
     life: Life, release: Archive
 ) -> None:
@@ -367,6 +399,20 @@ def test_removing_the_data_needs_a_list_and_a_yes(life: Life, release: Archive) 
     done = life.uninstall(*words, "--yes")
     assert done.code == 0, done.err
     assert not life.app_home.exists() and not life.place.exists()
+
+
+def test_the_data_can_be_removed_after_the_program(life: Life, release: Archive) -> None:
+    assert life.install(release).code == 0
+    life.open_home()
+    assert life.uninstall().code == 0 and life.app_home.is_dir()
+    words = ("--app-home", life.app_home, "--remove-data")
+    asked = life.uninstall(*words)
+    assert asked.code == 3 and str(life.app_home) in asked.err and life.app_home.is_dir()
+    done = life.uninstall(*words, "--yes")
+    assert done.code == 0, done.err
+    assert str(life.app_home) in done.out and not life.app_home.exists()
+    # Nothing is there any more, and the folder of the program was not made for it.
+    assert life.uninstall(*words, "--yes").code == 2 and not life.place.exists()
 
 
 def test_the_removal_leaves_what_the_program_did_not_make(life: Life, release: Archive) -> None:

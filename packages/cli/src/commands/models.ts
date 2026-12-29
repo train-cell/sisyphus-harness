@@ -14,6 +14,7 @@ import {
   isLoopback,
   type ModelsFile,
   namedIn,
+  namesOf,
   type ProviderSettings,
   quoted,
   readModels,
@@ -154,9 +155,6 @@ function only({ providers }: ModelsFile, name: string): Pick<ModelsFile, "provid
   if (found === null) throw new UsageError(`"${name}" is not set up. See: ${BRAND.command} models`);
   return { providers: [{ ...found.provider, models: [found.model] }] };
 }
-
-const namesOf = ({ id, models: known }: ProviderSettings): string[] =>
-  known.map((model) => `${id}/${model.id}`);
 
 function portIn(word: string): number {
   const port = Number(word);

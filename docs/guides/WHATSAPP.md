@@ -54,7 +54,7 @@ Each command has an English and a Greek name, and both work, with or without acc
 |---|---|---|
 | `/help` | `/βοήθεια` | this list |
 | `/status` | `/κατάσταση` | the computer: connections, memory, disk and waiting questions |
-| `/models` | `/μοντέλα` | the model profiles that are set up, and how fast each one was at its last call |
+| `/models` | `/μοντέλα` | the models that are set up, with the status of those that were measured, and how fast each one was at its last call |
 | `/away on\|off` | `/λείπω ναι\|όχι` | keeps the computer awake for ten hours while you are away, or ends that |
 | `/screenshot` | `/οθόνη` | a picture of this program's own page, when you have allowed it at the computer |
 | `/subscribe <number> <days>` | `/εγγραφή <αριθμός> <μέρες>` | alerts go to a number that the owner has allowed, for some days |
@@ -87,6 +87,7 @@ After a yes the change goes the same way as after a yes at the computer: it is w
 
 **Only at the computer.** The card then has no code and names the command. A no is taken from the phone all the same.
 
+- A lesson out of your own corrections. It gets no card at all: it waits at the computer, where `learn` shows it and `learn yes` takes it in.
 - A change of the core (Ring 1): you merge it yourself.
 - A change that asks for a new right.
 - A change whose lines cannot all be shown: more than 40 lines or 3,000 characters, a file that is not text, a private file or a stored secret in it, a sign that nobody can see in a chat, or a file that begins or stops being a program.

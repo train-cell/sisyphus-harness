@@ -25,7 +25,9 @@ changes nothing.
 The [Arena](ARENA.md) and the [trial of a change](PROMOTION.md) judge tasks in Rust too, so these two need `rustc` in the `PATH` (`brew install rust`).
 Daily work does without it.
 
-`--place` can be any new or empty folder of your own into which nobody else can write. `~/.sisyphus/program` is the one in which the [desktop app](DESKTOP.md) looks for the program. Your data
+`--place` can be any new or empty folder of your own into which nobody else can write. The installer refuses
+one below a folder that everybody can write into, because somebody could put another program in its place there. In `/tmp` nobody can move what is
+yours, so that one counts as safe. `~/.sisyphus/program` is the one in which the [desktop app](DESKTOP.md) looks for the program. Your data
 lies beside it in `~/.sisyphus` (or in `APP_HOME`), and an upgrade or an uninstall leaves it alone unless you say otherwise.
 
 Then name a model on this computer, for example one of Ollama, and give it a first task in a project of yours:
@@ -74,7 +76,8 @@ python3.12 installer.py uninstall --place "$HOME/.sisyphus/program"
 This keeps your data and says where it is. To remove that too, delete the stored keys first (`sisyphus key delete NAME`), because they lie in the keychain
 of the Mac, and take a phone that you have connected out of your account (`sisyphus gateway whatsapp remove`). Then name the folder yourself:
 `--app-home "$HOME/.sisyphus" --remove-data`. It lists what would go, and does it with `--yes`. What you have put into that folder yourself stays, and
-so do your own instructions, skills, commands and profiles of models, also the ones that `import home` has copied there.
+so do your own instructions, skills, commands and profiles of models, also the ones that `import home` has copied there. When the program is gone already, the same command removes the
+data alone.
 
 ## What an installed program does not change
 
@@ -87,6 +90,19 @@ An installed program does not change its own code. What works on that code needs
 
 They stop at once and say so. Run them from a checkout ([README](../../README.md#start-from-a-clone)). Everything else works from the installed
 program. Where a guide says `python -m harness_evolve`, the installed one is `"$HOME/.sisyphus/program/current/.venv/bin/python" -m harness_evolve`.
+
+## What works together
+
+What was tried on this version, and what was not. The numbers come from [`manifest.toml`](../../packaging/manifest.toml) and `package.json`.
+
+| Part | Tried | Not tried |
+|---|---|---|
+| System | macOS on Apple silicon, on the computer that built it only | Linux; a build for Windows is not made ([WINDOWS.md](WINDOWS.md)) |
+| Node | 26.0.0 and newer versions of 26 | 27 and newer; an older one is refused |
+| Python | 3.12 | every other version |
+| The home of an older version | the ledgers of the builds of M2, M3 and M4 ([source](../../packaging/tests/test_older_ledgers.py)) | a home of a newer version is refused and not changed |
+| Plugins | the plugin protocol 1.0 | a plugin that asks for another one is refused ([PLUGINS.md](PLUGINS.md)) |
+| Model servers | recorded answers of each form of the API, and one server on this computer, once and by hand ([PROVIDERS.md](PROVIDERS.md)) | no paid provider on the internet was asked |
 
 ## The desktop app
 

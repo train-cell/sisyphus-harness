@@ -120,7 +120,8 @@ const WORDS = {
     answer: "kept for the next answer",
     free: "free",
     shortened: "The oldest messages have been replaced by a summary.",
-    about: "Counted for its newest request. Inside the conversation the shares are about right.",
+    about:
+      "Counted by the harness for its newest request, and rather too high than too low. Inside the conversation the shares are about right.",
     large: (part: string) =>
       `Most of it is ${part}. To make room before the next request: /compact`,
   },
@@ -138,7 +139,8 @@ const WORDS = {
     answer: "κρατημένα για την επόμενη απάντηση",
     free: "ελεύθερα",
     shortened: "Τα παλιότερα μηνύματα έχουν αντικατασταθεί από μια περίληψη.",
-    about: "Μετρημένα για το τελευταίο της αίτημα. Μέσα στη συνομιλία τα μερίδια είναι περίπου.",
+    about:
+      "Τα μέτρησε το harness για το τελευταίο της αίτημα, μάλλον προς τα πάνω παρά προς τα κάτω. Μέσα στη συνομιλία τα μερίδια είναι περίπου.",
     large: (part: string) =>
       `Το περισσότερο είναι ${part}. Για χώρο πριν από το επόμενο αίτημα: /compact`,
   },

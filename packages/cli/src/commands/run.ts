@@ -11,7 +11,7 @@ import { type Given, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { Interrupted, UsageError } from "../errors.ts";
 import type { ExitCode } from "../exit.ts";
-import { hasPerson, readAll } from "../io.ts";
+import { hasPerson, holdsUnread, readAll, wholeOf } from "../io.ts";
 import { readModels } from "../models/settings.ts";
 import { idIn } from "../names.ts";
 import { needsJudge, withReviewer } from "../review/reviewer.ts";
@@ -137,7 +137,8 @@ export const run: Command = {
   },
   numberOr: WORKING_NUMBERS,
   summary: "do a task: say in your own words what you want",
-  help: `GOAL is what you want, in your own words. With - it is read from standard input. A goal that begins with /NAME sends the command or
+  help: `GOAL is what you want, in your own words. With - it is read from standard input, and with - behind your words what comes through the
+pipe goes along with them as a text and no order: git log | ${BRAND.command} run "what changed for the user?" -  A goal that begins with /NAME sends the command or
 the skill of the project or of your own with that name, and the words after it.
 ${MODE_HELP}
   -C, --project DIR   the project (the folder you are in)
@@ -180,15 +181,18 @@ ${TOOLS_HELP}
 ${BATCH_HELP}
 ${PLAN_WITH_HELP}
 ${WAY_HELP}`,
-  run: (invocation) => {
+  run: async (invocation) => {
     const { prefer, width } = setIn(setWordsOf(invocation.given));
-    const { given, look } = invocation;
-    if (prefer !== null && given.options.prefer !== undefined)
+    const { look } = invocation;
+    const given =
+      prefer === null
+        ? invocation.given
+        : { ...invocation.given, options: { ...invocation.given.options, prefer } };
+    if (prefer !== null && invocation.given.options.prefer !== undefined)
       throw new UsageError("--prefer and --set prefer say the same thing. Give one of them");
-    const all: Invocation = {
-      ...invocation,
+    const all: Piped = {
+      ...(await withPipe({ ...invocation, given })),
       ...(width === null ? {} : { look: { ...look, width } }),
-      ...(prefer === null ? {} : { given: { ...given, options: { ...given.options, prefer } } }),
     };
     if (given.options["plan-with"] !== undefined) return planWith(all, start);
     if (given.options.yes === true) throw new UsageError("--yes goes with --plan-with");
@@ -199,7 +203,49 @@ ${WAY_HELP}`,
 const setWordsOf = ({ options }: Given): readonly string[] =>
   (options.set ?? []) as readonly string[];
 
-async function start(invocation: Invocation): Promise<ExitCode> {
+/** A task with what came through the pipe beside the words of the person. */
+type Piped = Invocation & { readonly piped?: string };
+
+/** `run WORDS -`. A pipe that nobody reads is told, because the words alone would then get an answer about nothing. */
+async function withPipe(invocation: Invocation): Promise<Piped> {
+  const { given, io, output, look } = invocation;
+  const isAlong = given.places.length > 1 && given.places.at(-1) === "-";
+  if (!isAlong) {
+    // A surface of this program has the input for itself, and a file of tasks or a dash reads it.
+    const isOurs = "stage" in invocation || invocation.assigned !== undefined;
+    const isRead = given.places[0] === "-" || given.options.batch !== undefined;
+    if (!isOurs && !isRead && holdsUnread(io))
+      output.note(
+        look.warn(
+          `! nothing of the pipe is read. With a dash behind your words it goes along: … | ${BRAND.command} run "WORDS" -`,
+        ),
+      );
+    return invocation;
+  }
+  if (given.options["no-attachments"] === true)
+    throw new UsageError(
+      "a pipe beside the words goes with attachments: leave out --no-attachments",
+    );
+  const piped = await throughPipe(io);
+  if (piped.trim() === "") throw new UsageError("nothing came through the pipe");
+  return { ...invocation, given: { ...given, places: given.places.slice(0, -1) }, piped };
+}
+
+async function throughPipe(io: Invocation["io"]): Promise<string> {
+  if (io.stdin.isTTY === true) {
+    throw new UsageError(
+      "- reads the goal from a pipe or a file, and here is a keyboard. Write the goal after run",
+    );
+  }
+  const bytes = await readAll(io, GOAL_BYTES);
+  if (bytes === null)
+    throw new UsageError(
+      "the goal is too long. Put the text into a file of the project and name it",
+    );
+  return bytes.toString("utf8");
+}
+
+async function start(invocation: Piped): Promise<ExitCode> {
   const { given: asTyped, io, output, kernel, look } = invocation;
   if (Object.keys(BATCH_OPTIONS).some((name) => asTyped.options[name] !== undefined))
     return startBatch(invocation);
@@ -579,6 +625,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     snapshots: given.options["no-snapshots"] !== true,
     attachments: given.options["no-attachments"] !== true,
     ...(withoutServers.length === 0 ? {} : { withoutServers }),
+    ...(invocation.piped === undefined ? {} : { piped: invocation.piped }),
     patienceMs,
     preference,
     ...(effort === undefined ? {} : { effort }),
@@ -803,17 +850,7 @@ const wordsOf = (value: string | boolean | readonly string[] | undefined): reado
 
 async function goalOf({ given, io }: Invocation): Promise<string> {
   if (given.places.length !== 1 || given.places[0] !== "-") return goalIn(given.places.join(" "));
-  if (io.stdin.isTTY === true) {
-    throw new UsageError(
-      "- reads the goal from a pipe or a file, and here is a keyboard. Write the goal after run",
-    );
-  }
-  const bytes = await readAll(io, GOAL_BYTES);
-  if (bytes === null)
-    throw new UsageError(
-      "the goal is too long. Put the text into a file of the project and name it",
-    );
-  return goalIn(bytes.toString("utf8"));
+  return goalIn(await throughPipe(io));
 }
 
 /** The other side of `--detach`. Only this program starts it. */
@@ -828,7 +865,8 @@ export const workOn: Command = {
     const { io } = invocation;
     if (hasPerson(io))
       throw new UsageError(`this is no command for people. Use ${BRAND.command} run --detach`);
-    const bytes = await readAll(io, JOB_BYTES);
+    // The run is in the ledger already, so a stop that comes now has to reach it.
+    const bytes = await wholeOf(io.stdin, JOB_BYTES);
     if (bytes === null) throw new UsageError("this is no run");
     return attendAlone(invocation, JSON.parse(bytes.toString("utf8")) as Job);
   },

@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 import pytest
+from harness_eval.arena.processes import Identity
 from harness_memory.long_command import told_first
 from tests.harness_protocol.client_support import REPO_ROOT
 
@@ -87,3 +88,28 @@ def test_after_the_answer_a_stop_is_heard_by_whoever_heard_it_before() -> None:
     with told_first():
         assert signal.getsignal(signal.SIGINT) != before[0]
     assert [signal.getsignal(number) for number in numbers] == before
+
+
+def test_a_stop_before_the_program_has_a_name_here_reaches_it_too(tmp_path: Path) -> None:
+    """Between its start and that moment lies a look at every process, which takes its time."""
+    words = [sys.executable, "-c", ENDS_ITS_RUN, str(tmp_path), "ends"]
+    with pytest.raises(KeyboardInterrupt), told_first() as begins:
+        model = subprocess.Popen(words, start_new_session=True)
+        _until(tmp_path / "asked")
+        signal.raise_signal(signal.SIGINT)
+        assert model.poll() is None
+        begins(Identity(model.pid, None, None))
+    assert (tmp_path / "ended its run").exists()
+    assert model.wait(PATIENCE_S) == 130
+
+
+def test_a_stop_is_heard_when_nothing_begins_and_a_second_one_does_not_wait() -> None:
+    steps = []
+    with pytest.raises(KeyboardInterrupt), told_first():
+        signal.raise_signal(signal.SIGINT)
+        steps.append("goes on")
+    with pytest.raises(KeyboardInterrupt), told_first():
+        signal.raise_signal(signal.SIGINT)
+        signal.raise_signal(signal.SIGINT)
+        steps.append("never")
+    assert steps == ["goes on"]

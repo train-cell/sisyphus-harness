@@ -63,14 +63,22 @@ export async function isReminder(call: Call, job: OfABlueprint): Promise<boolean
   }
 }
 
-/** Which of the reasons hold this job back. A computer without room holds no reminder. */
+/** Why work with the model of this profile (`model_profile`) has to wait. */
+export type RoomOfModel = (model: string) => Promise<readonly string[]>;
+
+/** Which of the reasons hold this job back, and those of its own model. A computer without room holds no reminder, and a command asks no model. */
 export async function reasonsFor(
   call: Call,
   job: OfABlueprint,
   reasons: readonly string[],
+  ofModel?: RoomOfModel,
 ): Promise<readonly string[]> {
-  if (reasons.length === 0 || !(await isReminder(call, job))) return reasons;
-  return reasons.filter((why) => why === WHILE_AWAY);
+  if (reasons.length === 0 && ofModel === undefined) return reasons;
+  // intentionally ignored: it waits like every other job, and its run says what is wrong with it
+  const blueprint = await readBlueprint(call, job.blueprint_sha256).catch(() => null);
+  if (blueprint?.kind === "remind") return reasons.filter((why) => why === WHILE_AWAY);
+  if (blueprint?.kind !== "task" || ofModel === undefined) return reasons;
+  return [...reasons, ...(await ofModel(blueprint.model_profile))];
 }
 
 export async function readBlueprint(call: Call, sha256: string): Promise<JobBlueprint> {

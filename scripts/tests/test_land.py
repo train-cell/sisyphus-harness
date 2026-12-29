@@ -73,11 +73,13 @@ def write_trace(root: Path, **header: str) -> None:
     write_rows(root, "M0.1", list(anchors), **header)
 
 
-def write_rows(root: Path, name: str, anchors: list[str], **header: str) -> None:
+def write_rows(
+    root: Path, name: str, anchors: list[str], *, plan: str = "§19.3", **header: str
+) -> None:
     lines = {"Status": "building", "Reviews": "two readers", "Verified": "ran it"} | header
     proof = "text | `scripts/land.sh` | `check:fake` | pass"
     rows = "".join(
-        f"| {name}-R{number} | §19.3 | {anchor} | {proof} |\n"
+        f"| {name}-R{number} | {plan} | {anchor} | {proof} |\n"
         for number, anchor in enumerate(anchors)
     )
     head = "".join(f"{key}: {value}\n" for key, value in lines.items() if value)
@@ -226,6 +228,10 @@ def test_a_batch_lands_whole_or_not_at_all(project: Path) -> None:
     assert "brings nothing" in land(project, "M0.2", "b", "M0.1", "a").stderr
     assert "twice" in land(project, "M0.1", "a", "M0.1", "a").stderr
     assert "must be the last one" in land(project, "gate-M0", "g", "M0.1", "a").stderr
+    # Several gates stand at the end, and each one stands on those before it.
+    for early, late in (("gate-M1", "gate-M0"), ("gate-M0", "gate-M0")):
+        assert land(project, "M0.1", "a", early, "g", late, "h").returncode != 0
+    assert "comes before gate-M1" in land(project, "gate-M1", "g", "gate-M0", "h").stderr
     # Somebody forgot a claim, and one of the two would not land and nobody would hear of it.
     forgotten = land(project, "M0.1", "M0.2")
     assert forgotten.returncode != 0 and "M0.2 stands in the place of a claim" in forgotten.stderr
@@ -425,6 +431,87 @@ def test_a_gate_lands_as_the_last_one_of_its_batch(last_gate: Path) -> None:
     ]
     assert git(last_gate, "status", "--porcelain") == ""
     assert gate.gate_report(last_gate, "M0")[1] == []
+
+
+def next_gate(project: Path, but: str = "") -> None:
+    """The chunks of M1 but one, and the gate after them, wait for their landing too."""
+    plan = load_plan(project / "docs/PLAN.md")
+    chunks = [name for name in plan.cards if name.startswith("M1.") and name != but]
+    git(project, "checkout", "-q", "-b", "build/M1.1", "main")
+    for name in chunks:
+        write_rows(project, name, list(plan.anchors_of_chunk(name)), plan="§19.3 §J1")
+    merge = commit(project, " ".join(chunks))
+    for name in chunks[1:]:
+        anchors = list(plan.anchors_of_chunk(name))
+        write_rows(project, name, anchors, plan="§19.3 §J1", Status="done", Merge=merge)
+    write_ledger(project, *[one for one in plan.cards if one.startswith("M0.")], *chunks[1:])
+    commit(project, "M1: records")
+    git(project, "checkout", "-q", "-b", "build/gate-M1")
+    write_rows(project, "gate-M1", list(plan.anchors_of_gate("M1", {"M0"})))
+    commit(project, "gate-M1: proof")
+    git(project, "checkout", "-q", "main")
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS has the wall without a network")
+def test_two_gates_land_behind_their_chunks_with_one_check(last_gate: Path) -> None:
+    next_gate(last_gate)
+    batch = ("M1.1", "a chunk", "gate-M0", "the first", "gate-M1", "the second")
+    done = land(last_gate, *batch, FAKE_CHECK="counts")
+    assert done.returncode == 0, done.stdout + done.stderr
+    # The full check once and the tests without a network once, for all three.
+    assert (last_gate / ".cache/counted").read_text(encoding="utf-8") == "xx"
+    said = git(last_gate, "log", "--first-parent", "--format=%s", "-6", "main").split("\n")
+    assert said == [
+        "gate-M1 §19.3: record evidence, trace and handoff",
+        "gate-M0 §19.3: record evidence, trace and handoff",
+        "M1.1 §19.3: record evidence, trace and handoff",
+        "gate-M1: merge reviewed work (the second)",
+        "gate-M0: merge reviewed work (the first)",
+        "M1.1: merge reviewed work (a chunk)",
+    ]
+    assert git(last_gate, "status", "--porcelain") == ""
+    for milestone in ("M0", "M1"):
+        assert gate.gate_report(last_gate, milestone)[1] == []
+
+
+def test_a_gate_does_not_land_without_the_one_before_it(last_gate: Path) -> None:
+    next_gate(last_gate)
+    before = git(last_gate, "rev-parse", "main")
+    refused = land(last_gate, "M1.1", "a chunk", "gate-M1", "the second")
+    assert refused.returncode != 0
+    assert "gate-M0, which gate-M1 stands on, has not passed" in refused.stderr
+    assert git(last_gate, "rev-parse", "main") == before
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS has the wall without a network")
+def test_a_gate_lands_alone_behind_one_that_has_passed_on_main(last_gate: Path) -> None:
+    next_gate(last_gate)
+    first = land(last_gate, "M1.1", "a chunk", "gate-M0", "the first")
+    assert first.returncode == 0, first.stdout + first.stderr
+    # That its trace is there is not enough.
+    trace = last_gate / "docs/trace/gate-M0.md"
+    passed = trace.read_text(encoding="utf-8")
+    trace.write_text(passed.replace("Status: done", "Status: building"), encoding="utf-8")
+    commit(last_gate, "gate-M0: open again")
+    refused = land(last_gate, "gate-M1", "the second")
+    assert refused.returncode != 0
+    assert "gate-M0, which gate-M1 stands on, has not passed" in refused.stderr
+    trace.write_text(passed, encoding="utf-8")
+    commit(last_gate, "gate-M0: as it landed")
+    second = land(last_gate, "gate-M1", "the second")
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert gate.gate_report(last_gate, "M1")[1] == []
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS has the wall without a network")
+def test_the_second_gate_is_asked_for_its_own_chunks(last_gate: Path) -> None:
+    """One that is open keeps all of them away from main, the first gate too."""
+    next_gate(last_gate, but="M1.4")
+    before = git(last_gate, "rev-parse", "main")
+    refused = land(last_gate, "M1.1", "a chunk", "gate-M0", "the first", "gate-M1", "the second")
+    assert refused.returncode != 0
+    assert "M1.4 is missing, not done" in refused.stdout + refused.stderr
+    assert git(last_gate, "rev-parse", "main") == before
 
 
 @pytest.fixture

@@ -1,6 +1,7 @@
 /** The program as its own process: pipes, signals and a clean end (plan H12). */
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { once } from "node:events";
+import { closeSync, openSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -26,10 +27,13 @@ afterAll(async () => {
   await removeHomes();
 });
 
-function start(words: string[]) {
+function start(words: string[], input: "pipe" | number = "pipe") {
   const { PATH = "", HOME = "", TMPDIR = "" } = process.env;
   const env = { PATH, HOME, TMPDIR, APP_HOME: at.home, HARNESS_KERNEL_BIN: kernelBinary() };
-  const child = spawn(process.execPath, [PROGRAM, ...words], { env, stdio: "pipe" });
+  const child = spawn(process.execPath, [PROGRAM, ...words], {
+    env,
+    stdio: [input, "pipe", "pipe"],
+  }) as ChildProcessWithoutNullStreams;
   running.add(child);
   const said = { out: "", err: "" };
   child.stdout.setEncoding("utf8").on("data", (text: string) => {
@@ -58,11 +62,42 @@ describe("the program", () => {
     expect([JSON.parse(said.out), said.err]).toEqual([{ runs: [], changes: [] }, ""]);
   });
 
+  it("says once that nobody reads what waits at its input, and is quiet about an input without anything", async () => {
+    const file = join(at.home, "input.txt");
+    for (const [content, times] of [
+      ["one line of a log\n", 1],
+      ["", 0],
+    ] as const) {
+      writeFileSync(file, content);
+      const input = openSync(file, "r");
+      const { said, ended } = start(["run", "explain this"], input);
+      closeSync(input);
+      // No model is set up in this home, so the task itself does not begin.
+      expect((await ended).code).not.toBe(0);
+      expect(said.err.split("nothing of the pipe is read")).toHaveLength(times + 1);
+    }
+  });
+
   it("gives the exit code of a wrong request", async () => {
     const { said, ended } = start(["watch"]);
     expect((await ended).code).toBe(2);
     expect([said.out, said.err]).toEqual(["", expect.stringContaining("watch needs RUN")]);
   });
+
+  it.each(["SIGINT", "SIGTERM"] as const)(
+    "ends at %s while it waits for a pipe that nobody closes, and has changed nothing",
+    async (signal) => {
+      const { child, said, ended } = start(["run", "-"]);
+      // More than a pipe holds: when all of it is gone, the program is at work with the reading.
+      child.stdin.write("a word ".repeat(40_000));
+      await until(() => child.stdin.writableLength === 0);
+      child.kill(signal);
+      const { code } = await ended;
+      expect([code, said.out]).toEqual([130, ""]);
+      expect(said.err).toContain("nothing has changed");
+      expect((await at.system.call("run.list", {})).runs).toEqual([]);
+    },
+  );
 
   it("leaves a run alone at Ctrl-C, and says how to come back", async () => {
     await submit(at.system, "run-signal");

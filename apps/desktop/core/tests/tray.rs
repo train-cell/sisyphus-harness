@@ -173,7 +173,10 @@ fn whoever_quits_hears_how_many_tasks_go_on_and_also_when_nobody_knows() {
             .collect();
         assert!(said[1].contains('3') && !said[0].contains('3'), "{said:?}");
         assert!(said[0] != said[2] && said[1] != said[2], "{said:?}");
-        assert!(said.iter().all(|text| text.contains(" runs")), "{said:?}");
+        assert!(
+            said.iter().all(|text| text.contains(" history")),
+            "{said:?}"
+        );
     }
     assert!(
         goes_on(None, Language::En)

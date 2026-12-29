@@ -220,6 +220,11 @@ test.describe("a run that is followed on two pages while something goes away", (
             LONG,
           );
           await expect(turns(at.phone).filter({ hasText: moment.late(nth) })).toHaveCount(1, LONG);
+          // What was read again after the break stands there once, also on a page that is not opened anew before the end.
+          for (const pages of [course(at.studio), turns(at.phone)]) {
+            const shown = (await pages.allInnerTexts()).join("\n");
+            for (const what of happened) expect(shown.split(what), what).toHaveLength(2);
+          }
           // Nobody can answer what was answered meanwhile.
           await expect(at.studio.getByRole("article")).toHaveCount(0);
         });

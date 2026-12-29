@@ -6,7 +6,7 @@ import { PassThrough, Readable } from "node:stream";
 import { readArguments } from "../arguments.ts";
 import type { Assigned, Command } from "../command.ts";
 import { run } from "../commands/run.ts";
-import { type Io, readAll } from "../io.ts";
+import { type Io, wholeOf } from "../io.ts";
 import { KernelDoor } from "../kernel.ts";
 import { Output } from "../output.ts";
 import { lookOf } from "../show/look.ts";
@@ -65,6 +65,6 @@ export async function askCommand<Answer>(
     await kernel.close();
     stdout.end();
   }
-  const answer = await readAll({ ...own, stdin: stdout }, ANSWER_BYTES);
+  const answer = await wholeOf(stdout, ANSWER_BYTES);
   return JSON.parse(answer?.toString("utf8") ?? "") as Answer;
 }

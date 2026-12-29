@@ -51,6 +51,9 @@ export class Terminal {
         TERM: "xterm-256color",
         COLORTERM: "truecolor",
         LANG: "en_US.UTF-8",
+        // Each home of a test is new, so the compiled code would be written there for nobody: with a busy disk the program then took 8 to 17 seconds
+        // to end, and 0.4 without it. What the program does is the same (`code-cache.test.ts`).
+        NODE_DISABLE_COMPILE_CACHE: "1",
         ...shop.env,
         ...env,
       },

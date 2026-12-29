@@ -20,11 +20,14 @@ afterAll(() => {
 afterEach(closeServers);
 
 /** An app home whose models file names the given providers, and nothing else. */
-function homeWith(providers: readonly unknown[]): string {
+function homeWith(providers: readonly unknown[], chosen: string | null = null): string {
   const home = mkdtempSync(join(tmpdir(), "models-now-"));
   homes.push(home);
   mkdirSync(join(home, "config"));
-  writeFileSync(join(home, "config", "models.json"), JSON.stringify({ default: null, providers }));
+  writeFileSync(
+    join(home, "config", "models.json"),
+    JSON.stringify({ default: chosen, providers }),
+  );
   return home;
 }
 
@@ -72,6 +75,18 @@ describe("the models of the owner, as this computer sees them", () => {
     });
     // Only the list and the list of what is in memory are asked of the server.
     expect(fake.asked.map((line) => line.split(" ")[1]).sort()).toEqual(["/api/ps", "/v1/models"]);
+  });
+
+  it("says that work in the background waits while only another model than the chosen one is in memory", async () => {
+    const fake = await serve({ ...OLLAMA("night:4b", "sha256:aa"), "/api/ps": PS });
+    const waits = async (chosen: string | null) => {
+      const home = homeWith([local("here", fake.baseUrl, ["qwen3:8b", "night:4b"])], chosen);
+      const settings = { appHome: home, recorded: nothingRecorded, load: nothingNow };
+      return (await new ModelsNowReader(settings).read()).holds_background;
+    };
+    expect(await waits("here/night:4b")).toBe(true);
+    expect(await waits("here/qwen3:8b")).toBe(false);
+    expect(await waits(null)).toBe(false);
   });
 
   it("gives one reading to whoever asks at once, and asks each server once for it", async () => {

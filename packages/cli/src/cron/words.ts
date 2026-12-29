@@ -28,6 +28,8 @@ export interface CronWords {
   readonly goesOn: (id: string) => string;
   /** The same for one that its failures have paused: first the cause. */
   readonly goesOnRepaired: (id: string) => string;
+  /** Of a job whose next moment is over and that nobody has begun. */
+  readonly missed: string;
   readonly asked: (name: string) => string;
   /** Said after `asked` while no lasting program runs: then nothing starts the run yet. */
   readonly waitsForDaemon: string;
@@ -59,6 +61,8 @@ const ENGLISH: CronWords = {
   resumed: (name) => `✓ ${name} runs again from now on`,
   goesOn: (id) => `It goes on with: cron resume ${id}`,
   goesOnRepaired: (id) => `Why: cron history ${id}. When that is repaired: cron resume ${id}`,
+  missed:
+    "This moment is over, and nothing was running that could begin it. When the lasting program runs again (daemon start), it runs the job late or leaves it out, as the job says",
   asked: (name) => `✓ ${name} is asked to run once, when it is free`,
   waitsForDaemon:
     "  nothing starts it yet: the lasting program is not running. Start it with: daemon start",
@@ -91,6 +95,8 @@ const GREEK: CronWords = {
   resumed: (name) => `✓ Η δουλειά «${name}» ξανατρέχει από τώρα`,
   goesOn: (id) => `Συνεχίζει με: cron resume ${id}`,
   goesOnRepaired: (id) => `Γιατί: cron history ${id}. Όταν διορθωθεί: cron resume ${id}`,
+  missed:
+    "Αυτή η στιγμή πέρασε και δεν έτρεχε κάτι να την ξεκινήσει. Όταν ξανατρέξει το συνεχές πρόγραμμα (daemon start), την κάνει αργότερα ή την αφήνει, όπως λέει η δουλειά",
   asked: (name) => `✓ Ζητήθηκε μία εκτέλεση της «${name}», όταν είναι ελεύθερη`,
   waitsForDaemon:
     "  τίποτα δεν την ξεκινά ακόμη: το συνεχές πρόγραμμα δεν τρέχει. Ξεκίνα το με: daemon start",
