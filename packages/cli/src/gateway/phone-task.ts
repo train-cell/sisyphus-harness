@@ -16,6 +16,7 @@ import { readHeadInside } from "@harness/tools";
 import type { Io } from "../io.ts";
 import { appHomeOf } from "../kernel.ts";
 import { shortId } from "../runs.ts";
+import { isUndone } from "../undone.ts";
 import { wantsChange } from "../work/checks.ts";
 import { testsOfPhone } from "../work/folder-gate.ts";
 import { projectId } from "../work/project.ts";
@@ -163,7 +164,7 @@ async function finishedRun(
     diff = excerpt(await redactedText(options.system, shown.slice(0, JUDGED_CHARS)));
   }
   return {
-    state: end.state,
+    state: isUndone(end) ? "undone" : end.state,
     summary: (pieces.at(-1) ?? "").trim(),
     checks:
       outcomes.length === 0

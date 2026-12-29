@@ -56,6 +56,7 @@ describe("exit codes", () => {
 
   it.each([
     ["succeeded", null, 0],
+    ["succeeded", "answer_missing", 3],
     ["failed", "check_failed", 1],
     ["failed", "repeated_failure", 1],
     ["failed", "provider_unreachable", 6],

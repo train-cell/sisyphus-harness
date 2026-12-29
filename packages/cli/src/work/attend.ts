@@ -29,7 +29,6 @@ import { writeAnswer } from "./answer-file.ts";
 import { PersonsWord, type Sitting } from "./approver.ts";
 import { type WorkOptions, type WorkResult, work } from "./assemble.ts";
 import type { AnswerFile, Job } from "./begin.ts";
-import { wantsChange } from "./checks.ts";
 import { askFolder, type FolderWord, folderWord, homeOf } from "./folder-gate.ts";
 import { folderWordsOf } from "./folder-words.ts";
 import { hookFoldersLive } from "./hook-places.ts";
@@ -38,7 +37,6 @@ import { quietly } from "./learn-lines.ts";
 import { LimitWaits } from "./limit-wait.ts";
 import { personaFileFor } from "./persona.ts";
 import { chooseModel, type KnownModel, meet } from "./provider.ts";
-import { withoutMark } from "./reply.ts";
 import { tellOfRise } from "./rise.ts";
 import { styleFor } from "./style.ts";
 import { goesOverAtLimit, takeoverAfter } from "./takeover.ts";
@@ -406,7 +404,7 @@ async function tell(
     answerTo,
   }: { readonly timeoutMs: number | undefined; readonly answerTo: AnswerFile | undefined },
 ): Promise<ExitCode> {
-  const { receipt, unanswered, didNothing, refused, answer, nearLimits } = result;
+  const { receipt, unanswered, refused, answer, nearLimits } = result;
   const system = await kernel.system();
   const run = await system.call("run.get", { run_id });
   if (output.form !== "jsonl") {
@@ -431,12 +429,8 @@ async function tell(
         `? ${unanswered === 1 ? "one question" : `${unanswered} questions`} of this run had no answer, so it did less than it wanted. A rule in config/rules.toml allows a command from now on, and with --wait-minutes N a run waits for your answer from another terminal`,
       ),
     );
-    // The task was to change something, and without a yes nothing was changed. Whatever the model says, a program must not read "done" (H12).
-    const { mode } = run.contract;
-    const goal = withoutMark(run.contract.goal);
-    const isProven = receipt.checks.some(({ outcome }) => outcome === "passed");
-    const isLeftUndone = didNothing && !isProven && mode !== "plan" && wantsChange(goal);
-    if (exit !== EXIT.success || isLeftUndone) return EXIT.personNeeded;
+    // A run that has left its work undone for this has the same number, and says so in its record (`undoneBy`).
+    if (exit !== EXIT.success) return EXIT.personNeeded;
   }
   // A program would read a file that is not the answer, or none.
   return exit === EXIT.success && !isKept ? EXIT.unavailable : exit;

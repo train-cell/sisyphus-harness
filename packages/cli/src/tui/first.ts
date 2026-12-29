@@ -4,7 +4,8 @@ import { oneLine } from "@harness/tools/text";
 import type { Row } from "../art/card.ts";
 import { shortId } from "../runs.ts";
 import { count, duration } from "../show/look.ts";
-import type { Receipt } from "../show/receipt.ts";
+import { type Receipt, UNDONE } from "../show/receipt.ts";
+import { isDone, isUndone } from "../undone.ts";
 import type { Caps } from "../work/budget.ts";
 import type { Mode } from "../work/contract.ts";
 import type { Facts, KernelFacts } from "./facts.ts";
@@ -105,14 +106,15 @@ function nowOf({ kernel, model, demo }: Facts): Omit<Row, "name"> {
 function lastOf({ last }: KernelFacts, now: number): Omit<Row, "name"> {
   if (last === null) return { text: "no run yet" };
   const { run, receipt } = last;
-  const isGood = run.state === "succeeded";
+  const isLeft = isUndone(run);
+  const isGood = isDone(run);
   const ago = `${since(now - Date.parse(run.updated_at))} ago`;
   const parts = [
-    `${isGood ? "✓" : "✗"} ${run.state.replaceAll("_", " ")} ${ago}: ${oneLine(run.goal, 40)}`,
+    `${isLeft ? "?" : isGood ? "✓" : "✗"} ${isLeft ? UNDONE : run.state.replaceAll("_", " ")} ${ago}: ${oneLine(run.goal, 40)}`,
     receipt === null ? "no receipt" : checksText(receipt),
     `/review ${shortId(run)}`,
   ];
-  return { text: parts.join(" · "), tone: isGood ? "good" : "bad" };
+  return { text: parts.join(" · "), tone: isLeft ? "warn" : isGood ? "good" : "bad" };
 }
 
 function checksText({ checks }: Receipt): string {

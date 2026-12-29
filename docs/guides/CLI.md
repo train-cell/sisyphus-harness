@@ -104,7 +104,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `external off NAME` | lets it do nothing more |
 | `flags` | the features that can be switched on and off |
 | `flags WORDS` | only the switches that have every one of these words in their name or in what they do, and where each stands: stored, or default |
-| `flags set FLAG VALUE` | switches one |
+| `flags set FLAG VALUE` | switches one, and names the models whose profile holds it back |
 | `mcp signin NAME` | signs you in at an MCP server that wants that, on a page of your browser. Without NAME: where you have signed in ([MCP.md](MCP.md#sign-in-at-a-server)) |
 | `mcp signout NAME` | forgets that sign-in |
 | `servers` | the MCP servers that a run of this project would start, where each one is set up, and why one of a file does not start ([MCP.md](MCP.md)). It starts nothing, shows an address by its origin only, and says of one with `npx` when files of the project decide which program it is |
@@ -278,7 +278,8 @@ and in every mode when you only ask something ("what does this do?"), the tests 
 receipt says so. A check that you have named is never left out. What you had changed yourself before does not count as
 its work. Without any check the receipt says that only you can judge the answer: `succeeded` then means that the run came to its end, and not
 that somebody has measured it. A task that was there to change something, got no yes and changed nothing ends with 3 too
-([source](../../packages/cli/src/exit.ts)).
+([source](../../packages/cli/src/exit.ts)). No place calls it a success: the receipt, `history`, `sessions` and the page say `not done`. For a program
+`terminal_state` is still `succeeded`, because no check has failed, and `state_reason` is `answer_missing`.
 
 **The answer in a file.** `--answer FILE` writes the last answer of the model into the file when the run ends, with a line break at the end, and says
 where it went. A file that is there stays as it is unless you add `--force`, and that is looked at before anything begins. The file comes to its place
@@ -1803,6 +1804,11 @@ Everything that a run can do without is off until you switch it on. `sisyphus fl
 `sisyphus flags` says next to each one how often it changed something in your tasks of the last 30 days ([source](../../crates/harness-ledger/src/flags.rs)). One that stays without a
 number is a candidate for going away.
 
+The profile of a model can hold back `tools.code_mode`, also when you have switched it on. `flags set` says then which of your models get
+it, and of each other one why not and what a profile of yours has to say to allow it. `flags` has a line "not for" for each of them, as
+long as the switch is on, and `--json` names them in `held_back`. Servers on this computer are asked for the version of
+their models for that, and nobody else is.
+
 <!-- check: run -->
 ```bash
 sisyphus flags
@@ -1864,7 +1870,7 @@ off  orchestration.external …
 | `skills.fitting` | picks the skill that fits a task by its words, and sends its text along with the goal |
 | `tokenizer.calibrated` | counts for a model without a tokenizer file with what its provider has counted before, instead of from the letters alone. `sisyphus models tokens` says whether enough was learned |
 | `tools.grown` | lets a run use the tools of the tool packs that the harness has grown; the model finds them with `tool_search`, and each call asks the kernel |
-| `tools.code_mode` | gives the model one tool that runs a short script over the other tools |
+| `tools.code_mode` | gives the model one tool that runs a short script over the other tools. Only a model whose [profile](#profiles) says `"code_mode": true` gets it, so never one that nobody has measured |
 | `tools.deferral` | shows rare tools with one line only, until the model asks for them |
 | `tools.shortlist` | with `tools.deferral`: gives the few tools whose words fit the task at once |
 | `tools.long_commands` | a command that takes longer than its call waits (120 seconds, or what the model says, up to 600) goes on in the background as a job, for 30 minutes at most, instead of being ended. The model hears its end once. What a command prints and its errors stand together then, in their order |
