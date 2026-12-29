@@ -263,6 +263,7 @@ function keyOf(given: unknown, refuse: (why: string) => never): NamedKey {
   if (
     typeof header !== "string" ||
     !/^[A-Za-z0-9-]{1,64}$/.test(header) ||
+    LIKE_A_KEY.test(header) ||
     byForm(header) !== header ||
     NOT_FOR_KEYS.includes(header.toLowerCase())
   )

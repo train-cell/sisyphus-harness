@@ -520,7 +520,16 @@ function dayFields(days: Exclude<Days, { kind: "date" | "weekday" }>): string {
 
 /** A text that says only when. Whatever is left over could change the schedule, so it is named and refused. */
 export function readWhen(text: string, at: { now: number; zone: Zone }): Reading {
-  const other = text.length > LONGEST_TEXT ? null : readOther(text);
+  const isTime = (word: string): boolean => {
+    try {
+      readSchedule(word, at);
+      return true;
+    } catch (error) {
+      // "Weekend" is one too: the reader asks which day.
+      return !(error instanceof PhraseError && error.reason === "no_time");
+    }
+  };
+  const other = text.length > LONGEST_TEXT ? null : readOther(text, isTime);
   if (other !== null) return { trigger: other, rest: "", notes: [] };
   const reading = readSchedule(text, at);
   const left = fold(reading.rest).match(/[\p{L}\p{N}]+/gu) ?? [];

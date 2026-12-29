@@ -179,6 +179,17 @@ describe("a question in a mode that may change files", () => {
     expect(ran.out).toContain("✗ tests: exit 2");
   });
 
+  it.each(["Γιατί κοκκινίζει το τεστ; Διόρθωσέ το.", "Why is the test red? Fix it."])(
+    "is none when an order stands behind it, so red tests are no success: %s",
+    async (goal) => {
+      await project("false");
+      const around = { isTerminal: true, replies: Array(8).fill(yes) };
+      const ran = await shop.cli(["run", goal, "--mode", "accept-edits"], around);
+      expect(ran.exit, ran.err).toBe(1);
+      expect(ran.out).toContain("✗ tests: exit 2");
+    },
+  );
+
   it("decides anew with each task of a conversation", async () => {
     await project("false");
     const mode = ["--mode", "accept-edits"];
