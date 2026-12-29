@@ -211,7 +211,10 @@ describe("a job for what the person asks for each morning", () => {
       ...{ project: { root: shop.root }, privacy: { local_only: true } },
     });
     if (does.kind !== "task") throw new Error("it is a task");
-    expect(tool_classes).toEqual(expect.arrayContaining([...does.tool_classes]));
+    expect([tool_classes, does.tool_classes]).toEqual([
+      ["read", "search"],
+      ["read", "search"],
+    ]);
     for (const [name, most] of Object.entries(caps))
       expect(does.caps[name as keyof typeof caps]).toBeLessThanOrEqual(Number(most));
   });

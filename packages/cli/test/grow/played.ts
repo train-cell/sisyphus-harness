@@ -78,11 +78,13 @@ export async function mornings(shop: Workshop, goal: string, zone: string): Prom
   expect(today.exit, today.err).toBe(0);
   const { run_id } = today.json() as { run_id: string };
   const { contract } = await shop.at.system.call("run.get", { run_id });
-  const { project, base_revision, editable_scope, tool_classes, caps, privacy } = contract;
+  const { project, base_revision, editable_scope, caps, privacy } = contract;
   const session = {
     ...{ surface: "tui", mode: "ask", model_profile: "default" },
     ...{ project_id: project.project_id, repo_root: project.root },
   };
+  // Fewer kinds of tools than a job that reads usually has.
+  const tool_classes = ["read", "search"];
   const rights = { project, base_revision, editable_scope, tool_classes, caps, privacy };
   await python(MORNINGS, [shop.at.home, JSON.stringify({ goal, zone, session, contract: rights })]);
 }

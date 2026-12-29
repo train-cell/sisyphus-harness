@@ -152,17 +152,13 @@ def tasks_of(system: KernelClient, clock: Clock, model_id: str) -> tuple[Occasio
 
 def asked_by_a_person(system: KernelClient, clock: Clock) -> list[tuple[Occasion, ...]]:
     """What a person has asked for in the last 30 days, and what ended well: together the tasks of
-    one project that were asked for in the same words, the oldest first. Only the first task of a
-    conversation is among them, because a later one can mean what was said before it."""
-    ended = _ended(system, clock)
-    first: dict[str, int] = {}
-    for one in ended:
-        first.setdefault(one.occasion.conversation, one.occasion.seq)
+    one project that were asked for in the same words, the oldest first. A later task of a
+    conversation stands alone: it can mean what was said before it, so the ledger says of none that
+    it was asked for in the same words (`is_follow_up` in crates/harness-ledger/src/observe.rs)."""
     groups: dict[tuple[str | None, str], list[Occasion]] = {}
-    for one in ended:
-        task = one.occasion
-        is_first = first[task.conversation] == task.seq
-        if one.kind == "task_done" and one.origin == "user" and is_first:
+    for one in _ended(system, clock):
+        if one.kind == "task_done" and one.origin == "user":
+            task = one.occasion
             groups.setdefault((task.project_id, task.request_of), []).append(task)
     return [tuple(group) for group in groups.values()]
 

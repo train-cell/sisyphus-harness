@@ -263,7 +263,8 @@ No model writes anything of it, so it costs no question to one.
 
 Your words are not shown to the model of the trial. The critic reads them, as it reads every change: when yours is a model away from this computer, they go there,
 also when your runs had kept them here.
-What this cannot see: a habit in other words each day, and a name in your words that no rule knows.
+What this cannot see: a habit in other words each day, one between whose days more than 200 other runs of the project lie ([source](../../crates/harness-ledger/src/observe/kin.rs)),
+and a name in your words that no rule knows.
 
 ## Which switches help a model
 
