@@ -14,11 +14,12 @@ import sys
 import textwrap
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
+from harness_evolve.clock import utc_text
 from harness_evolve.economics.amounts import Amount
 from harness_evolve.grow.grow import Grown, NoGrowth
 from harness_evolve.propose import Proposal
@@ -28,6 +29,8 @@ from harness_evolve.propose.runs import asks_for
 from harness_evolve.propose.standing import switches_id
 from tests.harness_evolve.grow.brought_support import bringer, of_the_template
 from tests.harness_evolve.grow.grow_support import able, without_check
+from tests.harness_evolve.grow.job_support import asked, mornings
+from tests.harness_evolve.grow.test_job import offer
 from tests.harness_evolve.grow.test_stop import again, killed
 from tests.harness_evolve.observe.evolve_support import Json
 from tests.harness_evolve.propose.propose_support import Desk, a_case, held_tokens, runs_of
@@ -40,6 +43,8 @@ __all__ = ["course"]
 DAY_MS = 24 * 60 * 60 * 1000
 # One day more than the kernel remembers a command (`harness-ledger`, `retention.rs`).
 FORGOTTEN = 31
+# One day more than a comparison may take.
+PAST = 15
 
 
 @dataclass
@@ -223,7 +228,18 @@ def brings_what_the_kit_refuses(desk: Desk, _: Path, waits: Waits) -> None:
     assert said["passed"] is False and said["candidate_id"] is not None, said
 
 
-@pytest.mark.parametrize("does", [grows, grows_what_the_kit_refuses, brings_what_the_kit_refuses])
+def offers_a_job(desk: Desk, _: Path, waits: Waits) -> None:
+    """The person has asked for the same on the last three mornings."""
+    waits()
+    ends = [datetime.fromisoformat(one) + timedelta(days=PAST) for one in mornings()]
+    asked(desk, ends=[*map(utc_text, ends)])
+    made = offer(desk)
+    assert isinstance(made, Grown), made
+
+
+@pytest.mark.parametrize(
+    "does", [grows, grows_what_the_kit_refuses, brings_what_the_kit_refuses, offers_a_job]
+)
 def test_whoever_makes_one_change_ends_no_trial_of_another_one(
     later: Later, tmp_path: Path, does: Callable[[Desk, Path, Waits], None]
 ) -> None:
@@ -239,7 +255,7 @@ def test_whoever_makes_one_change_ends_no_trial_of_another_one(
     before = {name: state for name, state in runs_of(desk).items() if name.startswith(asks)}
     assert len(before) == 2 and set(before.values()) == {"accepted"}
 
-    does(desk, tmp_path, lambda: later.days(15))
+    does(desk, tmp_path, lambda: later.days(PAST))
 
     after = runs_of(desk)
     assert {name: after[name] for name in before} == before
