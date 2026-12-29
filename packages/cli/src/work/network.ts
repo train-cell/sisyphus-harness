@@ -90,9 +90,14 @@ export const NETWORK_ROWS: readonly NetworkRow[] = [
   },
   {
     // What talks to WhatsApp is a library of somebody else, which the person installs. It is no part of the harness, and the first file loads
-    // it from its one place. The second one fetches the sound of a note from the played WhatsApp of the tests, on this computer.
+    // it from its one place. The second one fetches the sound of a note from the played WhatsApp of the tests, on this computer. The third one
+    // shows one page to the browser of the harness while it takes the picture for `/screenshot`: only on this computer, under a name of chance.
     id: "whatsapp",
-    files: ["packages/gateways/src/whatsapp/loader.ts", "packages/cli/src/gateway/voice.ts"],
+    files: [
+      "packages/gateways/src/whatsapp/loader.ts",
+      "packages/cli/src/gateway/voice.ts",
+      "packages/cli/src/gateway/screen.ts",
+    ],
     setting: WHATSAPP.flag_id,
     default: "off",
     reach: "anywhere",
