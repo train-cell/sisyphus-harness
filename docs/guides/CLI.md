@@ -695,9 +695,10 @@ copy. With `--mode plan` and in a run where nobody can answer there is none. You
 <!-- check: help it needs a model; the test packages/cli/test/commit-words.test.ts plays one -->
 ```bash
 sisyphus commit-words
-git commit --edit -m "$(sisyphus commit-words)"
 sisyphus commit-words main
 ```
+
+To begin a commit with these words and still change them, give them to git: `git commit --edit -m "$(sisyphus commit-words)"`.
 
 A model reads what is staged, the first lines of your last commits for their form, and `CONTRIBUTING.md` when there is one, and proposes the
 words. With a branch or a commit it writes the title and the text of a pull request for everything since then. It commits, pushes and opens
@@ -807,8 +808,7 @@ covers it. It has seen nothing of the work, and may change nothing. You read wha
 
 A helper is a file `NAME.md`: what it is for, with which tools and which model it works, and its instructions in your words.
 
-<!-- check: reason it is a file of yours, and a task needs a model -->
-```md config/agents/reviewer.md
+```markdown config/agents/reviewer.md
 ---
 name: reviewer
 description: Reads a change and looks for mistakes. Use it before a change is ready.
@@ -1294,6 +1294,7 @@ whole screen at once, and the program remembers it in `config/terminal.json` as 
 
 Your own theme is a file in `config/themes`, and its name is the name of the file. `config/themes/paper.json`:
 
+<!-- check: parse -->
 ```json
 {
   "background": "light",
