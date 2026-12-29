@@ -157,7 +157,7 @@ def case_of(routine: Routine, work: Work, language: str) -> Case:
     first = routine.occasions[0]
     key = f"{ROUTINE}\n{work.project_id}\n{_same(work.goal)}"
     return Case(
-        case_id=f"{ROUTINE}-{hashlib.sha256(key.encode()).hexdigest()[:24]}",
+        case_id=f"case-{hashlib.sha256(key.encode()).hexdigest()[:32]}",
         kind=ROUTINE,
         cause="repeated_work",
         at=first.request_of,

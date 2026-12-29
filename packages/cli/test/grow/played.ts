@@ -60,7 +60,7 @@ export function writerIn(shop: Workshop, kind: keyof typeof WRITERS, place: stri
 /** The person asks for the same on the last three mornings, each time in a conversation of its own. A run of today says what a run here may. */
 const MORNINGS = `${HERE}from types import SimpleNamespace
 from harness_protocol.client import KernelClient
-from tests.harness_evolve.grow.grow_support import mornings
+from tests.harness_evolve.grow.job_support import mornings
 from tests.harness_evolve.observe.evolve_support import Call, Task, Work
 home, told = Path(sys.argv[1]), json.loads(sys.argv[2])
 with KernelClient.connect(home, "system") as system:

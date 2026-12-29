@@ -20,7 +20,8 @@ from harness_evolve.grow.plugin import _check_tool as check_tool
 from harness_evolve.grow.routine import routines
 from harness_evolve.observe.observer import Observer
 from harness_evolve.prove.ability import EXAMPLES, are_named_in, drafts_of
-from tests.harness_evolve.grow.grow_support import (
+from tests.harness_evolve.grow.grow_support import staged
+from tests.harness_evolve.grow.job_support import (
     CAPS,
     GOAL,
     LOCAL,
@@ -28,7 +29,6 @@ from tests.harness_evolve.grow.grow_support import (
     ZONE,
     asked,
     mornings,
-    staged,
 )
 from tests.harness_evolve.observe.evolve_support import Call, Json, Task
 from tests.harness_evolve.propose.propose_support import Desk, desk, held_tokens, runs_of
@@ -149,6 +149,14 @@ def test_its_program_is_ours_and_its_cases_become_the_tasks_of_the_trial(desk: D
     case_id = item["candidate"]["cluster_id"]
     assert are_named_in(item["contract"], case_id, files)
     assert len(drafts_of(case_id, files)) == EXAMPLES
+
+
+def test_a_work_that_has_changed_nothing_becomes_a_job_that_cannot(desk: Desk) -> None:
+    asked(desk)
+    does = offered_by(desk)
+    # Each of the runs could have changed `src`, and none has.
+    assert (does["mode"], does["editable_scope"]) == ("plan", [])
+    assert does["tool_classes"] == ["read", "search", "shell"]
 
 
 def test_a_work_that_changes_files_gets_a_copy_and_only_the_places_of_every_run(

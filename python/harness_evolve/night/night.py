@@ -96,9 +96,9 @@ ASKED: Final = "night-critic.json"
 # them: our own program ends with 6 then (`packages/cli/src/exit.ts`, plan H12).
 UNSERVED: Final = 3
 NO_ANSWER: Final = "ERR_EXIT: exit code 6"
-# As the store knows a tool pack, and what has to be on before a run has the tools of one: those of
-# packs, and the shelf on which the model finds them.
-TOOL_PACK: Final = "mcp_policy"
+# As the store knows a tool pack and a job on offer, and what has to be on before a run has the
+# tools of one: those of packs, and the shelf on which the model finds them.
+WITH_TOOLS: Final = frozenset({"mcp_policy", "cron_blueprint"})
 TOOLS_NEED: Final = (GROWN_TOOLS, TOOL_SHELF)
 # After these answers of the engine no other case gets a trial tonight either.
 NOT_TONIGHT: Final = frozenset({"off", "rests", "queued"})
@@ -357,7 +357,7 @@ class Night:
             return said(words.NOT_PAID, part=part, change=name)
         if is_late(self._system, self._clock, asks):
             return said(words.TOO_LATE, part=part, change=name)
-        if candidate.get("artifact_type") == TOOL_PACK:
+        if candidate.get("artifact_type") in WITH_TOOLS:
             for flag in TOOLS_NEED:
                 if not is_on_for_any(self._system, flag):
                     return said(words.TOOLS_OFF, part=part, flag=flag)
@@ -476,7 +476,7 @@ class Night:
     def _lacks_tools(self, task: Task, hand: Hand) -> Said | None:
         """The attempts work with the switches that the person has on for this model. With these off
         no run has the tools of any pack, so a trial would find that the pack does nothing."""
-        if task.candidate is None or task.candidate.get("artifact_type") != TOOL_PACK:
+        if task.candidate is None or task.candidate.get("artifact_type") not in WITH_TOOLS:
             return None
         off = (flag for flag in TOOLS_NEED if not is_on(self._system, flag, hand.model_id))
         flag = next(off, None)
