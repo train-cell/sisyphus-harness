@@ -51,6 +51,7 @@ ONLY_A_NAME = {
     "pnpm-workspace.yaml": "a file of the project on which somebody works",
     "Cargo.toml": "a file of the project on which somebody works",
     "scripts/demo.sh": "the same demo behind a wall, in a sentence for whoever has a checkout",
+    "apps/desktop/build.sh": "how the app is built, in a sentence for whoever has a checkout",
     "packages/organ-sdk/src/probes/behavior.json": "the kit writes it beside a copy of the probe",
 }
 # The table of the network says for each connection in which file it stands, for whoever reads it.
