@@ -45,29 +45,29 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M4.7 | Economics | §10.5, H10 | done | ffa9eb5eff01 |
 | M4.8 | Pilot | §11.5, §11.6 | done | 49b87985768a |
 | M5.1 | Plugin SDK | §12, H3 | done | 0648f9cf369d |
-| M5.2 | Gap detector | §10.7, H3 | building | - |
-| M5.3 | Core code pipeline | §10.8, H10 | not started | - |
+| M5.2 | Gap detector | §10.7, H3 | done | cbcf2a26984f |
+| M5.3 | Core code pipeline | §10.8, H10 | done | 99032c09368c |
 | M5.4 | Homeostasis | §10.7 | done | 37278436f255 |
-| M5.5 | Overlay and upstream flow | §10.8, §16.2 | not started | - |
+| M5.5 | Overlay and upstream flow | §10.8, §16.2 | done | dd6142e8226d |
 | M5.6 | Tokenizer growth | §11.5, H6 | done | 45de3905b20e |
 | M6.1 | Cron | §13, H9 | done | d4bd1e310ca4 |
 | M6.2 | Channel interface | §13, C, H9 | done | 791927698d74 |
 | M6.3 | Voice | §13, H9 | done | dbdac319c799 |
 | M6.4 | WhatsApp plugin | §13 | done | 086379ed400c |
-| M6.5 | Away mode | §13 | building | - |
+| M6.5 | Away mode | §13 | done | 1e315f0d9bce |
 | M7.1 | Full local API and replayable stream | C | done | 02f73ed643f5 |
 | M7.2 | Studio shell | §14, D, H13 | done | 2cc71774d707 |
 | M7.3 | History, time travel and traces | §14, §15, H13 | done | ee63e6d491d3 |
-| M7.4 | Learn page and evolution lab | §14, H13 | not started | - |
+| M7.4 | Learn page and evolution lab | §14, H13 | done | 57962505d713 |
 | M7.5 | Memory, skills, cron, models, channels and settings pages | §14 | done | d4e042a5efac |
-| M7.6 | Mobile `/m` | H13 | not started | - |
+| M7.6 | Mobile `/m` | H13 | done | 937e15db90c5 |
 | M7.7 | Desktop app | §14, H13 | done | f1cfe06ee331 |
-| M8.1 | Installers | §16.6 | not started | - |
+| M8.1 | Installers | §16.6 | done | ea30ac1b4918 |
 | M8.2 | Extra organs | H9 | done | 8fb433aeb076 |
-| M8.3 | Documentation | §16 | building | - |
+| M8.3 | Documentation | §16 | done | 986a01adb406 |
 | M8.4 | Final Arena report | §11 | done | 1675142d94e0 |
 | M8.5 | Windows | B | done | 19bfe102b99a |
-| M8.6 | Plugin hub | §12, §16.5 | not started | - |
+| M8.6 | Plugin hub | §12, §16.5 | done | 5acdf82e9307 |
 <!-- table:end -->
 
 ## How to continue
