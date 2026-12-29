@@ -93,7 +93,7 @@ The answer has a code and a sentence.
 | `measure` | in two tasks of 30 days a model read the whole of a long output again and again, because its short form (`context.output_filters`) hid what it needed. No text cures that. The sentence of the night names the form and the command that switches the short forms off for this model, and [the search for switches](#which-switches-help-a-model) can measure it |
 | `not_shown` | the weakness did not show again on the examples, so it is only watched |
 | `waits` | the change would cost more than it saves in 30 days. The missing number is named |
-| `rests` | three trials for one case, one trial of a part in 24 hours, the trials of the day are used up, a month has cost more than it saved, or too many changes failed one after the other |
+| `rests` | three trials for one case, one trial of a part in 24 hours (what you have taught does not wait for the next day), the trials of the day are used up, a month has cost more than it saved, or too many changes failed one after the other |
 | `queued` | the whole comparison does not fit into the budget of today, so nothing of it was begun |
 | `busy` | somebody else holds the part at this moment, or a change of it waits for a decision |
 | `held` | a part with lessons of yours was changed by hand, so it is left alone |

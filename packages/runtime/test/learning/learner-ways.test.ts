@@ -73,6 +73,25 @@ describe("/learn", () => {
     expect(learned).toMatchObject({ code: "proposed", proposal: { line: PNPM } });
   });
 
+  it.each([
+    ["χρησιμοποίησε pnpm, όχι npm", "Τίποτα από όσα έκανα"],
+    ["use pnpm, not npm", "Nothing that I did in this conversation went against this"],
+    ["Μην αγγίζεις ποτέ το package.json", "Τίποτα από όσα έκανα"],
+  ])(
+    "says why a rule that nothing went against is not tried, and what the person can do: %s",
+    async (focus, says) => {
+      const name = `learn-kept-${focus.length}`;
+      const talk = new Talk(at, name);
+      await talk.say("Τρέξε τα tests.", runs("pnpm test")());
+      const { learner } = learnerFor(at, name, pnpm);
+      const learned = await learner.learn(talk, focus, never);
+      expect(learned).toMatchObject({ code: "nothing_against_it", way: "learn", proposal: null });
+      expect(learned.explanation).toContain(says);
+      expect(learned.explanation).toContain("AGENTS.md");
+      await nothingIn(learned, name);
+    },
+  );
+
   it("takes a focus that says what it is about", async () => {
     const talk = await corrected("learn-about");
     const { learner } = learnerFor(at, "learn-about", pnpm);

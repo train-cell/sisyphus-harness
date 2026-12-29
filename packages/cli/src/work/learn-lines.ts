@@ -106,9 +106,10 @@ const QUIET: ReadonlySet<LearnedCode> = new Set([
 /** Whether the answer after a run is worth a line. A run without a correction says nothing. */
 export const isWorthALine = ({ code }: Learned): boolean => !QUIET.has(code);
 
-/** Codes that say nothing was tried, so the command ends with a failed check. */
+/** Codes that say that what was asked for was not even tried, so the command ends with a failed check. */
 export const NOT_TRIED: ReadonlySet<LearnedCode> = new Set<LearnedCode>([
   "learning_failed",
+  "nothing_against_it",
   "no_room",
   "no_copy",
   "model_is_gone",
