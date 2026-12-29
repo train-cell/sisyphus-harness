@@ -114,7 +114,7 @@ import { browserOf } from "./browser.ts";
 import { CommandChecks } from "./checks.ts";
 import { GitCommits } from "./commit.ts";
 import { companyFetch } from "./company-fetch.ts";
-import { runContext } from "./context.ts";
+import { keptBefore, runContext } from "./context.ts";
 import { documents } from "./documents.ts";
 import { outputFilters } from "./filters.ts";
 import { EVERY_MODEL, flagsFor, isOn, WHATSAPP } from "./flags.ts";
@@ -615,7 +615,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     contextFlags.fired("kept_summary");
   const notices = new Notices();
   const look = new SharedLook(git);
-  const kept = new Set<string>();
+  const kept = keptBefore(options.history, contract.project.project_id);
   const observe: Observer = (seen) => {
     if (seen.kind === "event") for (const handle of handlesOf(seen.event.payload)) kept.add(handle);
     options.observe?.(seen);

@@ -108,3 +108,24 @@ Also not tried: a next task after a run that was cut off in the middle of a shor
 | Tokens and new tokens of all sessions | as in the baseline | no difference |
 
 **Kept if** the texts written fall by at least three quarters, no longer grow with the conversation, no token changes, and the context of the first turn can still be read whole from the store. **Risk:** a place that is not there, or that belongs to another project: then nobody could go back to that turn. **Way back:** `git revert` of the one commit; the record has the same form as before.
+
+**Result** (mean of two counts of the finished change, every switch off).
+
+| | Before | Expected | Measured |
+|---|---|---|---|
+| Asked: texts written before the first request, tasks 1 to 5 | 1, 11, 13, 31, 41 | 1, 2, 3, 2, 2 | 1, 1, 2, 1, 1 |
+| Asked: texts written, mean of a task | 19.4 | 2.0 (−90 %) | 1.2 (**−94 %**) |
+| Asked: all questions to the kernel before the first request, mean | 162.8 | 145 (−11 %) | 145.2 (**−10.8 %**) |
+| Tokens: asked, full English, full Greek | 229,480, 136,599, 96,210 | no difference | 229,555, 136,512, 95,923 (at most 0.3 %) |
+
+The one text that is left is the new task. In a full window it is 1 or 2 texts, where it was up to 21. One question more for each task asks which project the conversation belongs to.
+
+**The risk, looked at.**
+
+- *A text that is not in the store any more.* The entry of a message refers to its text by itself, so the cleanup of old texts never takes it (`the_run_and_the_entry_keep_the_message_from_the_cleanup` in the tests of the ledger). When the file is gone all the same, the task ends before the model is asked, as it did before this round: the messages are read first, and only then named. With `context.kept_summary` on, the messages come from the record of the run before, so an old one can be named without being read again. There only the reference of the entry protects it.
+- *Another project.* A fork cannot go into another project: it takes the one of its conversation, and the kernel has no other wish for it. A name counts only when the task belongs to the project of the conversation. Otherwise every message is written, as before.
+- *Reading it later.* A test reads every message of the first context of the next task from the store and compares its digest.
+
+**Verdict: kept** (D351). The texts written no longer grow with the conversation, and no token changed.
+
+**Not measured:** how much time that saves.

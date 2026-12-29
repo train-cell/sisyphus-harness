@@ -210,20 +210,32 @@ export class SessionTrees {
     );
     const since: Message[] = [];
     for (const node of path.slice(last + 1)) since.push(await this.#message(node, project));
-    return this.#placed(tree, entryId, [...messages, ...since]);
+    return this.#placed(tree, entryId, project, [...messages, ...since]);
   }
 
   async #place(tree: SessionTree, entryId: string): Promise<Placed> {
     const messages = (await this.said(tree, entryId)).map(({ message }) => message);
-    return this.#placed(tree, entryId, messages);
+    return this.#placed(tree, entryId, await this.#projectOf(tree.sessionId), messages);
   }
 
-  #placed(tree: SessionTree, entryId: string, messages: readonly Message[]): Placed {
+  #placed(
+    tree: SessionTree,
+    entryId: string,
+    projectId: string,
+    messages: readonly Message[],
+  ): Placed {
     return {
       entry: entryId,
       // Behind the turns of every branch: the session has one snapshot for each turn (`ledger.save_turn_snapshot`).
       turn: tree.nodes.reduce((last, { entry }) => Math.max(last, entry.turn_index), 0),
       messages: wholeUpTo(messages, this.#clock.now()),
+      // Only a message in one piece has the digest of its text as its name.
+      kept: {
+        projectId,
+        handles: tree
+          .path(entryId)
+          .flatMap(({ message }) => (message?.length === 1 ? message : [])),
+      },
     };
   }
 

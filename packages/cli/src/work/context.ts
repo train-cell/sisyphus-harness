@@ -38,6 +38,7 @@ import {
   type ContextDoor,
   type Fewer,
   fewerPictures,
+  type History,
   type ModelInfo,
   type RunTrace,
   type ShortenWishes,
@@ -432,6 +433,10 @@ async function shortened(
     return { outcome: "rejected", conversation, code: codeOf(error), lost: [], diff: null };
   }
 }
+
+/** The messages that earlier runs of the conversation have written down in this project, by the names that they have there. */
+export const keptBefore = (history: History | undefined, projectId: string): Set<string> =>
+  new Set(history?.kept?.projectId === projectId ? history.kept.handles : []);
 
 type Language = ContractTypes["LanguagePreference"];
 

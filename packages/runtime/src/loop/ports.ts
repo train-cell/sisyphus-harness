@@ -163,6 +163,8 @@ export interface History {
   /** The last turn of the session, whatever branch it is on. The turns of the new run are counted on from it. */
   readonly turn: number;
   readonly messages: readonly Message[];
+  /** Where the record of this project has messages of them already, each by itself. Whoever keeps the context writes none of those again. */
+  readonly kept?: { readonly projectId: string; readonly handles: readonly string[] };
 }
 
 /**
