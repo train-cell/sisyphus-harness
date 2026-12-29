@@ -362,13 +362,15 @@ const CHECKS: readonly Check[] = [
     id: "code",
     name: "Language servers",
     look: async ({ kernel }) => {
-      const why = await codeFileProblem(kernel.appHome);
-      return why === null
-        ? null
+      const problem = await codeFileProblem(kernel.appHome);
+      if (problem === null) return null;
+      const says = `${CODE_FILE} does not count: ${problem.why}. No language server looks at changes`;
+      return problem.of === "file"
+        ? limited("code.wrong", says, "correct that file in the app folder, or take it away")
         : limited(
-            "code.wrong",
-            `${CODE_FILE} does not count: ${why}. No language server looks at changes`,
-            "correct that file in the app folder, or take it away",
+            "code.folder",
+            says,
+            "put a folder of yours there that nobody else can change: chmod go-w",
           );
     },
   },

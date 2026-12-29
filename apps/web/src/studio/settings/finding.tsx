@@ -32,6 +32,7 @@ const WHOLE = new Set([
   "home.not_folder.next",
   "home.no_place.next",
   "code.wrong.next",
+  "code.folder.next",
   "space.low.next",
   "switches.off_first",
   "own_parts.none",

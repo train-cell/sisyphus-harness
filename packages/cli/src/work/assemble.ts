@@ -320,7 +320,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   await rulesMustCount(system, { appHome, run_id: run.run_id, language });
   // Once for a task: each agent below it has the same file.
   const codeProblem = run.parent_run_id === undefined ? await codeFileProblem(appHome) : null;
-  if (codeProblem !== null) note(codeFileWords[language ?? "en"](codeProblem));
+  if (codeProblem !== null) note(codeFileWords[language ?? "en"](codeProblem.why));
   const counter = new KernelCounter(system, model.info.id);
   // Read once, when the run starts: every request of the run carries the same persona, and a change counts from the next run.
   const { persona, style = null } = options;

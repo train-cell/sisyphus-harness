@@ -7,8 +7,10 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
+  renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -138,5 +140,32 @@ describe("over a home that is in use", () => {
     const quiet = await shop.cli(["run", "Πες ναι"]);
     expect(quiet.err).not.toContain("code.json");
     rmSync(file);
+  });
+
+  it("the folder of that file counts too, as for the kernel", async () => {
+    const { home } = shop.at;
+    const config = join(home, "config");
+    const wrong = async (why: string) => {
+      const found = checkOf(await doctor(), "code");
+      expect(found, why).toMatchObject({ key: "code.folder", state: "limited" });
+      expect(found?.says).toContain(why);
+    };
+    // Without the file nobody has named a server, whatever its folder is.
+    chmodSync(config, 0o770);
+    expect(checkOf(await doctor(), "code")).toBeUndefined();
+    writeFileSync(join(config, "code.json"), '{"trusted": []}', { mode: 0o600 });
+    await wrong("others can change its folder config");
+    chmodSync(config, 0o700);
+    const mode = statSync(home).mode & 0o777;
+    chmodSync(home, mode | 0o020);
+    await wrong("others can change the app folder");
+    chmodSync(home, mode);
+    expect(checkOf(await doctor(), "code")).toBeUndefined();
+    renameSync(config, `${home}-dotfiles`);
+    symlinkSync(`${home}-dotfiles`, config);
+    await wrong("its folder config is a link");
+    rmSync(config);
+    renameSync(`${home}-dotfiles`, config);
+    rmSync(join(config, "code.json"));
   });
 });

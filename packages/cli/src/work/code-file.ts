@@ -3,8 +3,9 @@
  * the problems after an edit were simply missing, and nobody was told why. Here it is looked at before that, by the same rules, and nothing starts.
  */
 import { isUtf8 } from "node:buffer";
-import { lstat, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import type { Stats } from "node:fs";
+import { lstat, readFile, stat } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { BRAND, type JsonValue, parseStrict } from "@harness/protocol";
 import type { Language } from "../history/language.ts";
 
@@ -12,15 +13,38 @@ export const CODE_FILE = "config/code.json";
 /** The kernel reads no longer settings file. */
 const LONGEST_BYTES = 64 * 1024;
 
+export interface CodeFileProblem {
+  /** Whether the file itself is wrong, or a folder above it. */
+  readonly of: "file" | "folder";
+  readonly why: string;
+}
+
 /** What is wrong with it, or null: also when there is none. */
-export async function codeFileProblem(appHome: string): Promise<string | null> {
+export async function codeFileProblem(appHome: string): Promise<CodeFileProblem | null> {
   const place = join(appHome, CODE_FILE);
   const found = await lstat(place).catch(() => null); // intentionally ignored: without the file nobody has named a server
   if (found === null) return null;
+  // The file is there, so both folders are. The app folder may be reached through a link, and `config` may not.
+  const [home, config] = await Promise.all([stat(appHome), lstat(dirname(place))]);
+  const above =
+    foreignProblem(home, "the app folder") ??
+    (config.isSymbolicLink() ? "its folder config is a link" : null) ??
+    foreignProblem(config, "its folder config");
+  if (above !== null) return { of: "folder", why: above };
+  const why = await fileProblem(place, found);
+  return why === null ? null : { of: "file", why };
+}
+
+const foreignProblem = ({ uid, mode }: Stats, name: string): string | null => {
+  if (uid !== process.getuid?.()) return `${name} belongs to somebody else`;
+  return (mode & 0o022) === 0 ? null : `others can change ${name}`;
+};
+
+async function fileProblem(place: string, found: Stats): Promise<string | null> {
   if (found.isSymbolicLink()) return "it is a link";
   if (!found.isFile()) return found.isDirectory() ? "it is a folder" : "it is no file";
-  if (found.uid !== process.getuid?.()) return "it belongs to somebody else";
-  if ((found.mode & 0o022) !== 0) return "others can change it";
+  const foreign = foreignProblem(found, "it");
+  if (foreign !== null) return foreign;
   if (found.size > LONGEST_BYTES)
     return `it is too long, at most ${LONGEST_BYTES / 1024} KiB count`;
   // intentionally ignored: what is there and cannot be opened is closed for this program
