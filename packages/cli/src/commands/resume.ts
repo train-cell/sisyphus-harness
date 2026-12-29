@@ -8,7 +8,7 @@ import { UsageError } from "../errors.ts";
 import type { ExitCode } from "../exit.ts";
 import { readModels } from "../models/settings.ts";
 import { findRun, shortId } from "../runs.ts";
-import { JUST_LEFT_MS, placeAfter, takeAgain, whenGone } from "../work/again.ts";
+import { JUST_LEFT_MS, placeAfter, takeAgain, whenGone, whyOpen } from "../work/again.ts";
 import { goOn, patienceOf, WORKING_HELP, WORKING_NUMBERS, WORKING_OPTIONS } from "../work/go-on.ts";
 import { limitWaitIn } from "../work/limit-wait.ts";
 import { chooseModel, meet, mustBeUsable } from "../work/provider.ts";
@@ -135,7 +135,9 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...(keepsHome(run.contract, story, model) ? { staysHome: true as const } : {}),
     ...(story.way === null ? {} : { team: null }),
   };
-  return goOn(invocation, job, isDetached);
+  return goOn(invocation, job, isDetached).catch(async (error: unknown) => {
+    throw await whyOpen(system, run, error);
+  });
 }
 
 type Decision = ContractTypes["RouteDecision"];

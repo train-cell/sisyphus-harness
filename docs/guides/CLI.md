@@ -2369,6 +2369,9 @@ opens the page and a terminal for them. `Ctrl-C` ends it and removes everything.
   seconds after its program has ended. `sisyphus resume RUN` goes on from its record. The Studio and the phone say the same of it.
   Right after the end nobody can know yet whether the program is gone. `resume` then says so and waits, up to 7 seconds ([source](../../packages/cli/src/work/again.ts)). When somebody still
   works on the run after that, or another terminal was faster, it says that and changes nothing. Ctrl-C ends the wait, and the run stays.
+  A question that waited is closed then, also after the kernel itself was killed. That is no yes and no word of yours, and the run asks again if it still
+  wants the same. Only when the key of the harness is gone, for example from the keychain, can nobody close it: `resume` says so, and names the way
+  on (`cancel`, then `run --session`).
 - What a model reads after a cut, with `resume` and in the next task of the conversation: each call has its result right behind it, and a call
   whose result nobody has written down gets one that says so. No call is made again to find out. A conversation that cannot be put in order
   ends the run as `context failed`, and no request goes out.
