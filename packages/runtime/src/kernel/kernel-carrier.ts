@@ -44,11 +44,12 @@ export interface CarrierOptions {
 }
 
 export function kernelCarrier({ providerId, ...way }: CarrierOptions): Carrier {
-  return ({ path, body, chargeId, signal }: Carried) =>
+  return ({ path, body, chargeId, signal, key }: Carried) =>
     carry({ ...way, read: "provider.read_answer" }, signal, (client, run_id) =>
       client.call("provider.open_request", {
         ...{ run_id, entry_id: chargeId, provider: providerId, path },
         ...(body === null ? {} : { body: parseStrict(body) as JsonValue }),
+        ...(key === undefined ? {} : { key_name: key }),
       }),
     );
 }

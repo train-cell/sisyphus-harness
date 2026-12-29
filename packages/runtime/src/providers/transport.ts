@@ -21,6 +21,8 @@ export interface Carried {
   /** The name of the reservation that pays for it. */
   readonly chargeId: string;
   readonly signal: AbortSignal | undefined;
+  /** The name of the key that goes with it. Absent: the first one of the provider, or none when it wants none. */
+  readonly key?: string;
 }
 
 export type Carrier = (request: Carried) => Promise<Response>;
@@ -43,6 +45,7 @@ export type PaidFetch = (
   input: Parameters<FetchFunction>[0],
   init: Parameters<FetchFunction>[1],
   chargeId: string | null,
+  key?: string,
 ) => Promise<Response>;
 
 export interface TransportOptions {
@@ -81,7 +84,7 @@ export function guardedFetch(options: TransportOptions): PaidFetch {
   const base = endpointUrl(options.baseUrl);
   const folder = base.pathname.endsWith("/") ? base.pathname : `${base.pathname}/`;
   const send = options.fetch ?? globalThis.fetch;
-  return async (input, init, chargeId) => {
+  return async (input, init, chargeId, key) => {
     const url = new URL(input instanceof Request ? input.url : input);
     if (url.origin !== base.origin || !url.pathname.startsWith(folder)) {
       throw new RuntimeError("ERR_ENDPOINT", "a request left the configured endpoint");
@@ -95,7 +98,10 @@ export function guardedFetch(options: TransportOptions): PaidFetch {
       if (chargeId === null)
         throw new RuntimeError("ERR_NOT_RESERVED", "no budget was taken for this request");
       const path = url.pathname.slice(folder.length);
-      return options.carrier({ path, body, chargeId, signal: init?.signal ?? undefined });
+      return options.carrier({
+        ...{ path, body, chargeId, signal: init?.signal ?? undefined },
+        ...(key === undefined ? {} : { key }),
+      });
     }
     const headers = new Headers({
       accept: "application/json",

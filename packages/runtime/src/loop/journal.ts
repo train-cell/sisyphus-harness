@@ -8,6 +8,7 @@
 import type { AssistantMessage, Message, ToolResultMessage } from "@earendil-works/pi-ai";
 import type { Defect } from "../checks/arguments.ts";
 import type { Follows, NewEvent, RunStore, WrittenEvent } from "../kernel/run-store.ts";
+import type { Takeover } from "../retry/keys.ts";
 import type { AttemptFailure } from "../retry/policy.ts";
 import { withWholeLetters } from "../text.ts";
 import { picturesOf } from "./pictures.ts";
@@ -166,10 +167,18 @@ export class Journal {
     failure: AttemptFailure,
     waitMs: number,
     use: AttemptUse,
-    /** The end of a limit of the provider that the run waits for. */
-    untilMs?: number,
-    /** How many pictures have left the conversation, because the request was too large. */
-    picturesLeft?: number,
+    {
+      untilMs,
+      picturesLeft,
+      takeover,
+    }: {
+      /** The end of a limit of the provider that the run waits for. */
+      readonly untilMs?: number | undefined;
+      /** How many pictures have left the conversation, because the request was too large. */
+      readonly picturesLeft?: number | undefined;
+      /** Another key of the provider goes on, by its name. */
+      readonly takeover?: Takeover | undefined;
+    } = {},
   ): Promise<void> {
     await this.event({
       type: "status",
@@ -181,6 +190,7 @@ export class Journal {
         wait_ms: waitMs,
         ...(untilMs === undefined ? {} : { until: new Date(untilMs).toISOString() }),
         ...(picturesLeft === undefined ? {} : { pictures_left: picturesLeft }),
+        ...(takeover === undefined ? {} : takenOver(takeover)),
         // Whoever shows the text of this turn takes it away: the next attempt says everything again.
         drop_text: true,
         use,
@@ -196,6 +206,8 @@ export class Journal {
     turn: number,
     { reason, status }: AttemptFailure,
     said: string | null,
+    /** The one of several keys that the provider does not take. */
+    key?: string,
   ): Promise<void> {
     if (said === null && (status === null || status < 400)) return;
     await this.event({
@@ -204,6 +216,7 @@ export class Journal {
         ...{ phase: "refused", turn, reason },
         ...(status === null ? {} : { status }),
         ...(said === null ? {} : { said }),
+        ...(key === undefined ? {} : { key }),
       },
     });
   }
@@ -302,3 +315,8 @@ export function textOf(message: Message): string {
     .filter((text) => text !== "")
     .join("\n");
 }
+
+const takenOver = ({ key, instead_of, untilMs }: Takeover) => ({
+  ...{ key, instead_of },
+  ...(untilMs === null ? {} : { rests_until: new Date(untilMs).toISOString() }),
+});

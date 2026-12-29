@@ -14,12 +14,22 @@ import {
   MODELS_FILE,
   type ModelsFile,
   modelsIn,
+  type ProviderSettings,
   readModels,
 } from "./settings.ts";
 
 /** Nobody has named an advisor, so the file says nothing of one: a version of the program that knows no such word could not read it after a way back. */
 const kept = (name: string, value: unknown): unknown =>
   name === "advisor" && value === null ? undefined : value;
+
+/** Several keys stand in the file in the place of the one. */
+function asWritten({ secret, keys, models, ...provider }: ProviderSettings): object {
+  return { ...provider, ...(keys === undefined ? { secret } : { keys }), models };
+}
+
+/** The file as it is written. */
+export const modelsText = (models: ModelsFile): string =>
+  `${JSON.stringify({ ...models, providers: models.providers.map(asWritten) }, kept, 2)}\n`;
 
 export const changeModels = (
   kernel: Pick<KernelDoor, "system" | "appHome">,
@@ -30,7 +40,7 @@ export const changeModels = (
     const before = await readModels(appHome);
     // The aliases have a file of their own: the kernel reads config/models.json and refuses a key that it does not know.
     const { aliases, aliases_problem: _, ...models } = change(before);
-    const text = `${JSON.stringify(models, kept, 2)}\n`;
+    const text = modelsText(models);
     // Read back by the same rules, so a file that would be refused later is never written.
     const after = modelsIn(text);
     const old = before.aliases ?? {};

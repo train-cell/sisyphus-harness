@@ -17,6 +17,7 @@ import type { ToolShape } from "../checks/arguments.ts";
 import type { Clock } from "../clock.ts";
 import { boundTo, signedIn, without } from "../providers/bound.ts";
 import type { ModelAttempt, ModelRequest, ProviderAdapter } from "../providers/types.ts";
+import type { Takeover } from "../retry/keys.ts";
 import {
   type AttemptFailure,
   classify,
@@ -120,7 +121,7 @@ export interface ModelCall {
   readonly onAttempt: (done: Attempted) => Promise<void>;
   /**
    * Before the wait. What it writes must be written before the next attempt begins. `untilMs`: the end of a limit that the run waits for.
-   * `fewer`: the conversation from now on, without the pictures that were too much.
+   * `fewer`: the conversation from now on, without the pictures that were too much. `takeover`: another key of the provider goes on.
    */
   readonly onRetry: (
     failure: AttemptFailure,
@@ -128,15 +129,22 @@ export interface ModelCall {
     waitMs: number,
     untilMs?: number,
     fewer?: Fewer,
+    takeover?: Takeover,
   ) => Promise<void>;
   /** When no repeat of its own is left and the limit of the provider has a known end: whether the run waits until then. */
   readonly mayWait?: (failure: AttemptFailure, untilMs: number) => Promise<boolean>;
   readonly onAnswer: (message: AssistantMessage, checked: CheckedAnswer) => void;
-  /** When the attempts are over and none has gone through. What it writes stands in the record before the end of the run. */
-  readonly onFailure: (failure: AttemptFailure) => Promise<void>;
+  /**
+   * When the attempts are over and none has gone through. What it writes stands in the record before the end of the run. `key`: the one of several
+   * keys that the provider does not take.
+   */
+  readonly onFailure: (failure: AttemptFailure, key?: string) => Promise<void>;
   /** An error of the runtime itself, not of the provider. */
   readonly onBroken: (error: unknown) => void;
 }
+
+/** The statuses with which a provider refuses a key. */
+const NOT_TAKEN: readonly (number | null)[] = [401, 403];
 
 export function streamAnswer(
   call: ModelCall,
@@ -152,6 +160,9 @@ export function streamAnswer(
     let messages = await call.filled(named);
     let started = false;
     let shortened = false;
+    const { keys } = call.adapter;
+    /** Since the last wait. More than there are other keys would be a second round. */
+    let takeovers = 0;
     for (let made = 1; ; made += 1) {
       const hasPlace = !signal.aborted && (await call.mayBegin());
       if (!hasPlace || signal.aborted) return end(out, last ?? emptyMessage(call), "aborted");
@@ -159,8 +170,10 @@ export function streamAnswer(
       let isRefused = false;
       const broken: unknown[] = [];
       const startedMs = call.clock.now();
+      const key = keys?.first(startedMs);
       const attempt = call.adapter.stream({
         ...call.request,
+        ...(key === undefined ? {} : { key }),
         context: { ...context, messages: without(messages, call.notTaken) },
         signal: AbortSignal.any([signal, quiet.signal]),
         admit: async (weight) => {
@@ -225,7 +238,7 @@ export function streamAnswer(
       const wire = attempt.wire();
       if (last.stopReason === "error" || last.stopReason === "aborted" || !wire.ended) {
         if (wire.tooLarge) return finish(call, out, withoutContent(last), attempt);
-        const failure = classify(attempt, last.errorMessage ?? "", stoodStill);
+        let failure = classify(attempt, last.errorMessage ?? "", stoodStill);
         const isTooLarge = failure.reason === TOO_LARGE_REASON;
         const fewer = isTooLarge ? (call.fewerPictures?.(named) ?? null) : null;
         if (fewer !== null) {
@@ -245,6 +258,18 @@ export function streamAnswer(
             continue;
           }
         }
+        if (keys !== undefined && key !== undefined) {
+          const now = call.clock.now();
+          const takeover = keys.takeover(key, failure, now);
+          if (takeover !== null && takeovers < keys.size - 1) {
+            takeovers += 1;
+            await call.onRetry(failure, made, 0, undefined, undefined, takeover);
+            // Nothing is wrong with the request, so the repeats of a later trouble are all there.
+            made -= 1;
+            continue;
+          }
+          failure = keys.toWaitFor(failure, now);
+        }
         let wait = leavesOut(call, failure, messages)
           ? 0
           : waitBeforeRetry(call.rule, failure, made, call.shared, call.random);
@@ -254,7 +279,9 @@ export function streamAnswer(
           const waits = ends !== null && (await call.mayWait?.(failure, ends)) === true;
           if (signal.aborted) return end(out, last, "aborted");
           if (!waits) {
-            await call.onFailure(failure);
+            const isOfKey =
+              keys !== undefined && keys.size > 1 && NOT_TAKEN.includes(failure.status);
+            await call.onFailure(failure, isOfKey ? key : undefined);
             return end(out, last, "error");
           }
           until = ends;
@@ -263,6 +290,7 @@ export function streamAnswer(
           made = 0;
         }
         await call.onRetry(failure, made, wait, until);
+        takeovers = 0;
         try {
           await call.clock.sleep(wait, signal);
         } catch (error) {

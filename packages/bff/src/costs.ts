@@ -48,6 +48,17 @@ export interface RunCosts {
   readonly first_word_ms: number | null;
   /** The requests that read less from the cache than the one before them (plan 7.3). Empty when none did. */
   readonly misses: readonly CacheMiss[];
+  /** Where another key of the same provider went on. Empty when none did. Each request of it counts for the provider, as before. */
+  readonly takeovers: readonly {
+    readonly run_id: string;
+    /** The names of the two keys, never the keys. */
+    readonly key: string;
+    readonly instead_of: string;
+    /** `provider_rate_limit` or `provider_quota`. */
+    readonly reason: string;
+    /** The end of the limit. Null: the provider has not said it. */
+    readonly until: string | null;
+  }[];
   /** Which model was chosen for what, and why. */
   readonly decisions: readonly {
     readonly run_id: string;

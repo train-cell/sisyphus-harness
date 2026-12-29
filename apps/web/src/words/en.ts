@@ -315,6 +315,7 @@ export const en = {
       "The limit of the provider is reached. The run waits, and goes on by itself at this time:",
     pictures_left:
       "The request was too large, so pictures have left the conversation, the oldest ones first. So many:",
+    other_key: "One of your keys is at a limit of the provider, so another one goes on:",
     attached: "This went to the model along with your words:",
     not_attached: "This did not go along with your words:",
     near_run: "This run has used most of its budget.",

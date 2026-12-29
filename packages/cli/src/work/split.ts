@@ -42,11 +42,13 @@ export async function costsOfRun(system: Reads, run_id: string): Promise<RunCost
   const read: SplitRun[] = [];
   const asked: Asked[] = [];
   const decisions: RunCosts["decisions"][number][] = [];
+  const takeovers: RunCosts["takeovers"][number][] = [];
   let isCut = isMore;
   for (const one of [run_id, ...below.map((summary) => summary.run_id)]) {
     const { events, isWhole } = await eventsOf(system, one);
     isCut ||= !isWhole;
     asked.push(...askedOf(events));
+    takeovers.push(...events.flatMap(({ payload }) => takeoverIn(one, payload)));
     // Whoever leads a task writes down what it asks each run for, before that run begins.
     for (const { payload } of events) {
       const change = payload as {
@@ -71,7 +73,16 @@ export async function costsOfRun(system: Reads, run_id: string): Promise<RunCost
     ...{ run_id, runs: read.length, is_open: isOpen, is_cut: isCut, decisions },
     ...splitOf(read),
     misses: missesOf(asked),
+    takeovers,
   };
+}
+
+/** The event of a request that went on with another key of its provider. */
+function takeoverIn(run_id: string, payload: unknown): RunCosts["takeovers"][number][] {
+  const { phase, key, instead_of, reason, rests_until } = payload as Record<string, unknown>;
+  if (phase !== "retry" || typeof key !== "string" || typeof instead_of !== "string") return [];
+  const until = typeof rests_until === "string" ? rests_until : null;
+  return [{ run_id, key, instead_of, reason: String(reason), until }];
 }
 
 /** The model by its name. The decision itself has only the number of the way to it. */

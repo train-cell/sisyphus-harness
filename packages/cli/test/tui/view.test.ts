@@ -218,6 +218,36 @@ describe("the view of a run", () => {
     expect(view.activity).toBe("waits for the limit of the provider");
   });
 
+  it.each([
+    [
+      "en",
+      'your key "work" is at a limit of the provider until 2026-12-28 17:30. "own" goes on',
+      'your key "own" is at a limit of the provider, and it does not say until when. "third" goes on',
+      'the provider refuses (HTTP 401), with your key "third": no',
+    ],
+    [
+      "el",
+      'το κλειδί σου "work" έφτασε σε όριο του παρόχου ως 2026-12-28 17:30. Συνεχίζει το "own"',
+      'το κλειδί σου "own" έφτασε σε όριο του παρόχου, χωρίς να λέει ως πότε. Συνεχίζει το "third"',
+      'ο πάροχος αρνείται (HTTP 401), με το κλειδί σου "third": no',
+    ],
+  ] as const)(
+    "names the keys of a provider in %s: which one is at a limit, which one goes on, and which one is not taken",
+    (language, ...said) => {
+      const view = new View(() => 0, language);
+      const ev = told();
+      const retry = { phase: "retry", turn: 1, status: 429, wait_ms: 0 };
+      const rests_until = new Date(2026, 11, 28, 17, 30).toISOString();
+      const limit = { reason: "provider_rate_limit", instead_of: "work", key: "own", rests_until };
+      view.show(ev("status", { ...retry, ...limit }));
+      const spent = { reason: "provider_quota", instead_of: "own", key: "third" };
+      view.show(ev("status", { ...retry, ...spent }));
+      const refused = { phase: "refused", turn: 1, reason: "provider_refused", status: 401 };
+      view.show(ev("status", { ...refused, said: "no", key: "third" }));
+      expect(short(view)).toEqual(said.map((line) => `note: ${line}`));
+    },
+  );
+
   it("says that a hook has refused a message, and does not go on showing it as waiting", () => {
     const [view, ev] = [begun(), told()];
     view.waits("m1", "ο κωδικός είναι 1234", "steer");

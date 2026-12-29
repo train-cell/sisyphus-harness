@@ -141,6 +141,13 @@ describe("a request that goes out once more", () => {
     expect(odd.items).toMatchObject([{ remark: "retry", detail: "rate limit" }]);
   });
 
+  it("names both keys when another one of the same provider goes on", async () => {
+    const takeover = { reason: "provider_rate_limit", wait_ms: 0, key: "own", instead_of: "work" };
+    const { items, doing } = await pageOf([status({ ...retry, ...takeover })]);
+    expect(items).toMatchObject([{ remark: "other_key", detail: "work → own" }]);
+    expect(doing.what).not.toBe("waits");
+  });
+
   it("says how many pictures have left the conversation", async () => {
     const { items } = await pageOf([
       status({ ...retry, reason: "request_too_large", wait_ms: 0, pictures_left: 5 }),

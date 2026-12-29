@@ -18,6 +18,7 @@ import {
   knowsNone,
   levelsOf,
   looksLikeKey,
+  MODELS_FILE,
   type ModelSettings,
   type ModelsFile,
   type PriceSettings,
@@ -193,7 +194,14 @@ function providerFrom(
     const mayTake =
       there === undefined && known?.responses === true && asked === "openai-responses";
     if (asked !== dialect && !mayTake) throw formClash(id, place, asked, known);
-    return { id, dialect: asked, base_url, secret: key ?? secret, models: there?.models ?? [] };
+    const kept = { id, dialect: asked, base_url, models: there?.models ?? [] };
+    if (there?.keys === undefined) return { ...kept, secret: key ?? secret };
+    // One name in the place of a list would throw the others away, and nobody has said that.
+    if (key !== undefined)
+      throw new UsageError(
+        `${id} has several keys (${there.keys.join(", ")}). Change the list "keys" in ${MODELS_FILE} by hand`,
+      );
+    return { ...kept, secret, keys: there.keys };
   }
   if (address === undefined)
     throw new UsageError(`"${id}" is none of ${NAMES}, so say where it is: --address URL`);

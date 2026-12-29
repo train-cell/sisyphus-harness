@@ -8,7 +8,7 @@ import { type AskedWords, CALL_PROGRESS, type StepOfRun } from "@harness/tools";
 import { oneLine, visible } from "@harness/tools/text";
 import type { Language } from "../history/language.ts";
 import { ASKS, ASKS_OVER, askedIn } from "../show/asked.ts";
-import { leftLine, nextStep, refusalLine, waitLine } from "../show/ended.ts";
+import { leftLine, nextStep, refusalLine, takeoverLine, waitLine } from "../show/ended.ts";
 import { limitText, type RunEvent, textOf } from "../show/events.ts";
 import { farText } from "../show/far.ts";
 import { formText } from "../show/form.ts";
@@ -483,7 +483,8 @@ export class View {
         }
         this.#say(
           "warn",
-          leftLine(payload, this.language) ??
+          takeoverLine(payload, this.language) ??
+            leftLine(payload, this.language) ??
             `the answer did not come through (${textOf(payload.reason).replaceAll("_", " ")}), once more${
               typeof payload.wait_ms === "number" ? ` in ${duration(payload.wait_ms)}` : ""
             }`,

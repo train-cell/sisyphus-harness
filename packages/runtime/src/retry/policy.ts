@@ -94,7 +94,7 @@ export const TOO_LARGE_REASON = "request_too_large";
 export const ERR_REQUEST_TOO_LARGE = "ERR_REQUEST_TOO_LARGE";
 
 /** No money is left at the provider, or a limit of money there is reached. */
-const QUOTA_REASON = "provider_quota";
+export const QUOTA_REASON = "provider_quota";
 
 /** How the receipt of a run names a failure that ended it. */
 const REASONS = {
@@ -114,6 +114,10 @@ export const failureIn = (stateReason: string | undefined): FailureClass | null 
   stateReason === QUOTA_REASON
     ? "rate_limit"
     : (FAILURE_CLASSES.find((kind) => REASONS[kind] === stateReason) ?? null);
+
+/** Whether the key of the request is at a limit there, of a time or of money. */
+export const isLimit = ({ reason }: AttemptFailure): boolean =>
+  reason === QUOTA_REASON || reason === REASONS.rate_limit;
 
 /** The moment that the provider names in its words, or null. */
 function regainedAt(errorText: string): number | null {

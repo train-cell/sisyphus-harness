@@ -47,6 +47,7 @@ export const NOTHING: CostsTold = {
   at_most_tokens: 0,
   later_day: null,
   limits: [],
+  keys: [],
   adds: null,
 };
 
@@ -75,9 +76,18 @@ export async function costsOf(system: Pick<KernelClient, "call">): Promise<Costs
     at_most_tokens: month.uncertain_tokens,
     later_day: budget.later_month ?? budget.later_day,
     limits: budget.limits,
+    keys: severalOf(budget.keys),
     adds: setup?.adds ?? null,
   };
 }
+
+type KeyUses = MethodResults["guards.owner_budget"]["keys"];
+
+/** A provider with one key has nothing to tell apart. */
+const severalOf = (keys: KeyUses): KeyUses =>
+  [...Map.groupBy(keys, ({ provider_id }) => provider_id).values()]
+    .filter((all) => all.length > 1)
+    .flat();
 
 /** Less than any price, and more than the error of adding up. */
 const NOTHING_USD = 1e-9;

@@ -14,12 +14,14 @@ import {
   openAiCompatible,
   openAiResponses,
   type ProviderAdapter,
+  ProviderKeys,
   type RunGrant,
 } from "@harness/runtime";
 import { Interrupted, NotAvailable, UsageError } from "../errors.ts";
 import {
   findModel,
   isLoopback,
+  keysOf,
   MODELS_FILE,
   type ModelSettings,
   type ModelsFile,
@@ -147,6 +149,19 @@ export async function keyMissing(
   return `the key of ${name} is not stored yet, so nobody will answer: ${BRAND.command} key set ${secret}`;
 }
 
+/** The same for the keys behind the first one: the run works, and none of these can take over. */
+export async function otherKeysMissing(
+  { provider }: ChosenModel,
+  system: Pick<KernelClient, "call">,
+): Promise<string | null> {
+  const missing: string[] = [];
+  for (const name of keysOf(provider).slice(1))
+    if (!(await system.call("trust.secret_status", { name })).is_set) missing.push(name);
+  if (missing.length === 0) return null;
+  const how = missing.map((name) => `${BRAND.command} key set ${name}`).join(", ");
+  return `${count(missing.length, "key")} of ${provider.id} ${missing.length === 1 ? "is" : "are"} not stored yet and cannot take over: ${how}`;
+}
+
 /** Refuses a model that cannot be asked, before a run begins with it. */
 export function mustBeUsable({ name, provider, info }: ChosenModel): void {
   if (!isLoopback(new URL(provider.base_url)) && info.price === null)
@@ -166,12 +181,16 @@ export function adapterOf(
 ): ProviderAdapter {
   const isDirect = provider.secret === null && isLoopback(new URL(provider.base_url));
   const way = { ...run, providerId: provider.id };
+  const { keys } = provider;
   return adapterFor(
     provider,
     info,
     isDirect
       ? { onSent: kernelScale({ ...way, modelId: info.id }), onBegun: kernelBegun(way) }
-      : { carrier: kernelCarrier(way) },
+      : {
+          carrier: kernelCarrier(way),
+          ...(keys === undefined ? {} : { keys: new ProviderKeys(keys) }),
+        },
   );
 }
 
@@ -185,7 +204,7 @@ export function directAdapterOf(provider: ProviderSettings, info: ModelInfo): Pr
 function adapterFor(
   { id, base_url: baseUrl, dialect }: ProviderSettings,
   info: ModelInfo,
-  way: Pick<AdapterOptions, "carrier" | "onSent" | "onBegun">,
+  way: Pick<AdapterOptions, "carrier" | "keys" | "onSent" | "onBegun">,
 ): ProviderAdapter {
   const options = {
     ...{ id, baseUrl, models: [info] },

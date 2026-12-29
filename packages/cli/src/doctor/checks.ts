@@ -14,7 +14,7 @@ import { KERNEL_BUILD, type KernelDoor, kernelBinary } from "../kernel.ts";
 import { lookAt } from "../look-at.ts";
 import { askPorts } from "../models/ask-port.ts";
 import { levelsOf } from "../models/levels.ts";
-import { findModel, type ModelsFile, readModels } from "../models/settings.ts";
+import { findModel, keysOf, type ModelsFile, readModels } from "../models/settings.ts";
 import { tokensOf } from "../models/tokens.ts";
 import { folderShown } from "../output.ts";
 import { count } from "../show/look.ts";
@@ -313,8 +313,8 @@ const CHECKS: readonly Check[] = [
     name: "Keys",
     look: async ({ kernel, isReport }) => {
       const { providers } = await readModels(kernel.appHome);
-      const names = providers.flatMap(({ id, secret }) =>
-        secret === null ? [] : [{ id, secret }],
+      const names = providers.flatMap((provider) =>
+        keysOf(provider).map((secret) => ({ id: provider.id, secret })),
       );
       if (names.length === 0) return ok("keys.none_needed", "no provider needs one");
       if (!kernel.hasHome)

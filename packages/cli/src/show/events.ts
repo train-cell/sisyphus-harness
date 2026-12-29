@@ -5,7 +5,7 @@ import { CALL_PROGRESS } from "@harness/tools";
 import { oneLine, visible } from "@harness/tools/text";
 import type { Output } from "../output.ts";
 import { ASKS, askedIn, askedText } from "./asked.ts";
-import { leftLine, refusalLine, waitLine } from "./ended.ts";
+import { leftLine, refusalLine, takeoverLine, waitLine } from "./ended.ts";
 import { farText } from "./far.ts";
 import { formText } from "./form.ts";
 import { jobLine } from "./job.ts";
@@ -125,6 +125,8 @@ export class EventLines {
           return warn(fit(`· the answer was stopped for the rule ${rule}, once more`, width));
         if (typeof payload.until === "string")
           return warn(hung(`· ${waitLine(payload, this.#look.language)}`, width));
+        const next = takeoverLine(payload, this.#look.language);
+        if (next !== null) return warn(hung(`· ${next}`, width));
         const left = leftLine(payload, this.#look.language);
         if (left !== null) return warn(hung(`· ${left}`, width));
         const wait = typeof payload.wait_ms === "number" ? ` in ${duration(payload.wait_ms)}` : "";

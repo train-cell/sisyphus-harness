@@ -8,8 +8,16 @@
 import { createHash } from "node:crypto";
 import type { Site, SiteModels, SiteModelsChange, SiteModelsWrite } from "@harness/bff";
 import { kernelFor } from "../kernel.ts";
-import { goneIn, type ModelsFile, modelsIn, NO_MODELS, readModels } from "../models/settings.ts";
-import { changeModels } from "../models/write.ts";
+import {
+  goneIn,
+  MODELS_FILE,
+  type ModelsFile,
+  modelsIn,
+  NO_MODELS,
+  type ProviderSettings,
+  readModels,
+} from "../models/settings.ts";
+import { changeModels, modelsText } from "../models/write.ts";
 import { firstSiteOf } from "./first.ts";
 import { growSiteOf, makeFor } from "./grow.ts";
 import { hooksOf } from "./hooks.ts";
@@ -80,7 +88,10 @@ function fileFor(before: ModelsFile, next: SiteModelsWrite): ModelsFile {
       id: provider.id,
       dialect: provider.dialect,
       base_url: provider.base_url,
-      secret: provider.secret,
+      ...keysFor(
+        before.providers.find((known) => known.id === provider.id),
+        provider.secret,
+      ),
       models: provider.models.map((model) => {
         const old = before.providers
           .find((known) => known.id === provider.id)
@@ -99,6 +110,16 @@ function fileFor(before: ModelsFile, next: SiteModelsWrite): ModelsFile {
     routing: before.routing,
     ask_ports: before.ask_ports,
   };
+}
+
+/** The page shows and sends one key. Where the person has written several, they stay, and only the file changes them. */
+function keysFor(
+  old: ProviderSettings | undefined,
+  secret: string | null,
+): Pick<ProviderSettings, "secret" | "keys"> {
+  if (old?.keys === undefined) return { secret };
+  if (secret === old.secret) return { secret, keys: old.keys };
+  throw new Refused(`${old.id} has several keys. Change the list "keys" in ${MODELS_FILE}`);
 }
 
 /** The last turn of each app home within this page, so that many changes at once do not open many connections to the kernel. */
@@ -148,7 +169,7 @@ export function siteOf(
             const built = fileFor(before, next);
             // The file that would be written is checked by the reader's rules first: a file that the reader refuses is not written.
             try {
-              modelsIn(`${JSON.stringify(built, null, 2)}\n`);
+              modelsIn(modelsText(built));
             } catch (error) {
               throw new Refused(error instanceof Error ? error.message : "the file is not valid");
             }
