@@ -315,6 +315,8 @@ describe("a job that works by itself", () => {
     const row = await runningOf(job_id);
     const program = daemon.child;
     const [worker = 0] = workersOf(daemon);
+    // The worker is in the middle of its work, and not on its way to it.
+    await expect.poll(async () => (await runOf(row)).state, { timeout: 60_000 }).toBe("running");
     expect(await shop.cli(["daemon", "stop"])).toMatchObject({ exit: 0 });
     // The lock says that it has let go of the home. Whether the program is gone is another question.
     await expect.poll(() => program.exitCode, { timeout: 20_000 }).toBe(0);

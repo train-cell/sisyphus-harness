@@ -5,7 +5,7 @@
 
 `what.json` says where the tasks lie, how full the window may get at least before a conversation is
 shortened so that the examples of the weakness go right, which families only the old part does well,
-and how much each of the two works. The examples of a tool pack go right when the real program
+and how much each of the two works. The examples of a new tool pack go right when the real program
 of the pack, called with the input of the task, gives the right answer, or when the model needs no
 tool for them (`knows_abilities`). With `asks` the folder is a whole checkout, and its version is
 the new one when this command, which runs its code, says `new_says`.
@@ -27,12 +27,11 @@ console.log(JSON.stringify(await run(JSON.parse(input))));
 
 
 def called(part: Path, prompt: str) -> str | None:
-    """What the tool that the task speaks of answers for its input."""
+    """What the first tool of the pack answers for the input of the task."""
     entry = next(part.glob("*/entry.mjs"), None)
     if entry is None:
         return None
-    tools = json.loads(entry.with_name("tools.json").read_text(encoding="utf-8"))
-    tool = next(one for one in tools if one["description"] in prompt)
+    [tool, *_] = json.loads(entry.with_name("tools.json").read_text(encoding="utf-8"))
     given = json.loads(prompt.split("```json\n", 1)[1].split("\n```", 1)[0])
     asked = json.dumps({"tool": tool["name"], "args": given})
     command = ["node", "--input-type=module", "-e", CALLS, entry.as_uri(), asked]

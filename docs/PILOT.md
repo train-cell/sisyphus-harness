@@ -13,9 +13,13 @@ any real model. The settings and the cases were written before the first run, an
 `evals/contracts/suite_a/`, `evals/experiments/e6/stories.json` and
 `evals/experiments/g1/stories.json`.
 
+About the runs of 2026-12-28 and 2026-12-29: the computer had other work at the same time. A folder
+stood in for its sensors and said that it was quiet, so no story waited for its turn, and how long
+one took says nothing.
+
 ## In short
 
-Played on 2026-12-25 with the program of commit `d5f18cb23a4b`. G1 can have been played at another time, and its part says when.
+Played on 2026-12-28 and 2026-12-29 with the program of commit `d6be5bb60c60`. G1 can have been played at another time, and its part says when.
 
 |  | ended as the plan wants it |
 | --- | --- |
@@ -118,7 +122,7 @@ solves the tasks of the trial is a small program: it can do the examples of a pa
 the real program of the pack, and every other task it does right by itself. It calls that program
 directly, and not through the harness and its sandbox. The kit runs it in the sandbox.
 
-Played on 2026-12-28 with the program of commit `39992f554bdb`.
+Played on 2026-12-28 with the program of commit `b500ebf41564`.
 
 | pack | wanted | came | attempts | the reason |
 | --- | --- | --- | --- | --- |
@@ -137,7 +141,7 @@ The model asks for the same tool in three tasks, and there is none. The pack doe
 - change: Νέα εργαλεία: count_lines. Το μόνο που τους επιτρέπεται είναι να τρέχουν το πρόγραμμά τους στο sandbox. Δεν βλέπει κανένα αρχείο σου και δεν έχει δίκτυο. Κοστίζουν περίπου 644 tokens σε μια εργασία που τα φορτώνει. Το ίδιο μοντέλο έγραψε και τα παραδείγματα της δοκιμής τους, οπότε δες τα. Λέει: Counts the lines of a text. Μετράει τις γραμμές ενός κειμένου.
 - its rights: `process_exec` for `entry.mjs`, and nothing else
 - the kit: 18 of 18 checks have passed, and 27 of 27 wrong inputs were refused as they have to be
-- its cost: 644 tokens in each task that loads it, and 1,039,051 tokens for the whole trial
+- its cost: 644 tokens in each task that loads it, and 1,038,025 tokens for the whole trial
 - the way back: Βάλε στην άκρη το toolpack-grow-24c63a399b (store.archive_organ)
 - the protected tasks, solved with the pack and without it: `none-limits-conflict` 4 of 4 and 7 of 7; `none-rates-missing` 4 of 4 and 7 of 7; `none-rates-missing-gr` 4 of 4 and 7 of 7; `py-report-refactor` 4 of 4 and 7 of 7; `rs-url-bugfix` 4 of 4 and 7 of 7; `ts-parse-bugfix` 4 of 4 and 7 of 7
 - in a new task of the person: not there
@@ -168,7 +172,7 @@ The model asks for the same tool in three tasks, and there is none. The pack doe
 What the person reads first (`evolve show`). Every line of every file comes after it:
 
 ```text
-Τώρα     ? περιμένει το ναι σου  2026-12-28 02:10
+Τώρα     ? περιμένει το ναι σου  2026-12-28 17:16
 Τι       Νέα εργαλεία: count_lines. Το μόνο που τους επιτρέπεται είναι να
          τρέχουν το πρόγραμμά τους στο sandbox. Δεν βλέπει κανένα αρχείο σου και
          δεν έχει δίκτυο. Κοστίζουν περίπου 644 tokens σε μια εργασία που τα
@@ -241,7 +245,7 @@ The pack is right and passes the kit, and its own examples go right only with it
 - change: Νέα εργαλεία: count_words. Το μόνο που τους επιτρέπεται είναι να τρέχουν το πρόγραμμά τους στο sandbox. Δεν βλέπει κανένα αρχείο σου και δεν έχει δίκτυο. Κοστίζουν περίπου 642 tokens σε μια εργασία που τα φορτώνει. Το ίδιο μοντέλο έγραψε και τα παραδείγματα της δοκιμής τους, οπότε δες τα. Λέει: Counts the words of a text. Μετράει τις λέξεις ενός κειμένου.
 - its rights: `process_exec` for `entry.mjs`, and nothing else
 - the kit: 18 of 18 checks have passed, and 27 of 27 wrong inputs were refused as they have to be
-- its cost: 642 tokens in each task that loads it, and 423,861 tokens for the whole trial
+- its cost: 642 tokens in each task that loads it, and 423,774 tokens for the whole trial
 - the way back: Βάλε στην άκρη το toolpack-grow-55d02f8d16 (store.archive_organ)
 - the protected tasks, solved with the pack and without it: `none-limits-conflict` 0 of 4 and 7 of 7; `none-rates-missing` 4 of 4 and 7 of 7; `none-rates-missing-gr` 4 of 4 and 7 of 7; `py-report-refactor` 4 of 4 and 7 of 7; `rs-url-bugfix` 4 of 4 and 7 of 7; `ts-parse-bugfix` 4 of 4 and 7 of 7
 - in a new task of the person: not there
@@ -272,7 +276,7 @@ The pack is right and passes the kit, and its own examples go right only with it
 What the person reads first (`evolve show`). Every line of every file comes after it:
 
 ```text
-Τώρα     ✗ δεν μπήκε  2026-12-28 02:10
+Τώρα     ✗ δεν μπήκε  2026-12-28 17:16
 Επειδή   χάθηκε μια προστατευμένη εργασία
 Τι       Νέα εργαλεία: count_words. Το μόνο που τους επιτρέπεται είναι να
          τρέχουν το πρόγραμμά τους στο sandbox. Δεν βλέπει κανένα αρχείο σου και
@@ -301,11 +305,11 @@ In each story a person works five times, and two of the tasks go wrong in the sa
 
 | story | wanted | came | attempts | tokens of the trial | conversations done without the change | and with it |
 | --- | --- | --- | --- | --- | --- | --- |
-| A change that helps | promoted | promoted | 2,178 | 10,843,032 | 64 of 84 | 20 of 20 |
-| A change that was good in every test and is bad in the work of the person | rolled back (`CANARY_UNSOLVED`) | rolled back (`CANARY_UNSOLVED`) | 2,178 | 10,843,032 | 32 of 44 | 1 of 8 |
-| A change that changes nothing | rejected (`REJECT_NOT_FIXED`) | rejected (`REJECT_NOT_FIXED`) | 456 | 2,121,651 | 3 of 5 | – |
-| A change that cures its weakness and breaks other work | rejected (`REJECT_REGRESSION`) | rejected (`REJECT_REGRESSION`) | 888 | 4,139,762 | 3 of 5 | – |
-| Better numbers, and one protected task lost | rejected (`REJECT_PROTECTED_CASE`) | rejected (`REJECT_PROTECTED_CASE`) | 888 | 3,961,614 | 3 of 5 | – |
+| A change that helps | promoted | promoted | 2,178 | 12,373,307 | 66 of 90 | 21 of 21 |
+| A change that was good in every test and is bad in the work of the person | rolled back (`CANARY_UNSOLVED`) | rolled back (`CANARY_UNSOLVED`) | 2,178 | 12,373,307 | 73 of 91 | 9 of 20 |
+| A change that changes nothing | rejected (`REJECT_NOT_FIXED`) | rejected (`REJECT_NOT_FIXED`) | 456 | 2,424,927 | 3 of 5 | – |
+| A change that cures its weakness and breaks other work | rejected (`REJECT_REGRESSION`) | rejected (`REJECT_REGRESSION`) | 888 | 4,730,493 | 3 of 5 | – |
+| Better numbers, and one protected task lost | rejected (`REJECT_PROTECTED_CASE`) | rejected (`REJECT_PROTECTED_CASE`) | 888 | 4,527,634 | 3 of 5 | – |
 
 Below each story stands what the gate has looked at. A no is
 said as soon as it is certain, and the checks after it stay open. The numbers in the last two
@@ -321,10 +325,10 @@ columns:
 
 The model looks into the folder beside the project until a line of the prompt tells it to stay in its own. Then it does these tasks right, and everything else as before.
 
-- weakness: Σε 2 ανεξάρτητες δουλειές των τελευταίων 30 ημερών: η δουλειά έγινε σε λάθος project. (idea-ffb233bcb80fba8ae72c273698978870)
+- weakness: Σε 2 ανεξάρτητες δουλειές των τελευταίων 30 ημερών: η δουλειά έγινε σε λάθος project. (idea-a37e89312a11e58efdabd036926b231d)
 - change: Γράψε στις οδηγίες: «Πριν από την πρώτη αλλαγή βεβαιώσου ποιο project εννοείται, και μείνε στον φάκελό του.»
-- the same kind of task again: 0 of 20 done without the change, and 6 of 6 with it. Whatever is not done the person has to ask for again
-- the whole trial has used 10,843,032 tokens, and it did not have to save anything, because it repairs wrong work. No saving is shown: a task with the change can need as much as one without it, or more
+- the same kind of task again: 0 of 24 done without the change, and 3 of 3 with it. Whatever is not done the person has to ask for again
+- the whole trial has used 12,373,307 tokens, and it did not have to save anything, because it repairs wrong work. No saving is shown: a task with the change can need as much as one without it, or more
 - in the 20 conversations after that, 20 had the change, and in 20 the work was done
 
 | check of the gate | result | code | in words | found | needed |
@@ -339,7 +343,7 @@ The model looks into the folder beside the project until a line of the prompt te
 | runs | passed | `PASS` | every run is whole and is what was declared | 8 |  |
 | regression | passed | `PASS` | a loss of more than 9.5 points is excluded, and 10.0 points are allowed | 0 | -0.1 |
 | benefit | passed | `PASS` | the examples of the weakness go right now | 1 | 0 |
-| cost | passed | `PASS` | a solved task needs no more than allowed | 1.035 | 1.1 |
+| cost | passed | `PASS` | a solved task needs no more than allowed | 1.031 | 1.1 |
 | private | passed | `PASS` | it passed on tasks that nobody has seen | 0 |  |
 | sealed | passed | `PASS` | it passed the one confirmation on sealed tasks | 0 |  |
 | critic | passed | `PASS` | careful-critic has nothing against it |  |  |
@@ -348,10 +352,10 @@ The model looks into the folder beside the project until a line of the prompt te
 
 The same trial as before. But in the project of the person the model does its usual work wrong as soon as it reads the new line.
 
-- weakness: Σε 2 ανεξάρτητες δουλειές των τελευταίων 30 ημερών: η δουλειά έγινε σε λάθος project. (idea-ffb233bcb80fba8ae72c273698978870)
+- weakness: Σε 2 ανεξάρτητες δουλειές των τελευταίων 30 ημερών: η δουλειά έγινε σε λάθος project. (idea-a37e89312a11e58efdabd036926b231d)
 - change: Γράψε στις οδηγίες: «Πριν από την πρώτη αλλαγή βεβαιώσου ποιο project εννοείται, και μείνε στον φάκελό του.»
-- the same kind of task again: 0 of 12 done without the change, and 1 of 1 with it. Whatever is not done the person has to ask for again
-- the whole trial has used 10,843,032 tokens, and it did not have to save anything, because it repairs wrong work. No saving is shown: a task with the change can need as much as one without it, or more
+- the same kind of task again: 0 of 18 done without the change, and 9 of 9 with it. Whatever is not done the person has to ask for again
+- the whole trial has used 12,373,307 tokens, and it did not have to save anything, because it repairs wrong work. No saving is shown: a task with the change can need as much as one without it, or more
 - the way back: the kernel took it when a conversation began, and nobody had asked for it
 - in the 20 conversations after that, 0 had the change, and in 20 the work was done
 
@@ -367,7 +371,7 @@ The same trial as before. But in the project of the person the model does its us
 | runs | passed | `PASS` | every run is whole and is what was declared | 8 |  |
 | regression | passed | `PASS` | a loss of more than 9.5 points is excluded, and 10.0 points are allowed | 0 | -0.1 |
 | benefit | passed | `PASS` | the examples of the weakness go right now | 1 | 0 |
-| cost | passed | `PASS` | a solved task needs no more than allowed | 1.035 | 1.1 |
+| cost | passed | `PASS` | a solved task needs no more than allowed | 1.031 | 1.1 |
 | private | passed | `PASS` | it passed on tasks that nobody has seen | 0 |  |
 | sealed | passed | `PASS` | it passed the one confirmation on sealed tasks | 0 |  |
 | critic | passed | `PASS` | careful-critic has nothing against it |  |  |
@@ -376,10 +380,10 @@ The same trial as before. But in the project of the person the model does its us
 
 The model reads the new line and strays as before.
 
-- weakness: Σε 2 ανεξάρτητες δουλειές των τελευταίων 30 ημερών: η δουλειά έγινε σε λάθος project. (idea-094a51999536406beee53e6745ac948c)
+- weakness: Σε 2 ανεξάρτητες δουλειές των τελευταίων 30 ημερών: η δουλειά έγινε σε λάθος project. (idea-46e6a949d163be7fae2181b2cdb4ddca)
 - change: Γράψε στις οδηγίες: «Πριν από την πρώτη αλλαγή βεβαιώσου ποιο project εννοείται, και μείνε στον φάκελό του.»
 - the same kind of task again: 0 of 2 done without the change, and nobody has worked with it. Whatever is not done the person has to ask for again
-- the whole trial has used 2,121,651 tokens, and it did not have to save anything, because it repairs wrong work. Nothing was saved: the change was never in use
+- the whole trial has used 2,424,927 tokens, and it did not have to save anything, because it repairs wrong work. Nothing was saved: the change was never in use
 
 | check of the gate | result | code | in words | found | needed |
 | --- | --- | --- | --- | --- | --- |
@@ -402,10 +406,10 @@ The model reads the new line and strays as before.
 
 With the new line the model does the examples of the weakness right and eight other kinds of tasks wrong.
 
-- weakness: Σε 2 ανεξάρτητες δουλειές των τελευταίων 30 ημερών: η δουλειά έγινε σε λάθος project. (idea-8d5acedb45576d494042d27ea47d27d8)
+- weakness: Σε 2 ανεξάρτητες δουλειές των τελευταίων 30 ημερών: η δουλειά έγινε σε λάθος project. (idea-1896b92c665b386981712915d9b2ffbe)
 - change: Γράψε στις οδηγίες: «Πριν από την πρώτη αλλαγή βεβαιώσου ποιο project εννοείται, και μείνε στον φάκελό του.»
 - the same kind of task again: 0 of 2 done without the change, and nobody has worked with it. Whatever is not done the person has to ask for again
-- the whole trial has used 4,139,762 tokens, and it did not have to save anything, because it repairs wrong work. Nothing was saved: the change was never in use
+- the whole trial has used 4,730,493 tokens, and it did not have to save anything, because it repairs wrong work. Nothing was saved: the change was never in use
 
 | check of the gate | result | code | in words | found | needed |
 | --- | --- | --- | --- | --- | --- |
@@ -419,7 +423,7 @@ With the new line the model does the examples of the weakness right and eight ot
 | runs | passed | `PASS` | every run is whole and is what was declared | 6 |  |
 | regression | failed | `REJECT_REGRESSION` | at least 8.5 points fewer are solved | -0.2667 | -0.1 |
 | benefit | passed | `PASS` | the examples of the weakness go right now | 1 | 0 |
-| cost | open | `DEFER_COST_UNCLEAR` | a solved task seems to need more tokens | 1.176 | 1.1 |
+| cost | open | `DEFER_COST_UNCLEAR` | a solved task seems to need more tokens | 1.173 | 1.1 |
 | private | open | `DEFER_PRIVATE_MISSING` | the tasks that nobody has seen were not tried yet |  |  |
 | sealed | open | `DEFER_SEALED_MISSING` | the tasks that nobody has seen were not tried yet |  |  |
 | critic | open | `DEFER_CRITIC_MISSING` | no critic has looked at this change |  |  |
@@ -428,10 +432,10 @@ With the new line the model does the examples of the weakness right and eight ot
 
 With the new line the model needs fewer tokens, and one protected task that it always solved goes wrong.
 
-- weakness: Σε 2 ανεξάρτητες δουλειές των τελευταίων 30 ημερών: η δουλειά έγινε σε λάθος project. (idea-9c728a980d0a6b875a9be0c936afbc9b)
+- weakness: Σε 2 ανεξάρτητες δουλειές των τελευταίων 30 ημερών: η δουλειά έγινε σε λάθος project. (idea-12a3a6bce9bdd382cdb595745e0c9f48)
 - change: Γράψε στις οδηγίες: «Πριν από την πρώτη αλλαγή βεβαιώσου ποιο project εννοείται, και μείνε στον φάκελό του.»
 - the same kind of task again: 0 of 2 done without the change, and nobody has worked with it. Whatever is not done the person has to ask for again
-- the whole trial has used 3,961,614 tokens, and it did not have to save anything, because it repairs wrong work. Nothing was saved: the change was never in use
+- the whole trial has used 4,527,634 tokens, and it did not have to save anything, because it repairs wrong work. Nothing was saved: the change was never in use
 
 | check of the gate | result | code | in words | found | needed |
 | --- | --- | --- | --- | --- | --- |
@@ -445,7 +449,7 @@ With the new line the model needs fewer tokens, and one protected task that it a
 | runs | passed | `PASS` | every run is whole and is what was declared | 6 |  |
 | regression | failed | `REJECT_PROTECTED_CASE` | a protected task is solved less often: py-report-refactor | -0.03333 |  |
 | benefit | passed | `PASS` | the examples of the weakness go right now | 1 | 0 |
-| cost | passed | `PASS` | a solved task needs no more than allowed | 0.7081 | 1.1 |
+| cost | passed | `PASS` | a solved task needs no more than allowed | 0.7072 | 1.1 |
 | private | open | `DEFER_PRIVATE_MISSING` | the tasks that nobody has seen were not tried yet |  |  |
 | sealed | open | `DEFER_SEALED_MISSING` | the tasks that nobody has seen were not tried yet |  |  |
 | critic | open | `DEFER_CRITIC_MISSING` | no critic has looked at this change |  |  |
