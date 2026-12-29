@@ -14,10 +14,10 @@ import type { Language } from "../history/language.ts";
 import { writePrivate } from "../private-file.ts";
 import { type AlwaysWords, alwaysWordsOf } from "./always-words.ts";
 import type { ToDecide } from "./approver.ts";
+import { noFileAt, RULES_FILE } from "./own-rules.ts";
 import { projectAt } from "./project.ts";
 import { askRules, type RulesSaid } from "./rule-room.ts";
 
-export const RULES_FILE = "config/rules.toml";
 /** The names of the rules that are made here. A rule with another name is one that the person has written. */
 const OURS = "always-";
 const HEAD = 'version = 1\npolicy_version = "1.0.0"\n';
@@ -198,11 +198,15 @@ export interface Draft {
   readonly after: string;
 }
 
-const ownText = (appHome: string): Promise<string | null> =>
-  readFile(join(appHome, RULES_FILE), "utf8").catch((error: NodeJS.ErrnoException) => {
+async function ownText(appHome: string, language?: Language): Promise<string | null> {
+  const file = join(appHome, RULES_FILE);
+  const problem = await noFileAt(file, language);
+  if (problem !== null) throw new Refused("ERR_RULES_INVALID", `${file}: ${problem}`);
+  return readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return null;
     throw error;
   });
+}
 
 /** What always would mean for this command. It throws the reason when it cannot be. */
 export async function draftRule(place: RulePlace, shell: string): Promise<Draft> {
@@ -212,7 +216,7 @@ export async function draftRule(place: RulePlace, shell: string): Promise<Draft>
   };
   const kind = kindOf(shell);
   if (kind === null) return refuse(words.noKind);
-  const before = await ownText(place.appHome);
+  const before = await ownText(place.appHome, place.language);
   // A file that is wrong is not made longer: every command is refused as long as it counts, and its own problem has to be read first.
   const file = before === null ? null : join(place.appHome, RULES_FILE);
   const now = await judge(place, file, shell);
@@ -276,7 +280,7 @@ export async function keepDraft(
   { appHome, language }: Pick<RulePlace, "appHome" | "language">,
   { before, after }: Pick<Draft, "before" | "after">,
 ): Promise<void> {
-  if ((await ownText(appHome)) !== before)
+  if ((await ownText(appHome, language)) !== before)
     throw new Refused("ERR_CONFLICT", alwaysWordsOf(language).otherFile);
   await writePrivate(join(appHome, RULES_FILE), after);
 }
@@ -284,7 +288,7 @@ export async function keepDraft(
 /** Takes one of the rules back that were made here. One that the person has written themselves is only theirs to change. */
 export async function withdrawRule(place: RulePlace, id: string): Promise<void> {
   const words = alwaysWordsOf(place.language);
-  const before = await ownText(place.appHome);
+  const before = await ownText(place.appHome, place.language);
   if (before === null || !new RegExp(`^\\s*id\\s*=\\s*["']${literal(id)}["']`, "m").test(before))
     throw new UsageError(words.unknown(id));
   const file = join(place.appHome, RULES_FILE);

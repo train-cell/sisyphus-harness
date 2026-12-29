@@ -16,6 +16,7 @@ import {
 import type { AnswerForm } from "@harness/runtime";
 import { oneLine } from "@harness/tools/text";
 import { UsageError } from "../errors.ts";
+import { lettersIn } from "../io.ts";
 
 /** An object, because every answer has one meaning then, and because it can be extended. */
 export type AnswerSchema = { readonly [name: string]: JsonValue };
@@ -40,15 +41,16 @@ export interface FoundSchema {
 
 export async function readAnswerSchema(cwd: string, typed: string): Promise<FoundSchema> {
   const wrong = (why: string) => new UsageError(`--schema ${typed}: ${why}`);
-  let text: string;
+  let bytes: Buffer;
   try {
-    text = await readFile(resolve(cwd, typed), "utf8");
+    bytes = await readFile(resolve(cwd, typed));
   } catch (error) {
     const { code } = error as NodeJS.ErrnoException;
     throw wrong(code === "ENOENT" ? "there is no such file" : `it cannot be read (${code})`);
   }
-  if (Buffer.byteLength(text) > MOST_BYTES)
+  if (bytes.length > MOST_BYTES)
     throw wrong(`it is larger than ${MOST_BYTES >> 10} KiB, and it goes to the model each time`);
+  const text = lettersIn(bytes, `the file of --schema, ${typed},`);
   let schema: JsonValue;
   try {
     schema = parseStrict(text);

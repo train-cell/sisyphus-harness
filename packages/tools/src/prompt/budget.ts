@@ -63,7 +63,7 @@ export async function measure(
     registry: new ToolRegistry(),
     editFormat,
     kernel: NO_KERNEL,
-    record: { append: noKernel, dispatch: noKernel, settle: noKernel },
+    record: { append: noKernel, dispatch: noKernel, settle: noKernel, withoutKeys: noKernel },
     settings: { ...ALL_OFF, codeMode: true, deferral: true },
     // With it `read` has more words about itself.
     documents: noKernel,

@@ -67,6 +67,7 @@ const REASONS: Readonly<Record<string, ExitCode>> = {
   recovery_after_restart: EXIT.reconcile,
   approval_denied: EXIT.denied,
   calls_refused: EXIT.denied,
+  rules_invalid: EXIT.invalidRequest,
   approval_expired: EXIT.personNeeded,
   approval_required: EXIT.personNeeded,
 };
@@ -92,7 +93,7 @@ const CODES: readonly (readonly [RegExp, ExitCode])[] = [
     EXIT.denied,
   ],
   [
-    /^ERR_(?:INVALID|SCHEMA_(?!TOO_NEW)|CONTRACT|JSON|NOT_FOUND|UNKNOWN_METHOD|PATH|SETTINGS|COMMAND_CONFLICT|USAGE|BLOB_TOO_LARGE|MCP_SETTINGS)/,
+    /^ERR_(?:INVALID|SCHEMA_(?!TOO_NEW)|CONTRACT|JSON|NOT_FOUND|UNKNOWN_METHOD|PATH|SETTINGS|RULES|COMMAND_CONFLICT|USAGE|BLOB_TOO_LARGE|MCP_SETTINGS)/,
     EXIT.invalidRequest,
   ],
 ];

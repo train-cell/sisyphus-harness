@@ -80,7 +80,18 @@ describe.each(DIALECTS)("through %s", (dialect) => {
   });
 
   it("in the stream: what came so far is in the record, and no call of it runs", async () => {
-    const { adapter, server } = await replay(dialect, turns());
+    // The kernel looks at the words before anybody sees them. So the model says the rest only when its reader has gone, and not in the same moment.
+    const read = { ...call("r", "read"), delay_ms: 1 };
+    const [, ...later] = turns();
+    const { adapter, server } = await replay(
+      dialect,
+      [calls(text("Κοιτάζω"), read, args({ path: "note.md" })), ...later],
+      {},
+      {
+        sleep: (_ms, gone) =>
+          new Promise((done) => gone?.addEventListener("abort", () => done(), { once: true })),
+      },
+    );
     const stop = new AbortController();
     const at = await Place.make();
     const ran = await at.run(adapter, {
