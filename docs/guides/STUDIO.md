@@ -46,7 +46,7 @@ keyboard alone.
 | Cost and gain (`/learn/money`) | Your limits with what is used, what is held back, why no experiment begins by itself, and the button that lets them go on after a month that has not paid |
 | Plugins in use (`/learn/parts`) | Which plugins are used, which are not, which are in the archive, and why |
 | Safety and limits (`/learn/safety`) | Ring 0, the kill switch, harmless changes without your yes, the limits of this computer, the level of each model, the brake, and the last good state |
-| Away mode (`/settings/away`) | Whether the computer is kept awake while you are not here, until when, what may begin and what it may cost, and the button that switches it. A phone sees it and cannot switch it. Below it, what works without you: the same as `daemon status` in the terminal |
+| Away mode (`/settings/away`) | Whether the computer is kept awake while you are not here, until when, what may begin and what it may cost, and the button that switches it. A phone that may act for you switches it too, from its Status tab or from your own WhatsApp chat. Below it, what works without you: the same as `daemon status` in the terminal |
 
 The notes stand under Learn and the pages for models, limits, logs and the rest under Settings; [below](#memory-and-settings-μνήμη-και-ρυθμίσεις)
 each one is told in both languages.

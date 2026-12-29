@@ -4,7 +4,7 @@ export const useAwayWords = wordsOf(
   {
     title: "Away mode",
     about:
-      "Keeps this computer awake while you are not here, so that the work that you name goes on. It ends by itself at the time that you say, or when the battery is low. It is switched on this computer, and never from a phone.",
+      "Keeps this computer awake while you are not here, so that the work that you name goes on. It ends by itself at the time that you say, or when the battery is low. It is switched on this computer, or from a phone that may answer for you.",
     now: "Now",
     on: (until: string) => `On, until ${until}`,
     off: "Off",
@@ -116,7 +116,7 @@ export const useAwayWords = wordsOf(
   {
     title: "Λειτουργία απουσίας",
     about:
-      "Κρατά ξύπνιο αυτόν τον υπολογιστή όσο λείπεις, για να συνεχίζει η δουλειά που ορίζεις. Τελειώνει μόνη της την ώρα που λες, ή όταν πέσει η μπαταρία. Ανοίγει μόνο από αυτόν τον υπολογιστή, ποτέ από τηλέφωνο.",
+      "Κρατά ξύπνιο αυτόν τον υπολογιστή όσο λείπεις, για να συνεχίζει η δουλειά που ορίζεις. Τελειώνει μόνη της την ώρα που λες, ή όταν πέσει η μπαταρία. Ανοίγει από αυτόν τον υπολογιστή, ή από ένα τηλέφωνο που μπορεί να απαντά για σένα.",
     now: "Τώρα",
     on: (until) => `Ανοιχτή, έως ${until}`,
     off: "Κλειστή",
