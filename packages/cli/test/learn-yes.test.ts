@@ -8,8 +8,6 @@ import { stripVTControlCharacters } from "node:util";
 import { BRAND } from "@harness/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
-import type { Invocation } from "../src/command.ts";
-import { proposalOf } from "../src/commands/learn.ts";
 import { batteryOf } from "./support/battery.ts";
 import {
   answering,
@@ -21,6 +19,7 @@ import {
   INSTALL,
   LANGUAGES,
   runWithYes,
+  WITHOUT,
   wentWrong,
   withIt,
   YES,
@@ -57,6 +56,22 @@ async function waits(language: Language): Promise<readonly [string, string]> {
   return words;
 }
 
+/** The same while learning was off: the lesson was tried and lies in the store, and the engine has made no change of it. */
+async function onlyInTheStore(
+  { correction, lesson }: Language,
+  after: "on" | "off" = "on",
+): Promise<readonly [string, string]> {
+  await wentWrong(shop);
+  const learning = (word: string) => shop.cli(["flags", "set", "learning.corrections", word]);
+  expect((await learning("off")).exit).toBe(0);
+  await shop.modelSays([YES, ...WITHOUT, ...withIt(lesson)]);
+  expect((await runWithYes(shop, ["run", correction, "--continue"])).exit).toBe(0);
+  const words = yesIn(await shop.cli(["learn", correction]));
+  expect(await changesOf(words[0])).toEqual([]);
+  expect((await learning(after)).exit).toBe(0);
+  return words;
+}
+
 const yes = (language: Language, words: readonly string[], answer = "ναι") =>
   shop.cli(["learn", "yes", ...words], answering(shop, language, language.ask, answer));
 
@@ -89,6 +104,8 @@ const TOLD = {
     terminal: "Το ναι για ένα μάθημα λέγεται σε τερματικό, όπου βλέπεις τι αλλάζει.",
     first: "Προηγείται άλλο κείμενο αυτού του μαθήματος, που δεν το έχεις διαβάσει:",
     counts: "Με το ναι σου ισχύει αυτό, γράμμα προς γράμμα:",
+    one: "1 μάθημα περιμένει το ναι σου:",
+    held: "Έχουν μαθευτεί και δεν έχουν προταθεί ακόμη:",
     waits: `δεν άλλαξε τίποτα. Περιμένει ακόμη. Για να απορριφθεί οριστικά: ${BRAND.command} evolve reject`,
   },
   "in English": {
@@ -97,6 +114,8 @@ const TOLD = {
     terminal: "A yes to a lesson is said at a terminal, where you see what changes.",
     first: "Another text of this lesson comes first, and you have not read it yet:",
     counts: "This is what counts with your yes, letter by letter:",
+    one: "1 lesson waits for your yes:",
+    held: "Learned, and not proposed yet:",
     waits: `nothing was changed. It still waits. To refuse it for good: ${BRAND.command} evolve reject`,
   },
 } as const;
@@ -203,64 +222,53 @@ describe("a lesson counts from its yes on", () => {
   });
 
   // Seen live on 2026-12-28: the yes was refused with `No trial is allowed now: background work waits: load`.
-  it("a yes on a busy computer waits, says for what, and goes on by itself", async () => {
-    const words = await waits(IN_GREEK);
+  it("a yes on a busy computer waits for nothing, because the lesson was tried already", async () => {
+    const words = await onlyInTheStore(IN_GREEK);
     await batteryOf(shop.at, 7);
     const at = new Terminal(shop, { words: ["learn", "yes", ...words], env: IN_GREEK.env });
     open.push(at);
-    await at.sees("Περιμένω: η μπαταρία είναι χαμηλά.", MOST);
-    expect(at.text).not.toContain(IN_GREEK.ask);
-    await batteryOf(shop.at, 90);
     await at.sees(IN_GREEK.ask, MOST);
     at.type("ναι", KEY.enter);
     await at.ended;
-    expect(at.text).not.toContain("ERR_");
+    expect(at.text).not.toMatch(/Περιμένω|ERR_/);
+    await batteryOf(shop.at, 90);
     expect(await hasLessonNow(shop, "pnpm")).toBe(true);
   });
 
-  it("a yes waits only so long, and then the lesson is still there", async () => {
-    const [artifact, digest] = await waits(IN_ENGLISH);
-    await batteryOf(shop.at, 7);
-    const notes: string[] = [];
-    const invocation = {
-      io: { env: { ...shop.env, ...IN_ENGLISH.env }, interrupted: new AbortController().signal },
-      // stands in: the door of the command line, with the connection of the test to the same real kernel.
-      kernel: { appHome: shop.at.home, owner: async () => shop.at.owner },
-      output: { note: (text: string) => notes.push(text) },
-    } as unknown as Invocation;
-    // The words of the person were right, so it is no wrong use of the command.
-    await expect(proposalOf(invocation, artifact, digest, 300)).rejects.toMatchObject({
-      message: "No room now: the battery is low. The lesson waits: say the same later.",
-      code: "ERR_UNAVAILABLE",
+  for (const language of LANGUAGES) {
+    const { name, lesson, env } = language;
+    it(`${name}: whoever has closed the terminal finds it again, with the words of the yes`, async () => {
+      const [artifact_id, digest] = await waits(language);
+      const says = async (...words: string[]) =>
+        shop.cli(words, { env: { ...shop.env, ...env }, columns: 200 });
+      // These two only read, so the engine was asked when the lesson was learned. `learn` asks it again by itself.
+      for (const words of [["history", "--changes"], ["evolve"]])
+        expect((await says(...words)).out).toContain(`\`${lesson}\``);
+      const listed = await says("learn");
+      expect(flat(listed)).toContain(TOLD[name].one);
+      expect(yesIn(listed)).toEqual([artifact_id, digest]);
+      const change = expect.stringContaining(`\`${lesson}\``);
+      expect((await says("learn", "--json")).json()).toMatchObject({
+        ...{ waiting: [{ artifact_id, digest, change }], not_proposed: [] },
+      });
+      expect((await yes(language, [artifact_id, digest])).exit).toBe(0);
+      expect(flat(await says("learn"))).not.toContain(TOLD[name].one);
     });
-    expect(notes).toEqual(["Waiting: the battery is low. Ctrl-C stops only the waiting."]);
-    await batteryOf(shop.at, 90);
-    expect((await proposalOf(invocation, artifact, digest, 300)).candidate.candidate_sha256).toBe(
-      digest,
-    );
-  });
 
-  it("a yes that has waited for room hears at once when the part had its trial today", async () => {
-    const first = await waits(IN_GREEK);
-    expect((await yes(IN_GREEK, first)).exit).toBe(0);
-    const [artifact, digest] = await correctsAgain();
-    await batteryOf(shop.at, 7);
-    const notes: string[] = [];
-    const invocation = {
-      io: { env: { ...shop.env, ...IN_GREEK.env }, interrupted: new AbortController().signal },
-      // stands in: the door of the command line, with the connection of the test to the same real kernel.
-      kernel: { appHome: shop.at.home, owner: async () => shop.at.owner },
-      output: { note: (text: string) => notes.push(text) },
-    } as unknown as Invocation;
-    const asked = proposalOf(invocation, artifact, digest, 25_000).catch((error: Error) => error);
-    await vi.waitFor(() => expect(notes).toHaveLength(1), MOST);
-    await batteryOf(shop.at, 90);
-    const began = performance.now();
-    const answer = await asked;
-    // Nothing that a minute could change, and the battery is not the reason any more.
-    expect((answer as Error).message).toContain("Τώρα δεν επιτρέπεται δοκιμή:");
-    expect((answer as Error).message).not.toContain("μπαταρία");
-    expect(performance.now() - began).toBeLessThan(15_000);
+    it(`${name}: one that is not proposed yet is told with what is in the way`, async () => {
+      const [artifact_id] = await onlyInTheStore(language, "off");
+      const { out } = await shop.cli(["learn"], { env: { ...shop.env, ...env }, columns: 200 });
+      expect(out).toContain(`${TOLD[name].held}\n${artifact_id}: ${TOLD[name].off}`);
+      expect(out).not.toContain(TOLD[name].one);
+    });
+  }
+
+  it("one that was asked for by its words is found again in the same way", async () => {
+    await onlyInTheStore(IN_GREEK);
+    const changes = async () => (await shop.cli(["history", "--changes"])).out;
+    expect(await changes()).not.toContain(IN_GREEK.lesson);
+    expect((await shop.cli(["learn", IN_GREEK.lesson])).exit).toBe(0);
+    expect(await changes()).toContain(`\`${IN_GREEK.lesson}\``);
   });
 
   it("two that say yes at once bring it into use once, and none of them hears an error", async () => {
@@ -311,11 +319,7 @@ describe("a lesson that is taken back", () => {
     expect(await hasLessonNow(shop, "`pnpm`")).toBe(true);
     const second = await correctsAgain();
     expect(second[0]).toBe(first[0]);
-    // The guard of the kernel lets a part have one trial in 24 hours. The person hears it, and the same yes works later.
-    const rests = await yes(IN_GREEK, second);
-    expect(rests.exit).not.toBe(0);
-    expect(flat(rests)).toContain("Τώρα δεν επιτρέπεται δοκιμή:");
-    noRest();
+    // The rest of 24 hours between two trials of a part is for what the harness tries by itself, and not for the person (D250).
     expect((await yes(IN_GREEK, second)).exit).toBe(0);
     expect(await hasLessonNow(shop, "`yarn`, όχι `pnpm`")).toBe(true);
     const undo = async (digest: string) => {
