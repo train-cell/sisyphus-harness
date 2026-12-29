@@ -123,8 +123,17 @@ it("says why a job has not begun although its time has come, in the program's lo
     project: { project_id: projectId(shop.root), root: shop.root, display_name: "Έργο" },
   });
   // A reminder is only sent, so it goes out beside that run.
-  const earlier = (await status()).scheduler.last?.at.utc;
-  expect(await shop.cli(["cron", "run", jobOf("Εφορία")])).toMatchObject({ exit: 0 });
+  const earlier = (await status()).scheduler.said[0]?.at.utc;
+  // Held still for a moment, so that it cannot be faster than the look: nothing holds the reminder back, and nothing is told to.
+  daemon?.child.kill("SIGSTOP");
+  try {
+    expect(await shop.cli(["cron", "run", jobOf("Εφορία")])).toMatchObject({ exit: 0 });
+    expect((await status()).scheduler.next).toMatchObject({
+      ...{ job_id: jobOf("Εφορία"), waits_for: [] },
+    });
+  } finally {
+    daemon?.child.kill("SIGCONT");
+  }
   await expect
     .poll(async () => (await status()).scheduler.said[0]?.at.utc, { timeout: 30_000 })
     .not.toBe(earlier);
