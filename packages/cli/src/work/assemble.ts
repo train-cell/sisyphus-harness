@@ -88,7 +88,6 @@ import {
 import { NotAvailable } from "../errors.ts";
 import { isLoopback } from "../models/settings.ts";
 import type { UsedPart } from "../parts/in-use.ts";
-import { missingInTask, missingParts } from "../parts/missing.ts";
 import { RunParts } from "../parts/run-parts.ts";
 import { SKILLS_FLAG } from "../parts/skill.ts";
 import { grownTools, TOOLPACKS_FLAG } from "../parts/toolpacks.ts";
@@ -115,7 +114,6 @@ import {
 import { askedByPerson, JOB_SURFACE } from "./begin.ts";
 import { browserOf } from "./browser.ts";
 import { CommandChecks } from "./checks.ts";
-import { codeFileProblem, codeFileWords } from "./code-file.ts";
 import { GitCommits } from "./commit.ts";
 import { companyFetch } from "./company-fetch.ts";
 import { keptBefore, runContext } from "./context.ts";
@@ -125,6 +123,7 @@ import { EVERY_MODEL, flagsFor, isOn, WHATSAPP } from "./flags.ts";
 import type { FolderWord } from "./folder-gate.ts";
 import { FolderRules } from "./folder-rules.ts";
 import { formattersIn } from "./formatters.ts";
+import { tellOfHome } from "./home-notes.ts";
 import { RunHosts } from "./hosts.ts";
 import { inputCheck } from "./input-check.ts";
 import { scheduleDesk } from "./job-wish.ts";
@@ -318,9 +317,10 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const system = opened.add(await KernelClient.connect({ appHome, as: "system" }), close);
   const { language } = options.asking.look;
   await rulesMustCount(system, { appHome, run_id: run.run_id, language });
-  // Once for a task: each agent below it has the same file.
-  const codeProblem = run.parent_run_id === undefined ? await codeFileProblem(appHome) : null;
-  if (codeProblem !== null) note(codeFileWords[language ?? "en"](codeProblem.why));
+  const hasOwnParts = options.parts !== undefined || options.allOff === true;
+  // Once for a task: whoever leads the agents of a shared one has said it.
+  if (run.parent_run_id === undefined)
+    await tellOfHome(system, { appHome, hasOwnParts, language, note });
   const counter = new KernelCounter(system, model.info.id);
   // Read once, when the run starts: every request of the run carries the same persona, and a change counts from the next run.
   const { persona, style = null } = options;
@@ -334,12 +334,6 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     }),
     close,
   );
-  const hasLearned = options.parts === undefined && options.allOff !== true;
-  if (run.parent_run_id === undefined && hasLearned) {
-    // intentionally ignored: the task does not wait for this, and `doctor` says what cannot be asked
-    const missing = await missingParts(system, appHome).catch(() => []);
-    if (missing.length > 0) note(missingInTask(missing, language ?? "en"));
-  }
   const rows = parts.flags;
   const contextFlags = new ContextFlags(model.info.id, rows);
   const store = opened.add(await KernelRunStore.connect({ appHome, grant }), close);

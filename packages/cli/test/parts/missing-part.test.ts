@@ -3,7 +3,7 @@
  * looks hears of it and of what brings it back. The kernel, the store and the change are real; the model is played.
  */
 import { execFileSync } from "node:child_process";
-import { renameSync, rmSync } from "node:fs";
+import { renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BRAND } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
@@ -111,6 +111,24 @@ it("is not one that the person has turned off, or that went with a way back", as
   expect((await shop.cli(["restore", "--last-good", "--yes"])).exit).toBe(0);
   expect(await changes.live(RULE)).toBeNull();
   expect((await ownParts())?.key).toBe("own_parts.in_order");
+});
+
+it("is told once also when several agents share the task, and so is a wrong file of the language servers", async () => {
+  await changes.taught("lesson-shared", RULE, ruleOf("Γράφε καθαρά"));
+  renameSync(join(folder(), "live"), join(shop.at.home, "gone-shared"));
+  const file = join(shop.at.home, "config", "code.json");
+  writeFileSync(file, "{}", { mode: 0o600 });
+  expect((await shop.cli(["flags", "set", "orchestration.parallel", "on"])).exit).toBe(0);
+  await shop.scene([says(text("Έγινε.")), says(text("Έγινε."))]);
+  const parts = ["--part", "one: ένα", "--part", "two: δύο"];
+  const { err } = await shop.cli(["run", "Δύο φάκελοι", "-m", "accept-edits", ...parts]);
+  expect(inOne(err).split(GONE), err).toHaveLength(2);
+  expect(inOne(err).split("config/code.json does not count"), err).toHaveLength(2);
+  rmSync(file);
+  expect((await shop.cli(["flags", "set", "orchestration.parallel", "off"])).exit).toBe(0);
+  expect((await shop.cli(["undo", "lesson-shared", "--yes", "--force-overwrite-drift"])).exit).toBe(
+    0,
+  );
 });
 
 it("is not a change of the program's own code, which is in use in the code", async () => {

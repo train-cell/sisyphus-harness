@@ -31,6 +31,7 @@ import { fillerFor, readyIn } from "../work/bring.ts";
 import { changedIn } from "../work/changed.ts";
 import { CommandChecks } from "../work/checks.ts";
 import { flagsFor } from "../work/flags.ts";
+import { tellOfHome } from "../work/home-notes.ts";
 import { OwnChange, undoneBy } from "../work/own-change.ts";
 import { rulesMustCount } from "../work/own-rules.ts";
 import type { KnownModel } from "../work/provider.ts";
@@ -79,7 +80,10 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   const close = (thing: { close(): unknown }) => thing.close();
   const system = opened.add(await KernelClient.connect({ appHome, as: "system" }), close);
   // Before anybody gets a copy and a run for a part.
-  await rulesMustCount(system, { appHome, run_id: run.run_id, language: asking.look.language });
+  const { language } = asking.look;
+  await rulesMustCount(system, { appHome, run_id: run.run_id, language });
+  const hasOwnParts = parts !== undefined || allOff === true;
+  await tellOfHome(system, { appHome, hasOwnParts, language, note });
   const shelf = await shelfFor({
     ...{ system, appHome, folder: parts, allOff, runId: run.run_id, note },
   });
