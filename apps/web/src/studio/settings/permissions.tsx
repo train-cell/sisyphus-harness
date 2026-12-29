@@ -6,6 +6,7 @@ import type { SiteFolder, SitePermissions, SiteRule } from "@harness/bff/wire";
 import { useRead } from "../../api/read.ts";
 import { useSigned } from "../../api/session.ts";
 import type { PageProps } from "../../app/page-entry.ts";
+import { FolderAsk } from "../../run/folder-ask.tsx";
 import { useFormat } from "../../ui/format.ts";
 import { Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
@@ -32,6 +33,7 @@ export default function Permissions(_: PageProps) {
                 </ul>
               )}
             </Part>
+            <FolderAsk isAlways />
             <Part title={words.folders}>
               {folders.length === 0 ? (
                 <p className="text-secondary">{words.noFolders}</p>

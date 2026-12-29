@@ -130,6 +130,9 @@ the reason stands above: the computer, or the money of the month. It asks every 
   written over it and the agent asks anew. A task that you began here needs no terminal for it.
 - Allow all commands like one, from now on. Where the command has a kind that one line can say, a third button shows the rule that would be written into
   `config/rules.toml`, and only a second yes writes it ([CLI.md](CLI.md), "Always for commands like this"). A phone has no such button.
+- Say yes or no to what the folder of the project starts by itself: its tests and its servers. The list is the one of `folders allow` ([CLI.md](CLI.md)). It stands in the form of a
+  new task when the tests would not run without your yes, beside a check that did not run for want of it, and in the settings under Rules and folders. The yes is for exactly what the list
+  shows. A phone never gets it.
 - Stop a run, after a second question.
 - Give back what came too late. Words that a person sent to a run, and that the run had no time to read, stand on its page when it has ended.
   A new run in the same session can begin with them, or they are left. Nothing is lost silently, and nothing begins by itself. Words in which

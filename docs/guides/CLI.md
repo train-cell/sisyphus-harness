@@ -86,7 +86,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `hooks approve ID` | lets one hook run |
 | `hooks withdraw ID` | lets it run no more |
 | `folders` | what your project folders may start by themselves, as you have said, and what has changed since |
-| `folders allow [FOLDER]` | shows what a folder starts and asks whether it may. Only at a terminal |
+| `folders allow [FOLDER]` | shows what a folder starts and asks whether it may. Only at a terminal; the page of this computer has the same question |
 | `folders refuse [FOLDER]` | keeps the tests and the servers of a folder off |
 | `folders withdraw [FOLDER]` | takes your answer back, so that the next task there asks again. It works for a folder that has gone, too |
 | `plugin try FOLDER GOAL` | checks a plugin folder with the kit, and has its tools in a conversation that counts nothing as use |
@@ -425,8 +425,8 @@ scripts behind the tests. Nothing of it has started then, and no model was asked
   `--check "npm test"` is your own word for one task.
 
 A folder whose tests ask anyway (`make test`, `pytest`) gets no such question, and neither does one that only has servers. Hooks never come from a project.
-`folders` lists what you have said, and `folders allow`, `folders refuse` and `folders withdraw` say it, change it or take it back. The answers stand in
-`config/folders.json`, which only you can write; a file that is damaged or that others can change counts as no answer.
+`folders` lists what you have said, and `folders allow`, `folders refuse` and `folders withdraw` say it, change it or take it back. The [page](STUDIO.md) of this computer shows the same
+list and takes the yes or the no, too. The answers stand in `config/folders.json`, which only you can write; a file that is damaged or that others can change counts as no answer.
 
 **A model that answers for you.** With this switch another model answers the simple questions of the modes `accept-edits` and `worktree`:
 
