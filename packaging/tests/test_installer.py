@@ -151,6 +151,38 @@ def test_a_folder_that_others_can_write_into_is_refused(life: Life, release: Arc
     assert done.code == 2 and "ERR_PLACE" in done.err and "somebody else" in done.err
 
 
+def test_a_folder_below_one_that_others_can_write_into_is_refused(
+    life: Life, release: Archive, tmp_path: Path
+) -> None:
+    """They cannot write into the place, but they can move it away and put their own one there."""
+    shared = tmp_path / "shared"
+    life.place = shared / "mine" / "program"
+    for made in (False, True):
+        life.place.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if made:
+            life.place.mkdir(mode=0o700)
+        shared.chmod(0o777)
+        done = life.install(release)
+        assert done.code == 2 and "ERR_PLACE" in done.err, made
+        assert (
+            f"everybody can write into {shared.resolve()}" in done.err and "chmod o-w" in done.err
+        )
+        assert life.place.exists() == made and not list(life.place.glob("*"))
+
+
+@pytest.mark.parametrize("right", [0o1777, 0o775])
+def test_a_folder_below_one_like_tmp_or_one_of_a_group_is_taken(
+    life: Life, release: Archive, tmp_path: Path, right: int
+) -> None:
+    """In `/tmp` only the owner of a thing can move it. Folders of Homebrew belong to a group."""
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    shared.chmod(right)
+    life.place = shared / "program"
+    assert life.install(release).code == 0
+    assert life.version() == "0.1.0"
+
+
 def test_nobody_else_can_change_the_program_whatever_the_shell_allows(
     life: Life, release: Archive
 ) -> None:

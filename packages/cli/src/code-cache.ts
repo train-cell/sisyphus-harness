@@ -21,7 +21,9 @@ const LASTING: readonly string[] = ["daemon serve", "gateway"];
 /** Whether these words start a program that works until somebody ends it: `gateway` alone does, and `gateway whatsapp status` does not. */
 function lasts(words: readonly string[]): boolean {
   const options = words.findIndex((word) => word.startsWith("-"));
-  return LASTING.includes(words.slice(0, options < 0 ? words.length : options).join(" "));
+  const named = words.slice(0, options < 0 ? words.length : options);
+  // The page has no command below it: what follows is the run at which it opens.
+  return named[0] === "web" || LASTING.includes(named.join(" "));
 }
 
 export function keepCode(

@@ -25,6 +25,7 @@ import os
 import platform as machine_info
 import re
 import shutil
+import stat
 import subprocess
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -288,6 +289,21 @@ def _check_place(place: Path) -> None:
         raise Refused("ERR_PLACE", f"{place} holds other things ({named}): choose an empty folder")
     if place.exists():
         _check_is_mine(place)
+    _check_above(place)
+
+
+def _check_above(place: Path) -> None:
+    """Whoever can write into a folder above it can put another folder in its place. Where only the
+    owner of a thing may move it, as in `/tmp`, nobody else can. What a group may do is the choice
+    of this computer: the folders of Homebrew belong to its administrators."""
+    for above in place.parents:
+        if not above.exists():
+            continue
+        mode = above.stat().st_mode
+        if mode & stat.S_IWOTH and not mode & stat.S_ISVTX:
+            why = f"everybody can write into {above}, which holds {place}"
+            fix = "choose another folder, or take that right away with chmod o-w"
+            raise Refused("ERR_PLACE", f"{why}: {fix}")
 
 
 def _check_is_mine(place: Path) -> None:
