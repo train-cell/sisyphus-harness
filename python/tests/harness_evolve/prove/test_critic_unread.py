@@ -20,7 +20,14 @@ from tests.harness_eval.gate.gate_kit import POLICY, facts_for, saving_trial
 from tests.harness_eval.gate.own_tree import Tree
 from tests.harness_evolve.observe.evolve_support import Json
 from tests.harness_evolve.propose.propose_support import Desk, held_tokens
-from tests.harness_evolve.prove.prove_support import Bench, Change, a_bench, killed, tasks_at
+from tests.harness_evolve.prove.prove_support import (
+    THREE_TURNS,
+    Bench,
+    Change,
+    a_bench,
+    killed,
+    tasks_at,
+)
 
 PART = "skill.short-answers"
 HEAD = "---\nname: short-answers\ndescription: Answers in few words.\n---\n\nΣύντομα. "
@@ -73,7 +80,8 @@ def test_never_a_trial_for_a_change_that_no_critic_can_be_asked_about(
     mark = tmp_path / "asked"
     critic = CommandCritic([sys.executable, "-c", "import sys; open(sys.argv[1], 'w')", str(mark)])
     for bench in benches(tree, text):
-        said = bench.prover(critic).prove(bench.candidate_id)
+        # A program that began the trial would soon be through with it.
+        said = bench.prover(critic, THREE_TURNS).prove(bench.candidate_id)
         assert (said["decision"], "critic" in said) == (None, False)
         kept = said["proposal"]
         assert kept["candidate"]["status"] == "rejected"
