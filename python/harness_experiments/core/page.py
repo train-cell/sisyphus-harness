@@ -39,7 +39,13 @@ compare the two programs, and hand over a folder or refuse. The models are playe
 change, so this page says nothing about how good a real model is at writing one. The kernel, the
 engine, the judge, the Arena, the gate and the command line are the real ones. The mistakes and the
 changes stand in `evals/experiments/core/cases.toml`, and
-[CORE-CHANGES.md](guides/CORE-CHANGES.md) explains the way."""
+[CORE-CHANGES.md](guides/CORE-CHANGES.md) explains the way.
+
+About the runs of 2026-12-28 and 2026-12-29: the computer had other work at the same time. A folder
+stood in for its sensors and said that it was quiet, so no story waited for its turn, and how long
+one took says nothing. B1 to B4 had the judge of their day. Afterwards its later draws have become
+stricter (f119dd72e) and it asks a second time with more patience (c00aada6d). G2 had that newer
+judge."""
 
 
 @dataclass(frozen=True)
