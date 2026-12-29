@@ -9,6 +9,7 @@ import {
   type RunSummary,
 } from "@harness/protocol";
 import { UsageError } from "./errors.ts";
+import { localTime } from "./show/look.ts";
 import { isUndone } from "./undone.ts";
 
 type Run = ContractTypes["Run"];
@@ -66,6 +67,12 @@ export const stateWords = (
     : isUndone(run)
       ? "not done: no answer"
       : run.state.replaceAll("_", " ");
+
+/** As what a run has ended, and when, for a person who wants something of it that it cannot do any more. */
+export function endWords({ state, receipt }: Pick<Run, "state" | "receipt">): string {
+  const said = stateWords({ state, state_reason: receipt?.state_reason ?? null, is_lost: false });
+  return receipt === undefined ? said : `${said}, ${localTime(receipt.finished_utc)}`;
+}
 
 /** The state of a run that has not ended, for a person who looks at this one run, with the way on when nobody works on it. */
 export const openStateText = (run: Pick<RunSummary, "run_id" | "state" | "is_lost">): string => {

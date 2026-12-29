@@ -66,7 +66,7 @@ Library ([source](../../packages/cli/src/work/choose.ts)). The list says so, and
 | `ci-file PLACE` | prints a file with which a model reads each pull request. PLACE is `github` or `gitlab`. See [CI](CI.md) |
 | `approve ID` | allows one action that a run has asked for. For a change of the harness it does what `evolve approve` does |
 | `deny ID` | refuses it |
-| `cancel RUN` | stops a run |
+| `cancel RUN` | stops a run. Of one that has ended it says as what and when |
 | `resume RUN` | goes on with a run that was cut off. No call is made twice |
 | `explain RUN` | why a run went as it did: model, context, limits, what it left out, cost |
 | `inspect RUN` | what a run did, turn by turn, and who has asked for it: you in the terminal, on the page or in WhatsApp, or a job. `--turn N` shows one turn, with what the model thought in it as far as its provider tells that, and `--check NAME` everything that a check has written, because the receipt keeps only the end of it. Below the turns stand the files that the run itself wrote, new or changed, with their size (`files` in `--json`). What a command wrote is not among them |
