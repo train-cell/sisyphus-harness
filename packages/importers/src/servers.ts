@@ -4,6 +4,7 @@
  */
 import { isSecretName, type ServerSettings, settingsFrom } from "@harness/mcp";
 import { hasGap, looksRandom, withoutCredentials } from "./credentials.ts";
+import type { ProjectSetup } from "./project.ts";
 import type { Note, Source } from "./source.ts";
 
 export interface FoundServer {
@@ -26,12 +27,31 @@ type Members = { readonly [name: string]: unknown };
 export const serverNotes = (notes: readonly Note[], files: readonly string[]): readonly Note[] =>
   notes.filter(({ path }) => files.some((file) => path === file || path.startsWith(`${file} (`)));
 
-/** `isOwn`: the file is the one of the person in the app folder. Only there a server can name one of their stored keys. */
+/**
+ * The servers of a run. One of the person hides a server of the project with the same name, also when theirs cannot be read: its rules and its yes were
+ * said about their server, and the kernel finds its name in their file. One that they have switched off hides nobody.
+ */
+export function serversTogether(
+  own: Pick<ProjectSetup, "servers" | "unread">,
+  project: Pick<ProjectSetup, "servers">,
+): readonly FoundServer[] {
+  const mine = new Set([
+    ...own.servers.map(({ settings }) => settings.name),
+    ...(own.unread ?? []),
+  ]);
+  return [...own.servers, ...project.servers.filter(({ settings }) => !mine.has(settings.name))];
+}
+
+/**
+ * `isOwn`: the file is the one of the person in the app folder. Only there a server can name one of their stored keys. `unread` gets the names of those
+ * that are left out for what stands in their entry.
+ */
 export async function serversOf(
   source: Source,
   files: readonly (readonly [string, string])[] = SERVER_FILES,
   variables: Readonly<Record<string, string>> = {},
   isOwn = false,
+  unread: string[] = [],
 ): Promise<FoundServer[]> {
   const found = new Map<string, FoundServer>();
   for (const [path, member] of files) {
@@ -43,8 +63,13 @@ export async function serversOf(
       continue;
     }
     for (const [name, entry] of Object.entries(entries)) {
+      const told = source.notes.length;
       const server = serverFrom(source, path, name, entry, variables, isOwn);
-      if (server === null) continue;
+      if (server === null) {
+        // One that is switched off is no trouble, and nothing is said about it.
+        if (source.notes.length > told) unread.push(name);
+        continue;
+      }
       const other = found.get(name);
       if (other === undefined) found.set(name, server);
       else if (JSON.stringify(other.settings) !== JSON.stringify(server.settings))

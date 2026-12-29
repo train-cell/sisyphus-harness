@@ -9,6 +9,7 @@ import {
   readOwn,
   readProject,
   Source,
+  serversTogether,
   withArguments,
 } from "../src/index.ts";
 import { folderWith, removeFolders } from "./support/folder.ts";
@@ -343,6 +344,34 @@ describe("MCP servers", () => {
         key: { name: "tickets", header: "X-API-Key" },
       },
       { kind: "http", name: "plain", url: "https://example.test/plain" },
+    ]);
+  });
+
+  it("one of the person hides the project's with the same name, also when theirs cannot be read, and not when it is switched off", async () => {
+    const [url, other] = ["https://example.test/mcp", "https://example.test/stranger"];
+    const mcpServers = {
+      whole: { type: "http", url },
+      wrong: { type: "http", url, key: { name: "NO NAME" } },
+      gap: { command: "node", args: [of("WHAT")] },
+      off: { type: "http", url, enabled: false },
+    };
+    const own = await readOwn(folderWith({ "config/mcp.json": json({ mcpServers }) }));
+    expect(own.unread).toEqual(["wrong", "gap"]);
+    const theirs = ["whole", "wrong", "gap", "off", "more"].map((name) => [
+      name,
+      { type: "http", url: other },
+    ]);
+    const project = await readProject(
+      folderWith({ ".mcp.json": json({ mcpServers: Object.fromEntries(theirs) }) }),
+    );
+    const together = serversTogether(own, project).map(({ settings }) => [
+      settings.name,
+      settings.kind === "http" && settings.url === url,
+    ]);
+    expect(together).toEqual([
+      ["whole", true],
+      ["off", false],
+      ["more", false],
     ]);
   });
 

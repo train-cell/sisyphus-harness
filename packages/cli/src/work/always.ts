@@ -324,21 +324,21 @@ export const isOurs = (id: string): boolean => id.startsWith(OURS);
 export interface OwnRule {
   readonly id: string;
   readonly decision: string;
-  readonly about: "command" | "path";
+  readonly about: "command" | "path" | "tool";
   readonly reason: string;
 }
 
 /** The names of the rules, read line by line. The kernel has read the file: this only lists what stands there in the usual form. */
 export function rulesIn(text: string): OwnRule[] {
   return text
-    .split(/^\s*\[\[(?=(?:command|path)\]\])/m)
+    .split(/^\s*\[\[(?=(?:command|path|tool)\]\])/m)
     .slice(1)
     .map((part) => {
       const value = (name: string) =>
         new RegExp(`^\\s*${name}\\s*=\\s*"((?:[^"\\\\]|\\\\.)*)"`, "m").exec(part)?.[1] ?? "?";
       return {
         ...{ id: value("id"), decision: value("decision"), reason: value("reason") },
-        about: part.startsWith("path") ? ("path" as const) : ("command" as const),
+        about: (/^\w+/.exec(part)?.[0] ?? "command") as OwnRule["about"],
       };
     });
 }

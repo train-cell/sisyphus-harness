@@ -3,7 +3,14 @@
  * that a run reads, in the same order, and starts nothing and asks nobody. An address is shown with its origin only, so that a key in its
  * query or its path stays out of the words, and a program is shown without its command, which may hold a key.
  */
-import { OWN, readOwn, readProject, SERVER_FILES, serverNotes } from "@harness/importers";
+import {
+  OWN,
+  readOwn,
+  readProject,
+  SERVER_FILES,
+  serverNotes,
+  serversTogether,
+} from "@harness/importers";
 import { npxSentence, npxWord, type ServerSettings } from "@harness/mcp";
 import { BRAND } from "@harness/protocol";
 import { byForm, oneLine } from "@harness/tools";
@@ -47,13 +54,9 @@ export interface Listed {
 /** The servers that a run of the project would start, in the order of a run, each as a person may see it. */
 export async function serversFor(projectRoot: string, appHome: string): Promise<Listed> {
   const [setup, own] = [await readProject(projectRoot), await readOwn(appHome)];
-  const mine = new Set(own.servers.map(({ settings }) => settings.name));
-  const rows = [
-    ...own.servers.map(({ settings }) => rowOf(settings, "your own", projectRoot)),
-    ...setup.servers
-      .filter(({ settings }) => !mine.has(settings.name))
-      .map(({ settings }) => rowOf(settings, "of the project", projectRoot)),
-  ];
+  const rows = serversTogether(own, setup).map((one) =>
+    rowOf(one.settings, own.servers.includes(one) ? "your own" : "of the project", projectRoot),
+  );
   const told = [
     ...serverNotes(own.notes, [OWN.servers]),
     ...serverNotes(

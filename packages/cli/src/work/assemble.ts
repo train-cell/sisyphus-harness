@@ -27,7 +27,7 @@ import {
   runWithHooks,
   toolHooks,
 } from "@harness/hooks";
-import { instructionText, type ProjectSetup, Source } from "@harness/importers";
+import { instructionText, type ProjectSetup, Source, serversTogether } from "@harness/importers";
 import { McpServers } from "@harness/mcp";
 import { REVIEW_FLAG } from "@harness/orchestrator";
 import { type JsonValue, KernelClient } from "@harness/protocol";
@@ -924,11 +924,7 @@ async function startServers(
   opened: Opened,
 ): Promise<McpServers | null> {
   if (!contract.tool_classes.includes("mcp")) return null;
-  const names = new Set(own.servers.map(({ settings }) => settings.name));
-  const found = [
-    ...own.servers,
-    ...setup.servers.filter(({ settings }) => !names.has(settings.name)),
-  ];
+  const found = serversTogether(own, setup);
   // What the model gives to a tool goes to its server. A program on this computer starts with the yes of the person.
   const isAway = ({ settings }: (typeof found)[number]) =>
     staysHome === true && settings.kind === "http" && !isLoopback(new URL(settings.url));

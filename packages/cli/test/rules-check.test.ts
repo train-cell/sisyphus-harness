@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { rulesIn } from "../src/work/always.ts";
+import { askedCalls } from "../src/work/rule-calls.ts";
 import { Workshop } from "./support/workshop.ts";
 import { Opened } from "./tui/support/desk.ts";
 
@@ -128,6 +129,71 @@ describe("rules check", () => {
     expect((await shop.cli(["rules", "check", "no-such.toml"])).exit).toBe(2);
   });
 
+  it("says which rule a call of a server of yours would meet, by the value that the call has", async () => {
+    const servers = join(shop.at.home, "config", "mcp.json");
+    const code = { command: "npx", args: ["--prefix=/", "-y", "@me/server"], env: { REGION: "x" } };
+    const far = { type: "http", url: "https://tickets.example/mcp" };
+    mkdirSync(join(shop.at.home, "config"), { recursive: true });
+    writeFileSync(servers, JSON.stringify({ mcpServers: { code, far } }), { mode: 0o600 });
+    const rule = (id: string, decision: string, repo: string) => `
+[[tool]]
+id = "${id}"
+decision = "${decision}"
+server = "code"
+tool = "create_issue"
+when = { repo = "${repo}" }
+reason = "Θέματα."
+match = [{ repo = "${repo}" }]
+not_match = [{ repo = "you/yours" }]
+`;
+    const file = draft(
+      `${RIGHT}${rule("mine", "allow", "me/mine")}${rule("no", "deny", "me/secret")}`,
+    );
+    const calls = async (mode: string, ...words: string[]) => {
+      const asked = words.flatMap((one) => ["--call", one]);
+      const said = await shop.cli(["rules", "check", file, ...asked, "--mode", mode, "--json"]);
+      const { calls: all } = said.json() as { calls: (Rule & { call: string })[] };
+      return all.map(({ call, verdict, rule_id }) => [call, verdict, rule_id]);
+    };
+    const [mine, other, secret, near] = ["me/mine", "you/yours", "me/secret", "Me/Secret"].map(
+      (repo) => `code/create_issue {"repo": "${repo}"}`,
+    ) as [string, string, string, string];
+    try {
+      const found = await calls("accept-edits", mine, other, secret, near, "far/create_issue");
+      expect(found.map(([call, verdict]) => [call, verdict])).toEqual([
+        [mine, "allow"],
+        [other, "ask"],
+        [secret, "deny"],
+        [near, "ask"],
+        ["far/create_issue", "ask"],
+      ]);
+      expect([found[0]?.[2], found[3]?.[2]].join()).toMatch(/mine.*no/);
+      expect(await calls("plan", mine)).not.toContainEqual([mine, "allow", expect.anything()]);
+      const shown = await shop.cli(["rules", "check", file, "--call", mine]);
+      expect(inOne(shown.out)).toMatch(/asked about .* with --mode accept-edits: allowed .*mine/);
+      // The kernel that judges gets what it compares, and nothing else of the file.
+      const { servers: copy } = await askedCalls([mine], shop.at.home);
+      expect(JSON.parse(copy?.text ?? "")).toEqual({
+        mcpServers: { code: { command: code.command, args: code.args } },
+      });
+      // A file that others can write counts there as little as it does in a run.
+      chmodSync(servers, 0o622);
+      expect(await calls("accept-edits", mine)).not.toContainEqual([mine, "allow", "mine"]);
+      chmodSync(servers, 0o600);
+      for (const [word, why] of [
+        ["code", "SERVER/TOOL"],
+        ["code/create_issue {", "JSON"],
+        ["code/create_issue [1]", "JSON"],
+        ["nobody/create_issue", "nobody"],
+      ] as const) {
+        const wrong = await shop.cli(["rules", "check", file, "--call", word]);
+        expect([wrong.exit, inOne(wrong.err).includes(why)], word).toEqual([2, true]);
+      }
+    } finally {
+      rmSync(servers);
+    }
+  });
+
   it("leaves nothing behind: no run in the record and no folder among the temporary files", async () => {
     const runs = async () => (await shop.at.system.call("run.list", { limit: 500 })).runs.length;
     // A folder of its own: other tests have rules judged at the same time, and theirs come and go in the common one.
@@ -169,9 +235,11 @@ describe("rules", () => {
   });
 
   it("lists a rule in another form without a name rather than leaving it out", () => {
-    expect(rulesIn('[[path]]\nid = \'x\'\ndecision = "deny"\n[[command]]\nid="y"')).toEqual([
+    const text = '[[path]]\nid = \'x\'\ndecision = "deny"\n[[command]]\nid="y"\n[[tool]]\nid="z"';
+    expect(rulesIn(text)).toEqual([
       { id: "?", decision: "deny", reason: "?", about: "path" },
       { id: "y", decision: "?", reason: "?", about: "command" },
+      { id: "z", decision: "?", reason: "?", about: "tool" },
     ]);
   });
 });

@@ -429,7 +429,7 @@ export interface SiteHooks {
 export interface SiteRule {
   readonly id: string;
   readonly decision: string;
-  readonly about: "command" | "path";
+  readonly about: "command" | "path" | "tool";
   readonly reason: string;
   /** It came from a yes to all commands of one kind, so `rules withdraw` takes it back. The others are in the hand of the person alone. */
   readonly is_always: boolean;
