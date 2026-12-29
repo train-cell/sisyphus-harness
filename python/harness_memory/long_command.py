@@ -60,11 +60,20 @@ def told_first(seconds: float = TELLS_S) -> Iterator[Callable[[Identity], None]]
     """While this program waits for one that asks a model, a stop reaches that one first, and it has
     so long to end. It has a run with money and a limit of the person. The arena kills what it has
     started at once, and then nobody would end that run. Gives what `run_bounded` calls `on_start`.
+
+    That one works already for a moment before `on_start` names it, for longer on a busy computer. A
+    stop that comes then is kept, and it hears of it as soon as it has a name here.
     """
     asked: list[int] = []
+    kept: list[int] = []
+    is_named = False
     before: dict[int, Callable[[int, FrameType | None], object]] = {}
 
     def tell(number: int, frame: FrameType | None) -> None:
+        if not is_named and not kept:
+            kept.append(number)
+            return
+        kept.clear()
         # Whoever stops it a second time does not wait.
         while asked:
             group = asked.pop()
@@ -78,6 +87,13 @@ def told_first(seconds: float = TELLS_S) -> Iterator[Callable[[Identity], None]]
                 time.sleep(0.02)
         before[number](number, frame)
 
+    def begins(identity: Identity) -> None:
+        nonlocal is_named
+        is_named = True
+        asked.append(identity.group)
+        if kept:
+            tell(kept[0], None)
+
     if threading.current_thread() is threading.main_thread():
         for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             known = signal.getsignal(number)
@@ -86,10 +102,13 @@ def told_first(seconds: float = TELLS_S) -> Iterator[Callable[[Identity], None]]
                 before[number] = known
                 signal.signal(number, tell)
     try:
-        yield lambda identity: asked.append(identity.group)
+        yield begins
     finally:
         for each, was in before.items():
             signal.signal(each, was)
+        # Nothing has begun, so there was nobody to tell.
+        if kept:
+            before[kept[0]](kept[0], None)
 
 
 def _arguments(module: str, commands: Sequence[str]) -> list[str]:

@@ -484,6 +484,26 @@ def test_a_gate_does_not_land_without_the_one_before_it(last_gate: Path) -> None
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="only macOS has the wall without a network")
+def test_a_gate_lands_alone_behind_one_that_has_passed_on_main(last_gate: Path) -> None:
+    next_gate(last_gate)
+    first = land(last_gate, "M1.1", "a chunk", "gate-M0", "the first")
+    assert first.returncode == 0, first.stdout + first.stderr
+    # That its trace is there is not enough.
+    trace = last_gate / "docs/trace/gate-M0.md"
+    passed = trace.read_text(encoding="utf-8")
+    trace.write_text(passed.replace("Status: done", "Status: building"), encoding="utf-8")
+    commit(last_gate, "gate-M0: open again")
+    refused = land(last_gate, "gate-M1", "the second")
+    assert refused.returncode != 0
+    assert "gate-M0, which gate-M1 stands on, has not passed" in refused.stderr
+    trace.write_text(passed, encoding="utf-8")
+    commit(last_gate, "gate-M0: as it landed")
+    second = land(last_gate, "gate-M1", "the second")
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert gate.gate_report(last_gate, "M1")[1] == []
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS has the wall without a network")
 def test_the_second_gate_is_asked_for_its_own_chunks(last_gate: Path) -> None:
     """One that is open keeps all of them away from main, the first gate too."""
     next_gate(last_gate, but="M1.4")

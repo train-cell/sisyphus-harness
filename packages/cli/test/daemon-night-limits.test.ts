@@ -290,15 +290,22 @@ describe("the step that tries a change of the harness", () => {
       const settings = JSON.stringify(await server.settings());
       writeFileSync(join(home.home, "config/models.json"), settings);
       const told: string[] = [];
-      expect(await pass(night(28), heard(told))).toBe("waiting");
-      expect(told).toEqual(["observe", "learned", "rollout"]);
+      // stands in: the engine, which says that there is something to try. Its own look is tested with the real one (`daemon-night-improve.test.ts`).
+      const ready: Start = async (asked) => {
+        const isLook = asked.includes("--look");
+        told.push([asked[0], ...(isLook ? ["looks"] : [])].join(" "));
+        return isLook ? { ...fine, out: JSON.stringify({ code: "ready" }) } : fine;
+      };
+      expect(await pass(night(28), ready)).toBe("waiting");
+      expect(told).toEqual(["observe", "learned", "rollout", "night looks"]);
       // Such a wait is no try, and the night goes on once the model has left the memory.
       expect(await recordOf("improve")).toEqual({});
       server.loaded = [];
       await new Promise((done) => setTimeout(done, 2_100));
       told.length = 0;
-      expect(await pass(night(28, 4), heard(told))).toBe("done");
-      expect([told, server.times("/v1/chat/completions")]).toEqual([["night"], 0]);
+      expect(await pass(night(28, 4), ready)).toBe("done");
+      expect(told).toEqual(["night looks", "night"]);
+      expect(server.times("/v1/chat/completions")).toBe(0);
     } finally {
       await server.close();
     }

@@ -5,7 +5,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { BRAND, ensureKernel, KernelClient, KernelError } from "@harness/protocol";
@@ -74,15 +74,22 @@ export async function openScene(
     // The name is short, because the path of a socket may have about a hundred letters.
     const appHome = join(world.root, "app");
     mkdirSync(join(appHome, "config"), { recursive: true, mode: 0o700 });
+    // The programs of this world know the kernel by a name that goes before it does. A task in the background that begins only then would start
+    // another one, which keeps its secrets where the person has theirs and lets the folder come back.
+    const named = join(world.root, "kernel");
+    symlinkSync(binary, named);
     const env = {
       ...world.env,
       APP_HOME: appHome,
-      HARNESS_KERNEL_BIN: binary,
+      HARNESS_KERNEL_BIN: named,
       // Whoever reads the report sees the words of the program and not its colors.
       NO_COLOR: "1",
+      // This home is gone in a few minutes. At its end a program would write about a thousand files of compiled code into it, on a busy disk
+      // for longer than the end of the demo waits, and the folder would stay.
+      NODE_DISABLE_COMPILE_CACHE: "1",
     };
     const kernel = await startKernel(appHome, binary, env, world.root, atOnce.owns);
-    ends.push(kernel.stop);
+    ends.push(kernel.stop, () => rmSync(named));
     const guard = installEgressGuard({
       allowLoopbackPorts: [server.port],
       reportFile: join(world.root, "outgoing.jsonl"),
@@ -125,6 +132,7 @@ export async function openScene(
 function endsAtOnce(root: string): { owns(child: ChildProcess): void; over(): void } {
   const children: ChildProcess[] = [];
   const atExit = () => {
+    rmSync(join(root, "kernel"), { force: true });
     for (const child of children) child.kill("SIGTERM");
     // As `cleanup` does it: a run that is just ending may still write.
     rmSync(root, { recursive: true, force: true, maxRetries: 12, retryDelay: 100 });

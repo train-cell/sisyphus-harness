@@ -21,16 +21,19 @@ export function improving({
   kernel,
   start,
   night,
+  mustWait = () => Promise.resolve(false),
 }: {
   readonly appHome: string;
   readonly kernel: KernelClient;
   readonly start: Start;
   readonly night: string;
+  /** Asked once there is something to try. True: the step does not begin now, and whoever asked knows why. A person who begins it does not wait. */
+  readonly mustWait?: () => Promise<boolean>;
 }): Start {
   return async (words, signal) => {
     const mine = [...words, "--night", night];
     const seen = await start([...mine, "--look"], signal);
-    if (seen.code !== 0 || !isReady(seen.out)) return seen;
+    if (seen.code !== 0 || !isReady(seen.out) || (await mustWait())) return seen;
     const hands = await writeHands({ appHome, system: kernel, signal });
     return start([...mine, "--hands", hands], signal);
   };

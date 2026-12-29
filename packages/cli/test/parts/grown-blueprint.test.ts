@@ -57,9 +57,9 @@ describe("a cron blueprint that the store has live is an offer of a job", () => 
   });
 
   it("the list of cron says what it would do and with which rights, and that schedule, zone and next moment are the owner's to choose", async () => {
-    const said = await shop.cli(["cron"]);
+    const said = await shop.cli(["cron"], { env: { ...shop.env, LANG: "el_GR.UTF-8" } });
     expect(said.exit, said.err).toBe(0);
-    const [, offers] = said.out.split("Offers: ");
+    const [, offers] = said.out.split("Προτάσεις: ");
     expect(offers).toContain(`offer:${PART}`);
     const does = JSON.parse(readFileSync(join(FIXTURE, "blueprint.json"), "utf8")) as Blueprint;
     expect(offers).toContain(does.kind === "remind" ? does.text : does.goal);
