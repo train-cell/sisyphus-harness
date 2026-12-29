@@ -233,6 +233,9 @@ def test_a_bundle_gives_the_code_that_was_tried_and_says_when_it_is_old(
     guide = (place / "REVERT.md").read_text(encoding="utf-8")
     assert commit in guide
     assert "git revert" in guide
+    # The person's own branch is the first way that it names, there and back.
+    assert guide.index(f"overlay take {made.candidate_id}`") < guide.index("merge it as you merge")
+    assert f"overlay drop {made.candidate_id} " in guide
 
     # All of this has read the repository of the person and changed nothing in it.
     assert standing(root) == before

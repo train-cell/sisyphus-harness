@@ -78,7 +78,10 @@ full check runs them too, and those of the languages that the change does not to
 
 1. Say yes to it: `{command} evolve approve {candidate_id}`. When it does not wait for you yet, the
    engine's `rollout` has to run once before that.
-2. Commit it on that branch and merge it as you merge everything else.
+2. Put it on your own branch: `{command} overlay take {candidate_id}` makes one commit of it there,
+   and the next releases come under it (docs/guides/OVERLAY.md; `overlay begin` makes the branch
+   once). Or commit it on the branch of the
+   trial and merge it as you merge everything else.
 3. Build the program again and start it. The engine's `rollout` then finds the change in the code
    and writes down that it is in use. If you merge something else than this patch, the change ends
    as undecided, because nobody has measured that.
@@ -86,7 +89,8 @@ full check runs them too, and those of the languages that the change does not to
 ## Take it back
 
 ```sh
-git revert <the commit that you have made of it>
+{command} overlay drop {candidate_id}            # when it is on your overlay
+git revert <the commit that you have made of it>  # when you have merged it yourself
 ```
 
 Then `{command} undo {candidate_id}` writes that down too.
