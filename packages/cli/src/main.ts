@@ -1,7 +1,7 @@
 /** The command line program (plan H12): finds the command, gives it what it needs and answers with a published exit code. */
 import { setImmediate as nextLook } from "node:timers/promises";
 import { BRAND } from "@harness/protocol";
-import { FRONT, formIn, frontOptionsOf, readArguments } from "./arguments.ts";
+import { digestsIn, FRONT, formIn, frontOptionsOf, readArguments } from "./arguments.ts";
 import { codeOf } from "./cause.ts";
 import type { Command } from "./command.ts";
 import { Interrupted, UsageError } from "./errors.ts";
@@ -26,6 +26,7 @@ export async function main(typed: readonly string[], io: Io): Promise<ExitCode> 
   const words = isBare && hasTerminal(io) ? [tui.name, ...typed] : typed;
   const output = new Output(formIn(words), io.stdout, io.stderr, io.env.HOME);
   let kernel: KernelDoor | null = null;
+  let printed: readonly string[] = [];
   let exit: ExitCode;
   try {
     const early = await beforeCommands(words, output);
@@ -35,6 +36,7 @@ export async function main(typed: readonly string[], io: Io): Promise<ExitCode> 
       const found = await find(rest);
       if (found === null) throw new UsageError(await unknown(words, await listed()));
       const typedOptions = readArguments(found.command, [...front, ...found.rest]);
+      printed = digestsIn(found.command, typedOptions);
       const own = await lookSettingsOf(io);
       const reader = typedOptions.reader || own?.reader === true;
       const given = { ...typedOptions, reader, plain: typedOptions.plain || reader };
@@ -64,7 +66,7 @@ export async function main(typed: readonly string[], io: Io): Promise<ExitCode> 
     output.failure(
       isStopped && !isNamed ? new Interrupted("it was stopped") : error,
       exit,
-      withoutTypedKeys(typed, io.cwd),
+      withoutTypedKeys(typed, io.cwd, printed),
     );
     const next = isStopped ? null : nextStepOf(error, io.env);
     if (next !== null) output.note(next);
