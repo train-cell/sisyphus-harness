@@ -23,6 +23,18 @@ const RUN = "bench-run";
 /** Text for a command that calculates for a while and only reads, so that the rules allow it without a person. */
 const TEXT_BYTES = 16 * 1024 * 1024;
 
+/** A connection to a kernel that is gone is tried a few times more, and Ctrl-C does not wait for that. One that comes too late is closed. */
+function connectedOr(signal: AbortSignal, appHome: string): Promise<KernelClient> {
+  const asked = KernelClient.connect({ appHome, as: "system" });
+  return new Promise((done, fail) => {
+    const stop = () => fail(signal.reason);
+    signal.addEventListener("abort", stop, { once: true });
+    asked
+      .then((client) => (signal.aborted ? client.close() : done(client)), fail)
+      .finally(() => signal.removeEventListener("abort", stop));
+  });
+}
+
 class BenchFailed extends Error {
   readonly code: string;
 
@@ -92,9 +104,10 @@ export class PrivateKernel {
       if (this.#child.exitCode !== null || this.#child.signalCode !== null)
         throw new BenchFailed("ERR_BENCH_KERNEL", "the kernel for the measurement ended");
       try {
-        this.#clients.push(await KernelClient.connect({ appHome: this.#home, as: "system" }));
+        this.#clients.push(await connectedOr(signal, this.#home));
         return;
       } catch (error) {
+        signal.throwIfAborted();
         // Its socket is not there yet. After the time the last answer is the reason.
         if (Date.now() > until) throw error;
       }

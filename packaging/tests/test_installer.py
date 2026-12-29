@@ -174,7 +174,7 @@ def test_a_folder_below_one_that_others_can_write_into_is_refused(
 def test_a_folder_below_one_like_tmp_or_one_of_a_group_is_taken(
     life: Life, release: Archive, tmp_path: Path, right: int
 ) -> None:
-    """In `/tmp` only the owner of a thing can move it, and those of Homebrew belong to a group."""
+    """In `/tmp` only the owner of a thing can move it. Folders of Homebrew belong to a group."""
     shared = tmp_path / "shared"
     shared.mkdir()
     shared.chmod(right)
