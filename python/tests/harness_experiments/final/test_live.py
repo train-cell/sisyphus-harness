@@ -193,7 +193,9 @@ def test_each_live_row_is_pending_with_its_command_its_cost_and_what_the_owner_d
     for cells in found[:2]:
         assert '(docs/guides/ARENA.md, "This harness as an arm")' in cells[4]
     # E6 has the size of a trial beside it, from the stored trials.
-    assert "2,121,651 to 10,843,032 tokens each" in found[4][3]
+    stored = json.loads((ROOT / "evals/experiments/recorded/e6.json").read_text(encoding="utf-8"))
+    tokens = [part["bill"]["tokens"] for part in stored["parts"].values()]
+    assert f"{min(tokens):,} to {max(tokens):,} tokens each" in found[4][3]
 
 
 def _filled(command: str) -> list[str]:
