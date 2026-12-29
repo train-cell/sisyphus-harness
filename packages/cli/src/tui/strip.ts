@@ -87,14 +87,15 @@ export interface Budget {
   readonly spent: Spent;
   readonly caps: Caps;
   readonly elapsedMs: number;
-  readonly isLocal: boolean;
+  /** False for a model of this computer without one. Then no money can run out. */
+  readonly hasPrice: boolean;
   readonly context: { readonly used: number | null; readonly window: number | null } | null;
   /** So long until `/again` begins the same words once more. */
   readonly againMs?: number | null;
 }
 
 export function budgetLine(
-  { spent, caps, elapsedMs, isLocal, context, againMs = null }: Budget,
+  { spent, caps, elapsedMs, hasPrice, context, againMs = null }: Budget,
   theme: Theme,
   shown: readonly Fact[] = FACTS,
 ) {
@@ -115,7 +116,7 @@ export function budgetLine(
       worth: 10,
       fact: "tokens",
     },
-    { text: costText(spent, isLocal ? null : (cost ?? null), isLocal), worth: 8, fact: "money" },
+    { text: costText(spent, cost ?? null, hasPrice), worth: 8, fact: "money" },
     ...(turns == null
       ? []
       : [{ text: `turn ${spent.turns} of ${turns}`, worth: 5, fact: "turn" as const }]),
@@ -151,8 +152,8 @@ const untilText = (ms: number): string => {
     : `${Math.floor(minutes / 60)} h ${minutes % 60} min`.replace(" 0 min", "");
 };
 
-function costText(spent: Spent, limit: number | null, isLocal: boolean): string {
-  if (isLocal) return "no price";
+function costText(spent: Spent, limit: number | null, hasPrice: boolean): string {
+  if (!hasPrice) return "no price";
   if (!spent.isCostKnown) return "cost unknown";
   const digits = spent.cost > 0 && spent.cost < 0.01 ? 4 : 2;
   const used = `$${spent.cost.toFixed(digits)}`;

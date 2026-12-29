@@ -281,7 +281,7 @@ describe("the facts that the strip shows", () => {
     (againMs, says) => {
       const spent = { turns: 1, tokens: 1, cost: 0, isCostKnown: true, isCounted: true };
       const caps = { max_tokens: 10, max_turns: 6, max_wall_ms: 60_000, max_cost_usd: 1 };
-      const given = { spent, caps, elapsedMs: 0, isLocal: true, context: null };
+      const given = { spent, caps, elapsedMs: 0, hasPrice: false, context: null };
       const line = budgetLine({ ...given, againMs }, theme, ["turn"]);
       expect(line).toContain("turn 1 of 6");
       expect(line.endsWith(says) || line.includes(`${says} `)).toBe(true);
@@ -303,7 +303,7 @@ describe("the facts that the strip shows", () => {
     const spent = { turns: 3, tokens: 12_345, cost: 0.02, isCostKnown: true, isCounted: true };
     const caps = { max_tokens: 1_000_000, max_turns: 60, max_wall_ms: 2_700_000, max_cost_usd: 1 };
     const line = budgetLine(
-      { spent, caps, elapsedMs: 125_000, isLocal: false, context: null },
+      { spent, caps, elapsedMs: 125_000, hasPrice: true, context: null },
       theme,
       ["turn", "tokens"],
     );

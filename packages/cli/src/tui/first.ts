@@ -8,6 +8,7 @@ import { type Receipt, UNDONE } from "../show/receipt.ts";
 import { isDone, isUndone } from "../undone.ts";
 import type { Caps } from "../work/budget.ts";
 import type { Mode } from "../work/contract.ts";
+import type { SeenDesk } from "./desk.ts";
 import type { Facts, KernelFacts } from "./facts.ts";
 import { scopeText } from "./question.ts";
 import { asSigns } from "./signs.ts";
@@ -56,7 +57,7 @@ function mayRow({ mode, scope, model, modelProblem, caps, isBackground }: Facts)
     `${MODE_NAMES[mode]}: ${MODE_WORDS[mode]}`,
     mode === "plan" ? "nothing may change" : placesText(scope),
     `${model.name}, ${model.isLocal ? "only" : "NOT only"} on this computer`,
-    capsText(caps, model.isLocal),
+    capsText(caps, moneyCounts(model)),
     ...(isBackground ? ["it works in the background"] : []),
   ];
   return { name: "may", text: parts.join(" · ") };
@@ -66,13 +67,24 @@ function mayRow({ mode, scope, model, modelProblem, caps, isBackground }: Facts)
 const placesText = (scope: readonly string[]): string =>
   scope.length === 0 || scope.includes(".") ? "the whole project" : `only ${scopeText(scope)}`;
 
+/** A model of this computer costs nothing, as long as nobody has written a price down for it. */
+export const moneyCounts = ({ isLocal, info }: NonNullable<Facts["model"]>): boolean =>
+  !isLocal || info.price != null;
+
+/** The same for the task on the screen, whose model can be another one than the next task gets. */
+export const hasPriceIn = ({ facts, place }: Pick<SeenDesk, "facts" | "place">): boolean => {
+  if (place?.isLocal !== true) return true;
+  const chosen = facts?.model ?? null;
+  return chosen !== null && chosen.name === place.model && moneyCounts(chosen);
+};
+
 /** The money counts only where there is a price. */
-export function capsText(caps: Caps, isLocal: boolean): string {
+export function capsText(caps: Caps, hasPrice: boolean): string {
   const parts = [
     ...(caps.max_tokens == null ? [] : [count(caps.max_tokens, "token")]),
     ...(caps.max_turns == null ? [] : [count(caps.max_turns, "turn")]),
     ...(caps.max_wall_ms == null ? [] : [duration(caps.max_wall_ms).replace(/ 0 s$/, "")]),
-    ...(caps.max_cost_usd == null || isLocal ? [] : [`$${caps.max_cost_usd}`]),
+    ...(caps.max_cost_usd == null || !hasPrice ? [] : [`$${caps.max_cost_usd}`]),
   ];
   return parts.join(", ") || "without a limit of its own";
 }

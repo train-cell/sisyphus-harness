@@ -37,7 +37,7 @@ import { storyOf } from "../work/story.ts";
 import type { TaskServers } from "../work/task-servers.ts";
 import { Before } from "./changes.ts";
 import { onceMore, whyOf } from "./once-more.ts";
-import { rowsOf, rowsOfAsk, rowsOfJob, type Said, type Shown } from "./question.ts";
+import { rowsOf, rowsOfAsk, rowsOfJob, type Said, type Shown, withRow } from "./question.ts";
 import type { View } from "./view.ts";
 
 export type Contract = TaskContract;
@@ -388,8 +388,7 @@ export class Task {
       if (always === undefined) return shown;
       const { always: name, offer } = alwaysWordsOf(this.#options.view.language);
       const row = { name, text: everySignInALine(offer(always)) };
-      const rows: Shown["rows"] = (now, isClose) => [...shown.rows(now, isClose), row];
-      return { ...shown, rows, always: true };
+      return { ...shown, rows: withRow(shown.rows, row), always: true };
     }
     return {
       runId: contract.run_id,
