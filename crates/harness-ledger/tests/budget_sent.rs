@@ -4,15 +4,24 @@
 mod common;
 
 use common::{Home, contract, fresh_clocked, runs::key, seed_session_on};
-use harness_ledger::budget::{self, AtMost, Reservation, Sending, is_unsent, use_once};
+use harness_ledger::budget::{
+    self, AtMost, Reservation, Sending, is_unsent, keys_of_month, use_once,
+};
+use harness_ledger::clock::FixedClock;
 use harness_ledger::runs::{self, SubmitRun};
 use harness_ledger::{Ledger, LedgerError};
 use harness_protocol::contracts_generated::run_generated::BudgetEntryKind;
+use std::sync::Arc;
 
 const RUN: &str = "run-one";
 
 fn world() -> (Home, Ledger) {
-    let (home, ledger, _clock) = fresh_clocked();
+    let (home, ledger, _clock) = clocked();
+    (home, ledger)
+}
+
+fn clocked() -> (Home, Ledger, Arc<FixedClock>) {
+    let (home, ledger, clock) = fresh_clocked();
     seed_session_on(&ledger, "session-one");
     for run in [RUN, "run-two"] {
         let mut contract = contract(run, "session-one", "Διόρθωσε", &[("tests", true)]);
@@ -24,7 +33,7 @@ fn world() -> (Home, Ledger) {
         };
         runs::submit(&ledger, request).unwrap();
     }
-    (home, ledger)
+    (home, ledger, clock)
 }
 
 fn reserved(ledger: &Ledger, run: &str, attempt: i64, model: Option<&str>) -> String {
@@ -47,6 +56,7 @@ fn sending(entry_id: &str) -> Sending<'_> {
         lease_epoch: 0,
         provider_id: "cloud",
         model_id: Some("big"),
+        key: None,
     }
 }
 
@@ -172,4 +182,54 @@ fn a_model_is_named_as_in_every_other_record() {
     };
     assert_eq!(code(budget::reserve(&ledger, &wish)), "ERR_SCHEMA_PATTERN");
     assert_eq!(budget::totals_for_tree(&ledger, RUN).unwrap().tokens(), 0);
+}
+
+#[test]
+fn a_request_keeps_the_name_of_its_key_and_the_month_counts_them() {
+    let (home, ledger, clock) = clocked();
+    let send = |attempt: i64, key: Option<&str>| {
+        let entry = reserved(&ledger, RUN, attempt, Some("big"));
+        let wish = Sending {
+            key,
+            ..sending(&entry)
+        };
+        use_once(&ledger, &wish).unwrap();
+        // The second try is refused, and the name stays that of the request that went out.
+        let other = Sending {
+            key: Some("other"),
+            ..wish
+        };
+        assert_eq!(code(use_once(&ledger, &other)), "ERR_NOT_RESERVED");
+    };
+    let told = || -> Vec<(String, String, i64)> {
+        let uses = keys_of_month(&ledger).unwrap().into_iter();
+        uses.map(|one| (one.provider_id, one.key, one.requests))
+            .collect()
+    };
+    let of_cloud = |key: &str, requests: i64| ("cloud".to_owned(), key.to_owned(), requests);
+    send(1, Some("work"));
+    send(2, Some("own"));
+    send(3, Some("work"));
+    // A provider that wants no key, and a reservation that nobody has used.
+    send(4, None);
+    reserved(&ledger, RUN, 5, Some("big"));
+    assert_eq!(told(), [of_cloud("own", 1), of_cloud("work", 2)]);
+    clock.advance(40 * 24 * 60 * 60 * 1_000);
+    assert_eq!(told(), []);
+    send(6, Some("own"));
+    assert_eq!(told(), [of_cloud("own", 1)]);
+
+    // A ledger of before has no names, and its requests are counted for no key.
+    drop(ledger);
+    let raw = rusqlite::Connection::open(home.ledger_path()).unwrap();
+    raw.execute_batch(
+        "ALTER TABLE budget_entries DROP COLUMN key_name;
+         DELETE FROM schema_migrations WHERE version >= 26;
+         PRAGMA user_version = 25;",
+    )
+    .unwrap();
+    drop(raw);
+    let ledger = common::open_at(&home.ledger_path());
+    assert_eq!(ledger.schema_version().unwrap(), 26);
+    assert_eq!(keys_of_month(&ledger).unwrap(), []);
 }

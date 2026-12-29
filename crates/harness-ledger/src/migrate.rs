@@ -145,6 +145,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "state_before",
         sql: include_str!("../schema/0025_state_before.sql"),
     },
+    Migration {
+        version: 26,
+        name: "key_names",
+        sql: include_str!("../schema/0026_key_names.sql"),
+    },
 ];
 
 /// The record of the applied migrations. The runner creates it before any migration, in the same transaction.
