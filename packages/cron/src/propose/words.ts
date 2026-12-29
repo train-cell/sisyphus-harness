@@ -101,6 +101,22 @@ export function partOf(text: string): DayPart | undefined {
 }
 
 export const EVERY = "καθε|every|each";
+/** Words beside a schedule that change nothing in it. */
+export const FILLERS = new Set(
+  (
+    "και απο το τα τη την τον τισ του τησ των στο στη στην στισ στα σε η ο οι κατα γυρω περιπου ακριβωσ ωρα ωρεσ παρακαλω θυμισε μου να " +
+    "ξεκινωντασ and at on the a an in of for from by about around exactly sharp please remind me to local time starting"
+  ).split(" "),
+);
 /** Small words before a day: "on the", "την επόμενη". */
 export const BEFORE_DAY = `${EVERY}|την|τη|τισ|τον|το|τα|στισ|στην|στη|στο|στα|on|the|next|this|επομεν\\p{L}*|ερχομεν\\p{L}*|αυτ(?:η|ην|ο|οσ)`;
 export const ORDINAL = "η|ησ|ην|st|nd|rd|th";
+
+/** The places that a clock is named after, as `fold` leaves them: "tokyo", "new york". */
+const PLACES = new Set([
+  ...["eastern", "central", "mountain", "pacific", "greenwich", "universal"],
+  ...Intl.supportedValuesOf("timeZone").map((zone) =>
+    fold(zone.split("/").at(-1)?.replaceAll("_", " ") ?? ""),
+  ),
+]);
+export const isPlace = (text: string): boolean => PLACES.has(text);

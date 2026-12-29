@@ -11,7 +11,7 @@ import { CRON_PROJECT } from "./execution.ts";
 import type { Call } from "./kernel.ts";
 import { readOffers } from "./offers.ts";
 import { noteText } from "./propose/explain.ts";
-import { readSchedule } from "./propose/read.ts";
+import { readWhen } from "./propose/read.ts";
 import { scheduleText } from "./propose/schedule-text.ts";
 import { rightsOf } from "./rights.ts";
 import {
@@ -425,7 +425,7 @@ function readTrigger(
     );
   }
   if (trigger === undefined) {
-    const read = readSchedule(text ?? "", { now, zone });
+    const read = readWhen(text ?? "", { now, zone });
     return { trigger: read.trigger, notes: read.notes.map((note) => noteText(note, language)) };
   }
   if (trigger.kind !== "cron_expression") return { trigger, notes: [] };

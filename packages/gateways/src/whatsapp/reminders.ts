@@ -435,7 +435,8 @@ async function offerOf(
   try {
     reading = readSchedule(text, { now, zone });
   } catch (error) {
-    if (error instanceof PhraseError) return unclear;
+    if (error instanceof PhraseError)
+      return error.reason === "no_time" ? unclear : { text: `${unclear.text}\n${error.message}` };
     throw error;
   }
   const what = reading.rest.trim();

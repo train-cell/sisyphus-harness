@@ -465,6 +465,8 @@ describe("a reminder asked in the owner's chat", () => {
   it("asks which of two times is meant, and keeps nothing", async () => {
     await start();
     await say("θύμισέ μου αύριο στις 9 και στις 10 να πάρω τηλέφωνο", "Δεν κατάλαβα την ώρα");
+    await say("θύμισέ μου αύριο ή μεθαύριο στις 9 να πάρω τηλέφωνο", "ποιο από τα δύο;");
+    expect(reply()).toContain("Δεν κατάλαβα την ώρα");
     expect(await jobs()).toEqual([]);
   });
 

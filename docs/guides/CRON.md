@@ -92,7 +92,9 @@ $ sisyphus cron history JOB
 | σε 20 λεπτά, αύριο στις 9, την Παρασκευή στις 5 το απόγευμα | in 20 minutes, tomorrow at 9, on Friday at 5 pm | one moment |
 
 No model reads these words, so the same words always give the same schedule. What cannot be kept exactly is refused with a way on: "every
-45 minutes", "every other day", "the first Monday of the month", "except Sunday", "until Friday". What was guessed is a note, for example
+45 minutes", "every other day", "the first Monday of the month", "except Sunday", "until Friday", "for two weeks", "tomorrow or Friday", "never on
+Monday", "at 9 Tokyo time". In `cron add`, `cron task` and `cron command` the text says only when, so a word that nobody understands is named and refused too:
+"every day at 9 when it rains". What was guessed is a note, for example
 "You named no time, so I took 09:00" (the text is in [`explain.ts`](../../packages/cron/src/propose/explain.ts)).
 
 The other form has five fields: minute, hour, day of the month, month, weekday. Names (`MON`, `JAN`), ranges, lists and steps are read and

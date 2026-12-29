@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PhraseError } from "../../src/propose/errors.ts";
-import { readSchedule } from "../../src/propose/read.ts";
+import { readSchedule, readWhen } from "../../src/propose/read.ts";
 import { Zone } from "../../src/schedule/zone.ts";
 
 /** Wednesday, 10:00 in Athens. */
@@ -264,5 +264,72 @@ describe("a schedule that cannot be kept as it was said", () => {
     reasonOf(long);
     expect(performance.now() - start).toBeLessThan(500);
     expect(reasonOf("α".repeat(20_001))).toBe("too_long");
+  });
+});
+
+/** A word that changes the meaning is never dropped in silence. */
+describe("words that change when something happens", () => {
+  it.each([
+    ["χθες στις 8", "past"],
+    ["yesterday at 8", "past"],
+    ["θύμισέ μου χθες στις 8 να πάρω τη Μαρία", "past"],
+    ["κάθε μέρα στις 9 ως τις 15 Ιανουαρίου", "until"],
+    ["κάθε μέρα ως την Παρασκευή στις 9", "until"],
+    ["every day at 9 for two weeks", "until"],
+    ["κάθε μέρα στις 9 για 3 μέρες", "until"],
+    ["every day at 9 until I am back", "until"],
+    ["αύριο ή μεθαύριο στις 9", "either"],
+    ["αύριο στις 9 ή μεθαύριο στις 10", "either"],
+    ["remind me on Monday or Tuesday at 9 to call Maria", "either"],
+    ["every day at 9 or 10", "either"],
+    ["κάθε μέρα στις 9 ή στις 10", "either"],
+    ["όχι κάθε μέρα στις 9", "negated"],
+    ["never at 9", "negated"],
+    ["ποτέ τη Δευτέρα στις 9", "negated"],
+    ["not on Monday at 9", "negated"],
+    ["every Monday at 9 Tokyo time", "zone"],
+    ["remind me every Monday at 9 New York time to call Ken", "zone"],
+    ["κάθε Δευτέρα στις 9 ώρα Τόκιο", "zone"],
+    ["tomorrow at 9 UTC", "zone"],
+  ])("are refused by their reason: %s", (text, reason) => {
+    expect(reasonOf(text)).toBe(reason);
+  });
+
+  it.each([
+    ["remind me tomorrow at 9 to answer the mail of yesterday", "to answer the mail of yesterday"],
+    ["θύμισέ μου αύριο στις 9 να μην ξεχάσω τα χάπια", "να μην ξεχάσω τα χάπια"],
+    ["θύμισέ μου αύριο στις 9 να ρωτήσω πότε ανοίγει", "να ρωτήσω πότε ανοίγει"],
+    ["remind me every day at 9 it is coffee time", "it is coffee time"],
+    ["θύμισέ μου κάθε βράδυ στις 9 ώρα για ύπνο", "ώρα για ύπνο"],
+    ["remind me tomorrow at 9 to buy 2 or 3 apples", "to buy 2 or 3 apples"],
+    ["αύριο στις 9 η Μαρία έχει γιορτή", "η Μαρία έχει γιορτή"],
+    ["remind me at 11 to book a room for two weeks", "to book a room for two weeks"],
+  ])("stay in the task when they belong to it: %s", (text, task) => {
+    expect(read(text).rest).toContain(task);
+  });
+});
+
+describe("a text that says only when", () => {
+  const when = (text: string) => readWhen(text, { now, zone });
+
+  it.each([
+    ["κάθε μέρα στις 9 εκτός αργιών", "«εκτός αργιών»"],
+    ["every day at 9 when it rains", '"when it rains"'],
+    ["every second day at 9 maybe", "every second day"],
+    ["last Monday at 9", '"last"'],
+    ["κάθε Δευτέρα στις 9 εναλλάξ", "«εναλλάξ»"],
+    [`every day at 9 ${"x".repeat(300)}`, `"${"x".repeat(100)}…"`],
+  ])("names what nobody understands: %s", (text, words) => {
+    expect(() => when(text)).toThrow(PhraseError);
+    expect(() => when(text)).toThrow(words);
+  });
+
+  it.each([
+    "κάθε Δευτέρα στις 9 ακριβώς",
+    "Θύμισέ μου κάθε Δευτέρα στις 9 η ώρα, παρακαλώ",
+    "every Monday at about 9",
+    "please, every Monday at 9 sharp, local time",
+  ])("may have small words that change nothing: %s", (text) => {
+    expect(when(text).trigger).toEqual({ kind: "cron_expression", expression: "0 9 * * 1" });
   });
 });
