@@ -11,7 +11,7 @@ import { answerCard, CardBook, type CardDesk, finishCards, sendNewCards } from "
 import { type AnswerCommand, answerChange } from "./change-answer.ts";
 import { sendNewChangeCards } from "./change-cards.ts";
 import { cardNumber, foldWord } from "./commands.ts";
-import { actingDevice, asDevice, canAnswerHere, type DeviceAct } from "./device.ts";
+import { actingDevice, asDevice, type DeviceAct, storedId } from "./device.ts";
 import { type BoundReply, replyKeyOf } from "./outgoing.ts";
 import { askOf } from "./reminders.ts";
 import type { ReviewPort } from "./review.ts";
@@ -52,7 +52,7 @@ export class Decisions {
   async sendCards(): Promise<void> {
     const { kernel, appHome, review } = this.#options;
     await finishCards(this.#desk);
-    await sendNewCards(this.#desk, canAnswerHere(appHome));
+    await sendNewCards(this.#desk, storedId(appHome));
     if (review !== undefined)
       await sendNewChangeCards(this.#desk, review, await actingDevice(kernel, appHome));
   }
