@@ -124,6 +124,10 @@ the reason stands above: the computer, or the money of the month. It asks every 
 - Allow or refuse a command. The page shows the whole command, the folder in which it runs, the rights, the end of the question and how
   things stand. Nothing is shown as decided before the kernel has said so. The yes begins to work one second after a question has come, and
   again after every change of the questions, so a press that was meant for the one before never counts. The no works at once.
+- Allow or refuse a change of files. In the mode "Ask first" each change that the agent wants to make with `edit` or `write` is a question: every file with how many
+  lines come and go, and the lines themselves. The kernel has made them from the files, so they are what will be written, and the yes begins to work only when
+  they are there. What is not shown is said: more than 2,000 lines, a file that may hold keys, a covered key. When the file is another one by the time of your yes, nothing is
+  written over it and the agent asks anew. A task that you began here needs no terminal for it.
 - Allow all commands like one, from now on. Where the command has a kind that one line can say, a third button shows the rule that would be written into
   `config/rules.toml`, and only a second yes writes it ([CLI.md](CLI.md), "Always for commands like this"). A phone has no such button.
 - Stop a run, after a second question.
@@ -135,8 +139,8 @@ the reason stands above: the computer, or the money of the month. It asks every 
 
 What it cannot do yet:
 
-- **A question about a file** (mode `ask`, tools `edit` and `write`) is answered only in the terminal where the run was started. Its lines
-  are not in the record of the kernel, so the page can say that it waits, and nothing more.
+- **A question of a hook alone, about an address or about a tool of a server** is not kept by the kernel. Only the terminal in which the run was started can answer it, and for a
+  run that has none the answer is no.
 - What the program itself cannot do yet answers `ERR_UNAVAILABLE` with status 501. The list is `packages/bff/src/table.ts`, and
   [API.md](API.md) shows it with the reasons.
 

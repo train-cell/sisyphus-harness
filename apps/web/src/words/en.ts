@@ -331,7 +331,7 @@ export const en = {
   asked: "Asks",
   askedHere: "The question stands with the evidence.",
   askedElsewhere:
-    "Only the terminal in which this run was started can answer this question. The page shows it and cannot answer it.",
+    "This question lives in the program that works on the run, so only a terminal in which it was started can answer it. Without one the answer was no.",
   gap: {
     expired: "What happened before this place is not kept any more. The result below is complete.",
     overflow: "The page was too slow here, and some entries are missing.",
@@ -349,6 +349,28 @@ export const en = {
       screenshot: "The run wants to take a picture of the screen once",
     } as Readonly<Record<string, string>>,
     otherKind: "The run asks for this once",
+    files: {
+      change: (n: number) =>
+        n === 1
+          ? "The run wants to change this file once"
+          : `The run wants to change these ${n} files once`,
+      read: "The run wants to read this once",
+      name: "Files",
+      linesOf: (name: string) => `Lines of ${name}`,
+      loading: "Reading the lines of the change…",
+      failed: "The lines cannot be read now, so nobody can say yes here",
+      why: {
+        too_large:
+          "It is too large to be shown here. The yes is for exactly this content all the same.",
+        private: "It may hold keys, so its lines are not shown.",
+      } as Readonly<Record<"too_large" | "private", string>>,
+      missing: (n: number) =>
+        n === 1 ? "1 more line is not shown here" : `${n} more lines are not shown here`,
+      partial: (n: number) =>
+        n === 1
+          ? "1 line is not whole: a key is covered in it, or it is too long"
+          : `${n} lines are not whole: a key is covered in them, or they are too long`,
+    },
     command: "Command",
     where: "Folder",
     may: "It gets",
