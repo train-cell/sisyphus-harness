@@ -106,6 +106,7 @@ import {
   ATTACHED_SHARE,
   attachedSteering,
   hasAttached,
+  lettersMustBeRead,
   namesAnything,
   withSteering,
 } from "./attach.ts";
@@ -555,6 +556,12 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     options.attachments !== false &&
     (brought.length > 0 || namesAnything(words, servers ?? undefined)) &&
     (isNew || !(await hasAttached(system, run)));
+  if (isAsked && isNew)
+    await lettersMustBeRead(words, {
+      root,
+      signal,
+      shows: (values, stop) => tools.shows(values, stop),
+    });
   const isWanted =
     isNew &&
     options.seesOnlyItsGoal !== true &&

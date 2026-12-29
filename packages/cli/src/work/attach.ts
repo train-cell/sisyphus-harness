@@ -21,8 +21,19 @@ import {
   type ToolOutcome,
   type Values,
 } from "@harness/runtime";
-import { byForm, type Outcome, oneLine, placeOf, ToolError, visible } from "@harness/tools";
+import {
+  byForm,
+  mayHaveOtherLetters,
+  OTHER_LETTERS,
+  type Outcome,
+  oneLine,
+  placeOf,
+  readHeadInside,
+  ToolError,
+  visible,
+} from "@harness/tools";
 import { messageOf } from "../cause.ts";
+import { notReadable } from "../io.ts";
 import { lookAt } from "../look-at.ts";
 import { ownChanges, type Since, sinceIn, whatOf, wordOf } from "./own-changes.ts";
 import { type NamedPicture, pastedIn } from "./pasted.ts";
@@ -116,6 +127,27 @@ const STARTED =
 /** Why it is not there stands in the words of the server, so only the person reads that. */
 const NOT_STARTED =
   "It is not there, and the person has been told why. Say in one sentence that nothing was done, and do nothing for it.";
+
+/** So much of a named file says whether it may be a text with other letters. */
+const HEAD_BYTES = 4_096;
+
+/**
+ * Throws for a file that the goal names and whose letters nobody can read: the task would begin without what it is about. Only `read` knows it for
+ * certain, and it is asked only about a file that begins like one: a picture, a document and a sound go along in another way.
+ */
+export async function lettersMustBeRead(
+  goal: string,
+  { root, shows, signal }: Pick<AttachOptions, "root" | "shows" | "signal">,
+): Promise<void> {
+  for (const { name } of mentionsIn(withoutMark(goal))) {
+    // intentionally ignored: a file that cannot be opened is told when it is to go along
+    const head = await readHeadInside(root, name, HEAD_BYTES).catch(() => null);
+    if (head === null || !mayHaveOtherLetters(head)) continue;
+    const { ok, text } = await shows({ path: name }, signal);
+    if (ok || !text.includes(OTHER_LETTERS)) continue;
+    throw notReadable(name, /iconv -f (\S+)/u.exec(text)?.[1]);
+  }
+}
 
 /** What goes along with the goal. `isPiped`: it came through the pipe of `run WORDS -`, and is no text of an editor. */
 export interface Along extends Brought {

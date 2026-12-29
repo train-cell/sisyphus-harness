@@ -1,5 +1,4 @@
 /** What a command has from the system around it. Tests give their own. */
-import { isUtf8 } from "node:buffer";
 import { fstatSync } from "node:fs";
 import type { Readable, Writable } from "node:stream";
 import type { Parent } from "./daemon/wake-message.ts";
@@ -38,18 +37,27 @@ export async function readAll(io: Io, limitBytes: number): Promise<Buffer | null
   }
 }
 
+/** The marks with which a text of Windows can begin. They say in which form its letters are, and they are no letter of it. */
+const MARKS: Readonly<Record<string, string>> = { fffe: "utf-16le", feff: "utf-16be" };
+
 /**
  * The words in a pipe or a file of the person. Signs of another alphabet table would all become question marks, and a task would begin with words
  * that nobody has written. `what` names where they came from.
  */
 export function lettersIn(bytes: Buffer, what: string): string {
-  if (isUtf8(bytes)) return bytes.toString("utf8");
-  const mark = bytes.subarray(0, 2).toString("hex");
-  const from = mark === "fffe" || mark === "feff" ? "UTF-16" : "ISO-8859-7";
-  throw new UsageError(
+  const form = MARKS[bytes.subarray(0, 2).toString("hex")] ?? "utf-8";
+  try {
+    return new TextDecoder(form, { fatal: true }).decode(bytes);
+  } catch {
+    // intentionally ignored: letters that cannot be read are the finding itself
+    throw notReadable(what);
+  }
+}
+
+export const notReadable = (what: string, from = "ISO-8859-7"): UsageError =>
+  new UsageError(
     `${what} is not written in UTF-8, so its letters cannot be read, and nothing was begun. Make it UTF-8 first, for example an older Greek text or one of Windows: iconv -f ${from} -t UTF-8 OLD > NEW`,
   );
-}
 
 /**
  * Whether something waits in a pipe or a file at this program's own input that nobody has asked for. It is only looked at. A pipe says how much

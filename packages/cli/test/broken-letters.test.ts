@@ -5,12 +5,14 @@
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { lettersIn } from "../src/io.ts";
 import { Workshop } from "./support/workshop.ts";
 
 /** «καλημέρα» as a Greek computer has written it before UTF-8. */
 const OLDER = Buffer.from([0xea, 0xe1, 0xeb, 0xe7, 0xec, 0xdd, 0xf1, 0xe1]);
+/** The same word as an editor of Windows writes it, with its mark. A Latin letter has an empty byte there, as a picture has. */
+const WIDE = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("καλημέρα ok", "utf16le")]);
 let shop: Workshop;
 beforeAll(async () => {
   shop = await Workshop.open();
@@ -57,17 +59,52 @@ describe("words that are not UTF-8", () => {
     expect(model.player.requests).toEqual([]);
   });
 
-  it("in a file that a task names are told to the person and to the model with the way out", async () => {
+  it("in a file that a task names are no beginning either, and a picture beside it is none of them", async () => {
     const model = await shop.scene([says(text("Ναι."))]);
     writeFileSync(shop.inProject("old.txt"), OLDER);
-    const said = await shop.cli(["run", "Δες το @old.txt"]);
-    expect(said.exit, said.err).toBe(0);
-    expect(inOne(said.err)).toContain("this file is no text in UTF-8");
-    expect(inOne(said.err)).toContain("iconv -f ISO-8859-7 -t UTF-8");
-    expect(JSON.stringify(model.player.requests)).toContain("this file is no text in UTF-8");
+    writeFileSync(shop.inProject("wide.txt"), WIDE);
+    writeFileSync(shop.inProject("pic.bin"), Buffer.from([0, 255, 0, 1]));
+    // Only its end says that it is no text at all.
+    writeFileSync(
+      shop.inProject("late.bin"),
+      Buffer.concat([Buffer.alloc(5_000, 0xe1), Buffer.from([0])]),
+    );
+    for (const [name, from] of [
+      ["old.txt", "ISO-8859-7"],
+      ["wide.txt", "UTF-16"],
+    ]) {
+      const said = await shop.cli(["run", `Δες το @${name}`]);
+      expect(said.exit, said.err).toBe(2);
+      expect(inOne(said.err)).toContain(`${name} is not written in UTF-8`);
+      expect(inOne(said.err)).toContain(`iconv -f ${from} -t UTF-8`);
+    }
+    expect(model.player.requests).toEqual([]);
+    expect((await shop.cli(["run", "Δες το @pic.bin και το @late.bin"])).exit).toBe(0);
   });
 
-  it("can be read after the command that is named, also those of Windows with a mark", () => {
+  it("in a file that the model reads are told to it with the way out", async () => {
+    const model = await shop.scene([
+      calls(call("r", "read"), args({ path: "old.txt" })),
+      says(text("Ναι.")),
+    ]);
+    writeFileSync(shop.inProject("old.txt"), OLDER);
+    expect((await shop.cli(["run", "Δες το παλιό"])).exit).toBe(0);
+    const heard = JSON.stringify(model.player.requests);
+    expect(heard).toContain("this file is no text in UTF-8");
+    expect(heard).toContain("iconv -f ISO-8859-7 -t UTF-8");
+  });
+
+  it("are read right when a mark at the beginning says what they are", async () => {
+    const model = await shop.scene([says(text("Ναι.")), says(text("Ναι."))]);
+    const marked = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from("καλημέρα")]);
+    for (const input of [WIDE, marked])
+      expect((await shop.cli(["run", "Τι λέει;", "-"], { input })).exit).toBe(0);
+    const heard = model.player.requests.map((one) => JSON.stringify(one));
+    expect(heard).toHaveLength(2);
+    for (const one of heard) expect(one).toMatch(/[^\ufeff]καλημέρα/u);
+  });
+
+  it("can be read after the command that is named", () => {
     const why = (bytes: Buffer): string => {
       try {
         return lettersIn(bytes, "it");
@@ -75,12 +112,11 @@ describe("words that are not UTF-8", () => {
         return (error as Error).message;
       }
     };
-    const wide = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("καλημέρα", "utf16le")]);
-    for (const bytes of [OLDER, wide]) {
-      const [, from = ""] = /iconv -f (\S+) -t UTF-8/u.exec(why(bytes)) ?? [];
-      const { stdout } = spawnSync("iconv", ["-f", from, "-t", "UTF-8"], { input: bytes });
-      expect(why(stdout).replace("\ufeff", "")).toBe("καλημέρα");
-    }
+    const [, from = ""] = /iconv -f (\S+) -t UTF-8/u.exec(why(OLDER)) ?? [];
+    const { stdout } = spawnSync("iconv", ["-f", from, "-t", "UTF-8"], { input: OLDER });
+    expect(why(stdout)).toBe("καλημέρα");
+    // Half a letter at the end of a text with a mark is no text either.
+    expect(why(WIDE.subarray(0, 5))).toContain("not written in UTF-8");
     expect(why(Buffer.from("καλημέρα 🦉"))).toBe("καλημέρα 🦉");
   });
 });
