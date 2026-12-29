@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { setupOfRun } from "../src/work/story.ts";
 import { at, flat, partOf, runsIn, switchOn } from "./support/team.ts";
 import { down, many, twoModels } from "./support/two-models.ts";
 import { bash, Workshop, writes } from "./support/workshop.ts";
@@ -81,6 +82,11 @@ describe("a task in parts", () => {
       contracts.push((await shop.at.system.call("run.get", { run_id })).contract);
     expect(contracts.map(({ editable_scope }) => editable_scope)).toEqual([["α"], ["b"]]);
     expect(new Set(contracts.map(({ project }) => project.root)).size).toBe(2);
+    // The bar of the task and those of its agents say the same about money.
+    const setups = [lead, ...agents].map((one) => setupOfRun(shop.at.system, one?.run_id ?? ""));
+    const priced = (await Promise.all(setups)).map((setup) => setup?.has_price);
+    expect(priced).toEqual([priced[0], priced[0], priced[0]]);
+    expect(typeof priced[0]).toBe("boolean");
     expect(new Set(contracts.map(({ project }) => project.project_id)).size).toBe(1);
   });
 

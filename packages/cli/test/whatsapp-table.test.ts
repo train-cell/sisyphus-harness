@@ -1237,7 +1237,7 @@ async function runVoice(lang: Lang): Promise<void> {
           command: [process.execPath, STAND_IN],
           env: { STAND_IN_MARK: mark, STAND_IN_TEXT: row.send, STAND_IN_LANGUAGE: lang },
         }),
-        flags,
+        flags: async () => flags,
         fetchSound: async () => AUDIO,
       };
       running = await startWhatsapp(

@@ -394,6 +394,13 @@ export const en = {
     nameOf: (name: string, at: number, of: number) => `${name} ${at} of ${of}`,
     where: "Folder",
     may: "It gets",
+    network: "Network",
+    noNetwork: {
+      none: "None, also after a yes. In your own terminal nothing holds the command back, so read it first.",
+      no_server:
+        "None, also after a yes: a server on the internet cannot be reached. In your own terminal nothing holds the command back, so read it first.",
+      code: "None, also after a yes.",
+    },
     with: "It can also use",
     longest: "Longest time",
     changes: "It may change",

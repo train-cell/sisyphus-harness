@@ -4,6 +4,7 @@ import type { Question } from "@harness/tools";
 import type { Row } from "../art/card.ts";
 import type { Language } from "../history/language.ts";
 import { duration, localTime } from "../show/look.ts";
+import { networkRow } from "../show/network.ts";
 import { linesOfJob } from "../show/proposed-job.ts";
 import { commandText, openedOf } from "../show/question.ts";
 import { everySign } from "../show/signs.ts";
@@ -28,7 +29,6 @@ export interface Shown {
   readonly always?: true;
 }
 
-/** What a person says to a question. `always`: they want to see what a yes to all commands like this would be. */
 /** What stands only there for whoever looks closer: the record, behind the rows that always stand there. */
 export const recordIn = (rows: Shown["rows"], now: number): Row[] =>
   rows(now, true).slice(rows(now, false).length);
@@ -38,6 +38,7 @@ export const withRow =
   (rows: Shown["rows"], row: Row): Shown["rows"] =>
   (now, isClose) => [...rows(now, false), row, ...(isClose ? recordIn(rows, now) : [])];
 
+/** What a person says to a question. `always`: they want to see what a yes to all commands like this would be. */
 export type Said = boolean | "always" | null;
 
 export interface QuestionContext {
@@ -48,6 +49,7 @@ export interface QuestionContext {
   readonly now: number;
   /** The person looks closer: the whole record. */
   readonly isClose: boolean;
+  readonly language?: Language;
 }
 
 /** A question that the kernel keeps. */
@@ -66,6 +68,7 @@ export function rowsOf({ approval }: ApprovalQuestion, context: QuestionContext)
       ? []
       : [{ name: "where", text: approval.target }]),
     { name: "rights", text: approval.scopes.join(", ") },
+    ...networkRow(payload, context.language).map(([name, text]) => ({ name, text })),
     ...openedOf(payload.sandbox as Values | undefined).map(([name, text]) => ({ name, text })),
     ...(typeof payload.wall_ms === "number"
       ? [{ name: "at most", text: duration(payload.wall_ms) }]
@@ -116,7 +119,11 @@ const recordOf = ({ issuer, ...approval }: ApprovalQuestion["approval"]): Row[] 
 ];
 
 /** A question that lives only in this program, for example one of a hook. What would change in a file is shown below it. */
-export function rowsOfAsk(question: Question, scope: readonly string[]): Row[] {
+export function rowsOfAsk(
+  question: Question,
+  scope: readonly string[],
+  language?: Language,
+): Row[] {
   const { request, summary, reason, tool } = question;
   const paths = request !== null && "paths" in request ? (request.paths ?? []) : [];
   const command = request !== null && "command" in request ? request.command : undefined;
@@ -127,6 +134,7 @@ export function rowsOfAsk(question: Question, scope: readonly string[]): Row[] {
     ...(paths.length === 0 ? [] : [{ name: "where", text: paths.join(", ") }]),
     ...(request?.target === undefined ? [] : [{ name: "to", text: request.target }]),
     ...(request === null ? [] : [{ name: "rights", text: request.permission }]),
+    ...networkRow({ request }, language).map(([name, text]) => ({ name, text })),
     { name: "run scope", text: scopeText(scope) },
     { name: "why", text: reason },
     { name: "asked by", text: tool },

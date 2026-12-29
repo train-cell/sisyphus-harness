@@ -4,6 +4,7 @@ import { constants } from "node:fs";
 import { type FileHandle, open } from "node:fs/promises";
 import { basename } from "node:path";
 import { systemCodeOf, ToolError } from "../errors.ts";
+import { hasWideMark, wayToRead } from "../text.ts";
 import { holdInside } from "./held-folder.ts";
 import { isRealPlace, moved, type Place, unreadable } from "./place.ts";
 
@@ -117,14 +118,33 @@ async function readBytes(
   }
 }
 
+/** How a text with other letters is told, such as an older Greek one of Windows. Only its own table knows them, and a guess would show other words. */
+export const OTHER_LETTERS = "this file has letters that are no UTF-8";
+const otherLetters = (bytes: Buffer) =>
+  new ToolError("ERR_FILE_BINARY", `${OTHER_LETTERS}. ${wayToRead(bytes)}`, "none");
+
+/** Whether a file that begins so may be a text with other letters. Only whoever reads the whole of it knows. */
+export function mayHaveOtherLetters(head: Buffer): boolean {
+  if (hasWideMark(head)) return true;
+  if (head.includes(0)) return false;
+  try {
+    // The last letter may be cut.
+    new TextDecoder("utf-8", { fatal: true }).decode(head, { stream: true });
+    return false;
+  } catch {
+    // intentionally ignored: that is the finding
+    return true;
+  }
+}
+
 function textIn(bytes: Buffer): string {
-  const binary = new ToolError("ERR_FILE_BINARY", "this file is no text", "none");
-  if (bytes.includes(0)) throw binary;
+  if (hasWideMark(bytes)) throw otherLetters(bytes);
+  if (bytes.includes(0)) throw new ToolError("ERR_FILE_BINARY", "this file is no text", "none");
   try {
     return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
     // intentionally ignored: bytes that are no UTF-8 are the finding itself
-    throw binary;
+    throw otherLetters(bytes);
   }
 }
 

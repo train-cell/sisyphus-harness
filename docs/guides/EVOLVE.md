@@ -252,7 +252,7 @@ No model writes anything of it, so it costs no question to one.
    those runs had, never more, and no network, server, page or other job.
 3. **What is not offered.** A work that a job does already, also a paused one. One that you have said no to, or that did not stay: it does not come again, also not
    with other capitals or at another time. Words with something private in them (an address, a key, a home folder), with `#noai`, with signs that
-   nobody sees, about a part of the program itself, or longer than 1,000 letters. The reason is said, and `cron task` makes the job without an offer.
+   nobody sees, about a part of the program itself, or longer than 1,000 letters ([source](../../python/harness_evolve/grow/job.py)). The reason is said, and `cron task` makes the job without an offer.
 4. **What you get** is a change that waits like every other one, here and on the page of what was learned in the Studio. It is a text: its program is ours,
    the same in every such part ([source](../../templates/jobs/entry.mjs)), and only says when the job comes and what it may do. The kit asks it more than twenty wrong questions, and
    the trial asks a model with and without it. The trial shows that the offer tells the truth about itself and spoils nothing. Whether the job is worth having,
@@ -362,8 +362,8 @@ It is off until you switch it on. The flag lab does not try it: each of its task
 
 <!-- check: help the second names a model of yours -->
 ```bash
-sisyphus models tokens                                       # what was learned, and whether it would have helped
-sisyphus flags set tokenizer.calibrated on --model MODEL     # count with it from the next run on
+sisyphus models tokens                                                # what was learned, and whether it would have helped
+sisyphus flags set tokenizer.calibrated on --model PROVIDER/MODEL     # count with it from the next run on
 ```
 
 `models tokens` also says how often in the last 30 days the plain guess was in the way: it was wrong by more than 10 % in a request that filled

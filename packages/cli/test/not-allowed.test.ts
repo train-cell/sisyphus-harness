@@ -6,6 +6,7 @@ import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { FAILED_WITHOUT } from "../../tools/src/index.ts";
 import { Output } from "../src/output.ts";
 import { EventLines } from "../src/show/events.ts";
 import { plainLook } from "./support/terminal.ts";
@@ -97,6 +98,26 @@ it("only the call that was told goes without a line of its own: one beside it th
   expect(result("bash", "ERR_APPROVAL_DENIED")).toBeNull();
   // Nobody has told this one: here a person has said no.
   expect(result("bash", "ERR_APPROVAL_DENIED")).toBe("✗ bash: ERR_APPROVAL_DENIED");
+});
+
+it("a command that failed without a network says so in one line, in the language of the person", () => {
+  const { stdout, stderr } = process;
+  const event = told();
+  const { code, other } = FAILED_WITHOUT;
+  const inWords = (language: "en" | "el", why: string) =>
+    new EventLines(new Output("human", stdout, stderr), {
+      ...plainLook(),
+      ...{ width: 200, language },
+    }).lineOf(event("tool_result", { tool: "bash", ok: false, code: "ERR_EXIT_CODE", why }));
+  expect(inWords("en", code)).toBe(`✗ bash: ${code} (ERR_EXIT_CODE)`);
+  expect(inWords("el", code)).toBe(
+    "✗ bash: εδώ μια εντολή δεν έχει δίκτυο, ούτε μετά από ναι (ERR_EXIT_CODE)",
+  );
+  expect(inWords("el", other)).toBe(
+    "✗ bash: η έξοδος μιλά για δίκτυο που λείπει: εδώ μια εντολή δεν έχει, ούτε μετά από ναι (ERR_EXIT_CODE)",
+  );
+  // Words that nobody has put into Greek stay as the record has them.
+  expect(inWords("el", "Start Docker.")).toBe("✗ bash: Start Docker. (ERR_EXIT_CODE)");
 });
 
 it("whoever follows the run from another terminal reads it there", async () => {

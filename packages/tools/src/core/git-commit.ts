@@ -67,14 +67,24 @@ const HEREDOC = /"\$\(cat <<-?\s*(['"])(\w+)\1\n([\s\S]*?)\n[ \t]*\2[ \t]*\n?[ \
 /** A place holder that nobody can type: the sign is taken out of every command before. */
 const HELD = "\u0001";
 
-/** The commands in it, each as the words that a shell would read. Null: there is something in it that only a shell knows. */
-function commandsOf(command: string): string[][] | null {
-  if (command.includes(HELD)) return null;
+/** Lines that a program reads as its input. They are no commands. */
+const INPUT = /<<-?[ \t]*(['"]?)(\w+)\1([^\n]*)\n(?:[\s\S]*?\n)??[ \t]*\2[ \t]*(?=\n|$)/gu;
+/** Nobody reads a longer one through just for a look, which happens each time that a list of questions is shown. */
+const MOST_LOOKED_AT = 4_000;
+
+/**
+ * The commands in it, each as the words that a shell would read. Null: there is something in it that only a shell knows. `isLook` is for whoever
+ * decides nothing by it and only wants to know which programs it names: a pipe or a group begins a command then, too, and a variable stands as it
+ * is written.
+ */
+export function commandsOf(command: string, isLook = false): string[][] | null {
+  if (command.includes(HELD) || (isLook && command.length > MOST_LOOKED_AT)) return null;
   const held: string[] = [];
-  const text = command.replace(HEREDOC, (_all, _quote, _mark, body: string) => {
+  const whole = command.replace(HEREDOC, (_all, _quote, _mark, body: string) => {
     held.push(body);
     return `${HELD}${held.length - 1}${HELD}`;
   });
+  const text = isLook ? whole.replace(INPUT, "$3") : whole;
   const parts: string[][] = [[]];
   let word = null as string | null;
   const end = () => {
@@ -94,6 +104,7 @@ function commandsOf(command: string): string[][] | null {
     } else if (word === null && /^2>&1(?=[\s;&]|$)/u.test(text.slice(at))) at += 3;
     else if (sign === HELD) {
       const close = text.indexOf(HELD, at + 1);
+      if (close < 0) return null;
       word = `${word ?? ""}${held[Number(text.slice(at + 1, close))]}`;
       at = close;
     } else if (sign === "'") {
@@ -105,7 +116,8 @@ function commandsOf(command: string): string[][] | null {
       let inside = "";
       for (at += 1; text[at] !== '"'; at += 1) {
         const one = text[at];
-        if (one === undefined || one === "$" || one === "`" || one === HELD) return null;
+        if (one === undefined || one === HELD) return null;
+        if (!isLook && (one === "$" || one === "`")) return null;
         if (one === "\\" && /["\\$`\n]/u.test(text[at + 1] ?? "")) {
           at += 1;
           if (text[at] !== "\n") inside += text[at];
@@ -114,10 +126,17 @@ function commandsOf(command: string): string[][] | null {
       word = `${word ?? ""}${inside}`;
     } else if (sign === "\\") {
       at += 1;
-      if (text[at] === undefined) return null;
+      // Behind it even a quote is a letter, so the long words that begin with one are none.
+      if (text[at] === undefined || text[at] === HELD) return null;
       if (text[at] !== "\n") word = `${word ?? ""}${text[at]}`;
-    } else if (/[$`*?[\]{}~!#()<>|&\r]/u.test(sign)) return null;
-    else word = `${word ?? ""}${sign}`;
+    } else if (!isLook && /[$`*?[\]{}~!#()<>|&\r]/u.test(sign)) return null;
+    else if (isLook && /[`()<>|&\r]/u.test(sign)) {
+      end();
+      if (sign !== "<" && sign !== ">") parts.push([]);
+    } else if (isLook && word === null && sign === "#") {
+      const next = text.indexOf("\n", at);
+      at = (next < 0 ? text.length : next) - 1;
+    } else if (!isLook || word !== null || !/[{}!]/u.test(sign)) word = `${word ?? ""}${sign}`;
   }
   end();
   return parts.filter((words) => words.length > 0);

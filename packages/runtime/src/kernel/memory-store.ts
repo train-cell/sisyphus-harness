@@ -25,6 +25,8 @@ import {
   type RunEvent,
   type RunState,
   type RunStore,
+  type TextsWithKeys,
+  type TextsWithoutKeys,
   type WrittenEvent,
 } from "./run-store.ts";
 
@@ -159,6 +161,12 @@ export class MemoryRunStore implements RunStore {
   async text(text: string): Promise<void> {
     this.#mustBeOpen();
     this.#write("token_delta", { text });
+  }
+
+  /** Nobody has given this store a key, so no text has one. */
+  async withoutKeys({ pieces }: TextsWithKeys): Promise<TextsWithoutKeys> {
+    const shown = pieces.map(({ text }) => ({ text, is_holding: false }));
+    return { changed: [], pieces: shown, settled: shown.length };
   }
 
   async dispatch(effectId: string): Promise<void> {

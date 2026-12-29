@@ -49,6 +49,20 @@ describe("sessions archive", () => {
     expect(history.runs.map(({ goal }) => goal)).toContain("Πρώτο προς αρχείο;");
   });
 
+  it("takes the one whose whole ID was typed, also when another one begins like that, and none for a beginning of both", async () => {
+    await shop.scene([says(text("Ναι."))]);
+    for (const session_id of ["session-one", "session-one-more"])
+      await shop.at.system.call("ledger.session_create", {
+        ...{ session_id, surface: "tui", mode: "ask", model_profile: "replay/replay-model" },
+      });
+    const both = await archive("session-on");
+    expect([both.exit, both.err]).toEqual([2, expect.stringContaining("Type more of it")]);
+    const done = await archive("session-one");
+    expect(done.exit, done.err).toBe(0);
+    expect(idsOf(await listed("--archived"))).toContain("session-one");
+    expect(idsOf(await listed("--archived"))).not.toContain("session-one-more");
+  });
+
   it("puts it back into the list with --back, and no longer lists it as archived", async () => {
     await shop.scene([says(text("Δύο."))]);
     expect((await shop.cli(["run", "Δεύτερο προς αρχείο;"])).exit).toBe(0);

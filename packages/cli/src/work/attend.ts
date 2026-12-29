@@ -9,6 +9,7 @@ import { Person } from "../ask.ts";
 import type { Invocation } from "../command.ts";
 import { EXIT, type ExitCode, exitOfRun } from "../exit.ts";
 import { hasPerson } from "../io.ts";
+import { inRun } from "../kernel-start.ts";
 import { readModels } from "../models/settings.ts";
 import type { GoalAround } from "../review/goal.ts";
 import { shortId } from "../runs.ts";
@@ -360,6 +361,8 @@ export async function oneRun(
             ...(route === undefined ? {} : { route }),
           });
     await watching;
+  } catch (error) {
+    throw inRun(error, shortId({ run_id }));
   } finally {
     shown.abort();
     io.interrupted.removeEventListener("abort", cancel);

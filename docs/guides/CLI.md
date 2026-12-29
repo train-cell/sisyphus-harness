@@ -38,7 +38,7 @@ Documents, Downloads, Library, Applications, Movies, Music, Pictures, Public and
 | Command | What it does |
 |---|---|
 | `tui` | the interface in this terminal. `sisyphus` without a command opens it too |
-| `run GOAL...` | does a task. With `-` the goal comes from standard input. With `-` behind your words what comes through the pipe goes along with them, as a text of somebody else and no order. Without the dash the pipe is not read, and one line says so |
+| `run GOAL...` | does a task. With `-` the goal comes from standard input. With `-` behind your words what comes through the pipe goes along with them, as a text of somebody else and no order. Without the dash the pipe is not read, and one line says so. Words that are not UTF-8, such as an older Greek text, are refused with the command that makes them readable (`iconv`), also in the files of `--batch` and `--schema`, in `tell SESSION -` and in a file that you name with `@`. A text that is UTF-8 and has one broken letter, such as a log that was cut, gets another command, because the one for an older text would change its other letters. A task about the file itself names it without the `@`. A text of Windows with its mark at the beginning is read right in a pipe |
 | `watch RUN` | follows a run live, or reads again what it did. Ctrl-C leaves the run alone |
 | `watch-files` | begins a task when you save a comment that ends in `AI!` in your own editor. Ctrl-C ends it |
 | `web [RUN]` | the page in the browser: follow, review and approve a run, on this computer only |
@@ -82,7 +82,7 @@ Documents, Downloads, Library, Applications, Movies, Music, Pictures, Public and
 | `sessions archive SESSION` | takes a conversation out of `sessions`, here and in the terminal, and out of the lists of the page, a phone and an editor. Nothing is deleted: it stays in `history`, and `--session` still goes on with it. `--back` puts it into the lists again, and so does a task that begins in it later. A conversation that waits for your answer stays in the list until you have answered |
 | `sessions find WORDS` | looks for words in the names, goals and messages of all conversations of this computer, newest first, one line each, accents and capitals aside. An `/aside` is in no list, so it is not found. `--limit N` |
 | `sessions stats [--days N]` | runs, time, tokens, money and how they ended in the last N days (30 by default, 366 at most), by day, by project and by model, all from the ledger. The screen has the newest 14 days with a run ([source](../../packages/cli/src/show/stats.ts)), and `--json` has all of them (`by_day`). What nobody reported stays unknown and is never counted as 0. A model on this computer bills nothing, so its money is 0 for that reason. `--json` gives the numbers |
-| `sessions tree SESSION` | the places where a conversation forked or went back, one line each: the turn, how many ways go on from it, and the command that goes on from there (`fork RUN --turn N`). A way that was left has a summary behind it, and the line says so. A conversation that goes one way says so |
+| `sessions tree SESSION` | the places where a conversation forked or went back, one line each: the turn, how many ways go on from it, and the command that goes on from there (`fork RUN --turn N`). A way that was left has a summary behind it, and the line says so. A conversation that goes one way says so. A fork is a conversation of its own: the forks stand above that as a tree, each below the one from which it began, with the turn, and the same tree is shown from each of them ([source](../../packages/cli/src/show/family.ts)) |
 | `init` | shows an `AGENTS.md` out of what the files of the project say, and writes it after a yes. No model is asked |
 | `instructions` | what `AGENTS.md`, `CLAUDE.md` and the list of the skills cost in every request, in tokens by an estimate, and what in them helps little: said twice, against each other, named and not there, or too much for the model to see. By rules and without a model, and nothing is changed. `--project DIR` looks at another project. In the interface: `/instructions` |
 | `import [FOLDER]` | shows what a project has for agents. Nothing is written or started |
@@ -102,7 +102,7 @@ Documents, Downloads, Library, Applications, Movies, Music, Pictures, Public and
 | `plugin updates` | asks the address of each plugin in use whether there is something new. Only this command and the next one look, and only when you call them |
 | `plugin update NAME` | shows what a new version changes (files, rights, tools, words for the model), asks, and stores it as a candidate. It gives no new right |
 | `plugin bundle [NAME...] --to FOLDER` | your plugins, skills and profiles of models as a folder for somebody else, when nothing private is in it. It sends nothing |
-| `plugin off ID` | turns a plugin off: no run is given it |
+| `plugin off ID` | turns a plugin off: no new task is given it. In a task that is at work its tools stop at once, and the words that it was given stay until it ends |
 | `plugin on ID` | turns a plugin on again |
 | `external` | programs of others that may do a part of a task, and which of them are on |
 | `external on NAME` | shows what it means that such a program works for you, asks, and switches it on |
@@ -221,7 +221,7 @@ Documents, Downloads, Library, Applications, Movies, Music, Pictures, Public and
 | `config set KEY VALUE` | changes a switch or the model of the next runs, as `flags set` and `models use` do. For any other setting it says in which file it stands and writes nothing |
 | `config export FILE` | your settings, instructions, skills, commands and notes as one file. See [To another computer](#to-another-computer) |
 | `config import FILE` | brings in what `config export` has written on another computer, after you have seen it |
-| `doctor` | checks the setup and changes nothing |
+| `doctor` | checks the setup and changes nothing. It also says when the app folder cannot be made, when an older kernel still works for your home, and when your `config/code.json` does not count |
 | `report [RUN]` | one file for a report of a problem: the versions, the system, what `doctor` says, the codes of the last errors and the shape of a run, without a word of yours and without a name of a file or a model. You see all of it first. It is written below `reports/` of the app folder, or to `--to FILE`, and sent nowhere |
 | `demo` | the offline demo. With `--studio`: six tasks and a page, for [a trial with a person](TRIAL.md) |
 | `changelog` | the newest part of the changelog that comes with this program, and nothing older. `--json` gives its title and its text. `/changelog` in the interface shows the same |
@@ -408,7 +408,9 @@ When the model wants several things in one answer that a yes would say the same 
 command or files, says `allow`, `ask` or `deny`, and brings examples, which run each time the file is read. While the file is wrong every
 command is refused, so look at a draft first: `rules check draft.toml --command "make docs"` says whether it is right, which rule the command
 would meet and what it says. The kernel judges it in a folder that goes away: nothing is run and nothing counts yet. In the mode `ask`
-everything that changes something is asked about, whatever a rule allows, and then the answer shows both.
+everything that changes something is asked about, whatever a rule allows, and then the answer shows both. While the file is wrong no task begins: you
+read which file it is, what is wrong and what to do, nothing goes to a model, and the exit code is 2. A task in which the file breaks ends as
+failed, with `rules_invalid` in its receipt ([source](../../packages/cli/src/work/own-rules.ts)).
 
 **One value of a tool.** A rule can also be about one value that a tool of a [server](MCP.md) gets, for example issues in one repository alone:
 
@@ -472,7 +474,7 @@ A folder whose tests ask anyway (`make test`, `pytest`) gets no such question, a
 `folders` lists what you have said, and `folders allow`, `folders refuse` and `folders withdraw` say it, change it or take it back. The [page](STUDIO.md) of this computer shows the same
 list and takes the yes or the no, too. The answers stand in `config/folders.json`, which only you can write; a file that is damaged or that others can change counts as no answer.
 
-**A model that answers for you.** With this switch another model answers the simple questions of the modes `accept-edits` and `worktree`:
+**A model that answers for you.** With this switch a model answers the simple questions of the modes `accept-edits` and `worktree`, another one than that of the task when you name one:
 
 <!-- check: run -->
 ```bash
@@ -482,7 +484,8 @@ sisyphus flags set trust.auto_review on
 It reads the command, the scripts that the command starts, and your goal, and nothing that a file or a tool says to it. For an agent of a
 team, and after another model has taken the task over, it still reads your own words as the goal, and not what an agent made of them. It says
 yes, no, or leaves the question to you, and you read each answer with its reason. A no stays one for the same command with the same files.
-A task that was there to change something and changed nothing after such a no is not done, and its exit code is 3: no person has said no to it.
+A task that was there to change something and changed nothing after such a no is not done, and its exit code is 3
+([source](../../packages/cli/src/exit.ts)): no person has said no to it.
 `review` shows them later. The rules decide first, and most of what
 the model could answer is ordinary work: tests, linters, formatters, builds of `package.json`, a new file or folder.
 
@@ -1415,7 +1418,7 @@ in time. The rule for these versions is in [version.ts](../../packages/cli/src/v
 
 A command that has to ask and finds nobody at the terminal ends with 3 at once: it waits for no answer, and says what to add, such as `--yes`.
 A number never gets another meaning. 7 means that nobody knows whether an action has happened. Look with `review RUN` and at the place itself. A run that has ended is not resumed: `run --session SESSION "…"` goes on in its conversation. The meanings are in [`exit.ts`](../../packages/cli/src/exit.ts).
-On a full disk the command ends with 6 and says the words of the kernel with its code, `ERR_LOW_DISK`; nothing new begins. A ledger, or another part of the app folder, that the system does not let it write ends with 6 as well: `ERR_FILE_CLOSED`, or `ERR_KERNEL_START` when the kernel cannot start for it. The words name the part, and `doctor` gives the command that opens it. Reading goes on over a ledger that is only closed for writing.
+On a full disk the command ends with 6 and says the words of the kernel with its code, `ERR_LOW_DISK`; nothing new begins. A setting that cannot be written then says the same with its file, which stays as it was ([source](../../packages/cli/src/in-turn.ts)). A ledger, or another part of the app folder, that the system does not let it write ends with 6 as well: `ERR_FILE_CLOSED`, or `ERR_KERNEL_START` when the kernel cannot start for it. The words name the part, and `doctor` gives the command that opens it. Reading goes on over a ledger that is only closed for writing.
 
 ## Files
 
@@ -1556,6 +1559,13 @@ says how to set up a server on this computer, OpenAI, Anthropic, Gemini, OpenRou
 - `secret` is the name under which `sisyphus key set cloud-key` keeps the key. The key itself never stands in this file. Only the kernel
   reads it, and it sends the request itself, to the address in this file and to no other. A key for a server on this computer needs the
   address `127.0.0.1`, because the name `localhost` can lead elsewhere. Other spellings of this computer, such as `127.1`, are refused.
+- A key that is stored does not come out in the words of a model. When a model writes one, the screen, the record and the next request have
+  stars in its place, also when the key comes in two pieces ([source](../../packages/runtime/src/loop/keyless.ts)). A call does what the model has
+  written: a command with a stored key is refused, but a file that it writes has the key, and so do the copies of that file for `rewind`. What
+  you type yourself stays as you have typed it, so do not write a key into a task.
+  A file of yours that has a stored key keeps it: the model reads `***` there, also when you name the file with `@`, and a `write` or an `edit`
+  that would put the stars in the place of the key is refused. When a model writes what it has read into another file, the stars are there and the
+  key is not: the answer to its call says so. A program in the shell that writes stars over the file is not looked at.
 - `keys` in the place of `secret` names several keys for this provider, at most eight, in the order in which they are used:
   `"keys": ["work", "own"]`. See [Several keys for one provider](#several-keys-for-one-provider).
 - Without `context_window` a model gets 32,768 tokens, because many local servers cut a longer request without a word.
@@ -1842,8 +1852,12 @@ limit, and a cancel or the end of the budget starts none of the calls that have 
 
 ### Commands in the sandbox
 
-A command of a run has no network, writes only in the project, and finds the programs of the system. Node.js, Rust or Python from
-another place have to be opened once:
+A command of a run has no network, writes only in the project, and finds the programs of the system. A yes does not change that: `npm install`,
+`git pull` or `git push` fail after it too. The question about such a command has a row `network` that says so before you answer, in the terminal, on the
+page and on the phone. A message on WhatsApp does not have it. When a command has failed and its output speaks of a missing network, the terminal and the
+model read one line about it, also after `!`. The page and the phone show only a code then, and a job in the background has no such line. What needs the
+network is for a terminal of your own, or for [another computer](BACKENDS.md). In your terminal no sandbox holds a command, so read one that a model wrote
+before you type it. Node.js, Rust or Python from another place have to be opened once:
 
 <!-- check: help it asks about folders of your computer -->
 ```bash
@@ -1909,7 +1923,7 @@ before your yes: a password that is an ordinary word looks like one. A file that
 
 ## Flags
 
-Everything that a run can do without is off until you switch it on. `sisyphus flags set FLAG on --model ID` does it for one model only.
+Everything that a run can do without is off until you switch it on. `sisyphus flags set FLAG on --model MODEL` does it for one model only: `PROVIDER/MODEL`, a second name of yours, or the name that its provider gives it. A name that none of your models has is kept, with a warning. When several providers have a model of this name, it counts for each of them, and the answer names them.
 `sisyphus flags` says next to each one how often it changed something in your tasks of the last 30 days ([source](../../crates/harness-ledger/src/flags.rs)). One that stays without a
 number is a candidate for going away.
 
@@ -1993,7 +2007,7 @@ off  orchestration.external …
 | `tools.ask` | lets the model ask you one question with choices in the middle of its work, at most three times in a run. You answer at the terminal, or with a message from the page or the phone, by the number of a choice or in your own words. It is offered only when you sit at the terminal or the run waits for you (`--wait-minutes`, `--detach`), and never to a job of the calendar or to a run that WhatsApp or the local API has begun, where nobody would see it. What you have written before it comes is read first, and then it is not asked. Without an answer the run goes on and says what it has assumed. An answer is words and never a permission |
 | `tools.schedule` | lets the model propose a reminder or a job for later. You see what it does, its next moments and its rights, and only your yes (`approve CODE`) puts it into the calendar |
 | `tools.helper` | lets the model ask another agent one question about the project. The helper reads and changes nothing, two can work at once, and each may use at most a quarter of what the run has left. The model can wait for the answer or go on beside it: then it hears the answer between two of its calls, up to four helpers are at work or in line, and the run ends only when it has heard them. At a limit it does not wait, and they stop with it |
-| `trust.auto_review` | another model answers simple questions about commands in your place. Only for all models at once |
+| `trust.auto_review` | a model answers simple questions about commands in your place. Only for all models at once |
 
 <!-- check: run -->
 ```bash
@@ -2140,6 +2154,9 @@ you have said yes, unless you have switched on `evolve auto on` for the harmless
   you decide between these two.
 - **A damaged change** stands in `history` with its part. It gets no yes and goes no further, and `undo` takes it back like every other one.
   `doctor` names what the harness found damaged in its own parts ("Its own parts").
+- **A part whose files are gone**, because somebody took its folder out of the store or a disk lost it, is told by `doctor`, `plugins` and
+  `restore --last-good`, which then ends with 7, and once by each task, which goes on without it. They name what brings it back: a command that
+  copies the version that the store has kept, or, when nothing is kept, a copy of yours or `undo`.
 - **After three bad changes** in a row a model may change nothing more, and after five nobody may, until you let them go on
   (`evolve release`). Changes that you have refused count too. What you teach is held by none of this.
 - **After a month that did not pay** the harness begins no trial by itself. `evolve` says so, `evolve costs` shows the numbers, and `evolve

@@ -106,7 +106,7 @@ Each part of the harness that can connect to an address or lets somebody in: wha
 ## Your phone, over the home network
 
 - **Connects to:** Phones in your home network come to it
-- **What it sends:** The pages for phones, encrypted, to a phone that you have paired. A phone can look, answer a question and stop a run.
+- **What it sends:** The pages for phones, encrypted, to a phone that you have paired. It can look. Once you allow it to act for you, it can also answer questions, send messages and pictures, speak, and switch away mode.
 - **In a new profile:** Only while its command runs
 - **How to switch it off:** Start this page without --home-lan.
 - **Setting:** `--home-lan`

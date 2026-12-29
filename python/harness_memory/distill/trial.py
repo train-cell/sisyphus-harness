@@ -103,6 +103,8 @@ class Trial:
     # The last words and incidents of the failed attempts, by task. For the example that the author
     # knows.
     faults: dict[str, list[str]] = field(default_factory=dict)
+    # What a student said that cannot work here at all, and "" for every other one.
+    cannot_work: str = ""
 
     @property
     def is_reached(self) -> bool:
@@ -243,7 +245,23 @@ def _read(out: Path, suite: Suite, repeat: int, names: list[str], skill: str) ->
         skill_sha256=skill,
         journal_sha256=str(report["journal"]["sha256"]),
         faults=_faults(out, runs[WITH]["attempts"]),
+        cannot_work=_cannot_work(out, list(runs.values())) if len(runs) > 1 else "",
     )
+
+
+def _cannot_work(out: Path, runs: list[Json]) -> str:
+    """What a student said last that ended with an error in every attempt, with the skill and
+    without it, and never gave a word as its answer. No other skill helps there. Of a student that
+    failed alone with the skill nobody could say so."""
+    attempts = [attempt for run in runs for attempt in run["attempts"]]
+    places = [out / "evidence" / str(attempt["attempt"]) for attempt in attempts]
+    if any(attempt["outcome"] != "crashed" for attempt in attempts) or any(
+        _read_text(place / "stdout").strip() for place in places
+    ):
+        return ""
+    incidents = json.loads(_read_text(places[0] / "incidents.json") or "[]")
+    said = [*incidents[:1], *_read_text(places[0] / "stderr").splitlines()]
+    return next((line.strip() for line in reversed(said) if line.strip()), "nothing")
 
 
 def _tallies(attempts: list[Json], tasks: tuple[str, ...], repeat: int) -> tuple[Tally, ...]:

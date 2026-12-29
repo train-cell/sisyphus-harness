@@ -239,6 +239,26 @@ def test_a_run_becomes_a_draft_that_waits_for_its_yes(lab: Lab) -> None:
         draft(lab, run_with(lab, "failed"))
 
 
+def test_the_teacher_is_the_model_that_the_run_has_written_down(lab: Lab) -> None:
+    run = Recorded(lab)
+    run.writes("status", {"phase": "setup", "model": "near/played"})
+    run.begins()
+    run.answers(calling())
+    run.uses()
+    run.answers(READY)
+    run_id = run.ends()
+    for said in (None, "near/played", "played"):
+        made = draft_of_run(lab.system, run_id, "task-1", said)
+        assert made["model_id"] == "near/played"
+    with pytest.raises(MemoryFailure, match="was done by near/played, and not by big"):
+        draft_of_run(lab.system, run_id, "task-1", "big")
+    # An older record does not name it. Then somebody has to.
+    old = run_with(lab)
+    assert draft_of_run(lab.system, old, "task-1", "big")["model_id"] == "big"
+    with pytest.raises(MemoryFailure, match="does not say which model"):
+        draft_of_run(lab.system, old, "task-1", None)
+
+
 def test_the_solution_is_known_in_whatever_way_it_was_written(lab: Lab) -> None:
     # An edit gives a list of places, and one of them is a single short line.
     edits = [{"from": 2, "text": "    return sum(xs)"}, {"from": 9, "text": "a = 1\nb = 2"}]

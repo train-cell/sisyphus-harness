@@ -492,6 +492,6 @@ The blank-return check exists only for Python. For TypeScript and Rust the share
 and it flags a function only when it ignores its input.
 
 The contract cases (`evals/contracts/`) are checked here for their form and for their own logic. The
-tests of the product use some of them: `packages/context` the follow-ups, the literals, the stable prefix and
-the pinned state, `packages/cli` and `crates/harness-trust` the review set, `crates/harness-trust` and `packages/backends` the places, and
-`crates/harness-store` and `packages/organ-sdk` the rings. No test runs the others against the product yet.
+tests of the product use them: `packages/context` the follow-ups, the projects, the literals, the stable prefix and
+the pinned state, `packages/cli` the way back, `packages/gateways` the addresses that the mock mode may use, `python/harness_memory` the Greek search, `packages/cli` and `crates/harness-trust` the review set, `crates/harness-trust` and `packages/backends` the places, and
+`crates/harness-store` and `packages/organ-sdk` the rings. One case is asked of nothing: a socket file is no address, and the mock mode takes addresses only.

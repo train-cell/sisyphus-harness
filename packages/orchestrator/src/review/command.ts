@@ -14,7 +14,7 @@ const MOST_LETTERS = 4_000;
 
 export const REVIEW_FLAG = {
   flag_id: "trust.auto_review",
-  what: "Another model answers questions about ordinary commands in the sandbox, in the modes worktree and accept-edits. Whatever cannot be undone or leaves this computer still comes to you. Only you can switch it",
+  what: "A model answers questions about ordinary commands in the sandbox, in the modes worktree and accept-edits. Whatever cannot be undone or leaves this computer still comes to you. Only you can switch it",
 } as const;
 
 /** The command as one text, or null when the request is about something else. */

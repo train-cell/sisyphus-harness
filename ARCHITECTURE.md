@@ -144,8 +144,9 @@ flowchart LR
 
 The numbers of the gate and of the stages are in [policy/promotion.json](policy/promotion.json); the levels that a model needs are in
 [policy/ability.json](policy/ability.json). The engine is off until `sisyphus evolve on`. The lasting program looks for gaps and takes accepted changes to
-their next stage at night, and a person starts a proposal and its trials ([EVOLVE.md](docs/guides/EVOLVE.md), [PROMOTION.md](docs/guides/PROMOTION.md)). Changes of Ring 1 stay
-undecided today, because the checks of host code are not built.
+their next stage at night, and at its end it proposes or tries one change. A person can begin both at any time ([EVOLVE.md](docs/guides/EVOLVE.md),
+[PROMOTION.md](docs/guides/PROMOTION.md)). A change of the program's own code (Ring 1) is begun by a person alone, has a judge of its own, and ends as a folder with a patch
+([CORE-CHANGES.md](docs/guides/CORE-CHANGES.md)).
 
 ## Folders
 

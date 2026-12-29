@@ -16,9 +16,10 @@ not lead us to it. All of them change every week. No program was measured agains
   work with a model on your own computer or in Greek, and when a program that improves itself should have to prove it first.
 
 **In numbers.** The features of the others, as their pages and release notes tell them, fill 727 rows, and one feature can stand in the rows of several
-programs. On 2026-12-29 Sisyphus had 539 of them and 111 in part; 15 were missing, and 62 are left out on purpose ([how they were
-counted](#how-this-page-was-made)). 143 of the rows are those of Antigravity: 82 here, 38 in part, 11 missing and 12 left out. That says how much of the
-others is here. It says nothing about how good it is, and for how long the others have had it.
+programs. On 2026-12-29 Sisyphus had 485 of them and 163 in part; 16 were missing, and 63 are left out on purpose ([how they were
+counted](#how-this-page-was-made)). "In part" means that something which the row names is not here, whatever the reason. 143 of the rows are those of
+Antigravity: 74 here, 46 in part, 11 missing and 12 left out. That says how much of the others is here. It says nothing about how good it is, and for how
+long the others have had it.
 
 ## What the others do better
 
@@ -45,6 +46,10 @@ others is here. It says nothing about how good it is, and for how long the other
   [JetBrains](https://code.claude.com/docs/en/jetbrains.md), Codex for [both and Xcode](https://learn.chatgpt.com/docs/codex/ide.md), and Antigravity for [VS
   Code, Visual Studio and Eclipse](https://antigravity.google/docs/ide/extensions/). It also has an editor of its own that [completes what you
   type](https://antigravity.google/docs/ide/tab/). Here an editor has to speak the [Agent Client Protocol](guides/ACP.md).
+- **Their commands can reach the network.** In [Codex](https://learn.chatgpt.com/docs/agent-approvals-security.md) you can switch it on, and [Claude
+  Code](https://code.claude.com/docs/en/sandboxing.md) can ask you for each place. Here a command of a run has none on this computer, also after your yes. So
+  `npm install`, `git pull` and `git push` are for a terminal of your own. That is on purpose, and the question says so before you answer. When a command
+  fails, only the terminal and the model read it; the page and the phone show a code.
 - **They use a browser and a screen.** Claude Code works in [your own Chrome](https://code.claude.com/docs/en/chrome.md), where you are signed in, and [on the
   screen of a Mac](https://code.claude.com/docs/en/computer-use.md). Hermes [clicks and types](https://hermesagent.com/docs/user-guide/features/browser) in a
   browser. In the app of Antigravity you [watch it click](https://antigravity.google/docs/browser/), and take over where you have to sign in. The browser here
@@ -75,32 +80,38 @@ others is here. It says nothing about how good it is, and for how long the other
   skills](https://hermesagent.com/docs/user-guide/features/skills), and a [curator](https://hermesagent.com/docs/user-guide/features/curator) puts unused ones
   away. In the pages that we read we found no trial against the version before. Claude Code has a trial for a plugin, `claude plugin eval`, that you start
   yourself ([changes](https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md)). Antigravity [proposes a rule or a
-  skill](https://antigravity.google/docs/commands/learn/) out of your corrections and asks you first, as `learn` does here. Its page names no trial of the
-  proposal.
+  skill](https://antigravity.google/docs/commands/learn/) out of your corrections and asks you first, as `learn` does here. Such a lesson of yours is not
+  tried against the old version here either: you read it and decide. So far the trial has only been shown with played models. An improvement by a real one is
+  still to come.
 - **A model earns its rights.** It shows in fresh exercises what it can do here before it may propose a change of the harness ([ABILITY](guides/ABILITY.md)).
-- **"Done" is what a check says.** A run whose check failed or did not run is no success, whatever the model writes ([CLI](guides/CLI.md)). The goal of
-  Antigravity asks for evidence too, and ends [when the agent declares it complete](https://antigravity.google/docs/commands/goal/).
+- **Every run says what its "done" stands on.** A run whose check failed or did not run is no success, whatever the model writes ([CLI](guides/CLI.md)). Where
+  no check is known, `succeeded` only means that the run came to its end, and the receipt says that you have to judge the answer. Hermes comes close: you can
+  give a goal [a command that has to pass](https://hermesagent.com/docs/user-guide/features/goals) before it counts as done. The goal of Antigravity asks for
+  evidence too, and ends [when the agent declares it complete](https://antigravity.google/docs/commands/goal/).
 - **A program that calls this one cannot say yes.** An editor or another agent on this computer may say no for you. A yes is yours, at the terminal or on the page
   ([ACP](guides/ACP.md), [MCP](guides/MCP.md)).
-- **Greek is a first language**, in the tasks, in the interface and in the tests ([GREEK](guides/GREEK.md)). The app of Antigravity speaks
-  [30 languages](https://antigravity.google/docs/settings/), without Greek, and its command line speaks English.
+- **Greek is a first language** in the tasks, on the pages of the Studio and in the tests ([GREEK](guides/GREEK.md)). Most messages of the commands are still
+  in English. The app of Antigravity speaks [30 languages](https://antigravity.google/docs/settings/), without Greek, and its command line speaks English. Hermes
+  brings [17](https://hermesagent.com/docs/user-guide/features/language-packs), without Greek too, and anybody can add one.
 
 ## Feature by feature
 
-"Here" is what the program does today, with the guide that shows it. The last column has examples, and is not complete.
+"Here" is what the program does today, with the guide that shows it. Whatever learns, sends or listens is off until you switch it on. The last column
+has examples, and is not complete.
 
 ### The work
 
 | What | Here | Others, for example |
 | --- | --- | --- |
-| Plan first, change nothing | `run --plan-first`, `/plan` ([CLI](guides/CLI.md)) | [Claude Code](https://code.claude.com/docs/en/permission-modes.md), [Codex](https://learn.chatgpt.com/docs/developer-commands.md), [Antigravity](https://antigravity.google/docs/implementation-plan/), where you comment on a line of the plan |
+| Plan first, change nothing | `run --mode plan`, `/mode plan`. With `run --plan-with MODEL` you see the plan and are asked before the work begins ([CLI](guides/CLI.md)). In the Studio you can comment on its lines | [Claude Code](https://code.claude.com/docs/en/permission-modes.md), [Codex](https://learn.chatgpt.com/docs/developer-commands.md), [Antigravity](https://antigravity.google/docs/implementation-plan/) |
 | Words to a task that works | Enter while it works, or `tell` from another terminal | [Codex](https://learn.chatgpt.com/docs/developer-commands.md), [Antigravity](https://antigravity.google/docs/cli/reference/) |
 | Go back, with the files | `rewind RUN --turn N`. It also brings back what commands changed, and can be undone | [Claude Code](https://code.claude.com/docs/en/checkpointing.md), [Hermes](https://hermesagent.com/docs/user-guide/checkpoints-and-rollback), [OpenCode](https://opencode.ai/docs/snapshots), [Antigravity](https://antigravity.google/docs/cli/conversations/), whose app can also leave the files alone |
-| Go on until something is true | `run --until`, `/goal` | [Claude Code](https://code.claude.com/docs/en/goal.md), [Antigravity](https://antigravity.google/docs/commands/goal/) |
-| Several agents on one task | `--split`, `--part`, `--script`. The one that leads puts their work together, and they do not talk with each other. The terminal and the page of the run show what each one does and costs | [Claude Code](https://code.claude.com/docs/en/agent-teams.md), where they do, [Hermes](https://hermesagent.com/docs/user-guide/features/delegation), and [Antigravity](https://antigravity.google/docs/swarm/), where they do too |
-| Work by the clock | `cron task`, and `cron command` for one command without a model ([CRON](guides/CRON.md)). The computer has to be awake | [Claude Code](https://code.claude.com/docs/en/scheduled-tasks.md), [Codex](https://learn.chatgpt.com/docs/automations.md), [Hermes](https://hermesagent.com/docs/user-guide/features/cron), [Antigravity](https://antigravity.google/docs/commands/automation/) |
+| Go on until something is true | `run --until`, `/until`. What is missing goes back to the model three times at most, and then the task ends as failed | [Claude Code](https://code.claude.com/docs/en/goal.md), [Antigravity](https://antigravity.google/docs/commands/goal/), without a limit of rounds |
+| A goal beside every task of a conversation | `/goal`, `run --goal`. Nothing begins by itself because of it | [Codex](https://learn.chatgpt.com/docs/developer-commands.md) |
+| Several agents on one task | `--split`, `--part`, `--script`. The one that leads puts their work together, and they do not talk with each other. The terminal shows what each one does, and the page of the run also what it costs | [Claude Code](https://code.claude.com/docs/en/agent-teams.md), where they do, [Hermes](https://hermesagent.com/docs/user-guide/features/delegation), and [Antigravity](https://antigravity.google/docs/swarm/), where they do too |
+| Work by the clock | `cron task`, and `cron command` for one command without a model ([CRON](guides/CRON.md)). They need `daemon start`, and a computer that is awake | [Claude Code](https://code.claude.com/docs/en/scheduled-tasks.md), [Codex](https://learn.chatgpt.com/docs/automations.md), [Hermes](https://hermesagent.com/docs/user-guide/features/cron), [Antigravity](https://antigravity.google/docs/commands/automation/) |
 | A second look at changes | `check-changes`, also for a stack of branches; a file for GitHub and GitLab ([CI](guides/CI.md)) | [Claude Code](https://code.claude.com/docs/en/code-review-local.md), [Codex](https://learn.chatgpt.com/docs/developer-commands.md) |
-| One model plans, another one works | `orchestration.planned`, off until you switch it on | [Antigravity](https://antigravity.google/docs/models/), with models of Google and of Anthropic |
+| One model plans, another one works | `run --plan-first` or `--plan-with MODEL` for one task, `orchestration.planned` for all, off until you switch it on | [Antigravity](https://antigravity.google/docs/models/), with models of Google and of Anthropic |
 | A question beside the task | `/aside`, out of the conversation alone | [Antigravity](https://antigravity.google/docs/commands/btw/), which also looks into the files |
 | A formatter after each edit | `config/formatters.json` | [OpenCode](https://opencode.ai/docs/formatters) |
 
@@ -111,7 +122,7 @@ others is here. It says nothing about how good it is, and for how long the other
 | Questions before something happens | four modes, rules for commands, files and servers, and a yes that counts from now on ("always") ([SECURITY](../SECURITY.md)) | [Claude Code](https://code.claude.com/docs/en/permissions.md), [OpenCode](https://opencode.ai/docs/permissions), [Gemini CLI](https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/policy-engine.md). Pi [does not ask before each call](https://raw.githubusercontent.com/earendil-works/pi/main/packages/coding-agent/docs/security.md). Antigravity has [rules](https://antigravity.google/docs/permissions/) for commands, files, addresses and servers, and a preset that asks nothing |
 | A rule about one value of a tool of a server | `[[tool]]` in the rules, for exact texts and no patterns ([CLI](guides/CLI.md#a-task)) | [Claude Code](https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md), since 2.1.352 |
 | A sandbox for commands | on from the first run, without any network. Tried on macOS only | Codex has it [on by default, for three systems](https://learn.chatgpt.com/docs/agent-approvals-security.md). In Claude Code [you turn it on](https://code.claude.com/docs/en/sandboxing.md). Pi leaves it to [a container](https://raw.githubusercontent.com/earendil-works/pi/main/packages/coding-agent/docs/containerization.md). Antigravity has it [on by default in its app, for three systems](https://antigravity.google/docs/sandbox/), and it can open the network for chosen addresses |
-| A model answers the questions | `trust.auto_review`, off until you switch it on | [Codex](https://github.com/openai/codex/releases/tag/rust-v0.180.0), [Claude Code](https://code.claude.com/docs/en/permission-modes.md), [Antigravity](https://antigravity.google/docs/cli/modes/), on by default at the command line for personal accounts, where its sandbox works |
+| A model answers the questions | `trust.auto_review`, off until you switch it on | [Codex](https://github.com/openai/codex/releases/tag/rust-v0.180.0), [Claude Code](https://code.claude.com/docs/en/permission-modes.md), [Antigravity](https://antigravity.google/docs/cli/modes/), on by default at the command line for personal accounts, where its sandbox works. Its page does not say what does the looking |
 | A new folder is asked about | once, before its tests or servers would start | [Gemini CLI](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/trusted-folders.md), [Pi](https://raw.githubusercontent.com/earendil-works/pi/main/packages/coding-agent/docs/security.md), [Antigravity](https://antigravity.google/docs/workspace-trust/) |
 | What the maker hears of your use | nothing is sent | [Antigravity](https://antigravity.google/docs/settings/) has a switch for it |
 | Keys stay out of what a model reads | the kernel keeps them, and takes them out of outputs and records | [Crush](https://github.com/charmbracelet/crush/releases/tag/v1.1.0), which also writes them back into files |
@@ -131,7 +142,7 @@ others is here. It says nothing about how good it is, and for how long the other
 | How far a long call to a server is | on the screen, in the output and on the page | [Codex](https://github.com/openai/codex/releases/tag/rust-v0.180.0) |
 | A workflow that you show once | `learn show`: you change the steps and say yes to the text. It records the screen of a Mac when you allow that, and nobody has tried this on a real screen | [Codex](https://learn.chatgpt.com/docs/extend/record-and-replay.md) |
 | A short question to a stronger model | `advisor`, at most three times in a run | [Claude Code](https://code.claude.com/docs/en/advisor.md) |
-| Several calls in one script | `tools.code_mode`, off until you switch it on | [Claude Code](https://code.claude.com/docs/en/code-mode.md), as an experiment |
+| Several calls in one script | `tools.code_mode`, off until you switch it on, and then only for a model whose [profile](guides/CLI.md#profiles) allows it | [Claude Code](https://code.claude.com/docs/en/code-mode.md), as an experiment |
 | Definitions, references, errors after an edit | an index of its own, and language servers that you have | [Claude Code](https://code.claude.com/docs/en/plugins/code-intelligence.md), [Hermes](https://hermesagent.com/docs/user-guide/features/lsp) |
 | A map of the whole project in each request | not here: the index answers when it is asked | [Aider](https://aider.chat/docs/repomap.html) |
 
@@ -148,9 +159,9 @@ others is here. It says nothing about how good it is, and for how long the other
 | Page in the browser | the Studio, on this computer only ([STUDIO](guides/STUDIO.md)) | [OpenCode](https://opencode.ai/docs/cli/web), [Antigravity](https://antigravity.google/docs/cli/hub/) |
 | Desktop app | for macOS, built by you and not signed. `app SESSION` opens it at a conversation ([DESKTOP](guides/DESKTOP.md)) | [Claude Code](https://code.claude.com/docs/en/desktop.md), [Codex](https://learn.chatgpt.com/docs/app.md), [Hermes](https://hermesagent.com/docs/user-guide/desktop), [Antigravity](https://antigravity.google/docs/overview/) |
 | Inside an editor | over the Agent Client Protocol, with the open file, also when it is not saved | [OpenCode](https://opencode.ai/docs/cli/acp), [Crush](https://github.com/charmbracelet/crush/releases/tag/v1.2.0), [Antigravity](https://antigravity.google/docs/ide/extensions/acp/) |
-| Your voice | a program on this computer hears you, and you send the text yourself ([VOICE](guides/VOICE.md)) | [Claude Code](https://code.claude.com/docs/en/voice-dictation.md), [Antigravity](https://antigravity.google/docs/voice-mode/) |
-| Sound as something to read | `read` and `@` give the words in a WAV, MP3, M4A or Ogg file, as a program on this computer hears them ([CLI](guides/CLI.md#sound-files)) | [OpenCode](https://github.com/anomalyco/opencode/releases/tag/v2.4.6), with the models of Google |
-| Docker or another computer | places that you set up once ([BACKENDS](guides/BACKENDS.md)) | [Hermes](https://hermesagent.com/docs/user-guide/docker) |
+| Your voice | a program on this computer hears you, once you have set one up, and you send the text yourself ([VOICE](guides/VOICE.md)) | [Claude Code](https://code.claude.com/docs/en/voice-dictation.md), [Antigravity](https://antigravity.google/docs/voice-mode/) |
+| Sound as something to read | `read` and `@` give the words in a WAV, MP3, M4A or Ogg file, as the same program hears them ([CLI](guides/CLI.md#sound-files)) | [OpenCode](https://github.com/anomalyco/opencode/releases/tag/v2.4.6), with the models of Google |
+| Docker or another computer | places that you set up once, off until you switch them on. You are asked about every single command there ([BACKENDS](guides/BACKENDS.md)) | [Hermes](https://hermesagent.com/docs/user-guide/docker) |
 | For other programs | a local API like the one of OpenAI, and signed webhooks ([GATEWAYS](guides/GATEWAYS.md)). Two small clients, not on npm or PyPI | [Hermes](https://hermesagent.com/docs/user-guide/features/api-server), [Codex](https://learn.chatgpt.com/docs/app-server.md), [Antigravity](https://antigravity.google/docs/sdk/overview/), with a Python package on PyPI |
 
 ### What it did, and what it cost
@@ -169,6 +180,7 @@ program gets around your yes.
 
 - Work in the cloud, links that share a conversation, and voices or pictures from a paid service.
 - Your own browser with your accounts in it, and control of the whole screen.
+- The network for a command of a run on this computer ([above](#what-the-others-do-better)).
 - A plan for people used as an interface for programs. The provider decides about that, not a program.
 - A switch that turns every question off, and code of a stranger inside of the screen on which you say yes. So a server of tools cannot bring a page of its own.
 - Agents of one task that talk with each other. The one that leads hears each of them, so that you can read later why something was done.
@@ -180,6 +192,9 @@ program gets around your yes.
 Nothing in this list is against a rule of this project. It is not built.
 
 - **Bedrock, Vertex and Foundry**, acting on a page in the browser, and the newest revision of MCP: all of them stand above.
+- **One more try after the automatic review has said no.** Codex has [`/approve`](https://learn.chatgpt.com/docs/developer-commands.md) for that.
+- **A stop from the phone.** Its page reads, answers, writes and speaks, and has no way to end a run. That is for the terminal and for the page of this
+  computer.
 - **An image for Docker** with the program in it. Hermes [has one](https://hermesagent.com/docs/user-guide/docker).
 - **Video as something to read.** OpenCode [reads it](https://github.com/anomalyco/opencode/releases/tag/v2.4.6) with the models of Google.
 - **Small things that Antigravity has:** [changing a command](https://antigravity.google/docs/cli/reference/) before you say yes to it, input for a [command
@@ -207,6 +222,11 @@ were left out. Each feature became a row. A row counts as "here" only when it ha
 The tests of all rows of that day were seen green on 2026-12-28. On 2026-12-29 those of the new and the changed rows were run again, and for the others we
 looked that they are still there. Where a row needs a model, it was a played one. We counted the rows ourselves, and left out what Sisyphus has and the pages
 of the other program did not name. The list of rows is not in the repository.
+
+**The first count was too kind.** It said 539 here and 111 in part. In the evening of 2026-12-29 a second reader held 80 rows, drawn by chance, against the
+source, the help texts and the tests. Ten were wrong: seven said "here" where a part was missing, and three named the wrong way to it. So every row that said
+"here" or "in part" was read once more, and "here" now needs everything that the row names. That lowered 55 rows and raised two, and one more is left out on
+purpose. The second reader ran nothing for that. A third one may find more.
 
 The names belong to their owners, and none of them has anything to do with this project. Something wrong or old here is a mistake to be reported
 like any other ([CONTRIBUTING](../CONTRIBUTING.md)).

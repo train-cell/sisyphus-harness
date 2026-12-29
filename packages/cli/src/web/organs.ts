@@ -22,6 +22,7 @@ import { setAsideFor, trialText, waitsForTrial } from "../history/trial.ts";
 import { wordsIn } from "../history/words.ts";
 import type { Io } from "../io.ts";
 import type { KernelDoor } from "../kernel.ts";
+import { missingParts, missingText } from "../parts/missing.ts";
 import { CASE_OF_A_PLUGIN } from "../plugins/add-gate.ts";
 import { isRule, NOTHING, refusal, whyItStays } from "../plugins/commands.ts";
 import type { Plugin, Reviewed } from "../plugins/engine.ts";
@@ -89,7 +90,15 @@ export async function organsViewOf(
     pluginWords(language),
     await cameBack(system),
   );
-  return { ...view, coming: await comingIn(system, language) };
+  const missing = (await missingParts(system, appHome)).map((one) => ({
+    code: "part_missing",
+    text: missingText(one, language),
+  }));
+  return {
+    ...view,
+    problems: [...view.problems, ...missing],
+    coming: await comingIn(system, language),
+  };
 }
 
 /** The plugins that wait for their trial: what a person has added, and the tools that the harness has made. */

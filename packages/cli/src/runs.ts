@@ -132,6 +132,17 @@ export async function findRun(
   return only?.run_id ?? (await kernel.call("run.get", { run_id: typed })).run_id;
 }
 
+/** What a person means by an ID that they have typed: the one that is called so, or else all that begin with it. More than one is no answer. */
+export function meantBy<One extends { readonly session_id: string }>(
+  all: readonly One[],
+  typed: string,
+): readonly One[] {
+  const whole = all.find(({ session_id }) => session_id === typed);
+  return whole === undefined
+    ? all.filter(({ session_id }) => session_id.startsWith(typed))
+    : [whole];
+}
+
 /** The newest runs in which the harness has tried a lesson for itself. They are no task of the person, and what they used is of no task. */
 export async function lessonTries(
   kernel: Pick<KernelClient, "call">,
