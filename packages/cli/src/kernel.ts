@@ -29,6 +29,10 @@ const PLACES = [
 export const KERNEL_BUILD = "(source scripts/env.sh && cargo build --locked --release --workspace)";
 const NO_KERNEL = `the kernel is not there. In a checkout build it with: ${KERNEL_BUILD}. ${BRAND.command} doctor says more`;
 
+/** The terminal of a demo names the kernel of it, and that name goes with the demo. */
+const GONE =
+  "This terminal names another one (HARNESS_KERNEL_BIN). If that was the one of a demo, the demo is over: open a new terminal";
+
 export function kernelBinary(env: Env): string | null {
   const given = env.HARNESS_KERNEL_BIN;
   if (given !== undefined && given !== "") return existsSync(given) ? given : null;
@@ -37,8 +41,9 @@ export function kernelBinary(env: Env): string | null {
 
 export function neededKernel(env: Env): string {
   const binary = kernelBinary(env);
-  if (binary === null) throw new NotAvailable(NO_KERNEL);
-  return binary;
+  if (binary !== null) return binary;
+  const isNamed = env.HARNESS_KERNEL_BIN !== undefined && env.HARNESS_KERNEL_BIN !== "";
+  throw new NotAvailable(isNamed ? `${NO_KERNEL}. ${GONE}` : NO_KERNEL);
 }
 
 export class KernelDoor {
