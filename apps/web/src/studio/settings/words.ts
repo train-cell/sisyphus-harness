@@ -1001,7 +1001,7 @@ export const useSettingsWords = wordsOf(
       switches: "Switches",
       hear: "Understand voice notes",
       hearAbout:
-        "A voice note of your phone or of WhatsApp becomes words. Off, you are asked to write.",
+        "A voice note of your phone or of WhatsApp becomes words, and so does a sound file that a task reads. Off, you are asked to write.",
       speak: "Read answers aloud",
       speakAbout:
         "An answer becomes sound when you press for it, and in WhatsApp when you have sent a voice note.",
@@ -2257,7 +2257,7 @@ export const useSettingsWords = wordsOf(
       switches: "Διακόπτες",
       hear: "Να καταλαβαίνει ηχητικά μηνύματα",
       hearAbout:
-        "Ένα ηχητικό μήνυμα από το τηλέφωνο ή από το WhatsApp γίνεται λέξεις. Όσο είναι κλειστό, σου ζητά να γράψεις.",
+        "Ένα ηχητικό μήνυμα από το τηλέφωνο ή από το WhatsApp γίνεται λέξεις, και το ίδιο ένα αρχείο ήχου που διαβάζει μια εργασία. Όσο είναι κλειστό, σου ζητά να γράψεις.",
       speak: "Να διαβάζει δυνατά τις απαντήσεις",
       speakAbout:
         "Μια απάντηση γίνεται ήχος όταν το πατήσεις, και στο WhatsApp όταν έχεις στείλει ηχητικό μήνυμα.",

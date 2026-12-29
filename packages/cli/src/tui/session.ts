@@ -10,6 +10,7 @@ import type { Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { languageOf } from "../history/language.ts";
+import type { KernelDoor } from "../kernel.ts";
 import { readNames } from "../names.ts";
 import { shortId } from "../runs.ts";
 import { colorsOf } from "../show/palette.ts";
@@ -25,6 +26,7 @@ import {
 } from "./line-command.ts";
 import { noticeOf } from "./notice.ts";
 import { edited } from "./own-editor.ts";
+import { askTerminal, type PictureTerminal } from "./picture/ask.ts";
 import { changesOf, colorChanges } from "./reload.ts";
 import {
   linksOn,
@@ -34,7 +36,7 @@ import {
   type TerminalSettings,
 } from "./settings.ts";
 import { readTheme } from "./theme-files.ts";
-import { View } from "./view.ts";
+import { type Draws, View } from "./view.ts";
 
 /** So long a task that is stopped may take for its record before the program ends without it. */
 const PATIENCE_MS = 10_000;
@@ -76,7 +78,15 @@ export async function openInterface(invocation: Invocation): Promise<ExitCode> {
   // A link is a sequence of signs, and here nothing but words is written.
   view.links = !isPlain && linksOn(terminal.links, io.env);
   let own = await readLineCommand(kernel.appHome);
-  const front = await (isPlain ? plainOf : screenOf)(invocation, preferences, terminal, view, end);
+  const over = new AbortController();
+  const front = await (isPlain ? plainOf : screenOf)(
+    invocation,
+    preferences,
+    terminal,
+    view,
+    end,
+    over.signal,
+  );
   const desk = new Desk({
     io,
     kernel,
@@ -173,6 +183,7 @@ export async function openInterface(invocation: Invocation): Promise<ExitCode> {
     return await close(invocation, desk, ending, isHurried);
   } finally {
     front.stop();
+    over.abort();
     await asks?.stop();
     // What was written to a terminal that has gone fails only now.
     await new Promise((done) => setImmediate(done));
@@ -195,6 +206,8 @@ type Opens = (
   own: TerminalSettings,
   view: View,
   end: (ending: End) => void,
+  /** The interface is closed, and nothing is made ready for it any more. */
+  over: AbortSignal,
 ) => Promise<Surface>;
 
 const plainOf: Opens = async ({ io, given }, _preferences, _own, view, end) => {
@@ -204,11 +217,19 @@ const plainOf: Opens = async ({ io, given }, _preferences, _own, view, end) => {
   return new Plain({ stdin: io.stdin, write, view, isReader: given.reader, onLeave });
 };
 
-const screenOf: Opens = async ({ io }, preferences, own, view, end) => {
-  const [{ Screen }, { ProcessTerminal }] = await Promise.all([
+const screenOf: Opens = async ({ io, kernel }, preferences, own, view, end, over) => {
+  const [{ Screen }, library, draws] = await Promise.all([
     import("./screen/screen.ts"),
     import("@earendil-works/pi-tui"),
+    own.pictures ? askTerminal(io) : null,
   ]);
+  const { ProcessTerminal, setCapabilityOverrides, setCellDimensions } = library;
+  // The library goes by the names in the environment. Here the answer of the terminal counts.
+  setCapabilityOverrides({ images: draws?.way === "kitty" ? "kitty" : null });
+  if (draws !== null) {
+    setCellDimensions(draws.cell);
+    view.draws = drawsOn(draws, kernel, over);
+  }
   return new Screen({
     terminal: new ProcessTerminal(),
     view,
@@ -222,6 +243,19 @@ const screenOf: Opens = async ({ io }, preferences, own, view, end) => {
     onCrash: (error) => end({ why: "broken", error }),
   });
 };
+
+/** What makes the pictures is read only when there is one. */
+function drawsOn(to: PictureTerminal, kernel: KernelDoor, over: AbortSignal): Draws {
+  let made: Promise<Draws> | null = null;
+  const gallery = () => {
+    made ??= import("./picture/gallery.ts").then(({ Gallery }) => new Gallery(to, kernel, over));
+    return made;
+  };
+  return {
+    ofMessage: async (runId, handles) => (await gallery()).ofMessage(runId, handles),
+    ofFiles: async (root, files) => (await gallery()).ofFiles(root, files),
+  };
+}
 
 /** Stops the whole group, as the terminal does it for any other program. The shell's `fg` lets it go on. */
 function suspend(again: () => void): void {

@@ -24,6 +24,7 @@ _READS: Final[dict[Form, tuple[str, str]]] = {
     "wav": ("wav", "pcm_u8,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_f64le"),
     "ogg": ("ogg", "opus,libopus"),
     "m4a": ("mov", "aac,aac_at,alac,alac_at"),
+    "mp3": ("mp3", "mp3,mp3float,mp3_at"),
 }
 # Some recorders put a short silence around the sound that they do not count.
 _SPARE: Final = 0.5

@@ -4,7 +4,10 @@ import type { ContractTypes } from "@harness/protocol";
 type FeatureFlag = ContractTypes["FeatureFlag"];
 
 export const VOICE_FLAGS = {
-  hear: { flag_id: "voice.hear", what: "Turns a voice note into a request with a local program" },
+  hear: {
+    flag_id: "voice.hear",
+    what: "Turns a voice note into a request, and a sound file into words for `read`, with a local program",
+  },
   speak: { flag_id: "voice.speak", what: "Also gives an answer as sound, with a local voice" },
 } as const satisfies Record<string, { readonly flag_id: string; readonly what: string }>;
 
