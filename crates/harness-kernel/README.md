@@ -197,7 +197,7 @@ Registered now, by namespace (205 methods):
 - `jobs.*` (M1.8): `start` (system only, a command that goes on after its turn), `list`, `read`, `stop` (owner or system).
 - `tokenizer.*` (system only): `count`, `calibrate_drift`, `compress_tool_output`, `discover_local`, `list_profiles`, `tokenize_search`; for the worker of the run `weigh_request`.
 - `mcp.*` (M8.2): `sign_in`, `sign_out` (both owner only), `sign_ins`, and for the worker of the run `open_request`, `read_answer`: a message to a server of tools with the token or a key of the owner, which stays in the kernel; `open_program` (system only): the program of such a server, with a key in its environment
-- `provider.*`: for the worker of the run `open_request`, `read_answer`: a request to a model with the key of the owner, which stays in the kernel, and `has_begun` for one that the run has sent itself; `now` (owner and system): how many requests each provider has.
+- `provider.*`: for the worker of the run `open_request`, `read_answer`: a request to a model with the key of the owner, which stays in the kernel (of several keys the one that the run names), and `has_begun` for one that the run has sent itself; `now` (owner and system): how many requests each provider has.
 - `ledger.*` (system only, but the owner may also call `session_search`, `get_entry`, `organ_accounts` and `organ_usage`): `session_create`, `session_get`, `session_list`, `session_update`, `session_search`,
   `fork_session`, `record_telemetry`, `query_telemetry`, `query_gaps`, `observe`, `keep_findings`, `write_span`, `query_trace`, `list_traces`,
   `save_turn_snapshot`, `get_turn_snapshots`, `session_turns`, `append_stream_event`, `replay_stream_events`, `outbox_enqueue`, `outbox_pending`,

@@ -50,6 +50,9 @@ struct Ask {
     path: String,
     #[serde(default)]
     body: Value,
+    /// The name of one of the keys that the owner has given this provider. Nothing: the first one.
+    #[serde(default)]
+    key_name: Option<String>,
 }
 
 /// `provider.open_request`: sends a request to a provider of the owner, when the contract of the run allows it and budget was reserved for
@@ -80,6 +83,9 @@ pub fn open_request(context: &Context<'_>, params: &Value) -> Result<Value, Kern
     if privacy.local_only && !granted.is_local {
         return Err(refused("this run stays on this computer"));
     }
+    let granted = granted
+        .with_key(ask.key_name.as_deref())
+        .ok_or_else(|| refused("your settings give this provider no key of this name"))?;
     has_price(&granted, &ask.body)?;
     let entry_id = ask.entry_id.ok_or_else(|| {
         KernelError::new(
@@ -116,6 +122,7 @@ pub fn open_request(context: &Context<'_>, params: &Value) -> Result<Value, Kern
                 lease_epoch: lease.lease_epoch,
                 provider_id: &ask.provider,
                 model_id: model,
+                key: granted.grant.secret.as_ref().map(SecretName::as_str),
             },
         )?;
         // From here on it is one of the kernel, also when the run has said that it sends it itself.

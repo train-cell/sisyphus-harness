@@ -616,7 +616,7 @@ cannot name an address. Appendix B has no method for this, so M2.1 adds two, bot
 |---|---|
 | `provider.has_begun` | The first word of a request is there that the run has sent itself, to a server on this computer that wants no key. The kernel hears of such a request with `tokenizer.weigh_request`, and `guards.settle` ends it, or the end of the run, or the loss of its worker. Without this call it counts as one that waits. Appendix B has no method for it |
 | `provider.now` | How many requests each provider has now (`open`), and how many of them wait for the first piece of their answer (`waiting`): they stand behind others in front of the server, or the model still reads. For the owner and the system: names of providers and two numbers, no run and nothing of what was asked. A provider without a request is not there. Appendix B has no method for it; the monitor and `/metrics` of §14 and §15 need it |
-| `provider.open_request` | Checks the request and sends it. `entry_id` names the reservation of `guards.reserve` that pays for it (see below); without a good one it is refused (`ERR_NOT_RESERVED`). The contract of the run must name the provider, and a run that stays on this computer reaches only `127.0.0.1` or `[::1]`. A model elsewhere without a price is refused (`ERR_PRICE_UNKNOWN`), because nobody could keep a limit |
+| `provider.open_request` | Checks the request and sends it. `entry_id` names the reservation of `guards.reserve` that pays for it (see below); without a good one it is refused (`ERR_NOT_RESERVED`). The contract of the run must name the provider, and a run that stays on this computer reaches only `127.0.0.1` or `[::1]`. A model elsewhere without a price is refused (`ERR_PRICE_UNKNOWN`), because nobody could keep a limit. `key_name` names one of the keys that the owner has listed for this provider (`keys` in `config/models.json`), and any other name is refused before the reservation is used. Without it the first one goes along |
 | `provider.read_answer` | The next part of the answer, at most 1 MiB, after at most `wait_ms` (30 seconds at most). What was taken once is gone. With `stop` the request ends now. At the end `failed` says what went wrong, or `most_micro_usd` says what the request can have cost at most, in millionths of a dollar |
 
 - **What is checked** by the broker of `harness-trust` before anything is sent: the whole address letter by letter, the model, the members of
@@ -628,6 +628,10 @@ cannot name an address. Appendix B has no method for this, so M2.1 adds two, bot
   before the request leaves, in one write, so of two callers one gets it. A change of the lease and a start of the kernel close
   every open reservation, so none pays a second time after a crash. A repeat is a new attempt with a reservation of its own, and so is
   a list of models, which costs nothing. A request that finds no free place (`ERR_PAUSED`) has not used its reservation.
+- **Several keys** (D243). The run says which name of the list a request takes, because it is the one that reads what the provider answers. The kernel
+  reads the list again for each request, sends this one key, and writes its name beside the reservation in the same write (`key_name`, migration 26).
+  Money and use stay those of the provider, so a second key gives no second budget. Which one takes over is no question of safety: every key of the
+  list may go to this address and to no other.
 - **How heavy a request is.** For money the kernel takes every letter of the body for a token and adds what a provider can add by itself. That
   is several times what the input will really cost, and it is no guess that a strange text could pass. For tokens it takes a third of
   the bytes and everything that may be written. Both sides work this out from the same body (`packages/runtime/src/providers/weight.ts` and
@@ -1056,7 +1060,7 @@ Appendix A has a table for the choice of a model, and Appendix B no method for i
 
 | Method | What it does |
 |---|---|
-| `guards.owner_budget` | What all runs have used today and in this month, the limits of the owner, and whether they would let a call of this size through now. It belongs to no run and reserves nothing: whoever chooses a model asks it before there is a run |
+| `guards.owner_budget` | What all runs have used today and in this month, the limits of the owner, and whether they would let a call of this size through now. It belongs to no run and reserves nothing: whoever chooses a model asks it before there is a run. `keys` counts the requests of this month by the name of the stored key that went with them |
 | `route.record` | The runtime keeps a decision (`RouteDecision`), once for each step of a run and before the work. The same decision again gives the stored one, and another one for the same step is a conflict. It is refused when one of its eligible routes leaves the contract of the run (a model far away for a run that stays here, a provider that the contract does not name), when it calls a model one of this computer whose provider `config/models.json` has on another one, when it chooses or shadows a route that was not eligible, when it says itself what was used, and when the run has ended |
 | `route.list` | Decisions with what became of them, the newest first, or those of one run: the state of the run, whether a check of it passed, its time, and what its attempts and those of its helpers were charged. A caller that works for one project gets the decisions of that project |
 | `route.outcomes` | From the newest 2,000 decisions, for each model and kind of task: how many ended, how many of them with a passed check, what they cost and how long they took |

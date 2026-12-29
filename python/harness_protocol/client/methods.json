@@ -3189,6 +3189,23 @@
                 }
               }
             }
+          },
+          "keys": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "provider_id": {
+                  "t": "str"
+                },
+                "key": {
+                  "t": "str"
+                },
+                "requests": {
+                  "t": "int"
+                }
+              }
+            }
           }
         }
       }
@@ -11931,6 +11948,12 @@
             "t": "optional",
             "of": {
               "t": "json"
+            }
+          },
+          "key_name": {
+            "t": "optional",
+            "of": {
+              "t": "str"
             }
           }
         }

@@ -194,6 +194,8 @@ pub fn weigh_request(context: &Context<'_>, params: &Value) -> Result<Value, Ker
         lease_epoch: lease.lease_epoch,
         provider_id: &ask.provider,
         model_id: Some(&ask.model_id),
+        // Which key it takes has no part in whether it is still unsent.
+        key: None,
     };
     let whose = (lease.run_id.as_str(), lease.lease_epoch);
     let flights = &context.app.flights;
