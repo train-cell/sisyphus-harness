@@ -117,7 +117,8 @@ The worst of these is the one about WhatsApp. The answers were tested with the f
 
 Whoever made this second look had written some of these parts before: the questions about a file on the page, on the phone and in another terminal, several keys of one provider
 with their page, and the repairs of the last column. Another reader, who had written none of them, has since read each of these commits beside its row and its tests. They do what the plan and
-the rows say, and no key and no word of a stranger gets where it should not. Six small things that were found so are repaired · `a3113aac6`.
+the rows say, and no key and no word of a stranger gets where it should not. Six small things that were found so are repaired · `a3113aac6`. So is a seventh: `evolve go-on`
+let the harness try changes again and asked nothing, also where no person sat. It wants a yes or `--yes` now, as its neighbours do · `8ca1aaf94`.
 
 ## Found by hand the same day
 
@@ -155,10 +156,9 @@ there, and no text named them · `de2b3cec4`.
 
 ## What is still open
 
-The open cases of the section above and of `docs/VERIFICATION.md` belong here too. These are the ones of the two looks. The last two were found by the reader of the second look, and the four before them in the nine chunks.
+The open cases of the section above and of `docs/VERIFICATION.md` belong here too. These are the ones of the two looks. The last one was found by the reader of the second look, and the four before it in the nine chunks.
 
-None of the following loses work. One of them does without a yes what should ask for one: `evolve go-on`, the last row. It lets the harness try changes again within the limits that stand. It puts none
-of them into use itself; only where the person has switched on `evolve auto` does a harmless one that passed every test come into use without a question. No other one allows something that needs a yes.
+None of the following loses work, and none of them allows something that needs a yes.
 
 | What a person notices | Why it stays |
 | --- | --- |
@@ -176,7 +176,6 @@ of them into use itself; only where the person has switched on `evolve auto` doe
 | A skill that the distillation has found lies in a folder, and the person has to carry it into a project by hand | No command brings `proposal.json` to the gate. It needs one that hands it over with its origin |
 | Nobody can start one of the experiments E1 to E5 with a real model | The program knows played models only (`python/harness_experiments/run.py`). It needs a command with a budget and the yes of the person |
 | On the disk of a Mac `s.md` and `ſ.md` (the old long s) are one file, and the store takes them for two. The ring of a plugin does not change by it. This was read and not tried | `fold_key` (`crates/harness-store/src/names.rs`, Ring 0) writes small letters and does not fold further. It needs the folding of the disk |
-| `evolve go-on` lets the harness try changes again and asks nothing, also where no person sits | Other commands of this kind want a yes or `--yes`. It needs the same question |
 
 ## What nobody has looked at
 
