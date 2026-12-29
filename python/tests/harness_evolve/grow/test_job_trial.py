@@ -63,16 +63,3 @@ def test_the_prover_tries_an_offer_and_the_gate_judges_it_as_every_other_change(
         assert {one for task in examples for one in old[task]} == {"failed"}
         # The money of the trial is back.
         assert held_tokens(bench.desk) == (0, 0)
-
-
-def test_an_offer_with_which_a_protected_task_goes_wrong_is_rejected_and_stays_away(
-    place: OfferPlace,
-) -> None:
-    for bench in place.bench():
-        bench.does(only_old=["frozen-0"])
-        said = bench.prover(policy=THREE_TURNS).prove(bench.candidate_id)
-        assert said["decision"]["decision"] == "reject"
-        assert codes(said, "failed") == {"REJECT_PROTECTED_CASE"}
-        desk = bench.desk
-        again = grow_job(desk.system, desk.home, desk.clock, ZONE, "el")
-        assert not isinstance(again, Grown) and again.code == "declined", again

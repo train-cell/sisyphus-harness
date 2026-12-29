@@ -18,6 +18,7 @@ import { taskWordsOf } from "../../src/work/job-words.ts";
 import { lowerOf, mustFit } from "../../src/work/offered-job.ts";
 import type { KnownModel } from "../../src/work/provider.ts";
 import { Changes } from "../support/changes.ts";
+import { signedIn, startPage, stopPages } from "../support/web-page.ts";
 import { Workshop } from "../support/workshop.ts";
 import { candidatesOf, growing, mornings, observed } from "./played.ts";
 
@@ -41,7 +42,10 @@ beforeAll(async () => {
   await growing(shop);
   greek = { env: { ...shop.env, LANG: "el_GR.UTF-8" } };
 });
-afterAll(() => shop.close());
+afterAll(async () => {
+  await stopPages();
+  await shop.close();
+});
 
 const jobs = async (): Promise<Job[]> =>
   (await shop.at.owner.call("cron.list", { limit: 50, cursor: null })).items as Job[];
@@ -86,6 +90,14 @@ describe("a job for what the person asks for each morning", () => {
     expect(proposal.authors).toEqual([]);
     part = artifact_id;
     folder = join(shop.at.home, "store", "artifacts", part, "versions", candidate_sha256);
+
+    // The Studio has it too: the page of what was learned with the words of the change, and the page of the plugins as one that waits.
+    const ask = await signedIn(await startPage(shop));
+    const page = async (path: string) => JSON.stringify(await (await ask(path)).json());
+    const learned = await page("/api/v1/evolve/queue");
+    for (const words of [GOAL, "στις 09:00", "δεύτερο ναι"]) expect(learned).toContain(words);
+    const plugins = await page("/api/v1/organs?language=el");
+    expect(plugins).toContain(`"organ_id":"${part}","candidate_id":"${candidate_id}"`);
 
     expect((await shop.cli(["cron", "--json"])).json()).toEqual([]);
     const early = await shop.cli(["cron", "task", "--offer", part, "--yes"], greek);
