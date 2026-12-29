@@ -214,7 +214,7 @@ describe("the words of the question", () => {
           rowsOf(question({ argv: ["ls"] }), { reason: "", scope: ["."], now: at, isClose }),
       },
       theme: (width) => themeOf({ width, colors: "none" }),
-      // stands in: a terminal that leaves 14 lines for the question.
+      // stands in: the height of a terminal, so that the box has more lines than room.
       room: () => 14,
       hasDraft: () => false,
     });

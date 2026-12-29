@@ -122,7 +122,7 @@ export const en = {
   statusLoading: "Loading",
   statusFailed: "This could not be read right now.",
   chatTitle: "Sessions",
-  chatEmpty: "No sessions yet.",
+  chatEmpty: "No sessions yet. Begin one on the computer, and go on with it here.",
   chatMessage: "Message",
   chatPlaceholder: "Write a message for the run",
   chatSend: "Send",
@@ -391,6 +391,7 @@ export const en = {
   speakBusy: "Another answer is being read. Wait until it ends.",
   speakFailed: "The voice does not work now. The answer stays as text.",
   checkSaid: (name: string, outcome: string) => `Check ${name}: ${outcome}`,
+  checkYours: "Whether it is right, only you can say",
   outcomes: {
     passed: "passed",
     failed: "failed",
@@ -553,7 +554,7 @@ export const el: Words = {
   statusLoading: "Φόρτωση",
   statusFailed: "Δεν μπορεί να διαβαστεί αυτή τη στιγμή.",
   chatTitle: "Συνεδρίες",
-  chatEmpty: "Δεν υπάρχουν ακόμη συνεδρίες.",
+  chatEmpty: "Δεν υπάρχουν ακόμη συνεδρίες. Ξεκίνα μία στον υπολογιστή και συνέχισέ την εδώ.",
   chatMessage: "Μήνυμα",
   chatPlaceholder: "Γράψε ένα μήνυμα για την εκτέλεση",
   chatSend: "Αποστολή",
@@ -823,6 +824,7 @@ export const el: Words = {
   speakBusy: "Διαβάζεται μια άλλη απάντηση. Περίμενε να τελειώσει.",
   speakFailed: "Η φωνή δεν δουλεύει τώρα. Η απάντηση μένει κείμενο.",
   checkSaid: (name: string, outcome: string) => `Έλεγχος ${name}: ${outcome}`,
+  checkYours: "Αν είναι σωστό, μόνο εσύ μπορείς να το πεις",
   outcomes: {
     passed: "πέρασε",
     failed: "απέτυχε",
