@@ -542,3 +542,14 @@ come again among four right versions, so that this way gets through in about 1 o
 and takes an error for no "no" there, except in Rust, where nobody can tell the two apart. Both are in order together. 13 breaks by hand, one of them
 unnoticed and with a test now. The runs of the stories B1 to B4 were judged before these two commits, G2 after them.
 
+**The Arena reads the end of a run again.** Since `1c15da13c` `run --json` names the limits that came near, and the reader of the Arena refuses every name
+that it does not know. So no attempt of ours could be read, and a trial of a change would have measured nothing. `ae5bf41f4` adds this one name. The
+orchestrator, who has not written it, has read it on 2026-12-29: in order, because every other unknown name is still refused. Two breaks by hand: without
+the name, `packages/cli/test/arena-reader.test.ts` (the real reader reads a real run) and the recordings turn red. With a reader that drops what it does
+not know, no test turned red; `3078cbc19` adds the one that does.
+
+**Which tests did not run, and why.** `54cb539cc` lets the end of a test run name each skipped test with its reason. The orchestrator has read it on
+2026-12-29 and found nothing against it. It was not in order all the same, and the breaks by hand for this page showed it: the setting took the names of
+the failed tests away from the same list. The exit code and the results that `scripts/check.sh` counts were right all the time. `c136e34d7` names both,
+with a test; two breaks by hand, both noticed. `2d33567cd` lets the check on a computer of GitHub build and start a kernel of a release, and no script of
+ours; two breaks by hand, both noticed. `c136e34d7`, `2d33567cd` and `3078cbc19` wait for their second reader.
