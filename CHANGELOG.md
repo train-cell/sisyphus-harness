@@ -64,7 +64,26 @@ Finished parts, each with its proof in [docs/EVIDENCE-LEDGER.md](docs/EVIDENCE-L
   tries a file of rules, `skills lock` keeps a skill as it is, and `servers` lists, adds and removes servers of tools.
 - **Providers:** the form of `/v1/responses`, levels of effort, a second name for a model, prices out of a list that you have fetched, and a proxy.
 - **For a report of a problem:** `report` writes one file, shows it first and sends it nowhere.
-- **Not reached by a command yet:** the voice program, which the WhatsApp channel, the phone page and the Studio use through `python -m harness_voice`, and the teaching of a small model. The README keeps the list.
+- **A change of files is shown before the yes, with every line.** You can answer it in the terminal where the task works, in another one, on the page, on your phone or in
+  WhatsApp. Several questions of one answer that are alike are one question, and one yes is used once.
+- **Rules about one value:** a rule can allow a tool of a server for one repository alone, and `rules check --call` shows which rule a call meets.
+- **Several keys for one provider:** at a limit the run takes the next key of your list and says so. It is no second budget.
+- **Servers of tools:** a sign-in in your browser, a stored key that no model and no file gets to see, and `servers import` for the entry of a registry that you have fetched.
+- **Plugins of others:** `plugin get` fetches one from an address after your yes, starts nothing of it, and shows it first. There is no public list of ours.
+- **What it learned:** a page of the Studio shows what changed, what waits for your yes, what was refused and why, and what it has cost.
+- **A repair of its own code:** from a checkout the harness can write one, a judge tries it, and you get a folder with a patch. Nothing of it is used before you merge it.
+- **The night:** with the lasting program at work it tries one change by itself when a weakness has shown up and a model was measured for it. It waits while a model that you have
+  loaded would have to leave the memory for it, as far as the model server says what is loaded.
+- **Jobs:** one that starts after an event, one that runs a single command and asks no model, three ready ones to begin with, and an offer when you ask for the same work at the
+  same time on three days or more. An offer becomes a job only with your yes.
+- **Speech in the terminal:** Ctrl-T hears you, `/speak` reads an answer aloud, and a task can read a sound file. You bring the voice program yourself.
+- **In the terminal:** a picture out of the clipboard, pictures and simple diagrams drawn where the terminal can, a list of the steps that the model keeps, helpers described in files,
+  a stronger model that plans while the usual one works, and a word for the command that you meant when a letter was wrong.
+- **Honest endings:** a run whose check is red is no success in any mode, a task that nobody answered and that changed nothing is not called one either, and work of a model on this
+  computer has "no price" and not $0.
+- **Repaired:** a project of a stranger could, on some Macs, start a program of its own before the first question, by a setting of git. A check that failed could end as "succeeded".
+  Both were in the state of 2026-12-27.
+- **Not a part of the command `sisyphus`:** the teaching of a small model. The README keeps the list.
 - **Papers:** a README with the state of every milestone, the picture of the project, the map of the architecture, and a guide for
   the review of the protected core.
 
