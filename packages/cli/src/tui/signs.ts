@@ -1,9 +1,5 @@
 /** Signs that a terminal obeys or that nobody sees, for texts of which the person has to see everything. */
-import { writtenInText } from "@harness/tools/text";
-import { pictured } from "../show/signs.ts";
-
-/** For names and texts: every such sign but the ones that pictures and some languages need. */
-export const asSigns = (text: string): string => writtenInText(text, pictured);
+export { asSigns } from "../show/signs.ts";
 
 /** No language writes more accents on one letter. A terminal draws them over the lines around it. */
 const ACCENTS = /(\p{M}{6})\p{M}+/gu;
