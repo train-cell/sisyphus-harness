@@ -147,22 +147,46 @@ def open_cases(system: KernelClient, clock: Clock) -> Overview:
 def tasks_of(system: KernelClient, clock: Clock, model_id: str) -> tuple[Occasion, ...]:
     """The real tasks of a model in the last 30 days, the oldest first. A task counts once, with
     the last run of it. What the observer has not read yet is not among them."""
+    return tuple(one.occasion for one in _ended(system, clock, model_id))
+
+
+def asked_by_a_person(system: KernelClient, clock: Clock) -> list[tuple[Occasion, ...]]:
+    """What a person has asked for in the last 30 days, and what ended well: together the tasks of
+    one project that were asked for in the same words, the oldest first. Only the first task of a
+    conversation is among them, because a later one can mean what was said before it."""
+    ended = _ended(system, clock)
+    first: dict[str, int] = {}
+    for one in ended:
+        first.setdefault(one.occasion.conversation, one.occasion.seq)
+    groups: dict[tuple[str | None, str], list[Occasion]] = {}
+    for one in ended:
+        task = one.occasion
+        is_first = first[task.conversation] == task.seq
+        if one.kind == "task_done" and one.origin == "user" and is_first:
+            groups.setdefault((task.project_id, task.request_of), []).append(task)
+    return [tuple(group) for group in groups.values()]
+
+
+def _ended(system: KernelClient, clock: Clock, model_id: str | None = None) -> list[_Task]:
+    """The real tasks of one model, or of all of them. Each counts once, with the last run of it."""
     since = clock.now() - WINDOW
-    found: dict[str, Occasion] = {}
+    found: dict[str, _Task] = {}
     for kind in ("task_done", "task_fail"):
         events, _ = recent(system, kind, utc_text(since))
         for event in events:
             facts = event["metadata"]
             is_ours = event["origin_id"] in REAL_WORK and isinstance(facts, dict)
-            if not is_ours or facts.get("form") != FORM or event["model_id"] != model_id:
+            if not is_ours or facts.get("form") != FORM:
+                continue
+            if model_id is not None and event["model_id"] != model_id:
                 continue
             task = _read(event)
             if task is None or task.occasion.ended_utc < utc_text(since):
                 continue
             known = found.get(task.occasion.task_id)
-            if known is None or known.seq < task.occasion.seq:
-                found[task.occasion.task_id] = task.occasion
-    return tuple(sorted(found.values(), key=lambda one: one.seq))
+            if known is None or known.occasion.seq < task.occasion.seq:
+                found[task.occasion.task_id] = task
+    return sorted(found.values(), key=lambda one: one.occasion.seq)
 
 
 def cases_in(events: Iterable[Json], since: datetime, *, is_cut: bool = False) -> Overview:
