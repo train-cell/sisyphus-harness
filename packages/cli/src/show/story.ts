@@ -169,6 +169,9 @@ export const PARTS: readonly (readonly [name: string, words: string])[] = [
   ["output_reserve", "kept free for the answer"],
 ];
 
+/** The numbers of a provider are smaller: these decide whether a request still fits, so they may not be too low. */
+const COUNTED = "Counted by the harness, and rather too high than too low.";
+
 export function contextText(context: TurnContext | null, look: Look): string {
   if (context === null) return look.quiet("What the model had before this turn was not kept.");
   const tokens = context.tokens as Readonly<Record<string, number>>;
@@ -183,6 +186,7 @@ export function contextText(context: TurnContext | null, look: Look): string {
   const hooks = context.hooks as unknown as readonly HookExecution[];
   return [
     look.strong("What the model had"),
+    look.quiet(wrapped(COUNTED, look.width)),
     table(rows, look.width),
     look.quiet(fit(`${count(context.messages, "message")} · ${place}`, look.width)),
     ...(hooks.length === 0 ? [] : [look.strong("Hooks that ran before it")]),

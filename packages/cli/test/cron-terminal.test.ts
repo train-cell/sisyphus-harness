@@ -98,6 +98,11 @@ describe("cron in the terminal", () => {
     expect(listed).toEqual([
       expect.objectContaining({ job_id: job.job_id, state: "ενεργή", next: expect.any(String) }),
     ]);
+    // A person reads the whole list in the language of the terminal, whatever language the job has.
+    const [english, inGreek] = [await run(["cron"]), await run(["cron"], { env: greek })];
+    expect(english.out).toMatch(/active.*χάπια\n.*every Monday at 09:00/u);
+    expect(english.out).not.toMatch(/ενεργή|κάθε/u);
+    expect(inGreek.out).toMatch(/ενεργή/u);
   });
 
   it("refuses a wish that cannot be kept, with the reason and a way on, and saves nothing", async () => {

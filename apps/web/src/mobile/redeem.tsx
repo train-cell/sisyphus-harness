@@ -23,6 +23,8 @@ export function Redeem({
 }) {
   const { words } = useLive();
   const trusted = useTrusted();
+  // Only the address of the home network pairs a phone, and it is always https. The one of this computer is not.
+  const isHere = location.protocol !== "https:";
   const wordsId = useId();
   const nameId = useId();
   const [typed, setTyped] = useState(brought ?? "");
@@ -72,7 +74,7 @@ export function Redeem({
           </State>
         ) : null}
         {brought !== null ? <State sign="ok">{words.broughtWords}</State> : null}
-        {window.isSecureContext ? null : <State sign="warn">{words.needsHttps}</State>}
+        {isHere ? <State sign="warn">{words.notHere}</State> : null}
         {trusted ? null : (
           <State sign="fail" role="alert">
             {words.untrusted}
@@ -117,7 +119,7 @@ export function Redeem({
             </State>
           ) : null}
           <div>
-            <button type="submit" className="primary" disabled={busy || !trusted}>
+            <button type="submit" className="primary" disabled={busy || !trusted || isHere}>
               {busy ? words.pairing : words.pair}
             </button>
           </div>

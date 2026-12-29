@@ -14,7 +14,6 @@ while [ $# -gt 0 ]; do
   shift
   [ $# -eq 0 ] || shift
 done
-names="${chunks[*]}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 main="$(dirname "$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)")"
 stage="$main/.worktrees/_merge"
@@ -32,9 +31,14 @@ for at in "${!chunks[@]}"; do
   [[ "$chunk" =~ $is_name ]] || fail "$chunk is not the name of a chunk or a gate"
   # `land.sh M4.3 M4.4` would land one of them, with the name of the other as its claim.
   [[ ! "${claims[$at]}" =~ $is_name ]] || fail "${claims[$at]} stands in the place of a claim of $chunk"
-  # A gate asks whether its chunks are done, so nothing may come after it.
-  [ -z "$is_gate" ] || fail "$is_gate must be the last one of its batch"
-  [[ "$chunk" != gate-* ]] || is_gate="$chunk"
+  # A gate asks whether its chunks are done, and those before it whether they have passed. So nothing
+  # comes after a gate but the next one (docs/DECISIONS.md, D314).
+  if [[ "$chunk" != gate-* ]]; then
+    [ -z "$is_gate" ] || fail "$is_gate must be the last one of its batch, or gates alone follow it"
+  else
+    [[ -z "$is_gate" || "$chunk" > "$is_gate" ]] || fail "$chunk comes before $is_gate"
+    is_gate="$chunk"
+  fi
 done
 [ -z "$(printf '%s\n' "${chunks[@]}" | sort | uniq -d)" ] || fail "one name stands there twice"
 mkdir -p "$main/.cache"
@@ -118,22 +122,24 @@ commit_records() {
 
 $trailer"
 }
+waiting=()
 for at in "${!chunks[@]}"; do
   chunk="${chunks[$at]}" claim="${claims[$at]}"
-  # A gate asks whether the records of its chunks are committed. They are still only on the stage.
-  if [ "$chunk" = "$is_gate" ] && [ "$at" -gt 0 ]; then
-    commit_records "${chunks[*]:0:$at}"
-    names="$chunk"
+  # A gate asks whether the records of all before it are committed. They are still only on the stage.
+  if [[ "$chunk" == gate-* ]] && [ "${#waiting[@]}" -gt 0 ]; then
+    commit_records "${waiting[*]}"
+    waiting=()
   fi
   python3.12 scripts/harness_dev/record.py "$chunk" --merge "${merges[$at]}" ${claim:+--claim "$claim"} ||
     fail "the result of $chunk could not be recorded"
   git add "docs/trace/$chunk.md"
+  waiting+=("$chunk")
 done
 python3.12 scripts/trace.py || fail "the trace is not complete"
 git add docs/EVIDENCE-LEDGER.md docs/HANDOFF.md
 rest="$(git status --porcelain | grep -v '^M  ' || true)"
 [ -z "$rest" ] || fail "the check left files behind: $rest"
-commit_records "$names"
+commit_records "${waiting[*]}"
 # The check took long. If somebody has left main meanwhile, the next command would move another branch.
 [ "$(git -C "$main" symbolic-ref --quiet --short HEAD)" = main ] || fail "the checkout $main is not on main any more"
 git -C "$main" merge -q --ff-only "$(git rev-parse HEAD)" || fail "main changed in the meantime"

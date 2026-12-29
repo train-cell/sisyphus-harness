@@ -196,7 +196,7 @@ export async function addFrom(
 
     const rows = await storedFlags(system);
     const asked = await askedIn(kernel.appHome, rows);
-    const said = { pin, license, rights: allowed, from };
+    const said = { pin, license, rights: allowed, from, language };
     // Only a tool pack says itself what it can do, in its own cases, so only of a tool pack a trial can show it. What a newer version of one puts
     // right the person has to name.
     const looked =

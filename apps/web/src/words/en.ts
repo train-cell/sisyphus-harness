@@ -339,6 +339,8 @@ export const en = {
   },
   asked: "Asks",
   askedHere: "The question stands with the evidence.",
+  askedOver:
+    "The run is over, and so is this question. Only the terminal of the run could answer it, and without one the answer was no.",
   askedElsewhere:
     "This question lives in the program that works on the run, so only a terminal in which it was started can answer it. Without one the answer was no.",
   gap: {

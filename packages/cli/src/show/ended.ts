@@ -41,6 +41,10 @@ const NEXT: Readonly<Record<string, Readonly<Record<Language, string>>>> = {
     en: `Go on where it stopped: ${C} run --continue "repair what the check found". How many times a failed check goes back to the model by itself, before a run ends: ${C} flags set runtime.check_repair NUMBER`,
     el: `Συνέχισε από εκεί που σταμάτησε: ${C} run --continue "διόρθωσε όσα βρήκε ο έλεγχος". Πόσες φορές γυρίζει μόνος του στο μοντέλο ένας έλεγχος που απέτυχε, πριν τελειώσει η εκτέλεση: ${C} flags set runtime.check_repair ΑΡΙΘΜΟΣ`,
   },
+  effect_unknown: {
+    en: `Nobody knows whether its last action has happened. Look at the place itself first: this run is over and is not resumed. Then go on in its conversation: ${C} run --continue "go on"`,
+    el: `Κανείς δεν ξέρει αν έγινε η τελευταία της ενέργεια. Κοίτα πρώτα εκεί που θα γινόταν: αυτή η εκτέλεση τελείωσε και δεν ξαναρχίζει. Μετά συνέχισε στη συνομιλία της: ${C} run --continue "συνέχισε"`,
+  },
   calls_refused: {
     en: `One call after the other was not allowed, by a rule or because nobody is here, so the run has ended before its last turn. After how many it ends: ${C} flags set run.refused_calls NUMBER`,
     el: `Η μία κλήση μετά την άλλη δεν επιτράπηκε, από κανόνα ή επειδή δεν είναι κανείς εδώ, γι' αυτό η εκτέλεση τελείωσε πριν από τον τελευταίο της γύρο. Μετά από πόσες τελειώνει: ${C} flags set run.refused_calls ΑΡΙΘΜΟΣ`,

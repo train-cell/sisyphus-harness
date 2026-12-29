@@ -369,19 +369,22 @@ def home_of(place: Path, given: Path | None, environ: Mapping[str, str]) -> Path
 def uninstall(place: Path, app_home: Path | None, remove_data: bool, confirmed: bool) -> Removed:
     """Removes the program. The data of the person stays, unless it is named and confirmed."""
     place = place.resolve()
-    if not is_installation(place):
-        raise Refused("ERR_NOT_INSTALLED", f"no installation in {place}: nothing was removed")
     if app_home is not None and app_home.is_dir() and kernel_running(app_home):
         raise Refused("ERR_KERNEL_RUNNING", kernel_runs(app_home))
+    if not is_installation(place):
+        # Whoever removed the program first can still remove the data that it had kept.
+        if remove_data and app_home is not None and app_home.is_dir():
+            real = check_removable(app_home, place)
+            with hold(real):
+                return Removed([str(real)], _remove_data(real, place, confirmed), app_home)
+        raise Refused("ERR_NOT_INSTALLED", f"no installation in {place}: nothing was removed")
     removed: list[str] = []
     stays: list[str] = []
     with held(place):
         if remove_data and app_home is not None:
             real = check_removable(app_home, place)
             with hold(real):
-                if not confirmed:
-                    raise Refused("ERR_CONFIRM", _before_the_yes(real, place))
-                stays += [str(real / name) for name in remove_home(real, place)]
+                stays += _remove_data(real, place, confirmed)
             removed.append(str(real))
         # No kernel begins with half a program: a home that stays is locked until it is gone.
         with hold_if_used(app_home) or contextlib.nullcontext():
@@ -393,6 +396,13 @@ def uninstall(place: Path, app_home: Path | None, remove_data: bool, confirmed: 
         leave_no_empty_home(place.parent)
     stays += [str(place / name) for name in strangers(place)]
     return Removed(removed, stays, app_home)
+
+
+def _remove_data(real: Path, place: Path, confirmed: bool) -> list[str]:
+    """After the yes. The caller holds the lock of the home. Returns what stays in it."""
+    if not confirmed:
+        raise Refused("ERR_CONFIRM", _before_the_yes(real, place))
+    return [str(real / name) for name in remove_home(real, place)]
 
 
 def _before_the_yes(real: Path, place: Path) -> str:
@@ -468,8 +478,6 @@ def _uninstall_command(args: argparse.Namespace) -> int:
     if args.remove_data and args.app_home is None:
         raise Refused("ERR_ARGS", "--remove-data needs --app-home: name the folder yourself")
     place = args.place.resolve()
-    if not is_installation(place):
-        raise Refused("ERR_NOT_INSTALLED", f"no installation in {place}: nothing was removed")
     try:
         home: Path | None = home_of(place, args.app_home, os.environ)
     except Refused:

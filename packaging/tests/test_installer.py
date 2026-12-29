@@ -369,6 +369,20 @@ def test_removing_the_data_needs_a_list_and_a_yes(life: Life, release: Archive) 
     assert not life.app_home.exists() and not life.place.exists()
 
 
+def test_the_data_can_be_removed_after_the_program(life: Life, release: Archive) -> None:
+    assert life.install(release).code == 0
+    life.open_home()
+    assert life.uninstall().code == 0 and life.app_home.is_dir()
+    words = ("--app-home", life.app_home, "--remove-data")
+    asked = life.uninstall(*words)
+    assert asked.code == 3 and str(life.app_home) in asked.err and life.app_home.is_dir()
+    done = life.uninstall(*words, "--yes")
+    assert done.code == 0, done.err
+    assert str(life.app_home) in done.out and not life.app_home.exists()
+    # Nothing is there any more, and the folder of the program was not made for it.
+    assert life.uninstall(*words, "--yes").code == 2 and not life.place.exists()
+
+
 def test_the_removal_leaves_what_the_program_did_not_make(life: Life, release: Archive) -> None:
     assert life.install(release).code == 0
     life.open_home()

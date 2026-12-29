@@ -176,6 +176,28 @@ def changes(backup: Path, ledger: Path) -> list[str]:
     return named
 
 
+# What a person calls the rows of these tables. Every other table is the bookkeeping of the program.
+_WORDS = {
+    "sessions": "conversations",
+    "session_entries": "messages",
+    "runs": "tasks",
+    "memory_notes": "notes of the memory",
+    "cron_jobs": "jobs",
+    "cron_executions": "runs of jobs",
+    "feature_flags": "switches",
+    "model_profiles": "what was measured of your models",
+    "evolution_candidates": "changes of the harness",
+    "pending_approvals": "questions and their answers",
+    "paired_devices": "paired devices",
+}
+
+
+def in_words(found: list[str]) -> list[str]:
+    """What a person calls the things in the lines of `changes`, each one once."""
+    named = {line.split(":")[0] for line in found}
+    return [words for table, words in _WORDS.items() if table in named]
+
+
 def lost_contents(backup: Path, blobs: Path) -> int:
     """How many contents the backup knows that are no longer on the disk: the kernel throws away
     what nothing refers to, and since the upgrade nothing may have referred to these."""

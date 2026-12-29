@@ -78,6 +78,7 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
   ["models add", () => import("./commands/models-add.ts")],
   ["models check", () => import("./commands/models-check.ts")],
   ["models prices", () => import("./commands/models-prices.ts")],
+  ["models trial", () => import("./commands/models-trial.ts")],
   ["key set, key command, key status, key delete", () => import("./commands/key.ts")],
   ["jobs, jobs read, jobs stop", () => import("./commands/jobs.ts")],
   [
@@ -143,10 +144,37 @@ export interface Asked {
   readonly rest: readonly string[];
 }
 
+/** What people type first when they want to see what there is, and the command that shows it. */
+const LISTS: Readonly<Record<string, string>> = {
+  ...{
+    plugin: "plugins",
+    plugins: "plugins",
+    mcp: "servers",
+    server: "servers",
+    servers: "servers",
+  },
+  ...{
+    model: "models",
+    models: "models",
+    job: "jobs",
+    jobs: "jobs",
+    cron: "cron",
+    agents: "agents",
+  },
+};
+
+/** `plugin list` is `plugins`, and `mcp list` is `servers`. */
+function asListed(words: readonly string[]): readonly string[] {
+  const [first = "", second, ...rest] = words;
+  const list = second === "list" && Object.hasOwn(LISTS, first) ? LISTS[first] : undefined;
+  return list === undefined ? words : [list, ...rest];
+}
+
 const isCommand = (value: unknown): value is Command =>
   typeof value === "object" && value !== null && "run" in value && "summary" in value;
 
-export async function find(words: readonly string[]): Promise<Asked | null> {
+export async function find(typed: readonly string[]): Promise<Asked | null> {
+  const words = asListed(typed);
   const place = commandIn(words, PLACES);
   if (place !== null) {
     const { name, file } = place.command;

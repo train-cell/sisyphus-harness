@@ -50,6 +50,8 @@ export interface Job {
   readonly snapshots?: boolean;
   /** False when no person has written the goal (`--no-attachments`): then a word with `@` in it names nothing. */
   readonly attachments?: boolean;
+  /** What came through the pipe beside the words of the goal. */
+  readonly piped?: string;
   /** How long a question waits for an answer from another surface when nobody sits at this one. */
   readonly patienceMs: number;
   readonly goalMessage?: string;

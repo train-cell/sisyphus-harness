@@ -61,7 +61,7 @@ describe("the model of the person writes the tool", () => {
   it("not before it has shown what it can, and then nobody asks it", async () => {
     const said = await grow(...WISH);
     expect([said.exit, said.out]).toEqual([
-      0,
+      6,
       expect.stringContaining("replay-model may not write a tool yet"),
     ]);
     expect([asked(), await runs()]).toEqual([0, []]);
@@ -84,7 +84,7 @@ describe("the model of the person writes the tool", () => {
     models({ price: { ...zero, as_of: "2026-12-01" } });
     const said = await grow(...WISH);
     expect([said.exit, said.out], said.err).toEqual([
-      0,
+      6,
       expect.stringContaining("may not write a tool yet"),
     ]);
     const { command, most_usd } = await writerNow({ isAllowed: false });

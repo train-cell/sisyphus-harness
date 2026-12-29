@@ -48,6 +48,20 @@ def test_the_archive_names_what_it_was_built_with(facts: dict[str, Any]) -> None
     assert any("Windows" in line for line in facts["not_supported"])
 
 
+def test_the_guide_names_the_combinations_that_were_tried(facts: dict[str, Any]) -> None:
+    guide = (ROOT / "docs" / "guides" / "INSTALL.md").read_text(encoding="utf-8")
+    chapter = guide.split("## What works together")[1].split("\n## ")[0]
+    rows = dict(re.findall(r"^\| ([^|]+) \| ([^|]+) \|", chapter, re.MULTILINE))
+    compat = manifest()["compat"]
+    assert str(compat["node_min"]) in rows["Node"] and rows["Python"].strip() == compat["python"]
+    speaks = (ROOT / "packages/protocol/src/version.ts").read_text(encoding="utf-8")
+    major, minor = (re.search(rf"{part}: (\d+)", speaks) for part in ("major", "minor"))
+    assert major is not None and minor is not None
+    assert f"protocol {major[1]}.{minor[1]}" in rows["Plugins"]
+    older = [path.name.split("-")[0] for path in (PACKAGING / "tests" / "ledgers").glob("*.gz")]
+    assert older and all(tag.upper() in rows["The home of an older version"] for tag in older)
+
+
 @pytest.mark.parametrize("version", ["1.0", "v1.0.0", "1.0.0-beta", "01.0.0", "1.0.0/..", ""])
 def test_only_a_semantic_version_is_built(version: str) -> None:
     with pytest.raises(Refused) as caught:

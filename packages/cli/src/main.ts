@@ -102,12 +102,19 @@ async function beforeCommands(words: readonly string[], output: Output): Promise
   return null;
 }
 
+/** Words that people try because other programs have them, and what does it here. */
+const INSTEAD: Readonly<Record<string, string>> = {
+  setup: `the one thing to set up is a model: ${BRAND.command} models add. What is missing says: ${BRAND.command} doctor`,
+  login: `the key of a provider is kept with: ${BRAND.command} key set`,
+};
+
 function unknown(words: readonly string[], commands: readonly Command[]): string {
   const typed = words.find((word) => !word.startsWith("-"));
   const first = typed ?? words[0] ?? "";
   const parts = commands.map(({ name }) => name).filter((name) => name.startsWith(`${first} `));
   if (parts.length > 0) return `choose one of: ${parts.join(", ")}`;
-  return `there is no command "${first}". See: ${BRAND.command} --help`;
+  const instead = Object.hasOwn(INSTEAD, first) ? INSTEAD[first] : `See: ${BRAND.command} --help`;
+  return `there is no command "${first}". ${instead}`;
 }
 
 const usageOf = (command: Command): string =>

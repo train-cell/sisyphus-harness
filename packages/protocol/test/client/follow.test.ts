@@ -260,6 +260,45 @@ describe("follow reads the answer, then the live notifications", () => {
     expect(seqs(await collect(client, { keepAliveMs: 5000 }))).toEqual([1, 2, 3]);
   });
 
+  it("a run that ends while its missed events are read ends the follow at once, because the kernel says nothing more", async () => {
+    const { client } = await clientWith((hook) => {
+      if (hook.request.method !== "run.events") return false;
+      const { follow } = hook.request.params as { follow?: boolean };
+      if (follow === true) {
+        hook.write(answer(hook.request.id, [event(1)], 1));
+        const works = { run_id: RUN, cursor: 3, snapshot: snapshot(3) };
+        setTimeout(() => hook.notify("run.reset", works), 20);
+      } else hook.write(answer(hook.request.id, [event(2), event(3), event(4, "done")], 4));
+      return true;
+    });
+    const began = Date.now();
+    expect(seqs(await collect(client, { keepAliveMs: 5000 }))).toEqual([1, 2, 3, 4]);
+    expect(Date.now() - began).toBeLessThan(4000);
+  });
+
+  it("whoever draws the snapshot asks the ledger for nothing", async () => {
+    let asked = 0;
+    const { client } = await clientWith((hook) => {
+      if (hook.request.method !== "run.events") return false;
+      const { follow } = hook.request.params as { follow?: boolean };
+      if (follow !== true) {
+        asked += 1;
+        hook.write(answer(hook.request.id, [event(2), event(3)], 3));
+        return true;
+      }
+      hook.write(answer(hook.request.id, [event(1)], 1));
+      setTimeout(() => {
+        hook.notify("run.reset", { run_id: RUN, cursor: 3, snapshot: snapshot(3) });
+        hook.notify("run.event", event(4, "done"));
+      }, 20);
+      return true;
+    });
+    const drawn: number[] = [];
+    const onReset = ({ cursor }: { readonly cursor: number }) => drawn.push(cursor);
+    expect(seqs(await collect(client, { keepAliveMs: 5000, onReset }))).toEqual([1, 4]);
+    expect([drawn, asked]).toEqual([[3], 0]);
+  });
+
   it("events that the ledger does not have any more are left out, and the follow goes on behind them", async () => {
     const { client } = await clientWith((hook) => {
       if (hook.request.method !== "run.events") return false;

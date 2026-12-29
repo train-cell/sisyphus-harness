@@ -33,7 +33,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | Command | What it does |
 |---|---|
 | `tui` | the interface in this terminal. `sisyphus` without a command opens it too |
-| `run GOAL...` | does a task. With `-` the goal comes from standard input |
+| `run GOAL...` | does a task. With `-` the goal comes from standard input. With `-` behind your words what comes through the pipe goes along with them, as a text of somebody else and no order. Without the dash the pipe is not read, and one line says so |
 | `watch RUN` | follows a run live, or reads again what it did. Ctrl-C leaves the run alone |
 | `watch-files` | begins a task when you save a comment that ends in `AI!` in your own editor. Ctrl-C ends it |
 | `web [RUN]` | the page in the browser: follow, review and approve a run, on this computer only |
@@ -107,7 +107,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `flags set FLAG VALUE` | switches one, and names the models whose profile holds it back |
 | `mcp signin NAME` | signs you in at an MCP server that wants that, on a page of your browser. Without NAME: where you have signed in ([MCP.md](MCP.md#sign-in-at-a-server)) |
 | `mcp signout NAME` | forgets that sign-in |
-| `servers` | the MCP servers that a run of this project would start, where each one is set up, and why one of a file does not start ([MCP.md](MCP.md)). It starts nothing, shows an address by its origin only, and says of one with `npx` when files of the project decide which program it is |
+| `servers` | the MCP servers that a run of this project would start, where each one is set up, and why one of a file does not start ([MCP.md](MCP.md)). It starts nothing, shows an address by its origin only, and says of one with `npx` when files of the project decide which program it is. `mcp list` is the same |
 | `learn` | says whether learning from your words is on, and what it may write. Below that stand the lessons that wait for your yes, each with its command, and those that are not proposed yet, each with the reason |
 | `learn on` | turns learning on: the two learning flags, and the two switches of the kernel, which count for `evolve` too. A lesson may then change a rule or a skill that is in use, and make a new one. Everything is off at the beginning |
 | `learn off` | switches the two learning flags off and nothing else. What you have said yes to stays, and undo takes it back |
@@ -138,6 +138,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `models check PROVIDER/MODEL` | asks a model server on this computer whether it does all that a run needs |
 | `models tokens PROVIDER/MODEL` | how well the tokens of a model are counted, what was learned about it, and whether it would have helped. Without a name: all models. [More](EVOLVE.md#counting-tokens) |
 | `models prices FILE` | prices, windows and longest answers of the models that are set up, out of the list of models.dev that you have fetched (`curl -o list.json https://models.dev/api.json`). It shows what would change and writes it after a yes or with `--yes`. This program connects to nobody for it |
+| `models trial` | how often your rules on trial (`config/router-trial.json`) would have taken another model than the one that did the task, by kind of task. It asks no model ([below](#which-model-does-a-task)) |
 | `models use PROVIDER/MODEL` | chooses the model for the next runs |
 | `models alias NAME PROVIDER/MODEL` | a second name for a model that is set up: `--model NAME`, `models use NAME` and `models tokens NAME` take the model it stands for. A name has no slash and stands for a model only, never for another name. When its model goes, the name waits for it: `models` shows that, and only a use of the name is refused. `--remove` takes a name away. The names are kept in `config/aliases.json`, which the kernel does not read |
 | `key set NAME` | keeps a key in the kernel, under a name |
@@ -159,7 +160,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `rollback ARTIFACT` | brings back an earlier version of a skill, a hook or a rule |
 | `undo CHANGE` | takes back a change that the harness has made in itself |
 | `restore --last-good` | brings every part back to the last state that was known to be good |
-| `plugins` | what each plugin was used for in 30 days, what it costs, and which ones nobody needs |
+| `plugins` | what each plugin was used for in 30 days, what it costs, and which ones nobody needs. `plugin list` is the same, as every list has this second name: `models list`, `jobs list`, `cron list` |
 | `plugins review` | counts now, and marks the ones that nobody uses |
 | `plugins archive ID` | puts one away with every byte, after your yes |
 | `plugins restore ID` | brings it back as it was |
@@ -1396,7 +1397,7 @@ in time. The rule for these versions is in [version.ts](../../packages/cli/src/v
 | 130 | interrupted |
 
 A command that has to ask and finds nobody at the terminal ends with 3 at once: it waits for no answer, and says what to add, such as `--yes`.
-A number never gets another meaning. 7 means that nobody knows whether an action has happened. Look with `review`, then `resume`. The meanings are in [`exit.ts`](../../packages/cli/src/exit.ts).
+A number never gets another meaning. 7 means that nobody knows whether an action has happened. Look with `review RUN` and at the place itself. A run that has ended is not resumed: `run --session SESSION "…"` goes on in its conversation. The meanings are in [`exit.ts`](../../packages/cli/src/exit.ts).
 On a full disk the command ends with 6 and says the words of the kernel with its code, `ERR_LOW_DISK`; nothing new begins. A ledger, or another part of the app folder, that the system does not let it write ends with 6 as well: `ERR_FILE_CLOSED`, or `ERR_KERNEL_START` when the kernel cannot start for it. The words name the part, and `doctor` gives the command that opens it. Reading goes on over a ledger that is only closed for writing.
 
 ## Files
@@ -1643,7 +1644,8 @@ Your own table lies in `config/router.json`. It is used as a whole or not at all
 ```
 
 The same table as `config/router-trial.json` is on trial. It decides nothing, and no request is made for it. The record keeps what it would
-have chosen, so that both can be compared later.
+have chosen: `explain TASK` says it of one task, and `models trial` counts it for all tasks since the file was last written, by kind of task. Nobody
+does a task twice for that, so it shows where the two tables differ and not which one is better. To use the table, give the file the name `config/router.json`.
 
 A request that the provider says is too large (HTTP 413, or a 400 about the context window) is sent once more, with every tool result
 cut to its first 1,024 characters ([`shorter.ts`](../../packages/runtime/src/loop/shorter.ts)); the cut says so. A second refusal ends the run with the reason `request_too_large`.
@@ -2003,7 +2005,8 @@ A proposal prints its own command: `sisyphus learn yes ARTIFACT DIGEST`. In the 
   changed back. Only your words count: what a command, a file, a page, a job or a helper says teaches nothing. In a conversation of 500 tasks or more nobody ([source](../../packages/cli/src/work/learn.ts))
   can tell any more whether all of them are yours, so it says that and learns again in a new conversation.
 - **What it understands.** Which tool or name to use and which not, which file to leave alone, how long an answer may be, in which language you want the
-  answers, and in which language the comments in the code are ("comments are always in Greek"). A wish in other words is not guessed. When
+  answers, and in which language the comments in the code are ("comments are always in Greek"). The task has to have done the thing that you correct:
+  "use pnpm, not npm" after a task that never ran npm becomes no rule. A wish in other words is not guessed. When
   it sounds like a correction, you read that it is not clear, and otherwise nothing. `sisyphus learn "…"` with the rule in short words is the way.
 - **How a lesson is tried.** Twice, in a copy of the last commit that is thrown away: once without the lesson and once with it. Your task has its result before
   that. You read first what is tried, with which model, and what it takes at most: 10 minutes and 60,000 tokens ([source](../../packages/cli/src/work/learn-lines.ts), [source](../../packages/cli/src/work/room.ts)). Ctrl-C ends only the try. When it works
@@ -2123,7 +2126,7 @@ sisyphus grow                 # for the tool that your runs have missed most oft
 sisyphus grow count the rows  # for what you need
 ```
 
-The model that you work with writes it, or the one of `--model`. `bench model` has to have shown that it can. It looks first whether a tool, a skill, a plugin, a switch, a command or a guide does it already, and names that with the command that helps.
+The model that you work with writes it, or the one of `--model`. `bench model` has to have shown that it can: until then nothing is asked, and the exit code is 6. It looks first whether a tool, a skill, a plugin, a switch, a command or a guide does it already, and names that with the command that helps.
 `grow --new WORDS` goes on when it is not what you mean. The tool is checked in the sandbox with at least ten wrong inputs that the
 model has written and with ours beside them, and then it waits: it comes into use only after a trial and your yes. The night begins that trial while
 `daemon` runs, or you do with `evolve prove CHANGE`. A run gets such

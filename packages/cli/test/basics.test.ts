@@ -9,6 +9,7 @@ import { kernelHome, submit } from "../../runtime/test/support/kernel-run.ts";
 import { commandIn, readArguments } from "../src/arguments.ts";
 import { COMMANDS } from "../src/commands.ts";
 import { EXIT, EXIT_MEANING, exitOfError, exitOfRun } from "../src/exit.ts";
+import { find } from "../src/find.ts";
 import { findRun } from "../src/runs.ts";
 import { cells, duration, fit, table, wrapped } from "../src/show/look.ts";
 import { cli } from "./support/terminal.ts";
@@ -179,12 +180,33 @@ describe("the program", () => {
     const said = await cli(["dance"]);
     expect([said.exit, said.out]).toEqual([2, ""]);
     expect(said.err).toContain('there is no command "dance"');
+    // Other programs have these words, so people try them. The answer says what does it here.
+    for (const [word, instead] of [
+      ["setup", "models add"],
+      ["login", "key set"],
+    ] as const)
+      expect((await cli([word])).err).toContain(`${BRAND.command} ${instead}`);
     const json = await cli(["dance", "--json"]);
     expect([json.exit, json.json()]).toEqual([
       2,
       { error: { code: "ERR_USAGE", message: expect.stringContaining("dance"), exit_code: 2 } },
     ]);
     expect((await cli(["history", "--limit", "many", "--json"])).exit).toBe(2);
+  });
+
+  it.each([
+    [["plugin", "list"], "plugins"],
+    [["mcp", "list"], "servers"],
+    [["models", "list"], "models"],
+    [["cron", "list"], "cron"],
+  ])("shows the list that %j means", async (words, name) => {
+    const helped = await cli([...words, "--help", "--json"]);
+    expect([helped.exit, helped.json()]).toEqual([0, expect.objectContaining({ name })]);
+  });
+
+  it("leaves a task that is called list a task", async () => {
+    const { command, rest } = (await find(["run", "list"])) ?? {};
+    expect([command?.name, rest]).toEqual(["run", ["list"]]);
   });
 
   it("takes --json and --plain in front of the command as well: they are no command, and no word of the command is lost", async () => {

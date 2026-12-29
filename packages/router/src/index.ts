@@ -82,11 +82,4 @@ export {
   routeIdOf,
 } from "./routes/route.ts";
 export { defaultRules, type RouterRules, rulesIn } from "./routes/rules.ts";
-export {
-  type Compared,
-  type Sampled,
-  type ShadowLook,
-  sampleForTrial,
-  shadowOf,
-  shareInRealWork,
-} from "./routes/shadow.ts";
+export { type ShadowLook, shadowOf } from "./routes/shadow.ts";
