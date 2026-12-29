@@ -160,7 +160,7 @@ export async function handsOf({ appHome, system, signal }: HandsAsked): Promise<
 }
 
 /** The model that the person works with comes first. */
-function namesIn(file: ModelsFile): string[] {
+export function namesIn(file: ModelsFile): string[] {
   const all = file.providers.flatMap(({ id, models }) => models.map((one) => `${id}/${one.id}`));
   return file.default === null ? all : [...new Set([file.default, ...all])];
 }

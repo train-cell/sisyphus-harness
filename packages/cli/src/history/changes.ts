@@ -10,6 +10,7 @@ import { aboutOf, CAN_GO, expectedOf, idOf, shortChange, stateText, whatOf } fro
 import type { Language } from "./language.ts";
 import { fileLines, filesOfChange } from "./lines.ts";
 import { codeText, reasonText } from "./reasons.ts";
+import { type SetAside, setAsideFor, trialText, waitsForTrial } from "./trial.ts";
 import { type Words, wordsIn } from "./words.ts";
 
 type System = Pick<KernelClient, "call">;
@@ -23,6 +24,8 @@ export interface Change {
   readonly decision: Decision | null;
   /** What it does to the files of its part. Null: nobody can read that any more. */
   readonly files: readonly FileChange[] | null;
+  /** What is set aside for its trial, while it waits for one. Null: nothing, so nobody can try it. Absent: it waits for none. */
+  readonly trial?: SetAside | null;
 }
 
 const PAGE = 100;
@@ -90,22 +93,34 @@ export async function changeOf(
   proposal: AnyChange,
 ): Promise<Change> {
   const candidate_id = idOf(proposal);
-  const [story, decision, files] = await Promise.all([
+  const [story, decision, files, aside] = await Promise.all([
     system.call("promotion.rollout", { candidate_id }),
     whatReads(system.call("promotion.decision", { candidate_id })),
     isDamaged(proposal) ? null : whatReads(filesOfChange(system, appHome, proposal)),
+    setAsideFor(system, [proposal]),
   ]);
-  return { proposal, story, decision, files };
+  const trial = waitsForTrial(proposal) ? { trial: aside.get(candidate_id) ?? null } : {};
+  return { proposal, story, decision, files, ...trial };
 }
 
-export function changesText(changes: readonly AnyChange[], language: Language, look: Look): string {
+/** `aside`: what is set aside for their trials. Whoever knows it says which of them wait for one, and which wait for nothing. */
+export function changesText(
+  changes: readonly AnyChange[],
+  language: Language,
+  look: Look,
+  aside?: ReadonlyMap<string, SetAside>,
+): string {
   const words = wordsIn(language);
+  const standing = (one: AnyChange) => {
+    if (aside === undefined || !waitsForTrial(one)) return stateText(standingOf(one), words);
+    return `· ${aside.has(idOf(one)) ? words.waitsForTrial : words.waitsForNothing}`;
+  };
   const rows = changes.map(
     (one) =>
       [
         shortChange(idOf(one)),
         isDamaged(one) ? "" : localTime(one.candidate.created_at),
-        stateText(standingOf(one), words),
+        standing(one),
         whatOf(one, words),
       ] as const,
   );
@@ -122,7 +137,7 @@ export function changesText(changes: readonly AnyChange[], language: Language, l
 
 /** One change from its reason to its way back. `isAsked`: the question about it follows, so no other way to answer is named. */
 export async function changeText(
-  { proposal, story, decision, files }: Change,
+  { proposal, story, decision, files, trial }: Change,
   language: Language,
   look: Look,
   isAsked = false,
@@ -138,6 +153,9 @@ export async function changeText(
     ...(reason === null ? [] : [[words.reason, reasonText(reason, language)] as const]),
     ...aboutOf(proposal, words),
     ...(expected.length === 0 ? [] : [[words.expected, expected.join(", ")] as const]),
+    ...(trial === undefined
+      ? []
+      : [[words.trial, trialText(trial ?? undefined, language, words)] as const]),
     ...(watched.sessions === 0
       ? []
       : [
@@ -158,6 +176,7 @@ export async function changeText(
     ...(status === "awaiting_approval" && isWhole && !isAsked
       ? [look.quiet(words.sayYes(id))]
       : []),
+    ...(trial != null && !isAsked ? [look.quiet(words.sayProve(id))] : []),
     ...(CAN_GO.includes(status) && !isAsked ? [look.quiet(words.sayUndo(id))] : []),
   ].join("\n\n");
 }

@@ -21,6 +21,7 @@ import { KernelClient } from "@harness/protocol";
 import { OWN_TOOL_FLAGS } from "@harness/tools";
 import { oneLine } from "@harness/tools/text";
 import { messageOf } from "../cause.ts";
+import { ENGINE_SESSION } from "../history/trial.ts";
 import { localDayOf } from "../local-day.ts";
 import { type Answered, askPython } from "../trials/python.ts";
 import {
@@ -75,8 +76,6 @@ const WATCH_MS = 2_000;
  * a person in the same way. Without this, one run that was left behind would keep every night away.
  */
 const SILENT_MS = 15 * 60_000;
-/** The conversation of the runs that ask for a trial. The kernel counts them as work of a job, and they stand open for as long as the trial takes. */
-const ENGINE_SESSION = "evolve-engine";
 const AT_WORK: ReadonlySet<string> = new Set(["accepted", "queued", "running", "verifying"]);
 /** What the text of a flag holds, and what is kept of the last line of a step, in signs. */
 const MOST_TEXT = 256;
@@ -131,7 +130,7 @@ export type NightEnd =
 export type Start = (words: readonly string[], signal: AbortSignal) => Promise<Answered>;
 
 export const runEngine =
-  (appHome: string): Start =>
+  (appHome: string, onLine?: (line: string) => void): Start =>
   (words, signal) =>
     askPython({
       args: ["-m", "harness_evolve", ...words, "--app-home", appHome],
@@ -148,6 +147,7 @@ export const runEngine =
       // The critic is a command of this program, and it finds the home there.
       env: { ...keptEnvironment(process.env), APP_HOME: appHome },
       graceMs: END_MS,
+      ...(onLine === undefined ? {} : { onLine }),
     });
 
 export interface NightOptions {

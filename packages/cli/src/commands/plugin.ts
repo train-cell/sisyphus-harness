@@ -81,13 +81,14 @@ Exit code 6: at least one address did not answer.`,
 export const pluginUpdate: Command = {
   name: "plugin update",
   places: ["NAME"],
-  options: { ...AT, rights: { type: "string" } },
+  options: { ...AT, rights: { type: "string" }, fixed: { type: "string" } },
   summary:
     "see what a newer version of a plugin has different, and add it as a candidate after your yes",
   help: `NAME is the ID of a plugin that is in use and came with plugin get. Its address is asked again, and before the question stands what is
 different: files, tools, words that a model reads, and rights.
 ${AT_HELP}
   --rights a,b        what it may do. Without it the new version gets no right that the one in use does not have
+  --fixed FILE        cases that go wrong now and right with it, for its trial, as in plugin add
 The version in use stays until the new one has won its trial, and it stays in the store after that.`,
   run: updateOne,
 };
@@ -95,13 +96,20 @@ The version in use stays until the new one has won its trial, and it stays in th
 export const pluginAdd: Command = {
   name: "plugin add",
   places: ["FOLDER", "NAME?"],
-  options: { license: { type: "string" }, rights: { type: "string" } },
+  options: {
+    license: { type: "string" },
+    rights: { type: "string" },
+    fixed: { type: "string" },
+  },
   summary:
     "add a plugin of somebody else as a candidate: the kit checks it, you say yes to its rights, and the gate decides",
   help: `The folder must be outside the harness's own folder, and must not be a link. The licence is needed: --license TEXT.
 With NAME the folder is a place with an index, as in plugin look, and the licence is the one that the index names.
 --rights a,b allows fewer rights than the plugin asks for; a right that it does not declare is refused.
+A tool pack with 12 cases that show something gets a trial: what it may use is set aside with your yes, the night begins it, or you do with
+${BRAND.command} evolve prove CHANGE. Every other plugin only waits, and you read that before the question.
 A new version of a plugin that is in use comes in its place only with the same rights. With others it is a new part, with an ID of its own.
+--fixed FILE names what such a version of a tool pack puts right: a list of cases as in cases.json that go wrong now. Without it no trial begins.
 Nothing of it is in use after this: \`${BRAND.command} plugin try FOLDER "goal"\` tries it in one run.`,
   run: addFolder,
 };

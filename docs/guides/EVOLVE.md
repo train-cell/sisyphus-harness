@@ -117,7 +117,9 @@ Nobody types a case or a candidate. At the end of the nightly work ([AWAY.md](AW
 far as it goes:
 
 1. a proof that was stopped goes on, with every attempt that it has already;
-2. else a proposal that waits is proven, the oldest first;
+2. else a proposal that waits is proven, the oldest first, wherever it comes from: a change of a part, a tool that `grow` has made, or a tool pack
+   that you have brought (`plugin add`). One that cannot be tried keeps no other one back: nothing is set aside for its trial, its time is over, or
+   the switches of the tools are off. The night names the reason;
 3. else the first case of the ranking for which a change is known is shown once more, with every part that is in use now. One change for it is
    proposed, and it is proven.
 
@@ -138,6 +140,11 @@ it stays beside the new one as `<day>.damaged-<number>.json`. A record that some
 
 **A server that wants a key.** Each attempt has an empty home and a kernel of its own. The key gets there only through the keychain of macOS, with a
 release build of the kernel (`docs/guides/ARENA.md`, "The key"). Where it does not, the model is left out with that reason before any attempt.
+
+**You need not wait for the night.** `evolve prove CHANGE` does the same for one change, now: the same engine, models and limits. It shows
+what is set aside for the trial and asks you. Then it says how many attempts it has made, and Ctrl-C stops it. Nothing is lost: the same command goes on where it
+was, and so does the next night. A month that did not pay does not hold it back, because you have asked for it. `evolve` and `evolve show CHANGE` say of
+each open change whether something is set aside for its trial. One that has nothing cannot be tried by anybody, so take it back (`undo CHANGE`).
 
 **What has to be there** is asked first, and what is missing is one sentence: the switch, a model that answers, a measured critic, the
 generator of the unseen tasks (it comes with the program), 5 GB on the disk ([`night.py`](../../python/harness_evolve/night/night.py)), no pause after a month that did not pay, no brake after changes
@@ -209,7 +216,9 @@ out about an accepted change of the program (its `REPORT.md`), and whether that 
 6. **What you get** is a change that waits, and it says in words what the tool may do, what it costs and that the same model wrote its
    examples. It is not in use. The trial (`prove`) makes a task of each of the first twelve right cases, and the old version has no tool for
    them. When they go right without it too, the tool is not needed and is rejected. The trial compares everything else as well, and then you
-   decide (`docs/guides/PROMOTION.md`). Nothing begins that trial by itself yet.
+   decide (`docs/guides/PROMOTION.md`). The night begins that trial like every other one ("What the harness tries at night"), or you do:
+   `evolve prove CHANGE`. A run has the tools of a pack only with the switches `tools.grown` and `tools.deferral` on, so with one of them off no
+   trial begins, and the night says which one.
 
 The model has written the right cases together with the tool. They show that the tool does what the model says, and not that this is what
 you meant, so read them before you say yes. When you stop the command, nothing is lost: the same command goes on where it was. The model is
