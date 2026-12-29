@@ -5,7 +5,7 @@
  */
 import { canonicalSha256 } from "@harness/protocol";
 import { OrganError } from "./errors.ts";
-import { MANIFEST_FILE, type PluginFile, sha256Of } from "./files.ts";
+import { MANIFEST_FILE, oneOnDisk, type PluginFile, sha256Of } from "./files.ts";
 import type { PermissionName } from "./kinds.ts";
 import { loadSource, type OrganManifest, type Plugin } from "./plugin.ts";
 import { type Finding, refuseFindings, scanValue } from "./scan.ts";
@@ -60,7 +60,7 @@ const OUR_OFFER = "cron_offer/1";
  */
 export function refuseOurWord({ files }: Pick<Plugin, "files">): void {
   for (const file of files) {
-    if (file.path.toLowerCase() !== JOB_FILE) continue;
+    if (oneOnDisk(file.path) !== JOB_FILE) continue;
     if ((jsonOf(file) as { format?: unknown } | null)?.format === OUR_OFFER)
       throw new OrganError(
         "ERR_ONLY_OURS",
