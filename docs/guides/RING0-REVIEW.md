@@ -711,11 +711,11 @@ it has a test now (`e7effa2a9`). What is left: on Linux the wall shows no links,
 system opens no document there. Nothing is open by that, and it was not tried.
 
 **Several gates at the end of one landing.** `6ba49a44b` and `6d40c6138` change `scripts/land.sh` and its tests (D314), and the orchestrator has
-written both. YES of this reader to both, and of the reader of the keys (k-keys) to the first one, so the second one needs one more. A landing may
+written both. YES of this reader to both, and YES of the reader of the keys (k-keys) to both, who attacked the second one in a clone. A landing may
 name several gates after its chunks, in their order. The full check and the tests without a network run once, on the result of all. Then each gate is
 asked for itself, after the records of everything before it are committed, and one that is open keeps the whole batch away from `main`. With the second
 commit no gate lands without the one before it, which has to be `done` on `main` or to stand in the same batch. Read with it: `record.py`, `gate.py`,
 and which checks of the phases a gate has to prove once the others have passed. Tried in an unpacked copy: the tests of the gates and of the batches,
 and ten rules taken out by hand. No test noticed two of them, both about the state on `main`: that a gate which is `done` there counts, and that no
 other state does. The same line was asked about the real `main` instead, where gate-M4 has passed and gate-M5 has not, and it said so. A test for both
-comes with a commit of its own.
+came with `038bac109` (test only), written by this reader: YES of the orchestrator and of k-keys, who saw it red with three breaks.
