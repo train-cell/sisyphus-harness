@@ -259,6 +259,12 @@ export function isForReminders(options: ReminderOptions, text: string): boolean 
   );
 }
 
+/** Whether a reminder or a briefing of this chat waits for a yes that would still count. */
+export const waitsForYes = ({ pending }: ReminderBook, chatId: string, clock: Clock): boolean =>
+  pending.some(
+    (item) => item.chat_id === chatId && clock.now().getTime() - item.offered_ms <= YES_WINDOW_MS,
+  );
+
 /** The answer to one of the owner's reminder requests, as `isForReminders` knows them. The same message gets the same words again. */
 export function reminderAnswer(
   options: ReminderOptions,

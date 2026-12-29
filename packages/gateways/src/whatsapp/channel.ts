@@ -52,6 +52,7 @@ import {
   ReminderBook,
   type ReminderOptions,
   reminderAnswer,
+  waitsForYes,
 } from "./reminders.ts";
 import type { ReviewPort } from "./review.ts";
 import { type ScreenPort, screenText } from "./screen.ts";
@@ -626,6 +627,21 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
   };
 
   /**
+   * Answers a spoken yes or no of the owner while a change that goes back or a reminder waits for a typed one: a voice decides nothing (H15), and
+   * the owner hears to type it. No task begins with it. False when nothing waits for such a word.
+   */
+  const answerSpokenWord = async (message: InboundMessage): Promise<boolean> => {
+    if (message.chat_id !== ownerChat || message.sender_id !== ownerChat) return false;
+    const text = (message.text ?? "").trim();
+    const hasReminder = waitsForYes(reminders, ownerChat, clock);
+    const answer = await decisions.spokenWord(message, text, hasReminder, languageOf(text));
+    if (answer === undefined) return false;
+    takeSlot(message);
+    await replyTo(message, answer);
+    return true;
+  };
+
+  /**
    * Answers one typed command of the owner. False when the message is not one for this function, and the core takes it. A failure goes to the
    * lane, which tries the message again and says so at the end: each command may be carried out twice without harm.
    */
@@ -739,7 +755,8 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     }
     if (message.kind === "voice") {
       const heard = await answerVoice(message);
-      if (heard === undefined || (await answerHint(heard))) return;
+      if (heard === undefined) return;
+      if ((await answerSpokenWord(heard)) || (await answerHint(heard))) return;
       await tellOfTurn(heard);
       return wrapped.passOn(heard);
     }

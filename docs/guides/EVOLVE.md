@@ -412,10 +412,11 @@ you can refuse it, so that its part is free again.
   computer is shown in tokens. Work whose price nobody knows says so, and does not look free.
 
 When the last 30 days ([source](../../crates/harness-ledger/src/evolution/economics.rs)), or the time since the last finished month with trials began, have cost more than they saved, **no new trial begins by
-itself**. One of the two is enough. What was begun goes on, and what is in use stays. It ends when you say `evolve go-on`. By itself it ends
+itself**. One of the two is enough. What was begun goes on, and what is in use stays. It ends when you say `evolve go-on`. That shows what
+it would let begin and asks you first. Where nobody sits it needs `--yes`: without it nothing begins, and it ends with 3 ([source](../../packages/cli/src/exit.ts)). By itself the pause ends
 only when the last 30 days ([source](../../crates/harness-ledger/src/evolution/economics.rs)) have saved more than they cost and the other month has not cost more than it saved.
 What was spent up to your word does not count again. When the record of the pause is damaged, `doctor` says so, and `evolve go-on` ends it all
-the same. `evolve go-on CASE` is for the next trial of this case: it is let through, and the word is used up. The first look comes 30 days ([source](../../crates/harness-ledger/src/evolution/economics.rs)) after the first cost, because the savings of a change come
+the same. `evolve go-on CASE` is for the next trial of this case, and asks in the same way: it is let through, and the word is used up. The first look comes 30 days ([source](../../crates/harness-ledger/src/evolution/economics.rs)) after the first cost, because the savings of a change come
 later than its trial.
 
 Before a trial the engine asks whether it can pay. The cost that it expects is what an attempt of the last trials with the same model has

@@ -254,8 +254,14 @@ describe("history", () => {
 describe("the brake", () => {
   it("is told with the words that let it go, after five bad changes in a row", async () => {
     // The ones that the person has refused above count, too.
-    await shop.cli(["evolve", "release", "all"]);
+    expect((await shop.cli(["evolve", "release", "all", "--yes"])).exit).toBe(0);
     for (const number of [1, 2, 3, 4, 5]) {
+      if (number === 5) {
+        // Nobody is stopped yet. The count would begin anew all the same, so that needs a yes, too.
+        const early = await shop.cli(["evolve", "release", "all"]);
+        expect([early.exit, early.out]).toEqual([3, ""]);
+        expect(early.err).toContain("! Not stopped, after 4 bad changes: every model");
+      }
       const id = `cand-bad${number}`;
       await changes.propose(id, `rule.bad${number}`, ruleOf(`Κακή ιδέα ${number}`));
       await changes.decide(id, "reject");
@@ -265,7 +271,27 @@ describe("the brake", () => {
     expect(held.out).toContain("evolve release MODEL ή all");
     const more = changes.propose("cand-more", "rule.more", ruleOf("Άλλη ιδέα"));
     await expect(more).rejects.toMatchObject({ code: "ERR_CHANGE_BRAKE" });
-    const free = await shop.cli(["evolve", "release", "all"], inGreek());
+
+    // Nobody sits here, and then somebody who says no: it stays stopped.
+    const alone = await shop.cli(["evolve", "release", "all"]);
+    expect([alone.exit, alone.out]).toEqual([3, ""]);
+    expect(alone.err).toContain("! Stopped after 5 bad changes: every model");
+    expect(alone.err).toContain("The newest of them: cand-bad5, cand-bad4");
+    expect(alone.err).toContain("--yes");
+    const no = await shop.cli(["evolve", "release", "all"], answers(["Let it go on?", "n"]));
+    expect([no.exit, no.out]).toEqual([3, ""]);
+    expect(no.err).toContain("nothing was changed");
+    // One that has not failed is not stopped, so nobody is asked about it.
+    const other = await shop.cli(["evolve", "release", "replay/never-failed"]);
+    expect(other.exit, other.err).toBe(0);
+    expect(other.out).toContain("was not stopped: replay/never-failed");
+    const again = changes.propose("cand-more", "rule.more", ruleOf("Άλλη ιδέα"));
+    await expect(again).rejects.toMatchObject({ code: "ERR_CHANGE_BRAKE" });
+
+    const free = await shop.cli(
+      ["evolve", "release", "all"],
+      inGreek(answers(["Να συνεχίσει;", "ναι"])),
+    );
     expect(free.exit, free.err).toBe(0);
     expect(free.out).toContain("✓ συνεχίζει: κάθε μοντέλο");
     expect(free.out).toContain("Κανένα μοντέλο δεν έχει σταματήσει.");

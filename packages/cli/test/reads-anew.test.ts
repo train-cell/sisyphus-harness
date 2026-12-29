@@ -90,6 +90,36 @@ describe("another model for a conversation that goes on", () => {
       .toMatchObject({ runs: [] });
   });
 
+  it.each([
+    ["at this terminal", []],
+    ["in the background", ["--detach"]],
+  ])(
+    "is not told when the person's own file of rules is wrong and the run cannot begin %s",
+    async (_, more) => {
+      await scene(used("Ένα."), used("Δύο."));
+      await said("Πρώτο");
+      const own = join(shop.at.home, "config", "rules.toml");
+      writeFileSync(own, "version = 1\n[[command]\n", { mode: 0o600 });
+      try {
+        const words = ["run", "--continue", "--model", LARGER, ...more, "Δεύτερο"];
+        const refused = await shop.cli(words);
+        const all = `${refused.out} ${refused.err}`.replace(/\s+/g, " ");
+        expect(refused.exit, all).not.toBe(0);
+        expect(all).toContain("your own file of rules is wrong");
+        expect(all).toContain("no model was asked");
+        expect(all).not.toContain(ANEW);
+        expect(server.player.requests).toHaveLength(1);
+        // The run at this terminal waits for its person.
+        const id = /cancel (\S+)/u.exec(all)?.[1];
+        if (id !== undefined) expect((await shop.cli(["cancel", id])).exit).toBe(0);
+        const { runs } = await shop.at.system.call("run.list", { open: true, limit: 5 });
+        expect(runs).toEqual([]);
+      } finally {
+        rmSync(own);
+      }
+    },
+  );
+
   it("is told by resume, for the run that it goes on with", async () => {
     await scene(bash("touch x"), used("Συνέχισα."));
     const run_id = await cutOff(shop, "Φτιάξε το x");

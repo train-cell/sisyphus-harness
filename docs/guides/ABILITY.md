@@ -102,6 +102,9 @@ sisyphus evolve release PROVIDER/MODEL
 sisyphus evolve release all
 ```
 
+It names the newest changes that failed and asks you first. Where nobody sits at the terminal it needs `--yes`. When nothing has failed, it says so
+and asks nothing.
+
 ## The way back
 
 <!-- check: run -->

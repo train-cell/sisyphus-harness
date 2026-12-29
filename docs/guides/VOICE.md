@@ -51,7 +51,7 @@ nothing for that. When the file itself is not right, each answer of the program 
 - **You see what was understood** (`Άκουσα: «…»`), word for word. Only marks for noise like `[MUSIC]` are left out. A program can mishear "do not delete", so look
   at these words. On a page and in the terminal they only stand in the field, and nothing begins until you send them. **On WhatsApp the task begins with them
   at once**, right after it has shown them: it works in a copy of its own, so your project stays as it is until you take the work over, and a command that needs your yes still asks.
-  A heard text is never an approval and never a command like `approve`: only the kernel decides those, from what you have typed. A spoken yes does not count.
+  A heard text is never an approval and never a command like `approve`: only the kernel decides those, from what you have typed. A spoken yes does not count: while something waits for one, the answer says to type it.
 
 ## Answers
 

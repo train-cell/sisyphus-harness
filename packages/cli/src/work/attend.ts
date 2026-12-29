@@ -43,6 +43,7 @@ import { type LearnPlace, learnAfter } from "./learn.ts";
 import { quietly } from "./learn-lines.ts";
 import { leaveCopyOf } from "./leave-copy.ts";
 import { LimitWaits } from "./limit-wait.ts";
+import { rulesMustCount } from "./own-rules.ts";
 import { personaFileFor } from "./persona.ts";
 import { chooseModel, type KnownModel, meet } from "./provider.ts";
 import { tellOfRise } from "./rise.ts";
@@ -305,7 +306,10 @@ export async function oneRun(
   const staysShort = isOn(CONTEXT_FLAGS.kept_summary.flag_id, model.info.id, switches);
   const shortFor = staysShort ? { shortFor: job.model } : {};
   const history = await historyOf(system, job.grant.run, { ...job, ...shortFor });
-  for (const text of await readsAnew(system, job, digestsOf(own, setup), language)) note(text);
+  const costs = await readsAnew(system, job, digestsOf(own, setup), language);
+  // A price is said only of a run that can begin.
+  if (costs.length > 0) await rulesMustCount(system, { appHome, run_id, language });
+  for (const text of costs) note(text);
 
   const stop = new AbortController();
   const cancel = () => stop.abort(new Cancelled("user_cancelled"));

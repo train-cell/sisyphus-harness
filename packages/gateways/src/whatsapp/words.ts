@@ -49,6 +49,8 @@ export const WORDS = {
     card: "[{id}] {summary}. Reply `approve {id} {code}`, `diff {id}` or `reject {id} <reason>`.",
     card_bare:
       "A yes or a no has to name its card, so nothing was decided. This waits for your answer:",
+    word_not_typed:
+      "A spoken yes or no does not count here, so nothing was decided. Please type it.",
     card_unclear:
       "A card is answered with the words that stand on it, so nothing was decided. Once more:",
     card_use:
@@ -281,6 +283,8 @@ export const WORDS = {
     card: "[{id}] {summary}. Απάντησε `approve {id} {code}`, `diff {id}` ή `reject {id} <αιτία>`.",
     card_bare:
       "Ένα ναι ή ένα όχι πρέπει να λέει σε ποια κάρτα απαντά, γι' αυτό δεν αποφασίστηκε τίποτα. Αυτό περιμένει την απάντησή σου:",
+    word_not_typed:
+      "Ένα ναι ή ένα όχι με φωνή δεν μετράει εδώ, γι' αυτό δεν αποφασίστηκε τίποτα. Γράψε το, σε παρακαλώ.",
     card_unclear:
       "Στην κάρτα απαντάς με τις λέξεις που γράφει, γι' αυτό δεν αποφασίστηκε τίποτα. Ξανά:",
     card_use:

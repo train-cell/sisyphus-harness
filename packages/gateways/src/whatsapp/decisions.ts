@@ -22,7 +22,14 @@ import { actingDevice, asDevice, type DeviceAct, storedId } from "./device.ts";
 import { type BoundReply, replyKeyOf } from "./outgoing.ts";
 import { askOf } from "./reminders.ts";
 import type { ReviewPort } from "./review.ts";
-import { UndoBook, type UndoDesk, undoAnswer, undoAsked, waitsForWord } from "./undo.ts";
+import {
+  UndoBook,
+  type UndoDesk,
+  undoAnswer,
+  undoAsked,
+  undoSpoken,
+  waitsForWord,
+} from "./undo.ts";
 import { type Language, say } from "./words.ts";
 
 export interface DecisionOptions {
@@ -163,6 +170,21 @@ export class Decisions {
   ): Promise<string | BoundReply | undefined> {
     const cameIn = this.#cameIn(keptMs);
     return undoAnswer(this.#undoDesk, message, cameIn, wordOf(text) === "yes", language);
+  }
+
+  /**
+   * The answer to a spoken yes or no while something waits for a typed one: the question of `rollback`, or a reminder (`hasReminder`). Nothing is decided
+   * by it. Undefined: nothing waits for such a word, or it names a card.
+   */
+  async spokenWord(
+    message: InboundMessage,
+    text: string,
+    hasReminder: boolean,
+    language: Language,
+  ): Promise<string | BoundReply | undefined> {
+    if (!isShortWord(text) || namedCard(text) !== undefined) return undefined;
+    const answer = await undoSpoken(this.#undoDesk, message, language);
+    return answer ?? (hasReminder ? say("word_not_typed", language) : undefined);
   }
 
   /** The owner has asked for something else that a yes belongs to, so no change waits for one any more. */
