@@ -205,7 +205,9 @@ class Marks:
             return None
         # A new program in it has another version, and it is of the run like the one before.
         again = identity_of(pid)
-        is_same = again is not None and again[0] == identity[0]
+        # The files are looked at here and not only after the look: whoever is named gets the signal
+        # at once, and with a killed judge somebody else can take its folder away.
+        is_same = again is not None and again[0] == identity[0] and self._is_whole()
         return Member(pid, identity[0], began) if is_same else None
 
     def look(self, apart: int = 0, *, ends: bool = False) -> list[Member] | None:
