@@ -69,9 +69,12 @@ const MOST_READ = 4_000;
 const plainOf = (goal: string): string =>
   goal.slice(0, MOST_READ).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().normalize("NFC");
 
+/** What stands in brackets behind the last words, such as the marks of the pictures that go along. */
+const MARKS_BEHIND = /(?:\s*\[[^[\]\n]*\])+\s*$/u;
+
 /** In Greek a question ends with a semicolon, which has two forms in Unicode. */
 function endsAsQuestion(text: string): boolean {
-  const last = text.trimEnd().at(-1) ?? "";
+  const last = text.replace(MARKS_BEHIND, "").trimEnd().at(-1) ?? "";
   return last === "?" || (";\u037e".includes(last) && /\p{Script=Greek}/u.test(text));
 }
 
