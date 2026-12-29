@@ -14,10 +14,12 @@ import {
 import { numberOf, textOf } from "../arguments.ts";
 import { askYes } from "../ask.ts";
 import type { Command, Invocation } from "../command.ts";
-import { Interrupted, UsageError } from "../errors.ts";
+import { cronWordsOf } from "../cron/words.ts";
+import { Interrupted, PersonNeeded, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { calendarOf } from "../gateway/calendar.ts";
 import { type Language, languageOf } from "../history/language.ts";
+import { hasPerson } from "../io.ts";
 import { readModels } from "../models/settings.ts";
 import { hung } from "../show/look.ts";
 import { sittingIn } from "../work/attend.ts";
@@ -96,6 +98,7 @@ async function make(invocation: Invocation): Promise<ExitCode> {
   );
   if (given.options.yes !== true) {
     io.stderr.write(`${proposalText(proposal, does, model, language)}\n`);
+    if (!hasPerson(io)) throw new PersonNeeded(cronWordsOf(language).nobody);
     if (!(await askYes(io, words.question, words.unchanged))) {
       output.result({ saved: false, job: null }, () => words.unchanged);
       return EXIT.success;

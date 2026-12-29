@@ -27,7 +27,7 @@ import {
 import { BRAND } from "@harness/protocol";
 import { askYes, Person } from "../ask.ts";
 import type { Invocation } from "../command.ts";
-import { UsageError } from "../errors.ts";
+import { PersonNeeded, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { hasPerson, type Io } from "../io.ts";
 import { libraryPlaceOf, whatsAppFactsOf } from "./whatsapp-facts.ts";
@@ -205,6 +205,8 @@ function exitOf(code: number | null): ExitCode {
 
 export async function remove(invocation: Invocation): Promise<ExitCode> {
   const { io, kernel, output, look } = invocation;
+  if (!hasPerson(io))
+    throw new PersonNeeded("only you can say this, at a terminal. Nothing was removed");
   const yes = await askYes(
     io,
     `Take the WhatsApp device back, and delete the folder ${pluginFolder("$APP_HOME")}? Nothing else is touched.`,

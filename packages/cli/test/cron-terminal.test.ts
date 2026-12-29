@@ -9,15 +9,19 @@ import {
   removeHomes,
 } from "../../protocol/test/client/support/real-kernel.ts";
 import { type KernelHome, kernelHome } from "../../runtime/test/support/kernel-run.ts";
-import { cli } from "./support/terminal.ts";
+import { cli, type Reply } from "./support/terminal.ts";
 
 let at: KernelHome;
 let env: Record<string, string>;
 const greek = { LANG: "el_GR.UTF-8" };
-const run = (words: string[], more: { input?: string; env?: Record<string, string> } = {}) =>
+/** With `replies` a person sits at the terminal. */
+const run = (
+  words: string[],
+  more: { replies?: readonly Reply[]; env?: Record<string, string> } = {},
+) =>
   cli(words, {
     env: { ...env, ...more.env },
-    ...(more.input === undefined ? {} : { input: more.input }),
+    ...(more.replies === undefined ? {} : { isTerminal: true, replies: more.replies }),
   });
 const both = (said: { out: string; err: string }) => `${said.out}${said.err}`;
 
@@ -53,7 +57,7 @@ describe("cron in the terminal", () => {
         "--tz",
         "Europe/Athens",
       ],
-      { input: "όχι\n" },
+      { replies: [["Save this job?", "όχι"]] },
     );
     const text = both(shown);
     expect(text).toContain("κάθε Δευτέρα στις 09:00");
