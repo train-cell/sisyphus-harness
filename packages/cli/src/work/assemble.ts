@@ -62,6 +62,7 @@ import {
   type TaskContract,
   type ToolHost,
   type Values,
+  withoutKeys,
   withSnapshots,
 } from "@harness/runtime";
 import {
@@ -761,6 +762,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
                 mayShow: (path) => tools.mayShow(path, signal),
                 mayRead,
                 count: (text) => sizeOf(counter, text),
+                asShown: (text) => withoutKeys(store, text),
                 mostTokens: Math.floor(model.info.contextWindow * ATTACHED_SHARE),
                 mostBytes: settings.outputBytes,
                 ...(sees ? { pictureTokens } : {}),

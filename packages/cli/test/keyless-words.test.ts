@@ -3,10 +3,13 @@
  * request (plan Appendix B, "Redaction"). The program, the kernel, its store and the record are the real ones. The model is played, and it cuts
  * the key where it wants.
  */
-import { readdirSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { shortDigest } from "../../tools/src/files/edit-format.ts";
+import { sha256Of } from "../../tools/src/files/text-file.ts";
 import { Workshop, writes } from "./support/workshop.ts";
 import { Opened } from "./tui/support/desk.ts";
 
@@ -81,6 +84,31 @@ describe("a key that the kernel keeps, in the words of the model", () => {
     const results = events.filter(({ event_type }) => event_type === "tool_result");
     expect(results.map(({ payload }) => payload.code ?? "ok")).toEqual(["ERR_FILE_MISSING", "ok"]);
     expect(readFileSync(shop.inProject("made.txt"), "utf8")).toBe(`${KEY}\n`);
+    expect(filesWithKey()).toEqual([]);
+  });
+
+  it("is hidden in a file and in changes that the person names, and stays in the file that the model writes back", async () => {
+    const before = `DB=${KEY}\nPORT=1\n`;
+    const path = "compose.txt";
+    const back = {
+      path,
+      text: "DB=***\nPORT=2\n",
+      digest: shortDigest(sha256Of(before)),
+    };
+    const model = await shop.scene([calls(call("c1", "write"), args(back)), says(text("Έγινε."))]);
+    const file = shop.inProject(path);
+    writeFileSync(file, before);
+    // So git shows its lines as changes.
+    execFileSync("git", ["-C", shop.root, "add", "--intent-to-add", path]);
+    const words = `Άλλαξε το PORT στο @${path}, δες και @diff`;
+    const done = await shop.cli(["run", "--mode", "accept-edits", "--no-snapshots", words]);
+    expect(done.exit, done.err).toBe(0);
+    const [first = "", second = ""] = model.player.requests.map((one) => JSON.stringify(one));
+    // Once as the file, and once as git shows it.
+    expect(first.match(/DB=\*+/gu)).toHaveLength(2);
+    expect(second).toContain("has a key that you were not shown");
+    expect(first + second).not.toContain(HALVES[1]);
+    expect(readFileSync(file, "utf8")).toBe(before);
     expect(filesWithKey()).toEqual([]);
   });
 

@@ -96,6 +96,8 @@ export interface AttachOptions {
   /** Whether `read` would show the file of the project without a question to anybody. */
   readonly mayShow: (path: string) => Promise<boolean>;
   readonly count: (text: string) => Promise<number>;
+  /** The text as a model may see it: with stars for each key that the kernel keeps. */
+  readonly asShown: (text: string) => Promise<string>;
   /** For all of one message. */
   readonly mostTokens: number;
   /** For one of them. */
@@ -270,7 +272,8 @@ export async function attachmentsOf(
       continue;
     }
     const { pictures = [], head = HEAD } = found;
-    const notice = noticeOf(`${head}\n${found.text}`);
+    // Here all of it comes by, wherever it is from: before it is in the record or on its way to a model.
+    const notice = noticeOf(await options.asShown(`${head}\n${found.text}`));
     const tokens = (await options.count(notice)) + pictures.length * (options.pictureTokens ?? 0);
     left -= tokens;
     notices.push(pictures.length === 0 ? notice : { text: notice, pictures });

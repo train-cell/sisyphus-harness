@@ -2,19 +2,20 @@
  * The tools of one run, as the runtime takes them (plan §5.1): it plans a call, asks whether it may run, runs it and looks
  * what became of a change. Everything between those steps is in `pipeline.ts`.
  */
-import type {
-  EffectRef,
-  GateDecision,
-  PlannedCall,
-  Steering,
-  TaskContract,
-  ToolCall,
-  ToolGate,
-  ToolHost,
-  ToolOutcome,
-  ToolPlan,
-  ToolSpec,
-  Values,
+import {
+  type EffectRef,
+  type GateDecision,
+  type PlannedCall,
+  type Steering,
+  type TaskContract,
+  type ToolCall,
+  type ToolGate,
+  type ToolHost,
+  type ToolOutcome,
+  type ToolPlan,
+  type ToolSpec,
+  type Values,
+  withoutKeys,
 } from "@harness/runtime";
 import { type AsJob, bashTool, type ShortenOutput } from "../core/bash-tool.ts";
 import { codeTool, SCRIPT_EFFECT, SCRIPT_LIMITS } from "../core/code-tool.ts";
@@ -113,7 +114,9 @@ export class RunTools implements ToolHost, ToolGate {
     const { formatters } = options;
     this.#afterEdit =
       formatters === undefined ? null : new AfterEdit(formatters, options.formatSeconds);
-    this.#formatted = formattedTool(format, options.watch, reads);
+    // A text of this process as the model has seen it.
+    const asShown = (text: string) => withoutKeys(options.record, text);
+    this.#formatted = formattedTool(format, asShown, options.watch, reads);
     const bash = bashTool(
       kernel,
       settings.outputBytes,
@@ -122,8 +125,8 @@ export class RunTools implements ToolHost, ToolGate {
     );
     registry.replace(CORE, [
       readTool(kernel, format, settings.outputBytes, options, reads),
-      editTool(format, options.watch, options.documents !== undefined, reads),
-      writeTool(options.watch, reads),
+      editTool(format, asShown, options.watch, options.documents !== undefined, reads),
+      writeTool(asShown, options.watch, reads),
       {
         ...(options.commits === undefined ? bash : commitsThrough(bash, options.commits, kernel)),
         changes,

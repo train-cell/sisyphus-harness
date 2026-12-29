@@ -1549,6 +1549,8 @@ says how to set up a server on this computer, OpenAI, Anthropic, Gemini, OpenRou
   stars in its place, also when the key comes in two pieces ([source](../../packages/runtime/src/loop/keyless.ts)). A call does what the model has
   written: a command with a stored key is refused, but a file that it writes has the key, and so do the copies of that file for `rewind`. What
   you type yourself stays as you have typed it, so do not write a key into a task.
+  A file of yours that has a stored key keeps it: the model reads `***` there, also when you name the file with `@`, and a `write` or an `edit`
+  that would put the stars in the place of the key is refused.
 - `keys` in the place of `secret` names several keys for this provider, at most eight, in the order in which they are used:
   `"keys": ["work", "own"]`. See [Several keys for one provider](#several-keys-for-one-provider).
 - Without `context_window` a model gets 32,768 tokens, because many local servers cut a longer request without a word.

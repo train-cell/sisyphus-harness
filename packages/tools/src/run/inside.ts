@@ -13,7 +13,7 @@ import { progressIn } from "./progress.ts";
 import { Turns } from "./turns.ts";
 
 /** What this package writes into the record of the run. */
-export type RunRecord = Pick<RunStore, "append" | "dispatch" | "settle">;
+export type RunRecord = Pick<RunStore, "append" | "dispatch" | "settle" | "withoutKeys">;
 
 export interface InsideLimits {
   /** In one call of the model. */

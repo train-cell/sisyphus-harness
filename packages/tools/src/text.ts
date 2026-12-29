@@ -1,5 +1,8 @@
 /** Text of tools and servers on its way to the model. */
 
+/** What stands where the kernel has hidden a key that it keeps (`trust.redact_many`). */
+export const STARS = "***";
+
 const HEAD_SHARE = 0.4;
 
 /** Up to so many bytes, without half a letter. */
