@@ -33,7 +33,7 @@ import {
 } from "../core/types.ts";
 import { OutboxWorker } from "../core/worker.ts";
 import { passAlerts } from "./alerts.ts";
-import { answerCommand } from "./answer.ts";
+import { answerCommand, type CallsPort } from "./answer.ts";
 import { awayText } from "./away-answer.ts";
 import { briefingLines } from "./briefing.ts";
 import { type Command, commandOf } from "./commands.ts";
@@ -78,6 +78,7 @@ const bothKeyOf = (textKey: string): string => `${textKey}/both`;
 export const OPTIONAL_PORTS = [
   "aliases",
   "bindings",
+  "calls",
   "memory",
   "projects",
   "review",
@@ -124,6 +125,8 @@ export interface WhatsAppOptions {
   readonly answer: (request: AnswerRequest) => Promise<string>;
   readonly projects?: () => Promise<readonly ProjectEntry[]>;
   readonly bindings?: readonly Binding[];
+  /** The last call of each model in the last 24 hours, for the speeds of `/models`. Null while they are read. Without it no speed is told. */
+  readonly calls?: CallsPort["calls"];
   /** The memory program, when one runs. Without it the memory commands say that they are not connected. */
   readonly memory?: MemoryPort;
   /** Voice notes (R2, R37): without it a voice note gets one sentence: voice is off. */
@@ -487,7 +490,15 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
         zone: zoneName,
       });
     if (command.kind !== "recall" && command.kind !== "remember")
-      return answerCommand(kernel, language, command);
+      return answerCommand(
+        kernel,
+        language,
+        command,
+        undefined,
+        options.calls === undefined
+          ? undefined
+          : { calls: options.calls, nowMs: clock.now().getTime() },
+      );
     // The memory of a chat is the memory of the project that the chat is bound to, or of the only project there is.
     const route = routeOf(
       { ...message, text: "" },

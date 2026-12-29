@@ -42,6 +42,7 @@ import { oneLine } from "@harness/tools/text";
 import { messageOf } from "../cause.ts";
 import { NotAvailable } from "../errors.ts";
 import type { Io } from "../io.ts";
+import { recordNumbers } from "../web/numbers.ts";
 import { projectId } from "../work/project.ts";
 import { phoneTasks } from "./phone-task.ts";
 import { reviewPort } from "./review.ts";
@@ -176,6 +177,11 @@ export async function connectWhatsapp(
     timezone: rules.timezone,
     voice,
   };
+  const numbers = recordNumbers(appHome);
+  ports.calls = async () =>
+    (await numbers.read())?.last_calls.map(({ model_id, ended_ms, decode_tps }) => ({
+      ...{ model_id, ended_ms, tokens_per_second: decode_tps },
+    })) ?? null;
   if (task.memory !== null) ports.memory = memoryPortOf(task.memory);
   const channel = await startWhatsapp({
     kernel: system,
