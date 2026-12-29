@@ -1,12 +1,15 @@
 """What the curator does in a night (plan §9.1, §9.3): one look at the skills, and the tidying of
 the notes. The rules are those of the memory program (`harness_memory.curator`). Here stands when it
-works, and what the person hears of it.
+works, and what the person hears of it, together with what the night has found and leaves to the
+person (plan §13, function 4; `found.py`).
 
     skills   marks what nobody has used for 14 days and puts away what nobody has used for 30, or
-             proposes that. Where nobody has counted the use for so long it does neither
+             proposes that. Where nobody has counted the use for so long it does neither. The
+             plugins that the review before it would put away or make one are told with them
     notes    proposes one note for two that say the same, and a fact for what dated notes repeat.
              It writes nothing else, and leaves the night to others when a limit of the owner is
              nearly used up
+    observe  tells an ability that was missing in two tasks, after its look at them
 
 What came of it stands in `evals/curator/<day>.json` of the home, with one sentence in English and
 in Greek. The sentence has only what is new since the night before, so nobody hears the same each
@@ -18,6 +21,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from dataclasses import asdict
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Final
 
@@ -30,6 +34,7 @@ from harness_protocol.client import KernelClient
 
 from harness_evolve.clock import Clock, utc_text
 from harness_evolve.errors import EvolveFailure
+from harness_evolve.night import found as ways
 from harness_evolve.night.book import DAY
 from harness_evolve.observe import Observer
 
@@ -38,6 +43,10 @@ FORMAT: Final = "curator/1"
 FOLDER: Final = Path("evals") / "curator"
 SKILLS: Final = "skills"
 NOTES: Final = "notes"
+PLUGINS: Final = "plugins"
+GAPS: Final = "gaps"
+# What comes and goes is told once in so many days.
+SILENT: Final = timedelta(days=30)
 # From this part of a limit on, the rest of it is for the person.
 NEARLY: Final = 0.85
 # So many names stand in one sentence.
@@ -76,6 +85,7 @@ _SAYS: Final[dict[str, tuple[str, str]]] = {
         "Pairs of notes that contradict each other: {count}. Their names stand in {file}.",
         "Ζευγάρια σημειώσεων που αντιφάσκουν: {count}. Τα ονόματά τους είναι στο {file}.",
     ),
+    **ways.SAYS,
 }
 
 
@@ -88,6 +98,8 @@ def look_at_skills(system: KernelClient, app_home: Path, clock: Clock, night: st
     # Its own switch says whether it looks. It keeps codes and numbers, and no words.
     Observer(system, clock).look()
     review = Curator(Sources(app_home, DEFAULTS, system), system).look(clock.now())
+    if (waiting := ways.plugins(system, app_home, clock)) is not None:
+        book.write(PLUGINS, {"at_utc": utc_text(clock.now()), "open": book.news(PLUGINS, waiting)})
     before = [(one["kind"], one["skills"]) for one in book.earlier(SKILLS, "proposals")]
     return book.write(
         SKILLS,
@@ -138,6 +150,13 @@ def tidy_notes(system: KernelClient, app_home: Path, clock: Clock, night: str) -
     )
 
 
+def tell_missing(system: KernelClient, app_home: Path, clock: Clock, night: str) -> Json:
+    """The abilities that were missing in two tasks. The look of the observer comes before it."""
+    book = _Book(app_home, night)
+    missing = book.news(GAPS, ways.abilities(system, clock))
+    return book.write(GAPS, {"at_utc": utc_text(clock.now()), "open": missing})
+
+
 def limit_nearly_used(system: KernelClient) -> str:
     """The limit of the owner for a day or a month of which little is left, or "". Where nothing is
     allowed at all, nothing can come near."""
@@ -181,6 +200,18 @@ class _Book:
                     return _list_in(told, part, name)
         return []
 
+    def news(self, part: str, open_now: Sequence[Json]) -> list[Json]:
+        """Each with whether the person has to hear of it. What stood there at the last look is
+        known, and so is what was told lately and was gone in between."""
+        known = [one["key"] for one in self.earlier(part, "open")]
+        since = (date.fromisoformat(self._night) - SILENT).isoformat()
+        for place in self._folder.glob("*.json"):
+            if since <= place.stem < self._night:
+                known += [
+                    one["key"] for one in _list_in(_read(place), part, "open") if one["is_new"]
+                ]
+        return [{**one, "is_new": one["key"] not in known} for one in open_now]
+
     def write(self, part: str, what: Json) -> Json:
         told = {SKILLS: None, NOTES: None, **self._told, part: what}
         told |= {"format": FORMAT, "night": self._night}
@@ -215,6 +246,13 @@ def _sentence(told: Json, language: int, file: str) -> str:
         ("merge", {"names": _listed(pairs, language)}),
         ("notes", {"count": len(_list_in(told, NOTES, "proposed"))}),
         ("contradictions", {"count": _part_of(told, NOTES).get("new_contradictions", 0)}),
+    ]
+    news = [
+        one for part in (PLUGINS, GAPS) for one in _list_in(told, part, "open") if one["is_new"]
+    ]
+    found += [
+        (code, {"names": _listed(names, language), "count": count})
+        for code, names, count in ways.told(news, language)
     ]
     return " ".join(
         _SAYS[code][language].format(command=COMMAND, file=file, **words)
