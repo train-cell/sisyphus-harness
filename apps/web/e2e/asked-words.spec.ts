@@ -60,12 +60,12 @@ test.describe("on a phone", () => {
     context,
   }) => {
     await stage.shop.modelSays([bash("date -u", "c3"), says(text("Έγινε."))]);
-    await stage.begins("Πες την ώρα", "--wait-minutes", "10");
-    await stage.shop.questionCode();
     const inside = await pageInside(stage.shop, { page: await readPage(PAGE_FOLDER) });
     try {
-      await prefers(context, { language: "el" });
       const phone = await phoneIn(context, inside.server, "Κινητό", true);
+      await phone.getByRole("button", { name: "Ελληνικά" }).click();
+      // A phone answers what is asked after it was allowed to, so it is there first.
+      await stage.begins("Πες την ώρα", "--wait-minutes", "10");
       await phone.getByRole("button", { name: "Εγκρίσεις" }).click();
       const card = phone.locator(".card").filter({ hasText: "date -u" });
       await expect(card).toContainText('Εκτέλεση στο "έργο 1": shell: date -u');
