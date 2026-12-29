@@ -100,6 +100,25 @@ it("one version of a part reaches the model, and each answer of the model is one
   expect(usage).toEqual({});
 }, 120_000);
 
+it("the folder of one skill in place of a folder with parts is an error of the arm, and an empty folder is none", async () => {
+  const server = await shop.modelSays([says(text("Μετράει γραμμές."))]);
+  const at = settings();
+  const skill = join(folder, "sum-a-list");
+  mkdirSync(skill);
+  const empty = await attempt(["--settings", at, "--parts", skill]);
+  expect(empty.exit, empty.err).toBe(0);
+  const asked = server.player.requests.length;
+  writeFileSync(
+    join(skill, "SKILL.md"),
+    "---\nname: sum-a-list\ndescription: Sums a list\n---\nAdd.\n",
+  );
+  const done = await attempt(["--settings", at, "--parts", skill]);
+  expect(done.exit).not.toBe(0);
+  expect(done.err).toContain("ERR_ARM_NOT_READY");
+  expect(done.err).toContain("skill.NAME");
+  expect(server.player.requests).toHaveLength(asked);
+}, 120_000);
+
 /** The tools of a pack stand on the shelf where the model looks for them, so a person who uses packs has both switches on. */
 const WITH_PACKS = { "tools.deferral": true, "tools.grown": true };
 const ECHO = "organ__echo-pack__echo";

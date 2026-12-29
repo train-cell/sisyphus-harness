@@ -1,7 +1,8 @@
 # From a good run to a skill for a cheaper model
 
 A strong model has solved a task. The distillation writes down how, and tries whether a cheaper model can do the same with
-that text. Only then there is a proposal for a skill. It takes the same way as any other change: the gate of its ring.
+that text. Only then there is a proposal for a skill. **No command takes this proposal further yet:** the result is a folder with the skill and its proof
+(`proposal.json`), and nothing is installed. What you can do with it stands below, under "The result".
 
 <!-- check: reason each step needs a finished run, a model, and a person who reads the draft in between -->
 ```console
@@ -11,6 +12,9 @@ that text. Only then there is a proposal for a skill. It takes the same way as a
 .venv/bin/python -m harness_memory.distill run --lesson lesson.json --suite examples/ --student student.json \
   --author "my-author --model big" --tokens 400000 --tokens-per-attempt 15000 --tokens-per-text 20000 --out work/
 ```
+
+`draft` reads the run from the kernel and does not start one, so the kernel of this home has to be at work (else `ERR_KERNEL_NOT_RUNNING`): it is while the lasting
+program runs (`sisyphus daemon start`). `--run` is the whole ID of the run, as `sisyphus run … --json` prints it; a short one and `last` give `ERR_NOT_FOUND`.
 
 When you change the draft, its digest changes too. `approve` prints nothing and refuses a digest that does not fit.
 The yes is as strong as your account: a program that runs commands as you could give it too. So the result is only a proposal.
@@ -44,7 +48,8 @@ A round that ended well removes the folder of its students. One that you give up
 `{"reached": true, …}` with the skill, the tallies with and without it, all attempts, tokens and cost, the `origin`, and `like`: skills that say nearly
 the same. One of those should be changed in place of a new one. `like` is `null` when nobody looked: give `--app-home` for that.
 `proposal.json` has the same with the digests of the lesson, of the examples and of the journal of the runs, and with the version and the model of the student.
-Nothing is installed. `{"reached": false, "reason": …}` says why not, also with the whole cost.
+Nothing is installed, and no program reads `proposal.json` yet. To use the skill, read its `SKILL.md` and lay its folder
+into `.agents/skills/` of a project that you trust ([SKILLS.md](SKILLS.md)). No gate has judged it then: it counts because you have put it there. `{"reached": false, "reason": …}` says why not, also with the whole cost.
 
 `level` is `tested-isolated` as long as the student is a script. That shows that the loop decides right, and says nothing about any model.
 Only with `--allow-live` and a `permitted_route` in the arm (docs/guides/ARENA.md) it is `live`.
@@ -55,3 +60,5 @@ Only with `--allow-live` and a `permitted_route` in the arm (docs/guides/ARENA.m
   `null` or a missing number is "unknown" and never zero: then the whole sum that was set aside stays charged. It has 10 minutes and 256 KiB ([source](../../python/harness_memory/distill/author.py)).
 - **Student:** one arm of the arena as JSON. `{skill}` in its command is the folder of the skill, which can only be read. The arm without the skill gets an empty
   folder, so the skill is the only difference. A student that changes the skill by force ends the trial.
+  With this harness as the student (`evals/arena/ours.ts`, docs/guides/ARENA.md) `{skill}` cannot be its `--parts`: that is a folder of parts, and it refuses a skill that lies in it directly.
+  Start it from a small program of yours that lays the skill into a new folder as `skill.NAME/SKILL.md`, or nothing for the arm without it, and gives that folder.
