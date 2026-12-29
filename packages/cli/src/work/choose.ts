@@ -9,7 +9,7 @@ import { Person } from "../ask.ts";
 import type { Invocation } from "../command.ts";
 import { Interrupted, PersonNeeded } from "../errors.ts";
 import { hasPerson } from "../io.ts";
-import { fit } from "../show/look.ts";
+import { count, fit, wrapped } from "../show/look.ts";
 import { type FoundProject, ManyProjects, projectAt } from "./project.ts";
 
 const UNCHOSEN = "no project was chosen. Nothing was read or changed";
@@ -52,19 +52,36 @@ export async function chooseProject(
   } catch (error) {
     if (!(error instanceof ManyProjects) || named !== undefined) throw error;
     const top = await realpath(io.cwd);
-    const places = await placesNamedIn(goal, top);
-    if (places.length === 0) throw error;
+    let isWhole = true;
+    const places = await placesNamedIn(goal, top, () => {
+      isWhole = false;
+    });
+    const looked = lookedAt(isWhole);
+    // Without the words of a task nothing was looked for.
+    if (places.length === 0)
+      throw goal.trim() === ""
+        ? error
+        : new ManyProjects(
+            `${error.message}. No word of the task is the name of one here. ${looked}`,
+          );
     const lead =
       places.length === 1
         ? "This names one project here:"
         : `This names ${places.length} projects here:`;
-    const place = await whichOf(invocation, places, { lead, next: "Say which one with --project" });
+    const next = "Say which one with --project";
+    const place = await whichOf(invocation, places, { lead, looked, next });
     return projectAt(join(top, place), io.env);
   }
 }
 
+/** The person can know a project that is not in the list, so they hear where it was looked for. */
+const lookedAt = (isWhole: boolean): string =>
+  `It looked ${DEEPEST} folders deep, and not in hidden folders, Desktop, Documents, Downloads or Library${isWhole ? "" : `, and stopped after ${count(MOST_FOLDERS, "folder")}, so more can be there`}. Any other project is named with --project`;
+
 export interface WhichWords {
   readonly lead: string;
+  /** Where these places were looked for, when others can be there. */
+  readonly looked?: string;
   /** What helps where nobody can answer. */
   readonly next: string;
 }
@@ -73,15 +90,27 @@ export interface WhichWords {
 export async function whichOf(
   { io, output, look }: Invocation,
   places: readonly string[],
-  { lead, next }: WhichWords,
+  { lead, looked, next }: WhichWords,
 ): Promise<string> {
   const shown = places.slice(0, MOST_SHOWN);
   const list = shown.map((place, index) => fit(`  ${index + 1}  ${place}`, look.width));
-  if (!hasPerson(io))
-    throw new PersonNeeded(
-      `${lead}\n${places.map((place) => `  ${place}`).join("\n")}\nNothing was read or changed. ${next}`,
-    );
-  output.note([look.strong(lead), ...list].join("\n"));
+  if (!hasPerson(io)) {
+    const all = [
+      lead,
+      ...places.map((place) => `  ${place}`),
+      ...(looked === undefined ? [] : [looked]),
+    ];
+    throw new PersonNeeded(`${all.join("\n")}\nNothing was read or changed. ${next}`);
+  }
+  const more = places.length - shown.length;
+  output.note(
+    [
+      look.strong(lead),
+      ...list,
+      ...(more > 0 ? [`  and ${more} more. ${next}`] : []),
+      ...(looked === undefined ? [] : [look.quiet(wrapped(looked, look.width))]),
+    ].join("\n"),
+  );
   const person = new Person(io);
   try {
     const answer = (await person.line(`Which one? (1 to ${shown.length}) `))?.trim() ?? "";
@@ -94,21 +123,29 @@ export async function whichOf(
   throw new PersonNeeded(UNCHOSEN);
 }
 
-/** Projects below a folder whose name, or the end of their path, is a word of the text. */
-export async function placesNamedIn(text: string, top: string): Promise<string[]> {
+/** Projects below a folder whose name, or the end of their path, is a word of the text. `stopped` is told when more folders are there than it looks at. */
+export async function placesNamedIn(
+  text: string,
+  top: string,
+  stopped: () => void = () => undefined,
+): Promise<string[]> {
   const words = wordsOf(text);
   if (words.size === 0) return [];
   const found: string[] = [];
   let left = MOST_FOLDERS;
   let level = [top];
-  for (let depth = 0; depth <= DEEPEST && level.length > 0; depth += 1) {
+  const isMeant = (folder: string) => namesOf(relative(top, folder), words).length > 0;
+  search: for (let depth = 0; depth <= DEEPEST && level.length > 0; depth += 1) {
     const next: string[] = [];
     for (const folder of level) {
       left -= 1;
-      if (left < 0) return found.sort();
+      if (left < 0) {
+        stopped();
+        break search;
+      }
       const inside = await namesIn(folder);
       const place = relative(top, folder);
-      if (place !== "" && isNamed(place, words) && inside.some(({ name }) => SIGNS.has(name))) {
+      if (isMeant(folder) && inside.some(({ name }) => SIGNS.has(name))) {
         found.push(place);
         continue;
       }
@@ -116,10 +153,18 @@ export async function placesNamedIn(text: string, top: string): Promise<string[]
       if (depth > 0 && inside.some(({ name }) => name === ".git")) continue;
       next.push(...inside.filter(isOpen).map(({ name }) => join(folder, name)));
     }
-    level = next;
+    // What the words name comes first, so that the end of the search cannot come before it.
+    level = [...next.filter(isMeant), ...next.filter((folder) => !isMeant(folder))];
   }
-  const exact = found.filter((place) => words.has(plain(place)));
-  return (exact.length > 0 ? exact : found).sort();
+  // Whoever writes a path means that one place. A name alone means every project of that name, also when one of them lies right here.
+  const paths = new Set(
+    found.map(plain).filter((place) => place.includes("/") && words.has(place)),
+  );
+  return found
+    .filter((place) =>
+      namesOf(place, words).some((name) => !paths.has(name) || name === plain(place)),
+    )
+    .sort();
 }
 
 const isOpen = (entry: Dirent): boolean =>
@@ -145,8 +190,8 @@ const wordsOf = (text: string): ReadonlySet<string> =>
       .filter((word) => word !== ""),
   );
 
-/** `notes-api` and `work/notes-api` both name `work/notes-api`. */
-function isNamed(place: string, words: ReadonlySet<string>): boolean {
+/** The words that name a place: `notes-api` and `work/notes-api` both name `work/notes-api`. */
+function namesOf(place: string, words: ReadonlySet<string>): readonly string[] {
   const parts = plain(place).split("/");
-  return parts.some((_, index) => words.has(parts.slice(index).join("/")));
+  return parts.map((_, index) => parts.slice(index).join("/")).filter((name) => words.has(name));
 }

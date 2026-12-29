@@ -28,6 +28,11 @@ sisyphus run "Fix the failing test in src/dates"
 `run` works in the folder that you are in, or in `--project DIR`. The first words of the program answer four questions: which project
 and branch, what the run may do, what it is doing, and what proves the result.
 
+Where many projects lie, such as your home folder, nothing begins before you have said which one is meant. When a word of the task is the name of a
+project below that folder, every project of that name is listed, also one that lies right there beside another further down; a path such as `work/api` means
+that one place. Only names of folders are looked at: 4 folders deep, 5,000 folders at most, and not in hidden folders, Desktop, Documents, Downloads or
+Library ([source](../../packages/cli/src/work/choose.ts)). The list says so, and says when it had to stop. `--project` names any other one.
+
 ## Commands
 
 | Command | What it does |
