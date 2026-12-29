@@ -72,20 +72,6 @@ describe("a run without --mode", () => {
     expect(ran.out).toContain("✗ tests: exit 2");
   });
 
-  it("has failed too when its change was committed before its program was gone", async () => {
-    await project("false", writes("b.txt", "δύο\n"), bash("date -u", "c2"));
-    const runId = await cutOff(shop, "Γράψε το b.txt", async () => {
-      // It asks about its second step, so the file is written.
-      shop.git("add", "--all");
-      shop.git("commit", "--quiet", "-m", "two");
-    });
-    await shop.modelSays(Array(4).fill(says(text("Έγινε."))));
-    const around = { isTerminal: true, replies: Array(8).fill(yes) };
-    const ran = await shop.cli(["resume", runId], around);
-    expect(ran.exit, ran.err).toBe(1);
-    expect(ran.out).toContain("✗ tests: exit 2");
-  });
-
   it("has not succeeded when the person does not let the tests run after its change", async () => {
     await project("true", writes("b.txt", "δύο\n"));
     const ran = await shop.cli(["run", "Γράψε το b.txt"], { isTerminal: true, replies: [yes, no] });
@@ -110,6 +96,25 @@ describe("a run without --mode", () => {
     await project("true", writes("b.txt", "δύο\n"));
     const ran = await shop.cli(["run", "Γράψε το b.txt", "--check", "true"]);
     expect(ran.exit, ran.err).toBe(0);
+  });
+});
+
+describe("a run that goes on after its program was gone", () => {
+  it("has failed over red tests also when its change is in a commit by then", async () => {
+    await project("false", writes("b.txt", "δύο\n"), bash("date -u", "c2"));
+    const around = { isTerminal: true, replies: Array(8).fill(yes) };
+    const commit = async () => {
+      // It asks about its second step, so the file is written. Without one there would be nothing for a commit.
+      shop.git("add", "--all");
+      shop.git("commit", "--quiet", "-m", "two");
+    };
+    const mode = ["--mode", "accept-edits"];
+    // It was only asked something, so its tests count for nothing but what it has changed.
+    const runId = await cutOff(shop, "Τι κάνει αυτό;", commit, mode);
+    await shop.modelSays(Array(4).fill(says(text("Έγινε."))));
+    const ran = await shop.cli(["resume", runId], around);
+    expect(ran.exit, ran.err).toBe(1);
+    expect(ran.out).toContain("✗ tests: exit 2");
   });
 });
 
