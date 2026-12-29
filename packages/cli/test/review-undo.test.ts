@@ -3,6 +3,8 @@
  * kernel with real changes that are in use. Each case says what the owner hears, and what the kernel has afterwards.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { VoiceFlags, VoiceProgram } from "@harness/gateways";
 import { BRAND } from "@harness/protocol";
 import { describe, expect, it, vi } from "vitest";
 import type { InboundMessage } from "../../gateways/src/core/types.ts";
@@ -19,6 +21,25 @@ const MINUTE = 60_000;
 /** The question ends with these words, in each language. */
 const ASKS = { en: say("undo_say_yes", "en"), el: say("undo_say_yes", "el") } as const;
 const shortOf = (id: string): { id: string } => ({ id: shortChange(id) });
+
+const SPEECH = fileURLToPath(
+  new URL("../../gateways/test/support/speech-stand-in.mjs", import.meta.url),
+);
+const HEARS: ConstructorParameters<typeof VoiceFlags>[0][number] = {
+  ...{ flag_id: "voice.hear", model_id: "*", times_fired_30d: 0, proven_benefit: false },
+  value: { kind: "switch", value: true },
+  default_value: { kind: "switch", value: false },
+  updated_at: "2026-12-25T07:00:00Z",
+};
+/** stands in: the speech program, which needs a model that the owner installs. It hears these words in each note. */
+const hears = (words: string): Parameters<OwnerPhone["starts"]>[2] => ({
+  program: new VoiceProgram({
+    command: [process.execPath, SPEECH],
+    env: { STAND_IN_TEXT: words, STAND_IN_LANGUAGE: "el" },
+  }),
+  flags: async () => new VoiceFlags([HEARS]),
+  fetchSound: async () => new Uint8Array([79, 103, 103, 83]),
+});
 
 /** A phone that answers for the owner, with one change that is in use, and the channel. */
 async function inUse(perMinute?: number) {
@@ -66,6 +87,24 @@ describe("taking a change back from the phone", () => {
     expect(await phone.status(ONE)).toBe("rolled_back");
     expect(await phone.asks("rollback SIS-99")).toContain(say("refused_unknown", "en"));
     expect(await phone.asks("rollback cand-nobody")).toContain("I know no change “cand-nobody”");
+  });
+
+  it("a spoken yes takes nothing back and begins no task: the owner hears to type it, with the question once more, and the typed one counts", async () => {
+    const phone = await OwnerPhone.open();
+    await phone.pairs();
+    await phone.changes.tried(ONE, SETTING, settingOf(0.6, 900));
+    await phone.starts(undefined, undefined, hears("Ναι."));
+    const note = { kind: "voice", text: undefined, media_ref: "media-1" };
+    await phone.asks(`αναίρεσε ${ONE}`);
+    const spoken = phone.message("", note);
+    phone.channel.push(spoken);
+    const heard = () => phone.repliesTo(spoken).join("\n");
+    await expect.poll(heard, { timeout: 60_000 }).toContain(say("word_not_typed", "el"));
+    expect(heard()).toContain(ASKS.el);
+    expect(heard()).not.toContain(CORE_ANSWER);
+    expect(await phone.status(ONE)).toBe("promoted");
+    expect(await phone.asks("ναι")).toContain(say("undo_done", "el", shortOf(ONE)));
+    expect(await phone.status(ONE)).toBe("rolled_back");
   });
 
   it("a beginning that fits two changes takes none of them", async () => {

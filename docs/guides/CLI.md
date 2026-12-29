@@ -2154,7 +2154,7 @@ you have said yes, unless you have switched on `evolve auto on` for the harmless
 - **A damaged change** stands in `history` with its part. It gets no yes and goes no further, and `undo` takes it back like every other one.
   `doctor` names what the harness found damaged in its own parts ("Its own parts").
 - **A part whose files are gone**, because somebody took its folder out of the store or a disk lost it, is told by `doctor`, `plugins` and
-  `restore --last-good`, which then ends with 7, and once by each task, which goes on without it. They name what brings it back: a command that
+  `restore --last-good`, which then ends with 7 ([source](../../packages/cli/src/exit.ts)), and once by each task, which goes on without it. They name what brings it back: a command that
   copies the version that the store has kept, or, when nothing is kept, a copy of yours or `undo`.
 - **After three bad changes** in a row a model may change nothing more, and after five nobody may, until you let them go on
   (`evolve release`, which names the bad ones and asks you). Changes that you have refused count too. What you teach is held by none of this.

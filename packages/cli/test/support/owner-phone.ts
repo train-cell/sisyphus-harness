@@ -106,9 +106,14 @@ export class OwnerPhone extends OwnerChat {
 
   /**
    * The channel, in the process of the test, on the clock of this phone. `between` is what happens at the computer right after an answer has looked
-   * at its change and before the kernel is asked. `perMinute` is the owner's limit of replies.
+   * at its change and before the kernel is asked. `perMinute` is the owner's limit of replies,
+   * and `voice` is what hears a voice note.
    */
-  async starts(between?: () => Promise<unknown>, perMinute = 500): Promise<void> {
+  async starts(
+    between?: () => Promise<unknown>,
+    perMinute = 500,
+    voice?: Parameters<typeof startWhatsapp>[0]["voice"],
+  ): Promise<void> {
     const { shop, channel, clock } = this;
     const port = reviewPort(shop.at.system, shop.at.home);
     const present: typeof port.present = async (id) => {
@@ -132,6 +137,7 @@ export class OwnerPhone extends OwnerChat {
       pauseMs: 20,
       // watches: when an answer has looked at its change. Every look is the real one.
       review: { ...port, present },
+      ...(voice === undefined ? {} : { voice }),
     });
   }
 

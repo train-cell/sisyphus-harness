@@ -171,8 +171,13 @@ const contract = JSON.parse(
 ) as { cases: RollbackCase[] };
 
 describe("the contract of the way back", () => {
-  it.each(contract.cases)("$id: $artifact is $expect.outcome", async (one) => {
-    const isPolicy = one.artifact.startsWith("policies/");
+  // The contract names files that this program does not have. A rule or a setting stands for each.
+  const cases = contract.cases.map((one) => ({
+    ...one,
+    part: one.artifact.startsWith("policies/") ? "a setting" : "a rule",
+  }));
+  it.each(cases)("$id: $part is $expect.outcome", async (one) => {
+    const isPolicy = one.part === "a setting";
     // A part of its own for each case.
     const part = isPolicy ? policyId(one.id) : ruleId(one.id);
     const name = isPolicy ? "compaction.json" : "RULE.md";
