@@ -49,7 +49,8 @@ describe("templates", () => {
         negative_trivial: 0,
         negative_total: 11,
         negative_refused: 11,
-        positive_accepted: 2,
+        // A tool pack comes into use only by a trial, and that one makes its tasks from twelve of these cases.
+        positive_accepted: kind === "toolpack" ? 12 : 2,
         // A template costs what it says, so whoever copies it begins with a true number.
         prompt_tokens: plugin.manifest.prompt_cost_tokens,
       });
