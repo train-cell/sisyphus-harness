@@ -3,7 +3,7 @@
 //! wire form.
 
 use serde_json::{Value, json};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::Duration;
@@ -15,14 +15,23 @@ pub struct Client {
 }
 
 impl Client {
-    /// Connects to the socket. Reads and writes give up after 20 seconds, so a test never hangs.
+    /// Connects to the socket. Reads and writes give up after 20 seconds, so a test never hangs. When nobody takes the connection, the error
+    /// names the line of the test and what the system said.
+    #[track_caller]
     pub fn connect(path: &Path) -> Self {
-        Self::try_connect(path).expect("the socket accepts a connection")
+        match Self::open(path) {
+            Ok(client) => client,
+            Err(error) => panic!("the socket accepts a connection: {error}"),
+        }
     }
 
     /// Nothing when nobody takes the connection, because the kernel is not there any more.
     pub fn try_connect(path: &Path) -> Option<Self> {
-        let stream = UnixStream::connect(path).ok()?;
+        Self::open(path).ok()
+    }
+
+    fn open(path: &Path) -> io::Result<Self> {
+        let stream = UnixStream::connect(path)?;
         stream
             .set_read_timeout(Some(Duration::from_secs(20)))
             .expect("a read timeout");
@@ -30,7 +39,7 @@ impl Client {
             .set_write_timeout(Some(Duration::from_secs(20)))
             .expect("a write timeout");
         let writer = stream.try_clone().expect("a second handle of the socket");
-        Some(Self {
+        Ok(Self {
             reader: BufReader::new(stream),
             writer,
             next_id: 0,

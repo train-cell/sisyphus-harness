@@ -24,6 +24,7 @@ pub fn pair(home: &Home, name: &str) -> (String, String) {
     pair_with(home, name, json!({}))
 }
 
+#[track_caller]
 pub fn connect(home: &Home, token: &str) -> Client {
     let mut client = Client::connect(&home.socket());
     let answer = client.handshake(Some(token));
