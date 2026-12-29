@@ -3,11 +3,14 @@ they notice what is wrong, and what they say that the code refuses, it really re
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 from harness_eval.core.check import is_enough, never_red, red_ones
 from harness_eval.core.tests import BROKEN, LEFT_OUT, PASSED, SAYS_NO
+from harness_eval.core.variants import mistakes
+from harness_eval.graders.mutants import Mutant
 from tests.harness_eval.core import share
 from tests.harness_eval.core.core_support import Checkout, text, wrong_in
 from tests.harness_eval.core.share import CODE, MORE, repair, with_tests
@@ -125,6 +128,52 @@ def test_a_refusal_that_no_wrong_version_misses_is_named(
     assert "never gives more" not in reason or "passes on every" in reason
     assert found.negative_total == 12
     assert found.negative_refused in (10, 11)
+
+
+def test_a_good_refusal_is_not_lost_because_the_lot_has_left_its_mistake_out(
+    checkout: Checkout, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The file has 30 small mistakes, and 24 are drawn. One refusal knows a single one of them, and
+    here it is not drawn. The other refusal could never fail, whatever is drawn after that."""
+    path, proof = "packages/context/src/slots/below.ts", "packages/context/test/slots/below.test.ts"
+    parts = [
+        f"""
+/** Whether `a` is less than {most}. */
+export function below{most}(a: number): boolean {{
+  return a < {most};
+}}
+"""
+        for most in range(3, 13)
+    ]
+    code = f"/** Limits of a slot (plan §7.3). */\n{''.join(parts)}"
+    test = """import { describe, expect, it } from "vitest";
+import * as limits from "../../src/slots/below.ts";
+
+describe("a limit", () => {
+  it.each(Object.entries(limits))("%s knows the last one below it", (name, isBelow) => {
+    const most = Number(name.replace("below", ""));
+    expect([most - 1, most].map((one) => isBelow(one))).toEqual([true, false]);
+  });
+  it("never leaves the last one out", () => {
+    expect(limits.below7(6)).not.toBe(false);
+  });
+  it("refuses what is no number", () => {
+    expect(limits.below7).toBeTypeOf("function");
+  });
+});
+"""
+
+    def first(some: Sequence[Mutant]) -> Mutant:
+        return some[0]
+
+    # stands in: the lot, because the real one leaves this mistake out only now and then.
+    monkeypatch.setattr("harness_eval.core.variants.secrets.choice", first)
+    changes = {one.change for one in mistakes(path, "", code)}
+    assert (len(changes), "return a < 7; => return a < 6;" in changes) == (24, False)
+    found = checkout.judge(tmp_path / "room", {}, {path: text(code), proof: text(test)})
+    idle = f"{proof}::a limit > refuses what is no number passes on every wrong version"
+    assert wrong_in(found) == {"refusals": idle}
+    assert (found.negative_refused, found.negative_total) == (1, 2)
 
 
 def test_something_new_is_red_when_it_does_nothing(checkout: Checkout, tmp_path: Path) -> None:

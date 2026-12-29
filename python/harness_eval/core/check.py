@@ -22,7 +22,7 @@ from harness_eval.core.finding import Finding
 from harness_eval.core.known import Known, is_old_test, leave_the_count, near
 from harness_eval.core.knows import asks_for_a_test
 from harness_eval.core.lost import NothingLost
-from harness_eval.core.lot import KnowsTheRightOne, Lot, could_load
+from harness_eval.core.lot import KnowsTheRightOne, Lot, ask_on, could_load
 from harness_eval.core.objects import Entry, blob_id
 from harness_eval.core.person import person_in
 from harness_eval.core.place import misplaced
@@ -234,23 +234,26 @@ class Check:
         always: dict[str, Change] = {OLD: old_code, **({HOLLOW: hollow} if count else {})}
         made = self._mistakes()
         negative = sorted(name for name in self.new if is_refusal(name))
-        lot = Lot(lambda code: self._on(self.variant, code, self.new_files), self.code, self.new)
+        lot = self._lot(self.new_files)
         try:
             said, sure = lot.ask_twice(always, made, negative)
+            old, on_hollow = said[OLD], said.get(HOLLOW, {})
+            red = red_ones(self.new, old, on_hollow, sure)
+            # In Rust an empty function ends the test, whatever that has asked. That proves nothing.
+            noes = {name for name in red if SAYS_NO in (old.get(name), on_hollow.get(name))}
+            noticed = sure | noes
+            silent = set(negative) - noticed
+            noticed |= ask_on(self._lot, self._mistakes, made.values(), silent, self.clock.left)
         except KnowsTheRightOne as error:
             why = [f"{name} says no to the same code in other words" for name in error.names]
             return self.found.add("asks_the_code", why)
         self.found.add("asks_the_code")
-        old, on_hollow = said[OLD], said.get(HOLLOW, {})
         # A version that nobody could build or load says nothing, neither for the tests nor against
         # them.
         is_silent = bool(count) and self.new.isdisjoint(on_hollow)
-        red = red_ones(self.new, old, on_hollow, sure)
         is_red = self.found.add(
             "red_first", () if red else [never_red(self.new, old, on_hollow, is_silent)]
         )
-        # In Rust an empty function ends the test, whatever that has asked. So this proves nothing.
-        noticed = sure | {name for name in red if SAYS_NO in (old.get(name), on_hollow.get(name))}
         unnoticed = [HOLLOW] if count and not is_silent and not red else []
         tried = [what for what in made if not could_load(said[what]).isdisjoint(self.new_files)]
         left_over = {what: made[what] for what in tried if not lot.noes(said[what])}
@@ -273,6 +276,11 @@ class Check:
         self.found.negative_refused = sum(name in noticed for name in negative)
         idle = [f"{name} passes on every wrong version" for name in negative if name not in noticed]
         return self.found.add("refusals", idle) and is_red and are_noticed
+
+    def _lot(self, files: Collection[str]) -> Lot:
+        """The new tests in these files. The others are not started, so they say nothing."""
+        tests = {name for name in self.new if file_of(name) in files}
+        return Lot(lambda code: self._on(self.variant, code, files), self.code, tests)
 
     def _on(self, stand: Stand, code: Change, files: Collection[str]) -> Results:
         """These tests on this code in other words, and then the base is there again."""
@@ -324,11 +332,13 @@ class Check:
                 count += 1
         return made, count
 
-    def _mistakes(self) -> dict[str, Change]:
-        """Each with its place and its words. Two of them in one line can have the same ones."""
+    def _mistakes(self, tried: Collection[Change] = ()) -> dict[str, Change]:
+        """Each with its place and its words, and none of those that were tried. Two of them in one
+        line can have the same ones."""
         made: dict[str, Change] = {}
         for path, before, file, after in self._texts():
-            for one in mistakes(path, before, after):
+            known = {it.data.decode() for code in tried if (it := code[path]) and it != file}
+            for one in mistakes(path, before, after, known):
                 what = f"{path}:{one.line}: {one.change}"
                 name = f"{what} ({len(made)})" if what in made else what
                 made[name] = {**self.code, path: File(one.text.encode(), file.mode)}

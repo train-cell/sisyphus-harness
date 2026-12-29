@@ -168,6 +168,9 @@ export const en = {
       "A secret is hidden in this (***), so no run can begin with it from here. Write it anew without the secret.",
     beginWith: "Begin a new run with it",
     forget: "Leave it",
+    reply: "Answer this",
+    about: "Your message is about this answer:",
+    notAbout: "Not about this",
   },
 
   pictures: {

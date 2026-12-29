@@ -1,6 +1,7 @@
 /** The line in which a person speaks to a run: into the one that works, or as the beginning of the next one in the same session. */
 import type { Begun } from "@harness/bff/wire";
-import { type FormEvent, type KeyboardEvent, useId, useRef, useState } from "react";
+import { aboutAnswer } from "@harness/cli/reply";
+import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { useChange } from "../api/change.ts";
 import { LONG_MS } from "../api/client.ts";
 import { useSigned } from "../api/session.ts";
@@ -10,6 +11,7 @@ import { Button, CommandLine } from "../ui/parts.tsx";
 import { useWords } from "../words/index.ts";
 import { ChoosePicture, PicturesOf, useStudioPictures } from "./pictures.tsx";
 import { useIncoming } from "./putting.ts";
+import { About, useReply } from "./replying.tsx";
 
 interface Message {
   readonly text: string;
@@ -34,6 +36,13 @@ export function Say({ sessionId, isAtWork, goneRun, onBegun, isShort = false }: 
   const field = useRef<HTMLTextAreaElement>(null);
   const { text, write, sent } = useDraft(`say ${sessionId}`);
   const [isEmpty, setEmpty] = useState(false);
+  const { answer, drop: forget } = useReply(sessionId);
+  /** Which one it was about at the last look. A page that opens with one does not take the place of the reader away. */
+  const before = useRef(answer);
+  useEffect(() => {
+    if (answer !== null && answer !== before.current) field.current?.focus();
+    before.current = answer;
+  }, [answer]);
   /** Where the last words went. The run can end in the meantime, and their answer still belongs to their way. */
   const [way, setWay] = useState<"steer" | "message">("steer");
   const pictures = useStudioPictures(`say ${sessionId}`, sessionId);
@@ -63,10 +72,15 @@ export function Say({ sessionId, isAtWork, goneRun, onBegun, isShort = false }: 
       return;
     }
     setWay(isAtWork ? "steer" : "message");
-    const wish = { text: text.trim() === "" ? "" : text, ...(ids.length > 0 && { pictures: ids }) };
+    const words = answer === null ? text : aboutAnswer(text, answer, null);
+    const wish = {
+      text: words.trim() === "" ? "" : words,
+      ...(ids.length > 0 && { pictures: ids }),
+    };
     if (!(await (isAtWork ? steer : message).send(wish))) return;
     sent(text);
     pictures.take(ids);
+    forget();
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
@@ -84,6 +98,16 @@ export function Say({ sessionId, isAtWork, goneRun, onBegun, isShort = false }: 
       <label htmlFor={id} className={isShort ? "sr-only" : "block text-sm font-medium"}>
         {name}
       </label>
+      {answer !== null && (
+        <About
+          id={`${id}-about`}
+          answer={answer}
+          onDrop={() => {
+            forget();
+            field.current?.focus();
+          }}
+        />
+      )}
       <div className="flex flex-wrap items-end gap-2">
         <textarea
           ref={field}
@@ -99,7 +123,7 @@ export function Say({ sessionId, isAtWork, goneRun, onBegun, isShort = false }: 
           onKeyDown={onKeyDown}
           onPaste={onPaste}
           aria-invalid={isEmpty}
-          aria-describedby={`${id}-hint ${id}-problem`}
+          aria-describedby={`${answer === null ? "" : `${id}-about `}${id}-hint ${id}-problem`}
           className="block min-w-0 flex-1 basis-40 rounded-md border border-control bg-surface px-3 py-2"
         />
         <ChoosePicture isShort pictures={pictures} />
