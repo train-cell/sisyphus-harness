@@ -1,12 +1,15 @@
 /** What one can do with a run afterwards: go on with it, look into it and ask why (plan H1, H12). */
 
-import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, writeFileSync } from "node:fs";
 import { stripVTControlCharacters } from "node:util";
 import { BRAND } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { shortDigest } from "../../tools/src/files/edit-format.ts";
+import { shortId } from "../src/runs.ts";
 import { submit } from "../src/work/begin.ts";
-import { cutOff } from "./support/cut-off.ts";
+import { cutOff, startRun } from "./support/cut-off.ts";
 import { twoModels } from "./support/two-models.ts";
 import { bash, Workshop, writes } from "./support/workshop.ts";
 
@@ -17,6 +20,11 @@ beforeAll(async () => {
 });
 afterEach(closeReplays);
 afterAll(() => shop.close());
+
+const both = async (...all: string[][]) =>
+  Promise.all(all.map(async (words) => (await shop.cli(words)).out));
+/** Every control sign but the end of a line. */
+const CONTROLS = /[^\P{Cc}\n]/u;
 
 /** Nobody else can go on with a run that somebody works on. */
 async function isTaken(run_id: string): Promise<void> {
@@ -42,6 +50,41 @@ describe("resume", () => {
     expect([again.exit, again.err]).toEqual([2, expect.stringContaining("has ended (succeeded)")]);
     const told = await shop.cli(["inspect", run_id]);
     expect(told.out).toContain("taken over by another worker 1 time");
+  });
+
+  it("uses a yes that the person gave while nobody worked on the run, and only for that command", async () => {
+    const again = [bash("touch y", "c2"), bash("touch x", "c3"), bash("touch x", "c4")];
+    await shop.scene([bash("touch x"), ...again, says(text("Έγινε."))]);
+    const run_id = await cutOff(shop, "Φτιάξε το x", isTaken);
+    const given = await shop.cli(["approve", await shop.questionCode(), "--yes"]);
+    expect(given.exit).toBe(0);
+    const done = await shop.cli(["resume", run_id]);
+    // Nobody sits here, and the yes was for one command, once: the other one and the second time stay refused.
+    expect([existsSync(shop.inProject("x")), existsSync(shop.inProject("y"))]).toEqual([
+      true,
+      false,
+    ]);
+    expect(done.err).toContain("2 questions of this run had no answer");
+    const answers = async () => (await shop.at.system.call("run.review", { run_id })).approvals;
+    expect((await answers()).answers.filter(({ used_at }) => used_at !== null)).toHaveLength(1);
+    // Nothing goes on waiting for a person when nobody hears the answer any more.
+    await expect.poll(async () => (await answers()).questions, { timeout: 5_000 }).toEqual([]);
+  });
+
+  it("waits for the few seconds in which the kernel still thinks that the killed program lives", async () => {
+    await shop.scene([bash("touch x"), says(text("Συνέχισα."))]);
+    const { child, gone } = startRun(shop, "Φτιάξε το x");
+    await shop.questionCode();
+    child.kill("SIGKILL");
+    await gone;
+    const done = await shop.cli(["resume", "last"]);
+    expect([done.exit, done.err]).toEqual([
+      0,
+      expect.stringMatching(
+        /somebody works on this run, or has just left it.*an old question is closed/s,
+      ),
+    ]);
+    expect(done.out).toContain("Συνέχισα.");
   });
 
   it("writes down one more decision when the person names another model on the way", async () => {
@@ -114,6 +157,88 @@ describe("resume", () => {
 });
 
 describe("inspect and explain", () => {
+  it("shows everything that a check has written, because the receipt has only its end", async () => {
+    await shop.scene([says(text("Έτοιμο."))]);
+    // What broke stands first, in red, and after it come more words than a receipt keeps.
+    const lines = Array.from({ length: 3_000 }, (_, at) => `γραμμή ${at + 1}\n`);
+    const broken = "\u001b[31massert 41 == 42\u001b[0m\r\n\u001b]0;taken\u0007";
+    writeFileSync(shop.inProject("written.txt"), broken + lines.join(""));
+    const done = await shop.cli([
+      "run",
+      "Διόρθωσέ το",
+      "--check",
+      "cat written.txt missing.txt",
+      "--check",
+      "test -f a.txt",
+    ]);
+    expect(done.exit, done.screen).toBe(1);
+    expect(done.out).not.toContain("assert 41 == 42");
+    const [{ run_id } = { run_id: "" }] = (await shop.at.system.call("run.list", { limit: 1 }))
+      .runs;
+    const way = ["inspect", shortId({ run_id }), "--check", "named-1"];
+    // The end of the run, the look at it and the review name the same way, and it works as it is written.
+    for (const words of [done.out, ...(await both(["inspect", run_id], ["review", run_id]))])
+      expect(words).toContain(`all that it has written: ${BRAND.command} ${way.join(" ")}`);
+    const { out, exit } = await shop.cli(way);
+    expect(exit).toBe(0);
+    expect(out).toMatch(/^✗ named-1: exit 1 after [\d.]+ s\n\nassert 41 == 42\n/);
+    expect(out).toContain("\nγραμμή 1\n");
+    expect(out).toContain("\nγραμμή 3000\n");
+    // It has written on both of its outputs, and the one with the reason is not left out.
+    expect(out).toMatch(/\nWhat it has written as errors:\ncat: missing\.txt: .+\n$/);
+    // A program that was tested does not write on the terminal of its person.
+    expect(out).not.toMatch(CONTROLS);
+    const json = (await shop.cli([...way, "--json"])).json() as { output: string };
+    expect(json).toMatchObject({ run_id, check_id: "named-1", outcome: "failed", redacted: false });
+    expect(json.output).toContain("\u001b[31massert 41 == 42");
+    expect(json).toMatchObject({ errors: expect.stringContaining("missing.txt") });
+
+    const silent = await shop.cli(["inspect", run_id, "--check", "named-2"]);
+    expect([silent.exit, silent.out]).toEqual([0, expect.stringContaining("kept no output")]);
+    const wrong = await shop.cli(["inspect", run_id, "--check", "tests"]);
+    expect([wrong.exit, wrong.err]).toEqual([
+      2,
+      expect.stringContaining("the checks named-1, named-2"),
+    ]);
+    const twice = await shop.cli([...way, "--turn", "1"]);
+    expect([twice.exit, twice.err]).toEqual([2, expect.stringContaining("two questions")]);
+  });
+
+  it("name each file that the run wrote, with its size and what became of it, and never one that only the model names", async () => {
+    const LONGER = "άλλη γραμμή, πιο μεγάλη\n";
+    // The first scene of every project has this file.
+    const digest = shortDigest(createHash("sha256").update("ένα\n").digest("hex"));
+    await shop.scene([
+      writes("νέο.md", "μια γραμμή\n"),
+      calls(call("c2", "read"), args({ path: "a.txt" })),
+      calls(call("c3", "write"), args({ path: "a.txt", text: LONGER, digest })),
+      writes("σβήνει.txt", "λίγο\n", "c4"),
+      bash("rm σβήνει.txt; printf 12345 > by-command.txt", "c5"),
+      says(text("Έγραψα το νέο.md και το ποτέ.md.")),
+    ]);
+    const words = ["run", "Γράψε", "-m", "accept-edits"];
+    const done = await shop.cli(words, {
+      isTerminal: true,
+      replies: [["Allow this once?", "y"]],
+    });
+    expect(done.exit).toBe(0);
+    const { files } = (await shop.cli(["inspect", "last", "--json"])).json() as { files: unknown };
+    const [bytes, changed] = ["μια γραμμή\n", LONGER].map((one) => Buffer.byteLength(one));
+    // A command says nothing about the files that it writes, and the words of the model are no record.
+    expect(files).toEqual([
+      { path: "νέο.md", how: "made", bytes },
+      { path: "a.txt", how: "changed", bytes: changed },
+      { path: "σβήνει.txt", how: "made", bytes: null },
+    ]);
+    const { out } = await shop.cli(["inspect", "last"]);
+    expect(out).toMatch(
+      new RegExp(`Files that it wrote\\n  νέο\\.md +new, ${bytes} bytes\\n`, "u"),
+    );
+    expect(out).toMatch(new RegExp(`\\n  a\\.txt +changed, ${changed} bytes\\n`, "u"));
+    expect(out).toMatch(/\n {2}σβήνει\.txt +new, and not there any more/u);
+    expect(out).not.toContain("by-command.txt  ");
+  });
+
   it("tell each turn, what the model had, and what did not happen", async () => {
     await shop.scene([
       writes("β.txt", "δύο\n"),

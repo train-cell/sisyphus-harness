@@ -4,7 +4,7 @@
  */
 import type { RunCosts } from "@harness/bff";
 import type { ContractTypes, KernelClient, RouteRecord, RunSummary } from "@harness/protocol";
-import { type Duty, type SplitRun, splitOf } from "@harness/runtime";
+import { type Asked, askedOf, type Duty, missesOf, type SplitRun, splitOf } from "@harness/runtime";
 import { everyRun, hasEnded } from "../runs.ts";
 import { spansOf } from "./spans.ts";
 
@@ -28,6 +28,14 @@ function dutyOfStep(key: string): Duty {
   return key === "repair" ? "retries" : "work";
 }
 
+/**
+ * Whether a model on this computer did all of it, so that there is no price (plan §11.3 "local work is never reported as free"). A run whose
+ * model was changed on the way to or from one with a price has a cost.
+ */
+export const isUnpriced = ({ decision, charged }: Pick<RouteRecord, "decision" | "charged">) =>
+  charged.cost_usd === 0 &&
+  decision.eligible.some(({ route_id, local }) => local && route_id === decision.selected);
+
 export async function costsOfRun(system: Reads, run_id: string): Promise<RunCosts> {
   const run = await system.call("run.get", { run_id });
   const { origin, below, isMore } = await runsBelow(system, run);
@@ -40,11 +48,15 @@ export async function costsOfRun(system: Reads, run_id: string): Promise<RunCost
 
   const duties = new Map<string, Duty>([[run_id, first]]);
   const read: SplitRun[] = [];
+  const asked: Asked[] = [];
   const decisions: RunCosts["decisions"][number][] = [];
+  const takeovers: RunCosts["takeovers"][number][] = [];
   let isCut = isMore;
   for (const one of [run_id, ...below.map((summary) => summary.run_id)]) {
     const { events, isWhole } = await eventsOf(system, one);
     isCut ||= !isWhole;
+    asked.push(...askedOf(events));
+    takeovers.push(...events.flatMap(({ payload }) => takeoverIn(one, payload)));
     // Whoever leads a task writes down what it asks each run for, before that run begins.
     for (const { payload } of events) {
       const change = payload as {
@@ -68,7 +80,17 @@ export async function costsOfRun(system: Reads, run_id: string): Promise<RunCost
   return {
     ...{ run_id, runs: read.length, is_open: isOpen, is_cut: isCut, decisions },
     ...splitOf(read),
+    misses: missesOf(asked),
+    takeovers,
   };
+}
+
+/** The event of a request that went on with another key of its provider. */
+function takeoverIn(run_id: string, payload: unknown): RunCosts["takeovers"][number][] {
+  const { phase, key, instead_of, reason, rests_until } = payload as Record<string, unknown>;
+  if (phase !== "retry" || typeof key !== "string" || typeof instead_of !== "string") return [];
+  const until = typeof rests_until === "string" ? rests_until : null;
+  return [{ run_id, key, instead_of, reason: String(reason), until }];
 }
 
 /** The model by its name. The decision itself has only the number of the way to it. */
@@ -108,7 +130,7 @@ async function runsBelow(system: Reads, run: Run): Promise<Family> {
 }
 
 /** `isWhole` is false when the first events are gone: then what they said is in no number. */
-async function eventsOf(
+export async function eventsOf(
   system: Reads,
   run_id: string,
 ): Promise<{ readonly events: readonly RunEvent[]; readonly isWhole: boolean }> {

@@ -10,6 +10,7 @@ import {
   BrowserError,
   type BrowserProblem,
   BrowserRun,
+  type CompanyProxy,
   decide,
   NOTHING_ALLOWED,
   placeOf,
@@ -22,10 +23,14 @@ import {
   type OpenedPage,
   OWN_TOOL_FLAGS,
   type PictureSize,
+  preparePicture,
   type ReadPage,
+  shownOf,
   ToolError,
 } from "@harness/tools";
 import { UsageError } from "../errors.ts";
+import { readCompany } from "./company.ts";
+import { RunHosts } from "./hosts.ts";
 import { SCRATCH } from "./scratch.ts";
 
 const FILE = "config/browser.json";
@@ -66,16 +71,24 @@ export async function readBrowserFile(appHome: string): Promise<Allowed> {
 }
 
 interface AroundBrowser extends Pick<RunBrowserOptions, "system"> {
+  readonly sees: boolean;
   readonly appHome: string;
   readonly contract: TaskContract;
   /** Whether somebody sits here. Only they can say yes to a host. */
   readonly hasPerson: boolean;
+  readonly hosts: RunHosts;
   readonly note: (text: string) => void;
 }
 
+/** The tools that ask a person about each host, and that are switched on. A run at home has none of them, and it says so. */
+export const outsideTools = (isOn: (flag: string) => boolean): readonly string[] => [
+  ...(isOn(OWN_TOOL_FLAGS.browser.flag_id) ? ["the browser"] : []),
+  ...(isOn(OWN_TOOL_FLAGS.web.flag_id) ? ["the tool web"] : []),
+];
+
 /** The browser of a run, or null when the run has none. It has not started yet. */
 export async function browserOf(
-  { appHome, contract, system, hasPerson, note }: AroundBrowser,
+  { appHome, contract, system, sees, hasPerson, hosts, note }: AroundBrowser,
   isOn: (flag: string) => boolean,
 ): Promise<RunBrowser | null> {
   if (!contract.tool_classes.includes("browser") || !isOn(OWN_TOOL_FLAGS.browser.flag_id))
@@ -86,7 +99,12 @@ export async function browserOf(
   }
   const folder = join(appHome, SCRATCH, contract.run_id);
   const { project_id: projectId } = contract.project;
-  return new RunBrowser({ folder, system, projectId, allowed: await readBrowserFile(appHome) });
+  const allowed = await readBrowserFile(appHome);
+  const { proxy } = await readCompany(appHome);
+  return new RunBrowser({
+    ...{ folder, system, sees, projectId, allowed, hosts },
+    ...(proxy === undefined ? {} : { proxy }),
+  });
 }
 
 export interface RunBrowserOptions {
@@ -95,25 +113,27 @@ export interface RunBrowserOptions {
   readonly allowed: Allowed;
   readonly system: Pick<KernelClient, "call">;
   readonly projectId: string;
+  /** Whether the model gets the pictures that it takes. */
+  readonly sees?: boolean;
+  readonly hosts?: RunHosts;
+  /** The proxy of a company. Which certificates count for Chromium says the system. */
+  readonly proxy?: CompanyProxy;
   readonly idleMs?: number;
 }
 
 export class RunBrowser implements BrowserDesk {
   readonly #options: RunBrowserOptions;
-  readonly #hosts = new Set<string>();
   #open: { readonly run: BrowserRun; readonly end: AbortController } | null = null;
   /** One step after the other: there is one page. */
   #last: Promise<unknown> = Promise.resolve();
   #idle: NodeJS.Timeout | undefined;
 
+  readonly isAllowed: BrowserDesk["isAllowed"];
+  readonly allow: BrowserDesk["allow"];
+
   constructor(options: RunBrowserOptions) {
     this.#options = options;
-  }
-
-  readonly isAllowed = (target: string): boolean => this.#hosts.has(target);
-
-  allow(targets: readonly string[]): void {
-    for (const target of targets) this.#hosts.add(target);
+    ({ isAllowed: this.isAllowed, allow: this.allow } = options.hosts ?? new RunHosts());
   }
 
   get at(): string | null {
@@ -122,12 +142,7 @@ export class RunBrowser implements BrowserDesk {
   }
 
   targetOf(place: string): string {
-    const url = addressOf(place);
-    const answer = decide(url, this.#options.allowed);
-    const target = URL.canParse(url) ? placeOf(new URL(url))?.target : undefined;
-    if (answer.allowed && target !== undefined) return target;
-    const reason = answer.allowed ? "it names no host" : answer.reason;
-    throw new ToolError("ERR_BROWSER_ADDRESS", `no page goes there: ${reason}`, "none");
+    return targetIn(place, this.#options.allowed, "ERR_BROWSER_ADDRESS");
   }
 
   addressOf(place: string): string {
@@ -151,11 +166,12 @@ export class RunBrowser implements BrowserDesk {
     return this.#step(signal, async () => {
       const run = await this.#running(signal);
       const { url, width, height, image } = await run.screenshot(size, MOST_PICTURE);
-      const { system, projectId: project_id } = this.#options;
+      const { system, projectId: project_id, sees = false } = this.#options;
       const { sha256, bytes } = await system.call("store.put_blob", {
         ...{ project_id, retention_class: "session", data_hex: image.toString("hex") },
       });
-      return { url, width, height, bytes, handle: `evidence://${sha256}` };
+      const kept = { url, width, height, bytes, handle: `evidence://${sha256}` };
+      return sees ? { ...kept, shown: shownOf(await preparePicture(image, signal)) } : kept;
     });
   }
 
@@ -173,7 +189,7 @@ export class RunBrowser implements BrowserDesk {
     if (this.#open?.run.isOpen === true) return this.#open.run;
     await this.#open?.run.close();
     this.#open = null;
-    const { folder, allowed } = this.#options;
+    const { folder, allowed, proxy } = this.#options;
     const end = new AbortController();
     const stop = () => end.abort();
     signal.addEventListener("abort", stop, { once: true });
@@ -181,6 +197,7 @@ export class RunBrowser implements BrowserDesk {
       if (signal.aborted) end.abort();
       const run = await BrowserRun.open({
         ...{ folder, allowed, mayReach: this.isAllowed, signal: end.signal },
+        ...(proxy === undefined ? {} : { proxy }),
       });
       this.#open = { run, end };
       return run;
@@ -212,5 +229,15 @@ export class RunBrowser implements BrowserDesk {
 }
 
 /** A host by itself is one of https, as in the address line of every browser. */
-const addressOf = (place: string): string =>
+export const addressOf = (place: string): string =>
   /^[a-z][a-z0-9+.-]*:\/\//i.test(place) ? place : `https://${place}`;
+
+/** `host:port` of an address or of a host, as the kernel is asked. It throws when no page may go there, whoever says yes. */
+export function targetIn(place: string, allowed: Allowed, code: string): string {
+  const url = addressOf(place);
+  const answer = decide(url, allowed);
+  const target = URL.canParse(url) ? placeOf(new URL(url))?.target : undefined;
+  if (answer.allowed && target !== undefined) return target;
+  const reason = answer.allowed ? "it names no host" : answer.reason;
+  throw new ToolError(code, `no page goes there: ${reason}`, "none");
+}

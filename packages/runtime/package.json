@@ -6,7 +6,8 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./ends": "./src/loop/ends.ts"
   },
   "dependencies": {
     "@earendil-works/pi-ai": "1.11.0",

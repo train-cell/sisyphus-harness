@@ -8,13 +8,27 @@
 import { createHash } from "node:crypto";
 import type { Site, SiteModels, SiteModelsChange, SiteModelsWrite } from "@harness/bff";
 import { kernelFor } from "../kernel.ts";
-import { type ModelsFile, modelsIn, NO_MODELS, readModels } from "../models/settings.ts";
-import { changeModels } from "../models/write.ts";
+import {
+  goneIn,
+  MODELS_FILE,
+  type ModelsFile,
+  modelsIn,
+  NO_MODELS,
+  type ProviderSettings,
+  readModels,
+} from "../models/settings.ts";
+import { changeModels, modelsText } from "../models/write.ts";
 import { firstSiteOf } from "./first.ts";
+import { growSiteOf, makeFor } from "./grow.ts";
 import { hooksOf } from "./hooks.ts";
+import { learnSiteOf } from "./learn.ts";
 import { memoryChangesOf, memoryProgramOf, memorySiteOf } from "./memory.ts";
+import { answerFolderOf, folderAskOf, permissionsOf } from "./permissions.ts";
+import { picturesOf } from "./pictures.ts";
 import { setupSiteOf } from "./setup.ts";
 import { soulSiteOf } from "./soul.ts";
+import { voiceSiteOf } from "./voice.ts";
+import { whatsAppSiteOf } from "./whatsapp.ts";
 
 const digestOf = (text: string): string => createHash("sha256").update(text).digest("hex");
 
@@ -38,6 +52,7 @@ class Stale extends Error {
 class Refused extends Error {}
 
 function viewOf(file: ModelsFile, revision: string | null): SiteModels {
+  const gone = new Set(goneIn(file));
   return {
     revision,
     default: file.default,
@@ -47,15 +62,22 @@ function viewOf(file: ModelsFile, revision: string | null): SiteModels {
       base_url: provider.base_url,
       // The name of the key, never its value: the page asks the kernel whether the key is set.
       secret: provider.secret,
+      ...(provider.keys === undefined ? {} : { more_keys: provider.keys.slice(1) }),
       models: provider.models.map((model) => ({
         id: model.id,
         context_window: model.context_window,
         max_output_tokens: model.max_output_tokens,
+        most_tokens_per_picture: model.most_tokens_per_picture,
+        efforts: model.efforts,
         priced: model.price !== null,
       })),
     })),
     routing: file.routing,
     ask_ports: file.ask_ports,
+    aliases: Object.entries(file.aliases ?? {})
+      .map(([name, model]) => ({ name, model, is_gone: gone.has(name) }))
+      .sort((one, other) => (one.name < other.name ? -1 : 1)),
+    aliases_problem: file.aliases_problem ?? null,
   };
 }
 
@@ -67,21 +89,38 @@ function fileFor(before: ModelsFile, next: SiteModelsWrite): ModelsFile {
       id: provider.id,
       dialect: provider.dialect,
       base_url: provider.base_url,
-      secret: provider.secret,
-      models: provider.models.map((model) => ({
-        id: model.id,
-        context_window: model.context_window,
-        max_output_tokens: model.max_output_tokens,
-        // A price is kept as it was read: the page does not send it, and it is not a secret.
-        price:
-          before.providers
-            .find((known) => known.id === provider.id)
-            ?.models.find((known) => known.id === model.id)?.price ?? null,
-      })),
+      ...keysFor(
+        before.providers.find((known) => known.id === provider.id),
+        provider.secret,
+      ),
+      models: provider.models.map((model) => {
+        const old = before.providers
+          .find((known) => known.id === provider.id)
+          ?.models.find((known) => known.id === model.id);
+        return {
+          id: model.id,
+          context_window: model.context_window,
+          max_output_tokens: model.max_output_tokens,
+          // What the page does not send is kept as it was read. None of it is a secret.
+          most_tokens_per_picture: old?.most_tokens_per_picture ?? null,
+          efforts: old?.efforts ?? null,
+          price: old?.price ?? null,
+        };
+      }),
     })),
     routing: before.routing,
     ask_ports: before.ask_ports,
   };
+}
+
+/** The page shows and sends one key. Where the person has written several, they stay, and only the file changes them. */
+function keysFor(
+  old: ProviderSettings | undefined,
+  secret: string | null,
+): Pick<ProviderSettings, "secret" | "keys"> {
+  if (old?.keys === undefined) return { secret };
+  if (secret === old.secret) return { secret, keys: old.keys };
+  throw new Refused(`${old.id} has several keys. Change the list "keys" in ${MODELS_FILE}`);
 }
 
 /** The last turn of each app home within this page, so that many changes at once do not open many connections to the kernel. */
@@ -113,6 +152,9 @@ export function siteOf(
   // One program of the memory for the page: it starts with the first question, and `close` ends it.
   const program = memoryProgramOf(appHome);
   const withKernel = kernelFor(env);
+  const voice = voiceSiteOf(appHome, env);
+  const channel = whatsAppSiteOf(appHome, env);
+  const growth = growSiteOf(makeFor(appHome, env));
   return {
     models: async () => {
       const file = await readModels(appHome);
@@ -128,7 +170,7 @@ export function siteOf(
             const built = fileFor(before, next);
             // The file that would be written is checked by the reader's rules first: a file that the reader refuses is not written.
             try {
-              modelsIn(`${JSON.stringify(built, null, 2)}\n`);
+              modelsIn(modelsText(built));
             } catch (error) {
               throw new Refused(error instanceof Error ? error.message : "the file is not valid");
             }
@@ -148,7 +190,28 @@ export function siteOf(
     ...firstSiteOf(appHome),
     ...memoryChangesOf(appHome, program),
     ...setupSiteOf({ appHome, env, root, program, oneAtATime: (job) => oneAtATime(appHome, job) }),
-    close: () => program?.close() ?? Promise.resolve(),
+    ...learnSiteOf({ appHome, env }),
+    hear: voice.hear,
+    say: voice.say,
+    pictures: picturesOf(appHome),
+    whatsApp: channel.whatsApp,
+    pairWhatsApp: channel.pairWhatsApp,
+    stopPairing: channel.stopPairing,
+    growing: growth.growing,
+    grow: growth.grow,
+    stopGrowing: growth.stopGrowing,
+    channelState: () =>
+      withKernel(async (kernel) => {
+        const { channelStateOf } = await import("../gateway/state.ts");
+        return channelStateOf(await kernel.system(), appHome);
+      }),
+    close: async () => {
+      await Promise.all([program?.close(), voice.close(), channel.close(), growth.close()]);
+    },
     hooks: () => hooksOf(appHome),
+    permissions: () => permissionsOf(appHome),
+    folder: async () => (root === null ? null : folderAskOf(appHome, root)),
+    answerFolder: async (sha256, word) =>
+      root === null ? null : oneAtATime(appHome, () => answerFolderOf(appHome, root, sha256, word)),
   };
 }

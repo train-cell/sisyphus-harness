@@ -23,7 +23,13 @@ export interface Given {
   readonly columns?: number;
   readonly rows?: number;
   readonly env?: Readonly<Record<string, string>>;
+  /** What the terminal answers to a question of the program. Without it only which kind it is, as every real terminal does. */
+  readonly answers?: (asked: string) => string;
 }
+
+/** The end of each round of questions: `ESC [ c`. */
+const KIND = "\u001b[c";
+const SAYS_KIND = "\u001b[?62;22c";
 
 export class Terminal {
   readonly screen: Emulator;
@@ -34,7 +40,7 @@ export class Terminal {
   #result: Ended | null = null;
 
   constructor(shop: Pick<Workshop, "root" | "env">, given: Given = {}) {
-    const { words = [], columns = 80, rows = 30, env = {} } = given;
+    const { words = [], columns = 80, rows = 30, env = {}, answers = () => SAYS_KIND } = given;
     this.screen = new Emulator(columns, rows);
     const program = [process.execPath, PROGRAM, ...words];
     const size = [String(columns), String(rows)];
@@ -45,12 +51,25 @@ export class Terminal {
         TERM: "xterm-256color",
         COLORTERM: "truecolor",
         LANG: "en_US.UTF-8",
+        // Each home of a test is new, so the compiled code would be written there for nobody: with a busy disk the program then took 8 to 17 seconds
+        // to end, and 0.4 without it. What the program does is the same (`code-cache.test.ts`).
+        NODE_DISABLE_COMPILE_CACHE: "1",
         ...shop.env,
         ...env,
       },
     });
     const letters = new StringDecoder("utf8");
-    this.#driver.stdout.on("data", (piece: Buffer) => this.screen.write(letters.write(piece)));
+    let asked = "";
+    this.#driver.stdout.on("data", (piece: Buffer) => {
+      const text = letters.write(piece);
+      this.screen.write(text);
+      asked += text;
+      for (let at = asked.indexOf(KIND); at >= 0; at = asked.indexOf(KIND)) {
+        this.type(answers(asked.slice(0, at + KIND.length)));
+        asked = asked.slice(at + KIND.length);
+      }
+      asked = asked.slice(-1_000);
+    });
     let said = "";
     const { promise, resolve: begin } = Promise.withResolvers<number>();
     this.begun = promise;

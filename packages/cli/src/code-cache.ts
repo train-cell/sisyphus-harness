@@ -4,6 +4,9 @@
  *
  * Whoever can write there can say what this program does. So it is used only in a home that has begun, that belongs to this user, and that
  * nobody else can write to. No command of a model reaches the home. `NODE_DISABLE_COMPILE_CACHE=1` switches it off.
+ *
+ * Node.js writes what is new when the program ends, about a thousand files in one go. On a busy disk that has taken 45 seconds, and a computer
+ * that is switched off gives a program only a few. So the programs that last, which start once a day, keep none and end at once.
  */
 import { lstatSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { enableCompileCache } from "node:module";
@@ -13,8 +16,21 @@ import process from "node:process";
 import { BRAND } from "@harness/protocol/brand";
 
 const MONTH_MS = 30 * 24 * 3_600_000;
+const LASTING: readonly string[] = ["daemon serve", "gateway"];
 
-export function keepCode(env: Readonly<Record<string, string | undefined>>): string | null {
+/** Whether these words start a program that works until somebody ends it: `gateway` alone does, and `gateway whatsapp status` does not. */
+function lasts(words: readonly string[]): boolean {
+  const options = words.findIndex((word) => word.startsWith("-"));
+  const named = words.slice(0, options < 0 ? words.length : options);
+  // The page has no command below it: what follows is the run at which it opens.
+  return named[0] === "web" || LASTING.includes(named.join(" "));
+}
+
+export function keepCode(
+  env: Readonly<Record<string, string | undefined>>,
+  words: readonly string[],
+): string | null {
+  if (lasts(words)) return null;
   const home = env.APP_HOME || join(env.HOME ?? homedir(), BRAND.homeDir);
   try {
     if (!isAbsolute(home) || !isOurs(home) || !isOurs(join(home, "state"))) return null;

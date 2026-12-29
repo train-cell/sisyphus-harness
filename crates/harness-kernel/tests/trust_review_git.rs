@@ -99,7 +99,7 @@ for name in ['lib', 'not-fetched', '.worktrees/αντίγραφο', '.worktrees'
         "sed -i '' 's/mine/bad/' .worktrees/αντίγραφο/a.md",
         "npx prettier --write lib",
         "npx prettier --write lib/x.md",
-        "date >> βιβλιοθήκη/x.md",
+        "date -u >> βιβλιοθήκη/x.md",
         "rm -rf dist",
         "rm -rf dist/ext/deep",
         "mv plain other",
@@ -357,7 +357,9 @@ fn under_a_list_that_is_not_committed_nothing_is_made_again() {
     }
 }
 
-/// Git leaves these out, so it cannot bring them back. Nobody loses one because a command says that it writes there.
+/// Git leaves these out, so it cannot bring them back. No model answers for a command that says that it writes there. A rule still allows some of
+/// them without a question, such as `echo x > local.json` where edits are allowed: the kernel keeps no copy then, and `docs/guides/CLI.md`
+/// ("rewind") says which of these files the program keeps before the command and which it does not.
 #[test]
 fn a_file_that_git_leaves_out_is_changed_by_name_only_by_a_person() {
     let home = Home::new();
@@ -386,7 +388,7 @@ fn a_file_that_git_leaves_out_is_changed_by_name_only_by_a_person() {
     for (at, text) in [
         "sed -i '' 's/mine/bad/' local.json",
         "sed -i '' 's/mine/bad/' LOCAL.json",
-        "date >> τοπικό.md",
+        "date -u >> τοπικό.md",
         "mv τοπικό.md x.md",
         "chmod +x local.json",
         "npx prettier --write local.json other.json",

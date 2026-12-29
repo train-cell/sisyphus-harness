@@ -6,10 +6,11 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "build": "vite build"
+    "build": "vite build && vite build --mode phone"
   },
   "dependencies": {
     "@harness/bff": "workspace:*",
+    "@harness/cli": "workspace:*",
     "@harness/protocol": "workspace:*",
     "@harness/tools": "workspace:*",
     "@lezer/common": "1.5.7",
@@ -26,6 +27,7 @@
     "dompurify": "3.5.2",
     "marked": "18.0.11",
     "mermaid": "11.17.2",
+    "qrcode-generator": "2.0.4",
     "radix-ui": "1.9.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",

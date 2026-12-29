@@ -14,6 +14,9 @@ import { changeOnce } from "./evolve.ts";
 import { idIn } from "./runs.ts";
 import { type App, answer, openRoute, route, type Server } from "./web.ts";
 
+/** The page of the phone, below the address on the home network. */
+const PHONE_ADDRESS = "/m/";
+
 export function deviceRoutes(app: App, server: Server): void {
   route(app, server, "GET", "/api/v1/devices", async (c, session) =>
     answer(c, await read(session.kernel, (kernel) => kernel.call("trust.device_list", {}))),
@@ -29,7 +32,10 @@ export function deviceRoutes(app: App, server: Server): void {
     const invitation = made.invitation;
     if (invitation === null) throw new Error("the kernel gave no invitation to the owner");
     const { words, until } = server.pairings.offer(invitation.code, session);
-    const offer = { words, expires_at: new Date(until).toISOString() };
+    // Where the phone types the words. The page draws both as a picture that the camera of the phone reads (plan Appendix C).
+    const origin = server.homeOrigin();
+    const address = origin === null ? null : `${origin}${PHONE_ADDRESS}`;
+    const offer = { words, expires_at: new Date(until).toISOString(), address };
     return answer(c, offer, 201, null, { asIs: ["words"] });
   });
 

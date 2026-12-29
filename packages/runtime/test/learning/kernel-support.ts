@@ -13,6 +13,7 @@ import {
   removeHomes,
   startKernel,
 } from "../../../protocol/test/client/support/real-kernel.ts";
+import { commandContract } from "../../src/interaction/command-run.ts";
 import { rewindContract } from "../../src/interaction/rewind-run.ts";
 import { KernelRunStore } from "../../src/kernel/kernel-store.ts";
 import { LEARNING_FLAGS } from "../../src/learning/flags.ts";
@@ -146,25 +147,40 @@ export class Talk {
   }
 
   /** The person brings the files of a run back, as the command `rewind` does it: a run in the same conversation, and no words. */
-  async rewinds(of: string): Promise<string> {
+  rewinds(of: string): Promise<string> {
+    return this.#byProgram((about) => rewindContract({ ...about, goal: `Rewind of run ${of}` }));
+  }
+
+  /** The person runs a command by themselves, as `!` does it: a run in the same conversation, and no words either. */
+  commands(line: string): Promise<string> {
+    const more = { goal: `! ${line}`, isKept: false, editable_scope: ["."] };
+    return this.#byProgram((about) => commandContract({ ...about, ...more, mode: "ask" }));
+  }
+
+  async #byProgram(
+    contractWith: (
+      about: Pick<TaskContract, "run_id" | "session_id" | "project" | "privacy">,
+    ) => TaskContract,
+  ): Promise<string> {
     if (this.#session === null) throw new Error("there is no conversation yet");
     const run_id = `talk-${++numbers}`;
-    const contract = rewindContract({
+    const contract = contractWith({
       run_id,
       session_id: this.#session,
-      goal: `Rewind of run ${of}`,
+      privacy: contractOf().privacy,
       project: { ...contractOf().project, project_id: this.project_id },
     });
     const grant = await this.#at.system.call("run.submit", { contract });
     const store = await KernelRunStore.connect({ appHome: this.#at.home, grant });
     try {
-      await store.append({ type: "status", payload: { phase: "rewind" }, nextState: "running" });
+      await store.append({ type: "status", payload: { phase: "started" }, nextState: "running" });
       await store.append({ type: "status", payload: { phase: "verify" }, nextState: "verifying" });
       await store.finish(
         receiptOf(contract, {
           ...{ stop: null, answer: [], usage: NO_USE, nowMs: Date.now() },
           results: [{ check_id: "person", outcome: "passed", detail: "yes" }],
           ...(await store.account()),
+          canRewind: await store.canRewind(),
           startedUtc: grant.run.created_at,
         }),
       );
@@ -180,10 +196,11 @@ export const MODEL = { model_id: "replay-model", provider_id: "local-replay" };
 /** Both flags of this part, on for every model. */
 export const ON = Object.values(LEARNING_FLAGS).map(({ flag_id }) => switchRow(flag_id, true));
 
-export const memoryProgram = (home: string) =>
+/** `asOwner`: a person has started it, for what only a person decides. */
+export const memoryProgram = (home: string, { asOwner = false } = {}) =>
   new MemoryProgram({
     command: join(ROOT, ".venv/bin/python"),
-    args: ["-m", "harness_memory", "--app-home", home],
+    args: ["-m", "harness_memory", "--app-home", home, ...(asOwner ? ["--as-owner"] : [])],
     cwd: join(ROOT, "python"),
   });
 

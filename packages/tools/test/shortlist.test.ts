@@ -76,7 +76,7 @@ describe("the shortlist", { timeout: 120_000 }, () => {
     await said(wide);
     expect(wide.tools.shortlisted).toHaveLength(3);
     const narrow = await open(goal, { ...ON, outputBytes: 1_100 });
-    const [text = ""] = await said(narrow);
+    const text = String((await said(narrow))[0]);
     expect(narrow.tools.shortlisted.length).toBeLessThan(3);
     expect(Buffer.byteLength(text)).toBeLessThanOrEqual(1_100);
   });

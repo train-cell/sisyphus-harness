@@ -356,6 +356,11 @@ pub const METHODS: &[Spec] = &[
         .repeats(Repeat::NotSafe(
             "it stores the value again; a command would leave a digest of the value in the log",
         )),
+    // Added to Appendix B by M2.1: the owner names a program that prints the key, and the kernel runs it when a request needs the key.
+    row("trust.secret_command", OWNER, Global, true, Registered)
+        .takes(Params::Shape("SecretCommand"))
+        .answers(Answer::Shape("SecretState"))
+        .repeats(Repeat::CommandId),
     row(
         "trust.secret_delete",
         OWNER_SYSTEM,
@@ -399,6 +404,11 @@ pub const METHODS: &[Spec] = &[
     row("trust.approval_resolve", PERSON, Global, true, Registered)
         .takes(Params::Shape("ApprovalDecision"))
         .answers(Answer::Shape("ApprovalAnswer"))
+        .repeats(Repeat::CommandId),
+    // Added to Appendix B (D240): a tool changes files outside of the sandbox, so it uses the yes to them here, right before it writes.
+    row("trust.approval_use", SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("ApprovalUse"))
+        .answers(Answer::Shape("ApprovalUsed"))
         .repeats(Repeat::CommandId),
     row("trust.device_pair", OWNER_SYSTEM, Global, true, Registered)
         .takes(Params::Shape("DevicePairing"))
@@ -907,6 +917,12 @@ pub const METHODS: &[Spec] = &[
         .repeats(Repeat::NotSafe(
             "it says the same again to the language server, and what it had answered is gone",
         )),
+    row("provider.has_begun", WORKER, Run, false, Registered)
+        .takes(Params::Shape("RequestBegun"))
+        .answers(Answer::Shape("RequestKnown")),
+    row("provider.now", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Nothing)
+        .answers(Answer::Shape("ProvidersNow")),
     row("provider.open_request", WORKER, Run, true, Registered)
         .takes(Params::Shape("ProviderAsk"))
         .answers(Answer::Shape("ProviderAsked"))
@@ -916,6 +932,38 @@ pub const METHODS: &[Spec] = &[
     row("provider.read_answer", WORKER, Run, true, Registered)
         .takes(Params::Shape("ProviderRead"))
         .answers(Answer::Shape("ProviderPiece"))
+        .repeats(Repeat::NotSafe(
+            "the part of the answer that was taken once is gone",
+        )),
+    // Added to Appendix B by M8.2: the owner signs in at a server of tools, and a run speaks with it through the kernel, which has the token.
+    row("mcp.sign_in", OWNER, Global, true, Registered)
+        .takes(Params::Shape("NewSignIn"))
+        .answers(Answer::Shape("SignedIn"))
+        .repeats(Repeat::NotSafe(
+            "it stores the tokens again; a command would leave a digest of them in the log",
+        )),
+    row("mcp.sign_out", OWNER, Global, true, Registered)
+        .takes(Params::Shape("SignOut"))
+        .answers(Answer::Shape("SignedOut"))
+        .repeats(Repeat::CommandId),
+    row("mcp.sign_ins", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Nothing)
+        .answers(Answer::Shape("SignIns")),
+    row("mcp.open_request", WORKER, Run, true, Registered)
+        .takes(Params::Shape("ServerMessage"))
+        .answers(Answer::Shape("ProviderAsked"))
+        .repeats(Repeat::NotSafe(
+            "it gives the server the same message a second time, and the server can do the same thing twice",
+        )),
+    row("mcp.open_program", SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("ProgramStart"))
+        .answers(Answer::Shape("ProgramStarted"))
+        .repeats(Repeat::NotSafe(
+            "it ends the program that runs and wants another yes for the next one",
+        )),
+    row("mcp.read_answer", WORKER, Run, true, Registered)
+        .takes(Params::Shape("ProviderRead"))
+        .answers(Answer::Shape("ServerPiece"))
         .repeats(Repeat::NotSafe(
             "the part of the answer that was taken once is gone",
         )),
@@ -1146,6 +1194,14 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("IdeaMove"))
         .answers(Answer::Shape("IdeaCard"))
         .repeats(Repeat::CommandId),
+    // Only the owner's own connection: nothing sends a trace by itself (decision D72).
+    row("trace.export_preview", OWNER, Global, false, Registered)
+        .takes(Params::Shape("TraceLook"))
+        .answers(Answer::Shape("TraceParcel")),
+    row("trace.export_run", OWNER, Global, true, Registered)
+        .takes(Params::Shape("TraceExport"))
+        .answers(Answer::Shape("TraceExported"))
+        .repeats(Repeat::CommandId),
 ];
 
 /// The types that are objects and have no contract type, with their exact members. A member whose type starts
@@ -1179,6 +1235,16 @@ pub const SHAPES: &[Shape] = &[
             ("command", "?CommandText"),
             ("folder", "?string"),
             ("target", "?string"),
+            ("tool", "?ServerCall"),
+        ],
+    },
+    Shape {
+        name: "ServerCall",
+        fields: &[
+            ("server", "string"),
+            ("name", "string"),
+            ("is_own", "?boolean"),
+            ("values", "?any"),
         ],
     },
     Shape {
@@ -1232,6 +1298,7 @@ pub const SHAPES: &[Shape] = &[
             ("request", "ActionRequest"),
             ("wall_ms", "?integer"),
             ("background", "?boolean"),
+            ("change", "?FilesChange"),
             ("life_ms", "?integer"),
             ("device_id", "?string"),
         ],
@@ -1243,6 +1310,21 @@ pub const SHAPES: &[Shape] = &[
             ("short_code", "string"),
             ("owner_devices", "[string]"),
         ],
+    },
+    Shape {
+        name: "ApprovalUse",
+        fields: &[
+            ("command_id", "?string"),
+            ("run_id", "string"),
+            ("lease_epoch", "integer"),
+            ("request", "ActionRequest"),
+            ("change", "?FilesChange"),
+            ("approval_id", "string"),
+        ],
+    },
+    Shape {
+        name: "ApprovalUsed",
+        fields: &[("approval_id", "string")],
     },
     Shape {
         name: "ApprovedNote",
@@ -1344,6 +1426,8 @@ pub const SHAPES: &[Shape] = &[
             ("reason", "string|null"),
             ("keeps_awake", "boolean"),
             ("ended", "string|null"),
+            // An answer that a kernel from before 2026-12-28 has kept for a repeat does not have it.
+            ("ended_utc", "?string|null"),
         ],
     },
     Shape {
@@ -1849,6 +1933,23 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("places", "[StoredPlace]")],
     },
     Shape {
+        name: "TraceExport",
+        fields: &[("run_id", "string"), ("agreed_sha256", "string")],
+    },
+    Shape {
+        name: "TraceExported",
+        fields: &[
+            ("run_id", "string"),
+            ("host", "string"),
+            ("spans", "integer"),
+            ("taken", "integer"),
+            ("outcome", "string"),
+            ("http_status", "integer|null"),
+            ("reason", "string|null"),
+            ("rejected", "integer"),
+        ],
+    },
+    Shape {
         name: "TraceList",
         fields: &[
             ("project_id", "?string|null"),
@@ -1857,8 +1958,29 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "TraceLook",
+        fields: &[("run_id", "string")],
+    },
+    Shape {
         name: "TracePage",
         fields: &[("items", "[TraceSummary]"), ("next_cursor", "string|null")],
+    },
+    Shape {
+        name: "TraceParcel",
+        fields: &[
+            ("run_id", "string"),
+            ("host", "string"),
+            ("path", "string"),
+            ("key_name", "string|null"),
+            ("key_header", "string|null"),
+            ("spans", "integer"),
+            ("attributes", "[string]"),
+            ("spans_left_out", "integer"),
+            ("attributes_left_out", "integer"),
+            ("events_left_out", "integer"),
+            ("bodies", "[string]"),
+            ("sha256", "string"),
+        ],
     },
     Shape {
         name: "TraceSummary",
@@ -1988,6 +2110,15 @@ pub const SHAPES: &[Shape] = &[
             ("later_day", "string|null"),
             ("later_month", "string|null"),
             ("limits", "[LimitShown]"),
+            ("keys", "[KeyUse]"),
+        ],
+    },
+    Shape {
+        name: "KeyUse",
+        fields: &[
+            ("provider_id", "string"),
+            ("key", "string"),
+            ("requests", "integer"),
         ],
     },
     Shape {
@@ -2056,7 +2187,7 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "CodeFound",
-        fields: &[("found", "[CodeSymbol]")],
+        fields: &[("found", "[CodeSymbol]"), ("reads", "[string]")],
     },
     Shape {
         name: "CodeGap",
@@ -2208,6 +2339,23 @@ pub const SHAPES: &[Shape] = &[
             ("drifted", "boolean"),
             ("detail", "string|null"),
         ],
+    },
+    Shape {
+        name: "FileEdit",
+        fields: &[("at", "integer"), ("gone", "integer"), ("text", "string")],
+    },
+    Shape {
+        name: "FileToChange",
+        fields: &[
+            ("before_sha256", "string|null"),
+            ("after_sha256", "string"),
+            ("edit", "?FileEdit"),
+            ("why", "?string"),
+        ],
+    },
+    Shape {
+        name: "FilesChange",
+        fields: &[("tool", "string"), ("files", "[FileToChange]")],
     },
     Shape {
         name: "EarlierText",
@@ -3050,6 +3198,7 @@ pub const SHAPES: &[Shape] = &[
             ("checks", "[DecidedChecks]"),
             ("retries", "[CountedCode]"),
             ("refused_answers", "[CountedCode]"),
+            ("asked_filters", "[CountedCode]"),
             ("steps", "[ObservedStep]"),
             ("used", "UsedParts|null"),
             ("same_request_as", "string|null"),
@@ -3280,6 +3429,7 @@ pub const SHAPES: &[Shape] = &[
             ("answered_by", "string|null"),
             ("policy_version", "string"),
             ("files", "?[JudgedFile]"),
+            ("only_reads", "?boolean"),
         ],
     },
     Shape {
@@ -3424,6 +3574,27 @@ pub const SHAPES: &[Shape] = &[
             ("provider", "string"),
             ("path", "string"),
             ("body", "?any"),
+            ("key_name", "?string"),
+        ],
+    },
+    Shape {
+        name: "RequestBegun",
+        fields: &[("run_id", "string"), ("entry_id", "string")],
+    },
+    Shape {
+        name: "RequestKnown",
+        fields: &[("is_known", "boolean")],
+    },
+    Shape {
+        name: "ProvidersNow",
+        fields: &[("providers", "[ProviderLoad]")],
+    },
+    Shape {
+        name: "ProviderLoad",
+        fields: &[
+            ("provider", "string"),
+            ("open", "integer"),
+            ("waiting", "integer"),
         ],
     },
     Shape {
@@ -3456,6 +3627,87 @@ pub const SHAPES: &[Shape] = &[
             ("request_id", "string"),
             ("wait_ms", "?integer"),
             ("stop", "?boolean"),
+        ],
+    },
+    Shape {
+        name: "NewSignIn",
+        fields: &[
+            ("server", "string"),
+            ("resource", "string"),
+            ("issuer", "string"),
+            ("token_endpoint", "string"),
+            ("client_id", "string"),
+            ("client_secret", "?string"),
+            ("secret_in_header", "?boolean"),
+            ("access_token", "string"),
+            ("refresh_token", "?string"),
+            ("expires_in", "?integer"),
+            ("scope", "?string"),
+            ("audience", "?string"),
+        ],
+    },
+    Shape {
+        name: "SignedIn",
+        fields: &[
+            ("server", "string"),
+            ("resource", "string"),
+            ("issuer", "string"),
+            ("scope", "string|null"),
+        ],
+    },
+    Shape {
+        name: "SignIns",
+        fields: &[("servers", "[SignedIn]")],
+    },
+    Shape {
+        name: "SignOut",
+        fields: &[
+            ("command_id", "?string"),
+            ("server", "string"),
+            ("resource", "string"),
+        ],
+    },
+    Shape {
+        name: "SignedOut",
+        fields: &[("server", "string"), ("was_signed_in", "boolean")],
+    },
+    Shape {
+        name: "ServerMessage",
+        fields: &[
+            ("run_id", "string"),
+            ("server", "string"),
+            ("resource", "string"),
+            ("way", "string"),
+            ("headers", "?[ProviderHeader]"),
+            ("body", "?string"),
+            ("key", "?NamedKey"),
+        ],
+    },
+    Shape {
+        name: "NamedKey",
+        fields: &[("name", "string"), ("header", "?string")],
+    },
+    Shape {
+        name: "ProgramStart",
+        fields: &[
+            ("run_id", "string"),
+            ("lease_epoch", "integer"),
+            ("request", "ActionRequest"),
+            ("approval_id", "?string"),
+        ],
+    },
+    Shape {
+        name: "ProgramStarted",
+        fields: &[("server_id", "string")],
+    },
+    Shape {
+        name: "ServerPiece",
+        fields: &[
+            ("status", "integer|null"),
+            ("headers", "[ProviderHeader]"),
+            ("data_base64", "string"),
+            ("has_ended", "boolean"),
+            ("failed", "ProviderFailed|null"),
         ],
     },
     Shape {
@@ -3548,6 +3800,7 @@ pub const SHAPES: &[Shape] = &[
         name: "ReviewReply",
         fields: &[
             ("run", "Run"),
+            ("is_lost", "boolean"),
             ("effects", "[EffectRecord]"),
             ("approvals", "WaitingApprovals"),
         ],
@@ -3672,6 +3925,7 @@ pub const SHAPES: &[Shape] = &[
             ("state_reason", "string|null"),
             ("created_at", "string"),
             ("updated_at", "string"),
+            ("is_lost", "boolean"),
         ],
     },
     Shape {
@@ -3819,6 +4073,14 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("saved", "boolean")],
     },
     Shape {
+        name: "SecretCommand",
+        fields: &[
+            ("command_id", "?string"),
+            ("name", "string"),
+            ("command", "[string]"),
+        ],
+    },
+    Shape {
         name: "SecretDrop",
         fields: &[("command_id", "?string"), ("name", "string")],
     },
@@ -3832,7 +4094,11 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "SecretState",
-        fields: &[("name", "string"), ("is_set", "boolean")],
+        fields: &[
+            ("name", "string"),
+            ("is_set", "boolean"),
+            ("from_command", "?boolean"),
+        ],
     },
     Shape {
         name: "SecretValue",

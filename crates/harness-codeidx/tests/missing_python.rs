@@ -6,7 +6,7 @@ mod common;
 
 use common::{Case, open};
 
-const PYTHON: [Case; 21] = [
+const PYTHON: [Case; 30] = [
     (
         "run",
         "b.py",
@@ -220,6 +220,126 @@ const PYTHON: [Case; 21] = [
             (
                 "b.py",
                 "from tools import load\n\nmodule = load('a')\n\ndef x():\n    return module.rates\n",
+            ),
+        ],
+    ),
+    // A value with the name of the module or of the class from which it comes.
+    (
+        "Job.run",
+        "b.py",
+        &[
+            (
+                "jobs.py",
+                "class Job:\n    def run(self): ...\n\ndef run(): ...\n",
+            ),
+            ("b.py", "import jobs\n\ndef x(jobs):\n    jobs.run()\n"),
+        ],
+    ),
+    (
+        "Job.run",
+        "b.py",
+        &[
+            (
+                "jobs.py",
+                "class Job:\n    def run(self): ...\n\ndef run(): ...\n",
+            ),
+            (
+                "b.py",
+                "import jobs\n\ndef x():\n    for jobs in jobs.all():\n        jobs.run()\n",
+            ),
+        ],
+    ),
+    (
+        "Vault.open",
+        "b.py",
+        &[
+            (
+                "a.py",
+                "class Door:\n    def open(self): ...\n\nclass Vault:\n    def open(self): ...\n",
+            ),
+            (
+                "b.py",
+                "from a import Door\n\ndef x(Door):\n    Door.open()\n",
+            ),
+        ],
+    ),
+    // A module whose name is a value of TypeScript.
+    (
+        "log",
+        "b.py",
+        &[
+            ("a.py", "class Vault:\n    def log(self): ...\n"),
+            (
+                "b.py",
+                "from tools import *\n\ndef x():\n    console.log()\n",
+            ),
+        ],
+    ),
+    // The type of the call has the method from above, and another type with its name has one of its own.
+    (
+        "Base.open",
+        "b.py",
+        &[
+            ("a.py", "class Vault:\n    def open(self): ...\n"),
+            ("base.py", "class Base:\n    def open(self): ...\n"),
+            (
+                "b.py",
+                "from base import Base\n\nclass Vault(Base):\n    def x(self):\n        self.open()\n",
+            ),
+        ],
+    ),
+    // `case` gives a name to a part of the value.
+    (
+        "Job.run",
+        "b.py",
+        &[
+            (
+                "jobs.py",
+                "class Job:\n    def run(self): ...\n\ndef run(): ...\n",
+            ),
+            (
+                "b.py",
+                "import jobs\n\ndef x(y):\n    match y:\n        case [jobs]:\n            jobs.run()\n",
+            ),
+        ],
+    ),
+    (
+        "Job.run",
+        "b.py",
+        &[
+            (
+                "jobs.py",
+                "class Job:\n    def run(self): ...\n\ndef run(): ...\n",
+            ),
+            (
+                "b.py",
+                "import jobs\n\ndef x(y):\n    match y:\n        case [1, *jobs]:\n            jobs.run()\n",
+            ),
+        ],
+    ),
+    (
+        "Job.run",
+        "b.py",
+        &[
+            (
+                "jobs.py",
+                "class Job:\n    def run(self): ...\n\ndef run(): ...\n",
+            ),
+            (
+                "b.py",
+                "import jobs\n\ndef x(y):\n    match y:\n        case int() as jobs:\n            jobs.run()\n",
+            ),
+        ],
+    ),
+    // Both stand in one file, each in another class.
+    (
+        "Base.open",
+        "b.py",
+        &[
+            ("base.py", "class Base:\n    def open(self): ...\n"),
+            (
+                "b.py",
+                "from base import Base\n\nclass A:\n    class Meta:\n        def open(self): ...\n        def x(self): self.open()\n\nclass B:\n    class Meta(Base):\n        def x(self): self.open()\n",
             ),
         ],
     ),

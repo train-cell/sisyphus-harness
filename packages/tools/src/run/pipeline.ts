@@ -7,7 +7,7 @@ import { problems, type Schema } from "@harness/protocol";
 import { type Clock, systemClock, type TaskContract, type Values } from "@harness/runtime";
 import { codeOf, type Fate, messageOf, ToolError } from "../errors.ts";
 import type { KernelAccess } from "../kernel/access.ts";
-import { shortened } from "../text.ts";
+import { oneLine, shortened } from "../text.ts";
 import {
   type ActContext,
   type Action,
@@ -17,9 +17,22 @@ import {
   type Outcome,
   type Tool,
 } from "../tool.ts";
-import type { Approver } from "./approver.ts";
-import { type Asked, askSomebody, type Decision, denied, no, rulesChanged } from "./ask.ts";
+import type { Approver, Question } from "./approver.ts";
+import {
+  type Asked,
+  askSomebody,
+  type Decision,
+  denied,
+  no,
+  type OpenQuestion,
+  questionOf,
+  type Refusal,
+  rulesChanged,
+} from "./ask.ts";
+import { type FilesYes, questionsOf } from "./file-asks.ts";
 import { askHooks, hookInput, type ToolHooks } from "./hooks.ts";
+import { PrintedLines } from "./printed.ts";
+import { Pace, type Progress } from "./progress.ts";
 import { byForm, type Redact, redactValue } from "./redact.ts";
 
 export interface PipelineOptions {
@@ -39,6 +52,14 @@ export interface PipelineOptions {
 /** The code of a call that goes on somewhere, and nobody waits for it. The runtime knows it by this name. */
 const NOT_STOPPED = "ERR_NOT_STOPPED";
 const DEFAULT_GRACE_MS = 4_000;
+/** Of the words about how far a call is. */
+const MOST_WORDS = 160;
+
+/** Who looks on while a call works. */
+export interface Hearing {
+  readonly says?: (lines: string) => void;
+  readonly far?: (now: Progress) => Promise<void>;
+}
 
 /** Tools that ask the kernel for nothing here: they only call other tools through this same way, or the kernel judges their one call itself. */
 const RIGHTLESS = new WeakSet<Tool>();
@@ -72,6 +93,8 @@ export class Prepared {
   readonly hookAsk: string | null;
   readonly changedByHook: boolean;
   approvalId: string | undefined;
+  /** The yeses to its files. They are used right before it acts. */
+  files: readonly FilesYes[] = [];
   state: "waiting" | "allowed" | "over" = "waiting";
 
   constructor(
@@ -136,6 +159,9 @@ export class Pipeline {
       effects: planned.effects,
       ...(planned.wallMs === undefined ? {} : { wallMs: planned.wallMs }),
       ...(planned.background === true ? { background: true } : {}),
+      ...(planned.isAwaited === true ? { isAwaited: true } : {}),
+      ...(planned.named === undefined ? {} : { named: planned.named }),
+      ...(planned.told === undefined ? {} : { told: planned.told }),
       run: (acting) => planned.run(acting),
     };
     if (!tool.changes && action.effects.length > 0) {
@@ -154,10 +180,47 @@ export class Pipeline {
     });
   }
 
-  /** The last word, right before the call. */
-  async judge(prepared: Prepared, signal: AbortSignal): Promise<Decision> {
-    if (prepared.state !== "waiting") return no("ERR_TOOL_HOST", "this call was judged before");
-    prepared.state = "over";
+  /** Whether the rules and the hooks would let this call begin as it is, without a question to anybody. Nothing is done. */
+  async isOpen(tool: Tool, values: Values, signal: AbortSignal): Promise<boolean> {
+    const { contract, hooks, kernel } = this.#options;
+    try {
+      for (const request of await tool.asks(values, { contract, reader: "model", signal }))
+        if ((await kernel.check(request, signal)).verdict !== "allow") return false;
+      const input = hookInput("PreToolUse", contract, tool, values);
+      const { changed, ask } = await askHooks(hooks, input, values, signal);
+      return !changed && ask === null;
+    } catch (error) {
+      if (!(error instanceof ToolError)) throw error;
+      return false;
+    }
+  }
+
+  /**
+   * What a later call of the same answer would ask at its turn, or null when that is not one question about one thing. Nothing is done and nobody is
+   * asked. With hooks of the person it is always null: they look at each call right before it, and not earlier.
+   */
+  async foresee(
+    tool: Tool,
+    given: Values,
+    call: string,
+    signal: AbortSignal,
+  ): Promise<Question | null> {
+    if (this.#options.hooks !== undefined) return null;
+    try {
+      const prepared = await this.prepare(tool, given, "model", signal);
+      const open = await this.#openIn(prepared, signal);
+      const [only, second] = "allow" in open ? [] : this.#questionsIn(prepared, open);
+      if (only === undefined || second !== undefined) return null;
+      return questionOf(this.#options.contract, { ...only, call }, tool.toolClass !== "mcp");
+    } catch (error) {
+      // It fails at its turn too, or a call before it makes it right.
+      if (!(error instanceof ToolError)) throw error;
+      return null;
+    }
+  }
+
+  /** What the rules leave to somebody, or their no. */
+  async #openIn(prepared: Prepared, signal: AbortSignal): Promise<Asked[] | Refusal> {
     const open: Asked[] = [];
     for (const request of prepared.asks) {
       const answer = await this.#options.kernel.check(request, signal);
@@ -165,20 +228,58 @@ export class Pipeline {
       if (answer.verdict === "ask") open.push({ request, answer });
     }
     if (prepared.hookAsk !== null && open.length === 0) open.push({ request: null, answer: null });
-    const { hookAsk, tool, action } = prepared;
-    for (const { request, answer } of open) {
-      const { summary, wallMs, background } = action;
-      const about = { tool: tool.name, summary, request, answer, hookAsk, wallMs, background };
+    return open;
+  }
+
+  #questionsIn({ hookAsk, tool, action, asks }: Prepared, open: readonly Asked[]) {
+    const { summary, wallMs, background, told } = action;
+    const about = { tool: tool.name, summary, hookAsk, wallMs, background };
+    return questionsOf(tool.name, asks, open, told).map((one) => ({ ...about, ...one }));
+  }
+
+  /** The last word, right before the call. `call` and `alike`: see `Question`. */
+  async judge(
+    prepared: Prepared,
+    signal: AbortSignal,
+    around: Pick<OpenQuestion, "call" | "alike"> = {},
+  ): Promise<Decision> {
+    if (prepared.state !== "waiting") return no("ERR_TOOL_HOST", "this call was judged before");
+    prepared.state = "over";
+    const open = await this.#openIn(prepared, signal);
+    if ("allow" in open) return open;
+    const { tool } = prepared;
+    const yeses: FilesYes[] = [];
+    const questions = this.#questionsIn(prepared, open);
+    for (const question of questions) {
+      const { request, files } = question;
+      // A call with two questions has the answer to none of them for another call.
+      const about = { ...question, ...(questions.length === 1 ? around : {}) };
       const decision = await askSomebody(this.#options, about, tool.toolClass !== "mcp", signal);
       if (!decision.allow) return decision;
-      prepared.approvalId = decision.approvalId ?? prepared.approvalId;
+      const { approvalId } = decision;
+      if (approvalId === undefined) continue;
+      if (files === undefined || request === null) prepared.approvalId = approvalId;
+      else yeses.push({ request, approvalId, change: files.change });
     }
     if (open.length > 0) {
       const changed = await rulesChanged(this.#options.kernel, prepared.asks, open, signal);
       if (changed !== null) return changed;
+      // Somebody can have written a rule while the question stood there, also with their answer to it. What a rule allows needs no approval, and the
+      // kernel takes none for it.
+      if (prepared.approvalId !== undefined && (await this.#isAllowed(prepared.asks, signal)))
+        prepared.approvalId = undefined;
+      const files: FilesYes[] = [];
+      for (const yes of yeses) if (!(await this.#isAllowed([yes.request], signal))) files.push(yes);
+      prepared.files = files;
     }
     prepared.state = "allowed";
     return { allow: true };
+  }
+
+  async #isAllowed(requests: readonly ActionRequest[], signal: AbortSignal): Promise<boolean> {
+    for (const request of requests)
+      if ((await this.#options.kernel.check(request, signal)).verdict !== "allow") return false;
+    return true;
   }
 
   /** The work, within its time. It never throws: a failure is an outcome, and it says what became of a change. */
@@ -186,6 +287,7 @@ export class Pipeline {
     prepared: Prepared,
     signal: AbortSignal,
     inside: ActContext["inside"],
+    { says, far }: Hearing = {},
   ): Promise<Outcome> {
     const { tool, action, context } = prepared;
     if (prepared.state !== "allowed") {
@@ -198,18 +300,27 @@ export class Pipeline {
     const stopTimer = this.#clock.after(limits.timeoutMs, () => limit.abort());
     const both = AbortSignal.any([signal, limit.signal]);
     let outcome: Outcome;
+    // Nobody can take a credential out of a half of one, so only whole lines go out.
+    const printed = says && new PrintedLines((lines) => says(this.#redact(lines)));
+    const pace = far && new Pace(this.#clock, (now) => far(this.#oneWord(now)));
     try {
+      // What the person has seen has to be what is there now. A refusal here has changed nothing.
+      for (const yes of prepared.files) await this.#options.kernel.useFiles(yes);
       const work = action.run({
         ...context,
         signal: both,
         inside,
+        ...(printed === undefined ? {} : { says: (text: string) => printed.add(text) }),
+        ...(pace === undefined ? {} : { far: (now: Progress) => pace.hear(now) }),
         ...(prepared.approvalId === undefined ? {} : { approvalId: prepared.approvalId }),
       });
       outcome = await this.#within(work, both);
+      printed?.end();
     } catch (error) {
       outcome = failureOf(tool, error);
     } finally {
       stopTimer();
+      await pace?.end();
     }
     const isLate = limit.signal.aborted && !outcome.ok && outcome.code !== NOT_STOPPED;
     if (isLate) {
@@ -241,6 +352,12 @@ export class Pipeline {
     }
   }
 
+  /** In one short line, without credentials. */
+  #oneWord({ text, ...now }: Progress): Progress {
+    const words = text === undefined ? "" : oneLine(this.#redact(text), MOST_WORDS);
+    return words === "" ? now : { ...now, text: words };
+  }
+
   readonly #redact: Redact = (text) => {
     const more = this.#options.redact;
     return more === undefined ? byForm(text) : more(byForm(text));
@@ -263,9 +380,11 @@ export class Pipeline {
     const { hooks, contract } = this.#options;
     if (hooks?.after === undefined) return;
     const input = hookInput("PostToolUse", contract, prepared.tool, prepared.values);
+    // A hook gets words. The name of a picture stands in them.
+    const { pictures: _seen, ...told } = outcome;
     try {
       // Copies, because these hooks may keep and change what they get.
-      await hooks.after(structuredClone(input), structuredClone(outcome), signal, prepared.callId);
+      await hooks.after(structuredClone(input), structuredClone(told), signal, prepared.callId);
     } catch {
       // intentionally ignored: these hooks only look (plan H5), and `packages/hooks` writes down which one failed
     }
@@ -281,7 +400,9 @@ function mustFit(tool: Tool, values: Values): void {
   }
   const found = problems(tool.parameters as Schema, values);
   if (found.length === 0) return;
-  throw new ToolError("ERR_TOOL_ARGUMENTS", `${tool.name}: ${found.join("; ")}`, "none");
+  const help = tool.explains?.(values) ?? "";
+  const text = `${tool.name}: ${found.join("; ")}${help === "" ? "" : `: ${help}`}`;
+  throw new ToolError("ERR_TOOL_ARGUMENTS", text, "none");
 }
 
 export function failureOf(tool: Tool, error: unknown): Outcome {

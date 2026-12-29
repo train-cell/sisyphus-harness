@@ -125,6 +125,16 @@ export class Spend {
     return this.#caps.max_cost_usd === undefined || this.#isFree || this.#model.price !== null;
   }
 
+  /** All that counts against the limits, also where nobody has said how much it was. */
+  get own(): { readonly tokens: number; readonly money: number } {
+    return { tokens: this.#tokens, money: this.#cost };
+  }
+
+  /** A request to this model costs money, so the limits of money hold for it. */
+  get costsMoney(): boolean {
+    return !this.#isFree;
+  }
+
   beginTurn(): void {
     this.#turns += 1;
   }
@@ -179,18 +189,21 @@ export class Spend {
     return null;
   }
 
-  /** The most output tokens that a request may still ask for, or the limit that leaves no room for an answer. */
-  room({ tokens, mostInputTokens }: Weight, wanted: number): number | LimitReason {
-    let room = wanted;
+  /**
+   * The most output tokens that a request may still ask for, or the limit that leaves no room for `least` of them. A form that takes no
+   * answer shorter than some tokens (`leastAnswerOf`) gets those counted here, so the budget holds what the request asks for.
+   */
+  room({ tokens, mostInputTokens }: Weight, wanted: number, least = 1): number | LimitReason {
+    let room = Math.max(wanted, least);
     const { max_tokens, max_cost_usd } = this.#caps;
     if (max_tokens !== undefined) {
       room = Math.min(room, max_tokens - this.#tokens - tokens);
-      if (room < 1) return "token_limit";
+      if (room < least) return "token_limit";
     }
     const price = this.#model.price;
     if (max_cost_usd !== undefined && price !== null) {
       room = Math.min(room, outputFor(price, max_cost_usd - this.#cost, mostInputTokens));
-      if (room < 1) return "cost_limit";
+      if (room < least) return "cost_limit";
     }
     return room;
   }

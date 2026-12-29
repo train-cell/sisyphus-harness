@@ -25,6 +25,7 @@ export class Meter {
     local: provider.local,
     toolCallSignal: provider.toolCallSignal,
     usageDialect: provider.usageDialect,
+    ...(provider.keys === undefined ? {} : { keys: provider.keys }),
     model: (id) => provider.model(id),
     listModels: (signal, chargeId) => provider.listModels(signal, chargeId),
     stream: (request) => {
@@ -55,6 +56,7 @@ export class Meter {
         wire: () => attempt.wire(),
         http: () => attempt.http(),
         refused: () => attempt.refused(),
+        stoodBefore: () => attempt.stoodBefore(),
       };
     },
   });

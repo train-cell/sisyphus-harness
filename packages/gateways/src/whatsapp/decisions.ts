@@ -7,16 +7,23 @@ import type { Clock } from "@harness/cron";
 import { type KernelClient, KernelError } from "@harness/protocol";
 import type { GatewayEvent } from "../core/gateway.ts";
 import type { ChannelTraits, InboundMessage } from "../core/types.ts";
-import { answerCard, CardBook, type CardDesk, finishCards, sendNewCards } from "./approvals.ts";
+import {
+  answerCard,
+  CardBook,
+  type CardDesk,
+  finishCards,
+  openCards,
+  sendNewCards,
+} from "./approvals.ts";
 import { type AnswerCommand, answerChange } from "./change-answer.ts";
 import { sendNewChangeCards } from "./change-cards.ts";
 import { cardNumber, foldWord } from "./commands.ts";
-import { actingDevice, asDevice, canAnswerHere, type DeviceAct } from "./device.ts";
+import { actingDevice, asDevice, type DeviceAct, storedId } from "./device.ts";
 import { type BoundReply, replyKeyOf } from "./outgoing.ts";
 import { askOf } from "./reminders.ts";
 import type { ReviewPort } from "./review.ts";
 import { UndoBook, type UndoDesk, undoAnswer, undoAsked, waitsForWord } from "./undo.ts";
-import type { Language } from "./words.ts";
+import { type Language, say } from "./words.ts";
 
 export interface DecisionOptions {
   readonly kernel: KernelClient;
@@ -36,6 +43,29 @@ function wordOf(text: string): "yes" | "no" | undefined {
   return ["no", "οχι"].includes(foldWord(text.trim())) ? "no" : undefined;
 }
 
+/** The words with which people begin a yes or a no, folded. */
+const SHORT_WORDS: ReadonlySet<string> = new Set(
+  [
+    ...["ναι", "ν", "οκ", "εντάξει", "έγκρινε", "ενέκρινε", "όχι", "απόρριψε", "απέρριψε"],
+    ...["yes", "y", "ok", "okay", "approve", "no", "n", "reject"],
+  ].map(foldWord),
+);
+/** A longer text says more than a yes: it is a task that begins with one. */
+const MOST_WORDS = 4;
+
+/** Whether a text is a short yes or no, or has no word at all, like a thumb. */
+function isShortWord(text: string): boolean {
+  const words = foldWord(text).match(/[\p{L}\p{N}]+/gu) ?? [];
+  return words.length <= MOST_WORDS && (words.length === 0 || SHORT_WORDS.has(words[0] ?? ""));
+}
+
+/** The number of the card that stands among the first two words of a text. */
+function namedCard(text: string): number | undefined {
+  const words = text.trim().split(/\s+/u).slice(0, 2);
+  const [number] = words.flatMap((word) => cardNumber(word.replace(/[^\p{L}\p{N}]+$/u, "")) ?? []);
+  return number === undefined ? undefined : Number(number);
+}
+
 export class Decisions {
   readonly #options: DecisionOptions;
   readonly #desk: CardDesk;
@@ -52,7 +82,7 @@ export class Decisions {
   async sendCards(): Promise<void> {
     const { kernel, appHome, review } = this.#options;
     await finishCards(this.#desk);
-    await sendNewCards(this.#desk, canAnswerHere(appHome));
+    await sendNewCards(this.#desk, storedId(appHome));
     if (review !== undefined)
       await sendNewChangeCards(this.#desk, review, await actingDevice(kernel, appHome));
   }
@@ -80,6 +110,32 @@ export class Decisions {
     return answerCard(kernel, book, message, command, language, { zone }, (params) =>
       this.#act("trust.approval_resolve", params),
     );
+  }
+
+  /** The questions that wait in this chat, as their cards say them, each in a line of its own. Empty when none does. */
+  async waiting(chatId: string, language: Language): Promise<string> {
+    const cards = await openCards(this.#desk, chatId, storedId(this.#options.appHome), language);
+    return cards.map(({ text }) => text).join("\n");
+  }
+
+  /**
+   * What is told to words that look like an answer to a card and are none: a short yes or no that names no card while a run waits for one, and a card
+   * with words that say neither yes nor no. Nothing is decided, and no task begins with them. Undefined: the text is something else.
+   */
+  async hint(chatId: string, text: string, language: Language): Promise<string | undefined> {
+    const number = namedCard(text);
+    const card = number === undefined ? undefined : this.#desk.book.byNumber(number);
+    if (card !== undefined && card.chat_id === chatId) {
+      const id = `SIS-${card.n}`;
+      if (card.change !== undefined) return say("card_use", language, { id });
+      const cards = await openCards(this.#desk, chatId, storedId(this.#options.appHome), language);
+      const open = cards.find(({ n }) => n === card.n);
+      if (open === undefined) return say("refused_closed", language);
+      return `${say("card_unclear", language)}\n${open.text}`;
+    }
+    if (!isShortWord(text)) return undefined;
+    const waiting = await this.waiting(chatId, language);
+    return waiting === "" ? undefined : `${say("card_bare", language)}\n${waiting}`;
   }
 
   /** The answer to `rollback`. */

@@ -10,7 +10,21 @@ import type {
   ProposalPage,
   UnreadableProposal,
 } from "@harness/protocol";
-import type { SiteMemoryProblem, SiteModelView, SiteProviderView } from "./ports.ts";
+import type { MadeFile } from "@harness/tools";
+import type { ModelsNow } from "./models-now.ts";
+import type { PhoneStanding } from "./phone-wire.ts";
+import type {
+  SiteAlias,
+  SiteBundle,
+  SiteMemoryProblem,
+  SiteModelView,
+  SiteProviderView,
+} from "./ports.ts";
+
+export * from "./channel-wire.ts";
+export * from "./grow-wire.ts";
+export * from "./phone-wire.ts";
+export * from "./picture-wire.ts";
 
 export const API_VERSION = 1;
 export const DEFAULT_PORT = 7420;
@@ -47,9 +61,14 @@ export type Envelope<T> =
     }
   | { readonly v: typeof API_VERSION; readonly ok: false; readonly error: ApiFailure };
 
-/** What the computer can do, as it was measured, and how it is at this moment. */
+/**
+ * What the computer can do, as it was measured, and how it is at this moment, with the owner's models: which are in memory and how fast
+ * each one was last. `models` is null where the program cannot read them (no port of the models).
+ */
 export type HardwareStatus = MethodResults["ability.hardware"] &
-  Pick<MethodResults["kernel.resource_status"], "machine" | "free_bytes">;
+  Pick<MethodResults["kernel.resource_status"], "machine" | "free_bytes"> & {
+    readonly models: ModelsNow | null;
+  };
 
 /** The owner's limits as the kernel reads them from `config/limits.json`, and what is used and held of each one now. Unknown is null. */
 export interface BudgetView {
@@ -88,6 +107,8 @@ export interface SessionView {
     readonly branch: string | null;
   } | null;
   readonly command: string;
+  /** For the session of a paired phone: whether its owner lets it answer for them now. Null for the person at this computer. */
+  readonly phone: { readonly acts: boolean } | null;
 }
 
 /**
@@ -108,6 +129,13 @@ export type Question = Omit<Approval, "nonce" | "receipt_mac"> & {
   readonly short_code: string;
   /** The change of the harness that it is about, or null. Such a question belongs to no run (D67). */
   readonly change_id: string | null;
+  /** The files of the project that a yes would let it change (D240). Their lines come with `FilesCard`. */
+  readonly files?: readonly string[];
+  /**
+   * Questions with one mark came with one answer of the model, and one yes says the same about them (D291). The run goes on when each has an answer.
+   * Null for one that stands alone.
+   */
+  readonly together: string | null;
 };
 
 export interface OpenApprovals {
@@ -119,8 +147,15 @@ export interface OpenApprovals {
   readonly now: string;
 }
 
+/** The same list with what a paired phone has to know of itself. Null for the person at this computer. */
+export interface QuestionList extends OpenApprovals {
+  readonly phone: PhoneStanding | null;
+}
+
 export interface RunView {
   readonly run: Run;
+  /** Its program should be at work and is gone. */
+  readonly is_lost: boolean;
   /** The branch on which the run works, or null when nobody has written it down. */
   readonly branch: string | null;
   readonly effects: readonly EffectRecord[];
@@ -131,6 +166,8 @@ export interface RunView {
      * run may be among them.
      */
     readonly hasHidden: boolean;
+    /** The kinds of commands that the person at this computer can allow for good, in words, by the IDs of the questions. */
+    readonly always: Readonly<Record<string, string>>;
   };
 }
 
@@ -140,9 +177,24 @@ export interface UnreadWords {
   readonly text: string;
 }
 
+/**
+ * A run in a list. An account of the harness holds the money of a trial. No program was ever at work there, so none is gone (`is_lost`), and nobody
+ * waits for it.
+ */
+export type ListedRun = MethodResults["run.list"]["runs"][number] & {
+  readonly is_account: boolean;
+  /** The name that the person gave its conversation (null when none). */
+  readonly conversation: string | null;
+};
+
+/** A place in a conversation where the words were found, with the name of the conversation. */
+export type NamedHit = MethodResults["ledger.session_search"]["items"][number] & {
+  readonly conversation: string | null;
+};
+
 /** Runs, the newest first. The goal of each is its beginning. With `has_more` there are older ones that are not here. */
 export interface RunList {
-  readonly runs: readonly MethodResults["run.list"]["runs"][number][];
+  readonly runs: readonly ListedRun[];
   /** The names of the projects of these runs, by their IDs. */
   readonly projects: Readonly<Record<string, string>>;
   readonly has_more: boolean;
@@ -150,9 +202,14 @@ export interface RunList {
   readonly next_cursor: string | null;
 }
 
+/** A conversation as the list and the head show it: its record, and the name that the person gave it (null when none). */
+export type NamedSession = MethodResults["ledger.session_list"]["sessions"][number] & {
+  readonly name: string | null;
+};
+
 /** Sessions, the last changed first. */
 export interface SessionList {
-  readonly sessions: readonly MethodResults["ledger.session_list"]["sessions"][number][];
+  readonly sessions: readonly NamedSession[];
   readonly has_more: boolean;
 }
 
@@ -168,6 +225,11 @@ export type RunMode = (typeof RUN_MODES)[number];
 /** What a message to a conversation may ask for. Neither changes the project itself. */
 export const MESSAGE_MODES = ["plan", "worktree"] as const;
 export type MessageMode = (typeof MESSAGE_MODES)[number];
+
+/** What the engine has written about a change of the program itself, and whether it still fits. */
+export type ChangeBundle = Omit<Extract<SiteBundle, { kind: "answered" }>, "kind"> & {
+  readonly candidate_id: string;
+};
 
 export interface Begun {
   readonly run_id: string;
@@ -188,6 +250,11 @@ export interface DecisionBody {
   readonly payload_sha256: string;
 }
 
+/** The same with the digest of the rule that the person has read. */
+export interface AlwaysBody extends DecisionBody {
+  readonly rule_sha256: string;
+}
+
 export interface Decided {
   readonly approval_id: string;
   readonly status: Approval["status"];
@@ -200,6 +267,28 @@ export interface DiffLine {
   readonly old: number | null;
   readonly now: number | null;
   readonly text: string;
+}
+
+/** One file that a question would change (D240). The kernel has made the lines, and the yes is for exactly these. */
+export interface AskedFile {
+  readonly path: string;
+  readonly how: "new" | "changed";
+  /** Null when its lines are not shown. */
+  readonly added: number | null;
+  readonly removed: number | null;
+  readonly lines: readonly DiffLine[];
+  /** So many lines had no room, and so many of the shown ones have a covered key in them or are too long. */
+  readonly missing: number;
+  readonly partial: number;
+  readonly why: "too_large" | "private" | null;
+}
+
+export interface FilesCard {
+  readonly files: readonly AskedFile[];
+  /** Every line is here, and whole. A phone says yes only then. */
+  readonly is_whole: boolean;
+  /** Only for a phone: there are more lines than it shows, so it gets none of them. */
+  readonly is_too_long: boolean;
 }
 
 export interface FileChange {
@@ -222,6 +311,27 @@ export interface DiffView {
   readonly revision: string;
   /** The last event of the run when the files were read. */
   readonly seq: number;
+}
+
+/** In which order a person reads the changes of a run: what other files use comes first, and what a program has written comes last. */
+export interface OrderView {
+  readonly files: readonly {
+    readonly path: string;
+    readonly place: "used" | "alone" | "made";
+    /** So many other files use it, or used it before the change. Null when nobody could say. */
+    readonly users: number | null;
+  }[];
+  /** Why the index of the code did not say it of all of them, or null. */
+  readonly unknown: string | null;
+}
+
+/** The files that a run itself wrote, as its record names them: what a command wrote is not among them. */
+export interface MadeView {
+  readonly run_id: string;
+  /** `hidden`: it holds secrets by its name, so the page does not open it. */
+  readonly files: readonly (MadeFile & { readonly hidden: boolean })[];
+  /** So many more were written, and nobody looked at them. */
+  readonly more: number;
 }
 
 /** One folder of a project. A link is named and never followed, and a file that holds secrets by its name is `hidden`: nobody reads it. */
@@ -368,6 +478,21 @@ export interface ChangeQueue extends ProposalPage {
   readonly drift: { readonly drifted: boolean; readonly live_sha256: string | null } | null;
 }
 
+/** A candidate as the page reads it: the newest word of the gate (null until it has said one), the story of the change, and where it
+ * stands for a person (`standingOf`: a correction that the person has taught waits for the yes whatever the kernel calls it). */
+export interface CandidateView {
+  readonly candidate_id: string;
+  readonly decision: MethodResults["promotion.decision"];
+  readonly story: MethodResults["promotion.rollout"];
+  readonly standing: ChangeStatus;
+}
+
+/** What this computer may carry, and the measured level of one model when the page names it (`GET /api/v1/ability`). */
+export interface AbilityView {
+  readonly hardware: MethodResults["ability.hardware"];
+  readonly model: MethodResults["ability.level"] | null;
+}
+
 export const isDamaged = (one: AnyChange): one is UnreadableProposal => "problem" in one;
 
 /** A correction that the person has taught. They read its lines and decide, and no gate looks at it. The kernel has the same rule. */
@@ -385,6 +510,7 @@ export const standingOf = (one: AnyChange): ChangeStatus => {
   return isWaiting ? "awaiting_approval" : status;
 };
 
+export type { RunAgent, RunAgents } from "./agents.ts";
 export type { RunCosts, Share, Tokens } from "./costs.ts";
 export type { ForkedFiles, Gap, LeftFile, Look, Pins, Way } from "./fork.ts";
 /** What the program says of a note that a person forgot: the note, and where its words may still be. */
@@ -411,9 +537,17 @@ export interface RebuildAnswer {
 /** One model of a provider as the page reads it (GET /api/v1/providers). Only whether a price is set, never the price. */
 export type ModelView = SiteModelView;
 
-/** One provider as the page reads it: the key is named and whether it is set, and its value is never given. */
-export interface ProviderView extends Omit<SiteProviderView, "secret"> {
-  readonly key: { readonly name: string; readonly is_set: boolean } | null;
+/** The name of a stored key and whether it is set. Its value is never given. */
+export interface KeyView {
+  readonly name: string;
+  readonly is_set: boolean;
+}
+
+/** One provider as the page reads it. */
+export interface ProviderView extends Omit<SiteProviderView, "secret" | "more_keys"> {
+  readonly key: KeyView | null;
+  /** The keys behind the first one, in the order in which they are used. */
+  readonly more_keys: readonly KeyView[];
 }
 
 /** The models of the person, the default and the providers (GET /api/v1/providers). The revision is what the next change names. */
@@ -423,13 +557,22 @@ export interface ModelsView {
   readonly providers: readonly ProviderView[];
   readonly routing: unknown;
   readonly ask_ports: readonly number[];
+  /** The second names of the models. They are given in the terminal. */
+  readonly aliases: readonly SiteAlias[];
+  readonly aliases_problem: string | null;
 }
 
+export { evolutionPausesOf, type MonthMoney } from "./evolution-pause.ts";
+export type { LoadedModel, ModelNow, ModelsNow, ProviderNow } from "./models-now.ts";
 export type {
+  AlwaysRule,
+  SiteChangeFile,
   SiteDaemon,
   SiteDaemonJob,
   SiteDoctor,
   SiteFinding,
+  SiteFolder,
+  SiteFolderAsk,
   SiteHook,
   SiteHooks,
   SiteJob,
@@ -438,10 +581,17 @@ export type {
   SiteJobRun,
   SiteJobs,
   SiteJobWish,
+  SiteModelLevel,
   SiteModelPolicies,
   SiteNetwork,
+  SiteNetworkRow,
+  SiteNight,
+  SiteNightStep,
+  SitePartEdits,
+  SitePermissions,
   SitePolicies,
   SitePolicy,
+  SiteRule,
   SiteSkill,
   SiteSkills,
   SiteSoul,

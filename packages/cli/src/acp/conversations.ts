@@ -14,9 +14,10 @@ import { codeOf } from "../cause.ts";
 import type { Invocation } from "../command.ts";
 import { run } from "../commands/run.ts";
 import { NotAvailable } from "../errors.ts";
-import { EXIT, type ExitCode } from "../exit.ts";
-import { eventsOf, hasEnded, isRewind } from "../runs.ts";
+import { EXIT, type ExitCode, exitOfRun } from "../exit.ts";
+import { eventsOf, hasEnded, isNoTask } from "../runs.ts";
 import { receiptText } from "../show/receipt.ts";
+import { outOfLists } from "../show/standing.ts";
 import { Aftermath } from "../tui/aftermath.ts";
 import { Paper } from "../tui/paper.ts";
 import { whenGone } from "../work/again.ts";
@@ -56,7 +57,7 @@ export class Conversations {
 
   /** Works a prompt to its end. */
   async work(prompt: Prompt): Promise<StopReason> {
-    const { sessionId, folder, text, signal, editor } = prompt;
+    const { sessionId, folder, text, brought, signal, editor } = prompt;
     const { io, output, kernel, look } = this.#options.on;
     const system = await kernel.system();
     // The person can have turned it off while the editor was open.
@@ -76,7 +77,7 @@ export class Conversations {
       });
       const on = paper.invocation(await this.#given(prompt, runs.length > 0), text);
       const afterwards = (work: Parameters<Aftermath["add"]>[0]) => this.#aftermath.add(work);
-      const stage = new EditorStage({ editor, output: on.output, look, afterwards });
+      const stage = new EditorStage({ editor, brought, output: on.output, look, afterwards });
       const exit = await run.run({ ...on, stage } as Invocation);
       if (stage.runId !== null) this.#ends(editor, stage.runId, paper.text, exit);
       return reasonOf(exit);
@@ -112,8 +113,8 @@ export class Conversations {
       for await (const event of eventsOf(system, run_id)) show(event);
       if (receipt === undefined) editor.closeCalls();
       else {
-        const isGood = receipt.terminal_state === "succeeded";
-        this.#ends(editor, run_id, receiptText(receipt, look), isGood ? 0 : 1);
+        const { terminal_state: state, state_reason } = receipt;
+        this.#ends(editor, run_id, receiptText(receipt, look), exitOfRun({ state, state_reason }));
       }
       // A conversation of years is read as fast as the editor takes it, and never lies here whole.
       await editor.taken(signal);
@@ -124,7 +125,8 @@ export class Conversations {
   readonly list: AcpOptions["list"] = async (wanted) => {
     const system = await this.#options.on.kernel.system();
     await mustBeOn(system);
-    return listed(system, this.#options.project, wanted);
+    const out = await outOfLists(this.#options.on.kernel.appHome, async () => system);
+    return listed(system, this.#options.project, wanted, out);
   };
 
   /** Nothing begins any more. The prompts have ended before. */
@@ -166,7 +168,7 @@ async function runsOf(
 ): Promise<RunsPage> {
   const after = cursor === null ? {} : { cursor };
   const page = await system.call("run.list", { session_id, limit: MOST_RUNS, ...after });
-  return { runs: page.runs.filter((one) => !isRewind(one)), next: page.next_cursor };
+  return { runs: page.runs.filter((one) => !isNoTask(one)), next: page.next_cursor };
 }
 
 async function allRunsOf(system: KernelClient, sessionId: string): Promise<RunSummary[]> {

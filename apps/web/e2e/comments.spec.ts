@@ -5,7 +5,7 @@
  */
 import { writeFileSync } from "node:fs";
 import type { Locator, Page } from "@playwright/test";
-import { bash, Workshop } from "../../../packages/cli/test/support/workshop.ts";
+import { bash, needsYes, Workshop } from "../../../packages/cli/test/support/workshop.ts";
 import { type replay, says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
 import { Stage, type Web } from "./support/stage.ts";
@@ -105,7 +105,7 @@ test("on changes and on the plan go to the model as one instruction, and begin t
 test("reach a run that is still at work, after the step that it does", async ({ page }) => {
   const model = await stage.shop.modelSays([
     bash("printf 'τέσσερα\\n' >> a.txt", "c1"),
-    bash("date", "c2"),
+    needsYes("c2"),
     says(text("Εντάξει.")),
   ]);
   const run = await stage.begins("Γράψε κι άλλη γραμμή", "--mode", "accept-edits");
@@ -129,7 +129,7 @@ test("reach a run that is still at work, after the step that it does", async ({ 
 test("words that a run had no time to read are shown, and a new run can begin with them", async ({
   page,
 }) => {
-  await stage.shop.modelSays([bash("date", "c1"), says(text("Ποτέ."))]);
+  await stage.shop.modelSays([needsYes(), says(text("Ποτέ."))]);
   const run = await stage.begins("Τι ώρα είναι;", "--mode", "accept-edits");
   await signIn(page, `${origin()}/runs/${run}`, await web.anotherCode());
   await expect(page.getByRole("button", { name: /^Allow/ }).first()).toBeVisible();

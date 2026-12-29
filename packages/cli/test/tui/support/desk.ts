@@ -2,27 +2,78 @@
 import { onTestFailed } from "vitest";
 import { KernelDoor } from "../../../src/kernel.ts";
 import { Desk, type Front } from "../../../src/tui/desk.ts";
-import type { Shown } from "../../../src/tui/question.ts";
+import type { Said, Shown } from "../../../src/tui/question.ts";
 import { themeOf } from "../../../src/tui/theme.ts";
 import { type Block, View } from "../../../src/tui/view.ts";
 import type { Workshop } from "../../support/workshop.ts";
+
+/**
+ * The pauses of `/again`, moved by the test: a pause waits until the test fires it, so no test waits for a clock. A pause that is
+ * cancelled never fires, and is no longer pending.
+ */
+export class Pauses {
+  readonly #waiting: { readonly done: () => void; readonly signal: AbortSignal }[] = [];
+
+  /** How many pauses wait now. */
+  get pending(): number {
+    return this.#waiting.length;
+  }
+
+  wait(_ms: number, signal: AbortSignal): Promise<void> {
+    return new Promise((done) => {
+      const one = { done: () => done(), signal };
+      this.#waiting.push(one);
+      signal.addEventListener(
+        "abort",
+        () => {
+          const at = this.#waiting.indexOf(one);
+          if (at >= 0) this.#waiting.splice(at, 1);
+          done();
+        },
+        { once: true },
+      );
+    });
+  }
+
+  /** The oldest pause ends now. With none waiting, nothing happens. */
+  fire(): void {
+    this.#waiting.shift()?.done();
+  }
+}
 
 export class Opened {
   readonly desk: Desk;
   readonly view = new View();
   readonly kernel: KernelDoor;
   /** The question on the screen. */
-  question: { readonly shown: Shown; readonly answer: (yes: boolean | null) => void } | null = null;
+  question: { readonly shown: Shown; readonly answer: (yes: Said) => void } | null = null;
   asked: Shown[] = [];
   givenBack: string[] = [];
   toggled: (string | null)[] = [];
   isLeft = false;
+  /** What the screen was told that it is the person's turn: the turn and how long the task had run. */
+  signs: [string, number][] = [];
+  /** What has gone into the clipboard. */
+  copies: string[] = [];
 
-  constructor(shop: Workshop, given: { readonly folder?: string; readonly model?: string } = {}) {
+  constructor(
+    shop: Workshop,
+    given: {
+      readonly folder?: string;
+      readonly model?: string;
+      readonly pauses?: Pauses;
+      readonly clock?: () => number;
+      /** Beside the environment of the shop, for example the language of the person. */
+      readonly env?: Readonly<Record<string, string>>;
+      /** As the screen of a terminal does, and `--plain` does not. */
+      readonly takesGuess?: boolean;
+    } = {},
+  ) {
     this.kernel = new KernelDoor(shop.env);
     // stands in: the screen of a person. `terminal.test.ts` has the real one, in a real terminal.
     const front: Front = {
       look: () => themeOf({ width: 80, colors: "none" }),
+      ...(given.takesGuess === undefined ? {} : { takesGuess: given.takesGuess }),
       ask: (shown, signal) => this.#ask(shown, signal),
       putBack: (text) => this.givenBack.push(text),
       toggleChanges: (path) => this.toggled.push(path),
@@ -31,7 +82,9 @@ export class Opened {
         this.isLeft = true;
       },
     };
-    const io = { env: shop.env, cwd: shop.root } as ConstructorParameters<typeof Desk>[0]["io"];
+    const io = { env: { ...shop.env, ...given.env }, cwd: shop.root } as ConstructorParameters<
+      typeof Desk
+    >[0]["io"];
     this.desk = new Desk({
       io,
       front,
@@ -39,6 +92,14 @@ export class Opened {
       view: this.view,
       folder: given.folder,
       model: given.model,
+      pauses: given.pauses,
+      clock: given.clock,
+      notify: (turn, elapsedMs) => this.signs.push([turn, elapsedMs]),
+      // stands in: the clipboard of the person. `talk.test.ts` has the real way with a program of its own.
+      copy: async (text) => {
+        this.copies.push(text);
+        return "program";
+      },
     });
     // A test that fails or hangs says what the person would have seen.
     onTestFailed(({ task }) => {
@@ -58,10 +119,10 @@ export class Opened {
     return [`the desk: ${JSON.stringify(now)}`, ...this.lines].join("\n  ");
   }
 
-  #ask(shown: Shown, signal: AbortSignal): Promise<boolean | null> {
+  #ask(shown: Shown, signal: AbortSignal): Promise<Said> {
     this.asked.push(shown);
     return new Promise((done) => {
-      const answer = (yes: boolean | null) => {
+      const answer = (yes: Said) => {
         this.question = null;
         done(yes);
       };
@@ -80,7 +141,7 @@ export class Opened {
       .join("\n");
   }
 
-  answers(yes: boolean): void {
+  answers(yes: Said): void {
     this.question?.answer(yes);
   }
 
@@ -106,6 +167,8 @@ export class Opened {
           return `changes: ${block.files.map(({ path, how }) => `${path} ${how}`).join(", ")}`;
         case "receipt":
           return `receipt: ${block.receipt.terminal_state}`;
+        case "output":
+          return `output: ${block.head ?? "…"}\n${block.text}`;
         default:
           return `page: ${block.title}`;
       }

@@ -1,7 +1,7 @@
 /** A program of the evaluation, in the Python environment of this checkout. What it prints on stdout is its answer. */
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { delimiter, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { NotAvailable } from "../errors.ts";
 import type { Io } from "../io.ts";
@@ -16,7 +16,8 @@ const LAST_WORDS_MS = 500;
 
 export interface Asked {
   readonly args: readonly string[];
-  readonly io: Io;
+  /** Its end ends the program. */
+  readonly io: Pick<Io, "interrupted"> & Partial<Io>;
   /** The program knows `--stop-when-stdin-closes`, and it ends with this one, also when nobody could tell it: after a SIGKILL. */
   readonly isTied?: boolean;
   /** What the program finds in its environment. Without it, everything that this program has. */
@@ -34,6 +35,16 @@ export interface Answered {
   readonly err: string;
 }
 
+export const PYTHON = resolve(ROOT, ".venv/bin/python");
+/** Whether the programs of the evaluation can run in this place. */
+export const hasPython = (): boolean => existsSync(PYTHON);
+
+/** The parts in Python start the harness itself, which needs Node. Behind the PATH of the person comes the Node that runs this program. */
+function withNode(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const path = [env.PATH ?? "/usr/bin:/bin", dirname(process.execPath)].filter((part) => part);
+  return { ...env, PATH: path.join(delimiter) };
+}
+
 /** Runs it to its end. After Ctrl-C it is told once, and it gets the time that it needs to end what it has started. */
 export async function askPython({
   args,
@@ -43,12 +54,11 @@ export async function askPython({
   graceMs = GRACE_MS,
   onLine,
 }: Asked): Promise<Answered> {
-  const python = resolve(ROOT, ".venv/bin/python");
-  if (!existsSync(python)) {
+  if (!hasPython()) {
     throw new NotAvailable("Python is not set up for trials. In a checkout: scripts/setup.sh");
   }
   const words = isTied ? [...args, "--stop-when-stdin-closes"] : args;
-  const program = spawn(python, words, { cwd: ROOT, stdio: "pipe", env });
+  const program = spawn(PYTHON, words, { cwd: ROOT, stdio: "pipe", env: withNode(env) });
   // Nothing is written into it. The system closes it when this program ends, however that is.
   if (!isTied) program.stdin.end();
   const { promise, resolve: done, reject } = Promise.withResolvers<number | null>();

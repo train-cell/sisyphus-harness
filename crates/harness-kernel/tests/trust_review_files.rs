@@ -69,6 +69,34 @@ fn the_yes_is_about_the_files_that_the_review_has_read() {
     );
 }
 
+/// Who keeps the files of a command before it runs has to know whether it can change them at all: the sandbox gives a command that only reads no
+/// place to write, so what changes meanwhile is of somebody else.
+#[test]
+fn the_answer_says_whether_a_command_only_reads() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let root = project(&home);
+    std::fs::write(root.join("τοπικό.log"), "μία\n").unwrap();
+    let (mut system, _) = begun(&home, &root, "accept_edits");
+    let mut ask = |text: &str, files: bool| {
+        let question = json!({"run_id": RUN, "request": shell(text), "files": files});
+        ok(&mut system, "trust.check_permission", question)
+    };
+    for (text, only_reads) in [
+        ("cat τοπικό.log", true),
+        ("sleep 1; tail -n 1 τοπικό.log | sort", true),
+        ("echo x > τοπικό.log", false),
+        ("tail τοπικό.log; echo x > notes.md", false),
+        ("rm τοπικό.log", false),
+        ("sh missing.sh", false),
+    ] {
+        assert_eq!(ask(text, true)["only_reads"], json!(only_reads), "{text}");
+    }
+    // It belongs to the files: whoever asks for none, or about what is refused, hears nothing of it.
+    assert_eq!(ask("cat τοπικό.log", false).get("only_reads"), None);
+    assert_eq!(ask("cat .env", true).get("only_reads"), None);
+}
+
 /// The kernel says which files run, so a reader shows the text of these, whatever they are called.
 #[test]
 fn every_file_that_a_command_starts_is_bound() {

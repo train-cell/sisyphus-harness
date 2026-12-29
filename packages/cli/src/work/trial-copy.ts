@@ -4,9 +4,10 @@
  */
 import { readdir, rm, rmdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { gitIn } from "@harness/context";
+import { gitIn, NO_HOOKS } from "@harness/context";
 import { BRAND, type KernelClient } from "@harness/protocol";
 import { newRunId } from "./begin.ts";
+import { GIT_LIMIT_MS } from "./copy.ts";
 
 const NAME = /^replay-[0-9a-f]{8}$/;
 const PARTS = ".parts";
@@ -19,17 +20,24 @@ const besideOf = (root: string): string => `${root}-${BRAND.command}`;
 export const partsOf = (root: string, name: string): string =>
   join(besideOf(root), `${name}${PARTS}`);
 
-/** Takes one try away: its copy, its parts, its place in git and its branch, and the folder around the copies when it was the last one. */
-export async function dropTrial(root: string, name: string): Promise<void> {
+/**
+ * Takes one try away: its copy, its parts, its place in git and its branch, and the folder around the copies when it was the last one.
+ * A git that does not answer in time is ended, and the step is left: what is left goes with the next look.
+ */
+export async function dropTrial(
+  root: string,
+  name: string,
+  limits: { readonly timeout?: number } = { timeout: GIT_LIMIT_MS },
+): Promise<void> {
   if (!NAME.test(name)) throw new TypeError(`${name} is no name of a try`);
-  const git = gitIn(root);
+  const git = gitIn(root, limits);
   const folder = join(besideOf(root), name);
   const steps = [
     // Twice: a try that was killed while git made its copy has left it locked.
-    () => git(["worktree", "remove", "--force", "--force", "--", folder]),
+    () => git([...NO_HOOKS, "worktree", "remove", "--force", "--force", "--", folder]),
     () => rm(folder, { recursive: true, force: true }),
     () => rm(partsOf(root, name), { recursive: true, force: true }),
-    () => git(["branch", "-D", "--", `${BRAND.command}/${name}`]),
+    () => git([...NO_HOOKS, "branch", "-D", "--", `${BRAND.command}/${name}`]),
     () => rmdir(dirname(folder)),
   ];
   // intentionally ignored: what is not there needs no taking away, and what cannot be taken away now goes with the next look
@@ -61,7 +69,7 @@ async function branchesOf(root: string): Promise<string[]> {
   const heads = `refs/heads/${BRAND.command}/`;
   const words = ["for-each-ref", "--format=%(refname)%09%(worktreepath)", `${heads}replay-*`];
   // intentionally ignored: a project without git has no branches
-  const listed = String(await gitIn(root)(words).catch(() => ""));
+  const listed = String(await gitIn(root, { timeout: GIT_LIMIT_MS })(words).catch(() => ""));
   return listed
     .split("\n")
     .map((line) => line.split("\t"))

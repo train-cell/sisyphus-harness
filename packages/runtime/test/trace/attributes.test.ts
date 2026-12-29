@@ -43,6 +43,15 @@ describe("an attempt", () => {
   it.each([
     ["stop", "stop"],
     ["tool_use", "tool_use"],
+    // The words of `/v1/responses` (as the testkit replays them), and
+    // the ends that the harness itself writes when it stops a run.
+    ["completed", "completed"],
+    ["incomplete", "incomplete"],
+    ["failed", "failed"],
+    ["max_output_tokens", "max_output_tokens"],
+    ["max_messages", "max_messages"],
+    ["steered", "steered"],
+    ["reasoning_deadline_exceeded", "reasoning_deadline_exceeded"],
     ["Η απάντηση κόπηκε στο /srv/μυστικό.txt", "other"],
     ["x".repeat(100_000), "other"],
     ["", "other"],

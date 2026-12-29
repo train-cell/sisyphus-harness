@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
   type ContractTypes,
+  canonicalJson,
   canonicalSha256,
   KernelClient,
   type MethodParams,
@@ -95,6 +96,10 @@ export interface Place {
 export const TOOL_PACK: Place = { kind: "mcp_policy", ring: "ring_2b" };
 /** A hook that a plugin brings: a hook file puts it in ring 2B, and the store keeps it as a `hook`. */
 export const HOOK_PLACE: Place = { kind: "hook", ring: "ring_2b" };
+/** The code of the harness itself. Its files have the paths of the checkout, and a new one must not stand there yet (`core_base.rs`). */
+export const CORE: Place = { kind: "core_code", ring: "ring_1" };
+
+type Checks = ContractTypes["GateDecision"]["checks"];
 
 /** The text of every file of a folder, with the names that it has inside it. The modes are not kept: no part of a test has one that runs. */
 export function folderTexts(folder: string): Texts {
@@ -192,6 +197,7 @@ export class Changes {
     texts: Texts,
     cluster = `case-${id}`,
     place: Place = placeOf(artifact_id),
+    authors: MethodParams["promotion.propose"]["authors"] = [],
   ) {
     const old = await this.live(artifact_id);
     const sha256 = await this.#stage(artifact_id, texts, old, place);
@@ -206,7 +212,7 @@ export class Changes {
     await this.#system.call("guards.release_lock", { locks: [lock], owner: id });
     if (trial == null) throw new Error("the kernel has given no trial");
     const wish: MethodParams["promotion.propose"] = {
-      ...{ trial_id: trial.trial_id, cluster_id: cluster, artifact_id, sha256, authors: [] },
+      ...{ trial_id: trial.trial_id, cluster_id: cluster, artifact_id, sha256, authors },
       baseline_sha256: old,
       contract: {
         candidate_id: id,
@@ -231,6 +237,22 @@ export class Changes {
     return sha256;
   }
 
+  /** A comparison below the open run of the calendar, with what it has used. A month with one and with no saving has not paid. */
+  async spends(run_id: string, tokens: number): Promise<void> {
+    const night = await this.#system.call("run.get", { run_id: NIGHT });
+    const contract = contractOf({
+      ...{ run_id, session_id: night.contract.session_id, caps: { max_tokens: tokens } },
+      editable_scope: [],
+    });
+    const wish = { contract, parent_run_id: NIGHT, origin_id: "evolve_trial" } as const;
+    await this.#system.call("run.submit", { ...wish, command_id: randomUUID() });
+    const asks = { run_id, lease_epoch: 0, attempt: 1, provider_id: "local" };
+    const most = { tokens_high: tokens, cost_usd_high: 0 };
+    const { entry_id } = await this.#system.call("guards.reserve", { ...asks, ...most });
+    const used = { outcome: "used", tokens, cost_usd: 0 } as const;
+    await this.#system.call("guards.settle", { run_id, lease_epoch: 0, entry_id, ...used });
+  }
+
   async #candidate(id: string) {
     const { items } = await this.#system.call("promotion.candidates", { limit: 100 });
     const found = items.find(({ candidate }) => candidate.candidate_id === id);
@@ -239,25 +261,29 @@ export class Changes {
   }
 
   /**
-   * The word of the gate. A part of ring 2B has the receipt of the kit first: the kernel starts the kit itself. `decides` says who decides
-   * after the gate: the owner, or the gate itself (`automatic`, Ring 2A: the change is then a line of the daily digest, and no card).
+   * The word of the gate, with these checks when the test wants others than one. A part of ring 2B has the receipt of the kit first: the
+   * kernel starts the kit itself. `decides` says who decides after the gate: the owner, or the gate itself (`automatic`, Ring 2A: the change
+   * is then a line of the daily digest, and no card).
    */
   async decide(
     id: string,
-    decision: "accept" | "reject",
-    decides: Decides = "owner",
+    decision: ContractTypes["GateDecision"]["decision"],
+    decides?: Decides,
+    checks?: Checks,
   ): Promise<void> {
     const candidate = await this.#candidate(id);
     if (candidate.trust_ring === "ring_2b")
       await this.#system.call("promotion.check_part", { candidate_id: id });
+    if (candidate.trust_ring === "ring_1") this.#judged(id, candidate.candidate_sha256);
     const passed = { state: "passed", code: "PASS" };
     const failed = { state: "failed", code: "REJECT_REGRESSION" };
     const said = {
       ...{ format: "gate_decision/1", candidate_id: id, artifact_id: candidate.artifact_id },
       ...{ trust_ring: candidate.trust_ring, candidate_sha256: candidate.candidate_sha256 },
       ...{ baseline_sha256: candidate.baseline_sha256, experiment_id: "plan-of-a-test" },
-      ...{ decision, decides },
-      checks: [
+      decision,
+      decides: decides ?? (candidate.trust_ring === "ring_1" ? "owner_merge" : "owner"),
+      checks: checks ?? [
         {
           ...{ check: "regression", ...(decision === "accept" ? passed : failed) },
           ...{ text: "για τη σύγκριση", value: 0.01, needed: -0.05 },
@@ -270,6 +296,47 @@ export class Changes {
     probeWord(this.#home, JSON.stringify(said));
   }
 
+  /**
+   * What the judge of the core has found about a version.
+   * stands in: that judge, which runs every test of a checkout. Tests of its own: `python/tests/harness_evolve/core`.
+   */
+  #judged(candidate_id: string, candidate_sha256: string): void {
+    const receipt = {
+      ...{ receipt_id: `conf-${candidate_id}`, candidate_id, candidate_sha256 },
+      ...{ kit_sha256: "a".repeat(64), checks_total: 17, checks_passed: 17, not_judged: 0 },
+      ...{ negative_total: 10, negative_refused: 10, passed: true, failed: [] },
+      checked_utc: "2026-12-25T10:00:00.000Z",
+    };
+    const [mark, now] = [canonicalSha256(receipt), new Date().toISOString()];
+    this.#write((ledger) => {
+      ledger
+        .prepare(
+          "INSERT INTO conformance_receipts (candidate_id, receipt_json, receipt_sha256, checked_at) VALUES (?, ?, ?, ?)",
+        )
+        .run(candidate_id, canonicalJson(receipt), mark, now);
+      ledger
+        .prepare(
+          "UPDATE evolution_candidates SET conformance_receipt_sha256 = ? WHERE candidate_id = ?",
+        )
+        .run(mark, candidate_id);
+    });
+  }
+
+  /** A change that the gate has let through and that waits for the yes of the owner now. Gives the digest of its version. */
+  async waits(
+    id: string,
+    artifact_id: string,
+    texts: Texts,
+    { place, checks }: { readonly place?: Place; readonly checks?: Checks } = {},
+  ): Promise<string> {
+    const sha256 = await this.propose(id, artifact_id, texts, undefined, place);
+    await this.decide(id, "accept", "owner", checks);
+    await this.step("promotion.start_shadow", id, PILOT);
+    const { status } = await this.story(id);
+    if (status !== "awaiting_approval") throw new Error(`${id} is ${status}`);
+    return sha256;
+  }
+
   async yes(id: string): Promise<void> {
     const candidate = await this.#candidate(id);
     const { candidate_sha256 } = candidate;
@@ -278,6 +345,13 @@ export class Changes {
 
   async reject(id: string): Promise<void> {
     await this.#owner.call("promotion.reject", { candidate_id: id, reason: "NOT_WANTED" });
+  }
+
+  /** The owner takes a change back, with every later one that stands on it. */
+  async takeBack(id: string): Promise<void> {
+    await this.#owner.call("promotion.roll_back", {
+      ...{ command_id: randomUUID(), candidate_id: id, reason: "OWNER_UNDO", with_later: true },
+    });
   }
 
   /** The next step on the way. Each one is a new wish, because a refused one may be asked again later. */
@@ -426,10 +500,19 @@ export class Changes {
 
   /** Somebody else writes into the ledger, for example a program that has no business there. `?` is the name of what changes. */
   damage(name: string, sql: string): void {
+    this.#write((ledger) => {
+      const { changes } = ledger.prepare(sql).run(name);
+      if (changes !== 1) throw new Error(`nothing was changed: ${sql}`);
+    });
+  }
+
+  #write(how: (ledger: DatabaseSync) => void): void {
     const ledger = new DatabaseSync(join(this.#home, "state", "ledger.sqlite"), { timeout: 5_000 });
-    const { changes } = ledger.prepare(sql).run(name);
-    ledger.close();
-    if (changes !== 1) throw new Error(`nothing was changed: ${sql}`);
+    try {
+      how(ledger);
+    } finally {
+      ledger.close();
+    }
   }
 
   story(id: string) {

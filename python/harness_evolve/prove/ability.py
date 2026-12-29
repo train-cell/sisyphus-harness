@@ -10,12 +10,17 @@ the version, so nobody can name one and try another.
 A model has written these cases together with the tool. So they show that the harness finds the tool
 and uses it well, and not that the tool is what the person meant: the person sees the cases before
 they say yes, and the unseen tasks and the critic do not come from the model.
+
+A newer version of a pack that is in use may bring no other cases, because the kernel lets an update
+change neither its tools nor its cases. Those that it has go right already. So whoever brings an
+update names the cases that go wrong now and right with it, and they lie beside the version.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any, Final
 
 from harness_eval.drafts import CLOSING, LEFT_OUT, Draft, text_parts
@@ -48,10 +53,30 @@ _SAID: Final[Mapping[str, str]] = {ENGLISH: "Here is the answer.", GREEK: "Αυ�
 _NOTES: Final = "docs/notes.md"
 
 
+def fixed_place(app_home: Path, case_id: str, sha256: str) -> Path:
+    """Where the cases lie that this version of a pack puts right."""
+    return app_home / "evals" / "cases" / case_id / f"fixed-{sha256}.json"
+
+
+def with_cases(files: Mapping[str, bytes], positive: Sequence[Json]) -> Mapping[str, bytes]:
+    """The files of a pack with other cases, as the trial of an update reads them."""
+    return {**files, CASES: json.dumps({"positive": positive}, ensure_ascii=False).encode()}
+
+
+def fixed_by(app_home: Path, candidate: Json) -> list[Json]:
+    """The cases that a person has named for this update. Without them it has no examples."""
+    place = fixed_place(app_home, candidate["cluster_id"], candidate["candidate_sha256"])
+    if candidate["baseline_sha256"] is None or not place.is_file():
+        return []
+    found: list[Json] = json.loads(place.read_text(encoding="utf-8"))
+    return found
+
+
 def task_ids(case_id: str, files: Mapping[str, bytes]) -> list[tuple[str, Json]]:
     """The task of each positive case that is tried, with the case. The first ones of every tool
-    come first, so that each tool is shown."""
-    positive = json.loads(files[CASES])["positive"]
+    come first, so that each tool is shown. A pack that nobody of ours has written can have cases
+    that show nothing: without an answer, or with the same one as every other case."""
+    positive = _that_show(files)
     seen: dict[str, int] = {}
     ranked = []
     for place, one in enumerate(positive):
@@ -69,7 +94,7 @@ def task_ids(case_id: str, files: Mapping[str, bytes]) -> list[tuple[str, Json]]
 def drafts_of(case_id: str, files: Mapping[str, bytes]) -> list[Draft]:
     """The tasks of a tool pack, in Greek and in English by turns."""
     does = {one["name"]: str(one["description"]) for one in json.loads(files[TOOLS])}
-    positive = json.loads(files[CASES])["positive"]
+    positive = _that_show(files)
     drafts = []
     for number, (task, one) in enumerate(task_ids(case_id, files)):
         tool = one["input"]["tool"]
@@ -81,6 +106,30 @@ def drafts_of(case_id: str, files: Mapping[str, bytes]) -> list[Draft]:
         )
         drafts.append(_draft(task, (ENGLISH, GREEK)[number % 2], does[tool], one, like))
     return drafts
+
+
+def _that_show(files: Mapping[str, bytes]) -> list[Json]:
+    """The positive cases that can be a task: the input is a call of a tool, the answer stands
+    there, and another case of the same tool has another answer, which shows the form."""
+    if CASES not in files:
+        return []
+    calls = [
+        one
+        for one in json.loads(files[CASES])["positive"]
+        if one.get("answer") is not None
+        and isinstance(one["input"], dict)
+        and "tool" in one["input"]
+        and "args" in one["input"]
+    ]
+    return [
+        one
+        for one in calls
+        if any(
+            other["input"]["tool"] == one["input"]["tool"]
+            and not alike(other["answer"], one["answer"])
+            for other in calls
+        )
+    ]
 
 
 def are_named_in(contract: Json, case_id: str, files: Mapping[str, bytes]) -> bool:

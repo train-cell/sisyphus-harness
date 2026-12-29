@@ -4,6 +4,7 @@
  */
 import type { Values } from "@harness/runtime";
 import { ToolError } from "../errors.ts";
+import { ASK_MS } from "../own/ask.ts";
 import { withoutRights } from "../run/pipeline.ts";
 import type { Shelf } from "../run/shelf.ts";
 import { firstSentence, visible } from "../text.ts";
@@ -14,8 +15,11 @@ const MAX_HITS = 8;
 const MAX_LOADS = 8;
 export const MAX_LINE = 100;
 
-/** Longer than any tool that it can call. */
-const TIMEOUT_MS = 1_200_000;
+/** Longer than any tool that it can call, and each of these has its own limit: `ask` waits longest, for a person. */
+const TIMEOUT_MS = ASK_MS + 60_000;
+
+/** The way that works with every provider: some take no call of a tool that the request does not list. */
+const HOW_TO_RUN = `Loaded. Run it through ${TOOL_SEARCH}, with call and arguments.`;
 
 /** Room for what stands around the definitions. */
 const FRAME_BYTES = 600;
@@ -41,6 +45,8 @@ export function toolSearchTool(shelf: Shelf, changes: boolean, outputBytes: numb
       additionalProperties: false,
     },
     limits: { timeoutMs: TIMEOUT_MS, maxOutputBytes: 4 << 20 },
+    // Many models call a tool by its name as soon as they have seen its definition. The list of tools in the request stays as it was.
+    takes: (name, values) => (shelf.has(name) ? { call: name, arguments: values } : null),
     asks: async () => [],
     async prepare(values) {
       const way = wayOf(values);
@@ -50,7 +56,8 @@ export function toolSearchTool(shelf: Shelf, changes: boolean, outputBytes: numb
       }
       if (way === "load") {
         const names = values.load as string[];
-        return done(`tool_search load ${names.join(", ")}`, async () => loaded(shelf, names, room));
+        const load = async () => loaded(shelf, names, room, HOW_TO_RUN);
+        return done(`tool_search load ${names.join(", ")}`, load);
       }
       const name = String(values.call);
       const tool = shelf.find(name);
@@ -69,7 +76,8 @@ export function toolSearchTool(shelf: Shelf, changes: boolean, outputBytes: numb
           const { value: _data, ...outcome } = await context.inside(name, values.arguments ?? {}, {
             reader: "model",
           });
-          return { ...outcome, effect: "done" };
+          // Its changes are in the record by themselves. When it has not begun, nothing at all has happened here.
+          return { ...outcome, effect: outcome.effect === "none" ? "none" : "done" };
         },
       };
     },
@@ -129,7 +137,13 @@ export function shortlist(
   return { names, text: [head, ...shown].join("\n") };
 }
 
-async function loaded(shelf: Shelf, names: readonly string[], room: number): Promise<string> {
+/** `then`: a line behind the definitions. */
+async function loaded(
+  shelf: Shelf,
+  names: readonly string[],
+  room: number,
+  then?: string,
+): Promise<string> {
   // All of them or none, so a wrong name is not lost behind the others.
   const found = names.map((name) => ({ name, text: define(shelf.find(name)) }));
   const shown: string[] = [];
@@ -149,6 +163,7 @@ async function loaded(shelf: Shelf, names: readonly string[], room: number): Pro
     shown.push(text);
     shelf.load(name);
   }
+  if (then !== undefined) shown.push(then);
   if (left.length > 0)
     shown.push(`Not loaded, because the answer would be too long: ${left.join(", ")}.`);
   return shown.join("\n");

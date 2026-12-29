@@ -172,6 +172,22 @@ def test_the_same_task_may_lie_in_two_places_but_only_with_one_answer(place: Pla
     assert "2 tasks ask this of the same project" in done.stderr
 
 
+@pytest.mark.parametrize(("ending", "knows"), [(".go", True), (".zig", False)])
+def test_what_the_code_index_says_decides_about_a_question_of_code(
+    place: Place, ending: str, knows: bool
+) -> None:
+    """The model asks the index of the program first. When that one names nobody, as in a language
+    that it does not read, the model does not know the answer."""
+    asked_about = {"case-language-go": ending}
+    told = {"heeds": ["Used by:"], "weak": ["case-language-go"], "asks_index": asked_about}
+    place.plays({**MODEL, **told})
+    gap = replace(CASE, kind="gap", cause="capability_gap", at="language:go", next_step="grow")
+    [draft, *_] = drafts_for(gap)
+    folder = place.tasks / draft["id"]
+    write_task(folder, draft)
+    assert (last_line(place.attempt(folder)) == wanted(folder)) is knows
+
+
 def test_a_question_or_a_project_that_no_task_has_ends_the_attempt(place: Place) -> None:
     first, _ = place.write()
     done = place.attempt(first, "Τι ώρα είναι;\n")

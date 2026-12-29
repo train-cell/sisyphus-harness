@@ -13,10 +13,25 @@ export {
 } from "./board/state.ts";
 export { MOST_WORKERS } from "./crew/crew.ts";
 export type { Ended, Errand, Hands, Listening, Role } from "./crew/hands.ts";
-export { helperStep } from "./crew/helper.ts";
+export {
+  type AdviceAsked,
+  adviceStep,
+  type DescribedHelper,
+  helperStep,
+  questionIn,
+} from "./crew/helper.ts";
 export { type Leave, Room } from "./crew/room.ts";
 export { titleOf } from "./crew/words.ts";
-export { criticStep } from "./critic/critic.ts";
+export { criticStep, ownChangesQuestion, withoutMentions } from "./critic/critic.ts";
+export {
+  type Finding,
+  findingsIn,
+  onOneLine,
+  SEVERITIES,
+  type Severity,
+  type Shown,
+  shownIn,
+} from "./critic/findings.ts";
 export { MANY_FILES, reasonsForCritic } from "./critic/need.ts";
 export { type Verdict, verdictIn } from "./critic/verdict.ts";
 export { type OrchestratorCode, OrchestratorError } from "./errors.ts";
@@ -53,8 +68,21 @@ export {
 } from "./review/approver.ts";
 export { commandIn, REVIEW_FLAG } from "./review/command.ts";
 export { decisionIn, type ReviewDecision } from "./review/decision.ts";
-export { GOAL_TESTS, goalChecks, OPINION, partsOf, UnknownTests } from "./review/goal.ts";
-export { type Opinion, opinionIn, opinionResult, opinionStep } from "./review/opinion.ts";
+export {
+  GOAL_TESTS,
+  goalChecks,
+  isOpinion,
+  OPINION,
+  partsOf,
+  UnknownTests,
+} from "./review/goal.ts";
+export {
+  type Opinion,
+  opinionIn,
+  opinionResult,
+  opinionStep,
+  opinionsIn,
+} from "./review/opinion.ts";
 export {
   type Change,
   changeText,
@@ -68,7 +96,7 @@ export {
 export { REVIEW_PROMPT, type ReadFile, reviewText } from "./review/words.ts";
 export { type Changes, changesIn } from "./stage/changes.ts";
 export type { JoinJournal, JoinMark } from "./stage/journal.ts";
-export { type Copy, Stage } from "./stage/stage.ts";
+export { type Copy, type Filler, Stage } from "./stage/stage.ts";
 export {
   chooseWay,
   isOn,

@@ -17,11 +17,20 @@ from harness_eval.gate.evidence import tokens_of
 from harness_eval.gate.trial import CANDIDATE, FIX
 from harness_evolve.economics import Amount, Tokens, each_attempt
 from harness_evolve.economics.amounts import number_of
-from harness_evolve.economics.used import ROOM
+from harness_evolve.economics.used import ROOM, used_by
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.observe.diagnose import CONTEXT_LOSS, WRONG_PROJECT
 from harness_evolve.propose import Proposal
-from harness_evolve.propose.runs import NOT_TRIED
+from harness_evolve.propose.runs import (
+    NOT_TRIED,
+    TOO_LATE,
+    asks_for,
+    close,
+    run_of,
+    settle,
+    tidy,
+    works_of,
+)
 from harness_evolve.prove import CommandCritic
 from harness_evolve.switches import PROPOSE
 from harness_protocol.client import KernelClient, KernelError
@@ -202,6 +211,49 @@ def test_a_change_that_nobody_tried_in_time_makes_room(bench: Bench) -> None:
         == (first[bench.candidate_id]["candidate"]["candidate_sha256"])
     )
     assert "cancelled" in runs_of(desk).values()
+
+
+@pytest.mark.parametrize("was_charged", [False, True])
+def test_a_change_whose_trial_came_too_late_pays_for_its_attempts_and_makes_room(
+    bench: Bench, was_charged: bool
+) -> None:
+    """Somebody has stopped the proof in the middle, and nobody went on with it in its time. What
+    was used by then is charged, and all the rest is given back. `was_charged`: whoever ended it
+    was killed right after the charge, and one of its files is gone since. The first charge counts
+    then, and the difference does not keep the trial open."""
+    desk = bench.desk
+    working = subprocess.Popen(
+        another(bench), cwd=PYTHON_FOLDER, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+    )
+    begun = desk.home / "evals" / "trials" / f"open-{bench.candidate_id}"
+    while len(attempts_in(begun)) < 4:
+        assert working.poll() is None
+        time.sleep(0.05)
+    working.send_signal(signal.SIGINT)
+    _, problem = working.communicate(timeout=LONG_S)
+    assert working.returncode != 0, problem
+    used = used_by(desk.home, bench.candidate_id)
+    assert used.attempts >= 4 and used.tokens
+    assert held_tokens(desk)[0] > used.tokens
+    asks = asks_for(desk.system, bench.candidate_id)
+    assert asks is not None
+    if was_charged:
+        works = run_of(desk.system, works_of(asks))
+        assert works is not None
+        settle(desk.system, desk.home, asks, works)
+        begun.rename(desk.home / "gone")
+        assert used_by(desk.home, bench.candidate_id).attempts == 0
+
+    desk.clock.advance(timedelta(days=15))
+    assert tidy(desk.system, desk.home, desk.clock, desk.candidates) == []
+    assert (held_tokens(desk), used_tokens(desk)) == ((0, 0), used.tokens)
+    assert set(runs_of(desk).values()) == {"cancelled"}
+    ended = bench.candidate()
+    # The gate has said nothing about it, so nobody holds anything against the same change.
+    assert (ended["candidate"]["status"], ended["reason"]) == ("undecided", NOT_TRIED)
+    # Once more, after a kill for example, it charges nothing a second time.
+    close(desk.system, desk.home, asks, TOO_LATE)
+    assert (held_tokens(desk), used_tokens(desk)) == ((0, 0), used.tokens)
 
 
 def allowed(bench: Bench) -> int:

@@ -13,6 +13,7 @@ import {
   optional,
   str,
 } from "../checks.ts";
+import { type FilesChange, filesChange } from "./file-change.ts";
 import { type NoParams, OWNER, OWNER_SYSTEM, PERSON, type Specs, SYSTEM } from "./shape.ts";
 
 type ApprovalDecision = ContractTypes["ApprovalDecision"];
@@ -32,6 +33,24 @@ const commandText = object<CommandText>({
   shell: optional(str),
 });
 
+/** A call of a tool of a server of tools, for the rules of the person about one of its values. */
+export interface ServerCall {
+  readonly server: string;
+  /** As the server names it. */
+  readonly name: string;
+  /** Whether the run took the server from the file of the person. Without it no rule allows the call, also when a server there has the same name. */
+  readonly is_own?: boolean;
+  /** Absent when they are too long to be looked at. Then no rule allows the call, and one that refuses or asks is a question. */
+  readonly values?: JsonValue;
+}
+
+const serverCall = object<ServerCall>({
+  server: str,
+  name: str,
+  is_own: optional(bool),
+  values: optional(anyJson),
+});
+
 export interface ActionRequest {
   readonly permission: PermissionName;
   readonly tool_class: ToolClass;
@@ -39,6 +58,7 @@ export interface ActionRequest {
   readonly command?: CommandText;
   readonly folder?: string;
   readonly target?: string;
+  readonly tool?: ServerCall;
 }
 
 export const actionRequest = object<ActionRequest>({
@@ -48,6 +68,7 @@ export const actionRequest = object<ActionRequest>({
   command: optional(commandText),
   folder: optional(str),
   target: optional(str),
+  tool: optional(serverCall),
 });
 
 export interface ApprovalAsk {
@@ -57,6 +78,8 @@ export interface ApprovalAsk {
   readonly wall_ms?: number;
   /** A question about a job (M1.8): its yes is a yes to a job, and to no command. */
   readonly background?: boolean;
+  /** What a tool is about to do to the files of the request (D240). */
+  readonly change?: FilesChange;
   readonly life_ms?: number;
   readonly device_id?: string;
 }
@@ -67,9 +90,33 @@ const approvalAsk = object<ApprovalAsk>({
   request: actionRequest,
   wall_ms: optional(int),
   background: optional(bool),
+  change: optional(filesChange),
   life_ms: optional(int),
   device_id: optional(contract("Id")),
 });
+
+/** The yes to a change of files, or to read some, right before the tool does it. The change has only its digests here. */
+export interface ApprovalUse {
+  readonly run_id: string;
+  readonly lease_epoch: number;
+  readonly request: ActionRequest;
+  readonly change?: FilesChange;
+  readonly approval_id: string;
+}
+
+const approvalUse = object<ApprovalUse>({
+  run_id: contract("Id"),
+  lease_epoch: int,
+  request: actionRequest,
+  change: optional(filesChange),
+  approval_id: contract("Id"),
+});
+
+export interface ApprovalUsed {
+  readonly approval_id: string;
+}
+
+const approvalUsed = object<ApprovalUsed>({ approval_id: str });
 
 export interface ApprovalQuestion {
   readonly approval: ApprovalRecord;
@@ -255,6 +302,8 @@ export interface PermissionAnswer {
   readonly policy_version: string;
   /** Only when somebody has asked for them, and never about what is refused. */
   readonly files?: JudgedFile[];
+  /** Together with the files: the command changes none of them, and its sandbox has no place to write unless somebody was asked about it. */
+  readonly only_reads?: boolean;
 }
 
 const permissionAnswer = object<PermissionAnswer>({
@@ -265,6 +314,7 @@ const permissionAnswer = object<PermissionAnswer>({
   answered_by: nullable(oneOf("review", "person")),
   policy_version: str,
   files: optional(list(judgedFile)),
+  only_reads: optional(bool),
 });
 
 export interface PathRef {
@@ -533,6 +583,17 @@ const partAnswer = object<PartAnswer>({
 /** The longest time of a part, and then some to lay it out and to end it. */
 const PART_MS = 180_000;
 
+export interface SecretCommand {
+  readonly name: string;
+  /** A program with its whole path, and its words. No shell reads them. */
+  readonly command: readonly string[];
+}
+
+const secretCommand = object<SecretCommand>({
+  name: str,
+  command: list(str),
+});
+
 export interface SecretDrop {
   readonly name: string;
 }
@@ -564,11 +625,14 @@ const secretValue = object<SecretValue>({
 export interface SecretState {
   readonly name: string;
   readonly is_set: boolean;
+  /** A program of the owner prints it. Absent for a key that is stored. */
+  readonly from_command?: boolean;
 }
 
 const secretState = object<SecretState>({
   name: str,
   is_set: bool,
+  from_command: optional(bool),
 });
 
 export interface SecretRef {
@@ -661,6 +725,7 @@ export interface TrustMethods {
   "trust.approval_create": { params: ApprovalAsk; result: ApprovalQuestion };
   "trust.approval_list": { params: NoParams; result: OpenQuestions };
   "trust.approval_resolve": { params: ApprovalDecision; result: ApprovalAnswer };
+  "trust.approval_use": { params: ApprovalUse; result: ApprovalUsed };
   "trust.check_permission": { params: PermissionAsk; result: PermissionAnswer };
   "trust.check_ring0_path": { params: PathRef; result: Ring0Answer };
   "trust.device_list": { params: NoParams; result: PairedDevices };
@@ -677,6 +742,7 @@ export interface TrustMethods {
   /** A command in a container or on another computer. A person says yes to every single one. */
   "trust.run_place": { params: PlaceRun; result: SandboxEnd };
   "trust.run_sandboxed": { params: SandboxRun; result: SandboxEnd };
+  "trust.secret_command": { params: SecretCommand; result: SecretState };
   "trust.secret_delete": { params: SecretDrop; result: SecretDropped };
   "trust.secret_set": { params: SecretValue; result: SecretState };
   "trust.secret_status": { params: SecretRef; result: SecretState };
@@ -709,6 +775,14 @@ export const trustSpecs: Specs<TrustMethods> = {
     types: { params: "ApprovalDecision", result: "ApprovalAnswer" },
     params: contract("ApprovalDecision"),
     result: approvalAnswer,
+  },
+  "trust.approval_use": {
+    principals: SYSTEM,
+    writes: true,
+    repeat: "command_id",
+    types: { params: "ApprovalUse", result: "ApprovalUsed" },
+    params: approvalUse,
+    result: approvalUsed,
   },
   "trust.check_permission": {
     principals: OWNER_SYSTEM,
@@ -822,6 +896,16 @@ export const trustSpecs: Specs<TrustMethods> = {
     types: { params: "SandboxRun", result: "SandboxEnd" },
     params: sandboxRun,
     result: sandboxEnd,
+  },
+  "trust.secret_command": {
+    principals: OWNER,
+    writes: true,
+    repeat: "command_id",
+    types: { params: "SecretCommand", result: "SecretState" },
+    params: secretCommand,
+    result: secretState,
+    // The program can wait for a finger on a sensor, and the kernel gives it 30 seconds.
+    deadlineMs: 45_000,
   },
   "trust.secret_delete": {
     principals: OWNER_SYSTEM,

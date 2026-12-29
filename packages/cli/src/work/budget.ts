@@ -49,6 +49,29 @@ function sizesByPreference(): string {
   return PREFERENCES.map((name) => `${EFFORTS[name].budget} for ${name}`).join(", ");
 }
 
+/** The most minutes a run can be given: the limit of the contract, 30 days. */
+const MOST_TIMEOUT_MINUTES = 43_200;
+
+/**
+ * What `run --timeout MINUTES` gives the run as its time, in milliseconds. Undefined when no timeout was asked for. It is one time limit
+ * with `--max-minutes`, so both together are refused.
+ */
+export function timeoutIn(given: Given): number | undefined {
+  const minutes = numberOf(given, "timeout");
+  if (minutes === undefined) return undefined;
+  if (minutes === 0) throw new UsageError("--timeout has to be more than 0");
+  if (minutes > MOST_TIMEOUT_MINUTES)
+    throw new UsageError(`--timeout is at most ${MOST_TIMEOUT_MINUTES} minutes`);
+  if (given.options["max-minutes"] !== undefined)
+    throw new UsageError("--timeout goes neither with --max-minutes: name one time limit");
+  return minutes * MINUTE;
+}
+
+/** The caps of a run with the time that `--timeout` gave it, if any. */
+export function withTimeLimit(caps: Caps, timeoutMs: number | undefined): Caps {
+  return timeoutMs === undefined ? caps : { ...caps, max_wall_ms: timeoutMs };
+}
+
 /** What `--max-cost` allows. */
 export function dollarsIn(given: Given): number | undefined {
   const cost = textOf(given, "max-cost");

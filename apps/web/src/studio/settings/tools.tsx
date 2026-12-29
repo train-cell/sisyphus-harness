@@ -132,6 +132,9 @@ const argumentsIn = (text: string): string[] => {
   return lines === "" ? [] : lines.split(/\r?\n/);
 };
 
+/** As `packages/mcp` takes them. */
+const NAME = /^[A-Za-z0-9](?:[A-Za-z0-9_-]{0,30}[A-Za-z0-9])?$/;
+
 /** Adds a server to the person's own file. The server asks nothing and starts nothing; a run asks before it starts one. */
 function AddServer() {
   const words = useSettingsWords();
@@ -142,6 +145,7 @@ function AddServer() {
   const [args, setArgs] = useState("");
   const [url, setUrl] = useState("");
   const [replaces, setReplaces] = useState(false);
+  const [isTried, setTried] = useState(false);
   const add = useChange<{ name: string; settings: Settings; replaces: boolean }, unknown>({
     method: "POST",
     path: "/mcp",
@@ -151,15 +155,28 @@ function AddServer() {
       setCommand("");
       setArgs("");
       setUrl("");
+      setTried(false);
     },
   });
   const settings: Settings =
     kind === "stdio"
       ? { kind, command: command.trim(), args: argumentsIn(args) }
       : { kind, url: url.trim() };
+  const wrong = {
+    name: NAME.test(name.trim()) && !name.includes("__") ? null : words.tools.nameWrong,
+    command: kind === "http" || command.trim() !== "" ? null : words.tools.noCommand,
+    url: kind === "stdio" || /^https?:\/\/./i.test(url.trim()) ? null : words.tools.urlWrong,
+  };
   return (
     <div className="space-y-3">
-      <TextField label={words.tools.addName} value={name} onChange={setName} isCode most={80} />
+      <TextField
+        label={words.tools.addName}
+        value={name}
+        onChange={setName}
+        isCode
+        most={80}
+        problem={isTried ? wrong.name : null}
+      />
       <Choice
         label={words.tools.addKind}
         value={kind}
@@ -177,6 +194,7 @@ function AddServer() {
             onChange={setCommand}
             isCode
             most={300}
+            problem={isTried ? wrong.command : null}
           />
           <div className="space-y-1">
             <label htmlFor={`${id}-args`} className="block text-sm font-semibold">
@@ -196,7 +214,14 @@ function AddServer() {
           </div>
         </>
       ) : (
-        <TextField label={words.tools.addUrl} value={url} onChange={setUrl} isCode most={300} />
+        <TextField
+          label={words.tools.addUrl}
+          value={url}
+          onChange={setUrl}
+          isCode
+          most={300}
+          problem={isTried ? wrong.url : null}
+        />
       )}
       <Switch
         label={words.tools.replace}
@@ -211,6 +236,10 @@ function AddServer() {
         about={words.tools.addAbout}
         yes={words.tools.addWrite}
         done={words.tools.added}
+        mayOpen={() => {
+          setTried(true);
+          return Object.values(wrong).every((problem) => problem === null);
+        }}
       >
         {words.tools.addWrite}
       </ConsequenceButton>

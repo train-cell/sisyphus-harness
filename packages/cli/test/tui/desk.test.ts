@@ -1,7 +1,11 @@
 /** A conversation from the first goal on: the real kernel, runs and files, a scripted model, and no screen (plan §14, H13). */
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { BRAND } from "@harness/protocol";
+import { SessionTrees } from "@harness/runtime";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
+import { readTerminalSettings } from "../../src/tui/settings.ts";
 import { bash, Workshop, writes } from "../support/workshop.ts";
 import { Opened, until } from "./support/desk.ts";
 
@@ -234,6 +238,32 @@ describe("an end that is not smooth", () => {
   });
 });
 
+describe("words that are sent as the screen closes", () => {
+  it.each(["submit", "queue"] as const)(
+    "are written down before it is closed, by %s",
+    async (way) => {
+      await shop.scene([says(text("Αρχίζω."), text(" Ποτέ.", 1))], {
+        sleep: () => new Promise<void>(() => undefined),
+      });
+      const at = await again();
+      await at.desk.submit("/background");
+      const task = at.desk.submit("Δούλεψε πολύ");
+      await until(() => at.lines.includes("text: Αρχίζω."));
+      // Enter, and Ctrl-D at once.
+      const sent = at.desk[way]("και τρέξε τις δοκιμές");
+      await at.desk.close(20_000);
+      await at.kernel.close();
+      await Promise.all([sent, task]);
+      expect(at.givenBack).toEqual([]);
+      const target = `session/${at.desk.sessionId}`;
+      const waiting = await shop.at.system.call("ledger.outbox_pending", { target, limit: 9 });
+      expect(JSON.stringify(waiting)).toContain("και τρέξε τις δοκιμές");
+      const run_id = at.view.runId ?? "";
+      await shop.at.owner.call("run.cancel", { command_id: randomUUID(), run_id });
+    },
+  );
+});
+
 describe("a task in the background", () => {
   it("is followed here, asks here, and goes on when the screen is closed", async () => {
     const at = await opened([bash("touch x"), says(text("Έγινε."))]);
@@ -389,5 +419,52 @@ describe("without a model", () => {
     await at.desk.submit("Γράψε κάτι");
     expect(at.givenBack).toEqual(["Γράψε κάτι"]);
     expect(at.lines.at(-1)).toContain("nothing has begun");
+  });
+});
+
+describe("/tree", () => {
+  it("says where the conversation forked or went back, with the way on from it, and goes one way until then", async () => {
+    const at = await opened([says(text("Ένα.")), says(text("Αλλιώς."))]);
+    await at.desk.submit("Πρώτο");
+    const session = at.desk.sessionId ?? "";
+    await at.desk.submit("/tree");
+    expect(at.lines.at(-1)).toBe(
+      "note: No place where it forked or went back: the conversation goes one way.",
+    );
+    // A way on from the first words of the person, written as the terminal writes it when it goes back.
+    const tree = await new SessionTrees(shop.at.system).read(session);
+    const first = tree.nodes.find(({ entry }) => entry.role === "user");
+    if (first === undefined) throw new Error("the conversation has no words of the person");
+    const { project_id } = await shop.at.system.call("ledger.session_get", { session_id: session });
+    await shop.at.system.call("ledger.append_entry", {
+      session_id: session,
+      parent_entry_id: first.entry.entry_id,
+      turn_index: first.entry.turn_index,
+      role: "user",
+      body: "Αλλιώς",
+      project_id,
+    });
+    await at.desk.submit("/tree");
+    expect(at.lines.at(-1)).toBe(
+      `note: turn ${first.entry.turn_index}: 2 ways from here. To go on from here: ${BRAND.command} fork ${first.run_id} --turn ${first.entry.turn_index}`,
+    );
+  });
+});
+
+describe("two terminals of one person", () => {
+  it("keep what the other one remembers in the same moment", async () => {
+    const [one, other] = [await opened([says(text("Ναι."))]), await again()];
+    const kept = () => readTerminalSettings(shop.at.home);
+    for (const [level, vim] of [
+      ["more", true],
+      ["less", false],
+      ["more", true],
+    ] as const) {
+      await Promise.all([
+        one.desk.submit(`/details ${level}`),
+        other.desk.submit(`/vim ${vim ? "on" : "off"}`),
+      ]);
+      expect(await kept()).toMatchObject({ details: level, vim });
+    }
   });
 });

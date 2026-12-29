@@ -12,25 +12,32 @@ import {
   type KernelClient,
 } from "@harness/protocol";
 import type { TaskContract } from "@harness/runtime";
+import { type FileAsked, filesAsked, togetherIn } from "@harness/tools";
 import { oneLine } from "@harness/tools/text";
 import { UsageError } from "../errors.ts";
 import type { Language } from "../history/language.ts";
 import type { KernelDoor } from "../kernel.ts";
 import { readModels } from "../models/settings.ts";
 import { eventsOf, limitsOf, takenOver } from "../runs.ts";
+import { ASKS } from "../show/asked.ts";
+import { changeOf } from "../show/asked-files.ts";
 import type { RunEvent } from "../show/events.ts";
 import { proposedJob } from "../show/proposed-job.ts";
-import type { Asked, Sitting } from "../work/approver.ts";
+import { doneBy, togetherText } from "../show/question.ts";
+import { everySign, everySignInALine } from "../show/signs.ts";
+import { isDone } from "../undone.ts";
+import { alwaysWordsOf } from "../work/always-words.ts";
+import type { Asked, Sitting, ToDecide } from "../work/approver.ts";
 import type { Afterwards, Stage } from "../work/attend.ts";
 import { decisionOn } from "../work/decision.ts";
 import { taskWordsOf } from "../work/job-words.ts";
 import { chooseModel } from "../work/provider.ts";
 import { scopeOf } from "../work/scope.ts";
 import { storyOf } from "../work/story.ts";
+import type { TaskServers } from "../work/task-servers.ts";
 import { Before } from "./changes.ts";
 import { onceMore, whyOf } from "./once-more.ts";
-import { LastAnswer } from "./proposal.ts";
-import { rowsOf, rowsOfAsk, rowsOfJob, type Shown } from "./question.ts";
+import { rowsOf, rowsOfAsk, rowsOfJob, type Said, type Shown } from "./question.ts";
 import type { View } from "./view.ts";
 
 export type Contract = TaskContract;
@@ -38,7 +45,7 @@ type Run = ContractTypes["Run"];
 /** `here`: it works in this program and ends with it. `background`: in one of its own. `elsewhere`: somebody else has it. */
 export type How = "here" | "background" | "elsewhere";
 /** Shows a question and waits for its answer. Null: nobody has answered. */
-export type Ask = (shown: Shown, signal: AbortSignal) => Promise<boolean | null>;
+export type Ask = (shown: Shown, signal: AbortSignal) => Promise<Said>;
 
 export interface Begun {
   readonly contract: Contract;
@@ -48,6 +55,8 @@ export interface Begun {
   readonly model: string;
   /** What the conversation may change, also when this run is a plan. */
   readonly scope: readonly string[];
+  /** Set when a helper of a file does this one task (`@NAME`): the model with which the conversation goes on. */
+  readonly byHelper?: { readonly talkModel: string | null };
 }
 
 export interface TaskOptions {
@@ -60,7 +69,14 @@ export interface TaskOptions {
   readonly onBegin: (begun: Begun) => void;
   /** What the harness still does of its own when this task is over. */
   readonly onAfterwards?: (work: Afterwards) => void;
+  /** The model asks the person something, now. */
+  readonly onAsks?: () => void;
+  /** The run whose words the person has got back. */
+  readonly takenBack?: string | null;
 }
+
+/** A question that is older stands in a record that is read again, and nobody is called for it. */
+const JUST_NOW_MS = 60_000;
 
 /** After a look at the files the next one waits this many times as long as it took. */
 const REST = 4;
@@ -71,15 +87,24 @@ export class Task {
   readonly stop = new AbortController();
   readonly #options: TaskOptions;
   readonly #looking = new AbortController();
-  readonly #answer = new LastAnswer();
   readonly #begun = Promise.withResolvers<Begun | null>();
   readonly #ended = Promise.withResolvers<void>();
   #known: Begun | null = null;
   #isStopping = false;
+  /** What has still to be shown, in its order. Null: everything is. */
+  #late: Promise<void> | null = null;
+  /** Something of a model has come. */
+  #hasHeard = false;
   #before: Before | null = null;
+  /** The project folder of the task: the file names of its changes link to it. */
+  #root: string | null = null;
   #keep: string | null = null;
   #written = new Set<string>();
   #looks: Promise<void> | null = null;
+  #servers: TaskServers | null = null;
+  /** The questions of a run elsewhere that were brought to the person here, one look after the other. */
+  readonly #asked = new Set<string>();
+  #gathered: Promise<unknown> = Promise.resolve();
 
   constructor(options: TaskOptions) {
     this.#options = options;
@@ -100,19 +125,33 @@ export class Task {
   get isStopping(): boolean {
     return this.#isStopping;
   }
+  /** The person has stopped it, and until then no model had said or done anything. */
+  get isTakenBack(): boolean {
+    return this.#isStopping && !this.#hasHeard;
+  }
+
+  /** The servers of a task that works in this program. Null for one that works in another program, and before it works. */
+  get servers(): TaskServers | null {
+    return this.#servers;
+  }
 
   /** What `attend` tells and asks while the run works here. */
   get stage(): Stage {
     const sitting: Sitting = {
       ask: async (_text, signal, asked) => this.#options.ask(await this.#shown(asked), signal),
+      decide: async ({ title, rows }, signal) =>
+        yesOrNo(await this.#options.ask(shownRows(title, rows), signal)),
     };
     return {
       sitting,
-      begins: async ({ grant: { run }, model }) => {
+      takenBack: this.#options.takenBack ?? null,
+      begins: async ({ grant: { run }, model, asHelper, talkModel }) => {
         const { contract, run_id: runId, session_id: sessionId } = run;
         const system = await this.#options.kernel.system();
         const scope = await scopeOf(system, sessionId, contract);
-        await this.#begins({ contract, runId, sessionId, model, scope }, run, true);
+        const byHelper = { talkModel: talkModel === undefined ? model : talkModel };
+        const begun = { contract, runId, sessionId, model, scope };
+        await this.#begins(asHelper === undefined ? begun : { ...begun, byHelper }, run, true);
         // It can have worked before, in a program that is gone.
         for await (const event of eventsOf(system, runId, run.last_seq))
           this.#options.view.hasUsed(event);
@@ -121,8 +160,11 @@ export class Task {
         await this.#finish();
         this.#options.view.goesOver(notice);
       },
+      hasServers: (servers) => {
+        this.#servers = servers;
+      },
       afterwards: (work) => this.#options.onAfterwards?.(work),
-      show: (event) => this.#show(event),
+      show: (event) => this.#inOrder(event),
       endText: () => undefined,
     };
   }
@@ -152,6 +194,7 @@ export class Task {
 
   /** The state before the run. When it works already, only a copy of its own says what was there before. */
   async #look({ project, mode, base_revision }: Contract, isHere: boolean): Promise<void> {
+    this.#root = project.root;
     if (mode === "worktree") this.#before = Before.clean(project.root, base_revision ?? null);
     else if (isHere) await this.lookAt(project.root);
   }
@@ -162,10 +205,42 @@ export class Task {
     return this.#keep;
   }
 
+  /** Words from another terminal are read from the record first, and what comes after them waits for that. */
+  #inOrder(event: RunEvent): void {
+    if (this.#late === null && !this.#isFromElsewhere(event)) {
+      this.#show(event);
+      return;
+    }
+    const before = this.#late ?? Promise.resolve();
+    const late = before.then(async () => {
+      const told = await this.#options.kernel
+        .system()
+        .then((system) => this.#withWords(system, event))
+        // intentionally ignored: the record has the words, and the run has read them
+        .catch(() => event);
+      this.#show(told);
+      if (this.#late === late) this.#late = null;
+    });
+    this.#late = late;
+  }
+
+  #isFromElsewhere({ payload }: RunEvent): boolean {
+    const { role, delivers } = payload as { readonly role?: string; readonly delivers?: string };
+    return role === "steer" && !this.#options.view.waiting.some(({ id }) => id === delivers);
+  }
+
   #show(event: RunEvent): void {
-    this.#answer.take(event);
     this.#options.view.show(event);
     if (event.event_type === "tool_result") this.#changesSoon();
+    const { phase } = event.payload as { readonly phase?: unknown };
+    if (
+      event.event_type === "token_delta" ||
+      event.event_type === "tool_start" ||
+      phase === "answer"
+    )
+      this.#hasHeard = true;
+    if (phase === ASKS && Date.now() - Date.parse(event.ts_utc) < JUST_NOW_MS)
+      this.#options.onAsks?.();
   }
 
   /** Looks at the files while the task works. One look at a time, and never more looking than working. */
@@ -185,7 +260,10 @@ export class Task {
   async #changes(): Promise<void> {
     const before = this.#before;
     if (before === null) return;
-    this.#options.view.changed(await onceMore(() => before.changes([...this.#written])));
+    this.#options.view.changed(
+      await onceMore(() => before.changes([...this.#written])),
+      this.#root,
+    );
   }
 
   /** Follows a run that another program works on, to its end. False when nobody looks any more, or when it did not succeed. */
@@ -197,7 +275,7 @@ export class Task {
       const run = await system.call("run.get", { run_id: runId });
       // When another model took the task over, the task has not ended.
       const next = await takenOver(system, run);
-      if (next === null) return run.state === "succeeded";
+      if (next === null) return isDone(run);
       await this.#finish();
       runId = next;
     }
@@ -214,7 +292,8 @@ export class Task {
         reason?: string;
       };
       if (event.event_type === "approval_needed" && id !== undefined) {
-        answering = new AbortController();
+        // Several questions can come at once, and all of them are over when the run goes on.
+        answering ??= new AbortController();
         const over = AbortSignal.any([signal, answering.signal]);
         void this.#answers(id, reason ?? "", over).catch((error: unknown) =>
           this.#options.view.note(`the question cannot be answered here: ${String(error)}`, "bad"),
@@ -222,6 +301,7 @@ export class Task {
       } else if (event.event_type.startsWith("tool_")) {
         // The run goes on, so somebody has answered.
         answering?.abort();
+        answering = null;
       }
     }
     return !signal.aborted;
@@ -265,32 +345,55 @@ export class Task {
   /** A question of a run that works in another program. Whoever answers first has answered. */
   async #answers(approvalId: string, reason: string, over: AbortSignal): Promise<void> {
     const owner = await this.#options.kernel.owner();
-    const { questions } = await owner.call("trust.approval_list", {});
-    const kept = questions.find(({ approval }) => approval.approval_id === approvalId);
+    const gathered = this.#gathered.then(() => this.#gather(owner, approvalId));
+    this.#gathered = gathered.catch(() => undefined); // intentionally ignored: `gathered` reports it below
+    const [kept, ...others] = await gathered;
     if (kept === undefined || this.#known === null) return;
-    const shown = ofKernel(kept, this.#known.contract, reason);
-    const yes = await this.#options.ask(shown, over);
-    if (yes !== null && !over.aborted)
-      await owner.call("trust.approval_resolve", decisionOn(kept.approval, yes));
+    const files: FileAsked[] = [];
+    for (const { approval } of [kept, ...others])
+      files.push(...((await filesAsked(owner, approval)) ?? []));
+    const { view } = this.#options;
+    const shown = {
+      ...ofKernel(kept, this.#known.contract, reason, others, view.language),
+      ...shownFiles(files, view),
+    };
+    const yes = yesOrNo(await this.#options.ask(shown, over));
+    if (yes === null || over.aborted) return;
+    for (const { approval } of [kept, ...others])
+      await owner.call("trust.approval_resolve", decisionOn(approval, yes));
   }
 
-  async #shown({ question, kept }: Asked): Promise<Shown> {
+  /** This question and those that came with it, when nobody was asked about it here yet. */
+  async #gather(owner: KernelClient, approvalId: string): Promise<readonly ApprovalQuestion[]> {
+    if (this.#asked.has(approvalId)) return [];
+    const { questions } = await owner.call("trust.approval_list", {});
+    const kept = questions.find(({ approval }) => approval.approval_id === approvalId);
+    if (kept === undefined) return [];
+    const key = togetherIn(kept.approval);
+    const others = questions.filter(
+      (one) => one !== kept && key !== null && togetherIn(one.approval) === key,
+    );
+    for (const { approval } of [kept, ...others]) this.#asked.add(approval.approval_id);
+    return [kept, ...others];
+  }
+
+  async #shown({ question, kept, files, always, others }: Asked): Promise<Shown> {
     const { contract } = question;
-    if (kept !== null) return ofKernel(kept, contract, question.reason);
-    const { request, tool } = question;
-    const paths = request !== null && "paths" in request ? (request.paths ?? []) : [];
-    const { project, run_id: runId } = contract;
-    const system = await this.#options.kernel.system();
-    const about = { root: project.root, keep: await this.#folder(), tool, paths };
-    const { change, text } =
-      paths.length === 0
-        ? { change: null, text: null }
-        : await this.#answer.proposal(system, { runId, projectId: project.project_id }, about);
-    const isBlind = paths.length > 0 && change === null && text === null;
+    if (kept !== null) {
+      const changes = shownFiles(files, this.#options.view);
+      const shown = {
+        ...ofKernel(kept, contract, question.reason, others, this.#options.view.language),
+        ...changes,
+      };
+      if (always === undefined) return shown;
+      const { always: name, offer } = alwaysWordsOf(this.#options.view.language);
+      const row = { name, text: everySignInALine(offer(always)) };
+      const rows: Shown["rows"] = (now, isClose) => [...shown.rows(now, isClose), row];
+      return { ...shown, rows, always: true };
+    }
     return {
-      runId,
-      change,
-      text: isBlind ? "what it would write is not in the record yet, so it cannot be shown" : text,
+      runId: contract.run_id,
+      ...shownFiles(files, this.#options.view),
       rows: () => rowsOfAsk(question, contract.editable_scope),
     };
   }
@@ -324,6 +427,7 @@ export class Task {
 
   /** The last look at the files of a run, and its receipt. */
   async #finish(): Promise<void> {
+    await this.#late;
     if (this.#known === null) return;
     const { view, kernel } = this.#options;
     const owner = await kernel.owner();
@@ -382,7 +486,7 @@ export async function answer(
     void look().catch(() => undefined);
   }, STILL_WAITS_MS);
   try {
-    const yes = await ask(shown, over.signal);
+    const yes = yesOrNo(await ask(shown, over.signal));
     if (over.signal.aborted) return "over";
     if (yes !== null) await owner.call("trust.approval_resolve", decisionOn(kept.approval, yes));
     return yes;
@@ -399,7 +503,10 @@ async function shownOf(
 ): Promise<Shown | null> {
   const { run_id, payload } = kept.approval;
   if (run_id !== undefined)
-    return ofKernel(kept, (await owner.call("run.get", { run_id })).contract, "");
+    return {
+      ...ofKernel(kept, (await owner.call("run.get", { run_id })).contract, ""),
+      ...shownFiles(await filesAsked(owner, kept.approval), { language }),
+    };
   if (proposedJob(kept) === null) return null;
   return {
     runId: String(payload.run_id),
@@ -409,11 +516,46 @@ async function shownOf(
   };
 }
 
-const ofKernel = (kept: ApprovalQuestion, contract: Contract, reason: string): Shown => ({
+/** Where a question has no third answer, no surface gives one. */
+const yesOrNo = (said: Said): boolean | null => (said === "always" ? null : said);
+
+/** What the person decides when it is not whether one act may happen once. */
+export function shownRows(title: string, rows: ToDecide["rows"]): Shown {
+  // The words can come from a file of a project, and a terminal would obey what stands in them.
+  const seen = rows.map(([name, text]) => ({
+    name: everySignInALine(name),
+    text: text.split("\n").map(everySign).join("\n"),
+  }));
+  return { runId: "", title, rows: () => seen, change: null, text: null };
+}
+
+/** The files of a question with their lines, below what the question says. */
+function shownFiles(
+  files: readonly FileAsked[] | null,
+  view: { readonly language: Language },
+): Pick<Shown, "change" | "others" | "text"> {
+  const [change = null, ...others] = (files ?? []).map((file) => changeOf(file, view));
+  return { change, others, text: null };
+}
+
+const ofKernel = (
+  kept: ApprovalQuestion,
+  contract: Contract,
+  reason: string,
+  alike: readonly ApprovalQuestion[] = [],
+  language: Language = "en",
+): Shown => ({
   runId: contract.run_id,
   change: null,
   text: null,
-  rows: (now, isClose) => rowsOf(kept, { reason, scope: contract.editable_scope, now, isClose }),
+  rows: (now, isClose) => {
+    const context = { reason, scope: contract.editable_scope, now, isClose };
+    const [what, ...rest] = rowsOf(kept, context);
+    if (what === undefined || alike.length === 0) return rowsOf(kept, context);
+    const others = alike.map((one) => ({ name: what.name, text: everySign(doneBy(one)) }));
+    const all = { name: "together", text: togetherText(1 + alike.length, language) };
+    return [what, ...others, all, ...rest];
+  },
 });
 
 /** What the model can read at once. Null when it is not set up any more. */

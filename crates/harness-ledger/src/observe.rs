@@ -78,6 +78,8 @@ pub struct ObservedRun {
     pub retries: Vec<Counted>,
     /// Answers of the model that were no use, by code.
     pub refused_answers: Vec<Counted>,
+    /// The short forms of an output that were not enough: how often the model has read the whole one after that, by the name of the form.
+    pub asked_filters: Vec<Counted>,
     pub steps: Vec<Step>,
     /// The flags and the parts of the harness that it worked with. The run that ends its task tells it of the whole task, with the runs before
     /// it and all helpers. `None` when nobody has said it: then nobody knows it.
@@ -274,8 +276,9 @@ fn read_one(
     let route = route_of(connection, run_id)?;
     let project_id = row.project_id.as_deref();
     // A run of a person never points to a trial, and the parts of a task are no requests and no habits. So they are not compared at all.
-    // Neither is a rewind: nobody has said its goal.
-    let is_compared = line.is_real_work() && !line.is_helper && !lineage::is_rewind(&row.contract);
+    // Neither is a rewind or a command of the person: nobody has asked a model for it.
+    let is_compared =
+        line.is_real_work() && !line.is_helper && !lineage::asks_no_model(&row.contract);
     let request_of = match row.contract["goal"].as_str() {
         Some(goal) if is_compared && !line.is_follow_up => {
             Some(before.kin.request(connection, project_id, run_id, goal)?)
@@ -339,6 +342,7 @@ fn read_one(
         checks: steps::checks(&row.contract, &row.receipt),
         retries: done.retries,
         refused_answers: done.refused_answers,
+        asked_filters: done.asked_filters,
         steps: done.steps,
         used,
         same_request_as: request_of.clone().filter(|first| first != run_id),

@@ -4,6 +4,7 @@
  * part of the diff, the branch with the work and a local reference for the review. The run itself is made by the CLI, behind `TaskPort`.
  */
 import type { AnswerRequest } from "../core/gateway.ts";
+import { forPhone } from "./marks.ts";
 import { type Language, languageOf, say, type WORDS } from "./words.ts";
 
 export interface PhoneTask {
@@ -17,7 +18,10 @@ export interface PhoneTask {
 }
 
 export interface TaskDone {
-  /** How the run ended, as the kernel says it: `succeeded`, `failed`, `cancelled`, `budget_exhausted`. */
+  /**
+   * How the run ended, as the kernel says it: `succeeded`, `failed`, `cancelled`, `budget_exhausted`. And `undone` when nothing has failed and
+   * nothing was done, because a question had no answer.
+   */
   readonly state: string;
   /** The last words of the model. Empty when it said nothing. */
   readonly summary: string;
@@ -65,6 +69,7 @@ export function answerWithTask(port: TaskPort): (request: AnswerRequest) => Prom
 function whyOf(state: string): keyof typeof WORDS.en {
   if (state === "failed") return "task_why_failed";
   if (state === "cancelled") return "task_why_cancelled";
+  if (state === "undone") return "task_why_undone";
   return state === "budget_exhausted" ? "task_why_budget" : "task_why_other";
 }
 
@@ -74,10 +79,11 @@ export function taskText(done: TaskDone, language: Language): string {
   if (done.state === "not_begun") return say("task_not_begun", language);
   const lines: string[] = [
     done.state === "succeeded"
-      ? say("task_done", language)
+      ? // Without a copy of the project there is no branch to name, and the line about it below says that nothing is changed.
+        say(done.branch === null ? "task_done_plain" : "task_done", language)
       : say("task_stopped", language, { why: say(whyOf(done.state), language) }),
   ];
-  if (done.summary !== "") lines.push(done.summary);
+  if (done.summary !== "") lines.push(forPhone(done.summary));
   lines.push(
     done.checks === null
       ? say("task_no_checks", language)

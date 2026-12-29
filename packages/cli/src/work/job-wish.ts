@@ -16,8 +16,9 @@ import { BRAND, type KernelClient, KernelError } from "@harness/protocol";
 import type { TaskContract } from "@harness/runtime";
 import { type JobAsked, type JobWanted, type ScheduleDesk, ToolError } from "@harness/tools";
 import { BUDGETS } from "./budget.ts";
-import { checksFor, testCommandOf } from "./checks.ts";
+import { checksFor, forGoal } from "./checks.ts";
 import { classesFor } from "./contract.ts";
+import { testsFor } from "./folder-gate.ts";
 import { profileOf } from "./job-model.ts";
 
 /** The channel that sends the alerts of the owner (`ALERT_TARGET` of the plugin, which may be missing, so its name is written here). */
@@ -26,6 +27,7 @@ export const ALERTS = "alert-whatsapp";
 const DEADLINE_MINUTES = 120;
 
 export interface WishingRun {
+  readonly appHome: string;
   readonly system: Pick<KernelClient, "call">;
   readonly run: {
     readonly run_id: string;
@@ -40,7 +42,8 @@ export interface WishingRun {
   readonly note: (text: string) => void;
 }
 
-export function scheduleDesk({ system, run, model, hasChannel, note }: WishingRun): ScheduleDesk {
+export function scheduleDesk(wishing: WishingRun): ScheduleDesk {
+  const { system, appHome, run, model, hasChannel, note } = wishing;
   const calendar = new CronService({
     call: (method, params) => system.call(method, params),
     clock: new SystemClock(),
@@ -56,7 +59,10 @@ export function scheduleDesk({ system, run, model, hasChannel, note }: WishingRu
           name: wanted.name,
           text: wanted.when,
           timezone: zone.name,
-          does: await workOf(wanted, run.contract, repo_root ?? run.contract.project.root, model),
+          does: await workOf(wanted, run.contract, {
+            ...{ model, appHome },
+            root: repo_root ?? run.contract.project.root,
+          }),
           delivery_channel: hasChannel ? ALERTS : null,
         });
         const { approval, short_code } = await calendar.ask(proposal, run);
@@ -94,8 +100,7 @@ function asToolError(error: unknown): unknown {
 async function workOf(
   { kind, text }: JobWanted,
   contract: TaskContract,
-  root: string,
-  model: string,
+  { root, model, appHome }: Pick<WishingRun, "model" | "appHome"> & { readonly root: string },
 ): Promise<Blueprint> {
   const format = BLUEPRINT_FORMAT;
   if (kind === "remind") return { format, kind, text };
@@ -119,7 +124,7 @@ async function workOf(
       max_wall_ms: least(caps.max_wall_ms, BUDGETS.balanced.max_wall_ms),
       max_cost_usd: least(caps.max_cost_usd, BUDGETS.balanced.max_cost_usd),
     },
-    acceptance_checks: checksFor(mode, [], await testCommandOf(root)),
+    acceptance_checks: forGoal(checksFor(mode, [], await testsFor(appHome, root)), mode, text),
     deadline_minutes: DEADLINE_MINUTES,
   };
 }

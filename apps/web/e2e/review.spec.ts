@@ -90,6 +90,158 @@ test("nothing waits only when every list has come, and one that did not come is 
   await expect(nothing).toHaveCount(0);
 });
 
+/** Begins a task on the page, in the mode that the page has chosen, and gives the run. */
+async function beginsHere(page: Page, words: string): Promise<string> {
+  await signIn(page, origin(), await web.anotherCode());
+  await page.getByRole("button", { name: "Begin" }).click();
+  await page.getByRole("textbox", { name: "Task" }).fill(words);
+  await page.getByRole("button", { name: "Begin" }).click();
+  await expect(page).toHaveURL(/\/runs\/run-/);
+  return page.url().split("/").at(-1) ?? "";
+}
+
+test.describe("a change of a file from a task of the page, which nobody began in a terminal", () => {
+  test("is shown with its lines and allowed on the page, and the file changes", async ({
+    page,
+  }) => {
+    writeFileSync(stage.shop.inProject("b.txt"), "ένα\nδύο\nτρία\n");
+    const edits = [{ old: "δύο", text: "2" }];
+    await stage.shop.modelSays([
+      calls(call("e1", "edit"), args({ path: "b.txt", edits })),
+      says(text("Άλλαξα το b.txt.")),
+    ]);
+    const run = await beginsHere(page, "Κάνε το δύο αριθμό");
+    await expect(card(page)).toContainText("The run wants to change this file once");
+    const lines = card(page).getByRole("region", { name: "Lines of b.txt" });
+    await expect(lines).toContainText("- removed δύο");
+    await expect(lines).toContainText("+ added 2");
+    await expect(card(page).getByText("+1", { exact: true })).toBeVisible();
+    // The yes is for this file alone, and nothing beside it says more.
+    await expect(card(page)).not.toContainText("every file of the project");
+    await fitsIn(page);
+    await isAccessible(page);
+    await picture(page, "file-question");
+    expect(readFileSync(stage.shop.inProject("b.txt"), "utf8")).toContain("δύο");
+    await allow(page).click();
+    await expect(focus(page)).toHaveText("Allowed once.");
+    await expect(state(page, /^Done/)).toBeVisible();
+    expect(readFileSync(stage.shop.inProject("b.txt"), "utf8")).toBe("ένα\n2\nτρία\n");
+    const [there, here] = await receipts(page, run);
+    expect(there).toMatchObject({ terminal_state: "succeeded" });
+    expect(here).toEqual(there);
+  });
+
+  test("is allowed in a terminal, which shows the same lines", async ({ page }) => {
+    await stage.shop.modelSays([
+      calls(call("w1", "write"), args({ path: "νέο.txt", text: "καλή\nμέρα\n" })),
+      says(text("Έγραψα το νέο.txt.")),
+    ]);
+    await beginsHere(page, "Γράψε ένα νέο αρχείο");
+    await expect(card(page)).toContainText("νέο.txt");
+    const said = await stage.shop.cli(["approve", await stage.shop.questionCode(), "--yes"]);
+    expect(said.exit).toBe(0);
+    expect(said.err).toMatch(/1 \+ καλή\n\s+2 \+ μέρα/u);
+    await expect(page.getByText("Already answered in the terminal: allowed.")).toBeVisible();
+    await expect(state(page, /^Done/)).toBeVisible();
+    expect(readFileSync(stage.shop.inProject("νέο.txt"), "utf8")).toBe("καλή\nμέρα\n");
+  });
+
+  test("takes no yes before its lines are there, and says when they do not come", async ({
+    page,
+  }) => {
+    // stands in: a line to the server that breaks, and then one that is slow.
+    let isBroken = true;
+    const { promise: later, resolve: goesOn } = Promise.withResolvers<void>();
+    await page.route(/\/api\/v1\/approvals\/[^/]+\/files/, async (route) => {
+      if (isBroken) return route.abort();
+      await later;
+      await route.continue();
+    });
+    await stage.shop.modelSays([
+      calls(call("w3", "write"), args({ path: "αργά.txt", text: "x\n" })),
+      says(text("Έγραψα το αργά.txt.")),
+    ]);
+    await beginsHere(page, "Γράψε αργά");
+    await expect(card(page)).toContainText("The lines cannot be read now", { timeout: 40_000 });
+    isBroken = false;
+    await card(page).getByRole("button", { name: "Try again" }).click();
+    await expect(card(page)).toContainText("Reading the lines of the change…");
+    // The second in which no yes counts is over by then.
+    await page.waitForTimeout(1_500);
+    await expect(allow(page)).toHaveAttribute("aria-disabled", "true");
+    goesOn();
+    await expect(card(page).getByRole("region", { name: "Lines of αργά.txt" })).toBeVisible();
+    await allow(page).click();
+    await expect(focus(page)).toHaveText("Allowed once.");
+    await expect(state(page, /^Done/)).toBeVisible();
+    expect(existsSync(stage.shop.inProject("αργά.txt"))).toBe(true);
+  });
+
+  test("does not happen after a no", async ({ page }) => {
+    await stage.shop.modelSays([
+      calls(call("w2", "write"), args({ path: "όχι.txt", text: "x\n" })),
+      says(text("Εντάξει, δεν το έγραψα.")),
+    ]);
+    await beginsHere(page, "Γράψε κάτι που δεν θέλω");
+    await card(page).getByRole("button", { name: "Do not allow" }).click();
+    await expect(state(page, /^(?:Done|Failed)/)).toBeVisible();
+    expect(existsSync(stage.shop.inProject("όχι.txt"))).toBe(false);
+  });
+});
+
+test.describe("several things that the model wants in one answer", () => {
+  const wants = (...commands: string[]) => [
+    calls(...commands.flatMap((command, at) => [call(`c${at + 1}`, "bash"), args({ command })])),
+    says(text("Έγινε.")),
+  ];
+  const isThere = (...names: string[]) =>
+    names.map((name) => existsSync(stage.shop.inProject(name)));
+
+  test("are one question with each of them whole, and one yes", async ({ page }) => {
+    await stage.shop.modelSays(wants("touch p1.txt", "touch p2.txt", "touch 'p 3.txt'"));
+    const run = await beginsHere(page, "Κάνε τρία αρχεία");
+    await expect(card(page)).toHaveCount(1);
+    await expect(card(page)).toContainText("The run wants to run these 3 commands once each");
+    await expect(card(page).getByRole("region", { name: /^Command [123] of 3$/ })).toHaveText([
+      "touch p1.txt",
+      "touch p2.txt",
+      "touch 'p 3.txt'",
+    ]);
+    await expect(card(page)).toContainText("The yes is for exactly these 3, once each");
+    await fitsIn(page);
+    await isAccessible(page);
+    await picture(page, "grouped-question");
+    expect(isThere("p1.txt", "p2.txt", "p 3.txt")).toEqual([false, false, false]);
+    await card(page).getByRole("button", { name: "Allow these 3 once" }).click();
+    await expect(state(page, /^Done/)).toBeVisible();
+    expect(isThere("p1.txt", "p2.txt", "p 3.txt")).toEqual([true, true, true]);
+    const [there] = await receipts(page, run);
+    expect((there as { approvals: string[] }).approvals).toHaveLength(3);
+  });
+
+  test("are refused together by one no", async ({ page }) => {
+    await stage.shop.modelSays(wants("touch n1.txt", "touch n2.txt"));
+    await beginsHere(page, "Κάνε δύο αρχεία που δεν θέλω");
+    await card(page).getByRole("button", { name: "Allow none of them" }).click();
+    await expect(state(page, /^(?:Done|Failed|Not done)/)).toBeVisible();
+    expect(isThere("n1.txt", "n2.txt")).toEqual([false, false]);
+  });
+
+  test("leave the rest to the page when a terminal answers one of them", async ({ page }) => {
+    await stage.shop.modelSays(wants("touch t1.txt", "touch t2.txt"));
+    await beginsHere(page, "Κάνε δύο αρχεία από δύο μέρη");
+    await expect(card(page).getByRole("region", { name: /^Command/ })).toHaveCount(2);
+    const said = await stage.shop.cli(["approve", await stage.shop.questionCode(), "--yes"]);
+    expect(said.exit, said.screen).toBe(0);
+    await expect(card(page).getByRole("region", { name: /^Command/ })).toHaveCount(1);
+    // The run waits until both have an answer.
+    expect(isThere("t1.txt", "t2.txt")).toEqual([false, false]);
+    await allow(page).click();
+    await expect(state(page, /^Done/)).toBeVisible();
+    expect(isThere("t1.txt", "t2.txt")).toEqual([true, true]);
+  });
+});
+
 test.describe("one run, from both sides", () => {
   test("begins in the terminal, is approved on the page, and has one receipt", async ({ page }) => {
     const run = await asks("μήλο");
@@ -112,6 +264,32 @@ test.describe("one run, from both sides", () => {
       .getByRole("button", { name: /^What it said/ })
       .click();
     await expect(page.getByRole("region", { name: /^What it said/ })).toHaveText("μήλο\n");
+    const [there, here] = await receipts(page, run);
+    expect(there).toMatchObject({ terminal_state: "succeeded", checks: [{ outcome: "passed" }] });
+    expect(here).toEqual(there);
+  });
+
+  test("begins in the terminal, its patch is read and approved on the page, its check runs, and both show one receipt", async ({
+    page,
+  }) => {
+    writeFileSync(stage.shop.inProject("c.txt"), "ένα\nδύο\nτρία\n");
+    const edits = [{ old: "δύο", text: "σύκο" }];
+    await stage.shop.modelSays([
+      calls(call("p1", "edit"), args({ path: "c.txt", edits })),
+      says(text("Άλλαξα μία γραμμή.")),
+    ]);
+    const run = await stage.begins("Άλλαξε τη δεύτερη γραμμή", "--check", "grep σύκο c.txt");
+    await stage.shop.questionCode();
+    await opens(page, run);
+    const lines = card(page).getByRole("region", { name: "Lines of c.txt" });
+    await expect(lines).toContainText("- removed δύο");
+    await expect(lines).toContainText("+ added σύκο");
+    await expect(card(page)).toContainText("The check has not run yet");
+    expect(readFileSync(stage.shop.inProject("c.txt"), "utf8")).not.toContain("σύκο");
+    await allow(page).click();
+    await expect(focus(page)).toHaveText("Allowed once.");
+    await expect(state(page, DONE)).toBeVisible();
+    expect(readFileSync(stage.shop.inProject("c.txt"), "utf8")).toBe("ένα\nσύκο\nτρία\n");
     const [there, here] = await receipts(page, run);
     expect(there).toMatchObject({ terminal_state: "succeeded", checks: [{ outcome: "passed" }] });
     expect(here).toEqual(there);

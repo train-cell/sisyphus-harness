@@ -1,5 +1,7 @@
 /** Models and keys (plan §14, H9, J2) through the real server, kernel and models file: a model that was never measured says so, a key is
  * written and never shown, and a default changes only when the server has saved it. */
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { BRAND } from "@harness/protocol";
 import type { Page } from "@playwright/test";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
@@ -48,6 +50,35 @@ test.describe("models and keys", () => {
     await expect(page.locator("code", { hasText: `${BRAND.command} bench model` })).toBeVisible();
   });
 
+  test("a model has its second names beside it, and a name whose model is gone is said", async ({
+    page,
+    context,
+  }) => {
+    const names = join(stage.shop.at.home, "config/aliases.json");
+    const given = { quick: "replay/replay-model", tiny: "replay/replay-model", old: "replay/went" };
+    writeFileSync(names, JSON.stringify(given), { mode: 0o600 });
+    await prefers(context, { language: "el" });
+    await open(page);
+    const models = page.getByRole("table");
+    const row = models.getByRole("row", { name: /replay-model/ });
+    await expect(row).toContainText("Λέγεται και quick, tiny");
+    await expect(models.getByRole("row", { name: /second-model/ })).not.toContainText("Λέγεται");
+    const main = page.getByRole("main");
+    await expect(main).toContainText(
+      "Το όνομα old περιμένει το replay/went, που δεν είναι πια εδώ",
+    );
+    await expect(
+      page.locator("code", { hasText: `${BRAND.command} models alias` }).first(),
+    ).toBeVisible();
+    await isAccessible(page);
+    await picture(page, "models-names-el");
+    writeFileSync(names, "{", { mode: 0o600 });
+    await page.reload();
+    await expect(main).toContainText("Τα δεύτερα ονόματα δεν διαβάζονται");
+    await expect(row).not.toContainText("Λέγεται");
+    rmSync(names);
+  });
+
   // The numbers of the table are grouped as the other numbers of the app are (R25): 128,000 and not 128000.
   test("the context window and the output limit are grouped, not plain digits", async ({
     page,
@@ -80,6 +111,50 @@ test.describe("models and keys", () => {
     await page.getByRole("dialog").getByRole("button", { name: "Remove the key" }).click();
     await expect(page.getByRole("status").filter({ hasText: "The key is removed" })).toBeVisible();
     await expect(keys).toContainText("no key is set");
+  });
+
+  test("a provider with several keys shows each with its state, in their order, and one of them goes alone", async ({
+    page,
+    context,
+  }) => {
+    const file = join(stage.shop.at.home, "config/models.json");
+    const before = readFileSync(file, "utf8");
+    const given = JSON.parse(before);
+    const [{ secret, ...one }] = given.providers;
+    const keys = [secret, "second-key", "third-key"];
+    try {
+      stage.shop.models({ ...given, providers: [{ ...one, keys }] });
+      await stage.shop.at.owner.call("trust.secret_set", {
+        ...{ name: "second-key", value: ["a-word", "of-this-test"].join("-") },
+      });
+      await prefers(context, { language: "en" });
+      await open(page);
+      const part = page.getByRole("region", { name: "Keys" });
+      await expect(part).toContainText("replay has 3 keys.");
+      const each = part.getByRole("group");
+      await expect(each).toHaveCount(3);
+      await expect(each.nth(0)).toContainText("replay-key: no key is set");
+      await expect(each.nth(1)).toContainText("second-key: a key is set");
+      await expect(each.nth(2)).toContainText("third-key: no key is set");
+      await isAccessible(page);
+      await each.nth(1).getByRole("button", { name: "Remove the key" }).click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toContainText("go on with the other keys");
+      await dialog.getByRole("button", { name: "Remove the key" }).click();
+      await expect(each.nth(1)).toContainText("second-key: no key is set");
+      // A new default keeps the list.
+      const choice = page.getByRole("combobox", { name: "New default model" });
+      await choice.selectOption({ label: "replay/second-model" });
+      await page.getByRole("button", { name: "Make it the default" }).click();
+      await dialog.getByRole("button", { name: "Make it the default" }).click();
+      await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+      expect(JSON.parse(readFileSync(file, "utf8")).providers[0].keys).toEqual(keys);
+      await page.goto(`${new URL(web.url).origin}/settings/privacy`);
+      const providers = page.getByRole("list", { name: "Model providers" });
+      await expect(providers).toContainText("Not set yet: replay-key · Not set yet: second-key");
+    } finally {
+      writeFileSync(file, before);
+    }
   });
 
   test("a key that is too long is refused as it is, and is never saved cut", async ({

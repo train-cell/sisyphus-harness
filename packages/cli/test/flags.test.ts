@@ -1,5 +1,5 @@
 /** `flags`: everything has an off switch, and all of them are off at the beginning (plan §4 rule 6). */
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Workshop } from "./support/workshop.ts";
 
 let shop: Workshop;
@@ -44,35 +44,44 @@ it("lists every flag of the program, all off", async () => {
     "hooks.enabled",
     "learning.corrections",
     "learning.experience",
+    "mcp.serve",
     "orchestration.critic",
     "orchestration.external",
     "orchestration.parallel",
     "orchestration.planned",
     "orchestration.scripted",
+    "record.screen",
     "router.recipes",
+    "run.refused_calls",
     "runtime.check_repair",
     "runtime.input_check",
     "runtime.prompt_cache",
     "skills.fitting",
     "tokenizer.calibrated",
+    "tools.ask",
     "tools.code_mode",
     "tools.deferral",
     "tools.grown",
     "tools.helper",
+    "tools.long_commands",
     "tools.note",
     "tools.past",
     "tools.recall",
     "tools.schedule",
     "tools.shortlist",
+    "tools.steps",
+    "tools.web",
     "trust.auto_review",
+    "trust.night_dollars",
     "voice.hear",
     "voice.speak",
   ]);
-  // Every switch is off and every number is 0, except the hour and the time of the nightly work.
+  // Every switch is off and every number is 0, except the hour and the time of the nightly work and the refusals after which a run ends.
   const others = listed.filter(({ value }) => value !== false && value !== 0);
   expect(others.map(({ flag_id, value }) => [flag_id, value])).toEqual([
     ["daemon.night_hour", 3],
     ["daemon.night_minutes", 240],
+    ["run.refused_calls", 10],
   ]);
 });
 
@@ -99,4 +108,39 @@ it.each([
 ])("refuses %j", async (words, why) => {
   const done = await shop.cli(["flags", "set", ...words]);
   expect([done.exit, done.err]).toEqual([2, expect.stringContaining(why)]);
+});
+
+describe("flags WORDS", () => {
+  const found = async (...words: string[]) =>
+    (
+      (await shop.cli(["flags", ...words, "--json"])).json() as {
+        flags: { flag_id: string; value: unknown; where: string }[];
+      }
+    ).flags;
+
+  it("shows the switches that have the words, and says where each stands", async () => {
+    const listed = await found("acp");
+    expect(listed.map(({ flag_id }) => flag_id)).toEqual(["acp.enabled"]);
+    expect(listed[0]).toMatchObject({ value: false, where: "default" });
+  });
+
+  it("does not care about capitals and accents, as the other searches do not", async () => {
+    expect((await found("ÁCP")).map(({ flag_id }) => flag_id)).toEqual(["acp.enabled"]);
+  });
+
+  it("keeps a switch only when it has every word", async () => {
+    expect(await found("acp", "tools")).toEqual([]);
+  });
+
+  it("says that a switch is stored once somebody has set it", async () => {
+    expect((await shop.cli(["flags", "set", "acp.enabled", "on"])).exit).toBe(0);
+    expect((await found("acp"))[0]).toMatchObject({ value: true, where: "stored" });
+    expect((await shop.cli(["flags", "set", "acp.enabled", "off"])).exit).toBe(0);
+  });
+
+  it("says in words when no switch has the words, and exits well", async () => {
+    const none = await shop.cli(["flags", "zzzqq"]);
+    expect(none.exit).toBe(0);
+    expect(none.out).toContain("no switch has the words zzzqq");
+  });
 });

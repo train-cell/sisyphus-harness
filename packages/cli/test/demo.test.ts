@@ -21,13 +21,15 @@ import { kernelBinary } from "../../protocol/test/client/support/real-kernel.ts"
 import { playDemo } from "../src/demo/play.ts";
 import { type DemoReport, demoExit, demoText, demoValue, failuresOf } from "../src/demo/report.ts";
 import type { Io } from "../src/io.ts";
+import { KERNEL_BUILD } from "../src/kernel.ts";
 import { lookOf } from "../src/show/look.ts";
 import { cli, type Said } from "./support/terminal.ts";
 
 /** The words of all processes of a busy computer are more than the usual megabyte, and a part of them would hide one. */
 const ALL_PROCESSES = 64 * 1024 * 1024;
 
-const DATA = fileURLToPath(new URL("../../../evals/dev/demo", import.meta.url));
+const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
+const DATA = join(ROOT, "evals/dev/demo");
 /** The one that the tests build. The program itself takes a release kernel first, which can be older than this code. */
 const KERNEL = kernelBinary();
 /** Only a net under a demo that hangs. Two of them took more than two minutes on a busy computer, and seconds on a quiet one. */
@@ -236,7 +238,39 @@ describe("the demo for a person", () => {
     const env = { HOME: folder, HARNESS_KERNEL_BIN: join(folder, "nothing-here") };
     const { exit, err } = await cli(["demo", "--offline"], { env, cwd: folder });
     expect(exit).toBe(6);
-    expect(err).toContain("cargo build --release -p harness-kernel");
+    // The same line as in the README, so that nobody builds it at two places, or without a part.
+    expect(err).toContain(KERNEL_BUILD);
+    for (const page of ["README.md", "README.el.md", "docs/guides/USE.md", "docs/guides/GREEK.md"])
+      expect(readFileSync(join(ROOT, page), "utf8"), page).toContain(`\n${KERNEL_BUILD}`);
+  });
+
+  it("says what to do when the temporary folder has too long a name", async () => {
+    const before = process.env.TMPDIR;
+    const long = join(folder, "a".repeat(90));
+    mkdirSync(long);
+    process.env.TMPDIR = long;
+    try {
+      const done = await cli(["demo"], {
+        env: { HOME: join(folder, "home"), PATH: process.env.PATH, HARNESS_KERNEL_BIN: KERNEL },
+      });
+      expect([done.exit, done.err]).toEqual([6, expect.stringContaining("TMPDIR=/tmp")]);
+      expect(readdirSync(long)).toEqual([]);
+    } finally {
+      if (before === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = before;
+    }
+  });
+
+  it("writes no sign that moves a cursor, because it can go into a file", {
+    timeout: LONG,
+  }, async () => {
+    const done = await cli(["demo"], {
+      env: { HOME: join(folder, "home"), PATH: process.env.PATH, HARNESS_KERNEL_BIN: KERNEL },
+    });
+    expect(done.exit, done.err).toBe(0);
+    expect(done.err).toContain("Which one? (1 to 2) 2\n");
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: these signs are what may not be there
+    expect(done.err + done.out).not.toMatch(/[\u001b\r]/);
   });
 
   it("is stopped with Ctrl-C, and nothing stays: no folder and no kernel", {

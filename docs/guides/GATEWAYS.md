@@ -1,19 +1,25 @@
 # Gateways: the local API, webhooks and channels
 
-Other programs can give work to this computer in two ways: over an API in the form of the OpenAI API, and with signed webhooks. A third way, messages from a chat, has its core here and one channel, [WhatsApp](WHATSAPP.md), which has not been tried with a real phone yet. Everything is off until you switch it on, and everything listens on this computer only.
+Other programs can give work to this computer in two ways: over an API in the form of the OpenAI API, and with signed webhooks. A third way, messages from a chat, has its core here and one channel, [WhatsApp](WHATSAPP.md), which has not been tried with a real phone yet. A program of your own that shows its questions to a person has a guide of its own, [PROGRAMS.md](PROGRAMS.md). Everything here is off until you switch it on, and everything listens on this computer only.
 
 **Με λίγα λόγια.** Άλλα προγράμματα του υπολογιστή σου μπορούν να δώσουν εργασίες από ένα API στη μορφή του OpenAI και με υπογεγραμμένα webhooks. Όλα είναι κλειστά μέχρι να τα ανοίξεις εσύ με `sisyphus flags set gateway.api on` ή `sisyphus flags set gateway.webhooks on`, και μετά τα ξεκινάς με `sisyphus gateway`. Κάθε πρόγραμμα χρειάζεται δικό του κλειδί (`sisyphus gateway token ΟΝΟΜΑ`). Από το API δεν εγκρίνεται τίποτα: όταν μια εργασία χρειάζεται το «ναι» σου, το λέει στην απάντησή της στα ελληνικά, και το δίνεις εσύ με `sisyphus approve`.
 
 ## Start
 
+<!-- check: run -->
 ```bash
 sisyphus flags set gateway.api on
 sisyphus gateway token editor
+```
+
+<!-- check: help it works until you stop it -->
+```bash
 sisyphus gateway -C my-project
 ```
 
 The token is shown once. Then any program that speaks the OpenAI API can use `http://127.0.0.1:7421/v1` with this token as its key:
 
+<!-- check: reason it calls a running gateway with its token; it needs the gateway started first -->
 ```sh
 curl http://127.0.0.1:7421/v1/chat/completions \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
@@ -40,7 +46,7 @@ Both are off in a fresh profile, only the owner can turn them, and the kernel is
 | `gateway tokens` | which programs have one |
 | `gateway revoke NAME` | takes it back. It opens nothing from the next request on |
 | `gateway hook NAME --event EVENT` | sets up a sender of webhooks |
-| `gateway hooks` | the senders, and how many of their messages wait |
+| `gateway hooks` | the senders, how many of their messages wait, and which jobs they start |
 | `gateway unhook NAME` | takes no messages of a sender any more and forgets its secret |
 | `gateway questions` | messages to you of which nobody knows whether they arrived |
 | `gateway answer ID ANSWER` | `arrived`, `again` or `drop` |
@@ -54,9 +60,9 @@ Both are off in a fresh profile, only the owner can turn them, and the kernel is
 | `/v1/models` | GET | `auto`, and the models that you have set up as `PROVIDER/MODEL` |
 | `/v1/chat/completions` | POST | an answer, whole or as a stream |
 
-**A request is a run**, like one that you start with `sisyphus run`: with the same mode, limits, rules, sandbox and record. You find it in `sisyphus history`. Its ID is in the `id` of the answer (`chatcmpl-run-…`). The last message of the user is the goal, and the conversation before it goes along as text. The last text that the run says after its work is the end of the answer; what it says between its tools is there too.
+**A request is a run**, like one that you start with `sisyphus run`: with the same mode, limits, rules, sandbox and record. You find it in `sisyphus history`. Its ID is in the `id` of the answer (`chatcmpl-run-…`). The last message of the user is the goal, and the conversation before it goes along as text. A word with `@` in it names no file here, because not everything in it is yours. The last text that the run says after its work is the end of the answer; what it says between its tools is there too.
 
-**The API says yes to nothing.** When a command of a run needs your yes, the request ends with an answer that names the question and its code, in Greek or in English like the request. You answer on your own computer with `sisyphus approve CODE`, and the run goes on by itself. In the mode `ask` a change of a file cannot be asked about from here, so it is not made and the answer says so. Choose `--mode accept-edits` if programs may change files. A run that waits for your yes ends its answer with `finish_reason: "stop"`, like one that is done: only the text says that it waits. A program that has to know it can ask `sisyphus history --json`.
+**The API says yes to nothing.** When a command or a change of files of a run needs your yes, the request ends with an answer that names the question and its code, in Greek or in English like the request. You answer on your own computer with `sisyphus approve CODE`, and the run goes on by itself. In the mode `ask` each change of a file is such a question. Choose `--mode accept-edits` if programs may change files without one. A run that waits for your yes ends its answer with `finish_reason: "stop"`, like one that is done: only the text says that it waits. A program that has to know it can ask `sisyphus history --json`.
 
 **A program that goes away ends its run.** So does the end of the server with Ctrl-C. Only when the server itself is killed do its runs go on to their end: `sisyphus history` shows them, and `sisyphus cancel RUN` stops one.
 
@@ -75,7 +81,7 @@ Both are off in a fresh profile, only the owner can turn them, and the kernel is
 | any other field | refused with `400 unknown_parameter` |
 
 - **Messages** have a `role` (`system`, `developer`, `user`, `assistant`) and text. Pictures, sound and answers of tools are refused, and a `name` is not used and is named in `x-not-used`. All of them together have up to 100,000 characters.
-- **Tools** are those of the harness, and a request can choose among them by name: `{"type": "function", "function": {"name": "read"}}`. There are `read`, `edit`, `write` and `bash`. Without `tools` a run has all that its mode allows; with `[]` or `tool_choice: "none"` it has none. A function of your own, with a description or parameters, is refused: the harness cannot call it. What the harness does with its tools is not in the answer as `tool_calls`, because your program would try to do it once more.
+- **Tools** are those of the harness, and a request can choose among them by name: `{"type": "function", "function": {"name": "read"}}`. There are `read`, `edit`, `write` and `bash`, and `search` for all that ask about the whole project, such as `code_search`. Without `tools` a run has all that its mode allows; with `[]` or `tool_choice: "none"` it has none. A function of your own, with a description or parameters, is refused: the harness cannot call it. What the harness does with its tools is not in the answer as `tool_calls`, because your program would try to do it once more.
 - **`finish_reason`** is `stop`, or `length` when a limit of the run was reached.
 - **`usage`** is there when the model has said how much it used, and is left out when not.
 
@@ -83,7 +89,7 @@ Both are off in a fresh profile, only the owner can turn them, and the kernel is
 
 They have the form `{"error": {"message", "type", "param", "code"}}`, and `param` says where in the request the mistake is, for example `messages[1].role`.
 
-| Status | `code` |
+| Status ([source](../../packages/gateways/src/openai/server.ts)) | `code` |
 |---|---|
 | 400 | `invalid_json`, `invalid_value`, `unknown_parameter`, `invalid_header`, `invalid_request`, `query_not_allowed` |
 | 401 | `invalid_api_key` |
@@ -100,10 +106,18 @@ When a run was made and then failed, or nothing could begin to work on it, the a
 
 ## Webhooks
 
+<!-- check: help the second one keeps a secret in the keychain of this computer, and the third works until you stop it -->
 ```bash
 sisyphus flags set gateway.webhooks on
 sisyphus gateway hook calendar --event calendar_changed --new-secret
 sisyphus gateway
+```
+
+And the job that it starts:
+
+<!-- check: help it asks before it saves a job -->
+```bash
+sisyphus cron add "when calendar_changed happens" --does "Look at the calendar"
 ```
 
 A sender posts JSON to `http://127.0.0.1:7422/hooks/calendar` and signs it as [Standard Webhooks](https://www.standardwebhooks.com) describe it, with `webhook-id`, `webhook-timestamp` and `webhook-signature`. A signed message makes the jobs of the calendar due that wait for this event ([CRON.md](CRON.md)). The words of the message start nothing and are not given to the job: a job does what you have written into it, with the rights that you gave it.
@@ -112,7 +126,7 @@ A sender posts JSON to `http://127.0.0.1:7422/hooks/calendar` and signs it as [S
 - While a sender changes its secret, `gateway hook` takes both with a space in between.
 - A message counts once, by its ID, also after a new start. The same message again gets `200` with `duplicate: true`; the same ID with another body gets `409`.
 
-| Status | `code` |
+| Status ([source](../../packages/gateways/src/webhooks/receiver.ts)) | `code` |
 |---|---|
 | 400 | `ERR_WEBHOOK_HEADERS`, `ERR_WEBHOOK_ID`, `ERR_HEADER_TWICE`, `ERR_BODY` |
 | 401 | `ERR_WEBHOOK_SIGNATURE`, `ERR_WEBHOOK_TIME` (more than 5 minutes away) |

@@ -1,7 +1,7 @@
 /** Privacy (plan §16.3, H13) through the real server. The page shows what may send something out of this computer: the three switches, the
  * address and the key name of each model provider, the tool servers, the table of what may use the network and the eight things that are off
  * in a new profile. It changes nothing. */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SiteNetwork } from "@harness/bff/wire";
 import type { Page } from "@playwright/test";
@@ -118,6 +118,7 @@ test.describe("privacy", () => {
     await expect(eight.getByRole("listitem")).toHaveCount(8);
     const stands = (name: string) => eight.getByRole("listitem").filter({ hasText: name });
     await expect(stands("Analytics")).toContainText("Does not exist, so it cannot run");
+    await expect(stands("messenger")).toContainText("Off, until you switch it on");
     // Paired phones exist (web --home-lan), so the page must not say that nothing of it is built.
     await expect(stands("a phone in your home network")).toContainText(
       "Off, until you switch it on",
@@ -162,6 +163,58 @@ test.describe("privacy", () => {
     const off = await stage.shop.cli(["flags", "set", "evolve.radar", "off"]);
     if (off.exit !== 0) throw new Error(off.screen);
   });
+
+  for (const { language, title, set, now, broken } of [
+    {
+      ...{ language: "en", title: "Steps of a run for your own collector (OTLP)" },
+      ...{ set: "Address set", now: "Only when you say yes to one run in the terminal" },
+      broken: "The file is there, but it has no address that counts. Nothing can go.",
+    },
+    {
+      ...{ language: "el", title: "Βήματα μιας εκτέλεσης για τον δικό σου συλλέκτη (OTLP)" },
+      ...{
+        set: "Διεύθυνση που ορίστηκε",
+        now: "Μόνο όταν πεις ναι για μία εκτέλεση στο τερματικό",
+      },
+      broken:
+        "Το αρχείο υπάρχει, αλλά δεν έχει διεύθυνση που να μετράει. Τίποτα δεν μπορεί να φύγει.",
+    },
+  ] as const)
+    test(`says whether the export of traces is set, and to which host, ${language}`, async ({
+      page,
+      context,
+    }) => {
+      const file = join(stage.shop.at.home, "config", "telemetry.json");
+      const row = page
+        .getByRole("listitem")
+        .filter({ has: page.getByText(title, { exact: true }) });
+      const [no, none] = language === "en" ? ["No", "None"] : ["Όχι", "Καμία"];
+      await prefers(context, { language });
+      rmSync(file, { force: true });
+      try {
+        await open(page);
+        await settled(page);
+        await expect(row).toContainText(`${set}${none}`);
+        await expect(row.getByText(no, { exact: true })).toBeVisible();
+
+        const url = "https://otel.example:4318/v1/planted-path";
+        writeFileSync(file, JSON.stringify({ otlp: { url } }), { mode: 0o600 });
+        await page.reload();
+        await settled(page);
+        await expect(row).toContainText(`${set}otel.example:4318`);
+        await expect(row).toContainText(now);
+        await expect(page.locator("body")).not.toContainText("planted-path");
+
+        const wrong = `https://x:${PROVIDER_KEY}@otel.example.com/v1/traces`;
+        writeFileSync(file, JSON.stringify({ otlp: { url: wrong } }), { mode: 0o600 });
+        await page.reload();
+        await settled(page);
+        await expect(row).toContainText(`${set}${broken}`);
+        await expect(page.locator("body")).not.toContainText(/planted-|otel\.example/);
+      } finally {
+        rmSync(file, { force: true });
+      }
+    });
 
   for (const [size, [width, height]] of Object.entries({
     narrow: [320, 800],

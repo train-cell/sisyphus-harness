@@ -30,8 +30,8 @@ function homeOf(...folders: string[]): string {
   return home;
 }
 
-const start = (home: string, more: Record<string, string> = {}) =>
-  spawnSync(process.execPath, [BIN, "cancel", "--help"], {
+const start = (home: string, more: Record<string, string> = {}, words = ["cancel"]) =>
+  spawnSync(process.execPath, [BIN, ...words, "--help"], {
     encoding: "utf8",
     env: { PATH: process.env.PATH ?? "", APP_HOME: home, ...more },
   });
@@ -57,6 +57,21 @@ describe("the compiled code", () => {
     expect(start(home).stdout).toBe(first.stdout);
     // What was found is not written again.
     expect(kept.map((path) => statSync(path).ino)).toEqual(before);
+  });
+
+  it("is not written by a program that lasts, which has to end at once when the computer is switched off", () => {
+    for (const [words, isKept] of [
+      [["daemon", "serve"], false],
+      [["gateway"], false],
+      [["web"], false],
+      [["web", "last"], false],
+      [["daemon", "status"], true],
+      [["gateway", "whatsapp", "status"], true],
+    ] as const) {
+      const home = homeOf("state");
+      expect([words, start(home, {}, [...words]).status]).toEqual([words, 0]);
+      expect([words, existsSync(join(home, "cache/code"))]).toEqual([words, isKept]);
+    }
   });
 
   it("is no beginning of a home: where nothing was kept, nothing is made", () => {

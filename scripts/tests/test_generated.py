@@ -1,5 +1,6 @@
 """Generated files follow their sources, and the public plan holds nothing private."""
 
+import json
 import re
 import unicodedata
 from pathlib import Path
@@ -55,9 +56,39 @@ def test_planted_drift_in_brand_is_found(
     changed.write_text(changed.read_text(encoding="utf-8").replace(command, "other"))
     assert codegen.main([*root, "--check"]) == 1
     drift = capsys.readouterr().out.splitlines()
-    assert [line.partition(":")[0] for line in drift] == ["packages/protocol/src/brand.generated.ts"]
+    assert [line.partition(":")[0] for line in drift] == [
+        "packages/protocol/src/brand.generated.ts"
+    ]
     changed.unlink()
     assert codegen.main([*root, "--check"]) == 1
+
+
+def test_a_new_name_reaches_the_window_and_nothing_else_there_changes(tmp_path: Path) -> None:
+    """The settings of the desktop program are the one file with the name that has other lines."""
+    root = copy_brand(tmp_path)
+    window = root / codegen.WINDOW
+    window.parent.mkdir(parents=True)
+    before = (REPO / codegen.WINDOW).read_text(encoding="utf-8")
+    window.write_text(before, encoding="utf-8")
+    values = codegen.brand_values(REPO)
+    brand = (root / "brand.toml").read_text(encoding="utf-8")
+    # The signs that a name in quotes and the replacement of a pattern have for themselves are signs of the name here.
+    name = 'Βράχος "c\\1k\\b"'
+    for old, new in ((values["name"], name), (values["bundle_id"], "dev.localhost.rock")):
+        brand = brand.replace(codegen.quote(old), codegen.quote(new))
+    (root / "brand.toml").write_text(brand, encoding="utf-8")
+    assert codegen.main(["--root", str(root)]) == 0
+    assert codegen.main(["--root", str(root), "--check"]) == 0
+    after = window.read_text(encoding="utf-8")
+    assert json.loads(after) == json.loads(before) | {
+        "productName": name,
+        "identifier": "dev.localhost.rock",
+    }
+    changed = [a for a, b in zip(before.splitlines(), after.splitlines(), strict=True) if a != b]
+    assert len(changed) == 2
+    # Without the line there is no place for the name, and nobody would notice it.
+    window.write_text(after.replace("productName", "product"), encoding="utf-8")
+    assert codegen.main(["--root", str(root), "--check"]) == 2
 
 
 def test_brand_without_a_name_is_refused(tmp_path: Path) -> None:

@@ -4,6 +4,7 @@
 use crate::ability::level_of;
 use crate::app::App;
 use crate::built_in;
+use crate::core_base;
 use crate::errors::{KernelError, short};
 use crate::exam::last_text;
 use crate::kit;
@@ -256,7 +257,12 @@ fn facts(app: &App, known: &Known) -> Result<Value, KernelError> {
         Some(base) => whole(artifacts.change(id, None, base))?.is_some(),
         None => true,
     };
-    let is_live = artifacts.current(id)?.as_deref() == base;
+    let is_live = match &manifest {
+        Some(new) if old.is_some() == base.is_some() => {
+            core_base::is_in_use(app, base, old.as_ref(), new)?
+        }
+        _ => artifacts.current(id)?.as_deref() == base,
+    };
     let promotion = app.guards.auto_promote.status();
     let redactor = app.trust.redactor()?;
     let fixes: Vec<&Value> = known
@@ -271,6 +277,7 @@ fn facts(app: &App, known: &Known) -> Result<Value, KernelError> {
         "artifact_id": id,
         "trust_ring": candidate.trust_ring,
         "is_new": base.is_none(),
+        "is_core": manifest.as_ref().is_some_and(core_base::is_core),
         "candidate_sha256": version,
         "baseline_sha256": base,
         "ring0": manifest.as_ref().zip(change.as_ref()).map_or_else(Vec::new, |(new, change)| ring0_of(old.as_ref(), new, change)),

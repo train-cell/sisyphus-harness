@@ -1,6 +1,8 @@
 /** The conversation as lines. A block is drawn again only when it or the terminal is another one. */
 import { type Component, Markdown, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import type { Palette } from "../../show/palette.ts";
 import { blockLines } from "../blocks.ts";
+import { Diagrams } from "../diagram/diagram.ts";
 import { fewAccents, onlyColors } from "../signs.ts";
 import type { Theme } from "../theme.ts";
 import type { Block, View } from "../view.ts";
@@ -19,6 +21,7 @@ interface Drawn {
   readonly rev: number;
   readonly width: number;
   readonly opened: number;
+  readonly details: string;
   readonly lines: readonly string[];
 }
 
@@ -26,6 +29,9 @@ export class Transcript implements Component {
   readonly #options: TranscriptOptions;
   readonly #drawn = new Map<number, Drawn>();
   readonly #texts = new Map<number, Markdown>();
+  readonly #diagrams = new Diagrams();
+  /** The theme in which all of these are painted. */
+  #painted: Palette | null = null;
   /** Files whose lines are open. */
   readonly #open = new Set<string>();
   /** Another number after each opening or closing. */
@@ -57,6 +63,12 @@ export class Transcript implements Component {
     // The last column is for the bar that shows where the person reads.
     const room = width - 1;
     let before: Block | null = null;
+    // Other colors: everything is painted again.
+    if (view.palette !== this.#painted) {
+      this.#painted = view.palette;
+      this.#drawn.clear();
+      this.#texts.clear();
+    }
     for (const block of view.blocks) {
       if (isApart(before, block) && lines.length > 0) lines.push("");
       lines.push(...this.#linesOf(block, room));
@@ -70,9 +82,11 @@ export class Transcript implements Component {
     const old = this.#drawn.get(block.id);
     const { rev } = block;
     const opened = block.kind === "changes" ? this.#opened : 0;
-    if (old?.rev === rev && old.width === width && old.opened === opened) return old.lines;
+    const details = this.#options.view.details;
+    if (old?.rev === rev && old.width === width && old.opened === opened && old.details === details)
+      return old.lines;
     const lines = this.#draw(block, width);
-    this.#drawn.set(block.id, { rev, width, opened, lines });
+    this.#drawn.set(block.id, { rev, width, opened, details, lines });
     return lines;
   }
 
@@ -87,20 +101,24 @@ export class Transcript implements Component {
           .split("\n")
           .flatMap((line) => below(line, width)),
       ];
-    return blockLines(block, theme, (path) => this.#open.has(path));
+    return blockLines(block, theme, (path) => this.#open.has(path), this.#options.view.details);
   }
 
   /**
    * The words of the model. What is written while it speaks is read as Markdown each time, and a part of it stays the same. They stand two
    * columns further in: the first ones have the signs of calls, checks and results, and no words of a model may look like one of these.
    */
-  #text(id: number, text: string, theme: Theme): readonly string[] {
+  #text(id: number, written: string, theme: Theme): readonly string[] {
+    const room = Math.max(1, theme.width - WITHIN.length);
+    const few = fewAccents(written);
+    // Whoever wants to see more sees what the model wrote, and not what was made of it.
+    const text = this.#options.view.details === "more" ? few : this.#diagrams.in(few, room);
     let known = this.#texts.get(id);
     if (known === undefined) {
-      known = new Markdown(fewAccents(text), 0, 0, markdownLook(theme));
+      known = new Markdown(text, 0, 0, markdownLook(theme));
       this.#texts.set(id, known);
-    } else known.setText(fewAccents(text));
-    const lines = known.render(Math.max(1, theme.width - WITHIN.length));
+    } else known.setText(text);
+    const lines = known.render(room);
     return lines.map((line) => `${WITHIN}${line}`.trimEnd());
   }
 
@@ -123,6 +141,6 @@ function below(line: string, width: number): string[] {
 }
 
 /** Steps of one kind stand together, and everything else has a line of its own before it. */
-const STEPS: ReadonlySet<Block["kind"]> = new Set(["call", "note", "check"]);
+const STEPS: ReadonlySet<Block["kind"]> = new Set(["call", "note", "check", "output"]);
 const isApart = (before: Block | null, block: Block): boolean =>
   before === null || !STEPS.has(before.kind) || !STEPS.has(block.kind);

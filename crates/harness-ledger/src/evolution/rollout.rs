@@ -12,7 +12,9 @@ use crate::codec::{canonical, digest, from_stored, to_json, written};
 use crate::error::{LedgerError, Result, is_unreadable};
 use crate::evolution::brake::{self, Outcome};
 use crate::evolution::canary::Verdict;
-use crate::evolution::candidates::{self, CandidateRecord, CandidateStatus as Status, Evidence};
+use crate::evolution::candidates::{
+    self, CandidateRecord, CandidateStatus as Status, Columns, Evidence, TrustRing,
+};
 use crate::evolution::gate;
 use crate::evolution::look::{self, Heard, Look, Rules, Steps};
 use crate::evolution::proposals::{self, Proposal};
@@ -317,6 +319,19 @@ pub(crate) fn check_switch(
     } else {
         Err(LedgerError::StaleBase)
     }
+}
+
+/// A person has merged a change of the core, and the kernel has seen its files in the checkout. No switch of the store belongs to it, and the
+/// steps in between are for versions that the store gives out.
+pub fn merged_in(ledger: &Ledger, tx: &Transaction<'_>, candidate_id: &str) -> Result<()> {
+    let candidate = candidates::must_have(tx, candidate_id)?;
+    if candidate.status != Status::Approved || candidate.trust_ring != Some(TrustRing::Ring1) {
+        return Err(rule(
+            "/candidate_id",
+            "only a change of the core that its owner has said yes to can be merged",
+        ));
+    }
+    comes_into_use_in(ledger, tx, &candidate)
 }
 
 fn step(ledger: &Ledger, tx: &Transaction<'_>, candidate_id: &str, to: Status) -> Result<()> {
@@ -660,12 +675,13 @@ fn tried_on(connection: &Connection, candidate_id: &str) -> Result<Tried> {
         .ok_or_else(|| LedgerError::NotFound(format!("the way of {candidate_id}")))
 }
 
-/// The parts of which another version came into use after the session had begun, with the version that it had then.
+/// The parts of which another version came into use after the session had begun, with the version that it had then. The core is no such part:
+/// every session has the program that is there.
 fn kept_in(tx: &Transaction<'_>, place: &Place) -> Result<Vec<Served>> {
     let mut statement = tx.prepare_cached(
         "SELECT c.candidate_id, c.artifact_id, c.baseline_sha256
          FROM rollouts r JOIN evolution_candidates c USING (candidate_id)
-         WHERE c.status = 'promoted' AND r.sessions_there >= ?1
+         WHERE c.status = 'promoted' AND coalesce(c.trust_ring, '') <> 'ring_1' AND r.sessions_there >= ?1
            AND NOT EXISTS (SELECT 1 FROM session_versions v WHERE v.session_id = ?2 AND v.candidate_id = c.candidate_id AND v.arm = 'new')
          ORDER BY (SELECT max(end_number) FROM change_ends e WHERE e.candidate_id = c.candidate_id AND e.outcome IN ('promoted', 'taught'))",
     )?;
@@ -963,12 +979,7 @@ pub(crate) fn switched_in(
     let mut moved = end_overtaken(ledger, tx, row, watch)?;
     if let Some(id) = &row.candidate_id {
         if let Some(candidate) = candidates::columns_on(tx, id)? {
-            candidates::settle_in(ledger, tx, &candidate, Status::Promoted)?;
-            tx.execute(
-                "UPDATE rollouts SET promoted_at = ?2, sessions_there = ?3 WHERE candidate_id = ?1",
-                params![id, ledger.now(), newest_session(tx)?],
-            )?;
-            brake::note_in(ledger, tx, &candidate, Outcome::Promoted)?;
+            comes_into_use_in(ledger, tx, &candidate)?;
         }
         moved.push(id.clone());
     } else {
@@ -984,6 +995,21 @@ pub(crate) fn switched_in(
         }
     }
     Ok(unreadable)
+}
+
+fn comes_into_use_in(ledger: &Ledger, tx: &Transaction<'_>, candidate: &Columns) -> Result<()> {
+    candidates::settle_in(ledger, tx, candidate, Status::Promoted)?;
+    tx.execute(
+        "UPDATE rollouts SET promoted_at = ?2, sessions_there = ?3 WHERE candidate_id = ?1",
+        params![candidate.candidate_id, ledger.now(), newest_session(tx)?],
+    )?;
+    brake::note_in(ledger, tx, candidate, Outcome::Promoted)
+}
+
+/// A person has taken a merged change of the core out of the code again. The store never had it, so nothing is switched.
+pub fn unmerged_in(ledger: &Ledger, tx: &Transaction<'_>, id: &str, reason: &str) -> Result<()> {
+    intend_undo_in(tx, id, reason, None, None)?;
+    take_away_in(ledger, tx, id, &journal::nothing())
 }
 
 /// A change that was in use and is not any more, with the reason that was written down before this switch.

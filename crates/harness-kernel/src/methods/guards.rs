@@ -14,7 +14,7 @@ use harness_guards::limits::Limits;
 use harness_guards::locks::{Kind, LockName};
 use harness_guards::loops::{self, Ask};
 use harness_guards::pressure::Battery;
-use harness_ledger::budget::AtMost;
+use harness_ledger::budget::{AtMost, keys_of_month};
 use harness_ledger::clock::utc_text;
 use harness_ledger::evolution::brake::can_be_lesson;
 use harness_ledger::evolution::cases;
@@ -122,24 +122,27 @@ fn begin_trial(
     if let Some(begun) = app.ledger.command_replay(&key, params)? {
         return Ok(begun);
     }
-    app.guards.allow_background(&app.ledger, Work::Trials)?;
-    let limits = Limits::read(app.home.root())?.trials;
+    let mut limits = Limits::read(app.home.root())?.trials;
     let ask = Ask {
         cluster_id: trial.cluster_id.clone(),
         artifact_id: trial.artifact_id.clone(),
         part: trial.part,
         run_id: trial.run_id.clone(),
     };
-    // What a person teaches is held by neither the brake nor the month. There is no version yet, only its names, and `promotion.propose` asks
-    // again when the files are there. A trial costs whether anything is proposed or not, so for the month the name is not enough: the ledger
-    // has to know that a person has taught it.
+    // What a person teaches is held by neither the brake nor the month, and it waits neither for a quiet computer nor for the next day: it was
+    // tried already, and a second correction on the same day is the last word of the person (decision D250). There is no version yet, only its
+    // names, and `promotion.propose` asks again when the files are there. A trial costs whether anything is proposed or not, so for all but the
+    // brake the name is not enough: the ledger has to know that a person has taught it.
     let (case, part) = (&trial.cluster_id, &trial.artifact_id);
     let is_like_a_lesson = can_be_lesson(case, part);
     let is_taught = is_like_a_lesson
         && app
             .ledger
             .read(|connection| cases::is_taught_on(connection, case, part))?;
-    if !is_taught {
+    if is_taught {
+        limits.cooldown_hours = 0;
+    } else {
+        app.guards.allow_background(&app.ledger, Work::Trials)?;
         judge_month(&app.ledger)?;
     }
     let begun = app.ledger.command_with(Space::Normal, &key, params, |tx| {
@@ -272,6 +275,7 @@ pub fn owner_budget(context: &Context<'_>, params: &Value) -> Result<Value, Kern
         "later_day": days.later_day,
         "later_month": days.later_month,
         "limits": shown,
+        "keys": keys_of_month(ledger)?,
     }))
 }
 
@@ -347,7 +351,8 @@ pub fn settle(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
         Ending::NotMade => Outcome::NotMade,
         Ending::Unknown => Outcome::Unknown(at_most),
     };
-    write_with(
+    let entry_id = ask.entry_id;
+    let settled = write_with(
         Space::Reserve,
         context,
         "guards.settle",
@@ -367,7 +372,9 @@ pub fn settle(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
             growth.is_settled(ledger, tx, whose, ask.input_tokens, was_made);
             to_value(&entry)
         },
-    )
+    )?;
+    context.app.flights.settled(&entry_id);
+    Ok(settled)
 }
 
 fn switches(context: &Context<'_>) -> Value {

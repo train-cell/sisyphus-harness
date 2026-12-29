@@ -10,7 +10,7 @@ export interface Key {
 }
 
 export type Meaning =
-  /** Yes or no, when nothing else comes with it. `held` says so a moment later. */
+  /** An answer, when nothing else comes with it. `held` says so a moment later. */
   | "held"
   | "closer"
   | "up"
@@ -23,6 +23,8 @@ export type Meaning =
   /** It could have been meant for something else. Nothing happens. */
   | "early"
   | "hint";
+
+type Held = "yes" | "no" | "always";
 
 /** So long a question is on the screen before a key can answer it. */
 export const SETTLE_MS = 700;
@@ -37,6 +39,7 @@ export const HOLD_MS = 90;
 const YES = /^[y1υ]$/iu;
 const NO = /^[n2]$/i;
 const CLOSER = /^[l3λ]$/iu;
+const ALWAYS = /^[a4α]$/iu;
 /** The key of n, and the first letter of ναι. */
 const UNCLEAR = /^ν$/iu;
 
@@ -46,7 +49,8 @@ export class Answering {
   #since: () => number | null;
   #lastKeyAt: number;
   #isFront = false;
-  #held: { readonly answer: "yes" | "no"; readonly text: string } | null = null;
+  #held: { readonly answer: Held; readonly text: string } | null = null;
+  readonly #hasAlways: boolean;
   /** A letter that looked like an answer and belongs to the message after all. */
   released: string | null = null;
 
@@ -55,11 +59,14 @@ export class Answering {
     readonly now: () => number;
     readonly lastKeyAt: number;
     readonly drawnAt?: () => number | null;
+    /** The question has a third answer. Without it that key belongs to the message, as every other one. */
+    readonly hasAlways?: boolean;
   }) {
     const asked = given.now();
     this.#now = given.now;
     this.#since = given.drawnAt ?? (() => asked);
     this.#lastKeyAt = given.lastKeyAt;
+    this.#hasAlways = given.hasAlways === true;
   }
 
   take(key: Key, hasDraft: boolean): Meaning {
@@ -80,8 +87,9 @@ export class Answering {
     if (key.name === "enter") return "hint";
     if (key.name !== null) return key.name === "tab" || key.name === "other" ? "message" : key.name;
     const text = key.text ?? "";
+    const isAlways = this.#hasAlways && ALWAYS.test(text);
     const isAnswer = YES.test(text) || NO.test(text) || CLOSER.test(text) || UNCLEAR.test(text);
-    if (!isAnswer) return this.#writes();
+    if (!isAnswer && !isAlways) return this.#writes();
     const isWord = sinceKey < WORD_MS;
     const since = this.#since();
     if (since === null || now - since < SETTLE_MS)
@@ -89,12 +97,12 @@ export class Answering {
     if (isWord && !this.#isFront) return this.#writes();
     if (UNCLEAR.test(text)) return "hint";
     if (CLOSER.test(text)) return "closer";
-    this.#held = { answer: YES.test(text) ? "yes" : "no", text };
+    this.#held = { answer: isAlways ? "always" : YES.test(text) ? "yes" : "no", text };
     return "held";
   }
 
   /** The answer, when nothing else came after it. To be asked `HOLD_MS` after `held`. */
-  held(): "yes" | "no" | null {
+  held(): Held | null {
     const held = this.#held;
     if (held === null || this.#now() - this.#lastKeyAt < HOLD_MS) return null;
     this.#held = null;

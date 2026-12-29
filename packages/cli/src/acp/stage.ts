@@ -2,7 +2,7 @@
  * A run on the screen of an editor. It shows what a terminal shows, in the same words. Somebody there can say no to a question, and never yes:
  * the editor is a program that anybody can have started, and it may answer by itself (plan §6.2). So the yes comes from `approve` in a terminal.
  */
-import type { EditorView } from "@harness/acp";
+import type { Brought, EditorView } from "@harness/acp";
 import { BRAND } from "@harness/protocol";
 import type { Output } from "../output.ts";
 import { beginText } from "../show/contract.ts";
@@ -13,6 +13,7 @@ import type { Afterwards, Stage } from "../work/attend.ts";
 
 export interface EditorStageOptions {
   readonly editor: EditorView;
+  readonly brought: readonly Brought[];
   readonly output: Output;
   readonly look: Look;
   readonly afterwards: (work: Afterwards) => void;
@@ -31,12 +32,14 @@ export function shower(editor: EditorView, output: Output, look: Look): (event: 
 export class EditorStage implements Stage {
   readonly show: (event: RunEvent) => void;
   readonly afterwards: (work: Afterwards) => void;
+  readonly brought: readonly Brought[];
   readonly #editor: EditorView;
   readonly #look: Look;
   #runId: string | null = null;
 
-  constructor({ editor, output, look, afterwards }: EditorStageOptions) {
+  constructor({ editor, brought, output, look, afterwards }: EditorStageOptions) {
     this.#editor = editor;
+    this.brought = brought;
     this.#look = look;
     this.show = shower(editor, output, look);
     this.afterwards = afterwards;

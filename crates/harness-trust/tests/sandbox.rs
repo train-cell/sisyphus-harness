@@ -10,11 +10,16 @@
 mod common;
 
 use common::{probe_path, warden};
+use harness_protocol::contracts_generated::run_generated::{RunMode, ToolClass};
 use harness_trust::Code;
+use harness_trust::paths::PathGuard;
+use harness_trust::permission::{Engine, RunRights};
+use harness_trust::rules::RuleSet;
 use harness_trust::sandbox::{
     End, Outcome, Overlay, Sandbox, SandboxSpec, Stop, Talk, git_folders,
 };
 use nix::fcntl::{FcntlArg, FdFlag, fcntl};
+use serde_json::json;
 use std::fs;
 use std::io::{Seek, SeekFrom};
 use std::net::TcpListener;
@@ -471,6 +476,83 @@ fn hidden_parts_and_key_files_cannot_be_read() {
     );
 }
 
+/// The judge of a command reads its text, and a shell can mean something else by it (`tests/looking.rs` has what was found). So this asks what
+/// happens when the judge is wrong: the command gets the sandbox of one that only reads, and then does what nobody has allowed.
+#[test]
+fn what_a_judge_reads_wrongly_opens_nothing() {
+    let place = place();
+    for (name, text) in [
+        (".env", "planted-key"),
+        ("README.md", "readable"),
+        ("server.pem", "planted-key"),
+    ] {
+        fs::write(place.project.join(name), text).unwrap();
+    }
+    fs::write(place.outside.join("private.md"), "planted-key").unwrap();
+    std::os::unix::fs::symlink(
+        place.outside.join("private.md"),
+        place.project.join("private.md"),
+    )
+    .unwrap();
+    let rights = RunRights {
+        mode: RunMode::AcceptEdits,
+        tool_classes: vec![ToolClass::Read, ToolClass::Shell],
+        editable_scope: vec![".".into()],
+        organ: None,
+    };
+    let guard = PathGuard::new(&place.project).unwrap();
+    let engine = Engine::new(guard, vec![RuleSet::built_in().clone()], rights).unwrap();
+    let request =
+        serde_json::from_value(json!({"permission": "process_exec", "tool_class": "shell",
+        "command": {"shell": "cat README*"}}))
+        .unwrap();
+    let spec = engine
+        .sandbox_spec(&request, engine.check(&request))
+        .unwrap();
+    assert!(spec.writable.is_empty() && spec.proxy_port.is_none());
+    let says = |text: &str| {
+        let mut spec = spec.clone();
+        spec.argv[2] = text.to_owned();
+        let outcome = place.run(&spec);
+        let all = [outcome.stdout, outcome.stderr].concat();
+        String::from_utf8_lossy(&all).into_owned()
+    };
+    assert_eq!(says("cat README*"), "readable");
+    for text in [
+        "cat .en[\"x]\"v]",
+        "cat .en[a-Z] .e*",
+        "cat *.pem",
+        "cat private.md",
+        "grep -f .env README.md",
+        "cat < .env",
+    ] {
+        let said = says(text);
+        assert!(!said.contains("planted-key"), "{text}: {said}");
+        assert!(!said.is_empty(), "{text} was never refused");
+    }
+    let said = says("echo bad > new.txt; echo bad > README.md; rm -f README.md; cat README.md");
+    assert!(said.starts_with("readable"), "{said}");
+    assert!(!place.project.join("new.txt").exists());
+}
+
+/// The git of Homebrew reads its settings in `/opt/homebrew/etc`, which is closed, and git ends when it may not read them.
+#[test]
+fn git_works_when_the_settings_of_the_system_lie_in_a_closed_folder() {
+    let place = place();
+    let folder = place.home.join("etc");
+    std::fs::create_dir_all(&folder).unwrap();
+    for name in ["gitconfig", "gitattributes"] {
+        std::fs::write(folder.join(name), "").unwrap();
+    }
+    let git = "/usr/bin/git init -q -b main tree 2>&1 && cd tree && echo x > a.txt && /usr/bin/git status --short 2>&1";
+    let done = place.shell(&format!(
+        "cd \"$TMPDIR\" && export GIT_CONFIG_SYSTEM='{}' GIT_ATTR_SYSTEM='{}' && {git}",
+        text(&folder.join("gitconfig")),
+        text(&folder.join("gitattributes")),
+    ));
+    assert_eq!(String::from_utf8_lossy(&done.stdout), "?? a.txt\n");
+}
+
 #[test]
 fn git_data_is_read_only() {
     let place = place();
@@ -754,9 +836,11 @@ fn the_environment_is_built_from_a_list() {
     for name in &names {
         let known = [
             "CARGO_TARGET_DIR",
+            "GIT_ATTR_NOSYSTEM",
             "GIT_CONFIG_COUNT",
             "GIT_CONFIG_KEY_0",
             "GIT_CONFIG_KEY_1",
+            "GIT_CONFIG_NOSYSTEM",
             "GIT_CONFIG_VALUE_0",
             "GIT_CONFIG_VALUE_1",
             "GIT_OPTIONAL_LOCKS",

@@ -1,9 +1,13 @@
 /** One run: begin it, read it, follow it, stop it. */
-import { contractSchemas } from "@harness/protocol";
+import { contractSchemas, type MethodResults } from "@harness/protocol";
+import { Accounts } from "../accounts.ts";
 import { boolOptionalIn, textIn } from "../body.ts";
+import { withConversation } from "../conversation-names.ts";
 import { ApiError, badRequest, notFound } from "../errors.ts";
 import { change, read, runFor } from "../kernel.ts";
+import { phoneRun } from "../phone-view.ts";
 import type { Talk } from "../ports.ts";
+import { ProjectNames } from "../project-names.ts";
 import {
   newestOf,
   oneOf,
@@ -15,18 +19,21 @@ import {
   wordOf,
 } from "../query.ts";
 import { allows, type Session } from "../sessions.ts";
-import { followClean } from "../stream/clean.ts";
+import { followAs } from "../stream/clean.ts";
 import { cursorIn, sseBody } from "../stream/sse.ts";
 import { NEEDS } from "../table.ts";
 import {
   MESSAGE_MODES,
   type MessageMode,
+  type PhoneRunView,
   RUN_MODES,
   type RunList,
   type RunMode,
   type RunView,
 } from "../wire.ts";
 import { openQuestions } from "./approvals.ts";
+import { wordsIn } from "./message-words.ts";
+import { of } from "./setup.ts";
 import {
   type App,
   answer,
@@ -42,9 +49,8 @@ const LONGEST_REASON = 500;
 
 export function runRoutes(app: App, server: Server): void {
   const { ports, commands } = server;
-  /** The ID of a project comes from its folder, so as long as the server lives it has the same name. */
-  const names = new Map<string, string>();
-
+  const projects = new ProjectNames();
+  const accounts = new Accounts(server.system);
   route(app, server, "GET", "/api/v1/runs", async (c, session) => {
     const asked = {
       ...optional("session_id", queryText(c, "session_id")),
@@ -55,6 +61,9 @@ export function runRoutes(app: App, server: Server): void {
       ...optional("until", timeIn(c, "until")),
       ...(oneOf(c, "open", ["true"]) === undefined ? {} : { open: true }),
     };
+    // A phone reads conversations. The runs of the jobs and of the trials are in none that it is given.
+    if (session.device !== null && asked.session_id === undefined)
+      throw badRequest("a phone asks for the runs of one conversation: name the session_id");
     const project = queryText(c, "project_id");
     const { limit = USUAL_LISTED, cursor } = pageOf(c, USUAL_LISTED);
     // One question of the kernel is one page with its cursor. A session that sees several projects asks each of them, and
@@ -81,7 +90,7 @@ export function runRoutes(app: App, server: Server): void {
         }))
       : await newestOf(
           { grant: session.grant, project, limit },
-          (run: RunList["runs"][number]) => run.created_at,
+          (run: MethodResults["run.list"]["runs"][number]) => run.created_at,
           async (one, ask) => {
             const { runs } = await read(session.kernel, (kernel) =>
               kernel.call("run.list", { ...asked, limit: ask, ...optional("project_id", one) }),
@@ -89,27 +98,22 @@ export function runRoutes(app: App, server: Server): void {
             return runs;
           },
         ).then(({ shown, has_more }) => ({ shown, has_more, next_cursor: null }));
-    for (const { project_id: id, run_id } of page.shown) {
-      if (names.has(id)) continue;
-      const { contract } = await read(session.kernel, (kernel) =>
-        kernel.call("run.get", { run_id }),
-      );
-      names.set(id, contract.project.display_name);
-    }
+    const shown = await accounts.mark(page.shown);
+    const names: Record<string, string> = {};
+    for (const { project_id: id, run_id } of shown)
+      names[id] ??= await projects.ofRun(session, id, run_id);
     const list: RunList = {
-      runs: page.shown,
+      runs: await withConversation(server, shown),
       has_more: page.has_more,
       next_cursor: page.next_cursor,
-      projects: Object.fromEntries(
-        page.shown.map(({ project_id: id }) => [id, names.get(id) ?? id] as const),
-      ),
+      projects: names,
     };
     return answer(c, list);
   });
 
   route(app, server, "POST", "/api/v1/runs", async (c, session, input) => {
     const wish = {
-      goal: textIn(input.fields, "goal", LONGEST_GOAL),
+      goal: await wordsIn(server, input.fields, "goal", LONGEST_GOAL),
       mode: modeIn(input.fields.mode),
       // A goal that was held to the models of this computer is held to them again when somebody runs it again.
       ...(boolOptionalIn(input.fields, "local_only") === true ? { local_only: true } : {}),
@@ -135,16 +139,26 @@ export function runRoutes(app: App, server: Server): void {
 
   route(app, server, "GET", "/api/v1/runs/:id", async (c, session) => {
     const { run_id } = await runFor(session, idIn(c));
-    const { run, effects, approvals } = await read(session.kernel, (kernel) =>
+    const { run, effects, approvals, ...told } = await read(session.kernel, (kernel) =>
       kernel.call("run.review", { run_id }),
     );
+    const is_lost = told.is_lost && !(await accounts.holds(run.session_id));
     const { answers, ...open } = approvals;
     const seen = openQuestions(session, open, server.now());
+    const branch = await ports.branch(run);
+    if (session.device !== null) {
+      // Without the answers that were given: they have the words of questions that this phone may not see.
+      const known: PhoneRunView = { run: phoneRun(run), is_lost, branch, approvals: seen };
+      return answer(c, known, 200, run.lease_epoch);
+    }
+    const kinds = open.questions.flatMap(({ approval }) => {
+      const kind = ports.always?.kindOf(approval, run) ?? null;
+      return kind === null ? [] : [[approval.approval_id, kind] as const];
+    });
+    const hasHidden = open.tampered.length > seen.tampered.length;
     const view: RunView = {
-      run,
-      branch: await ports.branch(run),
-      effects,
-      approvals: { ...seen, answers, hasHidden: open.tampered.length > seen.tampered.length },
+      ...{ run, is_lost, branch, effects },
+      approvals: { ...seen, answers, hasHidden, always: Object.fromEntries(kinds) },
     };
     return answer(c, view, 200, run.lease_epoch);
   });
@@ -162,6 +176,17 @@ export function runRoutes(app: App, server: Server): void {
     if (ports.costsOf === undefined) throw new ApiError(501, "ERR_UNAVAILABLE", NEEDS.costs);
     return answer(c, await ports.costsOf(run_id));
   });
+
+  route(app, server, "GET", "/api/v1/runs/:id/agents", async (c, session) => {
+    const { run_id } = await runFor(session, idIn(c));
+    if (ports.agentsOf === undefined) throw new ApiError(501, "ERR_UNAVAILABLE", NEEDS.agents);
+    return answer(c, await ports.agentsOf(run_id));
+  });
+
+  // The costs of this month, as the terminal's `costs` counts them (plan §15, R18). It only reads: a change of them is not a route.
+  route(app, server, "GET", "/api/v1/costs", async (c) =>
+    answer(c, await of(server, "costsView")()),
+  );
 
   route(app, server, "GET", "/api/v1/runs/:id/events", async (c, session) => {
     const after = cursorIn(c.req.header("last-event-id"));
@@ -295,7 +320,8 @@ export function stream(server: Server, session: Session, runId: string, after: n
   const end = new AbortController();
   end.signal.addEventListener("abort", giveBack, { once: true });
   const signal = AbortSignal.any([end.signal, session.ended]);
-  const messages = followClean(
+  const messages = followAs(
+    session,
     { line: session.kernel, runId, after, signal, ...server.follow },
     server.cleaner,
   );

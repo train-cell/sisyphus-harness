@@ -4,13 +4,14 @@
  * credential is found by its form.
  */
 import type { JsonValue } from "@harness/protocol";
+import { withoutKeys } from "./private-key.ts";
 
 export type Redact = (text: string) => string;
 
 const FORMS: readonly [string, RegExp][] = [
   [
     "private key",
-    /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|$)/g,
+    /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----|$)/g,
   ],
   ["key", /\bsk-(?:ant-|proj-|or-|svcacct-)?[A-Za-z0-9_-]{20,}/g],
   ["key", /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}\b/g],
@@ -29,7 +30,8 @@ const BEARER = /\b(Bearer|Basic)(\s+)[A-Za-z0-9+/_.~=-]{16,}/g;
 export const byForm: Redact = (text) => {
   let clean = text;
   for (const [what, form] of FORMS) clean = clean.replace(form, `[${what} removed]`);
-  return clean.replace(BEARER, "$1$2[token removed]");
+  // A command can show the end of a key alone, and so can a list of changes.
+  return withoutKeys(clean).replace(BEARER, "$1$2[token removed]");
 };
 
 const REMOVED = /\[(?:private key|key|token) removed\]/g;

@@ -136,3 +136,50 @@ fn a_call_that_is_made_at_run_time_leaves_the_answer_open() {
     ]);
     assert!(quiet.impact("one", 1).is_complete);
 }
+
+#[test]
+fn never_blind_for_a_package_that_is_there_twice() {
+    let texts = ["now", "old"].map(|name| {
+        [
+            ("package.json", "{\"name\": \"@bank/shop\"}"),
+            ("src/index.ts", "export function fee() {}\n"),
+            (
+                "cart.ts",
+                "import { fee } from \"@bank/shop\";\nexport function total() { return fee(); }\n",
+            ),
+        ]
+        .map(|(path, text)| (format!("{name}/{path}"), text))
+    });
+    let mut files: Vec<(&str, &str)> = texts
+        .iter()
+        .flatten()
+        .map(|(path, text)| (path.as_str(), *text))
+        .collect();
+    // One that stands in neither of them can mean both, also in the folder of one.
+    let main = "import { fee } from \"@bank/shop\";\nfee();\n";
+    files.extend([
+        (
+            "tool/package.json",
+            "{\"dependencies\": {\"@bank/shop\": \"workspace:*\"}}",
+        ),
+        ("tool/main.ts", main),
+        ("now/tool/package.json", "{}"),
+        ("now/tool/main.ts", main),
+    ]);
+    let project = Project::of(&files);
+    for name in ["now", "old"] {
+        let found = common::short(&project.impact(&format!("{name}/src/index.ts"), 1).callers);
+        let own = format!("{name}/cart.ts total");
+        let mut wanted = [own.as_str(), "now/tool/main.ts ?", "tool/main.ts ?"];
+        wanted.sort_unstable();
+        assert_eq!(found, wanted);
+    }
+}
+
+#[test]
+fn the_name_of_a_class_is_no_value_that_hides_it() {
+    let text = "class Door { static open() {} }\nclass Vault { static open() {} }\nfunction use() { Door.open(); }\n";
+    let project = Project::of(&[("a.ts", text)]);
+    assert_eq!(project.callers("Door.open"), ["a.ts use"]);
+    assert_eq!(project.callers("Vault.open"), [""; 0]);
+}

@@ -14,7 +14,7 @@ import pytest
 from harness_eval.gate.trial import FIX
 from harness_evolve.economics.amounts import Tokens
 from harness_evolve.errors import EvolveFailure
-from harness_evolve.observe.cases import CHECK_INPUT, EXPLAIN, GROW, LEARN
+from harness_evolve.observe.cases import CHECK_INPUT, EXPLAIN, GROW, LEARN, Case
 from harness_evolve.observe.diagnose import (
     CONTEXT_LOSS,
     FAILED_VERIFICATION,
@@ -25,6 +25,7 @@ from harness_evolve.observe.diagnose import (
     WRONG_TOOL,
 )
 from harness_evolve.propose import NoProposal, Proposal
+from harness_evolve.propose.operators import parts_for
 from harness_evolve.propose.part import of_model
 from harness_evolve.switches import FITTING
 from harness_protocol.client import KernelClient
@@ -34,6 +35,7 @@ from tests.harness_evolve.propose.propose_support import (
     a_case,
     dollars_of_the_day,
     held_tokens,
+    locked,
     runs_of,
     shown,
     taught,
@@ -163,6 +165,30 @@ def test_a_rejected_change_is_not_proposed_again_and_the_next_one_is(desk: Desk)
     assert isinstance(english, (Proposal, NoProposal))
     if isinstance(english, Proposal):
         assert english.change not in seen
+
+
+def test_a_line_that_failed_for_one_model_is_not_proposed_for_another_one(desk: Desk) -> None:
+    """Each model has parts of its own, and for the kernel the same new line is the same change
+    under any name. Whoever proposes it all the same is refused, night after night."""
+    desk.limits(cooldown_hours=0, max_per_cluster=20, max_per_day=20)
+    first, second = (a_case("wrong_tool", model_id=name) for name in ("one", "two"))
+    made = desk.propose(first)
+    assert isinstance(made, Proposal), made
+    # As long as it is tried for the first model, too.
+    assert _change_of(desk, second) not in (None, made.change)
+    desk.owner.call("promotion.reject", {"candidate_id": made.candidate_id, "reason": "όχι"})
+    other = desk.propose(second)
+    assert isinstance(other, Proposal), other
+    assert other.change != made.change
+    desk.owner.call("promotion.reject", {"candidate_id": other.candidate_id, "reason": "όχι"})
+    for case in (first, second):
+        assert not desk.proposer().knows_a_change(case)
+        assert _change_of(desk, case) is None
+
+
+def _change_of(desk: Desk, case: Case) -> str | None:
+    draft = next(desk.proposer()._drafts(case, parts_for(case), []), None)
+    return None if draft is None else draft.what
 
 
 def test_an_open_change_is_waited_for_and_the_next_part_gets_its_turn(desk: Desk) -> None:
@@ -366,6 +392,30 @@ def test_checks_that_fail_ask_first_for_the_skill(desk: Desk) -> None:
     )
     stored = desk.home / "store" / "artifacts" / made.artifact_id
     assert stored.is_dir()
+
+
+def test_a_skill_that_its_person_has_locked_is_left_alone_until_it_is_let_go(desk: Desk) -> None:
+    desk.work.switch(FITTING)
+    case = a_case(FAILED_VERIFICATION)
+    locked(desk, "skill.fix-failing-test", True)
+    held = desk.propose(case, artifact_id="skill.fix-failing-test")
+    assert isinstance(held, NoProposal)
+    assert "το skill.fix-failing-test είναι κλειδωμένο" in held.reason
+    # Nothing was tried for it and nothing was paid.
+    assert (desk.candidates(), runs_of(desk)) == ([], {})
+
+    locked(desk, "skill.fix-failing-test", False)
+    made = desk.propose(case, artifact_id="skill.fix-failing-test")
+    assert isinstance(made, Proposal)
+    assert made.artifact_id == "skill.fix-failing-test"
+
+
+def test_beside_a_locked_skill_the_next_part_gets_its_turn(desk: Desk) -> None:
+    desk.work.switch(FITTING)
+    locked(desk, "skill.fix-failing-test", True)
+    made = desk.propose(a_case(FAILED_VERIFICATION))
+    assert isinstance(made, Proposal)
+    assert made.artifact_id.startswith("rule.for-")
 
 
 def test_a_task_that_nobody_has_counted_is_not_free(desk: Desk) -> None:

@@ -187,6 +187,16 @@ def test_a_case_that_no_change_can_help_is_not_tried(found: tuple[Work, Case], s
     assert not (work.lab.home / "evals" / "cases").exists()
 
 
+def test_a_language_that_nobody_reads_is_shown_again(found: tuple[Work, Case]) -> None:
+    """What follows is something new, and it has to put the same examples right."""
+    work, case = found
+    gap = replace(case, kind="gap", cause="capability_gap", at="language:go", next_step="grow")
+    done = tried(work, gap, GUESSES)
+    assert done.is_reproduced and len(done.shown_by) == 2
+    with pytest.raises(EvolveFailure, match="ERR_CASE_NOT_FOR_TRIAL"):
+        tried(work, replace(gap, at="language:cobol"), GUESSES)
+
+
 def test_with_the_switch_off_nothing_is_tried(found: tuple[Work, Case]) -> None:
     work, case = found
     work.switch(PROPOSE, False)

@@ -8,6 +8,7 @@ import { join } from "node:path";
 import type { ForkedFiles, Look } from "@harness/bff";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { says, text } from "../../../runtime/test/support/replay.ts";
+import { chosenStyle, keepStyle } from "../../src/work/style.ts";
 import { signedIn, startPage, stopPages } from "../support/web-page.ts";
 import { bash, Workshop, writes } from "../support/workshop.ts";
 
@@ -121,8 +122,17 @@ describe("a fork from the page", () => {
     expect([words.gaps, files]).toEqual([[{ code: "folder_gone", root }], null]);
     const refused = await fork("cmd-forks-gone", 1, true);
     expect(refused.status).toBe(400);
+    expect((await shop.cli(["goal", "Όλα πράσινα", "--session", session])).exit).toBe(0);
+    await keepStyle(shop.at.home, session, "teaching");
     const made = await fork<{ session_id: string }>("cmd-forks-words", 1, false);
     expect([made.status, made.data]).toMatchObject([201, { is_partial: true, gaps: words.gaps }]);
+    // The style and the goal of the conversation go along to the copy, as they do with the command.
+    expect(await chosenStyle(shop.at.home, made.data.session_id)).toEqual({
+      name: "teaching",
+      isOwn: true,
+    });
+    const goal = await shop.cli(["goal", "--session", made.data.session_id]);
+    expect(goal.out).toContain("Όλα πράσινα");
   });
 });
 

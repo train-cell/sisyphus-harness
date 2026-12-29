@@ -1,7 +1,8 @@
 # Traces of a turn
 
 A trace shows what one run did, turn by turn: how long each model request took, which tools ran, what the hooks
-decided, and what the context held. It is written by the program into the local ledger, and it stays on this computer.
+decided, and what the context held. It is written by the program into the local ledger, and it stays on this computer
+unless you send the steps of a run to [your own collector](#to-your-own-collector).
 
 ## What is recorded
 
@@ -44,6 +45,8 @@ worker that takes the run over goes on in the same trace. Each span also says `t
   (the part that the model got), `evidence_handle` when the model did not get all of it, and `failure_code`.
   `sandboxed` is true for a command and for a script. `exit_code` is there when a command ended by itself. Both are
   null for every other tool.
+  When one call of an answer is wrong, none of them runs and none has a span. In the record the wrong one has its code, and the others have
+  `ERR_ANSWER_REFUSED`.
 - `harness.hook.exec`: one run of a hook. A hook around a tool call names the span of that call as its parent. A hook
   of a turn names the turn. The hooks before the first request name the turn that comes, which begins with them. It
   has `hook_id`, the `event`, `security` (true for a hook whose failure stops the call), `hook_status` (how the
@@ -68,6 +71,7 @@ begin with `harness_web_` are counts of the server itself. The others are read f
 | `harness_compaction_recall_ratio` | gauge | Share of the compactions after which the pinned fields were still there |
 | `harness_evolution_candidates_total` | gauge | Changes of the harness by `ring` and `verdict`, where they stand now. A change that moves on leaves its old place |
 | `harness_host_ram_pressure_ratio` | gauge | Part of the memory of this computer that is in use |
+| `harness_inference_queue_depth` | gauge | Requests to models that wait for the first piece of their answer, over all providers |
 | `harness_web_record_runs_total` | counter | Runs that these numbers were read from |
 | `harness_web_record_read_timestamp_seconds` | gauge | When they were read |
 
@@ -82,7 +86,7 @@ begin with `harness_web_` are counts of the server itself. The others are read f
 - What nobody measured has no line. It is never written as `0`.
 - No label holds an ID, a name, a path or a word.
 
-The queue depth of the plan has no line: no part of the program keeps such a number.
+How many model requests wait for their turn has no line: no part of the program keeps such a number.
 
 ## What the requests of a run were for
 
@@ -142,10 +146,112 @@ see the turns of a session, `ledger.list_traces` lists the newest traces first.
 
 ## How long it stays
 
-Spans keep their details for 30 days. The retention pass (`ledger.prune_expired`) moves older spans into daily totals
+Spans keep their details for 30 days ([source](../../crates/harness-ledger/src/retention.rs)). The retention pass (`ledger.prune_expired`) moves older spans into daily totals
 per name and status (`otel_span_days`) and removes their details. The pass runs when the program asks for it; a
 span is not removed before then. The count of spans that were not stored is kept with each turn.
 
-## What is not there yet
+## To your own collector
 
-- Traces are not sent anywhere outside this computer. An export to an OTLP collector is not built.
+You can send the steps of one run to a program that shows traces, over OTLP/HTTP with JSON. It is off in a new home, and
+nothing ever sends by itself: each time you ask for one run, look at what would go, and say yes.
+
+**Set the address.** Write it into `config/telemetry.json` in the folder of the app. Nobody else may be able to change
+the file (`chmod 600`):
+
+<!-- check: parse -->
+```json
+{"otlp": {"url": "http://127.0.0.1:4318/v1/traces"}}
+```
+
+- The address is the whole one, with its path. `https` goes to any host. `http` goes only to this computer, as
+  `127.0.0.1` or `[::1]`: a name such as `localhost` could lead somewhere else.
+- An address in numbers is written as four numbers, such as `10.0.0.5`. Other spellings, such as `2130706433` or `127.1`,
+  are refused, because nobody can read where they lead. Only `127.0.0.1` and `[::1]` count as this computer. Every name and
+  every other number counts as another one, also when it leads back here.
+- A private address, for example a computer in your own network, needs `https` too, and a certificate that this computer
+  trusts. That is the same rule as for the servers of models.
+- An address with a user name, a key or a question mark is refused, and so is any other name in the file. What stands in a
+  refused file is never repeated in an answer or a log.
+- Take the file away, and it is off again. The page of the privacy settings says whether an address is set, and which host.
+
+**A collector that wants a key.** Store the key first, and write only its name beside the address:
+
+<!-- check: parse -->
+```json
+{"otlp": {"url": "https://otel.example/v1/traces", "key": "my-collector", "header": "x-api-key"}}
+```
+
+- `key` is the name that you gave to `key set`, and never the key itself. A key that is not stored stops the export before the
+  question. So does one that a program prints for you: such a program can wait for you, and an export has little time.
+- `header` is the header in which the key goes, in small letters. Without it the key goes as `authorization: Bearer KEY`, which most
+  collectors want. A header that says where a message goes or where it ends is refused, for example `host`.
+- The look says the name of the key and of the header, never the key. A yes counts for both: with another key or header in the
+  file nothing goes, and you look again.
+- The key goes only to this address, and never after a redirect. The other end can have it although no step was taken: it
+  comes before the steps.
+
+**Look, then send.**
+
+<!-- check: help there is no run and no collector in a new home -->
+```bash
+sisyphus trace export last --dry-run
+sisyphus trace export last
+```
+
+`--dry-run` sends nothing. It writes to standard output the very bytes that would go, and beside them, on the other
+output, what the second command shows before its question: the run and when it began, the address and whether it is this
+computer, the number of steps, the names of the attributes that go, and how many steps, attributes and events stay here.
+Only a yes at a terminal sends, so there is no `--yes`. A yes counts for what you have seen: when the run has got more
+steps meanwhile, or the file has another address or key, nothing goes and you look again. Read the path of the address too: on
+a host that serves many people it says who gets the steps. Some collectors have a key in it, so of a part with 20 signs
+or more only the first six are shown ([source](../../crates/harness-kernel/src/methods/trace.rs)). When the rest matters, look into the file yourself.
+
+**What goes.** The kind of each step, its times, whether it went well, and these attributes:
+
+- numbers: `after_tokens`, `appended_tokens`, `before_tokens`, `cached_tokens`, `completion_tokens`, `compressed_bytes`,
+  `decode_tps`, `drift_pct`, `duration_ms`, `exit_code`, `history_tokens`, `hits`, `latency_ms`, `lease_epoch`,
+  `lost_spans`, `output_bytes`, `predicted_tokens`, `prompt_tokens`, `skill_catalog_tokens`, `system_tokens`,
+  `top_score`, `total_tokens`, `trigger_ratio`, `ttft_ms`, `turn_index`
+- yes or no: `asked_model`, `prefix_changed`, `recall_verified`, `sandboxed`, `security`, `summary_model_asked`
+- one word of a fixed list each: `decision`, `finish_reason`, `hook_status`, `method`, `mode`, `origin_id`, `outcome`,
+  `scope`, `surface`, `trigger`, `verdict`
+
+The IDs of the run and of its steps go as the beginning of their SHA-256, because OTLP wants IDs of a fixed length. The
+hash of the same run is always the same, so whoever has an ID of yours can find it there. Each request also has the name of
+this program and its version, and the collector sees the address of your network, as every server does.
+
+**What it tells.** Numbers say something too. Whoever reads them learns when you worked and for how long, how much each
+model request read and wrote, how many tools and commands ran, how each command ended, and how long its output was. So the
+size of a file that a command printed is there, and what stood in it is not. A command chooses its own exit code and the
+length of its output, so a run that somebody has led astray could spell something with them: `--dry-run` shows every
+number. Send only to a collector whose readers may know that.
+
+**What stays.** Everything else, also what a later version adds: the names of projects, conversations, models, providers,
+tools and hooks, every digest, every event, a word that is not on its list, and a number that is a stored key. It is left
+out and counted, and the count goes with each step (`droppedAttributesCount`, `droppedEventsCount`).
+
+A run that was held to this computer goes only to a collector on this computer.
+
+**What can happen.** Up to 500 steps are in one request, and each request is tried once. A request has
+20 seconds, and all of them together two minutes
+([source](../../crates/harness-kernel/src/methods/trace.rs)). Nothing is sent again by itself.
+
+"Nothing was sent" means that no part of a step has left. The other end can know all the same that somebody called: it sees
+the address of your network, and when the connection breaks at its beginning also the path, the name of this program and the
+length of what would have come.
+
+| What you read | Exit | What it means |
+|---|---|---|
+| it took N steps | 0 | the collector said yes to all of them |
+| it did not take some | 1 | it took a part, and says how many it did not take |
+| it did not take it, another address, no connection, no certificate | 6 | that request was not taken. What had been taken before is said |
+| nobody can say whether it was taken | 7 | no whole answer came, or something between you and the collector gave up. Look into the collector before you send again: it could have it twice |
+| no address, or one that does not count | 2 | nothing was sent |
+| the run is held to this computer | 4 | nothing was sent |
+| no yes, or no person at a terminal | 3 | nothing was sent |
+
+The words of the collector are not shown, because they are the text of somebody else. A redirect is not followed. Proxy
+settings of the computer do not count. The record keeps for 30 days ([source](../../crates/harness-ledger/src/retention.rs)) that you sent it: the run, the host, the number of steps
+and how it ended, and never the path of the address. The log of the kernel has one line with the same.
+
+Collectors that speak only gRPC are not served.

@@ -16,13 +16,18 @@ from harness_eval.arena.adapters import Arm, load_arms
 from harness_eval.arena.cleanup import remove_tree
 from harness_eval.gate.trial import ARMS, CANDIDATE, version_of
 from harness_memory.distill.place import keep
+from harness_protocol.client import KernelClient
 
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.observe.record import Json
+from harness_evolve.propose.part import version_files
 
 PLACE: Final = "{part}"
 FILE: Final = "arms.json"
 PLACES: Final = "places.json"
+
+
+type Files = Mapping[str, bytes]
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,11 +49,24 @@ class Tried:
         """What a model on this computer uses has no price."""
         return self.arm.get("local") is not True
 
+    # intentionally empty: a part of the store needs nothing
+    def prepare(self, folder: Path, places: Places, old: Files, new: Files) -> None:
+        """Whatever the versions need beside their files, before the first attempt and again after a
+        stop."""
+
+    def where(self, place: str) -> str:
+        """What stands for `{part}` when the files of a version lie in this folder."""
+        return place
+
+    def check(self, places: Places, old: Files, new: Files) -> None:
+        """No attempt has changed what the next one works with."""
+        places.check(old, new)
+
     def arms(self, folder: Path, places: Places, versions: Mapping[str, str | None]) -> list[Arm]:
         """The old version twice, so that its noise is seen, and the new one."""
         entries = []
         for name in ARMS:
-            which = places.new if name == CANDIDATE else places.old
+            which = self.where(places.new if name == CANDIDATE else places.old)
             command = [str(word).replace(PLACE, which) for word in self.arm["command"]]
             label = version_of(self.arm["version"], versions[name])
             entries.append({**self.arm, "name": name, "version": label, "command": command})
@@ -59,6 +77,16 @@ class Tried:
 def below(artifact_id: str, files: Mapping[str, bytes]) -> dict[str, bytes]:
     """The files of a part as an arm gets them."""
     return {f"{artifact_id}/{path}": data for path, data in files.items()}
+
+
+def below_all(system: KernelClient, home: Path, items: Mapping[str, str]) -> dict[str, bytes]:
+    """The files of these versions of parts, each below the name of its part."""
+    found: dict[str, bytes] = {}
+    for artifact_id, sha256 in items.items():
+        wish: Json = {"artifact_id": artifact_id, "sha256": sha256}
+        manifest = system.call("store.get_manifest", wish)
+        found |= below(artifact_id, version_files(home, manifest))
+    return found
 
 
 @dataclass(frozen=True, slots=True)

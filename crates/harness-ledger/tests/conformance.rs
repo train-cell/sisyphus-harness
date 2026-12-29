@@ -112,6 +112,7 @@ fn nothing_is_checked_again_once_the_gate_has_accepted_or_refused() {
     let good = receipt("r-1", "v2", 11);
     accepted.note(&good).unwrap();
     conformance::waiting(&accepted.ledger, ID).unwrap();
+    assert_eq!(conformance::accepted(&accepted.ledger, ID).unwrap(), None);
     accepted.decide("accept", "PASS");
     for error in [
         accepted.note(&receipt("r-2", "v2", 10)).unwrap_err(),
@@ -119,13 +120,28 @@ fn nothing_is_checked_again_once_the_gate_has_accepted_or_refused() {
     ] {
         assert_eq!(error.code(), "ERR_GATE_HAS_ACCEPTED");
     }
-    assert_eq!(accepted.heard(), Some(good));
+    assert_eq!(accepted.heard(), Some(good.clone()));
+    let stands = conformance::accepted(&accepted.ledger, ID).unwrap();
+    assert_eq!(stands, Some(good), "whoever asks later hears the same one");
 
     let refused = world();
     refused.decide("reject", "REJECT_CONTRACT");
     let error = refused.note(&receipt("r-1", "v2", 11)).unwrap_err();
     let is_over = matches!(error, LedgerError::InvalidTransition { .. });
     assert!(is_over, "{error:?}");
+}
+
+/// The receipt stands on every change that was checked. Only the word of the gate makes it one on which a change was accepted.
+#[test]
+fn a_refused_version_has_no_receipt_on_which_it_was_accepted() {
+    for word in ["defer", "reject"] {
+        let world = world();
+        world.note(&receipt("r-1", "v2", 11)).unwrap();
+        world.decide(word, "REJECT_CONTRACT");
+        let kept = candidates::get(&world.ledger, ID).unwrap();
+        assert!(kept.conformance_receipt_sha256.is_some(), "it is kept");
+        assert_eq!(conformance::accepted(&world.ledger, ID).unwrap(), None);
+    }
 }
 
 #[test]

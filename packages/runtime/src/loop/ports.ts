@@ -7,6 +7,7 @@ import type { ContractTypes, EffectIntent, JsonValue } from "@harness/protocol";
 import type { ToolShape } from "../checks/arguments.ts";
 import type { JobEnd } from "../jobs/report.ts";
 import type { EffectRef } from "../kernel/run-store.ts";
+import type { ShownPicture } from "./pictures.ts";
 
 export type TaskContract = ContractTypes["TaskContract"];
 export type AcceptanceCheck = ContractTypes["AcceptanceCheck"];
@@ -35,10 +36,26 @@ export interface ToolPlan {
   readonly effects: readonly EffectIntent[];
   /** It starts a job that goes on when the call has ended, so nobody sees at the end of the call what it has done. */
   readonly background?: boolean;
+  /**
+   * The files of the project that a command names and can change, as far as they are there when this is asked. Whoever keeps files before a
+   * change keeps these too when git ignores them, because then nobody else has them.
+   */
+  readonly named?: (signal: AbortSignal) => Promise<NamedFiles>;
+}
+
+export interface NamedFiles {
+  readonly paths: readonly string[];
+  /** False when the command has more names than anybody has looked at. */
+  readonly isAll: boolean;
 }
 
 export interface PlannedCall extends ToolCall {
   readonly plan: ToolPlan;
+  /**
+   * The calls of the same answer that stand behind this one, in their order. Nobody has planned them, and each comes to the gate at its turn. Whoever
+   * asks a person about this call can ask about them, too (plan §6.2).
+   */
+  readonly later?: readonly ToolCall[];
 }
 
 /** Numbers about the work of a call, for its trace alone (plan §15): never a word of it. What nobody knows is left out. */
@@ -64,7 +81,13 @@ export interface ToolOutcome {
    * no proof that nothing happened.
    */
   readonly effect?: "done" | "none" | "unknown";
+  /** The command has not ended: it goes on as a job, and nobody has seen what it changes from here on. */
+  readonly goesOn?: boolean;
+  /** Of a failure: only the person can change what stands in its way, so its text is for them too, and not for the model alone. */
+  readonly tellsPerson?: true;
   readonly facts?: WorkFacts;
+  /** What the model sees beside the text, when it is a model that sees. The loop keeps them. */
+  readonly pictures?: readonly ShownPicture[];
 }
 
 export interface ToolHost {
@@ -89,13 +112,22 @@ export interface ToolGate {
   check(call: PlannedCall, signal: AbortSignal): Promise<GateDecision>;
 }
 
+/**
+ * What a runner says of a check. A result names one thing that was kept. When a command has written on both of its outputs, that is what it has
+ * said, and `errors` names what it has written as errors. It stands in the record of the run and not in the receipt.
+ */
+export type CheckAnswer = CheckResult & { readonly errors?: string };
+
 /** Decides one acceptance check. A check that it cannot decide is `missing`, never `passed`. */
 export interface CheckRunner {
-  run(check: AcceptanceCheck, signal: AbortSignal): Promise<CheckResult>;
+  run(check: AcceptanceCheck, signal: AbortSignal): Promise<CheckAnswer>;
 }
 
 /** What the program has to say since the last question, oldest first. Each text is given out once. The words of a person come with the inbox. */
-export type Steering = () => Promise<readonly string[]>;
+export type Steering = () => Promise<readonly Told[]>;
+
+/** What the program says: words, and pictures beside them when it has some. */
+export type Told = string | { readonly text: string; readonly pictures?: readonly ShownPicture[] };
 
 /** A message that waits in the record for this run. */
 export interface WaitingMessage {
@@ -110,6 +142,14 @@ export interface WaitingMessage {
   readonly holds: boolean;
 }
 
+/** Agents that work beside a run, which goes on meanwhile. The run does not end before it has heard them. */
+export interface Beside {
+  /** How many of them have not said their last word. */
+  atWork(): number;
+  /** Until one of them has ended, or for a moment: the person may say something meanwhile. Ends at once with the signal. */
+  moment(signal: AbortSignal): Promise<void>;
+}
+
 /**
  * What waits for this run in the record, oldest first. To ask changes nothing: a message is delivered by the event that brings
  * it into the conversation. So it comes once, also when a worker is lost in between.
@@ -118,7 +158,8 @@ export type Inbox = () => Promise<readonly WaitingMessage[]>;
 
 /** A place in a session from which a new run goes on: an entry, and the conversation up to it (`SessionTrees`). */
 export interface History {
-  readonly entry: string;
+  /** Null: the run begins the conversation anew, and the session has other entries beside it. */
+  readonly entry: string | null;
   /** The last turn of the session, whatever branch it is on. The turns of the new run are counted on from it. */
   readonly turn: number;
   readonly messages: readonly Message[];

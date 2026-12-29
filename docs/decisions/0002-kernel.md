@@ -165,6 +165,11 @@ while its model thinks), because its parts ask at the same time and some have a 
 seven fill 64. Clients that find no place ask again until their time for connecting is over, five seconds. A run in the background that finds none in that
 time ends as `failed`, and its log says why.
 
+**Many at once.** One turn of the loop that takes clients in lets in everybody who waits, at most 64 (`take_in` in `server.rs`), and then looks after the
+commands in the sandbox, its socket and its end. Nothing is read from a client there. With one in each turn at most 200 came in during a second, and the queue
+of the system (128 on a Mac) was full. Whoever still finds it full hears from the system the same word as without a kernel, so the first connection of a
+client tries five times more.
+
 **Values that the ledger refuses** by a rule of its schema (CHECK, foreign key, length) are answered with `ERR_CONTRACT_RULE` and the name of the field, never
 with `ERR_INTERNAL` and never with SQL text.
 
@@ -177,10 +182,10 @@ side effect. Wrong parameters → `-32602` with the contract error. A namespace 
 |---|---|---|
 | -32700, -32600, -32601, -32602, -32603 | JSON-RPC standard | `ERR_JSON_SYNTAX`, `ERR_UNKNOWN_METHOD`, `ERR_SCHEMA_…`, `ERR_CONTRACT_RULE`, `ERR_INVALID_INPUT`, `ERR_ARTIFACT_PATH`, `ERR_PATH_INVALID`, `ERR_PATH_KIND`, `ERR_SANDBOX_SPEC`, `ERR_SECRET_INVALID`, `ERR_CODE_QUESTION`, `ERR_EDIT_INVALID`, `ERR_EDIT_OVERLAP`, `ERR_EDIT_ENCODING`, `ERR_INTERNAL` |
 | -32001 | not allowed | `ERR_DENIED`, `ERR_UNAUTHENTICATED`, `ERR_RING0`, `ERR_RING_TOO_LOW`, `ERR_PATH_OUTSIDE`, `ERR_PATH_PROTECTED`, `ERR_PATH_HARD_LINK`, `ERR_APPROVAL_TAMPERED`, `ERR_EVOLUTION_OFF`, `ERR_GROWTH_OFF`, `ERR_AUTOPROMOTE_OFF`, `ERR_RING0_UNSEALED`, `ERR_ORIGIN_IGNORED`, `ERR_FOLDER_UNTRUSTED`, `ERR_NOT_RESERVED`, `ERR_MORE_RIGHTS`, `ERR_ABILITY_LEVEL` |
-| -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_WORKER_ALIVE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_STALE_ANCHOR`, `ERR_EDIT_NO_MATCH`, `ERR_MANIFEST_MISMATCH`, `ERR_PATH_CHANGED`, `ERR_APPROVAL_DRIFT`, `ERR_LOCK_ORDER`, `ERR_WRITE_TAKEN`, `ERR_CANDIDATE_OPEN`, `ERR_CHANGE_KNOWN`, `ERR_ABILITY_BUSY`, `ERR_LOOK_TOO_EARLY`, `ERR_PROFILE_UNPROVEN`, `ERR_LATER_CHANGES`, `ERR_DRIFT_CHECK_DUE` |
-| -32003 | not found | `ERR_NOT_FOUND`, `ERR_SECRET_MISSING`, `ERR_CODE_UNKNOWN`, `ERR_EDIT_IO` |
+| -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_WORKER_ALIVE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_STALE_ANCHOR`, `ERR_EDIT_NO_MATCH`, `ERR_MANIFEST_MISMATCH`, `ERR_PATH_CHANGED`, `ERR_APPROVAL_DRIFT`, `ERR_LOCK_ORDER`, `ERR_WRITE_TAKEN`, `ERR_CANDIDATE_OPEN`, `ERR_CHANGE_KNOWN`, `ERR_ABILITY_BUSY`, `ERR_LOOK_TOO_EARLY`, `ERR_PROFILE_UNPROVEN`, `ERR_LATER_CHANGES`, `ERR_DRIFT_CHECK_DUE`, `ERR_STALE_EXPORT` |
+| -32003 | not found | `ERR_NOT_FOUND`, `ERR_SECRET_MISSING`, `ERR_CODE_LANGUAGE`, `ERR_CODE_UNKNOWN`, `ERR_EDIT_IO` |
 | -32004 | limit | `ERR_BUDGET_EXHAUSTED`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_BLOB_TOO_LARGE`, `ERR_REPLY_TOO_LARGE`, `ERR_TOO_MANY_CLIENTS`, `ERR_TOO_MANY_TRIES`, `ERR_PRICE_UNKNOWN`, `ERR_TRIAL_LIMIT`, `ERR_COOLDOWN`, `ERR_PAUSED`, `ERR_AWAY_REFUSED`, `ERR_EDIT_TOO_LARGE`, `ERR_CHANGE_TOO_LARGE`, `ERR_DAILY_LIMIT`, `ERR_SWITCH_UNDER_WAY` |
-| -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT`, `ERR_SETTINGS_INVALID`, `ERR_RULES_INVALID`, `ERR_RULES_EXAMPLE`, `ERR_SANDBOX_UNAVAILABLE`, `ERR_SANDBOX_TEARDOWN`, `ERR_SECRET_STORE`, `ERR_VAULT_LOCKED`, `ERR_UNAVAILABLE`, `ERR_CODE_INDEX`, `ERR_CODE_STOPPED`, `ERR_PROVIDER_CONNECTION`, `ERR_NEEDS_REVIEW` (added in M1.1c round 4: a repeat of a command whose intent no known store state explains), `ERR_ABILITY_UNMEASURED`, `ERR_GATE_CLOSED`, `ERR_CRITIC_NEEDS_OWNER`, `ERR_DRIFT_RUNS`, `ERR_CHANGE_BRAKE`, `ERR_MONTH_NEGATIVE`, `ERR_OWNER_MERGES`, `ERR_ASKS_FOR_RIGHTS` |
+| -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT`, `ERR_SETTINGS_INVALID`, `ERR_RULES_INVALID`, `ERR_RULES_EXAMPLE`, `ERR_SANDBOX_UNAVAILABLE`, `ERR_SANDBOX_TEARDOWN`, `ERR_SECRET_STORE`, `ERR_SECRET_COMMAND`, `ERR_SIGN_IN_NEEDED`, `ERR_VAULT_LOCKED`, `ERR_UNAVAILABLE`, `ERR_FILE_CLOSED` (the system does not let the kernel read or write a file, for example the ledger), `ERR_CODE_INDEX`, `ERR_CODE_STOPPED`, `ERR_PROVIDER_CONNECTION`, `ERR_NEEDS_REVIEW` (added in M1.1c round 4: a repeat of a command whose intent no known store state explains), `ERR_ABILITY_UNMEASURED`, `ERR_GATE_CLOSED`, `ERR_CRITIC_NEEDS_OWNER`, `ERR_DRIFT_RUNS`, `ERR_CHANGE_BRAKE`, `ERR_MONTH_NEGATIVE`, `ERR_OWNER_MERGES`, `ERR_ASKS_FOR_RIGHTS` |
 
 Notifications from the kernel use `run.event` for subscribers of `run.events` (`follow: true`): subscribe and buffer first, read the
 committed high-water mark, replay to it, then drain. A slow client is told to start again from its cursor. A follower ends with the
@@ -206,10 +211,10 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 91 reads, 89 writes with a
-`command_id`, one same-key write and twelve `not_safe` methods.
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 95 reads, 93 writes with a
+`command_id`, one same-key write and sixteen `not_safe` methods.
 
-- `command_id` (89 writes, every write except the thirteen below): the call takes an optional `command_id`, an ID. With it, the write
+- `command_id` (93 writes, every write except the seventeen below): the call takes an optional `command_id`, an ID. With it, the write
   runs in one transaction with its `commands` row. A repeat with the same principal, project, command ID, method and canonical
   request answers the first answer and changes nothing. Every line of the kernel is canonical JSON (ADR 0001), the form in which the
   answer is stored, so the answer to a repeat with the same request ID is the same line, byte for byte. The same ID with another method, or with other content, is
@@ -222,8 +227,8 @@ A client may send a write again, for example after a lost connection. The method
   it "dispatched" for an effect that the lost worker may have sent.
 - `same_key` (`store.put_blob`): the key is the hash of the content. A repeat with the same bytes changes nothing and answers the
   same digest. The method takes no command ID; a `command_id` sent with it is ignored.
-- `not_safe` (`kernel.shutdown`, `trust.secret_set`, `trust.device_pair`, `codeidx.open_server`, `codeidx.talk_server`, `provider.open_request`,
-  `provider.read_answer`, `ability.begin_exam`, `ability.judge`, `ability.end_exam`): a repeat is not safe,
+- `not_safe` (`kernel.shutdown`, `trust.secret_set`, `trust.device_pair`, `trust.place_add`, `trust.place_remove`, `codeidx.open_server`,
+  `codeidx.talk_server`, `provider.open_request`, `provider.read_answer`, `mcp.sign_in`, `mcp.open_request`, `mcp.open_program`, `mcp.read_answer`, `ability.begin_exam`, `ability.judge`, `ability.end_exam`): a repeat is not safe,
   and the table gives the reason. The command log keeps a digest of each request and the whole answer, so no secret value, invitation or device token may go through it.
 - Acts on something outside the ledger that belongs to no artifact (a switch, a secret, an approval, a device) record an intent like the store writes
   (see "Acts of trust and guards"). An act that stops something (`trust.kill_sandbox`, a switch that is turned off, the end of away mode) is done first
@@ -559,8 +564,8 @@ logs, compilers, stack traces, diffs, JSON and logs by what they are, and any ot
 
 ## Questions about code
 
-`codeidx.*` answers about the project of a run (M1.6, plan §7.5, H4). The kernel reads no code itself: the parsers for Python, TypeScript and
-Rust are C programs, and a file of a project can be written by anybody. So the program `harness-code`, which lies beside the kernel, reads the
+`codeidx.*` answers about the project of a run (M1.6, plan §7.5, H4). The kernel reads no code itself: the parsers for Python, TypeScript,
+Rust and Go are C programs, and a file of a project can be written by anybody. So the program `harness-code`, which lies beside the kernel, reads the
 project in the sandbox, one program for each run. It changes nothing, reaches nobody and ends after five minutes without a question.
 
 - **Nothing is kept and nothing is written.** The index lives in the program, and each question first reads what has changed.
@@ -614,7 +619,9 @@ cannot name an address. Appendix B has no method for this, so M2.1 adds two, bot
 
 | Method | What it does |
 |---|---|
-| `provider.open_request` | Checks the request and sends it. `entry_id` names the reservation of `guards.reserve` that pays for it (see below); without a good one it is refused (`ERR_NOT_RESERVED`). The contract of the run must name the provider, and a run that stays on this computer reaches only `127.0.0.1` or `[::1]`. A model elsewhere without a price is refused (`ERR_PRICE_UNKNOWN`), because nobody could keep a limit |
+| `provider.has_begun` | The first word of a request is there that the run has sent itself, to a server on this computer that wants no key. The kernel hears of such a request with `tokenizer.weigh_request`, and `guards.settle` ends it, or the end of the run, or the loss of its worker. Without this call it counts as one that waits. Appendix B has no method for it |
+| `provider.now` | How many requests each provider has now (`open`), and how many of them wait for the first piece of their answer (`waiting`): they stand behind others in front of the server, or the model still reads. For the owner and the system: names of providers and two numbers, no run and nothing of what was asked. A provider without a request is not there. Appendix B has no method for it; the monitor and `/metrics` of §14 and §15 need it |
+| `provider.open_request` | Checks the request and sends it. `entry_id` names the reservation of `guards.reserve` that pays for it (see below); without a good one it is refused (`ERR_NOT_RESERVED`). The contract of the run must name the provider, and a run that stays on this computer reaches only `127.0.0.1` or `[::1]`. A model elsewhere without a price is refused (`ERR_PRICE_UNKNOWN`), because nobody could keep a limit. `key_name` names one of the keys that the owner has listed for this provider (`keys` in `config/models.json`), and any other name is refused before the reservation is used. Without it the first one goes along |
 | `provider.read_answer` | The next part of the answer, at most 1 MiB, after at most `wait_ms` (30 seconds at most). What was taken once is gone. With `stop` the request ends now. At the end `failed` says what went wrong, or `most_micro_usd` says what the request can have cost at most, in millionths of a dollar |
 
 - **What is checked** by the broker of `harness-trust` before anything is sent: the whole address letter by letter, the model, the members of
@@ -626,6 +633,10 @@ cannot name an address. Appendix B has no method for this, so M2.1 adds two, bot
   before the request leaves, in one write, so of two callers one gets it. A change of the lease and a start of the kernel close
   every open reservation, so none pays a second time after a crash. A repeat is a new attempt with a reservation of its own, and so is
   a list of models, which costs nothing. A request that finds no free place (`ERR_PAUSED`) has not used its reservation.
+- **Several keys** (D243). The run says which name of the list a request takes, because it is the one that reads what the provider answers. The kernel
+  reads the list again for each request, sends this one key, and writes its name beside the reservation in the same write (`key_name`, migration 26).
+  Money and use stay those of the provider, so a second key gives no second budget. Which one takes over is no question of safety: every key of the
+  list may go to this address and to no other.
 - **How heavy a request is.** For money the kernel takes every letter of the body for a token and adds what a provider can add by itself. That
   is several times what the input will really cost, and it is no guess that a strange text could pass. For tokens it takes a third of
   the bytes and everything that may be written. Both sides work this out from the same body (`packages/runtime/src/providers/weight.ts` and
@@ -655,6 +666,82 @@ cannot name an address. Appendix B has no method for this, so M2.1 adds two, bot
   the last 16 of a run can still be read. A connection that breaks is `ERR_PROVIDER_CONNECTION`: nobody knows whether the provider has
   counted the request.
 
+### A key that a program prints (M2.1, H12)
+
+The owner can name a program for a key, such as a password manager, with `trust.secret_command` (M2.1, the owner alone). It takes `name` and
+`command`, a list of 1 to 64 words. The first word is the whole path of a program. The words are stored under a name of the kernel in the store of
+the keys, beside no key: one name has a key or a command, and the later one takes the place of the other.
+
+- **No shell reads the words.** The program is a file of this user or of the system that nobody else can write, and so are the folders above it: none of
+  them is open to everybody, but for one with the sticky bit. A folder that a group can write is taken, because package managers give theirs to the
+  administrators. All of it is looked at when the program is stored and again before each start, behind every link.
+- **It lies in no project.** A model can write in the folder of every project, and no sandbox is around this program. So it does not start when its file,
+  a link to it or a file in its words lies in a folder in which a run works or has worked. That is asked when it is stored and for each request.
+- **It gets little.** `HOME`, `USER`, `LOGNAME` and a fixed `PATH`, the folder `/`, no input, a process group of its own and 30 seconds. At the end
+  its whole group is stopped. A program that leaves its group on purpose is not found again: it is one that the owner has chosen.
+- **One line comes back**, of at most 4096 bytes. Everything else is `ERR_SECRET_COMMAND`, and no message, record or log has any of what it printed
+  or of its errors: `stderr` goes nowhere.
+- **When it runs.** Once when the owner names it, and nothing is stored when it prints no key. Then when a request is sent that needs the key: by the
+  thread of that request, so a program that waits for a finger keeps nobody else waiting. What it printed counts for an hour, in the memory of the
+  kernel alone, and one request at a time asks.
+- **Where nobody sits it does not run.** A run in a conversation of the calendar or of a trial uses what was printed before, or ends with
+  `ERR_SECRET_COMMAND`.
+- **What a text may not show.** Every key that a program has printed to this kernel is taken out of texts like a stored one, also after its hour. One
+  that no program has printed yet is not known to the kernel, so nothing finds it in a text.
+- `trust.secret_status` says `is_set` and `from_command`, and asks no program.
+
+### A server of tools with a sign-in (M8.2, H4, H12)
+
+A server of tools (MCP over HTTP) can want to know who asks. The owner signs in on a page of their browser, their program gets the tokens, and hands
+them over with `mcp.sign_in` (the owner alone). From then on the kernel carries the messages of a run to this server, as it carries requests to a
+provider: `mcp.open_request` and `mcp.read_answer` (the worker of the run alone). **No method gives a token out.**
+
+- **One token, one address.** A sign-in belongs to the name of the server and to its whole address, letter by letter. The address is `https` with a
+  plain host and path, or `http` to `127.0.0.1` or `[::1]`. For any other name or address the answer is `ERR_SIGN_IN_NEEDED`, and nothing is sent.
+- **What a run may say.** `GET`, `POST` with at most 4 MiB, `DELETE`, and four headers: `accept`, `last-event-id`, `mcp-protocol-version`,
+  `mcp-session-id`. A message with a part of a token in it is refused.
+- **What comes back** goes through the redactor, with the headers that every answer shows and `mcp-session-id` and `www-authenticate`. A redirect
+  is refused, as it is for a provider.
+- **A token that ends** is renewed by the kernel: one minute before its end, or once when the server answers with 401. The renewing word goes to the
+  address that the owner has approved at the sign-in, and nowhere else. One renewal at a time, because many places take each renewing word once. A
+  run of which nothing leaves this computer renews nothing on the internet. When the place says no, the run hears `ERR_SIGN_IN_NEEDED`, and no word
+  of the other side.
+- **The rules hold.** Each message is judged as `network_connect` of the class `mcp` to this host, and a no of the rules or of the contract ends it. A
+  question of the rules is asked by the program of the run before it connects, as for a server without a sign-in.
+- **The way is that of each address.** A server elsewhere is reached through the proxy of `config/network.json`, as a provider is, and so is the place
+  that renews its tokens. What is on this computer never goes through it. A proxy can want a password: the file names the person (`user`) and a
+  stored key (`password_key`), and the kernel alone writes it into the request for a way (`Proxy-Authorization: Basic`). The site behind the proxy
+  does not hear it. A key that is not stored, or that a program would have to print, stops the request before anybody is asked.
+- **The places are its own.** At most 8 messages of one run at once, beside the 8 requests to a provider: the stream that a server keeps open takes
+  no place from the model.
+- **A key instead of a sign-in** (D217). Many servers want a key. The owner names a stored one and its header for one server in `config/mcp.json`
+  (`"key": {"name", "header"}`), and the kernel reads that file itself, again for each message. The run says about which key its person was asked
+  (`key` of `mcp.open_request`). When the name of the server, its whole address, the key and the header are not what stands in the file now, the answer
+  is `ERR_DENIED`, and it does not say what stands there. No key with this name: `ERR_SECRET_MISSING`. Both come before anything is sent, and a server
+  of a project can name no key, because its file is not looked at. The header is any plain one that has no other meaning, and without one it is
+  `Authorization: Bearer`. Everything else is as for a token. A key that a program prints goes along too, but none starts where nobody sits.
+- **A program that gets a key** (D218). In the same file a server that is a program names the variables that get a stored key
+  (`"keys": {"VARIABLE": "NAME"}`). The program of the run never has the value, so it cannot start this server itself. It asks with
+  `trust.approval_create`, and the request names the server (`target`, for `process_exec` only with the class `mcp`). The kernel reads the entry, refuses
+  another command than the one of the file (`ERR_DENIED`), binds the command, the variables and the names of the keys, and writes the question: that the
+  program runs outside of the sandbox, and that it can give the key to anybody. A rule that allows the command is no yes here, and neither a review nor
+  a device can give one. `mcp.open_program` (the system) compares the entry again, uses the yes once and starts the program; the answer has a
+  `server_id`, and `codeidx.talk_server` carries the bytes. The file is read again for each of them, and an entry that has changed ends the program.
+  It starts in `run/servers/NAME` and not in the project, with `PATH`, `HOME`, `TMPDIR`, `LANG`, its own variables and the keys, and with nothing of
+  the kernel. A program, a word or a variable that leads into the folder of a run is refused, because a model can write there. Each piece of a word
+  counts: a folder in a list with `:`, `,` or `;`, what stands behind a `=` or a space, and the path in `-I/a/path`. The way is gone step by step from the folder
+  in which the program starts, so a link inside of the project counts, and a place that nobody has made yet. `PATH` in `env` has only whole paths
+  (`ERR_SETTINGS_INVALID`). The words of a program that prints a key (`trust.secret_command`) are looked at in the same way. What it says has no
+  stored secret in it. It is the second process of a group whose first one is the kernel's own binary (`program-keeper`): the group ends with the
+  program, with the run and with the kernel, also with a killed one. The first `stop` of `codeidx.talk_server` closes its input and the second one ends
+  it, and its end is told only when nobody of the group is there. Who leaves the group is not found.
+- `mcp.sign_ins` lists names, addresses, who gave the tokens and the rights, for the owner and the system. This list is `secrets/servers.json`, and the
+  tokens are in the store of the keys. They are taken out of every text like a stored key. The store of the system is one for all homes of a person, and
+  a sign-in counts only in the home whose list has it.
+- `mcp.sign_out` (the owner alone) forgets the tokens. A renewal that was on its way brings nothing back. The place that gave them still knows them:
+  the kernel does not ask it to forget them.
+- `mcp.sign_in` is not safe to repeat, and it has no `command_id`, for the same reason as `trust.secret_set`.
+
 ## Looking for a run or a question
 
 Appendix B can read a run whose ID is known, and nothing in it finds one. M1.9 adds two reads for the owner and the system. A person at a
@@ -662,10 +749,39 @@ terminal has a short code from a message, or nothing but "the thing I did yester
 
 | Method | What it does |
 |---|---|
-| `run.list` | The runs of this computer, the newest first, by project, session, origin, and whether they have ended (50, at most 500). Each one in short: IDs, the first 200 letters of its goal, mode, origin, state and times. The contract and the receipt come with `run.get` |
+| `run.list` | The runs of this computer, the newest first, by project, session, origin, and whether they have ended (50, at most 500). Each one in short: IDs, the first 200 letters of its goal, mode, origin, state, times, and whether its program is gone (`is_lost`, as in `run.review`). The contract and the receipt come with `run.get` |
 | `trust.approval_list` | Every question that waits for a person now, of all runs, as `run.review` shows it for one run. An answer still goes through `trust.approval_resolve` with the revision that the person has seen. A row that was changed is only named |
 
 A caller that says that it works for one project gets the runs of that project from `run.list`, and is refused for another one. `trust.approval_list` gives it the questions of that project.
+
+## Questions about files (D240)
+
+`edit`, `write` and the other tools that work with files run in the program that works on the run, not in the sandbox, and the kernel only judged
+them. So the question about a file could be answered in one place, the terminal of that program, and a run without a terminal could change nothing in
+the mode `ask`. Now it waits in the kernel, like the one about a command.
+
+| Method | What it does |
+|---|---|
+| `trust.approval_create` with a request of the right `fs_write` or `fs_read` | Asks a person. For `fs_write` the request comes with `change`: the tool, and for each path of the request, in the same order, the SHA-256 of before (`null` for a new file) and of after, and one edit (`at`, `gone`, `text`: so many bytes go from there on, and this text comes). `fs_read` has no `change`: it is bound to its paths, and what is read is what the file says then |
+| `trust.approval_use` | Uses the yes, right before the tool acts. The caller names the same request and the same digests, without the edits. `ERR_APPROVAL_DRIFT` says that one of them is another one, or that a file on the disk is not the one of before |
+
+- **The kernel looks itself.** It reads each file through the guard, compares the digest of before, applies the edit and compares the digest of after
+  (`ERR_CONTRACT_RULE` when the lines do not lead there). Nobody can show one change and get a yes for another one.
+- **What the person reads.** The kernel writes the first line (`Change in "PROJECT" with edit: "a.md" (+2 -1)`), and it makes the lines: three equal ones
+  around each change, with their numbers. Every stored secret is covered with `*`, sign by sign, and what nobody would see is written as its number. The
+  lines are content of the store, and `payload.file_change` has their digest (`lines`), the tool, and for each file the path, both digests, how many
+  lines come and go, and `missing`. Whoever decides reads them with `store.get_blob`, so every surface has the same ones. They are kept as long as
+  the approval.
+- **The limit.** One question shows 2,000 lines and 256 KiB, and 2,000 characters of one line. `missing` says how many lines had no room, and
+  `partial` how many of the shown ones are not whole, because they are longer or a stored secret is covered in them. The first line says both. A change that is too large for one message, or a file that usually holds keys, comes without its edit and with a word why
+  (`too_large`, `private`): then the digests are bound as always, and the question says that its lines are not shown. At most 100 files and 64 MiB.
+- **One yes.** It is for this run, this mode, these rules, this commit and these contents, and it works once. An unused yes to exactly the same is the
+  answer to the same question, for a program that goes on after another one was killed. A question that is open is asked once.
+- **Who answers.** The owner, and a device that acts for the owner, as for a command. No review does.
+- **The effect.** The use writes one effect, `approved_files`, which is done with it. Each file that is written has an effect of its own, as before, and
+  only these are looked after when a program dies in the middle.
+- **What this does not hold.** The kernel does not write the file, so a yes is no wall against the program of the run itself: that program is a part of
+  the harness and asks. It compares the digest of before once more when it puts the new file in its place.
 
 ## The yes of the automatic review
 
@@ -763,14 +879,26 @@ review has said yes, and no person and no rule, the command runs with a tighter 
   their own (`.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.hypothesis`, `htmlcov`) are an exception, or the second `ruff check` would fail.
 
 `git add` and `git commit` go to a person at once: they write in `.git`, and the sandbox keeps that closed for every command, also after the yes of a
-person. The other commands that write there (`git switch`, `git stash`, `git merge` …) can still get the yes of a review, and then they fail.
+person. A plain commit is no such command: after the yes the harness makes it itself, outside of the sandbox and without a program of the project (D164). The other commands that write there (`git switch`, `git stash`, `git merge` …) can still get the yes of a review, and then they fail.
 
 The price: after a formatter has changed a file, git does not have the new state, and the next command that changes the same file asks a person until
 somebody adds or commits it. The results of a build that `.gitignore` does not name are new files like others, so the second build cannot write over
 them. A script that nobody can see through fails there with "Operation not permitted".
 
+**A rule about one value of a call.** A request of the kind `mcp` can have a `tool`: the `server`, the `name` of its tool and the `values` of the call. The
+rules of the owner of the kind `[[tool]]` are then asked too, after everything that holds for the server itself. A refusal and a question count for every
+server of this name. An allowance counts only when both sides say that the server is the owner's. The run says with `is_own` that it took the server from
+their file, and without that word it did not. And `config/mcp.json` of the owner has a server of this name, switched on, with exactly the command and the
+words, or the host and the port, of the request: the kernel reads the file itself. Neither is enough alone. The file cannot show that a project has a server
+of the same name and command with another environment, or another place at the same host (D301), and the word of a run opens nothing that does not stand in
+the file. An allowance never takes away a
+refusal, a question of the owner about the server, or one of a ring, and in the mode `ask` everything is asked as before. A text allows only when it stands
+word for word at the top of the values and no other member there has this name in any spelling or depth. A refusal and a question are read the other way
+round: whatever looks like the value, stands deeper, has another type or was too long to be sent (`values` is absent) is a question.
+
 **What a yes is bound to.** `trust.check_permission` with `files` gives every file that the command names or starts, with the SHA-256 of its content;
-`runs` says that the command starts it. The review gives the same list back. `ERR_APPROVAL_DRIFT` says that one of them is another one by now. When
+`runs` says that the command starts it, and `only_reads` beside the list says that the command changes nothing: then the sandbox gives it no place to
+write, unless somebody was asked about it. The review gives the same list back. `ERR_APPROVAL_DRIFT` says that one of them is another one by now. When
 the kernel cannot read one of them, or only the shell knows its name, a person is asked.
 
 **A person has the last word.** `trust.approval_create` voids every unused yes of a review to this command (the same words in the same folder), before
@@ -799,8 +927,8 @@ servers is as it was before there was a review.
   A script that a review has allowed can write over it. Where the text of the command names it, a person is asked.
 - In a folder of results that git leaves out (`dist`, `build`, `coverage` …, also `src/build` when the list says so) every file counts as made again. It
   can be written over and deleted without a person, also one that somebody has put there by hand, and also when the text of the command names it.
-- The no of a person to a change of a file lives in the program, because the kernel asks nobody about these. It counts for the whole task, but a
-  program that goes on after this one was killed does not know it. The no to a command is in the kernel and stays.
+- The no of a person to a question that is neither about a command nor about files (a target in the network, a browser) lives in the program. It counts
+  for the whole task, but a program that goes on after this one was killed does not know it. The no to a command and to files is in the kernel and stays.
 - A result that git leaves out can be started later (`dist`, `__pycache__`, the folders for results in `node_modules`), and a command that a review has allowed can write there.
   A command that starts such a file is judged by what is in it then.
 - On Linux nothing can be bound over a name that is not there. So a new `node_modules` can be made there, and a link that git does not have is a
@@ -940,7 +1068,7 @@ Appendix A has a table for the choice of a model, and Appendix B no method for i
 
 | Method | What it does |
 |---|---|
-| `guards.owner_budget` | What all runs have used today and in this month, the limits of the owner, and whether they would let a call of this size through now. It belongs to no run and reserves nothing: whoever chooses a model asks it before there is a run |
+| `guards.owner_budget` | What all runs have used today and in this month, the limits of the owner, and whether they would let a call of this size through now. It belongs to no run and reserves nothing: whoever chooses a model asks it before there is a run. `keys` counts the requests of this month by the name of the stored key that went with them |
 | `route.record` | The runtime keeps a decision (`RouteDecision`), once for each step of a run and before the work. The same decision again gives the stored one, and another one for the same step is a conflict. It is refused when one of its eligible routes leaves the contract of the run (a model far away for a run that stays here, a provider that the contract does not name), when it calls a model one of this computer whose provider `config/models.json` has on another one, when it chooses or shadows a route that was not eligible, when it says itself what was used, and when the run has ended |
 | `route.list` | Decisions with what became of them, the newest first, or those of one run: the state of the run, whether a check of it passed, its time, and what its attempts and those of its helpers were charged. A caller that works for one project gets the decisions of that project |
 | `route.outcomes` | From the newest 2,000 decisions, for each model and kind of task: how many ended, how many of them with a passed check, what they cost and how long they took |
@@ -1116,7 +1244,7 @@ in the home of a person are not shown, and the redactor of the kernel goes over 
 **Nobody waits for a comparison.** It runs before the transaction, because two versions of 16 MiB take seconds and everybody else needs the ledger meanwhile. The
 transaction asks again whether the baseline is still the live version and whether the owner still has the switch on. The two versions themselves cannot change: they are stored by their digests.
 
-**What is refused:** another kind (`ERR_CONTRACT_RULE`), a repair that asks for anything new (`ERR_MORE_RIGHTS`; what a new part asks for stands in its summary, for the person who decides), a file of
+**What is refused:** another kind (`ERR_CONTRACT_RULE`), a repair that asks for anything new (`ERR_MORE_RIGHTS`; what a new part or a change of the core brings stands in its summary, for the person who decides; the gate knows by the fact `is_core` that it is one), a file of
 Ring 0 in a change of the core (`ERR_RING0`), `SOUL.md` (`ERR_DENIED`), a start from anything but the live version (`ERR_STALE_BASE`), a second open
 change of the artifact (`ERR_CANDIDATE_OPEN`, also an index of the table), a prune that adds a line or a file, a trial that was admitted for something else or has given a candidate before, and a
 contract with a gap. A contract names at least one task that the change should put right; only the removal of a part that nobody uses has none. Each of its texts
@@ -1154,7 +1282,7 @@ Step 9 of the cycle (plan §10.3, §11.3, §11.4, H11). M4.3 makes `promotion.ev
 
 | Method | What it does |
 |---|---|
-| `promotion.check_part` | M5.1. The kernel starts the kit for plugins on the version of a candidate and keeps the receipt that the gate reads |
+| `promotion.check_part` | M5.1. The kernel starts the kit for plugins on the version of a candidate, or the judge of the core (M5.3), and keeps the receipt that the gate reads |
 | `promotion.evaluate` | The gate looks at everything that there is about a candidate and a trial. Its word is written down with every check, and the candidate moves on accordingly. With `is_last` nobody does more for this trial, and what is still open stays undecided |
 | `promotion.decision` | The newest word of the gate about a candidate, or null |
 | `promotion.ask_critic` | The question for the critic, word for word. The kernel draws which version is called A. It keeps the letter and the digest of the question, and says neither |
@@ -1180,11 +1308,27 @@ receipt (`conformance_receipts`, migration 19) with the digest of the version an
 when both digests are those of now. One check runs at a time (`ERR_KIT_BUSY`). A kit that is missing, that says nothing readable, that needs more than ten
 minutes, or that was changed while it worked is `ERR_KIT_SILENT`, and nothing is written. The kit ends with whoever has asked: when the caller is gone it is
 told to end, and when the kernel dies it ends by itself, each time after its own kernel. A folder goes only when no kernel works in it any more. What a killed
-kernel leaves is taken away at the next start of the same home. After the gate has accepted a version, no check changes that (`ERR_GATE_HAS_ACCEPTED`).
+kernel leaves is taken away at the next start of the same home. After the gate has accepted a version, no check changes that: who asks again hears the receipt on which the word stands,
+and only when the word has the mark of this kernel (`ERR_APPROVAL_TAMPERED`).
 The kit runs with all rights of the person, so it is Ring 0, and so is each file that it loads (D55): its own, the ones of `packages/protocol`, and zod. The
 links in `packages/*/node_modules/`, which say which real file a package is, are on the list for every package. `scripts/tests/test_kit_imports.py` follows the
 imports of the kit, and goes red for a way to load a file that it cannot follow. Beside these files a run works as in any project: a folder that only a `*` of the
 list fits, such as `packages/hooks`, can be the one place of a run, and what the list names below it stays closed there.
+
+**A change of the core has a judge of its own (M5.3, D57, D58, D69).** A version of the kind `core_code` without an `organ.json` has the paths of the checkout. Its base is live when each file of the old
+version stands in the checkout of this kernel with the same bytes and the same mode, and when nothing stands in the place of a new one. The kernel goes down to each file through folders alone,
+so a link is another base. It reads at most 8 MiB for that (`ERR_CHANGE_TOO_LARGE`), and it looks once more before the word of the gate is written. A kernel that was not started out of a checkout
+cannot say it (`ERR_UNAVAILABLE`). A version with one file of Ring 0 is refused, changed or not (`ERR_RING0`). `promotion.check_part` then starts `python -m harness_eval.core` in place of the kit, for at most
+three hours, and one at a time beside the kit (`ERR_KIT_BUSY`). The digest of its rules covers `python/harness_eval`, `python/harness_protocol`, `scripts`, `policy`, and the settings and lock files at the top, so every change of a judge makes old receipts worthless. Its answer also has
+`base_commit`, the commit that the change was judged on. Without one the kernel writes no receipt, and an old receipt without one counts for nothing. `not_judged` is the number of tests that cannot
+run behind its wall, `not_judged_tests` the names of the first 200, and `not_run` the languages that nobody has started. `not_noticed` names the places in the new lines where no new test has noticed a
+small mistake, and `known_before` how many mistakes only old tests noticed, with their files. A judge that does not say these two leaves them out of the receipt. The judge ends with its kernel, and it ends what the code of the change has
+started, also programs that have left their family, before it answers. How it believes its test programs stands in D69 and in the guide `docs/guides/CORE-CHANGES.md`.
+
+**A person merges a change of the core, and the kernel sees it (M5.3, D57).** It never writes into the checkout. `promotion.start_shadow` looks which version stands there. The old one: the change waits
+for the yes of the owner, and after the yes for the merge (`ERR_OWNER_MERGES`). The new one, after the yes: the change is `promoted`, without a shadow and without a canary, because no session could have
+the other version. Neither of them: it ends as `undecided`, because its evidence is about code that is not there any more. `promotion.roll_back` of a merged one is refused until the old version stands
+in the checkout again. Such a change is no part of the last good state, and no session keeps the version from before.
 
 **A tool that the harness has grown answers in a run (M5.1, D51).** `trust.run_part` adds one method for the system. It names the run with its lease, the part, the
 version and the input. Nobody is asked: the yes to the change was the yes to exactly these files. So the kernel looks that the run works with this very version
@@ -1324,7 +1468,7 @@ its token: a request names no epoch, and an effect or a receipt of another run i
 |---|---|
 | `run.append_event` | One event of the run, with the state that the run moves to, the effects that it prepares and the message that it names, in one transaction. The answer has the event's `run_seq`, the state, the IDs of the effects, the handle of the message and the ID of its entry |
 | `run.dispatch_effect` | `prepared` → `dispatched`. The worker acts only after it has the answer |
-| `run.settle_effect` | `confirmed`, or `unknown`: the run then reconciles. Allowed also after the run has ended, and on low disk |
+| `run.settle_effect` | `confirmed`, or `unknown`: the run then reconciles. `not_applied` is for an act that was certainly never begun: the effect is `reconciled` at once, the run stays as it is, and nobody has to look (D281). It is refused for an effect that is confirmed or unknown already. Allowed also after the run has ended, and on low disk |
 | `run.finish` | Ends the run with the receipt of its worker, and with what the run used when the worker says it (D48) |
 | `run.take_over`, `run.close` | For the owner and the system, see "A lost worker" |
 
@@ -1618,7 +1762,7 @@ debug assertions. Names: `ledger.tx.before_commit`, `ledger.tx.after_commit`, `l
 `kernel.sandbox.after_dispatch`, `kernel.sandbox.after_run`, `kernel.container.after_record`, `kernel.container.after_start`, `kernel.job.after_intent`, `kernel.job.after_effect`,
 `kernel.job.after_dispatch`, `kernel.job.after_row`, `kernel.job.after_start`, `kernel.job.after_confirm`, `kernel.job.after_run`,
 `kernel.job.after_output`, `kernel.job.after_end`, `kernel.stop_job.after_place`, `ledger.job.before_message`, `kernel.effect.after_dispatch`, `kernel.promote.before_switch`, `kernel.promote.after_switch`,
-`kernel.roll_back.after_overwrite`, `kernel.roll_back.before_switch`, `kernel.restore.after_plan`, `kernel.restore.after_part`, `kernel.settle_drift.before_compare`, `kernel.settle_drift.before_act`, `kernel.put_away.after_question`. A list function returns all of them, and a test kills the kernel at each one. A crash around
+`kernel.roll_back.after_overwrite`, `kernel.roll_back.before_switch`, `kernel.restore.after_plan`, `kernel.restore.after_part`, `kernel.settle_drift.before_compare`, `kernel.settle_drift.before_act`, `kernel.put_away.after_question`, `kernel.trace_export.after_intent`, `kernel.trace_export.after_send`. A list function returns all of them, and a test kills the kernel at each one. A crash around
 the mark `dispatched` leaves an unknown effect that is never dispatched again.
 
 Every crate that owns fault points has the same small `fault` module, because the crates do not depend on each other. In a release build it is empty. After the signal the thread only waits: the process ends
@@ -1702,6 +1846,51 @@ A part that is only put away takes no new version either: it would have two fold
 
 **`kernel.away_mode_set` takes a `reason`** (Appendix C, `{ enabled, reason }`): one line of up to 200 characters in the words of the owner, which
 `kernel.away_mode_status` shows until the end.
+
+## The spans of a run for a collector of the owner (M7.3)
+
+Plan §15 wants the spans "optionally forwarded to an external OTLP HTTP/gRPC collector if configured by the user", and off by default.
+Appendix B has no method for it. M7.3 adds two (decision D72), both for the connection of the owner only: no program, no run, no device,
+no gateway and no job can ask for either.
+
+| Method | What it does |
+|---|---|
+| `trace.export_preview` | What would go now for one run: the host, the path (of a part with 20 signs or more only the first six: it can be a key), the number of spans, the names of the attributes, how many spans, attributes and events stay here, every request byte for byte, and the digest of the address and of all of it. It sends nothing |
+| `trace.export_run` | Sends exactly that, when `agreed_sha256` is still its digest. Else `ERR_STALE_EXPORT`, and nothing goes |
+
+- **Off.** The address stands in `config/telemetry.json` (`{"otlp": {"url": …}}`). Without the file both methods answer `ERR_NOT_FOUND`. The file is
+  read like the other settings: a link, a file that others can write and a name twice do not count (`ERR_SETTINGS_INVALID`), and no
+  answer repeats what stands in it. The address follows the rule of the providers (`is_plain_address`): `https` to a plain host, or `http` to
+  `127.0.0.1` or `[::1]`, and a plain path. A host that ends in a number is an address and has one spelling, four numbers: `2130706433`,
+  `0x7f000001` and `127.1` lead to this computer, and nobody reads it there. An address with a user name, a password or a question mark is
+  refused.
+- **A key (decision D177).** A collector can want one. The file names it (`key`) and its header (`header`; without it `authorization` with
+  `Bearer`), and the value stays in the secret store. `AuthHeader::for_collector` refuses the headers that no grant may set, and `collector_key`
+  hands the header over once, for this one address: beside the headers of the broker and the password of a proxy it is the third place where a
+  secret leaves `harness-trust`. The look answers both names (`key_name`, `key_header`), and they stand in the digest, so a yes counts for them. A
+  key that is not stored, or that a program would have to print, is `ERR_SETTINGS_INVALID` before the question, and the answer does not
+  repeat the name: somebody can have written the key itself there. A redirect is not followed, so no other host gets it.
+- **What the person sees.** The path goes into the look, because on a host that serves many people it says who gets the spans. Some collectors
+  want a key in it, so of a part with 20 signs or more only the first six are said. No other answer, no record and no log has any of it.
+- **What goes.** `src/otlp.rs` has the list of the spans and of the attributes, with the form that each value may have: a number, yes or no, or a
+  word of a fixed list. What is not on it is left out and counted, so a new attribute stays here until somebody puts it on the list. The
+  IDs go as the first bytes of their SHA-256. An attribute that is a stored secret in digits stays here, too. The times are not looked at for
+  one: two parts of the program write spans (`packages/runtime/src/trace`, `packages/hooks/src/log.ts`), over the connection of the system
+  and with the time of their own clock, and no tool, model, hook or plugin can give one.
+- **Where it stays.** A run with `local_only` goes to this computer only (`ERR_DENIED`).
+- **Once.** The act writes an intent before it sends. Up to 500 spans are in one request, and each request is tried once. It has 20 seconds,
+  and all of them together two minutes. The first one that is not taken ends the act. The answer says `taken`, `refused` (that request was
+  not sent, or the collector said no) or `unknown`, the status, a code for the reason and the numbers. A request was not sent when its body
+  was not read yet: that begins after the connection, the certificate and the head, and the kind of an error does not say it. So the head
+  can have left all the same, with the host, the path, the key, the name of this program and the length of the body, and no span. A redirect is a no,
+  and so is a number from 400 to 511 without 502 and 504. Those two and the ones from 512 on come from somebody in between, and any other
+  number is neither a yes nor a no. Nothing that the collector said is in it or in the log. A kernel that dies in between leaves the intent,
+  and the next start gives it to the owner (`ERR_NEEDS_REVIEW`): nothing sends it again by itself.
+- **The record.** The run has ended, so it takes no further event. The entry is the row of the command (the run, the host, the number, how it
+  ended; the address without its path) and one line of the log. It is kept for 30 days, like the spans.
+- **The connection** is the one of the providers (`provider/transport.rs`): the roots of the system, no redirect, no proxy of the environment.
+  `Http::post` is its one entry without a grant. It sends no other header than the form, the length, the host, the name of this program and the
+  key that the look has named.
 
 **Away mode ends with its kernel (M6.5).** The kernel starts `caffeinate -di -w <its own pid>`, one program for as long as away mode is on. The `-w`
 is for a kernel that is killed: nobody is left to stop the program, and macOS lets it end with the pid. Away mode itself is only in the memory of

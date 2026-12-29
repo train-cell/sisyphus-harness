@@ -42,7 +42,9 @@ describe("gateway whatsapp allow-approvals and deny-approvals", () => {
   it("the owner lets the account act: its token opens the kernel, the file is 0600, and a second allow is refused", async () => {
     const allowed = await shop.cli(["gateway", "whatsapp", "allow-approvals", "--json"]);
     expect(allowed.exit).toBe(EXIT.success);
-    expect(allowed.json()).toEqual({ device_id: expect.any(String), acts_for_owner: true });
+    expect(allowed.json()).toEqual({
+      ...{ device_id: expect.any(String), acts_for_owner: true, paired: false },
+    });
     expect(statSync(deviceFile()).mode & 0o777).toBe(0o600);
     expect(await kernelTakes(storedToken())).toBe(true);
 
@@ -65,5 +67,13 @@ describe("gateway whatsapp allow-approvals and deny-approvals", () => {
     const again = await shop.cli(["gateway", "whatsapp", "deny-approvals"]);
     expect(again.exit).toBe(EXIT.success);
     expect(existsSync(deviceFile())).toBe(false);
+  });
+
+  it("names the way to a phone while none is paired, and that is a command that there is", async () => {
+    const { out } = await shop.cli(["gateway", "whatsapp", "allow-approvals"]);
+    const way = /No phone is paired yet.*: \S+ (gateway whatsapp \w+)$/m.exec(out)?.[1];
+    const tried = await shop.cli((way ?? "nothing").split(" "));
+    expect(tried.exit, tried.screen).toBe(EXIT.success);
+    expect((await shop.cli(["gateway", "whatsapp", "deny-approvals"])).exit).toBe(EXIT.success);
   });
 });

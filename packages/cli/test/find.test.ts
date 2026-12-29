@@ -35,7 +35,7 @@ describe("a start of the program", () => {
         fileURLToPath(new URL("../src/bin.ts", import.meta.url)),
         ...words,
       ],
-      { encoding: "utf8", env: { PATH: process.env.PATH ?? "" } },
+      { encoding: "utf8", env: { PATH: process.env.PATH ?? "", APP_HOME: process.env.APP_HOME } },
     );
     expect(status).toBe(0);
     return stderr.split("\n").flatMap((line) => /^loads (.+)$/.exec(line)?.[1] ?? []);

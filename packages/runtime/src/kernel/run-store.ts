@@ -28,7 +28,8 @@ export interface NewEvent {
 
 /** An entry of the session, and the turn from which the turns of the entries after it are counted on. */
 export interface Follows {
-  readonly entry: string;
+  /** Null: the entries begin anew, beside what the session has already. */
+  readonly entry: string | null;
   readonly turn: number;
 }
 
@@ -104,6 +105,16 @@ export interface Amount {
   readonly costUsd: number | null;
 }
 
+/** What is used of one limit that is set. Whatever is reserved or not known yet counts too, as it does for the limit itself. */
+export interface LimitUse {
+  /** The limit of this run, or what the owner allows this provider in a day, and all runs together in a day or a month. */
+  readonly limit: "run" | "provider" | "day" | "month";
+  readonly what: "tokens" | "money";
+  /** Tokens, or US dollars. */
+  readonly spent: number;
+  readonly most: number;
+}
+
 /** How an attempt ended. What it can have used at most counts for a number that nobody knows, when it is less than the estimate. */
 export type AttemptEnd =
   | ({
@@ -141,7 +152,11 @@ export interface RunStore {
   reserve(wish: AttemptWish): Promise<string>;
   /** Says how the attempt ended. A charge that nobody ends stays counted. */
   settleCharge(chargeId: string, end: AttemptEnd): Promise<void>;
+  /** What is used now of each limit that would hold for a request to this provider. Nothing is reserved by asking. */
+  limitsUsed(providerId: string): Promise<readonly LimitUse[]>;
   account(): Promise<RunAccount>;
+  /** Whether `rewind` would bring something back now of what this run has changed. */
+  canRewind(): Promise<boolean>;
   /** Keeps content of any length and returns its handles, in order. */
   keep(content: string | Uint8Array): Promise<readonly string[]>;
   read(handles: readonly string[]): Promise<string>;

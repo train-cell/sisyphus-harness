@@ -1,5 +1,6 @@
 /** What the person has chosen for the next tasks. What nobody has chosen stays as the conversation has it. */
 import { EFFORTS, type Preference } from "@harness/router";
+import type { Effort } from "@harness/runtime";
 import { type Given, readArguments } from "../arguments.ts";
 import { preferenceIn, run } from "../commands/run.ts";
 import { UsageError } from "../errors.ts";
@@ -18,6 +19,10 @@ export interface Last {
   readonly scope: readonly string[];
   /** The conversation has a copy of the project already, whatever the mode of its last task was. */
   readonly hasCopy?: boolean;
+  /** Its copy had nothing of its own and is gone, so the next task that works in one gets a new one. */
+  readonly isCopyGone?: boolean;
+  /** Whether it has servers, when its last task was done by a helper that has none. */
+  readonly hasServers?: boolean;
 }
 
 const BUDGET_SHAPE = { name: "budget", places: ["SIZE?"], options: BUDGET_OPTIONS } as const;
@@ -27,13 +32,19 @@ export class Choices {
   isBackground = false;
   /** When the next task is done. It is about that task alone, so it is gone when the task has begun. */
   until: string | null = null;
+  /** The goal of a conversation that has not begun yet. Its first task takes it along. */
+  aim: string | null = null;
+  /** The style of a conversation that has not begun yet. Later it stands in its file. */
+  style: string | null = null;
   /** What the settings of the person say as long as nobody has chosen here. */
   usualPreference: Preference = "balanced";
   #preference: Preference | undefined;
+  #effort: Effort | undefined;
   #folder: string | undefined;
   #model: string | undefined;
   #mode: Mode | undefined;
   #budget: readonly string[] = [];
+  #offServers = new Set<string>();
 
   constructor(given: { readonly folder: string | undefined; readonly model: string | undefined }) {
     this.#folder = given.folder;
@@ -59,6 +70,10 @@ export class Choices {
   get preference(): Preference {
     return this.#preference ?? this.usualPreference;
   }
+  /** How much the model works on each answer. Undefined: nobody has said it here, and the profile of the model decides. */
+  get effort(): Effort | undefined {
+    return this.#effort;
+  }
   get mode(): Mode {
     const before = this.last?.contract.mode;
     return this.#mode ?? (before === undefined || before === "sandbox_eval" ? "ask" : before);
@@ -74,6 +89,10 @@ export class Choices {
 
   setPreference(word: string): void {
     this.#preference = preferenceIn(readArguments(run, ["--prefer", word, "x"]));
+  }
+
+  setEffort(level: Effort | undefined): void {
+    this.#effort = level;
   }
 
   setUntil(words: string): void {
@@ -107,10 +126,29 @@ export class Choices {
       ...(this.#model === undefined ? [] : ["--model", this.#model]),
       ...(this.#folder === undefined ? [] : ["--project", this.#folder]),
       ...(this.#preference === undefined ? [] : ["--prefer", this.#preference]),
+      ...(this.#effort === undefined ? [] : ["--effort", this.#effort]),
       ...this.#budget,
+      ...this.offServers.flatMap((name) => ["--without-server", name]),
       ...(this.until === null ? [] : [`--until=${this.until}`]),
+      ...(this.aim === null ? [] : [`--goal=${this.aim}`]),
+      ...(this.style === null ? [] : [`--style=${this.style}`]),
       ...(this.isBackground ? ["--detach"] : []),
     ];
+  }
+
+  /** The servers that the next tasks of this conversation leave out (`/mcp off`), in the order they were switched off. */
+  get offServers(): readonly string[] {
+    return [...this.#offServers];
+  }
+  /** Returns false when it was off already. */
+  offServer(name: string): boolean {
+    if (this.#offServers.has(name)) return false;
+    this.#offServers.add(name);
+    return true;
+  }
+  /** Returns false when it was on already. */
+  onServer(name: string): boolean {
+    return this.#offServers.delete(name);
   }
 
   #budgetGiven(words: readonly string[]): Given {

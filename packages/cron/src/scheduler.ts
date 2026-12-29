@@ -4,7 +4,7 @@
  */
 import type { ContractTypes } from "@harness/protocol";
 import { type Decision, decide, GRACE_MS, type MissedSummary, type PlannedJob } from "./decide.ts";
-import { Activity, type Outcome } from "./execution.ts";
+import { Activity, isReminder, type Outcome, reasonsFor } from "./execution.ts";
 import { codeOf, mayPass } from "./kernel.ts";
 import type { Notice, SchedulerOptions } from "./options.ts";
 import { PlanKeeper } from "./plan-again.ts";
@@ -61,9 +61,9 @@ const askedOf = (job: Job): number | null =>
 
 export class Scheduler {
   readonly #options: Required<
-    Omit<SchedulerOptions, "onNotice" | "answerOf" | "before" | "isToldElsewhere">
+    Omit<SchedulerOptions, "onNotice" | "answerOf" | "before" | "roomOfModel" | "isToldElsewhere">
   > &
-    Pick<SchedulerOptions, "answerOf" | "before" | "isToldElsewhere">;
+    Pick<SchedulerOptions, "answerOf" | "before" | "roomOfModel" | "isToldElsewhere">;
   readonly #notify: (notice: Notice) => void;
   readonly #messages: Messages;
   readonly #plans: PlanKeeper;
@@ -325,7 +325,7 @@ export class Scheduler {
       const held = this.#held.get(job.job_id);
       const isPatient = asked !== null || held?.moment !== planned;
       if (held !== undefined && !isPatient && this.#isTooLate(plan, held)) {
-        const waitsFor = await askRoom();
+        const waitsFor = await this.#roomFor(job, askRoom);
         if (waitsFor.length > 0) {
           const next = nextMoment(plan.trigger, plan.zone, held.moment);
           await skip("skipped_pressure", held.moment, next, { waits_for: [...waitsFor] });
@@ -360,6 +360,15 @@ export class Scheduler {
     return planned;
   }
 
+  /**
+   * Why a job has to wait now. A reminder starts no program and no model, so what is short on the machine does not hold it back: the person would
+   * hear of it too late, or never. What the person has closed while away stays closed for it too.
+   */
+  async #roomFor(job: Job, askRoom: () => Promise<readonly string[]>): Promise<readonly string[]> {
+    const { call, roomOfModel } = this.#options;
+    return await reasonsFor(call, job, await askRoom(), roomOfModel);
+  }
+
   /** Begins a run when it has a place and the machine has room. Without them it waits, and `moment` says what waits. */
   async #begin(
     job: Job,
@@ -368,7 +377,8 @@ export class Scheduler {
     decideIt: () => Promise<Execution>,
   ): Promise<boolean> {
     const { atOnce, clock } = this.#options;
-    const waitsFor = this.#active.size >= atOnce ? ["slot"] : await askRoom();
+    const isFull = this.#active.size >= atOnce && !(await isReminder(this.#options.call, job));
+    const waitsFor = isFull ? ["slot"] : await this.#roomFor(job, askRoom);
     if (waitsFor.length > 0) {
       const held = this.#held.get(job.job_id);
       const why = waitsFor[0] === "slot" ? "slot" : "room";

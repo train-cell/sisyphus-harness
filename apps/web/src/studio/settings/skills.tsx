@@ -6,12 +6,13 @@ import type { SiteSkill, SiteSkills } from "@harness/bff/wire";
 import { useState } from "react";
 import { useChange } from "../../api/change.ts";
 import { useRead } from "../../api/read.ts";
+import { useSigned } from "../../api/session.ts";
 import type { PageProps } from "../../app/page-entry.ts";
 import { ConsequenceButton } from "../../ui/consequence.tsx";
 import { useFormat } from "../../ui/format.ts";
 import { Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
-import { Fact, Facts, LinkButton, State } from "../../ui/parts.tsx";
+import { CommandLine, Fact, Facts, LinkButton, State } from "../../ui/parts.tsx";
 import { exposed, exposedName } from "../../ui/text.ts";
 import { useSettingsWords } from "./words.ts";
 
@@ -38,6 +39,7 @@ function Shelf({ view }: { view: SiteSkills }) {
   const away = new Set(view.away);
   const inUse = view.skills.filter((skill) => !away.has(skill.skill));
   const format = useFormat();
+  const { command } = useSigned();
   const { tokens, counted_with } = view.listing;
   const isEstimate = counted_with === "" || counted_with === NO_TOKENIZER;
   return (
@@ -54,6 +56,12 @@ function Shelf({ view }: { view: SiteSkills }) {
               <SkillRow key={skill.skill} skill={skill} tell={tell} />
             ))}
           </ul>
+        )}
+        {!view.counts_use && inUse.length > 0 && (
+          <>
+            <p className="text-secondary">{words.skills.countsAbout}</p>
+            <CommandLine>{`${command} flags set evolve.observe on`}</CommandLine>
+          </>
         )}
       </Part>
       {view.away.length > 0 && (
@@ -109,6 +117,7 @@ function Shelf({ view }: { view: SiteSkills }) {
 /** One skill with its facts and the two decisions a person can make about it. Each decision asks first and says how it went. */
 function SkillRow({ skill, tell }: { skill: SiteSkill; tell: (text: string) => void }) {
   const words = useSettingsWords();
+  const format = useFormat();
   const path = `/skills/${encodeURIComponent(skill.skill)}`;
   const name = exposedName(skill.name);
   const pin = useChange<Empty, unknown>({
@@ -124,6 +133,12 @@ function SkillRow({ skill, tell }: { skill: SiteSkill; tell: (text: string) => v
   });
   const origin = words.skills.sources[skill.source] ?? exposed(skill.source);
   const stateText = words.skills.states[skill.state] ?? exposed(skill.state);
+  const { uses, last_used_utc } = skill;
+  const used =
+    last_used_utc === null
+      ? words.skills.neverUsed
+      : words.skills.lastUsed(format.time(last_used_utc), uses ?? 0);
+  const use = uses === null ? words.skills.notCounted : used;
   return (
     <li className="space-y-3 rounded-md border border-subtle p-3">
       <p className="font-semibold">{name}</p>
@@ -147,7 +162,7 @@ function SkillRow({ skill, tell }: { skill: SiteSkill; tell: (text: string) => v
             <span className="block text-secondary">{words.skills.onlyByName}</span>
           )}
         </Fact>
-        <Fact name={words.skills.used}>{words.skills.notMeasured}</Fact>
+        <Fact name={words.skills.used}>{use}</Fact>
       </Facts>
       <div className="flex flex-wrap items-start gap-3">
         <ConsequenceButton

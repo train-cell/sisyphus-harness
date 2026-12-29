@@ -40,15 +40,26 @@ const inboxOf = (at: Place) => ({ inbox: at.messages.inboxOf(at.runId) });
 /** What nobody has read yet. */
 const waiting = async (at: Place) => (await at.messages.waiting()).map((message) => message.text);
 
+/** One message as the wire carries it. The newer form of OpenAI calls the list `input`, its texts `input_text`, and has items without a role in it. */
+interface OnTheWire {
+  readonly role?: string;
+  readonly content?: string | readonly { readonly type: string; readonly text?: string }[];
+}
+
 /** The words of a user in a request body, without what else the wire carries. */
 function told(body: string | undefined): string[] {
-  const { messages } = JSON.parse(body ?? "{}") as { messages: Message[] };
-  return messages
+  const { messages, input } = JSON.parse(body ?? "{}") as {
+    messages?: OnTheWire[];
+    input?: OnTheWire[];
+  };
+  return (messages ?? input ?? [])
     .filter(({ role }) => role === "user")
-    .flatMap(({ content }) =>
+    .flatMap(({ content = [] }) =>
       typeof content === "string"
         ? [content]
-        : content.flatMap((part) => (part.type === "text" ? [part.text] : [])),
+        : content.flatMap(({ type, text }) =>
+            /^(?:input_)?text$/u.test(type) ? [text ?? ""] : [],
+          ),
     );
 }
 

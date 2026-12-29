@@ -1,0 +1,272 @@
+//! Go. All files of a folder are one package, and a type does not say which interfaces it fits.
+
+use super::{Reader, is_word};
+use crate::facts::{GapKind, Kind, Language, Via};
+use crate::index::Package;
+use crate::names::is_self;
+use crate::rules::Rules;
+use tree_sitter::Node;
+
+pub(crate) const RULES: Rules = Rules {
+    language: Language::Go,
+    sample: &[
+        (
+            "a/a.go",
+            "package a\n\nfunc Alpha(x int) int {\n\treturn x + 1\n}\n\nfunc Eta() {}\n\nfunc Theta() {}\n\ntype Omega struct{}\n\nfunc (o Omega) Theta() {}\n",
+        ),
+        (
+            "b/b.go",
+            "package b\n\nimport \"example.com/bank/a\"\n\nfunc Beta() int {\n\tmuch := a.Alpha(1)\n\treturn much\n}\n\nfunc Iota() func() {\n\treturn a.Eta\n}\n\nfunc Kappa(a a.Omega) {\n\ta.Theta()\n}\n",
+        ),
+        (
+            "b/b_test.go",
+            "package b\n\nimport \"testing\"\n\nfunc Test_gamma(t *testing.T) {\n\tif Beta() != 2 {\n\t\tt.Fail()\n\t}\n}\n",
+        ),
+        ("go.mod", "module example.com/bank\n\ngo 1.26\n"),
+    ],
+    at_run_time: "\nfunc Nu(name string) { reflect.ValueOf(a.Omega{}).MethodByName(name).Call(nil) }\n",
+    endings: &["go"],
+    // Assembler, and templates, which call methods by their names.
+    inside: &["s", "tmpl", "gotmpl", "gohtml"],
+    grammar: |_| tree_sitter_go::LANGUAGE,
+    enter,
+    manifests: &[("go.mod", module), ("go.work", module)],
+    module: |resolver, at, module| resolver.go(at, module),
+    is_foreign: |resolver, at, module, _| resolver.is_foreign_go(at, module),
+    values: &[],
+    is_folder_whole: true,
+    reaches: None,
+    constructors: &[],
+    // Code from outside can ask for each method with a large first letter: by an interface, by its name as a text, or for all of them.
+    is_special: |name| name.starts_with(char::is_uppercase),
+    calls_from_above: false,
+};
+
+/// The name of the module, and the folders that stand in for others: `replace other v1.0.0 => ./folder`, alone or in brackets.
+fn module(text: &str) -> Package {
+    let mut done = Package::default();
+    for line in text.lines().filter_map(|line| line.split("//").next()) {
+        let words = line.split_whitespace().filter(|word| *word != "replace");
+        let words: Vec<&str> = words.map(|word| word.trim_matches(['"', '`'])).collect();
+        match words[..] {
+            // The brackets can stand here too, and the name in a line below.
+            ["module", own] | [own]
+                if done.name.is_empty() && own.starts_with(char::is_alphanumeric) =>
+            {
+                own.clone_into(&mut done.name);
+            }
+            [old, "=>", new] | [old, _, "=>", new] if new.starts_with('.') => {
+                done.entries.insert(old.to_owned(), new.to_owned());
+            }
+            _ => {}
+        }
+    }
+    done
+}
+
+fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
+    match node.kind() {
+        "import_spec" => import(reader, node),
+        "comment" => {
+            // The function has another name for the linker, or for C.
+            let text = reader.text(node);
+            let marks = ["//go:linkname ", "//go:wasmexport ", "//export "];
+            if marks.iter().any(|mark| text.starts_with(mark)) {
+                reader.gap(GapKind::DynamicCall, node);
+            }
+        }
+        "function_declaration" => {
+            let name = reader.field(node, "name").unwrap_or_default();
+            let container = reader.container();
+            let kind = if is_test(reader.path, name) {
+                Kind::Test
+            } else {
+                Kind::Function
+            };
+            let own = reader.define(node, name, kind, container, true);
+            if ["init", "main"].contains(&name) {
+                reader.facts.given.push((own, "go".to_owned()));
+            }
+        }
+        "method_declaration" => {
+            let taken = node
+                .child_by_field_name("receiver")
+                .and_then(|all| all.named_child(0));
+            let part = |name: &str| taken.and_then(|taken| reader.field(taken, name));
+            let holder = bare(part("type").unwrap_or_default());
+            let holder = holder.split('[').next().unwrap_or(holder).to_owned();
+            reader.own = part("name").unwrap_or_default();
+            let name = reader.field(node, "name").unwrap_or_default();
+            reader.define(node, name, Kind::Method, holder, true);
+        }
+        "method_elem" => {
+            let name = reader.field(node, "name").unwrap_or_default();
+            let container = reader.container();
+            let own = reader.define(node, name, Kind::Method, container.clone(), true);
+            reader.facts.given.push((own, container));
+        }
+        "type_spec" | "type_alias" => {
+            let name = reader.field(node, "name").unwrap_or_default();
+            let made_of = node.child_by_field_name("type");
+            let is_struct = made_of.is_some_and(|made_of| made_of.kind() == "struct_type");
+            let kind = if is_struct { Kind::Class } else { Kind::Type };
+            let container = reader.container();
+            let own = reader.define(node, name, kind, container, true);
+            if let Some(made_of) = made_of.filter(|_| node.kind() == "type_alias") {
+                reader.base(own, made_of);
+            }
+        }
+        // A type without a name in another one: its methods are methods of both.
+        "field_declaration" | "type_elem" => {
+            let within = reader.scopes.last().map(|scope| scope.symbol);
+            let is_type = reader
+                .within()
+                .is_some_and(|own| matches!(own.kind, Kind::Class | Kind::Type));
+            if let (Some(own), Some(base), None) = (
+                within,
+                node.named_child(0),
+                node.child_by_field_name("name"),
+            ) && is_type
+            {
+                reader.base(own, base);
+            }
+        }
+        "const_spec" | "var_spec" => {
+            names(reader, node, "name");
+            if reader.scopes.is_empty() {
+                let mut cursor = node.walk();
+                let all = node.children_by_field_name("name", &mut cursor);
+                // The signs between the names stand in the same field.
+                for (nth, name) in all.filter(Node::is_named).enumerate() {
+                    let text = reader.text(name);
+                    // What stands behind them belongs to the first one.
+                    reader.define(node, text, Kind::Variable, String::new(), nth == 0);
+                }
+            }
+        }
+        "short_var_declaration" | "range_clause" | "receive_statement" if makes(node) => {
+            names(reader, node, "left");
+        }
+        // One for several values is none of them: it has no method, and no name stands behind it.
+        "parameter_declaration" => {
+            let own = reader.own;
+            names(reader, node, "name");
+            // The receiver is one of them, and only a function inside of the method can hide it.
+            if reader
+                .above(1)
+                .is_some_and(|of| of.kind() != "func_literal")
+            {
+                reader.own = own;
+            }
+        }
+        "type_switch_statement" => names(reader, node, "alias"),
+        "call_expression" => by_text(reader, node),
+        "selector_expression" => selected(reader, node, "operand", "field"),
+        "qualified_type" => selected(reader, node, "package", "name"),
+        "identifier" | "type_identifier" if reader.part != "name" && !is_new(reader) => {
+            reader.uses(node, reader.text(node), "", reader.is_called());
+        }
+        _ => {}
+    }
+    true
+}
+
+/// `TestX`, `Test_x` and `Test`, and no `Testing`.
+fn is_test(path: &str, name: &str) -> bool {
+    let kinds = ["Test", "Benchmark", "Fuzz", "Example"];
+    let mut rest = kinds.iter().filter_map(|kind| name.strip_prefix(kind));
+    path.ends_with("_test.go") && rest.any(|rest| !rest.starts_with(char::is_lowercase))
+}
+
+fn import(reader: &mut Reader<'_>, node: Node<'_>) {
+    let path = reader.field(node, "path").unwrap_or_default();
+    let path = path.trim_matches(['"', '`']);
+    match reader.field(node, "name") {
+        Some(".") => reader.import("*", "*", path),
+        Some(name) => reader.import(name, "", path),
+        None => {
+            // The package says its name itself. As a rule it is that of its folder, before `/v2` and `.v3`.
+            let is_version = |part: &&str| {
+                part.strip_prefix('v').is_some_and(|rest| {
+                    !rest.is_empty() && rest.chars().all(|one| one.is_ascii_digit())
+                })
+            };
+            let last = path
+                .rsplit('/')
+                .find(|part| !is_version(part))
+                .unwrap_or(path);
+            let last = last
+                .rsplit_once('.')
+                .filter(|(_, end)| is_version(end))
+                .map_or(last, |(name, _)| name);
+            reader.import(if is_word(last) { last } else { "" }, "", path);
+        }
+    }
+}
+
+/// `:=` makes names, and `=` writes old ones.
+fn makes(node: Node<'_>) -> bool {
+    node.children(&mut node.walk())
+        .any(|part| part.kind() == ":=")
+}
+
+/// True for a name on the left side of `:=`.
+fn is_new(reader: &Reader<'_>) -> bool {
+    let (list, around) = (reader.above(0), reader.above(1));
+    around.is_some_and(|around| around.child_by_field_name("left") == list && makes(around))
+}
+
+/// Keeps the names that a declaration makes. One of them can hide the value to which the method belongs.
+fn names<'a>(reader: &mut Reader<'a>, node: Node<'a>, field: &str) {
+    let mut cursor = node.walk();
+    for part in node.children_by_field_name(field, &mut cursor) {
+        for text in reader.text(part).split(',').map(str::trim) {
+            if text == reader.own {
+                reader.own = "";
+            }
+            reader.facts.locals.insert(text.to_owned());
+        }
+    }
+}
+
+/// `(*Money)` and `&money` are Money and money.
+fn bare(text: &str) -> &str {
+    text.trim_start_matches(['(', '*', '&', ' '])
+        .trim_end_matches([')', ' '])
+}
+
+/// `before.name`. Nothing stands before it only where the file is broken, and that leaves a gap.
+fn selected<'a>(reader: &mut Reader<'a>, node: Node<'a>, before: &str, name: &str) {
+    let before = bare(reader.field(node, before).unwrap_or_default());
+    let name = reader.field(node, name).unwrap_or_default();
+    let before = match before {
+        own if own == reader.own => "self",
+        // Here it is a name like any other.
+        other if is_self(other) => "?",
+        other => other,
+    };
+    reader.uses(node, name, before, reader.is_called());
+}
+
+/// `value.MethodByName("Run")`, `plugin.Lookup("Run")`: here a text says what is called. A template and `Method(0)` need no word: they find
+/// only what everybody outside can ask for.
+fn by_text<'a>(reader: &mut Reader<'a>, node: Node<'a>) {
+    let mut imports = reader.facts.imports.iter();
+    let callee = node.child_by_field_name("function");
+    let method = callee.and_then(|callee| reader.field(callee, "field"));
+    let is_open = match method.unwrap_or_default() {
+        "MethodByName" | "FieldByName" => true,
+        "Lookup" => imports.any(|import| import.module == "plugin"),
+        _ => return,
+    };
+    let first = node
+        .child_by_field_name("arguments")
+        .and_then(|all| all.named_child(0));
+    let text = first.filter(|first| first.kind().ends_with("string_literal"));
+    let text = text.map(|first| reader.text(first).trim_matches(['"', '`']));
+    match text.filter(|text| is_word(text)) {
+        Some(text) => reader.uses_via(Via::Name, node, text, "?", true),
+        None if is_open => reader.gap(GapKind::DynamicCall, node),
+        None => {}
+    }
+}

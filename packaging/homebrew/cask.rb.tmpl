@@ -1,0 +1,24 @@
+# Written by packaging/release.py from the image of this release. Its address and digest are the
+# image's own. The release checks this file and never installs it with Homebrew.
+cask "@TOKEN@" do
+  version "@VERSION@"
+  sha256 "@SHA256@"
+
+  url "@URL@"
+  name "@NAME@"
+  desc "Window and menu bar for a harness that runs on this computer"
+  homepage "@HOMEPAGE@"
+
+  depends_on arch: :arm64
+  depends_on macos: ">= :ventura"
+
+  app "@NAME@.app"
+
+  uninstall quit: "@BUNDLE_ID@"
+
+  caveats <<~TEXT
+    The app starts the program of this computer, and brings none: the one in ~/@HOME_DIR@/program, else the one of the
+    formula @COMMAND@ beside this cask. Install one of them first: the page of the release says how.
+    Your data in ~/@HOME_DIR@ stays when you remove the app.
+  TEXT
+end

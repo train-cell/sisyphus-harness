@@ -1,0 +1,558 @@
+/* The phone's own look: the colours and type of plan Appendix D, in one file that needs nothing of the Studio. */
+:root {
+  color-scheme: dark light;
+  --bg-canvas: #0c0d10;
+  --bg-surface: #14161b;
+  --bg-elevated: #1c1f26;
+  --border-subtle: #262a34;
+  --border-strong: #373c4a;
+  --text-primary: #eceef2;
+  --border-control: #7b8292;
+  --text-secondary: #b4b9c3;
+  --text-muted: #9a9fab;
+  --text-on-amber: #0c0d10;
+  --accent-amber: #e5a03b;
+  --accent-amber-hover: #f2b452;
+  --accent-amber-soft: rgba(229, 160, 59, 0.14);
+  --status-pass: #3fb97c;
+  --status-warn: #e5a03b;
+  --status-fail: #f57b7b;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg-canvas: #f7f5f0;
+    --bg-surface: #ffffff;
+    --bg-elevated: #f0ece3;
+    --border-subtle: #e2ddd2;
+    --border-strong: #cbc3b4;
+    --text-primary: #17191f;
+    --text-secondary: #4e5463;
+    --border-control: #827765;
+    --text-muted: #5c6270;
+    --text-on-amber: #ffffff;
+    --accent-amber: #875009;
+    --accent-amber-hover: #713f07;
+    --accent-amber-soft: rgba(135, 80, 9, 0.12);
+    --status-pass: #11673c;
+    --status-warn: #875009;
+    --status-fail: #ab3030;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  /* Text grows with the system setting, and the layout grows with the text: nothing here has a fixed height for words. */
+  font-size: 1rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+body {
+  min-height: 100dvh;
+}
+
+/* What is brought into view, by the page or by the keys of a person, ends above the tabs, with some room between the two. */
+html {
+  scroll-padding-bottom: calc(var(--tabs, 0px) + 1.5rem);
+}
+
+/* What lies under a sheet stays where it is. */
+html.has-sheet {
+  overflow: hidden;
+}
+
+h2,
+h3,
+h4 {
+  margin: 0;
+  line-height: 1.3;
+}
+
+h2 {
+  font-size: 1.25rem;
+}
+
+h3 {
+  font-size: 1rem;
+}
+
+h4 {
+  font-size: 0.95rem;
+}
+
+p {
+  margin: 0;
+}
+
+dl {
+  margin: 0;
+  display: grid;
+  gap: 0.15rem;
+}
+
+dt {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+dd {
+  margin: 0 0 0.5rem;
+}
+
+/* Every control is at least 44 by 44 CSS pixels, so a thumb can reach it. */
+button,
+input,
+textarea,
+select,
+a {
+  min-height: 44px;
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  /* A button is as wide as its longest word. Everywhere else a long path may break where it must, or it makes the page wider than the phone. */
+  overflow-wrap: break-word;
+  border: 1px solid var(--border-control);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  /* Larger text gets the room, and not the edges beside it: a word of a button is never cut in two. */
+  padding: 0.5rem 14px;
+  touch-action: manipulation;
+}
+
+/* What opens in its place: as high as every other control. */
+summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+button:disabled,
+button[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+button.primary {
+  align-self: stretch;
+  background: var(--accent-amber);
+  color: var(--text-on-amber);
+  border-color: var(--accent-amber);
+  font-weight: 600;
+}
+
+input,
+textarea {
+  width: 100%;
+  border: 1px solid var(--border-control);
+  border-radius: 10px;
+  background: var(--bg-surface);
+  padding: 0.6rem 12px;
+}
+
+textarea {
+  min-height: 6rem;
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent-amber);
+  outline-offset: 2px;
+}
+
+.shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+}
+
+/* The keyboard of the phone lies over the page (keyboard.ts). The page ends above it, and the tabs make room for the field. */
+.has-keyboard .shell {
+  padding-bottom: var(--keyboard, 0);
+}
+
+/* A state: its sign, then its words. */
+.state {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+}
+
+.icon {
+  flex: none;
+  width: 1.15em;
+  height: 1.15em;
+  margin-top: 0.18em;
+}
+
+button .icon {
+  margin-top: 0;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.plain {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+/* One line that opens something: its words begin where the text of the page begins. */
+.line {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.1rem 0.6rem;
+  text-align: start;
+  justify-content: flex-start;
+}
+
+details[open] > summary .icon,
+.line[aria-expanded="true"] .icon {
+  transform: rotate(90deg);
+}
+
+.line[aria-pressed="true"] {
+  border-color: var(--accent-amber);
+  background: var(--accent-amber-soft);
+}
+
+/* The pictures that go along with a message: each with its look, its size and a way to take it out. */
+.pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pictures > li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding-left: 0.4rem;
+}
+.pictures canvas {
+  height: 44px;
+  max-width: 6rem;
+  object-fit: contain;
+  border-radius: 6px;
+}
+.card.is-over {
+  border-color: var(--accent-amber);
+}
+
+.plain > li + li {
+  margin-top: 0.4rem;
+}
+
+.turn.mine {
+  border-inline-start: 3px solid var(--accent-amber);
+  padding-inline-start: 0.6rem;
+}
+
+.said {
+  white-space: pre-wrap;
+}
+
+.code {
+  font-family: var(--font-mono);
+}
+
+.added {
+  color: var(--status-pass);
+}
+
+.removed {
+  color: var(--status-fail);
+}
+
+.to-newest {
+  position: sticky;
+  bottom: calc(var(--tabs, 5rem) + 0.5rem);
+  align-self: center;
+}
+
+.voice {
+  align-items: stretch;
+  text-align: center;
+}
+
+.wave {
+  width: 100%;
+  height: 3rem;
+  fill: var(--accent-amber);
+}
+
+/* The one main action of the voice tab, for the thumb. Holding it selects no text and opens no menu. */
+.talk {
+  align-self: stretch;
+  min-height: 7rem;
+  font-size: 1.15rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.talk.is-on {
+  background: var(--accent-amber);
+  color: var(--text-on-amber);
+  border-color: var(--accent-amber);
+}
+
+.sheet-head {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0;
+  background: var(--bg-canvas);
+  /* Large text puts the button under the title. It tears no word of it. */
+  flex-wrap: wrap;
+  overflow-wrap: normal;
+}
+
+/* The place of what the page says about a press. While it has no words it takes no room. */
+.told:empty {
+  position: absolute;
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.75rem 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.top h1 {
+  font-size: 1.125rem;
+  margin: 0;
+}
+
+.body {
+  flex: 1;
+  padding: 1rem 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  max-width: 40rem;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.tabs {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-subtle);
+  padding-bottom: calc(0.25rem + env(safe-area-inset-bottom));
+}
+
+/* A label stays on one line: a word is never cut to fit, so the tabs share the width by the length of their labels. */
+.tabs button {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1rem;
+  border: none;
+  background: transparent;
+  font-size: 0.85rem;
+  padding-inline: 0.25rem;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.tabs button[aria-current="page"] {
+  background: var(--accent-amber-soft);
+  color: var(--accent-amber);
+  font-weight: 600;
+}
+
+fieldset.card {
+  margin: 0;
+  min-width: 0;
+}
+
+.card {
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--bg-surface);
+  padding: 0.9rem 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.note {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.warn {
+  color: var(--status-warn);
+  margin: 0;
+}
+
+.fail {
+  color: var(--status-fail);
+  margin: 0;
+}
+
+.ok {
+  color: var(--status-pass);
+  margin: 0;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.row > * {
+  flex: 1 1 8rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+/* The button for a picture stands beside the label, because a row below the field can lie under the tabs of a short screen. The keys come to the
+   field first. */
+.with-choice {
+  flex-flow: row wrap;
+  align-items: center;
+}
+.with-choice > label {
+  flex: 1 1 auto;
+}
+.with-choice > textarea {
+  order: 1;
+  flex: 1 1 100%;
+}
+
+.help {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  margin: 0;
+}
+
+pre.details {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 0.6rem;
+  white-space: pre-wrap;
+}
+
+/* One turn of the conversation: who spoke, then what was said. */
+.turn {
+  border-top: 1px solid var(--border-subtle);
+  padding: 0.6rem 0;
+  overflow-wrap: anywhere;
+}
+
+.label {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+/* The full text of a long turn, read on a whole screen. */
+.sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  overflow: auto;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  padding: calc(0.5rem + env(safe-area-inset-top)) calc(1rem + env(safe-area-inset-right))
+    calc(1rem + env(safe-area-inset-bottom)) calc(1rem + env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+/* Words that only a screen reader hears. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* The rule is important: a rule of a class of the page would otherwise keep its own motion, since the universal selector is weakest. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: the rule must win over the motion of any class of the page */
+    animation-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the rule must win over the motion of any class of the page */
+    animation-iteration-count: 1 !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the rule must win over the motion of any class of the page */
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.has-keyboard .tabs {
+  display: none;
+}
+
+.voice .note,
+.voice .state {
+  text-align: start;
+}

@@ -25,7 +25,7 @@ from harness_evolve.economics.amounts import (
     lower_quartile,
 )
 from harness_evolve.observe.cases import FAILURE, Case
-from harness_evolve.observe.diagnose import MODEL_LIMIT
+from harness_evolve.observe.diagnose import MODEL_LIMIT, unread_in
 
 SAFETY: Final = "safety"
 CORRECTNESS: Final = "correctness"
@@ -150,8 +150,9 @@ _UNKNOWN: Final = {
 
 def lane_of(case: Case) -> str:
     """A task that ended wrong is a matter of correctness. A model that runs into a limit has only
-    worked for nothing."""
-    return CORRECTNESS if case.kind == FAILURE and case.cause != MODEL_LIMIT else SAVING
+    worked for nothing. And who changes code that nobody can read does not know what it breaks."""
+    is_wrong = case.kind == FAILURE and case.cause != MODEL_LIMIT
+    return CORRECTNESS if is_wrong or unread_in(case.at) is not None else SAVING
 
 
 def saving_of(case: Case) -> Amount:

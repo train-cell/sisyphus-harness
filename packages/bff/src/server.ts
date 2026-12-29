@@ -6,25 +6,29 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { createServer as createHttpsServer, type Server as HttpsServer } from "node:https";
 import type { AddressInfo } from "node:net";
 import { getRequestListener } from "@hono/node-server";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { Cleaner } from "./clean.ts";
 import { Commands } from "./commands.ts";
 import { type ApiError, apiErrorOf, notFound } from "./errors.ts";
 import { type Address, addressOf, check, httpsAddressOf } from "./guard.ts";
+import { InTurn } from "./in-turn.ts";
 import { Limits } from "./limits.ts";
 import { Metrics } from "./metrics.ts";
-import { FRAME_HEADERS, fileFor, HEADERS, type Page } from "./page.ts";
+import { FRAME_HEADERS, fileFor, HEADERS, isPhonePath, type Page, PHONE_HEADERS } from "./page.ts";
 import { lookingAtDevices } from "./paired.ts";
 import { Pairings } from "./pairing.ts";
 import type { Ports } from "./ports.ts";
 import { PREVIEW_PATH, Previews } from "./preview/previews.ts";
 import { approvalRoutes } from "./routes/approvals.ts";
 import { authRoutes } from "./routes/auth.ts";
+import { channelRoutes } from "./routes/channels.ts";
 import { cronRoutes } from "./routes/cron.ts";
 import { deviceRoutes } from "./routes/devices.ts";
 import { evolveRoutes } from "./routes/evolve.ts";
 import { fileRoutes } from "./routes/files.ts";
 import { firstRoutes } from "./routes/first.ts";
+import { phoneRoutes } from "./routes/phone.ts";
+import { pictureRoutes } from "./routes/pictures.ts";
 import { previewRoutes } from "./routes/previews.ts";
 import { providerRoutes } from "./routes/providers.ts";
 import { runRoutes } from "./routes/runs.ts";
@@ -33,7 +37,15 @@ import { setupRoutes } from "./routes/setup.ts";
 import { snapshotRoutes } from "./routes/snapshots.ts";
 import { surfaceRoutes } from "./routes/surfaces.ts";
 import { systemRoutes } from "./routes/system.ts";
-import { type App, checkCoverage, refuse, type Server, unavailable } from "./routes/web.ts";
+import { takeBackRoutes } from "./routes/take-back.ts";
+import {
+  type App,
+  checkCoverage,
+  refuse,
+  type Server,
+  servedHere,
+  unavailable,
+} from "./routes/web.ts";
 import { type Grant, KernelLine, Sessions } from "./sessions.ts";
 import type { FollowRequest } from "./stream/follow.ts";
 import { Places } from "./stream/places.ts";
@@ -109,6 +121,7 @@ export async function startWeb(options: WebOptions): Promise<WebServer> {
     cleaner,
     sessions,
     commands: new Commands(),
+    awayTurns: new InTurn(),
     places,
     now,
     onSignIn,
@@ -119,10 +132,14 @@ export async function startWeb(options: WebOptions): Promise<WebServer> {
     ...(aliveMs === undefined ? {} : { aliveMs }),
   };
   let address: Address = addressOf(0);
+  let homeOrigin: string | null = null;
   let homeAddress: Address = addressOf(0);
+  // Known once that listener is open, and the pairing page says it to the owner only.
+  const homeOriginNow = () => homeOrigin;
   const app = appOf(
     {
       ...shared,
+      homeOrigin: homeOriginNow,
       cookie: () => `session_${address.host.split(":")[1]}`,
       home: false,
       secure: false,
@@ -157,6 +174,7 @@ export async function startWeb(options: WebOptions): Promise<WebServer> {
     const homeApp = appOf(
       {
         ...shared,
+        homeOrigin: homeOriginNow,
         cookie: () => `session_${homeAddress.host.split(":")[1]}`,
         home: true,
         secure: true,
@@ -218,7 +236,6 @@ export async function startWeb(options: WebOptions): Promise<WebServer> {
     throw error;
   }
   address = addressOf((server.address() as AddressInfo).port);
-  let homeOrigin: string | null = null;
   if (home !== undefined && homeServer !== null) {
     try {
       await new Promise<void>((done, fail) => {
@@ -251,17 +268,25 @@ function appOf(server: Server, page: Page): App {
     // The group of the row, never the path: a path can carry the ID of a run or of a file.
     server.metrics.request(rowOf(c.req.method, c.req.path)?.group ?? "other", c.res.status);
     const isPreview = c.req.path.startsWith(PREVIEW_PATH) && c.res.ok;
-    for (const [name, value] of Object.entries(isPreview ? FRAME_HEADERS : HEADERS))
-      c.res.headers.set(name, value);
+    const headers = isPreview ? FRAME_HEADERS : isPhonePath(c.req.path) ? PHONE_HEADERS : HEADERS;
+    for (const [name, value] of Object.entries(headers)) c.res.headers.set(name, value);
     if (c.req.path.startsWith("/api/")) c.res.headers.set("Cache-Control", "no-store");
   });
   // A static path that answers unavailable comes before every route with a name in it, because the first route that fits answers.
   for (const entry of TABLE)
     if (entry.missing !== null && !entry.path.includes(":"))
       unavailable(app, server, entry, entry.missing);
+  // A static path that this listener does not serve is not found here, before a route with a name in it takes it: the home listener
+  // must not hand `/api/v1/sessions/search` to the row of `/api/v1/sessions/:id` with `search` as its ID.
+  for (const entry of TABLE)
+    if (!servedHere(server, entry) && !entry.path.includes(":"))
+      app.on(entry.method, entry.path, () => {
+        throw notFound();
+      });
   authRoutes(app, server);
   runRoutes(app, server);
   evolveRoutes(app, server);
+  takeBackRoutes(app, server);
   setupRoutes(app, server);
   firstRoutes(app, server);
   surfaceRoutes(app, server);
@@ -273,6 +298,9 @@ function appOf(server: Server, page: Page): App {
   previewRoutes(app, server, page, new Previews(server.now));
   systemRoutes(app, server);
   cronRoutes(app, server);
+  phoneRoutes(app, server);
+  pictureRoutes(app, server);
+  channelRoutes(app, server);
   providerRoutes(app, server);
   // Every other row of the table answers with its reason, and never with an empty success.
   // A static path has to come before a path with a name in it, because the first route that fits answers.
@@ -285,24 +313,39 @@ function appOf(server: Server, page: Page): App {
   app.all("/api/*", () => {
     throw notFound();
   });
-  // The page is served on the local listener only. The home-network one answers the mobile routes and nothing else.
-  if (!server.home)
-    app.get("*", (c) => {
-      const file = fileFor(page, c.req.path);
-      if (file === null) return c.text("There is no such page here.", 404);
-      if (c.req.header("if-none-match") === file.etag) return c.body(null, 304);
-      return c.body(new Uint8Array(file.bytes), 200, {
-        "Content-Type": file.type,
-        ETag: file.etag,
-        "Cache-Control": file.isFixed ? "public, max-age=31536000, immutable" : "no-cache",
-      });
+  // This computer serves the whole page. The home-network listener serves the phone's page and its files, and nothing else.
+  app.get("*", (c) => {
+    const isElsewhere = server.home && !isPhonePath(c.req.path);
+    const file = isElsewhere ? null : fileFor(page, c.req.path);
+    if (file === null) return noPage(c, server.home ? "/m/" : "/");
+    if (c.req.header("if-none-match") === file.etag) return c.body(null, 304);
+    return c.body(new Uint8Array(file.bytes), 200, {
+      "Content-Type": file.type,
+      ETag: file.etag,
+      "Cache-Control": file.isFixed ? "public, max-age=31536000, immutable" : "no-cache",
     });
+  });
   app.onError((error, c) => {
     server.metrics.refused(apiErrorOf(error).code);
     return refuse(c, error);
   });
   app.notFound((c) => refuse(c, notFound()));
   return app;
+}
+
+/** What a person sees at an address that is no page. The page of the program is not here, so the browser says in which language. */
+function noPage(c: Context, start: string): Response {
+  if (!(c.req.header("accept") ?? "").includes("text/html"))
+    return c.text("There is no such page here.", 404);
+  const isGreek = /^\s*el\b/i.test(c.req.header("accept-language") ?? "");
+  const [language, said, back] = isGreek
+    ? ["el", "Εδώ δεν υπάρχει τέτοια σελίδα.", "Πήγαινε στην αρχή"]
+    : ["en", "There is no such page here.", "Go to the start"];
+  const head = `<meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${said}</title>`;
+  return c.html(
+    `<!doctype html><html lang="${language}"><head>${head}</head><body><h1>${said}</h1><p><a href="${start}">${back}</a></p></body></html>`,
+    404,
+  );
 }
 
 const paramsOf = (path: string): number =>

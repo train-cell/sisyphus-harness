@@ -26,6 +26,10 @@ MODEL_LIMIT: Final = "model_limit"
 CAPABILITY_GAP: Final = "capability_gap"
 UNKNOWN: Final = "unknown"
 
+# The index of the code reads no file of this language.
+UNREAD: Final = "ERR_CODE_LANGUAGE"
+_LANGUAGE: Final = "language:"
+
 # What a failed step says. The order of the causes is the order in which they are looked for: first
 # what no change of the harness should cure, then what lies nearest to the step.
 OF_A_STEP: Final[dict[str, frozenset[str]]] = {
@@ -40,28 +44,46 @@ OF_A_STEP: Final[dict[str, frozenset[str]]] = {
             *("ERR_HAS_SECRET", "ERR_NOTE_HIDDEN"),
             # The contract of the run does not allow a tool that is there.
             *("ERR_TOOL_UNAVAILABLE", "ERR_RING_TOO_LOW", "ERR_AWAY_REFUSED"),
+            # The person has switched this server off, or gives this model no pictures.
+            *("ERR_MCP_OFF", "ERR_PICTURE_UNSEEN"),
         }
     ),
     # A fault of the harness itself. It is told as `unknown`: a rule or a skill would only hide it.
     UNKNOWN: frozenset(
         {
             *("ERR_INTERNAL", "ERR_TOOL_HOST", "ERR_TOOL_PLAN", "ERR_GATE", "ERR_SCRIPT_SANDBOX"),
+            # The kernel keeps no question in the form in which a tool of ours has written it.
+            "ERR_CONTRACT_RULE",
             # The memory program did not understand what a tool of ours has asked it.
             *("ERR_SCHEMA_ENUM", "ERR_SCHEMA_REQUIRED", "ERR_SCHEMA_TYPE"),
             *("ERR_SCHEMA_UNKNOWN_FIELD", "ERR_LINE_TOO_LARGE", "ERR_TIME"),
         }
     ),
     WRONG_PROJECT: frozenset({"ERR_PATH_OUTSIDE"}),
-    CAPABILITY_GAP: frozenset({"ERR_TOOL_UNKNOWN", "ERR_CODE_SERVER_NONE", "ERR_FILE_BINARY"}),
+    CAPABILITY_GAP: frozenset(
+        {"ERR_TOOL_UNKNOWN", "ERR_CODE_SERVER_NONE", "ERR_FILE_BINARY", UNREAD}
+    ),
     WRONG_TOOL: frozenset(
         {
             *("ERR_TOOL_ARGUMENTS", "ERR_TOOL_INVALID", "ERR_TOOL_NOT_LOADED", "ERR_SCRIPT"),
             *("ERR_EDIT_INVALID", "ERR_EDIT_NO_CHANGE", "ERR_EDIT_NO_MATCH", "ERR_EDIT_OVERLAP"),
             *("ERR_LINE_MISSING", "ERR_STALE_ANCHOR", "ERR_STALE_BASE", "ERR_FILE_EXISTS"),
+            # It writes over a file of which it has seen a part only.
+            "ERR_PART_READ",
             *("ERR_PATH_KIND", "ERR_PATH_INVALID", "ERR_CODE_QUESTION"),
             *("ERR_LINK", "ERR_NOTE_MEMBER"),
+            # A server that is not there, or something that it does not offer.
+            *("ERR_MCP_UNKNOWN", "ERR_MCP_UNOFFERED"),
             # It reads a page before it has opened one, or names an address where no page goes.
             *("ERR_BROWSER_NO_PAGE", "ERR_BROWSER_ADDRESS"),
+            # The same for the tool `web`, or it searches where nobody has set up a service.
+            *("ERR_WEB_ADDRESS", "ERR_WEB_NO_SEARCH"),
+            # A commit in a form that the harness does not make, or with nothing in it.
+            "ERR_COMMIT_REFUSED",
+            # It has asked the person, or a stronger model, as often as one run may.
+            *("ERR_ASKED_ENOUGH", "ERR_ADVISED_ENOUGH"),
+            # Its words do not fit what a prepared question of a server wants.
+            "ERR_MCP_WORDS",
         }
     ),
     RETRIEVAL_FAILURE: frozenset(
@@ -71,6 +93,8 @@ OF_A_STEP: Final[dict[str, frozenset[str]]] = {
             *("ERR_CODE_SERVER_SLOW", "ERR_MEMORY_PROGRAM", "ERR_EMBEDDER", "ERR_SKILL_GONE"),
             # The memory program did not answer in time.
             "ERR_TIMEOUT",
+            # The program that reads documents did not start, or gave no answer.
+            "ERR_DOCUMENT_PROGRAM",
         }
     ),
 }
@@ -87,6 +111,8 @@ OF_AN_END: Final[dict[str, str]] = {
     "project_missing": MISSING_INPUT,
     "hook_denied": PERMISSION_DENIED,
     "provider_not_allowed": PERMISSION_DENIED,
+    # The rules or the person have refused one call after the other.
+    "calls_refused": PERMISSION_DENIED,
     # Nobody has said yes to the program of somebody else.
     "external_refused": PERMISSION_DENIED,
     "context_failed": CONTEXT_LOSS,
@@ -149,7 +175,9 @@ def diagnose(run: Run) -> Diagnosis:
                 is_own_fault = cause == UNKNOWN
                 return Diagnosis(cause, step.tool, step.code, is_own_fault=is_own_fault)
     if end == "check_failed":
-        failed = [check for check in run.checks if check.is_required and check.outcome == "failed"]
+        red = [check for check in run.checks if check.outcome == "failed"]
+        # One that had to pass says more than one that could have been left out.
+        failed = sorted(red, key=lambda check: not check.is_required)
         return Diagnosis(FAILED_VERIFICATION, failed[0].kind if failed else None, end)
     if run.refused_answers:
         most = max(run.refused_answers, key=lambda answer: answer.times)
@@ -176,6 +204,9 @@ def gap_in(step: Step, run: Run) -> str | None:
     """The signature of the ability that was missing, or None when this step shows no gap."""
     if step.code not in OF_A_STEP[CAPABILITY_GAP] or step.tool == "other":
         return None
+    if step.code == UNREAD:
+        # No name and no ending of a file is kept of a run, but the kind of its project is.
+        return f"{_LANGUAGE}{run.project_type or 'none'}"
     if step.code != "ERR_TOOL_UNKNOWN":
         return f"{step.tool}:{step.code}"
     there = {*AT_HAND, *(other.tool for other in run.steps if other.code is None)}
@@ -183,6 +214,12 @@ def gap_in(step: Step, run: Run) -> str | None:
     if _meaning(step.tool) in {_meaning(name) for name in there}:
         return None
     return f"tool:{step.tool}"
+
+
+def unread_in(gap: str | None) -> str | None:
+    """The kind of project whose language nobody reads. None for every other gap."""
+    is_one = gap is not None and gap.startswith(_LANGUAGE)
+    return gap.removeprefix(_LANGUAGE) if gap is not None and is_one else None
 
 
 def _meaning(name: str) -> tuple[str, ...]:

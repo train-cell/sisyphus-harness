@@ -6,6 +6,9 @@ process.env.PLAYWRIGHT_BROWSERS_PATH ??= fileURLToPath(
   new URL("../../.cache/playwright", import.meta.url),
 );
 
+/** As in `vitest.config.cts`: whatever is started without a word about its home finds none, and not that of the person. */
+process.env.APP_HOME = "/dev/null/this-test-has-named-no-home";
+
 export default defineConfig({
   testDir: "./e2e",
   outputDir: "../../.cache/check/playwright",

@@ -1,5 +1,5 @@
 /** Strangers' plugins: pinned, scanned, given no rights until the owner approves some, and never updated by themselves. */
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { canonicalSha256 } from "@harness/protocol";
 import { afterAll, describe, expect, it } from "vitest";
@@ -67,6 +67,47 @@ describe("strangers", () => {
         expect(codeOf(() => admitStranger(folder, { pin: wrong, origin: "human" }))).toBe(
           "ERR_DIGEST",
         );
+    }
+  });
+
+  it("what the letters of organ.json do not show is refused as the store would hold it: a key behind a quote, a sign as a number", () => {
+    for (const [purpose, code] of [
+      [`token = "${"k".repeat(24)}"`, "ERR_SECRET"],
+      ["Βοηθός\u202eανάποδα", "ERR_HIDDEN_CHARACTER"],
+    ] as const) {
+      const folder = goodSkill(projectFolder(), { purpose: "x" });
+      const organ = join(folder, "organ.json");
+      const written = JSON.stringify(purpose).replace("\u202e", "\\u202e");
+      const text = readFileSync(organ, "utf8").replace('"purpose": "x"', `"purpose": ${written}`);
+      writeFileSync(organ, text);
+      const pin = pinOf(folder);
+      expect(
+        codeOf(() => admitStranger(folder, { pin, origin: "human" })),
+        code,
+      ).toBe(code);
+    }
+  });
+
+  it("what a model would read of a tool is refused too: a sign as a number in its description, or in the name of an argument", () => {
+    const tool = {
+      ...{ name: "sum", description: "Adds.", reads_only: true },
+      input_schema: { type: "object", properties: { numbers: { type: "array" } } },
+    };
+    const text = JSON.stringify([tool]);
+    for (const [written, code] of [
+      [text, undefined],
+      [text.replace("Adds.", "Adds.\\u200b"), "ERR_HIDDEN_CHARACTER"],
+      [text.replace('"numbers"', '"numbers\\u202e"'), "ERR_HIDDEN_CHARACTER"],
+      // It is no list of tools, which the kit says.
+      ["[sum", undefined],
+    ] as const) {
+      const folder = goodSkill(projectFolder());
+      writeFileSync(join(folder, "tools.json"), written);
+      const pin = pinOf(folder);
+      expect(
+        codeOf(() => admitStranger(folder, { pin, origin: "human" })),
+        written,
+      ).toBe(code);
     }
   });
 

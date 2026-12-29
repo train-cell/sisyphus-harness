@@ -2,10 +2,11 @@
 
 The arena runs the same tasks through several arms (ways of running an agent) and records every
 attempt, so that a claim about one arm can be checked against the others. This guide covers the
-runner (M0.4). Statistics and comparisons across runs belong to M0.6.
+runner. How two arms are compared stands in [BENCHMARKS.md](../BENCHMARKS.md) and [PROMOTION.md](PROMOTION.md).
 
 ## Run it
 
+<!-- check: reason it runs models with a repeat count and a folder of arms; it costs time and money and is not run here -->
 ```bash
 .venv/bin/python -m harness_eval.arena run \
   --suite evals/dev \
@@ -41,7 +42,7 @@ Exit codes:
 | 2 | the run was refused; no arm was started. The reason is on standard error |
 | 130 | stopped by Ctrl-C, SIGTERM or SIGHUP; the arm was stopped too |
 
-After 1 and 130 the same command goes on where the run stopped, unless the run is marked invalid
+After exit 1 and exit 130 ([`exit.ts`](../../packages/cli/src/exit.ts)) the same command goes on where the run stopped, unless the run is marked invalid
 because its judge, its suite or its evidence was changed. Then only a new folder helps.
 
 ### Before the first attempt
@@ -114,7 +115,7 @@ processes. Its exit code counts only together with the receipt that says the sam
 Every attempt is kept. The reasons are the incidents, in the journal and in
 `evidence/<attempt>/incidents.json`; each begins with a stable `ERR_…` code.
 
-**One rule for a failed attempt and an incident** (decision D16). What the arm left behind is its
+**One rule for a failed attempt and an incident.** What the arm left behind is its
 own doing. These are failed attempts with a verdict, and never a reason to have none:
 
 - work that cannot be read as it was left (`ERR_WORKSPACE_UNREADABLE`): missing rights, a path that
@@ -154,7 +155,7 @@ When the machine gives up after the arm has started, the attempt is kept as `cra
 itself in that attempt counts first: an arm that left no process for anybody (`ERR_PROCESS_LIMIT`)
 or filled the disk (`ERR_DISK_LOW`) does not run again. Then `ps` cannot start either, so the runner
 asks the system itself who belongs to the arm, makes all of them stand still, and stops them. It filled the disk when more than 256 MiB
-lie in its own folders or become free with its end (files that it removed while they were open). A
+lie in its own folders or become free with its end (files that it removed while they were open; [source](../../python/harness_eval/arena/bounded.py)). A
 disk that is full for another reason is not its doing. The same rule tells whether judged code
 filled the disk of the grader (`ERR_JUDGED_DISK`).
 
@@ -166,6 +167,7 @@ kill switch and for the end of their time (`docs/guides/PROMOTION.md`).
 `crashed` until then, and the report says `"valid": false`. Repair the cause and grade the kept work
 again. The arm does not run again:
 
+<!-- check: reason it rewrites the grades of a run folder that must already exist -->
 ```bash
 .venv/bin/python -m harness_eval.arena regrade --suite evals/dev --out path/to/run-folder
 ```
@@ -173,7 +175,7 @@ again. The arm does not run again:
 ### The wall
 
 The grader runs the judged code behind a sandbox of the system and names it in its receipt as
-`isolation` (decision D15; `docs/guides/TASKS.md` says what each name means). The journal keeps it
+`isolation` (`docs/guides/TASKS.md` says what each name means). The journal keeps it
 with each attempt, `evidence/<attempt>/grader-stdout` holds the whole receipt, and `report.json`
 counts the names for each arm. `null` means that no judged code ran, for example because the work
 broke a rule that is checked first.
@@ -191,9 +193,10 @@ run without a wall (`REJECT_NO_WALL`); each attempt in `arena-runs.json` names i
 ### Limits
 
 The limits of a task file are wide enough for every arm. A comparison of cost needs more: its bounds
-hold only where no attempt uses more than a few times what its task usually takes (decision D17). A
+hold only where no attempt uses more than a few times what its task usually takes. A
 file for `--limits` names every task of the suite and can only tighten its limits:
 
+<!-- check: parse -->
 ```json
 {"py-window-feature": {"time_limit_s": 30, "token_limit": 9000}}
 ```
@@ -208,7 +211,7 @@ The tokens of an attempt are fresh input, cached input and output together. When
 are above `token_limit`, the attempt is marked `over_budget` and is no success. The limit is
 checked after the run: the runner does not see the tokens while a program works.
 
-A record holds counts from 0 to 9007199254740991 and costs from 0 to 100000 dollars. Any other
+A record holds counts from 0 to 9007199254740991 and costs from 0 to 100000 dollars ([source](../../python/harness_eval/usage/common.py)). Any other
 number that an arm reports, and any sum that comes out larger, is unknown, and an incident names the
 field (`ERR_NUMBER_REFUSED`). For the totals of a run it is a warning. An unknown cost does not hide
 tokens: an attempt with ten billion of them is still over its limit.
@@ -233,7 +236,7 @@ Metrics: `wall_ms`, `queue_ms` (from the start of the attempt to the start of th
 `peak_memory_bytes` are measured by the runner. The memory is looked at four times a second, over
 the program and all its children, so a short peak can be missed. `turns`, `tool_errors`,
 `first_token_ms`, `human_corrections` and `false_blocks` are known only when the output of the arm
-says them. Each metric shows how many attempts had a value; a median needs 5, a 95th percentile 20.
+says them. Each metric shows how many attempts had a value; a median needs 5, a 95th percentile 20 ([source](../../python/harness_eval/stats/summary.py)).
 
 ## Resume
 
@@ -292,6 +295,7 @@ noticed.
 
 ## An arms file
 
+<!-- check: parse -->
 ```json
 [
   {"name": "script", "version": "1.0.0", "adapter": "generic",
@@ -312,12 +316,21 @@ A `generic` arm runs any command; `{prompt}` in it is replaced by the prompt. Wi
 `local_openai_compatible`, `ollama_native`, `openai_chat`, `openai_responses` and
 `openrouter_chat`; `harness_eval/usage/dialects.py` cites the page for each.
 
+### This harness with one version of a part
+
+A trial compares two versions of one part, and the two adapters below have no place for them. For that `evals/arena/ours.ts` is the command of a `generic`
+arm: `node evals/arena/ours.ts work --model ID --local --settings DIR --parts {part}`, with `"stdin": "prompt"` and `"usage_dialect": "openai_responses"`. What the
+harness has learned is then read from the second folder and from no store. The first one has the same three files as below. It prints one line with
+the counts for each answer of the model. The arena does not ask such an arm which program it is, so its `version` has to say it. A part that cannot be read stops the arm before its first attempt, and a skill folder without its `SKILL.md`, or with an `organ.json` that is not JSON, does the same: the arm names the part, and no task is done without it. A tool pack in that folder
+goes into the store of the attempt first, as a candidate that nobody proposes, because the kernel starts the program of a part only out of its own store. The run says that it is
+measured (`eval_run`), and it has the tools of the pack when `tools.grown` and `tools.deferral` are on in the settings. A look for a skill that the program refuses (its note "no skill was looked for") ends the arm too, so no answer is given without the version that is judged.
+
 ### This harness as an arm
 
-Two adapters start this harness itself, with a model that you choose: `ours`, and `ours-all-off`, the baseline of every measurement (plan
-§4 rule 6). They are the same program with the same settings. The second one runs with `--all-off`: every switch counts as off, and nothing
+Two adapters start this harness itself, with a model that you choose: `ours`, and `ours-all-off`, the baseline of every measurement ([`docs/PLAN.md`](../PLAN.md), §4 rule 6). They are the same program with the same settings. The second one runs with `--all-off`: every switch counts as off, and nothing
 that was learned counts.
 
+<!-- check: parse -->
 ```json
 [
   {"name": "ours", "version": "0.4.0", "adapter": "ours",
@@ -372,6 +385,7 @@ To try all of it without a model, start the played one: `node evals/arena/played
 
 A price table:
 
+<!-- check: parse -->
 ```json
 {"source": "https://example.com/pricing", "as_of": "2026-12-01", "prices": {
   "model-a": {"input_per_mtok": 3, "cached_per_mtok": 0.3, "output_per_mtok": 15,
@@ -388,6 +402,7 @@ A cache write whose price, count or duration is unknown makes the cost unknown, 
 these programs, in any argument, are foreign. A foreign arm runs only when its name is given with
 `--allow-live` **and** its entry has a route:
 
+<!-- check: reason a fragment of one record, with the dots standing for the rest of it -->
 ```json
 "permitted_route": {"terms_url": "https://…", "read_on": "2026-12-23", "allows": "what they allow"}
 ```
@@ -417,7 +432,7 @@ models are played, so they say how the harness behaves and nothing about a model
 
 ## What an arm can still do
 
-An attempt folder is not a sandbox. A program runs as you. The kernel has a sandbox for the commands of a run (M1.2),
+An attempt folder is not a sandbox. A program runs as you. The kernel has a sandbox for the commands of a run,
 but the arena starts no arm in it. So an arm is not held back by the arena:
 
 - it can read everything that you can read. It can search the disk for the tasks and their answers,

@@ -1,7 +1,5 @@
-/** The pages that plan §14 names (docs/PLAN.md, the line that starts "**Pages:**"). Each name has an address in the table here, or it is a later
- * name with the chunk that builds it. Every address is opened, signed in, and must show the page of that name: its heading, and something that
- * only this page has. A later page is asserted missing: the day its address shows a page, that test fails and says so, and the name moves to
- * the table. */
+/** The pages that plan §14 names (docs/PLAN.md, the line that starts "**Pages:**"). Each name has an address in the table here. Every address is
+ * opened, signed in, and must show the page of that name: its heading, and something that only this page has. */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
@@ -58,15 +56,18 @@ const ADDRESSES: Readonly<Record<string, Readonly<Record<string, Seen>>>> = {
   // The sessions side by side are the split workspace (plan §14, the split workspace).
   sessions: { "/work/split": ["Side by side", "Add a pane"] },
   logs: { "/settings/logs": ["Logs", "No trace yet."] },
+  // The costs of this month by kind of task, read from the terminal's account (plan §15, `history-analytics.spec.ts`).
+  analytics: { "/history/analytics": ["Analytics", "Nothing leaves this computer"] },
+  // The evolution lab is the page of a change, before and after it (plan §11.4): the list to choose one from is at its address.
+  "evolution lab": { "/learn/change": ["Before and after", "There is no change to look at"] },
+  // What was missing in the runs, with the button that makes a tool for it (plan §10.7, `learn-grow.spec.ts` presses it), and the registry of the
+  // plugins (`learn-parts.spec.ts`).
+  "growth and missing capabilities": {
+    "/learn/gaps": ["What was missing", "Make a tool for it"],
+    "/learn/parts": ["Plugins in use", "not in use and archived"],
+  },
   // The traces of the runs are behind the list of the runs: each one is the waterfall of a run (`waterfall.spec.ts` opens it).
   traces: { "/history": ["History", "The runs of this computer, the newest first."] },
-};
-
-/** The names that a later chunk builds, with the address the page will have and the chunk that builds it. */
-const LATER: Readonly<Record<string, { readonly address: string; readonly chunk: string }>> = {
-  "evolution lab": { address: "/learn/evolution", chunk: "M7.4" },
-  "growth and missing capabilities": { address: "/grow", chunk: "M5.2" },
-  analytics: { address: "/history/analytics", chunk: "M7.4" },
 };
 
 /** Signs in on the first page, then goes to the address: the session goes with the page, so an address that is not there is seen as it is. */
@@ -78,21 +79,11 @@ async function visit(page: Page, web: Web, address: string): Promise<void> {
 
 const NOWHERE = "There is no such page";
 
-test("every name of the list in plan §14 has an address or a later chunk", () => {
-  const names = namesOf(readFileSync(PLAN, "utf8"));
-  const unmapped = names.filter((name) => !(name in ADDRESSES) && !(name in LATER));
-  expect(unmapped, "names without an address").toEqual([]);
-  expect(
-    names.filter((name) => name in ADDRESSES && name in LATER),
-    "names that are both here and later",
-  ).toEqual([]);
-  expect(
-    Object.keys(LATER).filter((name) => !names.includes(name)),
-    "later names that the plan does not list",
-  ).toEqual([]);
+test("every name of the list in plan §14 has an address, and no other name has one", () => {
+  expect(Object.keys(ADDRESSES).sort()).toEqual([...namesOf(readFileSync(PLAN, "utf8"))].sort());
 });
 
-test.describe("the addresses of the list show pages, and the later ones are not yet there", () => {
+test.describe("the addresses of the list show pages", () => {
   let stage: Stage;
   let web: Web;
 
@@ -114,19 +105,16 @@ test.describe("the addresses of the list show pages, and the later ones are not 
         ).toBeVisible();
         await expect(page.getByRole("main")).toContainText(only);
         await expect(page.getByText(NOWHERE)).toHaveCount(0);
+        const said = await page.getByRole("main").innerText();
+        const others = Object.values(ADDRESSES)
+          .flatMap((addresses) => Object.entries(addresses))
+          .filter(([other]) => other !== address);
+        expect(others.filter(([, [, theirs]]) => said.includes(theirs))).toEqual([]);
       });
 
-  test("what stands for each page stands on no other page of the list", () => {
+  test("no two pages of the list are known by the same sentence", () => {
     const all = Object.values(ADDRESSES).flatMap((addresses) => Object.values(addresses));
     const only = all.map(([, sentence]) => sentence);
     expect(new Set(only).size).toBe(only.length);
   });
-
-  for (const [name, { address, chunk }] of Object.entries(LATER))
-    test(`${name} is not at ${address} until ${chunk} builds it`, async ({ page, context }) => {
-      await prefers(context, { language: "en" });
-      await visit(page, web, address);
-      // When this fails, the page has come: move the name from LATER to ADDRESSES with its address.
-      await expect(page.getByText(NOWHERE)).toBeVisible();
-    });
 });

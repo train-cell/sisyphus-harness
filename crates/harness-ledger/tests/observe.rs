@@ -99,6 +99,10 @@ fn a_run_is_told_in_codes_and_numbers() {
     );
     desk.call("run-a", 4, ("shell", "bash"), "npm test", None);
     desk.status("run-a", json!({"phase": "inside_result", "turn": 4, "parent": "c", "inside": 1, "tool": "grep", "ok": true, "ms": 7}));
+    // The same number is written again when it has doubled, and a name that is none is not passed on.
+    for (filter, asked) in [("log", 2), ("log", 4), ("diff", 2), ("Ο κωδικός 77", 2)] {
+        desk.status("run-a", json!({"phase": "filter_asked", "filter": filter, "asked": asked, "outputs": 1, "evidence": "evidence://x", "lines": 900, "shown": 40}));
+    }
     let wish = Reservation {
         run_id: "run-a".into(),
         attempt: 1,
@@ -136,6 +140,7 @@ fn a_run_is_told_in_codes_and_numbers() {
             "checks": [{"kind": "command", "is_required": true, "outcome": "failed", "times": 1}],
             "retries": [{"code": "provider_timeout", "times": 2}],
             "refused_answers": [{"code": "ERR_TOOL_ARGUMENTS", "times": 1}],
+            "asked_filters": [{"code": "diff", "times": 2}, {"code": "log", "times": 4}, {"code": "other", "times": 2}],
             "steps": [
                 step("bash", None, 1, true, 250, 250),
                 step("bash", Some("ERR_TOOL_TIMEOUT"), 1, false, 250, 250),
@@ -725,6 +730,41 @@ fn a_follow_up_is_a_request_of_its_own() {
     let page = desk.unread();
     assert!(page.runs.iter().all(|run| run.same_request_as.is_none()));
     assert_eq!(page.runs.last().unwrap().task_id, "run-d");
+}
+
+/// A person who runs the same command twice has asked nobody for the same thing twice, and a task after it follows no words.
+#[test]
+fn a_command_of_the_person_is_no_request() {
+    let desk = Desk::new();
+    for talk in ["talk-two", "talk-three", "talk-four", "talk-five"] {
+        desk.session(talk, Surface::Tui);
+    }
+    desk.commanded("cmd-a", "talk-two", "npm test");
+    desk.commanded("cmd-b", "talk-two", "npm test");
+    desk.done("run-a", "talk-two", "Φτιάξε την αναφορά");
+    desk.done("run-b", "talk-three", "Φτιάξε την αναφορά");
+    // A person can write the same words to a model, and with the shell alone. Those are requests.
+    desk.done("run-c", "talk-four", "! npm test");
+    desk.done("run-d", TALK, "! npm test");
+    desk.with_the_shell_alone("run-e", "talk-five", "npm test", "-");
+    let page = desk.unread();
+    let same: Vec<_> = page
+        .runs
+        .iter()
+        .map(|run| (run.run_id.as_str(), run.same_request_as.as_deref()))
+        .collect();
+    assert_eq!(
+        same,
+        [
+            ("cmd-a", None),
+            ("cmd-b", None),
+            ("run-a", None),
+            ("run-b", Some("run-a")),
+            ("run-c", None),
+            ("run-d", Some("run-c")),
+            ("run-e", Some("run-c")),
+        ]
+    );
 }
 
 /// Nobody has asked for `Rewind of run …` with words. What is said after it is still no follow-up of it, when nothing was said before.

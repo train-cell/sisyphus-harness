@@ -17,6 +17,8 @@ import { lastSpans } from "./trace/spans.ts";
 const DAY = 24 * 60 * 60 * 1000;
 const DAYS = 10;
 const READS = 8;
+/** By this day a second model has been asked for two weeks. */
+const RENEWED = DAYS + 31 + 15;
 /** A window that two runs together do not fit into. */
 const SMALL = 10_000;
 /** The day of the computer that runs the test stands in a request, and it can end in the middle. */
@@ -51,11 +53,15 @@ afterAll(async () => {
 });
 
 /** The model, with this window. With a key the kernel asks it, and without one the run itself. */
-function window(context_window: number, key: { secret?: string } = {}) {
-  const models = [{ id: "played", context_window, max_output_tokens: 1_024 }];
+function window(
+  context_window: number,
+  key: { secret?: string } = {},
+  { id = "played", answer = 1_024 } = {},
+) {
+  const models = [{ id, context_window, max_output_tokens: answer }];
   const base_url = `${provider.url}/v1`;
   shop.models({
-    default: "far/played",
+    default: `far/${id}`,
     providers: [{ id: "far", dialect: "openai", base_url, models, ...key }],
   });
 }
@@ -83,8 +89,8 @@ async function reads(name: string, texts: readonly string[]) {
   };
 }
 
-const drift = () =>
-  shop.at.system.call("tokenizer.calibrate_drift", { provider_id: "far", model_id: "played" });
+const drift = (model_id = "played") =>
+  shop.at.system.call("tokenizer.calibrate_drift", { provider_id: "far", model_id });
 
 /** Texts of each kind in turn, others in each run. */
 function mixed(part: 1 | 2, run: number): string[] {
@@ -94,6 +100,12 @@ function mixed(part: 1 | 2, run: number): string[] {
     const kind = kinds[(at + run) % kinds.length] ?? code;
     return [0, 1].map((more) => kind[(run * READS + at * 2 + more) % kind.length]).join("\n\n");
   });
+}
+
+/** The texts of three runs, in as many reads as those of one. */
+function long(part: 1 | 2, run: number): string[] {
+  const runs = [0, 1, 2].map((more) => mixed(part, run + more));
+  return Array.from({ length: READS }, (_, at) => runs.map((texts) => texts[at]).join("\n\n"));
 }
 
 /** The first column of what this question finds in the ledger. */
@@ -173,20 +185,24 @@ it("says in both languages what was learned and what it would have helped, and t
   expect(greek).toContain(`από ${learned.pairs} αιτήματα`);
   expect(greek).toContain("όχι: είναι κλειστή");
 
-  // The same texts in a window that they nearly fill: now the plain count is in the way.
+  // The same texts in a window that they nearly fill: now the plain count is in the way, and shortens a conversation that would have fitted.
+  // The large window of the days before is forgotten by then, because a model has only one.
   const { asked } = await reads("πριν", mixed(2, 0));
+  pass(DAYS + 31);
   const largest = Math.max(...asked.map((one) => one.tokens));
   window(Math.floor(largest * 1.1));
   await reads("στενά", mixed(2, 0));
   const { worth, worth_it } = await drift();
-  expect(worth.near_full).toBeGreaterThan(0);
+  expect(worth.too_early).toBeGreaterThan(0);
   expect(worth_it).toBe(worth.near_full + worth.refused + worth.too_early);
   const [line, ...more] = await doctor();
   expect(more).toEqual([]);
   expect(line?.says).toContain("in 30 days the plain count was in the way");
   // A report names no model of the person.
   expect(JSON.stringify(line)).not.toContain("played");
-  expect(await tokens("en_US.UTF-8")).toContain(`near the end of the window: ${worth.near_full}`);
+  const shown = await tokens("en_US.UTF-8");
+  expect(shown).toContain(`near the end of the window: ${worth.near_full}`);
+  expect(shown).toContain(`shortened too early: ${worth.too_early}`);
   const all = await shop.cli(["models", "tokens", "--json"]);
   expect(all.json()).toMatchObject({ models: [{ name: "far/played", worth_it, in_use: false }] });
   expect((await shop.cli(["models", "tokens", "far/other"])).exit).not.toBe(0);
@@ -211,14 +227,52 @@ it("shortens a conversation later, because it knows better how much is in the wi
     for (const { tokens } of asked) expect(tokens + 1_024).toBeLessThanOrEqual(SMALL);
     return asked[at - 1]?.tokens ?? 0;
   };
-  const [off, on] = [await whenShortened("off"), await whenShortened("on")];
-  expect(on).toBeGreaterThan(off * 1.1);
+  // First with the better count. A conversation that was shortened is full of ids, which no factor fits, and many of them end the count.
+  const on = await whenShortened("on");
+  expect(on).toBeGreaterThan((await whenShortened("off")) * 1.1);
+});
+
+it("counts a plain guess that was wrong near the end of the window, where only the better count lets a request go", async () => {
+  // A model that nobody has asked yet, so the conversations of the tests above say nothing about it.
+  const id = "renewed";
+  const flag = (is: string) => shop.cli(["flags", "set", FLAG, is, "--model", id]);
+  window(128_000, {}, { id });
+  expect((await flag("on")).exit).toBe(0);
+  for (let day = RENEWED - 14; day < RENEWED; day += 1) {
+    pass(day);
+    // Some days are long. In a short conversation the rules and the tools are most of a request, and say little about the texts.
+    await reads(`νέο-${day}`, day % 2 === 0 ? long(1, day) : mixed(1, day));
+  }
+  expect(await drift(id)).toMatchObject({ is_ready: true, in_use: true });
+
+  // Without this switch a conversation is shortened only when it has to be. With it none comes so near to the end.
+  expect((await shop.cli(["flags", "set", "context.compaction", "off"])).exit).toBe(0);
+  // Long texts and short answers: between a window that is four fifths full and one without room for the answer lies little.
+  const texts = long(2, 0);
+  const longest = Math.max(...(await reads("γεμάτο", texts)).asked.map(({ tokens }) => tokens));
+  expect((await drift(id)).worth.near_full).toBe(0);
+  const full = Math.floor(longest * 1.245);
+  const nearEnd = async () => {
+    const { asked } = await reads("γεμάτο", texts);
+    return asked.filter(({ tokens }) => tokens > full * 0.8).length;
+  };
+  window(full, {}, { id, answer: 256 });
+  const near = await nearEnd();
+  expect(near).toBeGreaterThan(0);
+  expect((await drift(id)).worth.near_full).toBe(near);
+
+  // With the plain count the same conversation is shortened before it comes so far.
+  expect((await flag("off")).exit).toBe(0);
+  expect(await nearEnd()).toBe(0);
+  expect((await drift(id)).worth.near_full).toBe(near);
+  expect((await flag("on")).exit).toBe(0);
 });
 
 it("goes back to the plain count when another tokenizer stands behind the name", async () => {
-  window(128_000);
+  const id = "renewed";
+  window(128_000, {}, { id });
   await provider.counts("yesterday");
-  pass(DAYS + 1);
+  pass(RENEWED);
   const run = await reads("άλλο", mixed(1, 3));
   // It began with what was learned, and ended with the letters.
   expect(run.profiles).toEqual(new Set(["estimate-calibrated", "estimate-without-tokenizer"]));
@@ -227,10 +281,11 @@ it("goes back to the plain count when another tokenizer stands behind the name",
   expect(plain.profiles).toEqual(new Set(["estimate-without-tokenizer"]));
   expect(plain.asked.at(-1)?.tokens).toBe(run.asked.at(-1)?.tokens);
   expect(run.believed.at(-1)).toBe(plain.believed.at(-1));
-  expect(await drift()).toMatchObject({ is_ready: false, in_use: false, why: "drifted" });
+  expect(await drift(id)).toMatchObject({ is_ready: false, in_use: false, why: "drifted" });
 });
 
 it("counts a request that the server has refused as too long, also when the run has asked it without the kernel", async () => {
+  window(128_000);
   const { worth } = await drift();
   for (const [refuses, more] of [
     ["unknown model", 0],

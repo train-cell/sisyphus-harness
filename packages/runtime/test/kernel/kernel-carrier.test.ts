@@ -1,4 +1,4 @@
-/** Questions that go through the real kernel, in both dialects: the same answers as without it, and a key that only the provider sees (plan §5.4). */
+/** Questions that go through the real kernel, in each dialect: the same answers as without it, and a key that only the provider sees (plan §5.4). */
 import { mkdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -9,7 +9,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { killKernel, removeHomes } from "../../../protocol/test/client/support/real-kernel.ts";
 import { kernelCarrier } from "../../src/kernel/kernel-carrier.ts";
 import type { RunGrant } from "../../src/kernel/kernel-store.ts";
-import type { ModelRequest, Price, ProviderAdapter } from "../../src/providers/types.ts";
+import type { ModelInfo, ModelRequest, Price, ProviderAdapter } from "../../src/providers/types.ts";
 import { highestCost } from "../../src/providers/weight.ts";
 import { classify } from "../../src/retry/policy.ts";
 import { proxyTo } from "../support/kernel-proxy.ts";
@@ -27,13 +27,20 @@ import {
   request,
   says,
   type TestDialect,
+  testModel,
   text,
 } from "../support/replay.ts";
+import { begun, over, responsesSse, words } from "../support/responses-server.ts";
 
 const KEY = ["sk", "example", "z5".repeat(12)].join("-");
 /** One word and the end, as each dialect says it. */
 const ANSWER = {
   openai: openaiSse([{ role: "assistant", content: "Ναι." }], "stop"),
+  "openai-responses": responsesSse([
+    begun,
+    ...words(0, "Ναι.", "output_text", { id: "msg_1" }),
+    over("completed"),
+  ]),
   anthropic: anthropicSse([
     {
       type: "message_start",
@@ -76,13 +83,18 @@ async function through(
   url: string,
   price?: typeof PRICE,
   appHome = at.home,
+  picture?: number,
 ): Promise<ProviderAdapter> {
   count += 1;
   const provider = {
     ...{ id: "cloud", dialect, secret: "cloud-key" },
-    base_url: dialect === "openai" ? `${url}/v1` : url,
+    base_url: dialect === "anthropic" ? url : `${url}/v1`,
     models: [
-      { id: "replay-model", max_output_tokens: 4_096, ...(price === undefined ? {} : { price }) },
+      {
+        ...{ id: "replay-model", max_output_tokens: 4_096 },
+        ...(price === undefined ? {} : { price }),
+        ...(picture === undefined ? {} : { most_tokens_per_picture: picture }),
+      },
     ],
   };
   const path = join(at.home, "config", "models.json");
@@ -168,7 +180,7 @@ describe.each(DIALECTS)("a question through the kernel in %s", (dialect) => {
     const adapter = await through(dialect, server.url);
     expect((await read(adapter.stream(paid("ποιος;")))).message.stopReason).toBe("stop");
     const headers = server.seen[0]?.headers;
-    if (dialect === "openai") expect(headers?.authorization).toBe(`Bearer ${KEY}`);
+    if (dialect !== "anthropic") expect(headers?.authorization).toBe(`Bearer ${KEY}`);
     else {
       expect(headers?.["x-api-key"]).toBe(KEY);
       expect(headers?.authorization).toBeUndefined();
@@ -188,6 +200,27 @@ describe.each(DIALECTS)("a question through the kernel in %s", (dialect) => {
     expect(attempt.http()?.status).toBe(429);
     expect(attempt.http()?.retryAfterMs).toBeGreaterThanOrEqual(1500);
     expect(classify(attempt, message.errorMessage ?? "", false).kind).toBe("rate_limit");
+  });
+
+  it("brings what the provider says about asking again, to the millisecond and to the end", async () => {
+    const body = JSON.stringify({ error: { type: "api_error", message: "An error of our own." } });
+    const json = { "content-type": "application/json" };
+    const [exact, no] = [{ "retry-after-ms": "1234" }, { "x-should-retry": "false" }];
+    const server = await rawServer(
+      { status: 429, headers: { ...json, ...exact }, body },
+      { status: 500, headers: { ...json, ...no }, body },
+      { status: 500, headers: json, body },
+    );
+    const adapter = await through(dialect, server.url);
+    const madeOf = async () => {
+      const attempt = adapter.stream(paid("x"));
+      const { message } = await read(attempt);
+      return classify(attempt, message.errorMessage ?? "", false);
+    };
+    expect(await madeOf()).toMatchObject({ kind: "rate_limit", retryAfterMs: 1_234 });
+    expect((await madeOf()).kind).toBeNull();
+    expect((await madeOf()).kind).toBe("server_error");
+    expect(server.seen).toHaveLength(3);
   });
 
   it("calls an answer that broke off cut, and a server that is gone unreachable", async () => {
@@ -270,6 +303,78 @@ describe.each(DIALECTS)("a question through the kernel in %s", (dialect) => {
     expect(server.seen).toHaveLength(2 * texts.length);
   });
 
+  it("weighs a picture as the kernel does, and sends none to a model of which nobody has said what one costs", async () => {
+    await writeFile(
+      join(at.home, "config", "limits.json"),
+      JSON.stringify({ day: { max_cost_usd: null } }),
+      { mode: 0o600 },
+    );
+    const data = "QUJD".repeat(5_000);
+    const picture = { type: "image" as const, mimeType: "image/png", data };
+    const words = { type: "text" as const, text: "Τι δείχνει;" };
+    const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 };
+    const asks: Message = {
+      ...{ role: "assistant", api: "openai-completions", provider: "cloud", model: "replay-model" },
+      content: [{ type: "toolCall", id: "c1", name: "tool_0", arguments: { path: "a.png" } }],
+      usage: { ...usage, cost: { ...usage, total: 0 } as never },
+      ...{ stopReason: "toolUse", timestamp: 2 },
+    };
+    const talks: Message[][] = [
+      [{ role: "user", content: [words, picture, picture], timestamp: 1 }],
+      [
+        { role: "user", content: "Δες το.", timestamp: 1 },
+        asks,
+        {
+          ...{ role: "toolResult", toolCallId: "c1", toolName: "tool_0", isError: false },
+          ...{ content: [words, picture, picture], timestamp: 3 },
+        },
+      ],
+    ];
+    const server = await rawServer({ body: ANSWER[dialect] });
+    const asked = async (
+      adapter: ProviderAdapter,
+      messages: Message[],
+      model: ModelInfo,
+      less: Partial<typeof NOTHING> = {},
+    ) => {
+      const { tokens: fewer, micro } = { ...NOTHING, ...less };
+      const attempt = adapter.stream({
+        ...request("", { maxOutputTokens: 300, model }),
+        context: normalizeContext({ systemPrompt: "Είσαι βοηθός.", messages, tools: TOOLS }),
+        admit: async ({ tokens, mostInputTokens }) => ({
+          chargeId: await reserve({
+            tokens_high: tokens + 300 - fewer,
+            cost_usd_high: highestCost(INFO, mostInputTokens, 300) - micro / 1e6,
+          }),
+          maxOutputTokens: 300,
+        }),
+      });
+      await read(attempt);
+      return attempt.refused();
+    };
+    const last = () => server.seen.at(-1)?.body ?? "";
+    const times = (text: string) => last().split(text).length - 1;
+
+    const sees = { ...testModel, mostTokensPerPicture: 1_600 };
+    const adapter = await through(dialect, server.url, PRICE, at.home, 1_600);
+    for (const messages of talks) {
+      expect(await asked(adapter, messages, sees)).toBeNull();
+      expect(times(data)).toBe(2);
+      for (const less of [{ micro: 1 }, { tokens: 1 }])
+        expect(await asked(adapter, messages, sees, less)).toMatchObject({ code: "ERR_DENIED" });
+    }
+    expect(server.seen).toHaveLength(talks.length);
+
+    const blind = await through(dialect, server.url, PRICE);
+    for (const messages of talks) {
+      expect(await asked(blind, messages, testModel)).toBeNull();
+      expect(times(data)).toBe(0);
+      // The kernel reads the file itself. A runtime that says something else about the model gets nothing out.
+      expect(await asked(blind, messages, sees)).toMatchObject({ code: "ERR_DENIED" });
+    }
+    expect(server.seen).toHaveLength(2 * talks.length);
+  });
+
   it("sends nothing without a reservation, and a used one pays for no second request", async () => {
     const server = await rawServer({ body: ANSWER[dialect] });
     const adapter = await through(dialect, server.url);
@@ -311,7 +416,10 @@ describe("a question that nobody waits for", () => {
         }
         came.resolve();
       });
-      await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+      await new Promise<void>((done, fail) => {
+        server.once("error", fail);
+        server.listen(0, "127.0.0.1", done);
+      });
       const { port } = server.address() as AddressInfo;
       const adapter = await through("openai", `http://127.0.0.1:${port}`);
       const stop = new AbortController();

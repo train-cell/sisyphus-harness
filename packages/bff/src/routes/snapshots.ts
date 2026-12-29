@@ -62,6 +62,7 @@ export function snapshotRoutes(app: App, server: Server): void {
         ...{ command_id: input.commandId, source_id: session_id, at_turn: turn },
       }),
     );
+    await server.ports.forks?.carry(session_id, forked.session_id);
     return answer(c, { ...forked, ...look?.words }, 201);
   });
 }

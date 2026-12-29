@@ -74,10 +74,12 @@ and the seal still fits.
 | `defaults/skills`, `defaults/policies` | Ring 2A: the harness may improve them. The kernel reads them while it runs, and the critic of the gate sees them as the old side of a change |
 | the code of the crates `harness-codeidx` and `harness-edit` | they are the program `harness-code`. The kernel starts it only inside the sandbox of a run, where it can read and not write. It decides what a model sees of the code. Their manifests are on the list, so a run makes no new crate and gives none another name |
 | the package `harness_evolve` and the rest of `python/tests` | it makes proposals and does not judge. The kernel and the gate judge again what it says. But the tests of the examiner begin with its proposals and with two of its helpers (`python/tests/harness_evolve`), so a change there can make these tests say less |
+| the readers in `python/harness_documents`, and who starts them (`packages/tools/src/files/document-program.ts`) | the readers work behind the wall, and what builds the wall is on the list. The program that starts them is code like all of `packages/tools`: a change there could leave the whole reader out, wall or not |
+| `python/harness_voice/wall.py` | the voice is a plugin (Ring 1 in the plan), and every change of it waits for you. The wall closes only the network, for programs that you have chosen yourself. They hear your recordings and those of the people whom you have allowed, and never a forwarded one. `wall.py` alone on the list would hold nothing: `programs.py` beside it puts the wall before each program and could leave it out (D166). Read both when a change touches them |
 | `packages/runtime`, `packages/hooks`, `packages/cron`, `packages/gateways` | the same for tests of the kit: most start a run with the helpers in `packages/runtime/test/support`, and the one about the templates uses the code of all four |
 | `.cache/check` | `scripts/gate.py` and `scripts/trace.py` read there which commit had a green full check. The check writes it, so a run can write it too. Let the full check end right before the gate, and let no harness work in this checkout meanwhile |
 | `.mypy_cache`, `.ruff_cache` | mypy and ruff remember there which files were right, by time and size, and believe it. A mistake with the time and size of the right file stays unseen. The check writes both folders. Remove them before the check that counts (part 2) |
-| a new file or folder in `python` or at the top with the name of a library, such as `python/statistics.py` | Python takes it before the library when pytest or `python -m` starts. The gate and the examiner start in another way and are not fooled. Git shows such a file: in `python` there are only folders, `harness_*` and `tests` |
+| a new file or folder in `python`, in `docs/guides/check` or at the top with the name of a library, such as `python/statistics.py` | Python takes it before the library when pytest or `python -m` starts. The gate and the examiner start in another way and are not fooled. Git shows such a file: in `python` there are only folders, `harness_*` and `tests`. The judge of a change of the program refuses it. A `*` of the list crosses folders, so `python/*.py` would name every Python file, and no other form says "only here" |
 | `evals/dev/arms`, `evals/experiments`, the rest of `evals/contracts` | results, prices and cases for reports and for the tests of other parts. No decision of the gate reads them |
 | `docs/decisions/0002-kernel.md`, `templates/organs` | tests of the kernel read them. A change can only make these tests fail |
 | `docs/PLAN.md` | tests of the kernel compare names with it. `scripts/trace.py` also takes the list of the parts and their requirements from it, so a change can take a requirement away from a build gate. Look at its history before `scripts/gate.py` |
@@ -104,6 +106,7 @@ happened, and the protected parts still change. State of 2026-12-27, from `docs/
 
 Seal on `main`, in the checkout whose kernel you use: the kernel looks for the seal in the checkout in which its own program lies.
 
+<!-- check: reason it changes files, runs the whole test set or writes the seal of Ring 0; it is a review step for a person, not run here -->
 ```bash
 git status --porcelain                  # prints nothing
 git log -1 --format=%H                  # write this down: it is what you have reviewed
@@ -121,6 +124,7 @@ seal. `scripts/env.sh` also sets `HARNESS_KERNEL_BIN` to the debug kernel, so us
 
 **Which files are covered.** These two commands only read. Their real output of today, shortened:
 
+<!-- check: reason the output is the one of the day of writing, and it is shortened -->
 ```console
 $ scripts/seal_ring0.sh --verify        # exit code 1
 Ring 0 is not sealed
@@ -142,15 +146,17 @@ Case does not matter, and `*` also matches `/`. These are all the patterns:
 | The same of the programs of an app, which are built into the same folder | `apps/**/Cargo.toml`, `apps/**/Cargo.lock`, `apps/**/build.rs`, `apps/**/src/bin/harness-kernel.rs`, `apps/**/src/bin/harness-kernel/**` |
 | The settings of the window library, whose build script copies files into that folder | `apps/**/tauri*.conf.json*`, `apps/**/Tauri*.toml` |
 | Contracts and judge | `schemas/**`, `python/harness_protocol/**`, `packages/protocol/**`, `python/harness_eval/**`, `evals/frozen/**`, `evals/dev/tasks/**`, `evals/generator/**`, `evals/contracts/rings.json`, `evals/contracts/review/**`, `evals/contracts/places/**`, `python/tests/harness_eval/**`, `python/tests/harness_protocol/**` |
+| What builds the wall around a document of a stranger, and what works before it stands | `python/harness_documents/__init__.py`, `python/harness_documents/__main__.py`, `python/harness_documents/errors.py`, `python/harness_documents/wall.py` |
 | Rules and tools | `policy/**`, `defaults/permissions/**`, `.github/**`, `.githooks/**`, `scripts/**` |
 | The kit for plugins | `packages/organ-sdk/**` |
-| What vitest loads before each test | `packages/testkit/package.json`, `packages/testkit/src/errors.ts`, `packages/testkit/src/egress/**` |
+| What vitest loads before each test, and what the tests ask instead of a model | `packages/testkit/package.json`, `packages/testkit/src/**` |
 | Programs and what they are built from, not in git | `.venv/**`, `.cache/target/*/harness-kernel`, `.cache/cargo/**`, `.cache/uv/**`, `.cache/pnpm-store/**`, `bin/harness-kernel`, `target/*/harness-kernel`, `node_modules/**`, `packages/*/node_modules/**` |
 | Build, at the top | `Cargo.toml`, `Cargo.lock`, `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `uv.lock`, `tsconfig.base.json`, `tsconfig.json`, `brand.toml`, `.gitignore`, `.gitattributes`, `.npmrc` |
 | Settings and hidden code that would come before others, in every folder | `**/.cargo/**`, `**/pyproject.toml`, `**/conftest.py`, `**/*.pyc`, `**/pytest.ini`, `**/.pytest.ini`, `**/pytest.toml`, `**/.pytest.toml`, `**/tox.ini`, `**/setup.cfg`, `**/mypy.ini`, `**/.mypy.ini`, `**/ruff.toml`, `**/.ruff.toml`, `**/clippy.toml`, `**/.clippy.toml`, `**/rustfmt.toml`, `**/.rustfmt.toml`, `**/biome.json`, `**/biome.jsonc` |
-| The same, at the top | `rust-toolchain`, `rust-toolchain.toml`, `uv.toml`, `.pnpmfile.*`, `pnpmfile.*`, `vite.config.*`, `vitest.config.*`, `vitest.workspace.*` |
+| The same, at the top | `rust-toolchain`, `rust-toolchain.toml`, `uv.toml`, `.pnpmfile.*`, `pnpmfile.*`, `vite.config.*`, `vitest.config.*`, `vitest.workspace.*`, `postcss.config.*`, `.postcssrc*` |
+| What git, and so the checks, would pass over in a folder of the code | `crates/.gitignore`, `crates/**/.gitignore`, `packages/.gitignore`, `packages/**/.gitignore`, `python/.gitignore`, `python/**/.gitignore` |
 
-Most patterns of the last two groups match nothing today. They are there so that nobody adds such a file unseen.
+Most patterns of the last three groups match nothing today. They are there so that nobody adds such a file unseen.
 
 **What the seal leaves out.** `.venv`, `node_modules`, the built kernel and the fetched packages in `.cache/cargo`, `.cache/uv` and
 `.cache/pnpm-store` are Ring 0: no command of the harness may write there. But git does not hold them, so the seal cannot list them, and nothing
@@ -159,6 +165,7 @@ cargo and uv do not look at the digests again of what they have unpacked. A comp
 kernel names one. So make all of it new before you seal. In the main checkout, with the network, and while nothing else builds, because all
 worktrees use these folders:
 
+<!-- check: reason it deletes caches and build output of the checkout; a person runs it when asked -->
 ```bash
 rm -rf .cache/target .cache/cargo .cache/uv .cache/pnpm-store .venv node_modules packages/*/node_modules .mypy_cache .ruff_cache
 git clean -fX -- '*.pyc'                 # with -nX it only says what it would remove
@@ -175,6 +182,7 @@ kernel itself needs another target folder: `.cache/target` holds the name of the
 hour that is about 78 hours; put in your own pace. For the rest, read the names of the tests and choose samples. The numbers in the titles are
 lines of written code, with the tests that stand in the same file, and lines of tests. To count one part again:
 
+<!-- check: reason it counts the lines of the sealed files; it needs the seal list of the checkout -->
 ```bash
 scripts/seal_ring0.sh --list | grep '^crates/harness-trust/' | xargs cat | wc -l     # 35616
 ```
@@ -274,8 +282,8 @@ It is the one door: everybody else asks here. Its [README](../../crates/harness-
 | Does the gate take its facts from the kernel alone? | `gate.rs`: `decide`, `facts`, `rules`. `proposed.rs`: `ring_of`, `ring0_of`, `check_rights`. `word.rs`: `write_in`, `check` |
 | What is asked before each step into use, and which programs start with your rights? | `rollout.rs`: `check`, `check_yes`, `is_automatic`, `roll_back`. `own_program.rs`: `installation`, `ask` |
 
-Know this: "the owner at this computer" is whoever holds the token of the owner (`methods/guards.rs`: `set_autopromote`). `gate.rs` (`facts`) says
-`"conformance": null`, so no change of Ring 2B or Ring 1 can pass on main yet. A debug build can keep secrets in plain memory (`secret_place.rs`:
+Know this: "the owner at this computer" is whoever holds the token of the owner (`methods/guards.rs`: `set_autopromote`). `gate.rs` (`facts`)
+takes the word of the kit about a plugin from the receipt of the kernel's own check (`kit::of_now`), and without one it is `null`. A debug build can keep secrets in plain memory (`secret_place.rs`:
 `Kind`) and does not wait for the drive (`crates/harness-ledger/src/open.rs`: `waits_for_the_drive`). Use a release build.
 
 ### 3.8 The judge: `python/harness_eval` (21,612, tests 27,196)
@@ -313,6 +321,7 @@ What git ignores is not in the seal. The script asks git, so your personal ignor
 Every test below exists. Those marked `# ran` were run for this page and passed, on commit `964794b8`. The Rust tests were not
 run for this page; they are part of the full check. The first two lines build for some time.
 
+<!-- check: reason it changes files, runs the whole test set or writes the seal of Ring 0; it is a review step for a person, not run here -->
 ```bash
 source scripts/env.sh
 cargo build --locked --workspace        # the tests of the kernel start this program
@@ -367,6 +376,7 @@ in a small copy, and finds what stands here. After sealing, try them yourself in
 
 **Seal.** At a terminal, on `main`, in the state of part 2:
 
+<!-- check: reason it writes the seal and makes a commit with the human key; a person does it -->
 ```bash
 scripts/seal_ring0.sh
 git add policy/RING0.sha256 && HARNESS_RING0_HUMAN=1 git commit
@@ -375,7 +385,7 @@ shasum -a 256 policy/RING0.sha256       # write this down where no program of th
 
 The script stops when there is no terminal, when a mark of an agent is set, when this page is missing, or when `git status` is not empty. It does
 not ask whether you have read anything, and it runs no check. It says how many files it will seal: compare that with `--list`. Only the word `SEAL`
-goes on. Exit codes: 0 done, 1 differences, 2 could not run, 3 not confirmed, 4 no person.
+goes on. Exit codes: 0 done, 1 differences, 2 could not run, 3 not confirmed, 4 no person ([source](../../scripts/harness_dev/ring0.py)).
 
 **Compare.** `scripts/seal_ring0.sh --verify` says "Ring 0 matches its seal", or one line for each difference. `shasum -a 256 -c policy/RING0.sha256`
 asks a tool of the system instead; it does not see new files. Try it once. Add an empty line to `policy/promotion.json`: `--verify` has to print
@@ -412,6 +422,7 @@ last commit, so this commit needs you too, and deleting the file without a commi
 
 - [ ] The live gate of M4 has passed: E6 with a real model, and one accepted improvement on unseen tasks.
 - [ ] No open branch changes Ring 0, or I accept that landing it means sealing again.
+- [ ] Every row of part 7 has its second reader, and the commits at its end have two.
 - [ ] I have decided about each row of "Whether the list is whole".
 - [ ] What waits for me in `docs/HANDOFF.md` is decided, every repair of Ring 0 has had its two reviews, and `.github/CODEOWNERS` names my account.
 - [ ] `git status` is empty, I have written the commit down, and `scripts/check.sh --full`, `scripts/gate.py M4` and `scripts/trace.py` are green on it.
@@ -423,3 +434,288 @@ last commit, so this commit needs you too, and deleting the file without a commi
 - [ ] `--verify` says "Ring 0 matches its seal", and the first screen says `sealed` after a new start of the kernel.
 - [ ] I changed a file as a trial: it was noticed, and its commit was refused.
 - [ ] Only now, and only if I want it: `sisyphus evolve auto on`.
+
+## 7. The changes since main, and what their first reader says
+
+Read on 2026-12-28, from main (`3c453c45a`) to `build/next-10` (`fc16d53d8`): 157 commits, without the merges, change a file of the list as
+it is now. A build
+agent that had written none of them has read them. A second reader, who had written none of them either, has read them on the same day: the end
+of this part has their words. Read the code first and this page after it, because a verdict that you have seen is hard to forget.
+
+Four questions stood at each change: does a right get wider, can the text of a stranger or a model reach something new, what stays when the program
+is killed in the middle, and does a test turn red without the rule. The last one was tried and not believed: 42 rules were taken out of the code by
+hand, one after the other, and the tests around each were run. Two were missed by all of them and have a test now (`c6d8e9084`, `7ba597822`).
+
+| What | Commits | What is possible now that was not before | Verdict, and where to look | What turns red without it |
+|---|---|---|---|---|
+| A third form of provider, `/v1/responses` | `7e4443871` `898c58d17` `055c4e50e` | the kernel sends one more kind of body to the provider that the owner has set up | in order. The broker takes only the members that the harness writes (`secrets/broker/responses.rs:11`), only tools that are functions, and nothing that the provider would keep. No new address: the path is built from the one of the owner (`provider/grants.rs:197`) | `tests/broker_responses.rs`, all six; 10 rules taken out |
+| Pictures and levels of effort | `75b1386cc` `8d522a09e` | a picture goes to a model | in order. Only to a model of which the owner has said what one costs at most (`grants.rs:158`), so the budget holds it. The level of effort is not a right: it costs only what the answer costs | `provider::grants`; 3 rules taken out |
+| Requests that are open now, and lost workers | `89dd917ef` `924f778ab` `e2b0af13f` `203fad33c` `b22052456` `1238c5f4f` `a8b15dcce` `3722bed87` | the owner sees how many requests a provider has | **two faults, repaired.** A worker that was gone still took bytes out of its answer (`dee79aa63`), and a test had been red since `b22052456` because its worker gave no sign of life (`25f7504b7`) | `provider::tests`, `lost_worker*.rs`; 2 rules taken out |
+| The spans of a run for a collector of the owner | `00bc1c33b` `1a8ee8212` `7ae8f7523` `c2ac9be6b` `402af100f` | the first content that leaves the computer without being a question to a model | in order. Only the owner's connection, only the parcel whose digest the owner has seen (`methods/trace.rs:180`), never a run that is held to this computer (`:108`), only a plain address (`secrets/broker/grant.rs:146`). The intent is written first, so a kernel that dies sends nothing twice | `trace_export*.rs`, `tests/broker.rs`; 5 rules taken out |
+| Whoever only looks is not asked | `3820b91e9` `2ff18ece6` `edcce3b48` `e91c5e557` | **wider on purpose:** patterns, lines of a file, versions and branches pass without a question, for a model too | in order. A pattern counts as every name that a shell could make of it, and such a command runs in a sandbox that writes nothing (`permission/sandbox.rs:54`), so a wrong word of the judge opens no file. `which-version` had two comments that contradicted each other (`ce746b44c`) | `tests/looking.rs`, `tests/scope.rs`; 2 rules taken out |
+| What a command reads or changes | `7273d8ff3` `6afbedcb1` `619265f7e` | the kernel tells the program which files a command names | in order, it is only said and decides nothing. **One fault beside it, repaired:** under `accept-edits` a file that no undo brings back was written over without a question (`4387d299f`, D113) | `tests/scope.rs`; for the repair `tests/permission.rs` and `accept-edits.test.ts` |
+| Secrets of a release | `5f299ccf0` `a6be43487` | nothing: a release cannot keep secrets in memory any more | in order | nothing in a test: the code of the store in memory is not in the build of a release (`secrets/mod.rs:7`) |
+| A change of the core and its record | `1000b16e0` `ff98825e3` `2ac00de19` `adf56266f` `3287c5385` | a change of the core follows what a person merges in git, and nobody else lets it in | in order (`rollout.rs:349`, `:665`; `core_base.rs:57`). Known: switching to another branch in the checkout while such a change waits gives it up | `core_merged.rs`; 4 rules taken out, and one of them nobody had missed: a receipt is shown only behind a word that the kernel has written |
+| The judge of the core | the commits with `M5.3 §10.8`, `§13` and `H10` | the code of a change, written by a model, runs on this computer | in order: it runs behind a wall that is tried before it is used (`core/wall.py:293`), without the words of the person, and nobody of it stays at work (`core/left.py:149`). **One fault, repaired:** a receipt still counted after a change of `python/harness_protocol`, which the judge loads before any wall stands (`ae325e554`) | `python/tests/harness_eval/core`; 11 rules taken out, and one of them nobody had missed: an old test has to pass each time, not only the last |
+| The warden | `e2f126746` `df716cefb` | nothing | in order. Whoever is shown no process for five minutes leaves the folder to the next kernel and does not guess | `sandbox::warden` |
+| A kernel that cannot write, a home of another version | `99a60a892` `80f20bad4` | nothing | in order. What was missing is there now: a file that is closed for the kernel has a code of its own, `ERR_FILE_CLOSED` (`367799cd1`) | `startup.rs` |
+| The text of a document of a stranger | `7079c4aec` `ec97325f1` `fc3fca6e2` `6271921da` `5fd18ef86` `89c486583` | a new library, pypdf, reads what a stranger has written, behind a wall of its own | in order. What builds that wall was not on the list, and is now (`8b0e16824`) | `scripts/tests/test_ring0_sources.py` |
+| The hub: a plugin or a skill of a stranger | the commits with `M8.6 §12` | a person can look at a part from a folder and copy it | in order. It reads and copies, and starts nothing. What it warns about is a search for known shapes, as `hub/concerns.ts` says itself, and holds nobody | `packages/organ-sdk/test/hub`; 5 rules taken out |
+| Checks, packaging and the setup of the tests | `92d75fbf4` `6817ea089` `2609b9041` `bc00278c0` `7cfef4129` `6feaefe19` `bedc277f4` `8c8380f8c` `20c73321f` `2acc6ca7e` `b6d212362` | nothing. A check that was silent says no now | in order. No test of the core has lost an assertion since main (three were written anew, and ask the same or more) | `scripts/tests` |
+| Tests only | `f4c79ed00` `bf4a8d040` `e8fc2a998` | nothing | in order | |
+
+**Protected changes whose title does not say so.** Of the 157 titles 124 do not name Ring 0. Most belong to the judge (`M5.3`), where
+nobody looks for anything else. These a reader of the titles would pass over:
+
+| Commit | What it changes on the list | Verdict |
+|---|---|---|
+| `5c6987bf5` | `Cargo.toml` and `Cargo.lock`: `tree-sitter-go` 0.25.0, a parser in C | in order. Only the program `harness-code` holds it, which runs in the sandbox of a run. The kernel does not |
+| `5a3211136` | the same files: `tree-sitter-language` 0.1.9 | in order, it was in the lock file before, below the other parsers |
+| `8ce0ef89f` | the method table of the kernel: a search in the code says which endings are read | in order |
+| `e3edfef23` `2c77f0ff2` `a5dc069ec` `1c57d9b41` | `pnpm-lock.yaml`: `parse5` 8.1.1 with `entities`, and `jpeg-js` 0.4.4 | in order. None has a script that runs when it is installed. The decoder of pictures has a limit for points and memory |
+| `1553ce173` `b26da54c7` | the judge, inside of a commit about something else | in order |
+| `b6d212362` | a script that only lists functions | in order |
+
+**What the first reader has written, and nobody else has read:** `25f7504b7` `dee79aa63` `8b0e16824` `ae325e554` `ce746b44c` `6f63a6b65` `367799cd1`
+`4387d299f` `c6d8e9084` `7ba597822`. The second reader has read these ten and found them in order, so each has one reader besides
+its writer.
+
+**What was not read line by line:** the tests of the core. Their list was compared with main for assertions that are gone, limits that are higher and
+tests that are left out, and a part of them was read.
+
+**What the second reader says.** Read up to `4b6b506b7`, and beside it `adc4e3102` (the proxy and the certificates of a company), `391583f75` and
+`d30fddc4c`: in order as a whole. The verdicts are the same in every row but one. The judge of the core had two gaps, and both came when the guides
+and the release got tests of their own: a new file in `docs/guides/check` could take the place of a library in every test that the judge starts
+(`f727271da`), and nobody said that the judge asks no test of the release, of the guides and of the desktop app (`467327daf`). 85 rules were
+taken out by hand, most of them chosen before this page was read. Six of them no test had missed, and each has a test now.
+
+**The six commits of the second reader** have a reader of their own, who wrote none of them: `f727271da` `467327daf` `8850cadd5` `3ed568532`
+`034be3245` `96aabae53`. In order. The first two change the judge and only make it refuse more, the other four are tests alone.
+
+**The second reading of the sign-in, the key program and the schema.** `e0872b001` (when to ask a provider again), `48b373221`, `37add6eee` and
+`850b38117` (one more word of a schema) are in order. `e9a75939e` (a program of the owner prints a key) and `50aa9a901` (the kernel keeps a sign-in at a
+server of tools) are in order with three repairs. The program of a key could lie in a project, where a model writes, and the kernel starts it outside of
+every sandbox (`cafc91585`). A run could write lines of its own into the log of the kernel (`3975f603c`). And a sign-in of another home with the same
+store of the system counted here, although nobody could see it (`ecaa79086`). 40 rules were taken out by hand. Four that no test had missed have a
+test now (`28fc17868`).
+
+**These four commits** have a reader of their own, who wrote none of them: `cafc91585` `3975f603c` `ecaa79086` `28fc17868`. In order as they stand
+together. The first two do not build alone: a parameter of `open_for_request` stood in the wrong place of the file, and the third one puts it right. So
+whoever looks for a mistake commit by commit leaves these two out. One way stays open, on purpose: a word that hides a path in itself, such as
+`--file=/a/project/x` or the text of `sh -c`, is not taken apart, because only the program knows what it means.
+
+**The password of a proxy and the key of a collector of traces.** `37e240d75` and `7b32e4b29` have two readers, `e3b3c927a` has one, who wrote none of
+them. All three are in order. The library that speaks with the proxy prints the first letter of the user at most and never the password, in no error
+either, and `a_proxy_that_wants_a_password_gets_the_stored_one_and_nobody_else_sees_it` holds that. The password goes to the proxy itself without
+encryption, because the address of a proxy is `http`. 15 rules were taken out by hand. Two that no test had missed have one now (`15d97d5df`).
+
+**How a call ended, for a hook, and two tests about the key of a collector.** `76f950f36` and `15d97d5df` have a reader of their own, who wrote neither.
+Both are in order. The first adds one optional member to what a hook gets, the same in the three languages, and the kernel does nothing with it. It
+gives no right: the answer of a hook after a call changes nothing. What fills it (`93344398f`, not on the list) cleans the result of credentials
+before a hook hears it. No test held that, and one does now (`863009ead`). The second is two tests and no code. Four rules were taken out by hand (the
+mark of the header, the refusal and its reason when the key cannot be read, and the look at the signs of a key), and each time one of the two turned red.
+
+**The scan of a stranger's plugin.** `b11a5f294` (it reads the names too, and the list of tools as a model gets it) and `72a056b86` (it goes to the ground
+without calls inside of calls) have a second reader, who wrote neither of them. Both are in order, with one repair. Both only make it refuse more. Tried
+with 19 values: names, `__proto__`, a sign as a number, half of a pair, 300,000 values inside of each other, texts of 8 MB. All but two end as they should.
+Those two were texts with 200,000 findings: they ended the program, so one plugin hid all others of its place (`8e85d2a60`). Seven rules were taken out by
+hand, and a test noticed each. Two things pass, as before these commits: a key in a list below the name `api_key`, when it has no known form of its own, and
+the signs U+FE00 to U+FE0F, which choose the form of a letter and could hide a message for a model.
+
+The repair `8e85d2a60` was read by the orchestrator, who has not written it: the same texts are looked at in the same order, and only the way in which
+the findings are gathered is another one.
+
+**A stored key for a server of tools.** `0fe907b35` (the kernel adds the key to the messages to a server with an address) and `1e08eef59` (the kernel
+starts the program of a server that gets a key) have a second reader, who wrote neither of them. The first is in order. The second had one gap: a list
+of folders is one word, so `PATH=/project/bin:/usr/bin` passed, and a model could have written the program that gets the key. `ca60a2227` closes it, also
+for a program that prints a key, and with it three more ways into a project: a link in the middle of a path, a folder that nobody has made yet, and a
+way that goes up. `19d70656d` adds the comma and the semicolon as signs between places. Both were read by the same second reader and are in order.
+What the reader looked for: the question names every key and is bound to the words, the variables and the keys of the program; no rule counts as a yes;
+the yes is used once, after the keys are there; what the program says loses stored and printed keys; it ends with the run, the file and the kernel.
+So the sentence above about `--file=/a/project/x` is no longer true: a path behind `=`, `:`, `,`, `;` or a space is looked at. A path right behind a quote
+in the text of `sh -c` is still not seen.
+
+**The judge asks again about a test that refuses.** `98ca7bbec` (a new test that said no to none of the drawn mistakes is asked about others) and
+`f119dd72e` have two readers, each of whom wrote only one of them. The first alone was not in order: a refusal that stands alone in its file could count
+its runs and guess which one is a mistake, and it got through in 43 of 100 trials with the real drawing. `f119dd72e` lets the mistake that shows a refusal
+come again among four right versions, so that this way gets through in about 1 of 100, looks at the time before each run and not only before each draw,
+and takes an error for no "no" there, except in Rust, where nobody can tell the two apart. Both are in order together. 13 breaks by hand, one of them
+unnoticed and with a test now. The runs of the stories B1 to B4 were judged before these two commits, G2 after them.
+
+**A red check is no success.** `2da4cf741` (`crates/harness-ledger/src/runs/finish.rs`) has a second reader, who has not written it. In order. It only refuses more: a
+check that failed refuses the end `succeeded` also when the contract does not require it, and one that was left out does not. No rule was taken out by
+hand. The kernel knows only the results that stand in the receipt, so a red check that a worker does not name is not seen here.
+
+**The end of a run of the judge.** `d2ce959fb` (the judge ends what its runs leave behind) got no yes from its second reader: it sent the signal first and
+looked afterwards whether the two files that mark a run were still there, so in a very small window it could have ended a program of another tool.
+`b9772113f`, written by that reader, looks before each signal. The orchestrator has read it, who wrote neither of them, and both are in order together.
+
+**The Arena reads the runs of this harness again.** Since `1c15da13c` `run --json` names the limits that came near, and the reader of the Arena refuses
+every name that it does not know. So until `ae5bf41f4` no attempt of this harness could be read, and a trial of a change would have measured nothing.
+That commit adds this one name. It was read by the orchestrator, who has not written it, and is in order: every other unknown name is still refused. Two
+breaks by hand: without the name, `packages/cli/test/arena-reader.test.ts` (the real reader reads a real run, so the next new name cannot slip by) and
+the recordings turn red. With a reader that drops what it does not know, no test turned red; `3078cbc19` adds the one that does.
+
+**Which tests did not run, and why.** `54cb539cc` lets the end of a test run name each skipped test with its reason. It was not in order: the setting took
+the names of the failed tests away from the same list. The exit code and the results that `scripts/check.sh` counts were right all the time. It was read
+by the orchestrator, who overlooked that one letter takes the others away; found by its writer, repaired in `c136e34d7`, which names both and has a test.
+Two breaks by hand, both noticed. `2d33567cd` lets the check on a computer of GitHub build and start a kernel of a release, and no script of ours; two
+breaks by hand, both noticed. `c136e34d7`, `2d33567cd` and `3078cbc19` were read by the orchestrator, who has written none of them, and are in order.
+
+**A yes to a change of files.** `28e19b31b` (the kernel makes the lines of a change itself, from the bytes before and after), `6d515a16d` (it keeps the
+question with each path and the digest of its bytes, and `trust.approval_use` takes a yes once and for exactly these bytes) and `b2114c6e2` (the pages of
+the kernel name the new method) were read by the orchestrator, who has written none of them, and are in order. What was looked for: a file that changes
+between the question and the yes needs a new yes; lines that had no room are counted, so nobody takes the shown ones for all; a stored secret is covered at
+its place, and what nobody would see is written as its number; a phone hears of the change, and its yes is given where the lines are shown.
+A second reader of `28e19b31b`, who has not written it, found one gap: a last line that lost its end in a file with the line ends of Windows stood there twice with the same
+words, and a new file with such ends did not say so. `e5334be83` closes it. What is left: a file of 8 MB with only empty lines takes the
+kernel some hundred megabytes for a moment (counted, not measured).
+
+**What a search in earlier conversations may give to a model elsewhere.** `75db6c3cc`, `a2bfba1cb` and `b8b56c71d` (`crates/harness-ledger/src/entry_search.rs`) were read by the writer of the
+rows of gate M8, who has not written them. In order: they only keep more on this computer.
+
+**The judge asks a second time with more patience.** `c00aada6d` (`python/harness_eval/core/lost.py`, `tests.py`, `wall.py`) has a second reader, who has not written it. In
+order. An old test that did not pass on the new code is asked once more, and its program may then be silent for ten times the limit of a test and not for three times. What
+hangs is still lost: shown by a test in Python and in TypeScript, and by a trial in Rust. Judged code can learn that it is asked again, because the time stands in the command
+line of vitest, and it wins nothing: the same test has to pass on the same code. When the time of the whole check ends there is a no, or in Rust an end without a receipt, and
+never a yes. The reason in the answer is one of our own sentences. What is left: a test that became minutes slower is no longer called lost, and the answer does not say so.
+Five breaks by hand, all noticed.
+
+**Git in the sandbox reads no settings of the computer.** `4b7f58822` (`sandbox/plan.rs`) has a second reader, who has not written it. In order by reading, no break by hand.
+Two variables tell git to leave the settings of the system alone, which lie in a closed folder. It opens nothing: git reads less than before.
+
+**The observer counts short forms that were not enough.** `306837745` (`crates/harness-ledger/src/observe/steps.rs`, `observe.rs`, `table.rs`) has a second reader, who has not
+written it. In order by reading. A name counts only when it looks like one of ours, else it is `other`; the number has a limit, and there are at most as many names as in the
+other lists. No word of a person and no output is in it.
+
+**Twelve accepted cases in the template of a tool pack.** `4e14f4941` (`packages/organ-sdk/test/templates.test.ts`, `templates/organs/toolpack_template/cases.json`) has a second
+reader, who has not written it. In order: ten more cases, each answer counted again by hand. A trial asks for twelve (`EXAMPLES` in `prove/ability.py`).
+
+`015922caf` changes one comment of `wall.py` and adds the test in TypeScript. It was read by the orchestrator, who has not written it, and is in order.
+
+**A kernel that is asked by many at once, and a lesson of the person on a busy computer.** `51a662506` (the first connection of both clients tries five
+times more, for less than half a second, when the system refuses it because its queue is full; a call after a lost connection does not) and `9a43bd28f` (a
+trial of what the ledger knows as taught by a person waits neither for a quiet computer nor for the next day; the name of a lesson alone opens nothing, three
+trials for one case and the limit of a day stay) were read by the orchestrator, who has written neither, and are in order.
+A second reader, who has written neither, found the first one in order on a Mac and not on Linux: there a full queue has a word of its own (`EAGAIN`),
+which neither client knew, and the new Python test would have waited for ever on GitHub's computer. `992de6c88` repairs both;
+Linux itself was not tried. The second one is in order: only an event that no worker can write makes a lesson one, the kill switch is asked as before, and the
+yes counts also in away mode, because it is the owner's own.
+
+**An act that was certainly never begun.** `f21bc59c6` (`run.settle_effect` takes `not_applied` and closes the effect in one transaction, as an unknown one that somebody
+has looked at) and `08b6611cf` (two sentences of the benchmark page) were read by the orchestrator, who has written neither, and are in order. The worker gains no power: it could
+always say `confirmed`. After somebody has said that nobody knows, `not_applied` is refused, and while the kernel runs the command of an effect the worker can say nothing about it.
+A second reader, who has not written `f21bc59c6` either, finds the same: a run that waits for another effect goes on waiting, and of several files the runtime says it only before
+the first one is written.
+
+**Everybody who waits comes in.** `8b3b3745c` (one turn of the loop takes in all clients who wait, at most 64
+([`server.rs`](../../crates/harness-kernel/src/server.rs)), and nobody after the word to stop) and `992de6c88` (the word of Linux
+for a full queue counts as a refusal too; not tried on Linux) were read by the orchestrator, who has written neither, and are in order. Nothing is read from a client in that turn,
+so a silent one holds nobody up. `e5334be83` (the lines of a change say that a file gets or loses the line ends of Windows) was read by the orchestrator too, and is in order.
+
+**Four small ones that no part above names.** `e218f388f` (the table of methods as a program writes it), `fc3ab4b0c` (a new test about what was taken from other projects), `82b648daf`
+(two lines of a test in another form) and `141432bd4` (a client that starts a kernel says at once why the kernel refuses; only after a start that has ended for another kernel does
+that one keep its ten seconds) were read by the orchestrator, who has written none of them, and are in order.
+
+**A rule of the owner about one value of a tool.** `fc8af5a57` (`rules/set/tools.rs`, `permission/engine.rs#judge_call`, `server_file.rs#names`) has a second reader, who has
+not written it. As it was: NO. The kernel knew the server of a call by its name and its command, or its host and port, and a project can have a server with the same ones
+and another environment, other headers or another place at the same host. The run uses that one when it cannot read the file of the owner, or when the owner wrote theirs after
+the run had begun, and then the rule about the owner's server opened calls to it. `9c4a532ab` closes it (D301) and, with the test in `e2e06eae6`, needs a reader of its own. With it: YES. A
+refusal, a question of the owner, a ring, and the modes `ask`, `plan` and `sandbox_eval` stay above an allowance; a value that stands twice, deeper, in another type or
+spelling opens nothing. What is left: a server that the owner starts by a name inside of the project (`node server.js`) is a program that a model can have written; its
+start is asked about each time, as before, and the rule about its calls does not ask again.
+
+**A rule about one value of a call.** `fc8af5a57`, `9c4a532ab` and `e2e06eae6` were read by the orchestrator, who has written none of them. The first one is in order only together
+with the second one, as the second reader says above: they are landed together. A right gets wider on purpose. What an allowance needs was looked for in the code: the exact text at
+the top of the values, no other member of that name in any depth, the word of the run and the file of the owner, no question of a ring or of the owner about the server, and never
+the mode `ask`.
+
+**The whole list, made by a program (2026-12-29).** Each commit of `main..build/orch-next` and of `main..build/o-mcp-keys` was held against the rules
+of `policy/ring0.toml` as they are now: 1,624 commits, 276 of them change a protected file, and 40 of these 276 are joins. 160 of the other 236 lie in
+the range that both readers of 12-28 have read, as they say above. A third reader, who has written no line of any of the rest, has read the remaining
+76 whole, and what 16 of the joins say in a protected file that stands in neither of their two sides. So every commit of the list has two readers who
+have not written it, but for three: `551837347` (a reason in words), `fd3014fca` (tests alone) and `a5cfdd870` (several keys of a provider) had none
+before. The orchestrator, who has written none of them, has read them after this reader: YES to all three. `360988f5b` and `99d5f7e65` were written in
+this reading. The reader of the keys (k-keys) and the orchestrator have read both: YES. The reader of the keys has measured the pairs of texts again:
+620 that differ looked the same before `360988f5b`, and what is left afterwards are other orders of the same lines. `eaf03938d` (tests alone) has the
+YES of the orchestrator and needs one more reader, and `e7effa2a9` (tests alone) needs two. No commit got a no.
+
+**What this reader tried.** The commits that had one reader, against a real debug kernel in a home of its own where a kernel was needed:
+
+- `9c4a532ab` and `e2e06eae6` (whose server it is): in order. The word `is_own` is said by the one object that was read out of the file of the owner,
+  the kernel looks into that file too, and no request can write the answer of the kernel (`is_of_owner`). A lie of the run about its own server wins
+  nothing that the file does not say. That a line for a shell names no server had no test (`99d5f7e65`).
+- `e5334be83` (the line ends of a change): in order with `360988f5b`. All pairs of texts with up to five signs out of a small alphabet were put
+  through it, 1,861,860 of them. A last line that ends with CR alone after the change looked the same as one with a whole line end. Now no pair that
+  differs is shown without a difference; in 534 pairs a gone and a new line have equal words, each time because lines have changed their order.
+- `8b3b3745c` (everybody who waits comes in): in order. Eight threads opened about 90,000 connections in twelve seconds. 65 honest clients were served
+  meanwhile, the slowest after 0.6 seconds, 14 heard that the kernel is not there, because the queue of the system was full six times in a row, and
+  the word to stop ended the kernel in the middle of it after 0.1 seconds.
+- `992de6c88` (the word of Linux for a full queue): in order by reading. Linux itself is still not tried.
+- `f21bc59c6` (an act that was certainly never begun): in order, a third reader of it.
+- `a5cfdd870` (the run names a key out of the list of the owner): in order. Eleven values that are no listed name were sent to the kernel, among them
+  a list, a number, another spelling, a name with a sign behind it and the names of the kernel's own secrets: all refused, and nothing left the
+  computer. Neither can a run name a key where the settings have no list, and a worker cannot ask for the names (`guards.owner_budget`). An answer
+  that repeats two of the keys comes back without both. What is left: a listed key that nobody has stored takes the reservation with it, so the next
+  key needs another one, and the month counts one request of it although nothing was sent.
+
+41 rules of the protected commits were taken out by hand, one after the other: 20 of the ones above, and 21 of the programs and servers with keys, the
+sign-ins and the judge. No test noticed five of them, and each of these has a test now (`99d5f7e65`, `eaf03938d`). One more was not noticed and stays
+without: when an old test takes a new case out of a table of the code and that case fails, nothing would notice if the judge counted it among the
+tests that say something (`NothingLost.judged`). It is not counted.
+
+**What was read and not tried again.** The keys and the sign-ins of servers of tools (`50aa9a901`, `0fe907b35`, `1e08eef59`, `ca60a2227`, `19d70656d`,
+`ecaa79086`, `3975f603c`), a program that prints a key (`e9a75939e`, `cafc91585`), the scan of a plugin (`b11a5f294`, `72a056b86`, `8e85d2a60`), the
+judge (`f727271da`, `467327daf`, `ae325e554`, `98ca7bbec`, `f119dd72e`, `c00aada6d`, `b9772113f`) and all the others: in order. Seen, and no reason
+for a no: a path behind an `@` in the words of a program is not looked at (`java @/project/args`), as one behind a quotation mark is not; the
+certificates that `config/network.json` names can lie in a project, where a model writes; `config/names.json` is written without a look at its length.
+
+**The joins.** In 16 of the 40 somebody had to write a word in a protected file. Each was held against its two sides. What stands there comes from one
+of the two or from both, and no rule was lost: where both sides had closed the same gap of a pattern in a command, both answers stay (`6cda32c78`).
+
+**The exceptions for the archive of a release.** `e6947e28f` (Ring 0, 17 exceptions in `policy/private-scan.toml`) was read by somebody who has
+written none of it: YES, and it needs one more reader. The yes of the owner was given in a chat on 2026-12-29. This reader has it from the
+orchestrator and has not seen it. Tried on the archive of a real release of that day, unpacked, with 9,065 files: without the exceptions the scan
+names 524 places, with them none, and each exception is the only one for at least one of these places. Then something private of eight kinds was
+written into one file under each of them. Only the kinds that an exception names for this file stay silent there, and in a program addresses and
+telephone numbers, for which the scan never looks there. The name of the person who builds is found in every one. No file of the repository has such a
+path, so nothing changes for a commit. A pattern is wider than its reason in three places, and none of them hides more than an address or the name of
+a header:
+
+- Addresses in `node_modules/*js`: the pattern covers 4,940 files and ten need it. There the address stands in a comment, and once in the text of an
+  error.
+- Addresses in everything below `site-packages`: the reason names metadata, licences and the list of parts. Fourteen files of source need it too.
+- `assigned-secret` for the signer of AWS: the reason names examples in type files, and no type file ships. What is left are two files with the name
+  of a header.
+
+The kernel needs its exception because three words of its rules stand one behind the other in the program (`/Users`, `/home`, `/root`). The test that
+asks whether each exception is needed cannot say that: its kernel is one for tests, which names the folders of the computer that has built it. The
+exception is not the only guard there. `packaging/parts.py` refuses to pack a program that names a folder of its builder (`check_names_nobody`). Not
+run in this reading: the tests of the commit, which build a whole archive.
+
+**A reader that is too slow.** `e4433829a` changes two protected files, `packages/protocol/src/client/follow.ts` and `live.ts`, and its title does not
+say so. The orchestrator says YES, and so does this reader. Whoever follows a run and does not draw it from its snapshot gets the events that the
+kernel has left out from the ledger, with the call and the token that they have already: no right is new. Looked at: the end of a run inside of these
+events, live events that come twice, an answer beyond the size of a line (an event holds a summary, so a page stays far below it), and a gap, which
+the kernel never gives as a page. Its tests were run, the one with a real kernel too, and six rules were taken out by hand. One of them says what the
+kernel says already. Two others no test noticed, and they have one now (`e7effa2a9`). What is left: when the ledger has lost events, nobody is told
+that some are missing.
+
+**The links on the way to Python.** `18ec85734` (Ring 0, `python/harness_documents/wall.py`), written by the orchestrator: YES of this reader, and it
+needs one more. The reader of documents may now see that each link on the way to its own Python is there, and where it leads. Tried behind the real
+wall of this Mac, with a link that lies in a folder of somebody else and leads to a file of the person, to a link in their folder, to that folder and
+to the top of the disk. No file and no list of names became readable that was closed before. What such a link gives away is that the folders above it
+are there, and the size and the time of the link. Whoever can turn a link on this way chooses the program that opens the documents, and that was so
+before. Seven rules were taken out by hand. The one that no test noticed is the way of an installed harness, a whole path to a link of Homebrew, and
+it has a test now (`e7effa2a9`). What is left: on Linux the wall shows no links, so a Python that is reached through one outside of the folders of the
+system opens no document there. Nothing is open by that, and it was not tried.
+
+**Several gates at the end of one landing.** `6ba49a44b` and `6d40c6138` change `scripts/land.sh` and its tests (D314), and the orchestrator has
+written both. YES of this reader to both, and YES of the reader of the keys (k-keys) to both, who attacked the second one in a clone. A landing may
+name several gates after its chunks, in their order. The full check and the tests without a network run once, on the result of all. Then each gate is
+asked for itself, after the records of everything before it are committed, and one that is open keeps the whole batch away from `main`. With the second
+commit no gate lands without the one before it, which has to be `done` on `main` or to stand in the same batch. Read with it: `record.py`, `gate.py`,
+and which checks of the phases a gate has to prove once the others have passed. Tried in an unpacked copy: the tests of the gates and of the batches,
+and ten rules taken out by hand. No test noticed two of them, both about the state on `main`: that a gate which is `done` there counts, and that no
+other state does. The same line was asked about the real `main` instead, where gate-M4 has passed and gate-M5 has not, and it said so. A test for both
+came with `038bac109` (test only), written by this reader: YES of the orchestrator and of k-keys, who saw it red with three breaks.

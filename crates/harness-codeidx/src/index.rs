@@ -241,18 +241,16 @@ enum FileKind {
     Code(Language),
     /// Code in it is not read.
     Mixed,
-    Npm,
-    Cargo,
+    Manifest(fn(&str) -> Package),
 }
 
 fn kind_of(path: &str) -> Option<FileKind> {
-    match path.rsplit('/').next()? {
-        "package.json" => Some(FileKind::Npm),
-        "Cargo.toml" => Some(FileKind::Cargo),
-        _ => Language::of(path)
-            .map(FileKind::Code)
-            .or_else(|| Language::inside(path).map(|_| FileKind::Mixed)),
+    if let Some((_, read)) = Language::of_manifest(path.rsplit('/').next()?) {
+        return Some(FileKind::Manifest(read));
     }
+    Language::of(path)
+        .map(FileKind::Code)
+        .or_else(|| Language::inside(path).map(|_| FileKind::Mixed))
 }
 
 /// The stamp of an ordinary file below the root.
@@ -333,15 +331,14 @@ fn unknown(path: &str, kind: GapKind) -> Content {
 fn content_of(path: &str, text: &str) -> Content {
     match kind_of(path) {
         _ if text.len() > MOST_BYTES => unknown(path, GapKind::TooLarge),
-        Some(FileKind::Npm) => Content::Package(npm(text)),
-        Some(FileKind::Cargo) => Content::Package(cargo(text)),
+        Some(FileKind::Manifest(read)) => Content::Package(read(text)),
         Some(FileKind::Code(language)) => Content::Code(language, read::read(path, language, text)),
         Some(FileKind::Mixed) | None => unknown(path, GapKind::Unreadable),
     }
 }
 
 /// The name and the entries of a `package.json`.
-fn npm(text: &str) -> Package {
+pub(crate) fn npm(text: &str) -> Package {
     let value: serde_json::Value = serde_json::from_str(text).unwrap_or_default();
     let mut entries = BTreeMap::new();
     // The first text in it: `{"types": "./a.ts", "default": "./b.ts"}` names files of the same code.
@@ -387,7 +384,7 @@ fn npm(text: &str) -> Package {
 }
 
 /// The name of a crate, as other crates write it, and the names of the crates that it needs.
-fn cargo(text: &str) -> Package {
+pub(crate) fn cargo(text: &str) -> Package {
     let code_name = |text: &str| text.trim().trim_matches('"').replace('-', "_");
     let mut done = Package::default();
     // `[dependencies.name]` has a part of its own for one crate.

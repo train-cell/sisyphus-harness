@@ -6,6 +6,7 @@ import type { Said } from "@harness/orchestrator";
 import type { KernelClient } from "@harness/protocol";
 import {
   Cancelled,
+  effortFor,
   KernelRunStore,
   type Line,
   type RunGrant,
@@ -42,7 +43,21 @@ const CLOSED: ToolGate = {
 };
 
 export async function askAlone(
-  { appHome, system, above, model, line, signal }: Alone,
+  { line, ...alone }: Alone,
+  prompt: string,
+  text: string,
+): Promise<Said> {
+  // Its time begins with its turn: that somebody else asks the model for some minutes is no answer that did not come.
+  const leave = await line?.enter(alone.signal);
+  try {
+    return await asked(alone, prompt, text);
+  } finally {
+    leave?.();
+  }
+}
+
+async function asked(
+  { appHome, system, above, model, signal }: Omit<Alone, "line">,
   prompt: string,
   text: string,
 ): Promise<Said> {
@@ -77,14 +92,18 @@ export async function askAlone(
   if (signal.aborted) cancel();
   signal.addEventListener("abort", cancel, { once: true });
   const store = await KernelRunStore.connect({ appHome, grant });
+  // Without a word a model that also takes `none` would be told that, and this one has to judge. It is one line, so the least is enough.
+  const effort = effortFor(info.efforts, "low");
   // It has a prompt of its own, without anything that the harness has learned.
   store.tellsUse(() => usedIn({ modelId: info.id, fired: {} }));
   try {
     const { receipt, answer } = await runTask(contract, {
       ...{ provider: adapterOf(model, { appHome, grant }), modelId: info.id, systemPrompt: prompt },
       ...{ host: NO_TOOLS, gate: CLOSED, store, signal: stop.signal },
-      ...(line === undefined ? {} : { line }),
-      settings: { maxOutputTokens: MOST_OUTPUT, sharedRetries: 1 },
+      settings: {
+        ...{ maxOutputTokens: MOST_OUTPUT, sharedRetries: 1 },
+        ...(effort === undefined ? {} : { effort }),
+      },
     });
     if (receipt.terminal_state === "succeeded") return { model: model.name, text: answer };
     const why = (receipt.state_reason ?? receipt.terminal_state).replaceAll("_", " ");

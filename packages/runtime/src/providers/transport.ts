@@ -3,10 +3,10 @@
  * request: extra headers, an organization, a base URL, a key. So the SDKs get no key and none of their headers is
  * sent. This `fetch` writes every header itself, sends only to the configured endpoint, and asks the broker for the key.
  */
-import { isIPv4 } from "node:net";
 import { BRAND } from "@harness/protocol";
 import { RuntimeError } from "../errors.ts";
 import type { CredentialBroker } from "./credentials.ts";
+import { isLoopback, thisComputer, WRITE_IT_SO } from "./this-computer.ts";
 
 export type FetchFunction = typeof globalThis.fetch;
 
@@ -21,6 +21,8 @@ export interface Carried {
   /** The name of the reservation that pays for it. */
   readonly chargeId: string;
   readonly signal: AbortSignal | undefined;
+  /** The name of the key that goes with it. Absent: the first one of the provider, or none when it wants none. */
+  readonly key?: string;
 }
 
 export type Carrier = (request: Carried) => Promise<Response>;
@@ -43,6 +45,7 @@ export type PaidFetch = (
   input: Parameters<FetchFunction>[0],
   init: Parameters<FetchFunction>[1],
   chargeId: string | null,
+  key?: string,
 ) => Promise<Response>;
 
 export interface TransportOptions {
@@ -59,12 +62,6 @@ export interface TransportOptions {
   readonly fetch?: FetchFunction;
 }
 
-/** True for an address that never leaves this computer. */
-export function isLoopback(hostname: string): boolean {
-  const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  return host === "localhost" || host === "::1" || (isIPv4(host) && host.startsWith("127."));
-}
-
 /** The endpoint as a URL. Plain HTTP is only for this computer, and a URL never holds a password. */
 export function endpointUrl(baseUrl: string): URL {
   let url: URL;
@@ -76,6 +73,7 @@ export function endpointUrl(baseUrl: string): URL {
   if (url.username !== "" || url.password !== "" || url.search !== "" || url.hash !== "") {
     throw new RuntimeError("ERR_ENDPOINT", "a base URL has no user, no query and no fragment");
   }
+  if (thisComputer(url.hostname) === "other") throw new RuntimeError("ERR_ENDPOINT", WRITE_IT_SO);
   if (url.protocol !== "https:" && !(url.protocol === "http:" && isLoopback(url.hostname))) {
     throw new RuntimeError("ERR_ENDPOINT", "an endpoint outside this computer needs https");
   }
@@ -86,7 +84,7 @@ export function guardedFetch(options: TransportOptions): PaidFetch {
   const base = endpointUrl(options.baseUrl);
   const folder = base.pathname.endsWith("/") ? base.pathname : `${base.pathname}/`;
   const send = options.fetch ?? globalThis.fetch;
-  return async (input, init, chargeId) => {
+  return async (input, init, chargeId, key) => {
     const url = new URL(input instanceof Request ? input.url : input);
     if (url.origin !== base.origin || !url.pathname.startsWith(folder)) {
       throw new RuntimeError("ERR_ENDPOINT", "a request left the configured endpoint");
@@ -100,7 +98,10 @@ export function guardedFetch(options: TransportOptions): PaidFetch {
       if (chargeId === null)
         throw new RuntimeError("ERR_NOT_RESERVED", "no budget was taken for this request");
       const path = url.pathname.slice(folder.length);
-      return options.carrier({ path, body, chargeId, signal: init?.signal ?? undefined });
+      return options.carrier({
+        ...{ path, body, chargeId, signal: init?.signal ?? undefined },
+        ...(key === undefined ? {} : { key }),
+      });
     }
     const headers = new Headers({
       accept: "application/json",

@@ -8,6 +8,9 @@ import type { Kernel } from "./messages.ts";
 /** Nobody asks more often before a request goes out. What is left is taken before the next one. */
 const MOST = 100;
 
+/** The most letters of what a person asks the summary to keep (`/compact WORDS`). Longer words are refused where they are typed. */
+export const MOST_WISH_LETTERS = 1_000;
+
 export class ShortenWishes {
   readonly #kernel: Kernel;
   readonly #sessionId: string;
@@ -18,20 +21,35 @@ export class ShortenWishes {
     this.#sessionId = sessionId;
   }
 
-  /** The same key again is the same wish, also after it came true. */
-  async ask(key: string): Promise<void> {
+  /**
+   * The same key again is the same wish, also after it came true. `words` are what the person wants kept, in their own words; the
+   * summary gets them as their wish, and they are cut to `MOST_WISH_LETTERS` letters.
+   */
+  async ask(key: string, words = ""): Promise<void> {
+    const kept = [...words.trim()].slice(0, MOST_WISH_LETTERS).join("");
     await this.#kernel.call("ledger.outbox_enqueue", {
       target: this.#target,
       key: `${this.#target}/${key}`,
-      payload: {},
+      payload: kept === "" ? {} : { words: kept },
       next_retry_utc: new Date().toISOString(),
     });
   }
 
   async waiting(): Promise<readonly string[]> {
-    const wish = { target: this.#target, limit: MOST };
-    const rows = await this.#kernel.call("ledger.outbox_pending", wish);
-    return rows.map(({ outbox_id }) => outbox_id);
+    return (await this.#pending()).map(({ outbox_id }) => outbox_id);
+  }
+
+  /** What waits for the next compaction: the wishes, and the words that came with them, joined by lines, cut to the most letters. */
+  async wanted(): Promise<{ readonly ids: readonly string[]; readonly words: string }> {
+    const rows = await this.#pending();
+    const said = rows.flatMap(({ payload }) => {
+      const words = (payload as { words?: unknown } | null)?.words;
+      return typeof words === "string" && words !== "" ? [words] : [];
+    });
+    return {
+      ids: rows.map(({ outbox_id }) => outbox_id),
+      words: [...said.join("\n")].slice(0, MOST_WISH_LETTERS).join(""),
+    };
   }
 
   /** They have come true, or could not. One compaction answers all that waited for it. */
@@ -44,6 +62,11 @@ export class ShortenWishes {
         if ((error as { code?: unknown }).code !== "ERR_INVALID_TRANSITION") throw error;
       }
     }
+  }
+
+  async #pending(): Promise<readonly { outbox_id: string; payload: unknown }[]> {
+    const wish = { target: this.#target, limit: MOST };
+    return await this.#kernel.call("ledger.outbox_pending", wish);
   }
 
   get #target(): string {

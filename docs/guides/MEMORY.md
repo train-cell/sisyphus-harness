@@ -5,8 +5,8 @@ else is made from these files and can be made again.
 
 You read, confirm, correct and forget notes in the browser, under `/learn/memory` ([STUDIO](STUDIO.md#memory-and-settings-μνήμη-και-ρυθμίσεις)). A run looks
 into them only when you have switched that on: `tools.recall` for the notes, `tools.past` for old conversations and `tools.note` for a note
-that the model proposes and that waits for your yes ([CLI](CLI.md)). The terminal has no command of its own for them. Everything goes through
-the memory program (see [For programs](#for-programs)).
+that the model proposes and that waits for your yes ([CLI](CLI.md)). In the terminal `sisyphus memory` and `/memory` do the same
+([In the terminal](#in-the-terminal)). Everything goes through the memory program (see [For programs](#for-programs)).
 
 ```text
 $APP_HOME/memory/
@@ -42,13 +42,31 @@ members that it lacks when you ask for it (`adopt`). All values are read as text
 | `derived_from` | Notes that this one was made from |
 | `sessions` | Conversations in which the same was said |
 | `evidence` | Handles that support the note |
-| `confidence` | From 0 to 1 |
+| `confidence` | From 0 to 1 ([source](../../crates/harness-ledger/src/memory/index.rs)) |
 | `pinned` | Working notes that are pinned do not end after seven days |
 
 **Hidden from the AI**, whatever else is in the file: everything in a folder named `private`, `ai: false` in
 the header, `#noai` anywhere in the text, a link, a file with a second name (a hard link), and everything outside
 the folder. These files never enter the index. `problems` lists files and folders that could not be read, with the reason
 and without their text. A file whose broken header still says `ai: false` is not even named.
+
+## In the terminal
+
+<!-- check: help each of them needs a project with notes -->
+```bash
+sisyphus memory                      # what the harness may do by itself, and the notes of this project
+sisyphus memory show note-api-port   # one note, whole
+sisyphus memory find "θύρα του API"  # what a run would find
+sisyphus memory confirm note-api-port
+sisyphus memory refuse note-api-port --why "wrong port"
+sisyphus memory forget note-api-port
+```
+
+`memory` begins with the three switches and says how to turn one on. The notes that wait for your yes come first. A note is named by its ID or by
+the beginning of it. `confirm`, `refuse` and `forget` show the whole note and ask once. Your yes counts for the text that you were shown: when the
+file changes while the question stands there, nothing happens and the command ends with 7
+([source](../../packages/cli/src/exit.ts)). Where nobody sits, nothing happens without `--yes`. In
+the interface the same words begin with `/memory`, and the question stands on the screen. Correcting a note is done on the page, or in its file.
 
 ## What the AI may use
 
@@ -66,7 +84,7 @@ the files are the truth. `forget` is the way that does not bring it back.
 A claim that you confirmed ends only through a confirmed note that names it. So when you never confirmed its correction, and confirm
 a correction of that correction, the first claim still counts beside the new one; the answer to `confirm` names it and says so.
 
-A vault has at most 20,000 Markdown files. With more, every operation says so and nothing is searched.
+A vault has at most 20,000 Markdown files ([source](../../python/harness_memory/vault/sync.py)). With more, every operation says so and nothing is searched.
 
 ## The search
 
@@ -145,7 +163,7 @@ The link opens that one entry, also after a summary of the conversation or a for
 
 Measured with 100,000 entries in a debug build: 2 ms for a rare word, 30 to 45 ms for common words, about 0.6 s of processor time when
 every single entry has all the words, and 3.4 s for 32 words, some of them in every entry, beside 50 forks of one long conversation. A question gives the best
-200 places of each step at most, over all its pages.
+200 places ([source](../../crates/harness-ledger/src/memory/search.rs)) of each step at most, over all its pages.
 
 ## What the assistant can do with it
 
@@ -157,8 +175,14 @@ While it works, the assistant can use the memory by itself. Each way has a switc
 | `tools.past` | `past` | Searches earlier conversations about the project, and opens one place |
 | `tools.note` | `note` | Keeps a note |
 
-```console
+<!-- check: run -->
+```bash
 sisyphus flags set tools.recall on
+```
+
+<!-- check: shows -->
+```text
+✓ tools.recall is on for every model, from the next run on
 ```
 
 - It sees one project, the one in which it works. Private, hidden and expired notes and notes that wait for you stay away from it.
@@ -183,13 +207,15 @@ finishes it.
 
 ## For programs
 
+<!-- check: reason it waits for requests on its input, and it needs the Python packages of the checkout -->
 ```console
-python -m harness_memory --app-home "$APP_HOME"
+.venv/bin/python -m harness_memory --app-home "$APP_HOME"
 ```
 
 One JSON request on each line of the input, one answer on each line of the output. The program ends when its
 input closes or when nobody asks for five minutes.
 
+<!-- check: parse -->
 ```json
 {"id": "1", "op": "search", "project": "my-project", "query": "θύρα του API"}
 {"id": "1", "ok": {"hits": [], "mode": "keyword", "remarks": [], "contradictions": [], "top_score": 0.0, "latency_ms": 5.1}}

@@ -9,6 +9,7 @@ import { recordsFrom } from "../commands/rewind.ts";
 import type { KernelDoor } from "../kernel.ts";
 import { readModels } from "../models/settings.ts";
 import { filesGap, othersGap } from "./forking.ts";
+import { placeNow } from "./leave-copy.ts";
 import { type FoundProject, projectAt } from "./project.ts";
 import { type Story, storyOf } from "./story.ts";
 import { contextOf, type Told } from "./turns.ts";
@@ -58,7 +59,7 @@ export async function gapsOf(
   copied: boolean,
 ): Promise<Gap[]> {
   const { run, story } = told;
-  const { root } = run.contract.project;
+  const root = await placeNow(system, run);
   // intentionally ignored: a project that cannot be found is said in the next line
   const now = await projectAt(root, env).catch(() => null);
   if (now === null) return [{ code: "folder_gone", root }];
@@ -105,7 +106,7 @@ export async function lookAtFork(
   const then = await contextOf(system, told, Math.min(turn + 1, last));
   const words = await gapsOf(here, told, turn, last, false);
   // intentionally ignored: a project that cannot be found has no files, and the gaps say it
-  const project = await projectAt(told.run.contract.project.root, env).catch(() => null);
+  const project = await projectAt(await placeNow(system, told.run), env).catch(() => null);
   return {
     words: { is_partial: words.length > 0, gaps: words },
     files: project === null ? null : await filesOf(kernel, here, found, project),
@@ -128,7 +129,9 @@ async function filesOf(
 ): Promise<NonNullable<Look["files"]>> {
   const { run_id: run, session_id: session } = told.run;
   const { root } = ref;
-  const records = await recordsFrom(await kernel.owner(), here.system, { session, root });
+  // What was done stands under the folder in which it was done, also when that was a copy that is gone.
+  const own = { session, root: told.run.contract.project.root };
+  const records = await recordsFrom(await kernel.owner(), here.system, own);
   const [first] = records;
   const paths = first === undefined ? [] : logOf(records, { session, run: first.runId }).paths;
   const plan = await planRewind(root, records, { session, run, turn: turn + 1 });

@@ -11,20 +11,13 @@ import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT } from "../exit.ts";
 import { fit, wrapped } from "../show/look.ts";
-import { afterYes, readable, sayNo, sayYes, waiting } from "./approval.ts";
+import { aboutOf, afterYes, idOf, shortChange, whatOf } from "./about.ts";
+import { readable, sayNo, sayYes, waiting } from "./approval.ts";
 import { mustAgree, YES } from "./ask.ts";
-import {
-  aboutOf,
-  allChanges,
-  changeOf,
-  changeText,
-  findChange,
-  idOf,
-  shortChange,
-  whatOf,
-} from "./changes.ts";
+import { allChanges, changeOf, changeText, findChange } from "./changes.ts";
 import { accountsText } from "./costs.ts";
 import { languageOf } from "./language.ts";
+import { evolveProve } from "./prove.ts";
 import { goodText, restoredText } from "./restore.ts";
 import { statusOf, statusText, switchAll } from "./status.ts";
 import { copyOf, takeBack, undoOf, undoText } from "./undo.ts";
@@ -177,7 +170,7 @@ export const evolveReject: Command = {
   name: "evolve reject",
   places: ["CHANGE"],
   options: { ...YES, reason: { type: "string" } },
-  summary: "say no to a change of the harness that waits for you",
+  summary: "say no to a change of the harness, also before its trial has begun or ended",
   help: `${CHANGE}
   --reason WORDS  why, for the record. The same change does not come again
 ${YES_HELP}`,
@@ -185,7 +178,7 @@ ${YES_HELP}`,
     const { given, output, kernel, look } = invocation;
     const words = wordsFor(invocation);
     const owner = await kernel.owner();
-    const change = await waiting(owner, given.places[0] ?? "", words);
+    const change = await waiting(owner, given.places[0] ?? "", words, { isNo: true });
     const about = aboutOf(change, words).map(([name, text]) => `${name}: ${text}`);
     const lines = [shortChange(idOf(change)), ...about].map((line) => fit(line, look.width));
     await mustAgree(invocation, lines.join("\n"), words.askNo, words);
@@ -203,6 +196,7 @@ export const evolve: Command = {
   help: `  ${BRAND.command} evolve on | off          whether it looks for improvements at all (off)
   ${BRAND.command} evolve auto on | off     whether harmless changes that passed every test come into use without your yes (off)
   ${BRAND.command} evolve show CHANGE       what a change does and how it was tested
+  ${BRAND.command} evolve prove CHANGE      try it now, and do not wait for the night
   ${BRAND.command} evolve approve CHANGE    say yes, or no with: evolve reject CHANGE
   ${BRAND.command} evolve costs             what it has spent on that, and what it saves
   ${BRAND.command} undo CHANGE              take it back
@@ -356,6 +350,7 @@ export const EVOLVING: readonly Command[] = [
   evolveOff,
   evolveAuto,
   evolveShow,
+  evolveProve,
   evolveApprove,
   evolveReject,
   evolveKeep,

@@ -11,7 +11,7 @@ import { Button } from "../../ui/parts.tsx";
 import { oneLine, plain } from "../../ui/text.ts";
 import { useWords } from "../../words/index.ts";
 import { Begin } from "./begin.tsx";
-import { ENDED, isOwn, type Listed, RunState } from "./listed.tsx";
+import { ENDED, isOwn, type Listed, OWN_RUNS, RunState } from "./listed.tsx";
 import { PaneFrame, RunPane } from "./pane.tsx";
 import { MOST_PANES, type PaneAt, useWorkspaceSplitStore } from "./split-store.ts";
 import { useWorkWords } from "./words.ts";
@@ -24,7 +24,7 @@ export default function Split() {
   const { split } = useWorkWords();
   const isWide = useWide();
   const { panes, add } = useWorkspaceSplitStore();
-  const { data } = useRead<RunList>("/runs?limit=100", { every: LOOK_AGAIN_MS });
+  const { data } = useRead<RunList>(OWN_RUNS, { every: LOOK_AGAIN_MS });
   /** The pane that somebody has just asked for. */
   const [fresh, setFresh] = useState<number | null>(null);
   const [chosen, setChosen] = useState<number | null>(null);
@@ -144,7 +144,9 @@ function Pane({ pane: { key, runId }, name, runs, projects, isBox, isNew }: Pane
   const onRun = (next: string) => put(key, next);
   if (runId === null)
     return <Choose {...{ pane: key, name, runs, projects, isBox, isNew, onRun, onClose }} />;
-  return <RunPane key={runId} {...{ runId, runs: runs ?? [], isBox, onRun, onClose }} />;
+  return (
+    <RunPane key={runId} {...{ runId, pane: name, runs: runs ?? [], isBox, onRun, onClose }} />
+  );
 }
 
 /** A pane where nothing stands yet. */
@@ -176,9 +178,17 @@ function Choose({
     (run) => isOpen(run) && run.project_id === project?.id && run.mode !== "plan",
   );
   return (
-    <PaneFrame name={name} title={split.choose} isBox={isBox} isNew={isNew} onClose={onClose}>
+    <PaneFrame
+      pane={name}
+      name={name}
+      title={split.choose}
+      isBox={isBox}
+      isNew={isNew}
+      onClose={onClose}
+    >
       <div className={`space-y-6 p-4 ${isBox ? "min-h-0 flex-1 overflow-y-auto" : ""}`}>
-        <section aria-label={split.runs} className="space-y-2">
+        {/* No landmarks: each empty pane has the same two parts, and their headings name them. */}
+        <div className="space-y-2">
           <h3 className="font-medium">{split.runs}</h3>
           {all === undefined && <p role="status">{words.loading}</p>}
           {all !== undefined && offered.length === 0 && (
@@ -203,8 +213,8 @@ function Choose({
               </li>
             ))}
           </ul>
-        </section>
-        <section aria-label={split.begin} className="space-y-3">
+        </div>
+        <div className="space-y-3">
           <h3 className="font-medium">{split.begin}</h3>
           {/* Where another run already writes, a copy of its own keeps the two apart. */}
           {all !== undefined && (
@@ -215,7 +225,7 @@ function Choose({
               rows={3}
             />
           )}
-        </section>
+        </div>
       </div>
     </PaneFrame>
   );

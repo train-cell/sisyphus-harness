@@ -7,6 +7,9 @@
  * `via` names the kernel methods that answer; `missing` says why a route answers unavailable, and what is missing.
  */
 
+import { MOST_RECORDING_BYTES } from "./phone-wire.ts";
+import { MOST_PICTURE_BODY } from "./picture-wire.ts";
+
 export type Method = "GET" | "POST" | "PUT" | "DELETE" | "WS";
 export type Who = "public" | "session" | "local";
 
@@ -28,6 +31,8 @@ export interface Entry {
   readonly homeOnly: boolean;
   /** Fields of the body. Any other field is refused. */
   readonly body: readonly string[];
+  /** The most bytes of the body, when it holds more than a session may send otherwise (`limits.ts`): a recording. */
+  readonly bodyBytes?: number;
   /** The words behind the question mark, each at most once. Any other word is refused, so a slip of the pen never changes an answer. */
   readonly query: readonly string[];
   /** A change that needs a command ID. */
@@ -52,7 +57,19 @@ export interface Entry {
 
 /** A port that the command gives to the server, and that a route cannot do without. */
 export type Need =
-  "system" | "continue" | "talk" | "device" | "home" | "project" | "site" | "forks" | "costs";
+  | "system"
+  | "continue"
+  | "talk"
+  | "device"
+  | "home"
+  | "project"
+  | "site"
+  | "forks"
+  | "costs"
+  | "agents"
+  | "review"
+  | "names"
+  | "order";
 
 const NONE: readonly string[] = [];
 const NOTHING: readonly Need[] = [];
@@ -63,6 +80,7 @@ interface Options {
   readonly mobile?: boolean;
   readonly homeOnly?: boolean;
   readonly body?: readonly string[];
+  readonly bodyBytes?: number;
   readonly query?: readonly string[];
   readonly command?: boolean;
   readonly revision?: boolean;
@@ -86,6 +104,7 @@ const row = (method: Method, path: string, group: string, who: Who, options: Opt
     mobile: options.mobile ?? false,
     homeOnly: options.homeOnly ?? false,
     body: options.body ?? NONE,
+    ...(options.bodyBytes === undefined ? {} : { bodyBytes: options.bodyBytes }),
     query: options.query ?? NONE,
     command: options.command ?? false,
     revision: options.revision ?? false,
@@ -98,8 +117,6 @@ const row = (method: Method, path: string, group: string, who: Who, options: Opt
     ...(options.why === undefined ? {} : { why: options.why }),
   };
 };
-
-const KERNEL_NO = (what: string): string => `the kernel has no method for ${what}`;
 
 /** Why a port that a route needs is not there. The command that starts the server gives it. */
 export const NEEDS: Readonly<Record<Need, string>> = {
@@ -114,8 +131,13 @@ export const NEEDS: Readonly<Record<Need, string>> = {
     "this server was not started in a project: the command that starts it names the folder of the project (web --project)",
   site: "this server has no reading of the setup of the person: the command that starts it gives the setup",
   costs: "this server cannot add up what a task has used; the command that starts it gives a way",
+  agents: "this server cannot say who works for a run; the command that starts it gives a way",
+  order: "this server cannot say who uses a file; the command that starts it gives a way",
+  review: "this server cannot read the lines of a change; the command that starts it gives a way",
   forks:
     "this server cannot look at the files of a conversation; the command that starts it gives a way",
+  names:
+    "this server keeps no names of conversations; the command that starts it gives a way to keep them",
 };
 
 /**
@@ -135,6 +157,10 @@ export function missingOf(
     readonly site?: unknown;
     readonly forks?: unknown;
     readonly costsOf?: unknown;
+    readonly agentsOf?: unknown;
+    readonly review?: unknown;
+    readonly order?: unknown;
+    readonly names?: unknown;
   },
 ): string | null {
   if (entry.missing !== null) return entry.missing;
@@ -147,7 +173,11 @@ export function missingOf(
     if (need === "project" && (!ports.project || !ports.root)) return NEEDS.project;
     if (need === "site" && ports.site === undefined) return NEEDS.site;
     if (need === "forks" && ports.forks === undefined) return NEEDS.forks;
+    if (need === "names" && ports.names === undefined) return NEEDS.names;
     if (need === "costs" && ports.costsOf === undefined) return NEEDS.costs;
+    if (need === "agents" && ports.agentsOf === undefined) return NEEDS.agents;
+    if (need === "order" && ports.order === undefined) return NEEDS.order;
+    if (need === "review" && ports.review === undefined) return NEEDS.review;
   }
   return null;
 }
@@ -243,6 +273,34 @@ export const TABLE: readonly Entry[] = [
     answer: "DeviceDropped",
     via: ["trust.device_revoke"],
   }),
+  // The status of the phone in one answer: away mode, the kill switch, memory and graphics, the models, the next jobs and the channel. The
+  // rows of these on their own say more than a phone shows (why the owner is away, what a job does), so they are not mobile.
+  row("GET", "/api/v1/mobile/status", "system", "session", {
+    scope: "person",
+    mobile: true,
+    answer: "PhoneStatus: a part that could not be read now is null",
+    needs: ["system"],
+    inPlan: false,
+    via: [
+      "kernel.away_mode_status",
+      "guards.killswitch_status",
+      "kernel.resource_status",
+      "cron.list",
+      "guards.lock_holder",
+    ],
+  }),
+  // The phone names no time, no limit and no other work, as the chat does not (D80), so it has a row of its own.
+  row("POST", "/api/v1/mobile/away", "system", "session", {
+    scope: "person",
+    mobile: true,
+    body: ["command_id", "enabled"],
+    command: true,
+    answer:
+      "PhoneAway: on for ten hours and for the scheduled jobs; a mode that is on already stays as it is",
+    needs: ["system"],
+    inPlan: false,
+    via: ["kernel.away_mode_status", "kernel.away_mode_set", "kernel.resource_status"],
+  }),
   row("GET", "/api/v1/away", "system", "session", {
     scope: "person",
     answer: "AwayMode",
@@ -254,6 +312,14 @@ export const TABLE: readonly Entry[] = [
     command: true,
     answer: "AwayMode",
     via: ["kernel.away_mode_set"],
+  }),
+  row("GET", "/api/v1/record-numbers", "system", "session", {
+    scope: "person",
+    inPlan: false,
+    needs: ["system"],
+    why: "the numbers that this computer has recorded of its runs and changes (RecordedNumbers), or null when nothing is read; the page changes nothing",
+    answer: "{ recorded: RecordedNumbers | null }",
+    via: ["run.list", "run.get", "kernel.resource_status", "promotion.candidates"],
   }),
   row("GET", "/api/v1/daemon", "system", "session", {
     scope: "person",
@@ -292,6 +358,8 @@ export const TABLE: readonly Entry[] = [
   }),
 
   // Runs
+  // The phone lists the runs of one session, to show its whole conversation. The projects that the session may see are the only ones
+  // it lists, as for the Studio: a phone sees no run of a project it has not seen before.
   row("GET", "/api/v1/runs", "runs", "session", {
     query: [
       "project_id",
@@ -307,26 +375,28 @@ export const TABLE: readonly Entry[] = [
     ],
     scope: "project",
     answer:
-      "RunList with the names of the projects: the newest first; open=true leaves out what has ended, outcome is one way of ending, branch the git branch of the session, since and until a UTC time; has_more says that there are others, and next_cursor is the place to go on from (with project_id, or for a person who sees every project)",
+      "RunList with the names of the projects: the newest first; is_account marks an account of the harness, in which no program ever works; open=true leaves out what has ended, outcome is one way of ending, branch the git branch of the session, since and until a UTC time; has_more says that there are others, and next_cursor is the place to go on from (with project_id, or for a person who sees every project)",
     inPlan: false,
-    via: ["run.list"],
+    mobile: true,
+    via: ["run.list", "ledger.session_get"],
   }),
   row("POST", "/api/v1/runs", "runs", "session", {
     scope: "project",
-    body: ["command_id", "goal", "mode", "local_only"],
+    body: ["command_id", "goal", "mode", "local_only", "pictures"],
     command: true,
     answer: "Begun",
     via: ["run.submit"],
   }),
   row("GET", "/api/v1/runs/:id", "runs", "session", {
     scope: "project",
-    answer: "RunView",
+    answer:
+      "RunView. A phone gets PhoneRunView: where the run stands and what proves it, and no folder, command or cost",
     mobile: true,
-    via: ["run.review"],
+    via: ["run.review", "ledger.session_get"],
   }),
   row("GET", "/api/v1/runs/:id/events", "runs", "session", {
     scope: "project",
-    answer: "stream of RunEvent",
+    answer: "stream of RunEvent. A phone gets of each event only the parts that its page shows",
     via: ["run.events"],
     mobile: true,
   }),
@@ -367,6 +437,22 @@ export const TABLE: readonly Entry[] = [
     needs: ["system", "costs"],
     via: ["run.get", "run.list", "run.events", "ledger.query_trace", "route.list"],
   }),
+  row("GET", "/api/v1/runs/:id/agents", "runs", "session", {
+    scope: "project",
+    answer:
+      "RunAgents: who works for the run (its helpers, whoever does a part of it or judges it, and theirs), the oldest first: what each was asked, how it stands, what it has cost so far, and the newest events of one that works, without the words of its model",
+    inPlan: false,
+    needs: ["system", "agents"],
+    via: ["run.get", "run.list", "run.events"],
+  }),
+  row("GET", "/api/v1/costs", "runs", "session", {
+    scope: "person",
+    answer:
+      "SiteCosts: the costs of this month for each kind of task, as the terminal's `costs` counts them; a cost that nobody measured is unknown, never 0. Read only",
+    inPlan: false,
+    needs: ["site"],
+    via: ["route.list", "run.get", "guards.owner_budget"],
+  }),
   row("GET", "/api/v1/runs/:id/unread", "runs", "session", {
     scope: "project",
     answer:
@@ -389,7 +475,8 @@ export const TABLE: readonly Entry[] = [
   row("GET", "/api/v1/sessions", "sessions", "session", {
     query: ["project_id", "limit"],
     scope: "project",
-    answer: "SessionList: the last changed first; has_more says that there are others",
+    answer:
+      "SessionList: the last changed first; has_more says that there are others. What `sessions archive` has taken out of the lists is not in it. A phone gets PhoneSessions: no folder and no model",
     mobile: true,
     needs: ["system"],
     via: ["ledger.session_list"],
@@ -404,16 +491,27 @@ export const TABLE: readonly Entry[] = [
   }),
   row("GET", "/api/v1/sessions/:id", "sessions", "session", {
     scope: "project",
-    answer: "Session",
-    mobile: true,
+    answer: "Session with its name",
     needs: ["system"],
     via: ["ledger.session_get"],
   }),
+  // The name that the person gives a conversation at the computer, as `sessions name` gives it in the terminal. A phone is refused.
+  row("PUT", "/api/v1/sessions/:id/name", "sessions", "session", {
+    scope: "project",
+    body: ["command_id", "name"],
+    answer: "the name as it is kept, or null when it is taken away",
+    needs: ["names"],
+    inPlan: false,
+    why: "the names of conversations are not in the plan; they are kept on this computer, as `sessions name` keeps them",
+  }),
+  // The chat sends a message from the phone. The kernel checks the right of the device for it, as for every action.
   row("POST", "/api/v1/sessions/:id/messages", "sessions", "session", {
     scope: "project",
-    body: ["command_id", "text", "mode"],
+    mobile: true,
+    body: ["command_id", "text", "mode", "pictures"],
     command: true,
-    answer: "Begun; the run starts through the port that the command gives",
+    answer:
+      "Begun; the run starts through the port that the command gives. ERR_RUN_OPEN while a run of the conversation has not ended: it is told by `steer`",
     needs: ["system", "continue"],
     via: ["ledger.session_get"],
   }),
@@ -440,7 +538,6 @@ export const TABLE: readonly Entry[] = [
     answer: "stream of RunEvent",
     via: ["ledger.session_get", "run.list", "run.events"],
     needs: ["system"],
-    mobile: true,
   }),
   row("GET", "/api/v1/approvals", "approvals", "session", {
     scope: "project",
@@ -448,9 +545,43 @@ export const TABLE: readonly Entry[] = [
     via: ["trust.approval_list"],
     mobile: true,
   }),
+  // The change of the harness that a question is about, for a phone: what was measured, the critic, and every line of it or none.
+  row("GET", "/api/v1/approvals/:id/change", "approvals", "session", {
+    scope: "project",
+    mobile: true,
+    answer: "ChangeCard: without lines it says why, and the yes is said at the computer",
+    inPlan: false,
+    needs: ["review"],
+    via: ["trust.approval_list"],
+  }),
+  // The files that a question would change, with the lines that the kernel has made for it (D240).
+  row("GET", "/api/v1/approvals/:id/files", "approvals", "session", {
+    scope: "project",
+    mobile: true,
+    answer: "FilesCard: a phone that does not get every line cannot say yes",
+    inPlan: false,
+    via: ["trust.approval_list", "store.get_blob"],
+  }),
+  // A yes to all commands like this one is a rule of the person. They read it first, and only at this computer.
+  row("GET", "/api/v1/approvals/:id/always", "approvals", "local", {
+    scope: "project",
+    answer: "AlwaysRule: the rule that it would be, judged by the kernel. Nothing is written",
+    inPlan: false,
+    via: ["trust.approval_list"],
+  }),
+  row("POST", "/api/v1/approvals/:id/always", "approvals", "local", {
+    scope: "project",
+    body: ["command_id", "expected_revision", "payload_sha256", "rule_sha256"],
+    command: true,
+    revision: true,
+    answer: "Decided. The rule counts from here on, and the question has its yes",
+    inPlan: false,
+    via: ["trust.approval_list", "trust.approval_resolve"],
+  }),
   row("POST", "/api/v1/approvals/:id/approve", "approvals", "session", {
     scope: "project",
-    body: ["command_id", "expected_revision", "payload_sha256"],
+    // A phone that says yes to a change of the harness also sends the code of its question (D67).
+    body: ["command_id", "expected_revision", "payload_sha256", "short_code"],
     command: true,
     revision: true,
     answer: "Decided",
@@ -516,8 +647,9 @@ export const TABLE: readonly Entry[] = [
   }),
   row("GET", "/api/v1/evolve/candidates/:id", "evolution", "session", {
     scope: "person",
-    answer: "GateDecision",
-    via: ["promotion.decision"],
+    answer:
+      "CandidateView: { candidate_id, decision: GateDecision | null, story: RolloutStory, standing }. The decision is null until the gate has said something, and the story is there for a lesson and for a change that is not judged yet; standing is where the change stands for the person (standingOf)",
+    via: ["promotion.decision", "promotion.rollout"],
   }),
   row("POST", "/api/v1/evolve/candidates/:id/approve", "evolution", "local", {
     scope: "person",
@@ -538,43 +670,60 @@ export const TABLE: readonly Entry[] = [
     body: [
       "command_id",
       "reason",
-      "with_later",
+      "candidate_id",
       "candidate_sha256",
+      "with_later",
+      "later",
       "force_overwrite_drift",
       "edited_sha256",
     ],
     command: true,
-    answer: "RolloutStory",
-    via: ["promotion.candidates", "store.check_drift", "promotion.roll_back"],
+    answer:
+      "RolloutStory and drift_copy. candidate_id names the change, else it is the promoted one of the part. later is the list of later changes that the person has seen: one more is refused with 409 ERR_LATER_CHANGES. A file that a person has edited stays (409), until force_overwrite_drift and edited_sha256 let exactly that edit go",
+    via: ["promotion.candidates", "promotion.rollout", "store.check_drift", "promotion.roll_back"],
+  }),
+  row("GET", "/api/v1/evolve/edits/:artifactId", "evolution", "session", {
+    scope: "person",
+    inPlan: false,
+    answer:
+      "SitePartEdits: whether a person has edited the files of the part that is in use, the digest of the files as they lie there now, and the lines of the edit",
+    needs: ["site"],
+    via: ["store.check_drift", "store.get_manifest"],
   }),
   row("POST", "/api/v1/evolve/grow", "evolution", "local", {
     scope: "person",
-    body: ["command_id", "capability"],
+    body: ["command_id", "capability", "language", "is_new", "stop"],
     command: true,
-    answer: "none",
-    missing: KERNEL_NO("growth; a person starts it with the command `grow`"),
+    answer:
+      "{ growing: Growing | null }: the tool whose making has begun, or the one that is under way already; its steps and its end stand in `GET /evolve/gaps`. An empty `capability` looks for a tool that was missing again and again. With `stop` the work ends. What is made waits for its trial and for a yes",
+    needs: ["site"],
+    via: ["ability.level", "promotion.propose", "promotion.check_part"],
   }),
   row("GET", "/api/v1/evolve/gaps", "evolution", "session", {
     query: ["since"],
     scope: "person",
-    answer: "{ items: GapCount[] }",
+    answer:
+      "{ items: GapCount[], growing: Growing | null }: the tool that is being made for this page, or the last one",
     needs: ["system"],
     via: ["ledger.query_gaps"],
   }),
 
   // Organs, skills, hooks, soul and tokenizer
   row("GET", "/api/v1/organs", "organs", "session", {
-    query: PAGE,
+    query: [...PAGE, "language"],
     scope: "person",
-    answer: "Page of organ IDs, with the IDs that are off in disabled",
+    answer:
+      "Page of organ IDs, with the IDs that are off in disabled; and `plugins`: the plugins as the terminal's `plugins` command accounts them, with the eight kinds of organ, the numbers of each plugin, what is on its way into use and waits for its trial (`coming`), what waits for the person, and why a plugin cannot be put away now. It takes about a second: the engine of the terminal is started for each read, so a page reads it once and does not ask again by time or focus",
     via: ["store.list_organs"],
   }),
   row("POST", "/api/v1/organs/:id/enable", "organs", "local", {
+    query: ["language"],
     scope: "person",
     body: ["command_id"],
     command: true,
-    answer: "OrganRestored",
-    via: ["store.enable_organ"],
+    answer:
+      "OrganRestored. The engine of the terminal turns a plugin on again and writes its account anew, so its 30 days begin now. What has no account, for example a skill, the kernel turns on alone",
+    via: ["store.list_organs", "store.enable_organ", "ledger.record_organ"],
   }),
   row("POST", "/api/v1/organs/:id/disable", "organs", "local", {
     scope: "person",
@@ -584,18 +733,24 @@ export const TABLE: readonly Entry[] = [
     via: ["store.disable_organ"],
   }),
   row("POST", "/api/v1/organs/:id/archive", "organs", "local", {
+    query: ["language"],
     scope: "person",
     body: ["command_id"],
     command: true,
-    answer: "ArchivedOrgan",
-    via: ["store.archive_organ"],
+    answer:
+      "{ organ_id, before, after }, as the terminal's plugins archive says it: the files go into the archive and the account of the plugin says so. A plugin that is pinned or at work is refused (409 ERR_PINNED, ERR_IN_USE), with the words of the terminal. This server knows its commands until it ends: a repeat after that is refused with 409 ERR_ARCHIVED, because the plugin is in the archive already, and nothing is done twice",
+    needs: ["site"],
+    via: ["store.archive_organ", "ledger.record_organ"],
   }),
   row("POST", "/api/v1/organs/:id/restore", "organs", "local", {
+    query: ["language"],
     scope: "person",
     body: ["command_id"],
     command: true,
-    answer: "RestoredOrgan",
-    via: ["store.restore_organ"],
+    answer:
+      "{ organ_id, before, after }, as the terminal's plugins restore says it: every byte comes back and the 30 days of the plugin begin anew. The kernel decides what may come back. This server knows its commands until it ends: a repeat after that is refused with 409 ERR_INVALID_TRANSITION, because the plugin is not in the archive any more, and nothing is done twice",
+    needs: ["site"],
+    via: ["store.restore_organ", "store.enable_organ", "ledger.record_organ"],
   }),
   row("GET", "/api/v1/skills", "organs", "session", {
     scope: "person",
@@ -640,6 +795,33 @@ export const TABLE: readonly Entry[] = [
     answer: "SiteHooks: is_on and the hooks, each with its state",
     needs: ["site"],
     via: ["flags.list"],
+  }),
+  row("GET", "/api/v1/permissions", "organs", "local", {
+    scope: "person",
+    answer:
+      "SitePermissions: the permission rules of the person, and what they have said about project folders. Taking one back is a command of the terminal",
+    inPlan: false,
+    needs: ["site"],
+    via: [],
+  }),
+  // What the folder of the project starts by itself. The person reads all of it before the yes, and only at this computer.
+  row("GET", "/api/v1/folder", "organs", "local", {
+    scope: "person",
+    answer:
+      "{ asks }: SiteFolderAsk, or null when the folder starts nothing. Nothing is started for it",
+    inPlan: false,
+    needs: ["site"],
+    via: [],
+  }),
+  row("POST", "/api/v1/folder", "organs", "local", {
+    scope: "person",
+    body: ["command_id", "sha256", "answer"],
+    command: true,
+    answer:
+      "{ asks }: SiteFolderAsk with the answer of the person. 409 when the folder starts something else by now",
+    inPlan: false,
+    needs: ["site"],
+    via: [],
   }),
   row("GET", "/api/v1/context-policies", "organs", "session", {
     scope: "person",
@@ -939,16 +1121,22 @@ export const TABLE: readonly Entry[] = [
     needs: ["site"],
     via: ["store.put_blob", "cron.register"],
   }),
-  row("GET", "/api/v1/gateways/whatsapp/status", "gateways", "session", {
+  // Neither row sends a message, and only the second one opens a connection: the pairing that the owner begins.
+  row("GET", "/api/v1/gateways/whatsapp/status", "gateways", "local", {
     scope: "person",
-    answer: "none",
-    missing: "the WhatsApp gateway is built with M6.4",
+    answer:
+      "WhatsAppStatus: the switch, the numbers (only whether they are given), the library, the paired device, the connection, whether the account answers for the owner, the messages that wait, and the pairing that is under way with its code",
+    needs: ["site"],
+    via: ["flags.get", "trust.device_list", "ledger.outbox_pending"],
   }),
   row("POST", "/api/v1/gateways/whatsapp/pair", "gateways", "local", {
     scope: "person",
+    body: ["command_id", "stop"],
     command: true,
-    answer: "none",
-    missing: "the WhatsApp gateway is built with M6.4",
+    answer:
+      "WhatsAppPairing: the pairing that has begun, or the one that is under way already. With `stop` it ends, and nothing of it is kept. A pairing that cannot begin is refused with the next step (409 ERR_PAIRING)",
+    needs: ["site"],
+    via: ["flags.get"],
   }),
   // The engines of the voice program that are there and those that are not. Asking starts none of them and gives no sound.
   row("GET", "/api/v1/voice", "voice", "session", {
@@ -959,17 +1147,37 @@ export const TABLE: readonly Entry[] = [
     inPlan: false,
     via: [],
   }),
+  // A message then names the picture in `pictures`. It begins nothing by itself.
+  row("POST", "/api/v1/pictures", "sessions", "session", {
+    inPlan: false,
+    scope: "person",
+    mobile: true,
+    body: ["command_id", "picture", "session_id"],
+    bodyBytes: MOST_PICTURE_BODY,
+    command: true,
+    answer:
+      "GivenPicture: the ID by which a message names it, and its size as it was made anew; `picture` is a PNG or JPEG of at most 8 MiB in base64. `session_id` names the conversation, whose own model counts. ERR_PICTURE_UNSEEN when the model gets no pictures",
+    needs: ["site"],
+  }),
+  // The recorder of the phone sends its recording here, and gets the words back. It begins nothing: the person reads the words first.
   row("POST", "/api/v1/voice/transcribe", "voice", "session", {
     scope: "person",
+    mobile: true,
+    body: ["command_id", "sound"],
+    bodyBytes: MOST_RECORDING_BYTES,
     command: true,
-    answer: "none",
-    missing: "speech to text (M6.3) joins the page with M6.4",
+    answer:
+      "Heard: the words, or the code of why there are none; `sound` is a wav of at most a minute in base64",
+    needs: ["site"],
   }),
   row("POST", "/api/v1/voice/speak", "voice", "session", {
     scope: "person",
+    mobile: true,
+    body: ["command_id", "text", "form"],
     command: true,
-    answer: "none",
-    missing: "text to speech (M6.3) joins the page with M6.4",
+    answer:
+      "Spoken: the sound in base64 with its form (ogg or wav), or the code of why there is none. With `form` wav it is no Ogg",
+    needs: ["site"],
   }),
 
   // Telemetry and hardware
@@ -1044,6 +1252,80 @@ export const TABLE: readonly Entry[] = [
     answer: "EvolutionAccounts",
     via: ["promotion.accounts"],
   }),
+  row("POST", "/api/v1/evolve/go-on", "evolution", "local", {
+    scope: "person",
+    inPlan: false,
+    body: ["command_id", "began_at"],
+    command: true,
+    answer:
+      "The kernel's answer to promotion.go_on: { ended }, the pause that this has ended. The body names the pause that the page has shown by the moment it began (null when the kernel cannot read it); when that one is over or another one has begun, 409 ERR_STALE_BASE and nothing changes",
+    via: ["promotion.accounts", "promotion.go_on"],
+  }),
+  row("GET", "/api/v1/ability", "evolution", "session", {
+    query: ["provider_id", "model_id", "version", "quantization"],
+    scope: "person",
+    inPlan: false,
+    answer:
+      "AbilityView: { hardware: HardwareAnswer, model: ModelLevel | null }. The model is answered when the page names it with provider_id, model_id and version together; a model whose level was never measured is level 0, not an error",
+    via: ["ability.hardware", "ability.level"],
+  }),
+  row("GET", "/api/v1/ability/levels", "evolution", "session", {
+    scope: "person",
+    inPlan: false,
+    answer:
+      "{ items: SiteModelLevel[] }: each model that is set up, the exact version that its server has now, and its level with the evidence and the reason",
+    needs: ["site"],
+    via: ["ability.level"],
+  }),
+  row("GET", "/api/v1/brake", "evolution", "session", {
+    scope: "person",
+    inPlan: false,
+    answer:
+      "{ everybody: BrakeRow, models: BrakeOfModel[] }: the changes that failed one after the other, and the brake of each model",
+    via: ["ability.brake"],
+  }),
+  row("POST", "/api/v1/brake/release", "evolution", "local", {
+    scope: "person",
+    inPlan: false,
+    body: ["command_id", "provider_id", "model_id"],
+    command: true,
+    answer:
+      "The kernel's answer to ability.release_brake. With provider_id and model_id together the brake of that model is released; without them, the brake of everybody. The page shows what will change and asks first",
+    via: ["ability.release_brake"],
+  }),
+  row("GET", "/api/v1/restore/preview", "evolution", "session", {
+    scope: "person",
+    inPlan: false,
+    answer:
+      "LastGood: the last good state, what a restore would move back now (back), and the edits of a person that stand in the way (compared). live_sha256 is the live version that the next restore must name",
+    via: ["store.last_good"],
+  }),
+  row("POST", "/api/v1/restore", "evolution", "local", {
+    scope: "person",
+    inPlan: false,
+    body: ["command_id", "state_id", "live_sha256"],
+    command: true,
+    answer:
+      "RestoreDone. Refused with 409 ERR_STALE_BASE when the live version is not the one the preview named. A file that a person has edited stays, and is named",
+    via: ["store.last_good", "store.restore_good"],
+  }),
+  row("GET", "/api/v1/evolve/candidates/:id/change", "evolution", "session", {
+    query: ["lines"],
+    scope: "person",
+    inPlan: false,
+    answer:
+      "The lines of a change, file by file: how each file changes (new, changed or deleted), its lines with a sign, and how many lines are left out. With lines=false the same files and numbers come without any line, for a list of many changes. A file of the store that is not what its manifest says is refused (409 ERR_LEARN_DRIFT)",
+    needs: ["site"],
+    via: ["promotion.rollout", "promotion.candidates", "store.get_manifest"],
+  }),
+  row("GET", "/api/v1/evolve/candidates/:id/bundle", "evolution", "session", {
+    scope: "person",
+    inPlan: false,
+    answer:
+      "What the engine has written about a change of the program: the REPORT.md of the bundle as text, its folder below the home, and its state (current or outdated, with why). 404 when there is none, and 503 ERR_UNAVAILABLE when the engine cannot compare it, as in an installed program without a checkout",
+    needs: ["site"],
+    via: ["promotion.candidates", "promotion.decision", "promotion.check_part"],
+  }),
   row("GET", "/api/v1/ideas", "evolution", "session", {
     query: PAGE,
     scope: "person",
@@ -1056,9 +1338,11 @@ export const TABLE: readonly Entry[] = [
     answer: "Page of EntryHit",
     via: ["ledger.session_search"],
   }),
+  // A phone answers a question of the model with it. Like a message, it is for a phone that answers for the owner and for no other.
   row("POST", "/api/v1/sessions/:id/steer", "sessions", "session", {
     scope: "project",
-    body: ["command_id", "text"],
+    mobile: true,
+    body: ["command_id", "text", "pictures"],
     command: true,
     answer:
       "{ run_id }: the words wait for this run, which reads them after its current call. A run that ends before that leaves them unread",
@@ -1066,9 +1350,12 @@ export const TABLE: readonly Entry[] = [
     via: ["ledger.session_get", "run.list", "ledger.outbox_enqueue"],
   }),
   row("GET", "/api/v1/jobs", "sessions", "session", {
+    query: ["session", "limit"],
     scope: "person",
-    answer: "none",
-    missing: KERNEL_NO("background jobs (M1.8)"),
+    answer:
+      "{ jobs: JobView[] }: the commands that run in the background, the newest first, with their session, their state, how they ended and how much they have printed",
+    needs: ["system"],
+    via: ["jobs.list"],
   }),
   row("GET", "/api/v1/autopromote", "evolution", "local", {
     scope: "person",
@@ -1096,11 +1383,31 @@ export const TABLE: readonly Entry[] = [
     answer: "FileText",
     via: ["run.get"],
   }),
+  // A diff of a run, full screen on the phone when the person asks for it. Reading only.
   row("GET", "/api/v1/files/diff", "files", "session", {
     query: ["run"],
     scope: "project",
+    mobile: true,
     answer: "DiffView",
     via: ["run.review"],
+  }),
+  // Outside Appendix C: the files that the run itself wrote, with their size.
+  row("GET", "/api/v1/files/made", "files", "session", {
+    query: ["run"],
+    scope: "project",
+    answer: "MadeView",
+    via: ["run.review"],
+    inPlan: false,
+  }),
+
+  // Outside Appendix C: in which order a person reads the changes, asked only when somebody wants it: it can make the index of a project.
+  row("GET", "/api/v1/files/order", "files", "session", {
+    query: ["run"],
+    scope: "project",
+    needs: ["order"],
+    answer: "OrderView",
+    via: ["run.review"],
+    inPlan: false,
   }),
 
   // Outside Appendix C: a frame needs an address of its own, whose answer puts it into a sandbox (plan H13 "Trust in previews").
@@ -1124,7 +1431,6 @@ export const TABLE: readonly Entry[] = [
     scope: "open",
     why: "the rows of this table; it names no project and no data of the person",
     answer: "Capabilities",
-    mobile: true,
     inPlan: false,
   }),
 ];

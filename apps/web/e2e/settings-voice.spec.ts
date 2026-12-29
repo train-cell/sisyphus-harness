@@ -1,7 +1,7 @@
 /** The voice page (plan §13, docs/guides/VOICE.md). The engines come from the voice program's own `status`, which starts no engine and gives
  * no sound. The real part below asks the real program in a fresh home, where the default speech is the voice of the system. The mocked
  * part gives the states that a fresh home does not have (an engine that is missing, a program that cannot be asked). The test sentence is
- * not built yet: its route answers unavailable, and the page shows that reason and no button. No microphone is opened and no sound plays. */
+ * spoken in `speak.spec.ts`; here nobody presses for it. No microphone is opened and no sound plays. */
 import type { Page } from "@playwright/test";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
@@ -55,7 +55,7 @@ test.describe("voice, with the program of this computer", () => {
     await expect(hearing).toContainText("config/voice.json");
   });
 
-  test("the sound and its sandbox are said as they are, and the test sentence is not offered with its reason", async ({
+  test("the sound and its sandbox are said as they are, and the test sentence waits for a press", async ({
     page,
     context,
   }) => {
@@ -66,9 +66,10 @@ test.describe("voice, with the program of this computer", () => {
     await expect(sound).toContainText(/ffmpeg is (here|not here)/);
     await expect(sound).toContainText(/Sandbox: \S+\./);
     const test_ = page.getByRole("region", { name: "Test sentence" });
-    await expect(test_).toContainText("You cannot hear a test sentence from here yet:");
-    await expect(test_).toContainText("joins the page with M6.4");
-    await expect(test_.getByRole("button")).toHaveCount(0);
+    await expect(test_.getByRole("button", { name: "Hear it" })).toBeVisible();
+    // Both switches are off until the owner turns them on.
+    for (const name of ["Understand voice notes", "Read answers aloud"])
+      await expect(page.getByRole("switch", { name })).not.toBeChecked();
   });
 
   test("opening the page starts no program and sends nothing that changes", async ({

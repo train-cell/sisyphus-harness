@@ -7,6 +7,7 @@
 
 use crate::ability::{Policy, lowest_in};
 use crate::app::App;
+use crate::core_base::{self, Stands};
 use crate::errors::KernelError;
 use crate::gate::{self, Rules};
 use crate::left;
@@ -31,6 +32,8 @@ use harness_store::ErrorCode;
 const CHOOSES: [&str; 3] = ["context_policy", "routing_policy", "skill"];
 /// So many of the versions that were live before are compared with a new change.
 const MOST_BEFORE: u32 = 100;
+/// The base of a change of the core is not there any more.
+const MOVED_ON: &str = "the code that this change starts from is another one now";
 /// Why nobody waits any longer for the sessions.
 const TOO_FEW: &str = "too few sessions";
 const NO_CLEAR_ANSWER: &str = "the sessions gave no clear answer";
@@ -186,13 +189,13 @@ impl<'a> Way<'a> {
             return Err(wrong_step(self.status(), "approved").into());
         }
         if self.candidate.trust_ring == TrustRing::Ring1 {
-            return Err(owner_merges());
+            return Err(owner_merges(NOT_FROM_A_DEVICE));
         }
         self.check_word()?;
         // The ring above is what a row says. The word of the gate has the mark of this kernel, and it says who decides too.
         let said = kept::latest(&self.app.ledger, &self.candidate.candidate_id)?;
         if said.is_none_or(|said| said["decides"] != "owner") {
-            return Err(owner_merges());
+            return Err(owner_merges(NOT_FROM_A_DEVICE));
         }
         let live = self
             .app
@@ -309,6 +312,11 @@ impl<'a> Way<'a> {
         let id = &self.candidate.candidate_id;
         match self.status() {
             Status::Shadow | Status::Canary | Status::Promoted => return Ok(()),
+            Status::Evaluating | Status::AwaitingApproval | Status::Approved
+                if self.has_moved_on()? =>
+            {
+                return self.give_up(MOVED_ON);
+            }
             Status::AwaitingApproval => return Ok(()),
             Status::Evaluating if !self.is_automatic()? => {
                 self.check_word()?;
@@ -321,9 +329,28 @@ impl<'a> Way<'a> {
             _ => {}
         }
         if self.candidate.trust_ring == TrustRing::Ring1 {
-            return Err(owner_merges());
+            return self.merged();
         }
         self.go(|tx, level| rollout::shadow_in(ledger, tx, id, pilot_project_id, level))
+    }
+
+    /// Somebody has changed the code of the core that this change starts from, and has not merged the change. Of every other change the live
+    /// version says the same (`check`).
+    fn has_moved_on(&self) -> Result<bool, KernelError> {
+        Ok(self.candidate.trust_ring == TrustRing::Ring1
+            && core_base::stands(self.app, &self.candidate)? == Some(Stands::Neither))
+    }
+
+    /// A change of the core is in use as soon as its person has merged it. The kernel looks for its files in the checkout out of which it runs,
+    /// and never puts them there.
+    fn merged(&self) -> Result<(), KernelError> {
+        self.check_word()?;
+        self.check_yes()?;
+        if core_base::stands(self.app, &self.candidate)? != Some(Stands::New) {
+            return Err(owner_merges("the owner merges a change of the core"));
+        }
+        let (ledger, id) = (&self.app.ledger, &self.candidate.candidate_id);
+        self.write(|tx| rollout::merged_in(ledger, tx, id))
     }
 
     /// Some new sessions of the pilot project get the new version.
@@ -584,10 +611,16 @@ pub fn roll_back(app: &App, id: &str, undo: Undo<'_>) -> Result<(), KernelError>
         Status::RolledBack | Status::Rejected => return Ok(()),
         Status::Promoted => {}
         Status::Undecided => return Err(wrong_step(story.status, "rolled_back").into()),
+        // Its person has merged it, and no step has seen that yet.
+        _ if is_merged(app, id) => return Err(owner_merges(IN_THE_CODE)),
         _ => {
             let take_back = |tx: &Transaction<'_>| rollout::take_back_in(ledger, tx, id, reason);
             return Ok(ledger.write_with(Space::Reserve, take_back)?);
         }
+    }
+    let candidate = ledger.read(|connection| candidates::columns_on(connection, id))?;
+    if candidate.is_some_and(|one| one.trust_ring == Some(TrustRing::Ring1)) {
+        return unmerge(app, id, reason);
     }
     if !story.later.is_empty() && !with_later {
         return Err(KernelError::new(
@@ -622,6 +655,36 @@ pub fn roll_back(app: &App, id: &str, undo: Undo<'_>) -> Result<(), KernelError>
         None => app.store.artifacts.withdraw(part).map(drop)?,
     }
     Ok(())
+}
+
+/// A person has merged this change, so a person takes it out of the code. Then the record says so too.
+fn unmerge(app: &App, id: &str, reason: &str) -> Result<(), KernelError> {
+    let ledger = &app.ledger;
+    match core_base::stands(app, &candidates::get(ledger, id)?)? {
+        Some(Stands::Old) => {}
+        Some(Stands::New) => return Err(owner_merges(IN_THE_CODE)),
+        _ => return Err(owner_merges(MOVED_SINCE)),
+    }
+    Ok(ledger.write_with(Space::Reserve, |tx| {
+        rollout::unmerged_in(ledger, tx, id, reason)
+    })?)
+}
+
+/// Whether a change of the core stands in the code. When nobody can say it, nothing keeps the change from going back.
+fn is_merged(app: &App, id: &str) -> bool {
+    let change = candidates::get(&app.ledger, id);
+    change.is_ok_and(|change| matches!(core_base::stands(app, &change), Ok(Some(Stands::New))))
+}
+
+const IN_THE_CODE: &str = "this change is in the code; take it out there first, with `git revert`";
+const MOVED_SINCE: &str =
+    "the code has moved on since this change, so nobody can say whether it is still in it";
+/// A device is asked about a change of the core in no form.
+const NOT_FROM_A_DEVICE: &str =
+    "a change of the core is merged by the owner and has a preview of its own";
+
+fn owner_merges(message: &'static str) -> KernelError {
+    KernelError::new(-32005, "ERR_OWNER_MERGES", message)
 }
 
 /// The live version, when nothing speaks against a switch to `before`. A file that a person has edited stays, and nothing is written down.
@@ -664,20 +727,12 @@ pub fn check_device_undoes(app: &App, id: &str) -> Result<(), KernelError> {
         found.trust_ring,
         Some(TrustRing::Ring2a | TrustRing::Ring2b)
     ) {
-        return Err(owner_merges());
+        return Err(owner_merges(NOT_FROM_A_DEVICE));
     }
     if matches!(found.status, Status::Staged | Status::Evaluating) {
         return Err(wrong_step(found.status, "rolled_back").into());
     }
     Ok(())
-}
-
-fn owner_merges() -> KernelError {
-    KernelError::new(
-        -32005,
-        "ERR_OWNER_MERGES",
-        "a change of the core is merged by the owner and has a preview of its own",
-    )
 }
 
 pub fn wrong_step(from: Status, to: &str) -> LedgerError {

@@ -85,7 +85,7 @@ export {
   languageAfter,
   readFollowUp,
 } from "./followup/follow-up.ts";
-export { type GitRunner, type GitState, gitIn, readGit, SharedLook } from "./git.ts";
+export { type GitRunner, type GitState, gitIn, NO_HOOKS, readGit, SharedLook } from "./git.ts";
 export { findLiterals, type LiteralKind } from "./literals/find.ts";
 export {
   type Literal,
@@ -102,7 +102,13 @@ export {
   noticeOf,
   textOf,
 } from "./messages.ts";
-export { type ChangeKind, type ChangePlan, planChange, type Setup } from "./prefix/change.ts";
+export {
+  type ChangeKind,
+  type ChangePlan,
+  changeNotice,
+  planChange,
+  type Setup,
+} from "./prefix/change.ts";
 export { type Moment, Notices, withNotices } from "./prefix/notices.ts";
 export {
   buildPrefix,

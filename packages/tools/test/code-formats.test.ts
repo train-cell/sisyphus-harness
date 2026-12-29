@@ -1,16 +1,31 @@
 /** The ways in which a model points at a place in a file, and what happens when the code program does not answer (plan §7.5). */
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { runTask } from "@harness/runtime";
 import { afterEach, describe, expect, it } from "vitest";
+import {
+  args,
+  call as callPart,
+  calls,
+  closeReplays,
+  replay,
+  says,
+  text,
+} from "../../runtime/test/support/replay.ts";
 import { editFormat, type FormatName } from "../src/code-intel/formats.ts";
 import { shortDigest } from "../src/files/edit-format.ts";
 import { sha256Of } from "../src/files/text-file.ts";
 import { CORE_TOKENS, measure } from "../src/prompt/budget.ts";
 import { ALL_OFF } from "../src/settings.ts";
 import { type CodeWorldOptions, codeWorld } from "./support/code-world.ts";
+import { kernelWorld } from "./support/kernel-world.ts";
+import { keyOf } from "./support/made-up-key.ts";
 import { read, removeFolders } from "./support/world.ts";
 
-afterEach(removeFolders);
+afterEach(async () => {
+  await closeReplays();
+  await removeFolders();
+});
 const digest = (text: string) => shortDigest(sha256Of(text));
 
 const edited = (format: FormatName, text: string, extra: CodeWorldOptions = {}) =>
@@ -58,6 +73,82 @@ describe("anchors", () => {
     );
   });
 
+  // Seen live on 2026-12-28: a model copied the whole line that `read` had shown, twice.
+  it("may be written with the line that stands behind them, as read showed it", async () => {
+    const at = await edited("anchored", TEXT);
+    const { call, intel, root } = at;
+    const [one = "", two = ""] = await marksOf(at);
+    const [first = "", second = ""] = TEXT.split("\n");
+    const values = (after: string) => ({
+      ...{ path: "a.txt", digest: digest(TEXT) },
+      edits: [{ after, text: "νέα" }],
+    });
+    // The signs of one line with the text of another say two things.
+    const mixed = await call("edit", values(`${one}|${second}`));
+    expect([mixed.code, read(root, "a.txt"), intel.edits]).toEqual(["ERR_EDIT_INVALID", TEXT, []]);
+    expect((await call("edit", values(`${two}|${second}`))).ok).toBe(true);
+    expect(intel.edits).toEqual([[{ op: "insert_after", at: two, text: "νέα" }]]);
+    expect(read(root, "a.txt").split("\n").slice(0, 3)).toEqual([first, second, "νέα"]);
+  });
+
+  it("with their line are looked up by one question for each, however long the file is", async () => {
+    const lines = Array.from({ length: 6_001 }, (_, n) =>
+      n % 5 === 0 ? "}" : `const a${n} = ${n};`,
+    );
+    const long = `${lines.join("\n")}\n`;
+    const { call, intel, root } = await edited("anchored", long);
+    const page = await call("read", { path: "a.txt", from: 5_995 });
+    const [name = "", end = ""] = page.text.split("\n").filter((line) => /a5994|\|\}$/.test(line));
+    let asked = 0;
+    intel.before = (what) => {
+      if (what === "read") asked += 1;
+    };
+    const edits = [
+      { after: name, text: "one" },
+      { after: end, text: "two" },
+    ];
+    const done = await call("edit", { path: "a.txt", digest: digest(long), edits });
+    expect([done.ok, done.ok ? "" : done.text, asked]).toEqual([true, "", 2]);
+    expect(read(root, "a.txt").split("\n").slice(5_994, 5_998)).toEqual([
+      "const a5994 = 5994;",
+      "one",
+      "}",
+      "two",
+    ]);
+  });
+
+  it("may bring any line: one with the same sign in it, an empty one, one of several and one with spaces at its end", async () => {
+    const odd = "a | b\n}\nx\n}\n\nb\nb \n";
+    const { call, root } = await edited("anchored", odd);
+    const shown = (await call("read", { path: "a.txt" })).text.split("\n").slice(2);
+    expect(shown).toHaveLength(7);
+    const edits = shown.map((after, n) => ({ after, text: `after ${n + 1}` }));
+    const done = await call("edit", { path: "a.txt", digest: digest(odd), edits });
+    expect([done.ok, done.ok ? "" : done.text]).toEqual([true, ""]);
+    const now = odd.split("\n").flatMap((line, n) => (n < 7 ? [line, `after ${n + 1}`] : [line]));
+    expect(read(root, "a.txt").split("\n")).toEqual(now);
+  });
+
+  it("with a line that is theirs no more say that it has to be read again", async () => {
+    const { call, root } = await edited("anchored", "}\nx\n}\n");
+    const [, , , , last = ""] = (await call("read", { path: "a.txt" })).text.split("\n");
+    const now = "}\nx\ny\n}\n";
+    writeFileSync(join(root, "a.txt"), now);
+    const values = (after: string) => ({
+      ...{ path: "a.txt", digest: digest(now) },
+      edits: [{ after, text: "z" }],
+    });
+    // The neighbour of the line is another one, so nobody knows which of the two is meant.
+    expect((await call("edit", values(last))).text).toContain("read the lines again");
+    const [one = ""] = (await call("read", { path: "a.txt", from: 2 })).text.split("\n").slice(2);
+    const mixed = await call("edit", values(one.replace("|x", "|y")));
+    expect([mixed.code, mixed.text]).toEqual([
+      "ERR_EDIT_INVALID",
+      expect.stringContaining("after has an anchor and the text of another line"),
+    ]);
+    expect(read(root, "a.txt")).toBe(now);
+  });
+
   it("without a clear place write nothing, and the program is not even asked", async () => {
     const at = await edited("anchored", TEXT);
     const { call, intel, root } = at;
@@ -77,6 +168,95 @@ describe("anchors", () => {
     expect([intel.edits, read(root, "a.txt")]).toEqual([[], TEXT]);
   });
 
+  // The calls that a model of 35 billion parameters made on 2026-12-27, before it found the form.
+  it("say what was expected when a model gives the text of a line for them", async () => {
+    const at = await edited("anchored", TEXT);
+    const { call, intel, root } = at;
+    const [one = "", two = ""] = await marksOf(at);
+    const now = digest(TEXT);
+    const told = async (values: object) => {
+      const { code, text } = await call("edit", { path: "a.txt", ...values });
+      return [code, text] as const;
+    };
+    const noText = await told({ digest: now, edits: [{ from: "ένα", to: "νέα" }] });
+    expect(noText[0]).toBe("ERR_TOOL_ARGUMENTS");
+    expect(noText[1]).toContain("edits[0].text");
+    expect(noText[1]).toContain(
+      "the new lines go into text. to is the anchor of the last old line",
+    );
+    const noDigest = await told({ edits: [{ from: one, text: "νέα" }] });
+    expect(noDigest[0]).toBe("ERR_EDIT_INVALID");
+    expect(noDigest[1]).toContain("digest is the 12 signs after the word digest in what read gave");
+    // Three calls of 2026-12-28: without a digest, with it in the edit, and with the anchor beside the edits.
+    expect(noDigest[1]).toContain("beside path and edits");
+    const inside = await told({ edits: [{ after: one, digest: now, text: "νέα" }] });
+    expect(inside[0]).toBe("ERR_TOOL_ARGUMENTS");
+    expect(inside[1]).toContain("digest stands beside path and edits, not in an edit");
+    const beside = await told({ digest: now, after: one, edits: [{ after: one, text: "νέα" }] });
+    expect(beside[0]).toBe("ERR_TOOL_ARGUMENTS");
+    expect(beside[1]).toContain("from, to, after, old and text stand in an edit of edits");
+    // Lines of the file in the place of the digest: the file is as it was, so reading it again would help nobody.
+    const lines = await told({
+      digest: `${one}|ένα\n${two}|δύο`,
+      edits: [{ from: one, text: "x" }],
+    });
+    expect(lines[0]).toBe("ERR_EDIT_INVALID");
+    expect(lines[1]).toContain("digest is the 12 signs after the word digest in what read gave");
+    for (const edit of [
+      { from: "ένα", text: "νέα" },
+      { from: one, to: "δύο και κάτι", text: "νέα" },
+      { after: "if len(argv) < 2:", text: "νέα" },
+    ]) {
+      const [code, text] = await told({ digest: now, edits: [edit] });
+      expect([edit, code]).toEqual([edit, "ERR_EDIT_INVALID"]);
+      expect(text).toContain("the signs before | in what read gave");
+      expect(text).toContain("old");
+      expect(text).not.toMatch(/ένα|δύο|argv/);
+    }
+    expect([intel.edits, read(root, "a.txt")]).toEqual([[], TEXT]);
+    // What fits is not explained.
+    const right = await told({ digest: now, edits: [{ from: one, text: "νέα" }] });
+    expect(right[1]).toContain("a.txt is changed");
+  });
+
+  it("are explained in a whole run too, where the runtime looks at the arguments before the tool does", async () => {
+    const at = await kernelWorld({ "a.txt": TEXT }, {}, { code: { format: "anchored" } });
+    const edit = { path: "a.txt", edits: [{ from: "ένα", to: "νέα" }] };
+    const turns = [calls(callPart("c", "edit"), args(edit)), says(text("Έτοιμο."))];
+    const { adapter, bodies } = await replay("openai", turns);
+    await runTask(at.contract, {
+      ...{ provider: adapter, modelId: "replay-model", systemPrompt: "Είσαι βοηθός." },
+      ...{ host: at.tools, gate: at.tools, store: at.store },
+    });
+    expect(bodies[1]).toContain(
+      "the new lines go into text. to is the anchor of the last old line",
+    );
+  });
+
+  // That model gave the old text and no digest in one run after the other, and lost a turn each time.
+  it("are not needed for old text that stands in the file once, and neither is the digest", async () => {
+    const at = await edited("anchored", TEXT);
+    const { call, root } = at;
+    const [one = ""] = await marksOf(at);
+    const edit = (...edits: object[]) => call("edit", { path: "a.txt", edits });
+    const both = await edit({ old: "δύο\n", text: "2\n" }, { old: "τέσσ", text: "ΤΕΣΣ" });
+    expect(both.text).toContain("a.txt is changed");
+    const now = "ένα\n2\nτρία\nΤΕΣΣερα\n";
+    expect(read(root, "a.txt")).toBe(now);
+    // Text that is not there, or twice, says nothing about the place.
+    for (const old of ["δύο", "α\n", ""])
+      expect([old, (await edit({ old, text: "x" })).ok]).toEqual([old, false]);
+    // An anchor and a number of a line hold for one content only.
+    for (const other of [{ from: one }, { after: one }, { after: "start" }, { from: "#1" }]) {
+      const mixed = await edit({ old: "ένα", text: "1" }, { ...other, text: "x" });
+      expect([other, mixed.code]).toEqual([other, "ERR_EDIT_INVALID"]);
+      expect(mixed.text).toContain("digest is the 12 signs");
+    }
+    const stale = { path: "a.txt", digest: digest(TEXT), edits: [{ old: "ένα", text: "1" }] };
+    expect((await call("edit", stale)).code).toBe("ERR_STALE_BASE");
+    expect(read(root, "a.txt")).toBe(now);
+  });
+
   it("become line numbers while the program is gone, and edits go on", async () => {
     const at = await edited("anchored", TEXT, { canLose: true });
     const { call, root, losesCodeProgram } = at;
@@ -85,7 +265,7 @@ describe("anchors", () => {
     const shown = await call("read", { path: "a.txt" });
     expect(shown.text).toContain("#1|ένα\n#2|δύο\n#3|τρία");
     const edits = [
-      { from: "#2", to: "#4", text: "2" },
+      { from: "#2|δύο", to: "#4", text: "2" },
       { after: "start", text: "0" },
     ];
     const done = await call("edit", { path: "a.txt", digest: digest(TEXT), edits });
@@ -96,13 +276,16 @@ describe("anchors", () => {
       { from: "#1", to: one, text: "x" },
       { from: "#0", text: "x" },
       { from: "#9", text: "x" },
+      { from: "#2|2", text: "x" },
     ]) {
       const refused = await call("edit", { path: "a.txt", digest: now, edits: [edit] });
       expect([edit, refused.code]).toEqual([edit, "ERR_EDIT_INVALID"]);
     }
-    const old = { path: "a.txt", digest: now, edits: [{ from: one, text: "x" }] };
-    const lost = await call("edit", old);
-    expect([lost.code, read(root, "a.txt")]).toEqual(["ERR_CODE_STOPPED", text]);
+    for (const from of [one, `${one}|ένα`]) {
+      const old = { path: "a.txt", digest: now, edits: [{ from, text: "x" }] };
+      const lost = await call("edit", old);
+      expect([lost.code, read(root, "a.txt")]).toEqual(["ERR_CODE_STOPPED", text]);
+    }
   });
 
   it("of another version of the file are not shown, and a wrong piece is not written", async () => {
@@ -149,6 +332,43 @@ describe("anchors", () => {
     const last = /\n\S+\|γραμμή (\d+)\n\[more: read from (\d+)\]$/.exec(page.text);
     // The words begin with 0 and the lines with 1.
     expect(Number(last?.[2])).toBe(Number(last?.[1]) + 2);
+  });
+});
+
+describe("a private key beside the lines that somebody wants", () => {
+  const key = keyOf();
+  const TEXT = ["a", ...key, "b", "c", "d", ""].join("\n");
+  const showsNone = (text: string) => {
+    for (const line of key.slice(1, -1)) expect(text).not.toContain(line);
+  };
+
+  it("is shown neither to a script nor behind anchors, and no edit shows it", async () => {
+    const { call } = await edited("anchored", TEXT, { settings: { ...ALL_OFF, codeMode: true } });
+    const script = 'return await tools.read({ path: "a.txt", from: 6 })';
+    const given = await call("code", { script });
+    expect(given.ok).toBe(true);
+    expect(given.text).toContain("b\\nc\\nd");
+    showsNone(given.text);
+    const page = await call("read", { path: "a.txt", from: 6 });
+    showsNone(page.text);
+    const [mark = ""] = /\S+(?=\|b$)/m.exec(page.text) ?? [];
+    const edits = [{ from: mark, text: "B" }];
+    const done = await call("edit", { path: "a.txt", digest: digest(TEXT), edits });
+    expect(done.text).toContain("|B");
+    showsNone(done.text);
+  });
+
+  it("is not shown after a patch, or after a text that takes the place of another", async () => {
+    const patched = await edited("patch", TEXT);
+    const patch = "@@ -16,2 +16,2 @@\n-c\n+C\n d\n";
+    const one = await patched.call("edit", { path: "a.txt", patch });
+    const replaced = await edited("replace", TEXT);
+    const other = await replaced.call("edit", {
+      path: "a.txt",
+      edits: [{ old: "b\nc", text: "x" }],
+    });
+    for (const { text } of [one, other]) showsNone(text);
+    expect([one.ok, one.text.includes("|C")]).toEqual([true, true]);
   });
 });
 

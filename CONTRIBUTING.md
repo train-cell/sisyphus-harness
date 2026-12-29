@@ -1,7 +1,8 @@
 # Contributing
 
 Thank you for looking. A first contribution can be a public regression case, a translation, a tool
-adapter or a UI journey.
+adapter or a UI journey. Each has
+[an example to copy and one command that says yes or no](docs/guides/CONTRIBUTE.md#first-contribution).
 
 ## Who needs what
 
@@ -22,6 +23,7 @@ No test needs an account, a key, a graphics card or a paid model.
 | Linux                  | Configured in the public check; untested until that has run  |
 | Windows                | Not supported yet; optional, planned after the first release |
 
+How to build, test and write a guide stands in [docs/guides/CONTRIBUTE.md](docs/guides/CONTRIBUTE.md).
 [GOVERNANCE.md](GOVERNANCE.md) lists the roles and what each may decide.
 
 ## The path of a change
@@ -41,6 +43,8 @@ agreement to sign. The public check refuses a pull request with an unsigned comm
 
 - No secrets, personal paths or personal data. Use `/Users/example` and `example.com`.
 - Reused code needs a permitted license, an entry in `reuse/MANIFEST.toml` and the original notice.
+- Closed programs are studied through their public pages and by normal use. No copied prompts, nothing decompiled, no leaked source.
+  [`reuse/TAKEN.md`](reuse/TAKEN.md) says what came from which project, and what was left out.
 - A package from outside is at least one day old. pnpm refuses a younger one itself, and the step `licenses` does it for crates and Python packages.
 - Every font, icon, picture, sound and data file needs an `[[asset]]` entry there: origin and license.
   Model weights are never part of the repository.
@@ -53,3 +57,7 @@ Files listed in `policy/ring0.toml` are protected. A person reviews every change
 
 Pull requests written by a program must say so, link one reproduced problem and stay within the
 limit in [GOVERNANCE.md](GOVERNANCE.md).
+
+## Deprecations
+
+What goes away is announced first: a release names it with its replacement and one example of the form: `old thing` works on and prints `use new thing instead`. It works on for two more minor versions at least, and `--version --json` lists it under `deprecated`. Today nothing is deprecated. Versions are semantic. The plugin SDK and the JSON output of the commands are public contracts, so a change to them is a deprecation first. The rule is also in `CHANGELOG.md`.

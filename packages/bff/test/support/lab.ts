@@ -1,11 +1,12 @@
 /** A real kernel in a home of its own, runs whose worker is the test, and the server in front of both. */
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, realpathSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { KernelClient, KernelError, type MethodParams, Token } from "@harness/protocol";
+import { togetherIn } from "@harness/tools";
 import { Before } from "../../../cli/src/tui/changes.ts";
 import { killKernel, startKernel } from "../../../protocol/test/client/support/real-kernel.ts";
 import { contractOf } from "../../../runtime/test/support/contract.ts";
@@ -17,6 +18,8 @@ import { closeServers, NO_PORTS, serve } from "./web.ts";
 
 type Mode = Parameters<NonNullable<Ports["begin"]>>[0]["mode"];
 type NewEvent = Omit<MethodParams["run.append_event"], "run_id">;
+
+const sha256 = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("hex");
 
 export class Lab {
   readonly at: KernelHome;
@@ -108,7 +111,7 @@ export class Lab {
       git(...person, "commit", "--quiet", "--allow-empty", "-m", "first");
     }
     const contract = contractOf({
-      ...{ run_id: runId, session_id, mode, tool_classes: ["read", "shell"] },
+      ...{ run_id: runId, session_id, mode, tool_classes: ["read", "edit", "shell"] },
       project: { project_id: projectId, root, display_name: projectId },
       base_revision: git("rev-parse", "HEAD").toString().trim(),
     });
@@ -132,6 +135,17 @@ export class Lab {
     return new Worker(this.at.system, client, grant.run);
   }
 
+  /** A worker for a run that was resumed: the kernel gives its token to the resume, and the lab takes it as a worker would. */
+  async resume(runId: string, command_id = `resume-${runId}`): Promise<Worker> {
+    const resumed = await this.at.system.call("run.resume", { run_id: runId, command_id });
+    const client = await KernelClient.connectWith({
+      socketPath: join(this.at.home, "run", "kernel.sock"),
+      token: new Token(resumed.run_token),
+    });
+    this.#workers.push(client);
+    return new Worker(this.at.system, client, resumed.run);
+  }
+
   /** The question that a run asks before a command. */
   async question(runId: string, shell: string): Promise<Question> {
     const { lease_epoch } = await this.at.system.call("run.get", { run_id: runId });
@@ -140,7 +154,33 @@ export class Lab {
       lease_epoch,
       request: { permission: "process_exec", tool_class: "shell", command: { shell } },
     });
-    return { ...approval, short_code, change_id: null };
+    return { ...approval, short_code, change_id: null, together: togetherIn(approval) };
+  }
+
+  /** The question that a run asks before it writes files: each path in the project with its new text. */
+  async fileQuestion(runId: string, files: Readonly<Record<string, string>>): Promise<Question> {
+    const { lease_epoch } = await this.at.system.call("run.get", { run_id: runId });
+    const names = Object.keys(files);
+    const change = names.map((name) => {
+      const path = join(this.root, name);
+      const before = existsSync(path) ? readFileSync(path) : null;
+      const text = files[name] ?? "";
+      return {
+        before_sha256: before === null ? null : sha256(before),
+        after_sha256: sha256(Buffer.from(text)),
+        edit: { at: 0, gone: before?.length ?? 0, text },
+      };
+    });
+    const { approval, short_code } = await this.at.system.call("trust.approval_create", {
+      ...{ run_id: runId, lease_epoch },
+      request: {
+        ...{ permission: "fs_write", tool_class: "edit" },
+        paths: names.map((name) => join(this.root, name)),
+      },
+      change: { tool: "write", files: change },
+    });
+    const shown = { short_code, change_id: null, files: names, together: togetherIn(approval) };
+    return { ...approval, ...shown };
   }
 
   /** Changes the record behind the back of the kernel, as time or a broken disk would. */
@@ -197,6 +237,12 @@ export class Worker {
   /** Says that a prepared effect is on its way into the world. */
   async dispatch(effect_id: string): Promise<void> {
     await this.#client.call("run.dispatch_effect", { run_id: this.#run.run_id, effect_id });
+  }
+
+  /** Says that the effect has happened. */
+  async settle(effect_id: string): Promise<void> {
+    const outcome = "confirmed" as const;
+    await this.#client.call("run.settle_effect", { run_id: this.#run.run_id, effect_id, outcome });
   }
 
   /** So many pieces of text of the model, one event each. */

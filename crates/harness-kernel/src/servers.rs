@@ -1,14 +1,18 @@
 //! Programs that answer questions about the project of a run until nobody asks any more: the code program of the harness, and the
 //! language servers of the owner (plan §7.5, H4). Each one runs in the sandbox for one run. It reads what this run may read, changes
 //! nothing and reaches nobody, and it ends with its run, when nobody has asked it for a while, or with the kernel.
+//!
+//! The program of a server of tools that gets a key of the owner is here too (`methods::tool_programs`). It runs outside of the sandbox, after the
+//! yes of a person, and it ends in the same way.
 
 use crate::app::App;
 use crate::errors::{KernelError, Retry, short};
 use harness_ledger::LedgerError;
+use harness_trust::sandbox::outside::{Keys, Program};
 use harness_trust::sandbox::{End, Outcome, Sandbox, SandboxSpec, Stop, Talk, Warden};
 use rand::random;
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
@@ -38,6 +42,15 @@ pub enum Kind {
     Code,
     /// The language server for this language.
     Language(String),
+    /// The program of the server of tools with this name.
+    Tools(String),
+}
+
+/// What runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Work {
+    InSandbox(Box<SandboxSpec>),
+    OfOwner(Program),
 }
 
 /// A program to start.
@@ -47,7 +60,9 @@ pub struct Wish {
     /// The lease that the run had when somebody asked. The program ends with it.
     pub lease_epoch: i64,
     pub kind: Kind,
-    pub spec: SandboxSpec,
+    /// The project of the run.
+    pub root: PathBuf,
+    pub work: Work,
     /// It ends when nobody has asked for so long.
     pub idle: Duration,
 }
@@ -132,8 +147,8 @@ impl Server {
         ))
     }
 
-    /// What the program has said, and whether nothing more will come. After a stop nobody waits here: until it is sure that nobody of the
-    /// program is left it can take 25 seconds on a busy machine, and nothing that it still says counts.
+    /// What the program has said, and whether nothing more will come. After a stop nobody waits here for one in the sandbox: until it is sure that
+    /// nobody of the program is left it can take 25 seconds on a busy machine, and nothing that it still says counts.
     pub fn receive(&self, most: usize, wait: Duration) -> (Vec<u8>, bool) {
         let begin = Instant::now();
         loop {
@@ -143,11 +158,26 @@ impl Server {
                 self.heard();
                 return (bytes, has_ended);
             }
-            let is_over = has_ended || self.stop.is_set();
+            let is_over = has_ended || self.stop.is_set() && !self.is_seen_to_its_end();
             if is_over || left.is_zero() {
                 return (bytes, is_over);
             }
         }
+    }
+
+    /// Outside of the sandbox a program can change something, so whoever has asked it for that hears of its end only when it is certain. That takes
+    /// a few seconds at most.
+    const fn is_seen_to_its_end(&self) -> bool {
+        matches!(self.wish.kind, Kind::Tools(_))
+    }
+
+    /// The input of a program that gets keys is closed first, and whoever closes it again ends the program.
+    pub fn close_or_stop(&self) {
+        let was_closed = locked(&self.life).closed.is_some();
+        if was_closed && self.is_seen_to_its_end() {
+            self.stop.now();
+        }
+        self.close();
     }
 
     /// Why nothing more comes from it.
@@ -157,7 +187,7 @@ impl Server {
             if let Some((_, why)) = self.end.get() {
                 return why.clone();
             }
-            if self.stop.is_set() {
+            if self.stop.is_set() && !self.is_seen_to_its_end() {
                 return stopped("the program was stopped.");
             }
             if Instant::now() >= deadline {
@@ -210,12 +240,14 @@ fn stopped_with_its_run() -> KernelError {
 }
 
 /// The end of a program in words. What it complained about comes from the program, so stored secrets are taken out.
-fn why(app: &App, root: &Path, outcome: Result<Outcome, KernelError>) -> KernelError {
+fn why(app: &App, wish: &Wish, outcome: Result<Outcome, KernelError>) -> KernelError {
     let outcome = match outcome {
         Ok(outcome) => outcome,
         Err(error) => return error,
     };
     let end = match outcome.end {
+        // How it has ended only its keeper knows.
+        End::Exited(_) if matches!(wish.work, Work::OfOwner(_)) => "ended".to_owned(),
         End::Exited(code) => format!("ended with code {code}"),
         End::Signal(signal) => format!("was ended by signal {signal}"),
         End::Deadline => "ran for as long as a program may".to_owned(),
@@ -223,24 +255,35 @@ fn why(app: &App, root: &Path, outcome: Result<Outcome, KernelError>) -> KernelE
         End::Stopped => "was stopped".to_owned(),
     };
     let complaint = String::from_utf8_lossy(&outcome.stderr).into_owned();
-    let complaint = match app.trust.redactor_of(root) {
+    let complaint = match app.trust.redactor_of(&wish.root) {
         Ok(redactor) => redactor.text(complaint.trim()),
         Err(_) => "its complaint is not shown: the secrets cannot be read".to_owned(),
     };
     stopped(format!("the program {end}. {complaint}").trim_end())
 }
 
-fn talk(app: &App, server: &Server) -> Result<Outcome, KernelError> {
-    let sandbox =
-        Sandbox::of_this_machine(Warden::of_this_program()?)?.also_closed(app.home.root())?;
-    Ok(sandbox.talk(&server.wish.spec, &server.stop, &server.talk)?)
+/// The keys of one start, and the folder in which the program begins. A program in the sandbox has none.
+type Given = Option<(Keys, PathBuf)>;
+
+fn talk(app: &App, server: &Server, given: Given) -> Result<Outcome, KernelError> {
+    let warden = Warden::of_this_program()?;
+    match (&server.wish.work, given) {
+        (Work::InSandbox(spec), None) => {
+            let sandbox = Sandbox::of_this_machine(warden)?.also_closed(app.home.root())?;
+            Ok(sandbox.talk(spec, &server.stop, &server.talk)?)
+        }
+        (Work::OfOwner(program), Some((keys, folder))) => {
+            Ok(program.talk(keys, &folder, &warden, &server.stop, &server.talk)?)
+        }
+        _ => Err(KernelError::internal()),
+    }
 }
 
 /// The life of one program, on a thread of its own. The first thing that it tells is the server, or why there is none.
 fn live(
     app: &App,
     id: &str,
-    (wish, stops): (Wish, u64),
+    (wish, stops, given): (Wish, u64, Given),
     tell: &Sender<Result<Arc<Server>, KernelError>>,
 ) {
     // `trust.kill_sandbox` and the end of the kernel find it in the same list as every command.
@@ -258,9 +301,9 @@ fn live(
     // What the code program says becomes JSON first, and one of its answers has bytes for a file (`methods::code`).
     let talk_of_kind = match wish.kind {
         Kind::Code => Ok(Talk::default()),
-        Kind::Language(_) => {
+        Kind::Language(_) | Kind::Tools(_) => {
             // It reads the project, and with it the settings of its git.
-            let redactor = app.trust.redactor_of(&wish.spec.folder);
+            let redactor = app.trust.redactor_of(&wish.root);
             redactor.map(|own| Talk::without_secrets(&own))
         }
     };
@@ -285,7 +328,7 @@ fn live(
     });
     // intentionally ignored: whoever asked waits for this, or has ended.
     let _ = tell.send(Ok(Arc::clone(&server)));
-    let why = why(app, &server.wish.spec.folder, talk(app, &server));
+    let why = why(app, &server.wish, talk(app, &server, given));
     // intentionally ignored: nobody else sets the end.
     let _ = server.end.set((Instant::now(), why));
 }
@@ -297,7 +340,7 @@ type All = BTreeMap<String, Arc<Server>>;
 pub struct Servers(Mutex<All>);
 
 impl Servers {
-    /// A language server of this run. Nobody talks with the code program but the kernel.
+    /// A language server of this run, or the program of a server of tools. Nobody talks with the code program but the kernel.
     pub fn get(&self, run_id: &str, server_id: &str) -> Result<Arc<Server>, KernelError> {
         locked(&self.0)
             .get(server_id)
@@ -324,7 +367,7 @@ impl Servers {
                     .map(Arc::clone);
                 match running {
                     Some(server) => server,
-                    None => begin(&mut all, app, (wish.clone(), stops))?.1,
+                    None => begin(&mut all, app, (wish.clone(), stops, None))?.1,
                 }
             };
             if let Some(answer) = server.ask(question)? {
@@ -342,7 +385,22 @@ impl Servers {
 
     /// Starts a program and gives its ID. `stops` as for `ask`.
     pub fn start(app: &Arc<App>, wish: Wish, stops: u64) -> Result<String, KernelError> {
-        begin(&mut locked(&app.servers.0), app, (wish, stops)).map(|(id, _)| id)
+        begin(&mut locked(&app.servers.0), app, (wish, stops, None)).map(|(id, _)| id)
+    }
+
+    /// The same for a program that gets keys, in this folder.
+    pub fn start_with_keys(
+        app: &Arc<App>,
+        wish: Wish,
+        stops: u64,
+        given: (Keys, PathBuf),
+    ) -> Result<String, KernelError> {
+        begin(&mut locked(&app.servers.0), app, (wish, stops, Some(given))).map(|(id, _)| id)
+    }
+
+    /// Refuses when one more program of this run could not begin, for whoever has something to lose by asking.
+    pub fn has_room(app: &App, run_id: &str) -> Result<(), KernelError> {
+        room(&locked(&app.servers.0), run_id)
     }
 
     /// Called again and again by the loop of the server: ends what nobody asks any more. Whoever ends a run stops its programs there
@@ -368,29 +426,34 @@ impl Servers {
     }
 }
 
-/// Starts a program. Another one of its kind for this run ends, so nobody has to remember an old one.
-fn begin(
-    all: &mut All,
-    app: &Arc<App>,
-    (wish, stops): (Wish, u64),
-) -> Result<(String, Arc<Server>), KernelError> {
-    let is_same = |own: &Wish| (&own.run_id, &own.kind) == (&wish.run_id, &wish.kind);
-    for server in all.values().filter(|server| is_same(&server.wish)) {
-        server.close();
-    }
+fn room(all: &All, run_id: &str) -> Result<(), KernelError> {
     let running = || all.values().filter(|server| !server.has_ended());
-    let of_run = running().filter(|server| server.wish.run_id == wish.run_id);
+    let of_run = running().filter(|server| server.wish.run_id == run_id);
     if running().count() >= MOST || of_run.count() >= MOST_OF_RUN {
         return Err(KernelError::paused(
             "as many programs as the kernel allows run now, or are about to end",
         ));
     }
+    Ok(())
+}
+
+/// Starts a program. Another one of its kind for this run ends, so nobody has to remember an old one.
+fn begin(
+    all: &mut All,
+    app: &Arc<App>,
+    (wish, stops, given): (Wish, u64, Given),
+) -> Result<(String, Arc<Server>), KernelError> {
+    let is_same = |own: &Wish| (&own.run_id, &own.kind) == (&wish.run_id, &wish.kind);
+    for server in all.values().filter(|server| is_same(&server.wish)) {
+        server.close();
+    }
+    room(all, &wish.run_id)?;
     let id = format!("srv-{:016x}", random::<u64>());
     let (tell, told) = mpsc::channel();
     let (own_app, own_id) = (Arc::clone(app), id.clone());
     thread::Builder::new()
         .name("code-server".to_owned())
-        .spawn(move || live(&own_app, &own_id, (wish, stops), &tell))
+        .spawn(move || live(&own_app, &own_id, (wish, stops, given), &tell))
         .map_err(|_| KernelError::internal())?;
     let server = told.recv().map_err(|_| KernelError::internal())??;
     all.insert(id.clone(), Arc::clone(&server));

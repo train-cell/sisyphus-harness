@@ -4,11 +4,13 @@
  * that a terminal obeys, or that nobody sees, is written out: with one line end more it could write rights of its own under the real ones.
  */
 import type { OrganManifest } from "@harness/organ-sdk";
+import type { Grant } from "@harness/organ-sdk/hub";
 import { BRAND } from "@harness/protocol";
 import type { Language } from "../history/language.ts";
 import { wrapped } from "../show/look.ts";
 import { everySignInALine } from "../show/signs.ts";
-import type { Grant } from "./standing.ts";
+import { repeatIn } from "./repeat.ts";
+import type { From } from "./standing.ts";
 
 const run = BRAND.command;
 
@@ -44,7 +46,11 @@ const WHOLE: Readonly<Record<string, readonly [string, string]>> = {
 const withRights = (rights: unknown): string =>
   typeof rights === "string" ? ` --rights ${rights === "" ? '""' : everySignInALine(rights)}` : "";
 
+const copyOf = ({ address, commit }: From): string =>
+  `${run} plugin get ${address} --at ${commit} --to FOLDER`;
+
 const EN = {
+  said: repeatIn("en"),
   noFolder: (folder: string) => `there is no folder ${folder}`,
   link: (folder: string) =>
     `${folder} is a link. Give the folder itself: a link is refused, and nothing is stored.`,
@@ -54,8 +60,8 @@ const EN = {
     'A plugin of somebody else needs its licence, at most 128 letters, digits and . + ( ) -. Give it with --license TEXT, for example --license "MIT".',
   switchedOff: (isNew: boolean) =>
     `${isNew ? "New parts are" : "Changes of parts that are in use are"} switched off, so the kernel would take no plugin. \`${run} evolve on\` switches them on. Nothing is stored.`,
-  refused: (code: string, detail: string) => `${code}: ${detail}. Nothing is stored.`,
-  failing: (check: string, detail: string) => `· ${check}: ${detail}`,
+  refused: (code: string, detail: string) => `${code}: ${EN.said(detail)}. Nothing is stored.`,
+  failing: (check: string, detail: string) => `· ${check}: ${EN.said(detail)}`,
   away: (id: string, byOwner: boolean) =>
     `${id} is in the archive, and nothing new comes into its place there. Bring it back first with \`${run} ${byOwner ? "plugin on" : "plugins restore"} ${id}\`. Nothing is stored.`,
   damaged: (id: string) =>
@@ -73,7 +79,12 @@ const EN = {
   gone: (right: string) => `- it does not name this any more: ${right}`,
   other: (what: "owner" | "kind" | "ring", was: string, is: string) =>
     `* its ${what} is ${is}, and it was ${was}`,
-  wayOut: (id: string) =>
+  otherFiles: (id: string, names: string) =>
+    [
+      `The gate takes a new version of ${id} only with the same tools and the same tests, and this one has others: ${names}. Another tool, or other words about one, are something that you allow anew.`,
+      EN.wayOut(id),
+    ].join("\n"),
+  wayOut: (id: string): string =>
     `You can add it as a new part, and then you are asked about all of its rights: put the old one away with \`${run} plugin off ${id}\`, give the new one another ID (organ_id in its organ.json), and add it again. Nothing is stored.`,
   fewer: (rights: string) =>
     `Or allow only the rights that the old one has: --rights ${rights === "" ? '""' : rights}`,
@@ -82,7 +93,8 @@ const EN = {
   only: (scopes: string) => `only ${scopes}`,
   new: (id: string) => `Plugin ${id} from a folder of somebody else:`,
   second: (id: string) => `A new version of ${id}, which is in use:`,
-  owner: "owner",
+  // Nobody has proven it: whoever writes a plugin can write any name there.
+  owner: "owner, as it says itself",
   purpose: "purpose",
   kind: "kind",
   ring: "ring",
@@ -99,9 +111,14 @@ const EN = {
   unchanged: "nothing was added. Nothing is stored",
   nobody:
     "nobody can be asked here: only you can say yes to a plugin of somebody else, at a terminal. Nothing is stored",
-  stored: (id: string, change: string, rights: unknown) =>
+  from: "from",
+  fromCommit: ({ address, commit }: From) => `${address}, commit ${commit}`,
+  /** `from`: its files are gone again, so whoever wants to try it takes a copy that stays. */
+  stored: (id: string) =>
+    `✓ ${id} is in the store as a candidate, and the kit has checked it. It is NOT in use. It comes into use only when it has won a trial and you have said yes to it, and nothing begins that trial yet, so for now it only waits.`,
+  next: (change: string, rights: unknown, from: From | null) =>
     [
-      `✓ ${id} is in the store as a candidate, and the kit has checked it. It is NOT in use. It comes into use only when it has won a trial and you have said yes to it, and nothing begins that trial yet, so for now it only waits.`,
+      ...(from === null ? [] : [`  get a copy:   ${copyOf(from)}`]),
       `  try it:       ${run} plugin try FOLDER "goal"${withRights(rights)}`,
       `  look at it:   ${run} evolve show ${change}`,
       `  take it back: ${run} undo ${change}`,
@@ -112,6 +129,7 @@ const EN = {
 };
 
 const EL: typeof EN = {
+  said: repeatIn("el"),
   noFolder: (folder) => `δεν υπάρχει ο φάκελος ${folder}`,
   link: (folder) =>
     `Το ${folder} είναι σύνδεσμος, και οι σύνδεσμοι δεν γίνονται δεκτοί. Δώσε τον ίδιο τον φάκελο. Δεν αποθηκεύτηκε τίποτα.`,
@@ -121,8 +139,8 @@ const EL: typeof EN = {
     'Ένα ξένο πρόσθετο χρειάζεται την άδειά του: ως 128 λατινικά γράμματα, ψηφία και . + ( ) -. Δώσε την με --license ΚΕΙΜΕΝΟ, για παράδειγμα --license "MIT".',
   switchedOff: (isNew) =>
     `${isNew ? "Δεν μπαίνουν τώρα νέα κομμάτια" : "Δεν αλλάζουν τώρα κομμάτια που είναι σε χρήση"}, γιατί αυτό είναι κλειστό. Το ανοίγει το \`${run} evolve on\`. Δεν αποθηκεύτηκε τίποτα.`,
-  refused: (code, detail) => `${code}: ${detail}. Δεν αποθηκεύτηκε τίποτα.`,
-  failing: (check, detail) => `· ${check}: ${detail}`,
+  refused: (code, detail) => `${code}: ${EL.said(detail)}. Δεν αποθηκεύτηκε τίποτα.`,
+  failing: (check, detail) => `· ${check}: ${EL.said(detail)}`,
   away: (id, byOwner) =>
     `Το ${id} είναι στο αρχείο, και εκεί δεν μπαίνει κάτι νέο στη θέση του. Φέρ' το πρώτα πίσω: \`${run} ${byOwner ? "plugin on" : "plugins restore"} ${id}\`. Δεν αποθηκεύτηκε τίποτα.`,
   damaged: (id) =>
@@ -140,6 +158,11 @@ const EL: typeof EN = {
   gone: (right) => `- δεν ζητά πια αυτό: ${right}`,
   other: (what, was, is) =>
     `* ${{ owner: "ο κάτοχος", kind: "το είδος", ring: "το επίπεδο" }[what]} είναι ${is}, και ήταν ${was}`,
+  otherFiles: (id, names) =>
+    [
+      `Μια νέα έκδοση του ${id} περνά τον έλεγχο μόνο με τα ίδια εργαλεία και τις ίδιες δοκιμές, και αυτή έχει άλλα: ${names}. Ένα άλλο εργαλείο, ή άλλα λόγια για ένα, τα επιτρέπεις εσύ από την αρχή.`,
+      EL.wayOut(id),
+    ].join("\n"),
   wayOut: (id) =>
     `Μπορείς να το βάλεις σαν νέο πρόσθετο, και τότε θα ερωτηθείς για όλα τα δικαιώματά του: κλείσε το παλιό με \`${run} plugin off ${id}\`, δώσε στο νέο άλλο όνομα (organ_id στο organ.json του) και πρόσθεσέ το ξανά. Δεν αποθηκεύτηκε τίποτα.`,
   fewer: (rights) =>
@@ -149,7 +172,7 @@ const EL: typeof EN = {
   only: (scopes) => `μόνο ${scopes}`,
   new: (id) => `Πρόσθετο ${id}, από ξένο φάκελο:`,
   second: (id) => `Νέα έκδοση του ${id}, που είναι σε χρήση:`,
-  owner: "κάτοχος",
+  owner: "κάτοχος, όπως λέει το ίδιο",
   purpose: "τι κάνει",
   kind: "είδος",
   ring: "επίπεδο",
@@ -166,9 +189,13 @@ const EL: typeof EN = {
   unchanged: "δεν μπήκε τίποτα και δεν αποθηκεύτηκε τίποτα",
   nobody:
     "εδώ δεν μπορεί να ρωτηθεί κανείς. Σε ένα ξένο πρόσθετο λες ναι μόνο εσύ, σε τερματικό. Δεν αποθηκεύτηκε τίποτα",
-  stored: (id, change, rights) =>
+  from: "από",
+  fromCommit: ({ address, commit }) => `${address}, commit ${commit}`,
+  stored: (id) =>
+    `✓ Το ${id} πέρασε τον έλεγχο και αποθηκεύτηκε. ΔΕΝ είναι σε χρήση. Για να μπει, πρέπει πρώτα να κερδίσει μια δοκιμή και μετά να πεις ναι. Αυτή τη δοκιμή δεν την ξεκινά ακόμη τίποτα, οπότε προς το παρόν το πρόσθετο μόνο περιμένει.`,
+  next: (change, rights, from) =>
     [
-      `✓ Το ${id} πέρασε τον έλεγχο και αποθηκεύτηκε. ΔΕΝ είναι σε χρήση. Για να μπει, πρέπει πρώτα να κερδίσει μια δοκιμή και μετά να πεις ναι. Αυτή τη δοκιμή δεν την ξεκινά ακόμη τίποτα, οπότε προς το παρόν το πρόσθετο μόνο περιμένει.`,
+      ...(from === null ? [] : [`  ένα αντίγραφο: ${copyOf(from)}`]),
       `  δοκίμασέ το:  ${run} plugin try FOLDER "στόχος"${withRights(rights)}`,
       `  δες το:       ${run} evolve show ${change}`,
       `  πάρ' το πίσω: ${run} undo ${change}`,
@@ -191,6 +218,8 @@ export interface Shown {
   readonly license: string;
   /** The names of the rights that the owner allows. */
   readonly allowed: readonly string[];
+  /** The address that it was fetched from. */
+  readonly from?: From | null;
   /** The version that is in use, or null when none is. */
   readonly live: OrganManifest | null;
   /** The columns of the terminal. */
@@ -201,32 +230,42 @@ export interface Shown {
 const BELOW = "        ";
 
 export function shownText(words: AddWords, fact: Shown): string {
-  const { manifest, pin, license, allowed, live, width } = fact;
+  const { manifest, allowed, live } = fact;
   const isAllowed = manifest.permissions.every(({ permission }) => allowed.includes(permission));
-  const version =
-    live === null ? manifest.version : `${manifest.version}, ${words.inPlaceOf(live.version)}`;
   return [
     live === null ? words.new(manifest.organ_id) : words.second(manifest.organ_id),
-    ...(
-      [
-        [words.owner, manifest.owner],
-        [words.purpose, manifest.purpose],
-        [words.kind, manifest.kind],
-        [words.ring, manifest.ring],
-        [words.version, version],
-        [words.license, license],
-        // The whole of it: the owner compares it with the one that the maker has published.
-        [words.pin, pin],
-        [words.cost, `${manifest.prompt_cost_tokens} tokens`],
-      ] as const
-    ).map(
-      ([name, value]) =>
-        `  ${wrapped(`${name}: ${everySignInALine(value)}`, width - BELOW.length).replaceAll("\n", `\n${BELOW}`)}`,
-    ),
+    ...factLines(words, fact),
     live !== null && isAllowed ? words.sameRights : words.rightsHead,
     ...rightLines(words, manifest, allowed),
   ].join("\n");
 }
+
+/** What the plugin says of itself, each fact in a line of its own. */
+export function factLines(
+  words: AddWords,
+  { manifest, pin, license, live, width, from = null }: Omit<Shown, "allowed">,
+): string[] {
+  const version =
+    live === null ? manifest.version : `${manifest.version}, ${words.inPlaceOf(live.version)}`;
+  return (
+    [
+      ...(from === null ? [] : [[words.from, words.fromCommit(from)] as const]),
+      [words.owner, manifest.owner],
+      [words.purpose, words.said(manifest.purpose)],
+      [words.kind, manifest.kind],
+      [words.ring, manifest.ring],
+      [words.version, version],
+      [words.license, license],
+      // The whole of it: the owner compares it with the one that the maker has published.
+      [words.pin, pin],
+      [words.cost, `${manifest.prompt_cost_tokens} tokens`],
+    ] as const
+  ).map(([name, value]) => aFact(`${name}: ${value}`, width));
+}
+
+/** One line with the text of a stranger in it: no sign of it gives an order to the terminal, and what is too long goes on far to the right. */
+export const aFact = (text: string, width: number): string =>
+  `  ${wrapped(everySignInALine(text), width - BELOW.length).replaceAll("\n", `\n${BELOW}`)}`;
 
 /** Each entry has a line: two of them can name one right with other places. */
 export const rightLines = (

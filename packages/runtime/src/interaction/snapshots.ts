@@ -10,10 +10,11 @@
 import { realpath } from "node:fs/promises";
 import { codeOf, messageOf } from "../errors.ts";
 import type { RunStore } from "../kernel/run-store.ts";
-import type { PlannedCall, ToolHost, ToolOutcome } from "../loop/ports.ts";
+import type { NamedFiles, PlannedCall, ToolHost, ToolOutcome } from "../loop/ports.ts";
 import { type Announced, BEGIN, END, type FileChange, partsOf } from "./file-log.ts";
 import { type FileState, isSame, look, type MaybeFile, type Seen } from "./files.ts";
-import { type Tree, WorkTree } from "./work-tree.ts";
+import { type KeyOf, keysOn } from "./spelling.ts";
+import { type Moment, type Tree, WorkTree } from "./work-tree.ts";
 
 /** The effect of a call that names its file. The target is a path of the project. */
 const FILE_WRITE = "file_write";
@@ -55,15 +56,28 @@ export function withSnapshots(options: SnapshotOptions): SnapshotHost {
   };
 }
 
-/** What a call began with: the files that it names, or the whole project. Null: too many files. "job": it goes on after its end. */
+const NONE: NamedFiles = { paths: [], isAll: true };
+
+/** What a call began with: the files that it names, or the whole project. "job": it goes on after its end. */
 type Before =
   | "job"
   | { readonly named: ReadonlyMap<string, MaybeFile> }
-  | { readonly tree: Tree | null; readonly work: WorkTree };
+  | {
+      readonly tree: Tree;
+      readonly moment: Moment;
+      readonly work: WorkTree;
+      readonly names: readonly string[];
+      /** The project has too many files, so the tree holds only those that the command names. */
+      readonly isOnlyNamed: boolean;
+      readonly leftOut: readonly string[];
+    };
 
 class Snapshots {
   readonly #options: SnapshotOptions;
   #work: WorkTree | null = null;
+  /** Files that a change of this run has taken away, by the key of their name. */
+  readonly #gone = new Set<string>();
+  #keyOf: KeyOf | null = null;
 
   constructor(options: SnapshotOptions) {
     this.#options = options;
@@ -74,7 +88,7 @@ class Snapshots {
     let before: Before;
     try {
       root = await realpath(call.contract.project.root);
-      before = await this.#begin(call, root);
+      before = await this.#begin(call, root, signal);
     } catch (error) {
       const why = `It was not run, because the files could not be kept first. ${messageOf(error)}`;
       return { ok: false, code: codeOf(error, "ERR_SNAPSHOT"), text: why, effect: "none" };
@@ -87,7 +101,7 @@ class Snapshots {
       // A job that did not begin has changed nothing. Any other stays open.
       if (before !== "job" || outcome?.effect === "none")
         // intentionally ignored: the change stays open in the record, and a rewind says that nobody knows what it did
-        await this.#end(call, root, before).catch(() => undefined);
+        await this.#end(call, root, before, outcome?.goesOn === true).catch(() => undefined);
     }
   }
 
@@ -96,7 +110,7 @@ class Snapshots {
     this.#work = null;
   }
 
-  async #begin(call: PlannedCall, root: string): Promise<Before> {
+  async #begin(call: PlannedCall, root: string, signal: AbortSignal): Promise<Before> {
     const { effects, summary, background } = call.plan;
     const payload = { phase: BEGIN, turn: call.turn, call_id: call.callId, summary };
     if (effects.length > 0 && effects.every(({ kind }) => kind === FILE_WRITE)) {
@@ -123,12 +137,18 @@ class Snapshots {
       return "job";
     }
     this.#work ??= new WorkTree(root, this.#options.scratch, this.#options.maxFiles);
-    const tree = await this.#work.look();
-    await this.#write({ ...payload, files: null, covered: tree !== null && this.#work.isWhole });
-    return { tree, work: this.#work };
+    const { paths: names, isAll } = (await call.plan.named?.(signal)) ?? NONE;
+    const work = this.#work;
+    const whole = await work.look(names);
+    const tree = whole ?? (await work.lookAt(names));
+    const { leftOut, moment } = work;
+    const covered = whole !== null && leftOut.length === 0 && isAll;
+    await this.#write({ ...payload, files: null, covered });
+    return { tree, moment, work, names, isOnlyNamed: whole === null, leftOut };
   }
 
-  async #end(call: PlannedCall, root: string, before: Before): Promise<void> {
+  /** With `goesOn` the command still works: what it has changed until now is known, and the rest is that of a job. */
+  async #end(call: PlannedCall, root: string, before: Before, goesOn: boolean): Promise<void> {
     const changes: FileChange[] = [];
     if (before === "job") {
       // It did not begin, so its end is empty.
@@ -138,10 +158,26 @@ class Snapshots {
         if (!isSame(was, after)) changes.push({ path, before: was, after });
       }
     } else {
-      if (before.tree === null) return;
-      const after = await before.work.look();
+      const { work, isOnlyNamed, moment } = before;
+      const names = [...before.names, ...(await this.#cameBack(call, root))];
+      const after = isOnlyNamed
+        ? await work.lookAt(names)
+        : await work.look(names, before.tree.keys());
       if (after === null) return;
-      changes.push(...(await this.#between(before.tree, after, before.work)));
+      // What the look before the command has left out is not new now. A rewind would take the files of the person away.
+      const isSeen = (path: string) =>
+        before.tree.has(path) ||
+        names.includes(path) ||
+        !(
+          before.leftOut.some((folder) => path.startsWith(`${folder}/`)) ||
+          work.wasThere(path, moment)
+        );
+      changes.push(...(await this.#between(before.tree, after, work, isSeen)));
+      if (changes.length > 0) {
+        const keyOf = await this.#keysOn(root);
+        for (const { path, after } of changes)
+          this.#gone[after === null ? "add" : "delete"](keyOf(path));
+      }
     }
     const parts = partsOf(changes);
     for (const [index, part] of parts.entries()) {
@@ -154,9 +190,37 @@ class Snapshots {
         more: index < parts.length - 1,
       });
     }
+    if (goesOn) {
+      const { turn, callId: call_id, plan } = call;
+      const job = { files: null, covered: true, background: true };
+      await this.#write({ phase: BEGIN, turn, call_id, summary: plan.summary, ...job });
+    }
   }
 
-  async #between(before: Tree, after: Tree, work: WorkTree): Promise<FileChange[]> {
+  /**
+   * The files that this command has named and an earlier one had taken away. The kernel names only what is there, so it could not name them
+   * before the command. When git ignores such a file, nobody else would see that the harness has written it again, and the first content of
+   * it would never come back.
+   */
+  async #cameBack({ plan }: PlannedCall, root: string): Promise<readonly string[]> {
+    if (this.#gone.size === 0 || plan.named === undefined) return [];
+    const keyOf = await this.#keysOn(root);
+    // The command has ended, also when somebody has stopped it, and what it did is still to be written down.
+    const { paths } = await plan.named(new AbortController().signal);
+    return paths.filter((path) => this.#gone.has(keyOf(path)));
+  }
+
+  async #keysOn(root: string): Promise<KeyOf> {
+    this.#keyOf ??= await keysOn(root);
+    return this.#keyOf;
+  }
+
+  async #between(
+    before: Tree,
+    after: Tree,
+    work: WorkTree,
+    isSeen: (path: string) => boolean,
+  ): Promise<FileChange[]> {
     const changes: FileChange[] = [];
     const kept = async (state: FileState | undefined): Promise<MaybeFile> => {
       if (state === undefined) return null;
@@ -165,7 +229,7 @@ class Snapshots {
     };
     for (const path of new Set([...before.keys(), ...after.keys()])) {
       const [was, is] = [before.get(path), after.get(path)];
-      if (isSame(was ?? null, is ?? null)) continue;
+      if (isSame(was ?? null, is ?? null) || !isSeen(path)) continue;
       changes.push({ path, before: await kept(was), after: await kept(is) });
     }
     return changes;

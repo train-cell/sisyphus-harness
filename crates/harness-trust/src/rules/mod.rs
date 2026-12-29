@@ -1,4 +1,4 @@
-//! Rules for commands and paths (plan §6.2). They decide first, and they are data: a file with one example that does not
+//! Rules for commands, paths and calls of the tools of a server (plan §6.2). They decide first, and they are data: a file with one example that does not
 //! come out as written is refused as a whole.
 
 pub mod command;
@@ -16,4 +16,4 @@ pub use review::{
     reviewed, unreadable,
 };
 pub use ring3::{DELETERS, ring3_reason};
-pub use set::{Hit, Pattern, RuleSet, Verdict, strictest};
+pub use set::{Hit, Pattern, RuleSet, ServerCall, Verdict, strictest};

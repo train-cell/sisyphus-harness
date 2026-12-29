@@ -3,30 +3,23 @@
  * the jobs and decides who may change them; the scheduler starts them.
  */
 import { createHash } from "node:crypto";
-import type { ApprovalQuestion, ContractTypes } from "@harness/protocol";
-import { type Blueprint, blueprintText, parseBlueprint } from "./blueprint.ts";
+import { type ApprovalQuestion, BRAND, type ContractTypes } from "@harness/protocol";
+import { blueprintText, type JobBlueprint, parseJobBlueprint } from "./blueprint.ts";
 import type { Clock } from "./clock.ts";
 import { CronError } from "./errors.ts";
 import { CRON_PROJECT } from "./execution.ts";
 import type { Call } from "./kernel.ts";
 import { readOffers } from "./offers.ts";
 import { noteText } from "./propose/explain.ts";
-import { readSchedule } from "./propose/read.ts";
+import { readWhen } from "./propose/read.ts";
 import { scheduleText } from "./propose/schedule-text.ts";
 import { rightsOf } from "./rights.ts";
-import {
-  type Language,
-  languageOf,
-  offerNotes,
-  offerText,
-  pausedByText,
-  stateText,
-  statusText,
-} from "./say.ts";
+import { type Language, languageOf, offerNotes, offerText, stateText, statusText } from "./say.ts";
 import { parseExpression } from "./schedule/expression.ts";
 import { momentsAfter, nextMoment, type Trigger } from "./schedule/moments.ts";
 import { checkQuietHours, type QuietHours, quietUntil } from "./schedule/quiet.ts";
 import { localText, type Zone, zoneOf } from "./schedule/zone.ts";
+import { isOver, restOf } from "./standing.ts";
 import { readJobs } from "./unreadable.ts";
 
 type Job = ContractTypes["CronJob"];
@@ -48,7 +41,7 @@ export interface JobWish {
   readonly text?: string;
   readonly trigger?: Trigger;
   readonly timezone: string;
-  readonly does: Blueprint;
+  readonly does: JobBlueprint;
   readonly quiet_hours?: QuietHours | null;
   readonly missed_run_policy?: ContractTypes["MissedRunPolicy"];
   readonly delivery_channel?: string | null;
@@ -62,7 +55,7 @@ export interface Proposal {
     readonly name: string;
     readonly trigger: Trigger;
     readonly timezone: string;
-    readonly does: Blueprint;
+    readonly does: JobBlueprint;
     readonly quiet_hours: QuietHours | null;
     readonly missed_run_policy: ContractTypes["MissedRunPolicy"];
     readonly delivery_channel: string | null;
@@ -85,6 +78,8 @@ export interface JobLine {
   readonly schedule: string | null;
   readonly state: string;
   readonly next: string | null;
+  /** A one-time job whose moment has passed, with no run at work: nothing starts it by itself, and it cannot be resumed. */
+  readonly is_over: boolean;
   /** What a person should know about it, for example what an offer is. */
   readonly notes: readonly string[];
   readonly problem: string | null;
@@ -175,38 +170,53 @@ export class CronService {
     run: { readonly run_id: string; readonly lease_epoch: number },
   ): Promise<ApprovalQuestion> {
     this.#refuseJobs();
+    if (proposal.job.does.kind === "person_command")
+      throw new CronError(
+        "ERR_CRON_COMMAND",
+        "only a person at the terminal makes a job that runs a command by itself",
+        "/does/kind",
+      );
     const { run_id, lease_epoch } = run;
     const job = await this.#stored(proposal);
     return this.#call("cron.propose", { run_id, lease_epoch, job });
   }
 
-  /** Every job, by name. One that cannot be read is in the list too. */
-  async list(): Promise<JobLine[]> {
+  /**
+   * Every job, by name. One that cannot be read is in the list too. `spoken` is the language of whoever reads it. Without it each job speaks
+   * the language of its own name.
+   */
+  async list(spoken?: Language): Promise<JobLine[]> {
     const { jobs, unreadable } = await readJobs(this.#call);
-    const lines = jobs.map((job): JobLine => {
+    const now = this.#clock.now().getTime();
+    const lines: JobLine[] = [];
+    for (const job of jobs) {
       const zone = zoneOf(job.timezone);
-      const language = languageOf(job.name);
+      const language = spoken ?? languageOf(job.name);
       const isPlanned = job.enabled && job.next_run_utc !== null;
-      return {
+      const is_over = await isOver(this.#call, job, now);
+      const { paused, over } = restOf(job, is_over, zone, language);
+      lines.push({
         job_id: job.job_id,
         name: job.name,
         job,
         schedule: scheduleText(job.trigger, zone, language),
-        state: stateText(job.enabled, true, language),
+        state: stateText(job.enabled, true, language, is_over),
         next: isPlanned ? localText(Date.parse(job.next_run_utc ?? ""), zone) : null,
-        notes: pauseNotes(job, zone, language),
+        is_over,
+        notes: [paused, over].filter((note) => note !== null),
         problem: null,
-      };
-    });
+      });
+    }
     const others = unreadable.map(({ job_id, name, enabled, problem }): JobLine => {
-      const state = stateText(enabled, false, languageOf(name));
-      return { job_id, name, job: null, schedule: null, state, next: null, notes: [], problem };
+      const state = stateText(enabled, false, spoken ?? languageOf(name));
+      const none = { job: null, schedule: null, next: null, is_over: false, notes: [] };
+      return { job_id, name, state, ...none, problem };
     });
     // An offer is named by its part, and its job_id says that it is not a job yet: it can be neither paused nor run.
     const offered = (await readOffers(this.#offersFolders)).map((offer): JobLine => {
       const { blueprint } = offer;
       const says = blueprint?.kind === "remind" ? blueprint.text : (blueprint?.goal ?? "");
-      const language = languageOf(says === "" ? offer.artifact_id : says);
+      const language = spoken ?? languageOf(says === "" ? offer.artifact_id : says);
       return {
         job_id: `offer:${offer.artifact_id}`,
         name: offer.artifact_id,
@@ -214,6 +224,7 @@ export class CronService {
         schedule: null,
         state: offerText(language),
         next: null,
+        is_over: false,
         notes: blueprint === null ? [] : offerNotes(blueprint, language),
         problem: offer.problem,
       };
@@ -278,16 +289,21 @@ export class CronService {
         "the name of an event has small letters, digits and _, such as project_opened",
       );
     }
-    const { jobs } = await readJobs(this.#call);
-    const waiting = jobs.filter(
-      ({ enabled, trigger }) => enabled && trigger.kind === "event" && trigger.event === event,
-    );
+    const waiting = await this.startedBy(event);
     for (const { job_id } of waiting) {
       const once = key === undefined ? {} : { command_id: `event-${digest(`${key} ${job_id}`)}` };
       await this.#call("cron.trigger_now", { job_id, event, ...once });
     }
     if (waiting.length > 0) this.#onChange();
     return waiting.map((job) => job.job_id);
+  }
+
+  /** The active jobs that wait for this event. */
+  async startedBy(event: string): Promise<Job[]> {
+    const { jobs } = await readJobs(this.#call);
+    return jobs.filter(
+      ({ enabled, trigger }) => enabled && trigger.kind === "event" && trigger.event === event,
+    );
   }
 
   /** Newest first. The times of a job that cannot be read are in UTC. */
@@ -358,7 +374,7 @@ export function proposalOf(wish: JobWish, now: number): Proposal {
   const quiet = wish.quiet_hours ?? null;
   if (quiet !== null) checkQuietHours(quiet);
   const { moments, note } = shownMoments(trigger, zone, quiet, now, language);
-  const does = parseBlueprint(wish.does);
+  const does = parseJobBlueprint(wish.does);
   if (note !== null) notes.push(note);
   return {
     job: {
@@ -376,11 +392,6 @@ export function proposalOf(wish: JobWish, now: number): Proposal {
     next_utc: moments.map((moment) => new Date(moment).toISOString()),
     notes,
   };
-}
-
-function pauseNotes({ paused }: Job, zone: Zone, language: Language): string[] {
-  if (paused === undefined) return [];
-  return [pausedByText(paused, localText(Date.parse(paused.at_utc), zone), language)];
 }
 
 /** Control characters, and those that end a line, turn it around or show nothing. The two that join others are none of them. */
@@ -419,7 +430,7 @@ function readTrigger(
     );
   }
   if (trigger === undefined) {
-    const read = readSchedule(text ?? "", { now, zone });
+    const read = readWhen(text ?? "", { now, zone });
     return { trigger: read.trigger, notes: read.notes.map((note) => noteText(note, language)) };
   }
   if (trigger.kind !== "cron_expression") return { trigger, notes: [] };
@@ -436,7 +447,15 @@ function shownMoments(
   language: Language,
 ): { moments: number[]; note: string | null } {
   const isGreek = language === "el";
-  if (trigger.kind === "event") return { moments: [], note: null };
+  if (trigger.kind === "event") {
+    const command = `${BRAND.command} gateway hook NAME --event ${trigger.event}`;
+    return {
+      moments: [],
+      note: isGreek
+        ? `Το συμβάν το φέρνει ένα webhook. Αν δεν το στέλνει κανείς ακόμη: ${command}`
+        : `A webhook brings this event. When nobody sends it yet: ${command}`,
+    };
+  }
   if (trigger.kind === "once") {
     const at = nextMoment(trigger, zone, now);
     if (at === null) {

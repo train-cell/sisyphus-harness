@@ -14,6 +14,7 @@ import { NOT_STOPPED, withGrace } from "./grace.ts";
 import type { ToolResultNote } from "./journal.ts";
 import { CallOrder } from "./order.ts";
 import { shorten } from "./output.ts";
+import { kept } from "./pictures.ts";
 import type {
   GateDecision,
   Inbox,
@@ -40,6 +41,8 @@ export interface ToolRunnerOptions extends Looker {
   readonly gate: ToolGate;
   readonly control: RunControl;
   readonly repeats: Repeats;
+  /** Hears the code of each result in the order of the record, and null for a call that has worked. */
+  readonly counts: (code: string | null, turn: number) => void;
   readonly maxOutputBytes: number;
   readonly width: number;
   readonly inbox?: Inbox;
@@ -63,6 +66,7 @@ interface Batch {
   readonly recorded: Map<string, ToolResultMessage>;
 }
 
+const MOST_WHY = 500;
 const NOT_RUN = "Not run, because the run has ended.";
 const HELD: ToolOutcome = {
   ok: false,
@@ -133,7 +137,9 @@ export class ToolRunner {
     if (written !== undefined) return written;
     const index = batch.ids.indexOf(message.toolCallId);
     const call = batch.checked.calls[index];
-    const code = call?.defect?.code ?? batch.checked.defect?.code ?? "ERR_RUN_STOPPED";
+    // A call that is right in itself is not told by the mistake of another one.
+    const why = batch.checked.defect === null ? "ERR_RUN_STOPPED" : "ERR_ANSWER_REFUSED";
+    const code = call?.defect?.code ?? why;
     const key = call === undefined ? callKey(message.toolName, "") : refusedCallKey(call);
     const own = call?.defect ?? null;
     batch.recorded.set(message.toolCallId, message);
@@ -145,6 +151,7 @@ export class ToolRunner {
       callKey: key,
       ...(own === null ? {} : { failureKey: failureKey(key, own.code, "") }),
     });
+    this.#options.counts(code, batch.turn);
     return message;
   }
 
@@ -169,7 +176,7 @@ export class ToolRunner {
       });
       try {
         const held = tool.changes && (await this.#mustReadFirst());
-        const outcome = held ? HELD : await this.#perform(batch.turn, { index, checked, tool });
+        const outcome = held ? HELD : await this.#perform(batch, { index, checked, tool });
         if (outcome === null) {
           end?.({}, "UNSET");
           return resultOf(NOT_RUN, true);
@@ -191,9 +198,13 @@ export class ToolRunner {
   }
 
   /** Null when the run ended before the call began. */
-  async #perform(turn: number, job: Job): Promise<ToolOutcome | null> {
+  async #perform({ turn, checked: answer }: Batch, job: Job): Promise<ToolOutcome | null> {
     const { contract, control, gate, host } = this.#options;
     const { checked, tool } = job;
+    const callOf = ({ id, name, values }: Job["checked"]): ToolCall[] => {
+      const its = this.#byName.get(name);
+      return its === undefined ? [] : [{ contract, turn, callId: id, tool: its, values }];
+    };
     const call: ToolCall = { contract, turn, callId: checked.id, tool, values: checked.values };
     let plan: ToolPlan;
     try {
@@ -212,7 +223,8 @@ export class ToolRunner {
     // A tool that can change something and does not say what still leaves a trace.
     const unnamed: EffectIntent = { kind: "tool_call", target: tool.name };
     const effects = tool.changes && plan.effects.length === 0 ? [unnamed] : plan.effects;
-    const planned: PlannedCall = { ...call, plan: { ...plan, effects } };
+    const later = answer.calls.slice(job.index + 1).flatMap(callOf);
+    const planned: PlannedCall = { ...call, plan: { ...plan, effects }, later };
     let decision: GateDecision;
     try {
       decision = await withGrace(
@@ -293,7 +305,7 @@ export class ToolRunner {
     outcome: ToolOutcome,
     end?: EndSpan,
   ): Promise<AgentToolResult> {
-    const { journal, maxOutputBytes, repeats, store } = this.#options;
+    const { counts, journal, maxOutputBytes, repeats, store } = this.#options;
     // A lone half of a surrogate pair is no text, and no provider takes it.
     const whole = outcome.text.toWellFormed();
     const long = Buffer.byteLength(whole) > maxOutputBytes;
@@ -311,6 +323,7 @@ export class ToolRunner {
       index: job.index,
       ok: outcome.ok,
       ...(outcome.ok ? {} : { code }),
+      ...(outcome.ok || outcome.tellsPerson !== true ? {} : { why: inOneLine(whole) }),
       ...(output === undefined ? {} : { output }),
       callKey: outcome === HELD ? "" : key,
       ...(failed === null ? {} : { failureKey: failed }),
@@ -322,9 +335,11 @@ export class ToolRunner {
       content: [{ type: "text", text }],
       isError: !outcome.ok,
       timestamp: this.#options.clock.now(),
+      ...(await kept(outcome.pictures, (content) => store.keep(content))),
     };
     batch.recorded.set(callId, message);
     await journal.result(message, note);
+    counts(outcome.ok ? null : code, batch.turn);
     const { sandboxed, exitCode, outputBytes, handle } = outcome.facts ?? {};
     end?.(
       {
@@ -348,6 +363,10 @@ export class ToolRunner {
     return times > 1 ? `${text}\n${DO_SOMETHING_ELSE}` : text;
   }
 }
+
+/** For the person. The model gets the whole text. */
+const inOneLine = (text: string): string =>
+  [...text.replace(/\s+/gu, " ").trim()].slice(0, MOST_WHY).join("");
 
 function failure(code: string, text: string): ToolOutcome {
   return { ok: false, code, text };

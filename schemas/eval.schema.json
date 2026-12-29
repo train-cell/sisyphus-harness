@@ -238,9 +238,52 @@
       "required": ["check_id", "detail"],
       "additionalProperties": false
     },
+    "KnownBefore": {
+      "type": "object",
+      "description": "Mistakes in code that a change has moved or written in another form, and the old tests that know what it does.",
+      "properties": {
+        "mistakes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "test_files": {
+          "type": "array",
+          "description": "The files of the base with these tests.",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "maxItems": 64
+        }
+      },
+      "required": ["mistakes", "test_files"],
+      "additionalProperties": false
+    },
+    "NotRun": {
+      "type": "object",
+      "description": "Tests of one language that a check has not started.",
+      "properties": {
+        "language": {
+          "type": "string",
+          "description": "The language, by its name in small letters.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "files": {
+          "type": "integer",
+          "description": "How many files of tests there are.",
+          "minimum": 1,
+          "maximum": 1000000
+        }
+      },
+      "required": ["language", "files"],
+      "additionalProperties": false
+    },
     "ConformanceReceipt": {
       "type": "object",
-      "description": "What the kit for plugins has found about one version. Only the kernel writes it: it lays out the version from its own store and starts the kit of its own installation.",
+      "description": "What the kit for plugins, or the judge of the core, has found about one version. Only the kernel writes it: it lays out the version from its own store and starts the judge of its own installation.",
       "properties": {
         "receipt_id": {
           "$ref": "rpc.schema.json#/$defs/Id"
@@ -253,7 +296,7 @@
           "$ref": "rpc.schema.json#/$defs/Sha256"
         },
         "kit_sha256": {
-          "description": "The files of the kit. A receipt of another kit does not count any more.",
+          "description": "The files with the rules of the judge. A receipt of other rules does not count any more.",
           "$ref": "rpc.schema.json#/$defs/Sha256"
         },
         "organ_id": {
@@ -292,6 +335,64 @@
           "description": "How many of them it has refused with the code that it promised.",
           "minimum": 0,
           "maximum": 10000
+        },
+        "judged": {
+          "type": "integer",
+          "description": "Only for a change of the core: tests of the base that work in a check, so that it has asked whether they still do with the change.",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "not_judged": {
+          "type": "integer",
+          "description": "Only for a change of the core: tests of the base that cannot run in a check, because it has no network at all, or because they read what a change is measured with. Only a check by a person says how they go.",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "not_judged_tests": {
+          "type": "array",
+          "description": "The names of the first of them, by file and test. Those of the files below come before all others.",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "maxItems": 200
+        },
+        "near_not_judged": {
+          "type": "array",
+          "description": "Only for a change of the core: of the old test files that know most of the changed code, those of which not every test could be judged.",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "maxItems": 20
+        },
+        "not_noticed": {
+          "type": "array",
+          "description": "Only for a change of the core: the places in its new lines that no new test asks about. Each one has a file, a line and a small mistake that no new test has noticed there, or a file in which nobody has made one.",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "maxItems": 200
+        },
+        "known_before": {
+          "description": "Only for a change of the core: small mistakes in its new lines that no new test and an old test noticed. What the code does there is not new, so they count neither for the new tests nor against them.",
+          "$ref": "#/$defs/KnownBefore"
+        },
+        "not_run": {
+          "type": "array",
+          "description": "Only for a change of the core: the languages that it does not touch, whose tests nobody has started.",
+          "items": {
+            "$ref": "#/$defs/NotRun"
+          },
+          "maxItems": 8
+        },
+        "base_commit": {
+          "description": "Only for a change of the core: the commit of the installation that the change was judged on. A receipt of that judge without one counts for nothing.",
+          "$ref": "run.schema.json#/$defs/GitRevision"
         },
         "passed": {
           "type": "boolean",

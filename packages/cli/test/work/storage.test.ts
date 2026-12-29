@@ -144,13 +144,19 @@ describe("the count of a home", () => {
       for (let j = 0; j < 100; j++) put(join(folder, "large", `${i}`, `${j}`), 1);
     for (const name of ["b", "c", "d"]) put(join(folder, name, "one.txt"), 5);
     const roots = ["large", "b", "c", "d"].map((name) => join(folder, name));
-    const [large, ...small] = await walkSizes(roots, { maxFiles: 1_000_000, maxMs: 20 });
-    expect(large?.complete).toBe(false);
-    expect(small.map(({ files, complete }) => [files, complete])).toEqual([
-      [1, true],
-      [1, true],
-      [1, true],
-    ]);
+    // On a busy computer the cap can be over before anything was read. The first one that is enough for the small folders is not
+    // enough for the large one: one after the other, they would only be there together with it.
+    for (let maxMs = 20; ; maxMs *= 2) {
+      const [large, ...small] = await walkSizes(roots, { maxFiles: 1_000_000, maxMs });
+      if (maxMs < 5_000 && small.some(({ complete }) => !complete)) continue;
+      expect(large?.complete).toBe(false);
+      expect(small.map(({ files, complete }) => [files, complete])).toEqual([
+        [1, true],
+        [1, true],
+        [1, true],
+      ]);
+      break;
+    }
   });
 
   it("the count stops at the file cap, and says so", async () => {

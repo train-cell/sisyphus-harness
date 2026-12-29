@@ -23,8 +23,15 @@ the gate and beyond. It lies in `e6/`, and `python -m harness_experiments.pilot`
 with Suite A of the plan (§11.5). Its settings are `e6/stories.json`, its results `recorded/e6.json`
 and `recorded/suite-a.json`, and its page is `docs/PILOT.md`.
 
+Suite B is the same for a change of the program's own code. It lies in `core/`, and
+`python -m harness_experiments.core` plays it. Its settings are `core/cases.toml` and the tests
+beside it, its results `recorded/core.json`, and its page is `docs/CORE-REPAIRS.md`. Each story has
+a digest of its own, so after a change of one of them only that one is played again.
+`report --from` takes the folder of each run.
+
 ## Run them
 
+<!-- check: reason it runs the experiments with models and costs money; it is run by hand -->
 ```bash
 source scripts/env.sh
 .venv/bin/python -m harness_experiments run e1 --quick           # one task, once with each arm

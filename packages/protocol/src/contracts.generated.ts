@@ -7,9 +7,9 @@ import { SCHEMA_TEXT as artifactSchemaText, ArtifactFile, ArtifactKind, Artifact
 import { SCHEMA_TEXT as change_contractSchemaText, CanaryState, CanaryVerdict, CandidateMode, CandidateStatus, CandidateTrustRing, ChangeContract, EvolutionCandidate, EvolutionCandidateCriticVerdict, EvolutionCandidateOrganKind, EvolutionEconomics, ExemptReason, ExpectedFix, ExpectedRisk, IdeaCard, IdeaState, PredictionResult, UndoStep } from "./change-contract.generated.ts";
 import { SCHEMA_TEXT as context_policySchemaText, CompactionDiff, CompactionHandoff, CompactionPolicy, ContextPolicy, ContextUsage, LanguagePreference, PinnedField, PinnedSessionState, SlotBudgets } from "./context-policy.generated.ts";
 import { SCHEMA_TEXT as cronSchemaText, CronExecution, CronExpressionTrigger, CronJob, CronOriginKind, CronStatus, CronTrigger, EventTrigger, JobPause, MissedRunPolicy, OnceTrigger, PausedBy, QuietHours } from "./cron.generated.ts";
-import { SCHEMA_TEXT as evalSchemaText, ApprovalDecision, ApprovalDecisionKind, ApprovalKind, ApprovalRecord, ApprovalRecordResolvedBySurface, ApprovalScope, ApprovalStatus, ConformanceFailure, ConformanceReceipt, CriticReceipt, CriticVerdict, EvalReceipt, GateCheck, GateCheckState, GateDecision, GateDecisionDecides, GateDecisionDecision, GateDecisionFormat, GraderSelfTest, Mac, RollbackReceipt, RollbackReceiptOutcome, Verdict } from "./eval.generated.ts";
+import { SCHEMA_TEXT as evalSchemaText, ApprovalDecision, ApprovalDecisionKind, ApprovalKind, ApprovalRecord, ApprovalRecordResolvedBySurface, ApprovalScope, ApprovalStatus, ConformanceFailure, ConformanceReceipt, CriticReceipt, CriticVerdict, EvalReceipt, GateCheck, GateCheckState, GateDecision, GateDecisionDecides, GateDecisionDecision, GateDecisionFormat, GraderSelfTest, KnownBefore, Mac, NotRun, RollbackReceipt, RollbackReceiptOutcome, Verdict } from "./eval.generated.ts";
 import { SCHEMA_TEXT as feature_flagSchemaText, FeatureFlag, FlagId, FlagNumber, FlagSwitch, FlagText, FlagValue } from "./feature-flag.generated.ts";
-import { SCHEMA_TEXT as hookSchemaText, HookAction, HookDecision, HookEvent, HookExecution, HookInput, HookManifest, HookStatus } from "./hook.generated.ts";
+import { SCHEMA_TEXT as hookSchemaText, HookAction, HookDecision, HookEvent, HookExecution, HookInput, HookManifest, HookResult, HookStatus } from "./hook.generated.ts";
 import { SCHEMA_TEXT as memorySchemaText, MemoryHit, MemoryLayer, NoteHeader, ScoreParts, SearchMode, SessionEntry, SessionRole } from "./memory.generated.ts";
 import { SCHEMA_TEXT as model_profileSchemaText, EditFormat, EffortByTaskClass, EffortLevel, ModelProfile, OutputLimits, ProfileSettings, ProfileStatus, RetryRule, TaskClass } from "./model-profile.generated.ts";
 import { SCHEMA_TEXT as organSchemaText, Compatibility, OrganKind, OrganManifest, OrganMetrics, OrganRing, OrganState, OrganTest, PermissionGrant, PermissionName, Scope } from "./organ.generated.ts";
@@ -129,6 +129,8 @@ export interface ContractTypes {
   EvalReceipt: EvalReceipt;
   GraderSelfTest: GraderSelfTest;
   ConformanceFailure: ConformanceFailure;
+  KnownBefore: KnownBefore;
+  NotRun: NotRun;
   ConformanceReceipt: ConformanceReceipt;
   CriticReceipt: CriticReceipt;
   GateCheck: GateCheck;
@@ -152,6 +154,7 @@ export interface ContractTypes {
   HookAction: HookAction;
   HookStatus: HookStatus;
   HookManifest: HookManifest;
+  HookResult: HookResult;
   HookInput: HookInput;
   HookDecision: HookDecision;
   HookExecution: HookExecution;
@@ -371,6 +374,8 @@ export const contractSchemas: {
   EvalReceipt,
   GraderSelfTest,
   ConformanceFailure,
+  KnownBefore,
+  NotRun,
   ConformanceReceipt,
   CriticReceipt,
   GateCheck,
@@ -394,6 +399,7 @@ export const contractSchemas: {
   HookAction,
   HookStatus,
   HookManifest,
+  HookResult,
   HookInput,
   HookDecision,
   HookExecution,

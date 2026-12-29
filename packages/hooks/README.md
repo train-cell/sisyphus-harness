@@ -23,12 +23,14 @@ Hooks are off (`hooks.enabled`), and each one stays off until the owner has appr
 
 A folder with the name of the hook, with `hook.json` (the contract `HookManifest`) and one script:
 
+<!-- check: schema HookManifest -->
 ```json
 {
   "hook_id": "no-friday-deploys",
   "event": "PreToolUse",
   "priority": 200,
   "security": true,
+  "timeout_ms": 2000,
   "command": ["node", "guard.mjs"],
   "tool_pattern": "bash|mcp__*"
 }
@@ -37,6 +39,7 @@ A folder with the name of the hook, with `hook.json` (the contract `HookManifest
 Without `timeout_ms` a security hook has 2 seconds and any other one 10. The script reads one JSON text from its standard input
 (`HookInput`) and writes one JSON text to its standard output (`HookDecision`), and nothing else:
 
+<!-- check: reason the harness starts it and gives it its input on standard input -->
 ```js
 import { readFileSync } from "node:fs";
 const { arguments: values } = JSON.parse(readFileSync(0, "utf8"));
@@ -94,7 +97,8 @@ with the old one has the hook blocked, and a security hook refuses each call. Th
 - A run whose contract has no class of tools that may start a program (`shell`, `test`, `code`, `search`, `mcp`) cannot run hooks, so its
   security hooks refuse.
 - When somebody ends a run in the kernel from outside, its last hooks do not run: the kernel starts nothing for a run that has ended.
-- `PostToolUse` gets the arguments of the call and not its result, because `HookInput` has no place for it.
+- `PostToolUse` gets the arguments of the call and how it ended (`result`): whether it went well, the code of the error, and the first and the
+  last 2,000 letters of what the model reads. Its answer changes nothing of that.
 - One hook costs one start of the sandbox. Tested on macOS only.
 
 To see a run with hooks (first `cargo build -p harness-kernel`): `node packages/hooks/test/show-hooks.ts`

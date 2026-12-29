@@ -3,6 +3,7 @@ import type { ContractTypes } from "@harness/protocol";
 import type { AcceptanceCheck, TaskContract } from "@harness/runtime";
 import { type Given, textOf } from "../arguments.ts";
 import { UsageError } from "../errors.ts";
+import { taskGoal } from "../runs.ts";
 import type { Caps } from "./budget.ts";
 import type { FoundProject } from "./project.ts";
 
@@ -29,6 +30,9 @@ export function modeOf(given: Given): Mode {
   return mode;
 }
 
+/** As a person types it. */
+export const typedMode = (mode: Mode): string => mode.replaceAll("_", "-");
+
 type Kind = TaskContract["tool_classes"][number];
 
 /** The tools that stand in every run, with the kind of right that each one needs. */
@@ -37,6 +41,7 @@ export const TOOL_KINDS: Readonly<Record<string, Kind>> = {
   edit: "edit",
   write: "write",
   bash: "shell",
+  search: "search",
 };
 
 export const TOOLS_HELP = `  --tools LIST        only these tools: ${Object.keys(TOOL_KINDS).join(", ")}, for example read,bash. With none the model only answers`;
@@ -124,7 +129,7 @@ export function contractOf(parts: ContractParts): TaskContract {
     project: project.ref,
     base_revision: project.base,
     contract_revision: 1,
-    goal: parts.goal,
+    goal: taskGoal(parts.goal),
     acceptance_checks: [...parts.checks],
     mode,
     editable_scope: changes ? (scope.length === 0 ? ["."] : [...scope]) : [],

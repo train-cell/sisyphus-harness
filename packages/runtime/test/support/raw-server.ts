@@ -25,26 +25,29 @@ export interface RawServer {
 
 const open: Server[] = [];
 
-/** Answers the requests in order. The last answer repeats. */
-export async function rawServer(...answers: RawAnswer[]): Promise<RawServer> {
+/** Answers the requests in order. The last answer repeats. One that is a function looks at the request first. */
+export async function rawServer(
+  ...answers: (RawAnswer | ((request: Seen) => RawAnswer))[]
+): Promise<RawServer> {
   const seen: Seen[] = [];
   const server = createServer(async (request, response) => {
     let body = "";
     for await (const piece of request) body += String(piece);
-    const answer = answers[Math.min(seen.length, answers.length - 1)];
-    seen.push({
-      method: request.method ?? "",
-      url: request.url ?? "",
-      headers: request.headers,
-      body,
-    });
+    const given = answers[Math.min(seen.length, answers.length - 1)];
+    const { method = "", url = "", headers } = request;
+    const asked: Seen = { method, url, headers, body };
+    seen.push(asked);
+    const answer = typeof given === "function" ? given(asked) : given;
     response.writeHead(answer?.status ?? 200, {
       "content-type": "text/event-stream",
       ...answer?.headers,
     });
     response.end(answer?.body ?? "");
   });
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  await new Promise<void>((done, fail) => {
+    server.once("error", fail);
+    server.listen(0, "127.0.0.1", done);
+  });
   open.push(server);
   return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, seen };
 }

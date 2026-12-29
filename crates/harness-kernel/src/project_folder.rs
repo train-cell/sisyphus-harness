@@ -8,9 +8,10 @@ use crate::errors::KernelError;
 use crate::places::{folder_at, lies_in, overlap, real_or_new};
 use harness_ledger::LedgerError;
 use harness_ledger::runs::{self, Folder, RunRecord};
+use harness_trust::paths::holds_a_home;
 use harness_trust::sandbox::git_folders;
 use harness_trust::{Code, TrustError};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Refuses a real place that is, holds or lies in the app home, and one that is or holds the folder for temporary files.
 fn check_apart(app: &App, place: &Path) -> Result<(), KernelError> {
@@ -44,6 +45,16 @@ pub fn of_new_run(app: &App, root: &str) -> Result<Option<Folder>, KernelError> 
         ));
     }
     Ok(folder_at(&place))
+}
+
+/// Every folder in which a run works or has worked, by its real path. A model can write there, so nothing in one of them says what a program of
+/// the kernel does. No run works in a home as a whole (`PathGuard`), and everything that the owner has lies below it.
+pub fn of_every_run(app: &App) -> Result<Vec<PathBuf>, KernelError> {
+    let named = runs::folders_of_projects(&app.ledger)?;
+    let real = named.iter().map(|folder| real_or_new(Path::new(folder)));
+    Ok(real
+        .filter(|folder| folder.is_absolute() && !holds_a_home(folder))
+        .collect())
 }
 
 /// Whether this folder is a copy of the one of another run: a worktree of the same repository, and in it the same part. What a `.git` file

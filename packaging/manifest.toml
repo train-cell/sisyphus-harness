@@ -1,0 +1,108 @@
+# Data of the release (plan §16.6, §5.3, H14 P7). Read by packaging/contents.py, release.py and the
+# installer. Nothing here is a secret. The product name is not written here: it comes from brand.toml.
+
+[release]
+version = "0.1.0"
+channel = "preview"
+platform = "macos-arm64"
+default_profile_version = "1"
+# The Rust target of the release: the crates are those that the programs link for it.
+rust_target = "aarch64-apple-darwin"
+# The entry of the command line, relative to the installation folder.
+entry = "packages/cli/src/bin.ts"
+# The production dependencies that the program needs: the command line and the packages it starts.
+prod_filter = "@harness/cli..."
+
+[compat]
+node_min = "26.0.0"
+python = "3.12"
+tested = ["macos-arm64: the build computer of this release only"]
+not_supported = ["Linux: not tested yet", "Windows: not built (M8.5)", "desktop app: an image of its own, not in this archive"]
+
+[channels]
+# Channels are data. Nothing is published to either of them by this release (plan §16.6).
+stable = "not published"
+preview = "not published"
+
+[contents]
+# Top-level folders and files that an archive may hold; anything else is refused.
+top_dirs = ["bin", "packages", "python", "schemas", "defaults", "policy", "templates", "node_modules", ".venv", "evals"]
+# Below a top folder that is not a whole folder of the program: the one vendored package it runs, the built page of the
+# Studio, and the guides that the texts of the program name.
+top_subdirs = ["vendor/pi-agent", "apps/web", "docs/guides"]
+# Where the server of the Studio looks for its page (`PAGE_FOLDER` in packages/bff/src/page.ts).
+page = "apps/web/dist/"
+# The one folder of the Python libraries that ships: the libraries of the program and nothing else.
+library = ".venv/lib/python3.12/site-packages/"
+# Libraries that the program needs beside the dependencies of pyproject.toml. It lists them in its group for development, and
+# the judges of a change and the review of the plugins read code with them (python/harness_eval/graders, stub_audit).
+library_also = ["tree-sitter", "tree-sitter-python", "tree-sitter-rust", "tree-sitter-typescript"]
+top_files = ["brand.toml", "package.json", "pyproject.toml", "uv.lock", "LICENSE", "THIRD_PARTY_NOTICES.md", "CHANGELOG.md", "release.json", "workspaces.json", "NOTICES.txt", "sbom.cdx.json"]
+# Folders that are copied whole, below the root of the checkout.
+# From `evals`: the demo, and what the program needs to try a change of itself: the two open suites, the generator that makes
+# new tasks, and the arena in which they are done, with the part of the experiments that it uses. The experiments
+# themselves are work on the harness and need its checkout.
+trees = [
+  "schemas", "defaults", "policy", "templates", "docs/guides",
+  "evals/arena", "evals/dev", "evals/experiments/lib", "evals/frozen", "evals/generator",
+]
+# What lies below one of them, or in a Python package, and stays in the checkout: the program that checks the guides, with its
+# tests; the overlay, which works on the branches of a checkout with the tools of `scripts/`; and the two programs that run the
+# tests of the project for the judge of a core change.
+not_of_trees = ["docs/guides/check/", "python/harness_evolve/overlay/", "python/harness_eval/core/behind/"]
+# The folders of a package that ship. `organ` holds plugins that the program brings along, as their source.
+package_folders = ["src", "organ"]
+# Files in them that only the tests of the checkout load. They need programs that do not ship.
+skip_sources = ["vitest-setup.ts"]
+# Python packages of the program: the ones whose name starts with this prefix (tests never do).
+python_prefix = "harness_"
+# Folders of a production dependency that are never shipped: its tests wherever they are, and at its top what is only for
+# its makers.
+skip_tests = [".bin", "test", "tests", "__tests__", "fixtures"]
+skip_modules = ["spec", "example", "examples", "docs", "doc", "coverage", "benchmark", "benchmarks", "types-tests"]
+# Files of a production dependency that nothing here can load, wherever they lie: Node refuses types below `node_modules` and
+# reads no map of a source, `component.json` is for another package manager, and `xdg-open` opens a page on Linux.
+skip_module_endings = [".ts", ".mts", ".cts", ".map", "/component.json", "/xdg-open"]
+# The one folder below `prebuilds` that ships: the programs for the platform of this release.
+prebuilds = "darwin-arm64"
+# Caches that the build leaves beside the code: skipped silently, never shipped.
+skip_caches = ["__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".DS_Store"]
+# A folder with one of these names is refused: it holds tests, fixtures, caches or secrets.
+forbidden_parts = ["test", "tests", "__tests__", "fixtures", ".cache", ".git", ".venv", ".env", ".ssh"]
+# A file with one of these names is refused: test programs and private files of the handoff.
+forbidden_names = ["word-probe", "trust-probe", "HANDOFF.md", "MASTER-PLAN.local.md"]
+forbidden_suffixes = [".local.md", ".pyc", ".pyo", ".env", ".log", ".key", ".pem", ".p12", ".sqlite", ".db"]
+# Trees that are never shipped whole (documents and sources of other parts are added by their own chunks).
+forbidden_prefixes = ["docs/", "apps/", "evals/", "crates/", "scripts/", "reuse/", "vendor/"]
+# Below these prefixes no forbidden prefix applies: the trees from above, the vendored package the program runs from its
+# own folder, the built page and the guides (tests and fixtures are still refused by name).
+allowed_prefixes = [
+  "evals/arena/", "evals/dev/", "evals/experiments/lib/", "evals/frozen/", "evals/generator/",
+  "vendor/pi-agent/", "apps/web/dist/", "docs/guides/",
+]
+# Below these prefixes lie small projects on which a model works. Their folders `test` and `tests` are part of the task, and
+# nowhere else may one ship.
+task_worlds = ["evals/dev/demo/templates/", "evals/dev/tasks/", "evals/frozen/tasks/"]
+
+[homebrew]
+# Addresses are not known before publication: the owner sets them then (live gate, plan section 19.5).
+download_base = "pending-live"
+homepage = "pending-live"
+license = "MIT"
+
+[home]
+# What the program makes at the top of its home. A removal of the data takes these and nothing else: somebody may keep
+# more in that folder, and only that person knows what it is. The own instructions, skills, commands and profiles of models
+# are not here, because a person writes them. `packaging/tests/test_home_names.py` compares the names with the code.
+names = [
+  "run", "state", "store", "logs", "config", "secrets", "memory", "evals", "cache", "candidates", "handoffs", "hooks",
+  "hooks-live", "blueprints-live", "daemon", "evolve", "gateways", "grow", "plugins", "recordings", "reports", "scratch", "try",
+  "SOUL.md", "SOUL.previous.md", ".DS_Store",
+]
+
+[limits]
+# Limits of an archive that is read: files, one file, all files, and one small member read whole (bytes).
+files = 50000
+file_bytes = 268435456
+total_bytes = 2147483648
+read_bytes = 1048576

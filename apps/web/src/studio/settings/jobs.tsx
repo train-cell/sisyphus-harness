@@ -1,11 +1,8 @@
 /**
  * Scheduled jobs (plan §13, H9, §14): the jobs that run by themselves at the times they are given. Each job shows its next moments on the
  * clock of its zone, its last run with a link to the run, the moments that were missed and what became of them, what it may do, and whether
- * it is paused. A new job is shown with its next moments before the yes, and saved only then. The background runs of the harness are another
- * thing, with their own page.
- *
- * No command runs the scheduler of the jobs yet (docs/guides/CRON.md, chunk M6.5), so the page says that nothing starts by itself. Whoever
- * builds the lasting program takes the notice away, or shows it only while that program does not work.
+ * it is paused. A new job is shown with its next moments before the yes, and saved only then. The commands that a run has left at work
+ * in the background stand below them (`background.tsx`). While the lasting program does not work, the page says that nothing starts by itself.
  */
 import type { SiteJob, SiteJobProposal, SiteJobRun } from "@harness/bff/wire";
 import { useState } from "react";
@@ -33,6 +30,7 @@ import {
 } from "../../ui/parts.tsx";
 import { exposed } from "../../ui/text.ts";
 import { useWords } from "../../words/index.ts";
+import { Background } from "./background.tsx";
 import { useSettingsWords } from "./words.ts";
 
 /** The address of the list. The changes of a job name it, so that the list is read again after each one. */
@@ -81,6 +79,9 @@ export default function JobsPage(_: PageProps) {
         <Part title={words.jobs.newJob} about={words.jobs.newAbout}>
           <NewJob />
         </Part>
+        <Part title={words.background.title} about={words.background.about}>
+          <Background />
+        </Part>
       </div>
     </Page>
   );
@@ -108,7 +109,7 @@ function JobRow({ job }: { job: SiteJob }) {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="font-semibold">{exposed(job.name)}</p>
         <p className="text-sm text-secondary">
-          {job.enabled ? words.jobs.states.active : words.jobs.states.paused}
+          {words.jobs.states[job.enabled ? (job.over === null ? "active" : "over") : "paused"]}
         </p>
       </div>
       {job.schedule !== null && job.timezone !== null && (
@@ -117,7 +118,7 @@ function JobRow({ job }: { job: SiteJob }) {
         </p>
       )}
       {job.due_utc !== null && <p>{words.jobs.due(format.time(job.due_utc))}</p>}
-      {job.enabled && (
+      {job.enabled && job.over === null && (
         <div className="space-y-1">
           <p className="font-medium">{words.jobs.next}</p>
           {job.next.length === 0 ? (
@@ -131,7 +132,12 @@ function JobRow({ job }: { job: SiteJob }) {
           )}
         </div>
       )}
-      {!job.enabled && <p>{words.jobs.pausedBy}</p>}
+      {!job.enabled && (
+        <p>
+          {[job.paused, job.over ?? words.jobs.pausedBy].filter((one) => one !== null).join(" ")}
+        </p>
+      )}
+      {job.enabled && job.over !== null && <p>{job.over}</p>}
       {job.asked_utc !== null && <p>{words.jobs.asked(format.time(job.asked_utc))}</p>}
       {job.consecutive_failures > 0 && <p>{words.jobs.failures(job.consecutive_failures)}</p>}
       <div className="space-y-1">
@@ -167,17 +173,15 @@ function JobRow({ job }: { job: SiteJob }) {
             ))}
           </ul>
         )}
-        {job.rights.length > 0 && !job.rights_applied && (
-          <p className="text-secondary">{words.jobs.rightsKept}</p>
+        {job.rights.length > 0 && job.rights_applied && (
+          <p className="text-secondary">{words.jobs.rightsHeld}</p>
         )}
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        {job.enabled ? (
-          <>
-            <StartNow job={job} />
-            <PauseJob job={job} />
-          </>
-        ) : (
+        {job.enabled && <StartNow job={job} />}
+        {/* What is over has no moment to pause, and a resume would have none to go on to. */}
+        {job.enabled && job.over === null && <PauseJob job={job} />}
+        {!job.enabled && job.over === null && (
           <>
             <p className="text-secondary">{words.jobs.startPaused}</p>
             <ResumeJob job={job} />
@@ -287,6 +291,17 @@ interface Wish {
   readonly timezone: string;
 }
 
+/** As the server asks: a name that the clock of this computer knows. */
+function isZone(timeZone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone });
+    return timeZone !== "";
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return false;
+  }
+}
+
 /** A new job: the wish is written, its next moments are looked at, and only the yes saves what was looked at. */
 function NewJob() {
   const words = useSettingsWords();
@@ -303,12 +318,14 @@ function NewJob() {
   const [refusal, setRefusal] = useState<unknown>(null);
   // The yes removes the look with its button, so the word that it was saved is kept here.
   const [isSaved, setSaved] = useState(false);
+  const [isTried, setTried] = useState(false);
   const save = useChange<Wish & { shown: string }, unknown>({
     method: "POST",
     path: "/cron/new",
     touches: [viewOf(language)],
     onDone: () => {
       setSaved(true);
+      setTried(false);
       setSeen(null);
       setName("");
       setWhen("");
@@ -323,6 +340,12 @@ function NewJob() {
   };
   // Another wish needs another look: the yes stands only under the moments of the wish that is on the page.
   const isSeen = seen !== null && JSON.stringify(seen.wish) === JSON.stringify(wish);
+  const wrong = {
+    name: wish.name === "" ? words.jobs.noName : null,
+    when: wish.when === "" ? words.jobs.noWhen : null,
+    what: wish.text === "" ? words.jobs.noWhat : null,
+    zone: isZone(wish.timezone) ? null : words.jobs.zoneWrong,
+  };
   return (
     <div className="space-y-3">
       <TextField
@@ -331,6 +354,7 @@ function NewJob() {
         value={name}
         onChange={setName}
         most={64}
+        problem={isTried ? wrong.name : null}
       />
       <TextField
         label={words.jobs.when}
@@ -338,6 +362,7 @@ function NewJob() {
         value={when}
         onChange={setWhen}
         most={300}
+        problem={isTried ? wrong.when : null}
       />
       <TextField
         label={words.jobs.what}
@@ -345,6 +370,7 @@ function NewJob() {
         value={what}
         onChange={setWhat}
         most={2000}
+        problem={isTried ? wrong.what : null}
       />
       <TextField
         label={words.jobs.zone}
@@ -353,6 +379,7 @@ function NewJob() {
         onChange={setZone}
         isCode
         most={64}
+        problem={isTried ? wrong.zone : null}
       />
       <Button
         look="main"
@@ -361,6 +388,8 @@ function NewJob() {
           setSeen(null);
           setSaved(false);
           setRefusal(null);
+          setTried(true);
+          if (Object.values(wrong).some((problem) => problem !== null)) return;
           setLooking(true);
           change<SiteJobProposal>("POST", "/cron/proposals", wish)
             .then((proposal) => setSeen({ wish, proposal }))
@@ -391,6 +420,7 @@ function NewJob() {
           </Facts>
           <div className="space-y-1">
             <p className="font-medium">{words.jobs.next}</p>
+            {seen.proposal.next.length === 0 && <p>{words.jobs.nextNone}</p>}
             <ol className="list-decimal ps-5">
               {seen.proposal.next.map((moment) => (
                 <li key={moment.utc}>{moment.local}</li>

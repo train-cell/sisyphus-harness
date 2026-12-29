@@ -13,6 +13,7 @@ import type { Clock } from "@harness/cron";
 import {
   type ApprovalQuestion,
   askedChange,
+  askedFiles,
   BRAND,
   isWorkingJob,
   type KernelClient,
@@ -267,20 +268,51 @@ const RUN = new RegExp(
   "u",
 );
 const CUT = / … and (\d+) more characters$/u;
+/** Its words about files: the project, the tool that writes, then the names with their counts, and what is not shown of the lines. */
+const FILES = new RegExp(
+  `^(?:Change in (${IN_QUOTES}) with ([\\w.:-]+)|Read in (${IN_QUOTES})): `,
+  "u",
+);
+const ABOUT_LINES: readonly (readonly [RegExp, string])[] = [
+  [/ and (\d+) more(?=\.|$)/u, " και άλλα $1"],
+  [/\. (\d+) of these lines (?:is|are) not shown/u, ". Γραμμές που δεν φαίνονται: $1"],
+  [/\. (\d+) of the shown lines (?:is|are) not whole/u, ". Γραμμές που δεν είναι ολόκληρες: $1"],
+];
 
 /**
  * What a question is about, in the language of the reader. The kernel says it in English. Only its own words are said in Greek here: the
  * names and the command are never changed, and a text that is not in the kernel's form stays as it is.
  */
 export function summaryIn(language: Exclude<Language, "both">, summary: string): string {
+  if (language === "en") return summary;
+  const files = FILES.exec(summary);
+  if (files !== null) return filesIn(files, summary);
   const [opening, hours, project = "", folder] = RUN.exec(summary) ?? [];
-  if (language === "en" || opening === undefined) return summary;
+  if (opening === undefined) return summary;
   const begin =
     hours === undefined ? "Εκτέλεση" : `Εργασία έως ${hours} ${hours === "1" ? "ώρα" : "ώρες"}`;
   const place = folder === undefined ? project : `${project}, φάκελος ${folder}`;
   const command = summary.slice(opening.length).replace(CUT, " … και χαρακτήρες ακόμα: $1");
   return `${begin} στο ${place}: ${command}`;
 }
+
+function filesIn([opening, changed, tool, read]: RegExpExecArray, summary: string): string {
+  // The names of files stand in quotes, and nothing inside of them is a word of the kernel.
+  const parts = summary.slice(opening.length).split(new RegExp(`(${IN_QUOTES})`, "u"));
+  const names = parts.map((part, at) =>
+    at % 2 === 1
+      ? part
+      : ABOUT_LINES.reduce((text, [from, to]) => text.replace(from, to), part)
+          .replace("(new", "(νέο")
+          .replace("its lines are not shown", "οι γραμμές του δεν φαίνονται"),
+  );
+  const begin = read === undefined ? `Αλλαγή στο ${changed} με ${tool}` : `Ανάγνωση στο ${read}`;
+  return `${begin}: ${names.join("")}`;
+}
+
+/** Whether a yes needs more than this chat shows: the whole text of a job that works, or the lines of a change of files. */
+const isForComputer = (approval: ApprovalQuestion["approval"]): boolean =>
+  isWorkingJob(approval) || askedFiles(approval) !== null;
 
 /** A sentence that has the summary of a question in it. */
 const sayAbout = (
@@ -293,23 +325,55 @@ const sayAbout = (
     ? `${sayAbout(key, "el", summary, values)}\n${sayAbout(key, "en", summary, values)}`
     : say(key, language, { ...values, summary: summaryIn(language, summary) });
 
-/** Sends a card for each question that has none yet, to the owner's chat. A change of the harness has a card of its own (`change-cards.ts`). */
-export async function sendNewCards(desk: CardDesk, viaDevice: boolean): Promise<void> {
+/**
+ * The words of the card with this number: what is asked, and how it is answered. From WhatsApp when the kernel takes the answer of this device, the
+ * one that answers here, else at the computer with the command. The kernel takes it from no device for what leaves this computer. The card of a job
+ * that works goes to the computer always, because it shows only the beginning of what the job does. So does a change of files, whose lines are not
+ * here.
+ */
+export function cardText(
+  { approval, short_code: code, owner_devices }: ApprovalQuestion,
+  n: number,
+  device: string | null,
+  language: Language,
+): string {
+  const id = `SIS-${n}`;
+  return device !== null && owner_devices.includes(device) && !isForComputer(approval)
+    ? sayAbout("card", language, approval.summary, { id, code })
+    : sayAbout("card_at_computer", language, approval.summary, {
+        id,
+        command: `${BRAND.command} approve ${code}`,
+      });
+}
+
+/**
+ * Sends a card for each question that has none yet, to the owner's chat. A change of the harness has a card of its own (`change-cards.ts`).
+ * `device` is the device of the owner that answers here, or null.
+ */
+export async function sendNewCards(desk: CardDesk, device: string | null): Promise<void> {
   const { kernel, book } = desk;
-  for (const { approval, short_code: code } of await openQuestions(kernel)) {
-    const { approval_id, summary } = approval;
-    if (askedChange(approval) !== null || book.byApproval(approval_id) !== undefined) continue;
+  for (const question of await openQuestions(kernel)) {
+    const { approval_id } = question.approval;
+    if (askedChange(question.approval) !== null || book.byApproval(approval_id) !== undefined)
+      continue;
     const n = book.next();
-    // A card says how to answer it: from WhatsApp when the device is paired, else at the computer with the command. The card of a job that works
-    // goes to the computer always, because it shows only the beginning of what the job does.
-    const id = `SIS-${n}`;
-    const command = `${BRAND.command} approve ${code}`;
-    const text =
-      viaDevice && !isWorkingJob(approval)
-        ? sayAbout("card", "both", summary, { id, code })
-        : sayAbout("card_at_computer", "both", summary, { id, command });
-    await makeCard(desk, { n, approval_id, text });
+    await makeCard(desk, { n, approval_id, text: cardText(question, n, device, "both") });
   }
+}
+
+/** The questions of runs that wait in this chat with a card, as their cards say them. A change of the harness holds no run up, so it is not one. */
+export async function openCards(
+  { kernel, book }: Pick<CardDesk, "kernel" | "book">,
+  chatId: string,
+  device: string | null,
+  language: Language,
+): Promise<readonly { readonly n: number; readonly text: string }[]> {
+  return (await openQuestions(kernel)).flatMap((question) => {
+    const card = book.byApproval(question.approval.approval_id);
+    return card === undefined || card.chat_id !== chatId || card.change !== undefined
+      ? []
+      : [{ n: card.n, text: cardText(question, card.n, device, language) }];
+  });
 }
 
 const timeOf = (text: string): number => Date.parse(text);
@@ -376,6 +440,11 @@ export async function answerCard(
   if (approve && command.code === "") return say("refused_code", language);
   if (approve && command.code.includes(" "))
     return say("refused_more_words", language, { id: command.id });
+  // Nobody has read the lines here. A no needs none of them.
+  if (approve && question !== undefined && askedFiles(question.approval) !== null)
+    return say("answer_at_computer", language, {
+      command: `${BRAND.command} approve ${question.short_code}`,
+    });
   book.asked(entry.n, { message: name, decision_revision });
   try {
     // The kernel decides, also about a wrong code: it counts them, and after five it takes no code of this device for fifteen minutes. The

@@ -5,7 +5,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import type { Locator, Page } from "@playwright/test";
-import { bash, Workshop, writes } from "../../../packages/cli/test/support/workshop.ts";
+import { bash, needsYes, Workshop, writes } from "../../../packages/cli/test/support/workshop.ts";
 import { type replay, says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
 import { Stage, type Web } from "./support/stage.ts";
@@ -29,10 +29,7 @@ test.beforeAll(async () => {
     .toBe("succeeded");
   // The second model says how many tokens it has read, and the first one does not.
   const counted = { usage: { dialect: "openai", prompt_tokens: 12_000, completion_tokens: 800 } };
-  model = await shop.modelSays([
-    { ...bash("date", "c1"), ...counted },
-    says(text("I have seen it.")),
-  ]);
+  model = await shop.modelSays([{ ...needsYes(), ...counted }, says(text("I have seen it."))]);
   asks = await stage.begins(ASKS, "--check", "true");
   await shop.questionCode();
   web = await stage.web();
@@ -82,6 +79,27 @@ test.describe
       await expect(paneOf(page, DONE)).toBeVisible();
       await expect(paneOf(page, ASKS)).toBeVisible();
       await expect(page.getByRole("region", { name: "What should stand here?" })).toHaveCount(0);
+    });
+
+    test("are four at most: then there is no button for more, and one more run takes no place", async ({
+      page,
+    }) => {
+      await signIn(page, `${origin()}/work/split#run=${done}`, await web.anotherCode());
+      await expect(paneOf(page, DONE)).toBeVisible();
+      const more = page.getByRole("button", { name: "Add a pane" });
+      const empty = page.getByRole("region", { name: "What should stand here?" });
+      // The first empty one stands there already, or is asked for.
+      while ((await more.count()) > 0) await more.click();
+      await expect(page.getByText("Four panes are the most.")).toBeVisible();
+      await expect(empty).toHaveCount(3);
+      await empty.first().getByRole("button", { name: ASKS }).click();
+      await expect(empty).toHaveCount(2);
+      for (const pane of [DONE, ASKS])
+        await expect(paneOf(page, pane).getByRole("meter", { name: "Context" })).toHaveCount(1);
+      await page.reload();
+      await expect(paneOf(page, ASKS)).toBeVisible();
+      await expect(empty).toHaveCount(2);
+      await expect(more).toHaveCount(0);
     });
 
     test("let the person speak to the one that works, and answer it", async ({ page }) => {
@@ -156,7 +174,7 @@ test.describe
 
     test("begin another one in a copy of its own beside one that writes", async ({ page }) => {
       await stage.shop.modelSays([
-        bash("date", "c1"),
+        needsYes(),
         writes("b.txt", "τρία\n", "c2"),
         says(text("Έτοιμο.")),
       ]);

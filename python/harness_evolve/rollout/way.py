@@ -28,6 +28,9 @@ NEXT: Final = {
     "shadow": "promotion.start_canary",
     "canary": "promotion.promote",
 }
+WAITS: Final = "awaiting_approval"
+# A change of the program itself.
+MERGED_BY_HAND: Final = "ring_1"
 # From the word of the gate into use there are no more steps than these.
 MOST_STEPS: Final = 5
 PAGE: Final = 100
@@ -75,7 +78,7 @@ class Way:
     def _accepted(self) -> Iterator[Json]:
         for one in self._candidates():
             candidate = one["candidate"]
-            if candidate["status"] not in (*NEXT, "awaiting_approval"):
+            if candidate["status"] not in (*NEXT, WAITS):
                 continue
             if candidate["status"] == "evaluating" and not self._is_accepted(candidate):
                 continue
@@ -98,9 +101,12 @@ class Way:
         name = candidate["candidate_id"]
         story = self._system.call("promotion.rollout", {"candidate_id": name})
         before = story["status"]
+        # The kernel looks whether the code of the program is still what this change starts from.
+        # Otherwise one that waits would hold up every other change of the same package for ever.
+        is_code = candidate["trust_ring"] == MERGED_BY_HAND
         for _ in range(MOST_STEPS):
             status = story["status"]
-            if status not in NEXT:
+            if status not in NEXT and not (is_code and status == WAITS):
                 break
             try:
                 story = self._next(candidate, status)
@@ -115,12 +121,16 @@ class Way:
 
     def _next(self, candidate: Json, status: str) -> Json:
         wish: Json = {"candidate_id": candidate["candidate_id"]}
-        method = NEXT[status]
+        method = NEXT.get(status, "promotion.start_shadow")
         if is_taught(candidate):
             # What a person has taught and said yes to is not tried on them.
             method = "promotion.promote"
         elif method == "promotion.start_shadow":
-            is_asked = status == "evaluating" and self._decision(candidate)["decides"] == "owner"
+            # Nobody tries a change of the program itself on a project: a person merges it.
+            is_merged = candidate["trust_ring"] == MERGED_BY_HAND
+            is_asked = is_merged or (
+                status == "evaluating" and self._decision(candidate)["decides"] == "owner"
+            )
             wish["pilot_project_id"] = NOT_YET if is_asked else self._pilot(candidate["cluster_id"])
         found: Json = self._system.call(method, wish)
         return found

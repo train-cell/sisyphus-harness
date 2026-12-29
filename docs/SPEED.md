@@ -4,6 +4,7 @@ The budgets are in plan §7.8. They cover what the harness adds, without the tim
 them on any computer with a release kernel, in a temporary folder, without a model, an account or a network. A miss is shown and does not
 fail the script: a busy computer is slow, and the number stays here instead of being hidden.
 
+<!-- check: reason it builds the kernel in release mode and times five budgets on this machine; it is run by hand -->
 ```bash
 cargo build --release --offline -p harness-kernel -p harness-codeidx
 scripts/bench_local.sh          # the five budgets
@@ -39,7 +40,11 @@ three things made it faster. An empty program of Node takes 38 ms.
 - The clients of the providers are loaded with the first request to a model. They have 350 files.
 - The compiled code is kept between two starts in `$APP_HOME/cache/code` (`packages/cli/src/code-cache.ts`), in a home that has begun and
   that nobody else can write to. `NODE_DISABLE_COMPILE_CACHE=1` switches it off. The first start after an update fills it again: that is
-  the 419 ms above.
+  the 419 ms above. `daemon serve`, `gateway` and `web`, which work until somebody ends them, keep none: Node.js writes it when a program ends,
+  and on a busy disk that has taken 45 seconds after a SIGTERM. The interface in the terminal keeps it. On 2026-12-29, on a very busy computer
+  (load about 40), its first end in a new home took 8 to 17 seconds with the cache and 0.3 to 0.4 without it, three times each. On a calm
+  computer this was not measured. `web` ended after 8.8 seconds with the cache and after less than 0.1 without it (load 47 to 59), and it was ready
+  after 2.4 to 5.5 seconds with a filled cache and after 4.0 to 6.2 without one, with the start of its kernel.
 
 `--help` alone, which shows all commands, still loads all of them: 385 ms without the cache and 235 ms with it.
 

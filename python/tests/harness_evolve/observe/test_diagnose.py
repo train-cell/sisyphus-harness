@@ -18,6 +18,7 @@ from harness_evolve.observe.diagnose import (
     OWN_FAULTS,
     gaps_of,
     has_failed,
+    unread_in,
 )
 from harness_evolve.observe.record import Check, Counted, Step
 
@@ -27,6 +28,7 @@ SAY_NOTHING = {
     # The answer of the model was no use as a whole. The run counts such answers by themselves.
     *("ERR_ANSWER_EMPTY", "ERR_ANSWER_LENGTH", "ERR_ANSWER_TOO_LARGE", "ERR_CALLS_TOO_MANY"),
     *("ERR_CALL_CUT", "ERR_CALL_ID_DUPLICATE", "ERR_CALL_ID_MISSING", "ERR_CALL_MIXED"),
+    "ERR_ANSWER_REFUSED",
     *("ERR_ARGUMENTS_NOT_OBJECT", "ERR_JSON_DEPTH", "ERR_JSON_DUPLICATE_KEY", "ERR_JSON_NUMBER"),
     *("ERR_JSON_SIZE", "ERR_JSON_SYNTAX", "ERR_JSON_UNICODE"),
     # A command of the project or a server of somebody else did not do what was asked.
@@ -38,16 +40,24 @@ SAY_NOTHING = {
     *("ERR_TOOL_FAILED", "ERR_TOOL_STOPPED", "ERR_TOOL_TIMEOUT", "ERR_TOOL_TOO_LARGE"),
     *("ERR_ABORTED",),
     *("ERR_EDIT_TOO_LARGE", "ERR_FILE_TOO_LARGE", "ERR_SCRIPT_MEMORY", "ERR_CODE_STOPPED"),
+    # A document with too much text or that takes too long, and a picture of another kind.
+    *("ERR_DOCUMENT_TIME", "ERR_DOCUMENT_TOO_LARGE", "ERR_PICTURE"),
     *("ERR_RUN_STOPPED", "ERR_HELD_FOR_MESSAGE", "ERR_PATH_CHANGED", "ERR_COMMAND_CONFLICT"),
     # The computer, the disk, the vault or a file that a person has written.
     *("ERR_EDIT_IO", "ERR_EDIT_ENCODING", "ERR_FILE_UNREADABLE", "ERR_FILE_UNWRITABLE"),
     *("ERR_SANDBOX_SPEC", "ERR_SANDBOX_TEARDOWN", "ERR_SANDBOX_UNAVAILABLE", "ERR_VAULT_LOCKED"),
     *("ERR_SECRET_INVALID", "ERR_SECRET_MISSING", "ERR_SECRET_STORE", "ERR_TOO_MANY_TRIES"),
+    # A key or a sign-in that only the person can give, and a harness that the person has paused.
+    *("ERR_SECRET_COMMAND", "ERR_MCP_KEY", "ERR_MCP_SIGN_IN", "ERR_SIGN_IN_NEEDED", "ERR_PAUSED"),
     *("ERR_SETTINGS_INVALID", "ERR_FLAG_VALUE", "ERR_RULES_EXAMPLE", "ERR_RULES_INVALID"),
     *("ERR_SKILL_HEAD", "ERR_TOOL_NAME_TAKEN", "ERR_INVALID_INPUT"),
     # A page of somebody else did not open, or the browser of this computer is not there or ended.
     *("ERR_BROWSER_PAGE", "ERR_BROWSER_LATE", "ERR_BROWSER_PICTURE", "ERR_BROWSER_GONE"),
     *("ERR_BROWSER_MISSING", "ERR_BROWSER_START"),
+    # The same for a page as text and for the search service of the person. A site chooses what it
+    # answers, so no answer of a site is a reason to change the harness.
+    *("ERR_WEB_MOVED", "ERR_WEB_GONE", "ERR_WEB_LATE", "ERR_WEB_STATUS", "ERR_WEB_KIND"),
+    "ERR_WEB_SEARCH",
     # Why a place of the owner, or a command for one, is refused. No call ends with one of these:
     # they stand in the words of ERR_INVALID_INPUT.
     *("ERR_COMMAND", "ERR_CONTROL", "ERR_FOLDER", "ERR_HIDDEN_CHARACTER", "ERR_ENV", "ERR_IMAGE"),
@@ -102,6 +112,7 @@ FAILED = Run(
     checks=(),
     retries=(),
     refused_answers=(),
+    asked_filters=(),
     used=None,
     steps=(),
     same_request_as=None,
@@ -204,6 +215,9 @@ def test_a_failed_check_names_the_kind_of_the_check() -> None:
     )
     run = replace(ends(step("bash", None), reason="check_failed"), checks=checks)
     assert diagnose(run) == Diagnosis("failed_verification", "test", "check_failed")
+    # In the mode ask no check is required, and a red one ends the run all the same (D219).
+    alone = replace(run, checks=checks[:2])
+    assert diagnose(alone) == Diagnosis("failed_verification", "lint", "check_failed")
     assert diagnose(replace(run, checks=())).at is None
     # The test cannot pass when the file that it needs was never there.
     missing = replace(run, steps=(step("read", "ERR_FILE_MISSING"),))
@@ -243,6 +257,17 @@ def test_a_gap_is_told_once_by_its_signature() -> None:
         step("bash_run", "ERR_TOOL_UNKNOWN"),
     )
     assert gaps_of(run) == ["code:ERR_CODE_SERVER_NONE", "tool:send_fax"]
+
+
+def test_a_language_that_nobody_reads_is_one_gap_for_each_kind_of_project() -> None:
+    """Whoever asks and however often: the index does not read this kind of project."""
+    run = ends(step("code_impact", "ERR_CODE_LANGUAGE", times=2), step("code", "ERR_CODE_LANGUAGE"))
+    assert diagnose(run) == Diagnosis("capability_gap", "code_impact", "ERR_CODE_LANGUAGE")
+    assert gaps_of(replace(run, project_type="go")) == ["language:go"]
+    assert unread_in("language:go") == "go"
+    assert gaps_of(replace(run, project_type=None)) == ["language:none"]
+    for at in (None, "tool:send_fax", "code:ERR_CODE_SERVER_NONE", "go"):
+        assert unread_in(at) is None
 
 
 def test_a_greek_name_of_a_tool_that_is_there_is_no_gap_however_it_is_written() -> None:
@@ -297,8 +322,9 @@ def test_every_code_that_a_call_can_end_with_has_its_place_here() -> None:
         "packages/mcp/src/*.ts",
         "packages/runtime/src/checks/*.ts",
         "packages/runtime/src/loop/tools.ts",
-        # What the browser says of itself.
+        # What the browser and the tool `web` say of themselves.
         "packages/cli/src/work/browser.ts",
+        "packages/cli/src/work/web.ts",
         "crates/harness-edit/src/*.rs",
         "crates/harness-codeidx/src/*.rs",
         "crates/harness-trust/src/*.rs",

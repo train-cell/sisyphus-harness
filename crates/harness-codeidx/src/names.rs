@@ -26,7 +26,7 @@ pub(crate) enum Reach {
 }
 
 /// Name, what stands before it, how, whether it is called, and the type that `self` means.
-pub(crate) type Words<'a> = (&'a str, &'a str, Via, bool, Option<&'a str>);
+pub(crate) type Words<'a> = (&'a str, &'a str, Via, bool, Option<String>);
 type Reached<'a> = HashMap<(Language, &'a str, Reach), Vec<Id>>;
 /// The language, the name, whether it is surely a method, and whether it is called.
 type OfValue<'a> = (Language, &'a str, bool, bool);
@@ -35,9 +35,11 @@ type OfValue<'a> = (Language, &'a str, bool, bool);
 #[derive(Default)]
 pub(crate) struct Names<'a> {
     /// In the order of the files.
-    all: HashMap<&'a str, Vec<Id>>,
+    pub(crate) all: HashMap<&'a str, Vec<Id>>,
     /// What stands in a type, by the name of the type and its own.
     inside: HashMap<&'a str, HashMap<&'a str, Vec<Id>>>,
+    /// What stands at the top of the files of one folder, in the languages in which these files know it from each other without an import.
+    beside: HashMap<(Language, &'a str), HashMap<&'a str, Vec<Id>>>,
     /// The types of each file, and of each language.
     types: HashSet<(usize, &'a str)>,
     all_types: HashSet<(Language, &'a str)>,
@@ -52,12 +54,17 @@ impl<'a> Names<'a> {
     pub(crate) fn of(files: &[File<'a>]) -> Self {
         let mut names = Self::default();
         for (at, file) in files.iter().enumerate() {
+            let whole = whole_folder(file);
             for (nth, symbol) in (0_u32..).zip(&file.facts.symbols) {
                 let name = symbol.name.as_str();
                 names.all.entry(name).or_default().push((at, nth));
                 if let Some(own) = symbol.own_type() {
                     let of_type = names.inside.entry(own).or_default();
                     of_type.entry(name).or_default().push((at, nth));
+                }
+                if let Some(folder) = whole.filter(|_| symbol.container.is_empty()) {
+                    let of_folder = names.beside.entry((file.language, folder)).or_default();
+                    of_folder.entry(name).or_default().push((at, nth));
                 }
                 if is_type(symbol) {
                     names.types.insert((at, name));
@@ -67,6 +74,12 @@ impl<'a> Names<'a> {
         }
         names
     }
+}
+
+/// The folder of a file, when all files in it are one module.
+fn whole_folder<'a>(file: &File<'a>) -> Option<&'a str> {
+    let folder = file.path.rsplit_once('/').map_or("", |(folder, _)| folder);
+    file.language.rules().is_folder_whole.then_some(folder)
 }
 
 /// As many as say something, and more when there are too many.
@@ -116,6 +129,24 @@ impl<'a> Meaning<'a> {
         )
     }
 
+    /// Whether two files are one, or stand in a folder that is one module.
+    pub(crate) fn is_beside(&self, one: usize, other: usize) -> bool {
+        let folder = whole_folder(&self.files[one]);
+        one == other || (folder.is_some() && folder == whole_folder(&self.files[other]))
+    }
+
+    /// The same in the other files of its folder, where these are one module: what stands at the top of them, and no method.
+    pub(crate) fn beside(&self, at: usize, name: &str) -> impl Iterator<Item = (Id, &'a Symbol)> {
+        let file = &self.files[at];
+        let folder = whole_folder(file).map(|folder| (file.language, folder));
+        let folder = folder.and_then(|folder| self.names.beside.get(&folder));
+        let all = folder.and_then(|all| all.get(name));
+        let others = all.into_iter().flatten().copied();
+        let others = others.filter(move |id| id.0 != at);
+        let known = self.meanable(file.language, others);
+        known.filter(|(_, symbol)| symbol.kind != Kind::Method)
+    }
+
     /// What has this name and stands in a type of that name.
     pub(crate) fn named_inside(
         &self,
@@ -127,8 +158,10 @@ impl<'a> Meaning<'a> {
         self.meanable(language, all.into_iter().flatten().copied())
     }
 
+    /// Whether a file knows a type of this name without an import.
     pub(crate) fn has_type(&self, at: usize, name: &str) -> bool {
         self.names.types.contains(&(at, name))
+            || self.beside(at, name).any(|(_, symbol)| is_type(symbol))
     }
 
     pub(crate) fn is_type_of_ours(&self, language: Language, name: &str) -> bool {

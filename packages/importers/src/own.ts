@@ -16,11 +16,13 @@ export async function readOwn(appHome: string): Promise<ProjectSetup> {
     const text = await source.text(`${OWN.instructions}/${file}`);
     if (text !== null && text.text.trim() !== "") instructions.push(text);
   }
+  const unread: string[] = [];
   return {
     instructions,
     skills: await skillsOf(source, [OWN.skills]),
     commands: await commandsOf(source, [OWN.commands]),
-    servers: await serversOf(source, [[SERVERS, MEMBER]]),
+    servers: await serversOf(source, [[SERVERS, MEMBER]], {}, true, unread),
+    unread,
     notes: source.notes,
   };
 }

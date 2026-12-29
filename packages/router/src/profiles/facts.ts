@@ -4,6 +4,7 @@
  */
 import { basename } from "node:path";
 import { canonicalSha256, type JsonValue, parseStrict } from "@harness/protocol";
+import { isLoopback } from "@harness/runtime";
 import { type FactName, type Family, families } from "./families.ts";
 
 export interface ModelPlace {
@@ -46,16 +47,15 @@ interface Told {
   readonly other?: JsonValue;
 }
 
-type Values = { readonly [name: string]: unknown };
-type Ask = (path: string, body?: JsonValue) => Promise<Values | null>;
+export type Values = { readonly [name: string]: unknown };
+export type Ask = (path: string, body?: JsonValue) => Promise<Values | null>;
 
 const WAIT_MS = 1_500;
 const MOST_BYTES = 4 << 20;
-const LOOPBACK = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])$/;
 
 export async function readFacts(place: ModelPlace, signal: AbortSignal): Promise<ModelFacts> {
   const url = new URL(place.baseUrl);
-  if (!LOOPBACK.test(url.hostname)) return factsOf(place, "remote", {});
+  if (!isLoopback(url.hostname)) return factsOf(place, "remote", {});
   const ask = asker(url.origin, signal);
   const list = await ask(`${url.pathname.replace(/\/$/, "")}/models`);
   const listed = entryOf(list?.data, place.modelId);
@@ -191,18 +191,27 @@ function factsOf(place: ModelPlace, name: string, told: Told): ModelFacts {
   };
 }
 
-/** Asks one server. Null: it has no such answer, or nobody is there. */
-function asker(origin: string, signal: AbortSignal): Ask {
+/** Asks one server. Null: it has no such answer, or nobody is there. `waitMs` is how long one question may take. */
+/** `refused` hears the status of an answer that is a refusal: a server that wants a key is there, and one that is silent is not. */
+export function asker(
+  origin: string,
+  signal: AbortSignal,
+  waitMs = WAIT_MS,
+  refused?: (status: number) => void,
+): Ask {
   return async (path, body) => {
     try {
       const answer = await fetch(`${origin}${path}`, {
         headers: { accept: "application/json" },
         redirect: "error",
-        signal: AbortSignal.any([signal, AbortSignal.timeout(WAIT_MS)]),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(waitMs)]),
         ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
       });
       const words = answer.ok ? await bytesOf(answer) : null;
-      if (!answer.ok) await answer.body?.cancel();
+      if (!answer.ok) {
+        refused?.(answer.status);
+        await answer.body?.cancel();
+      }
       return words === null ? null : object(parseStrict(words, MOST_BYTES));
     } catch {
       signal.throwIfAborted();

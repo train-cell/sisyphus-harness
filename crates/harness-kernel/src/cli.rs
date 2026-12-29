@@ -9,7 +9,7 @@ use crate::lock::{LockOutcome, acquire};
 use crate::{secret_place, server};
 use clap::Parser;
 use harness_tokenizer::count::Book;
-use harness_trust::sandbox::{holder, relay, warden};
+use harness_trust::sandbox::{holder, outside, relay, warden};
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -52,6 +52,13 @@ pub fn run() -> i32 {
     let first = words.next();
     if first.as_ref().is_some_and(|word| word == warden::WORD) {
         return watch_over(words.next());
+    }
+    // The same for the keeper of a program that gets a key. It comes back only when it could not begin.
+    if first.as_ref().is_some_and(|word| word == outside::WORD) {
+        if let Err(error) = outside::keep(words) {
+            eprintln!("{}", error.message());
+        }
+        return EXIT_CANNOT_START;
     }
     // The same for the holder of a container. Its code is the one of the command.
     if first.as_ref().is_some_and(|word| word == holder::WORD) {
@@ -114,7 +121,7 @@ fn start(args: &Args) -> i32 {
     // artifact get their rights from its manifest.
     nix::sys::stat::umask(nix::sys::stat::Mode::from_bits_truncate(0o077));
     if let Err(error) = more_open_files() {
-        eprintln!("harness-kernel: it works with fewer open files: {error}");
+        crate::logs::say(&format!("it works with fewer open files: {error}"));
     }
     let home = match Home::prepare(&args.app_home) {
         Ok(home) => home,

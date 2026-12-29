@@ -24,6 +24,7 @@ pub mod jobs;
 pub mod kills;
 pub mod loss;
 pub mod machine;
+pub mod messages;
 pub mod models;
 pub mod parts;
 pub mod places;
@@ -31,6 +32,8 @@ pub mod provider;
 pub mod review;
 pub mod sandbox;
 pub mod seen;
+pub mod tls;
+pub mod traces;
 pub mod work;
 
 use serde_json::Value;

@@ -32,11 +32,16 @@ export function cardNumber(word: string): string | undefined {
   return CARD.exec(word)?.[1];
 }
 
-/** The Greek words of the commands that answer a card, folded: people type them without the accent. The English words are the same commands. */
+/**
+ * The Greek words of the commands that answer a card, folded: people type them without the accent. The English words are the same commands. Two of
+ * the verbs have two forms that people write as an order.
+ */
 const VERBS: ReadonlyMap<string, string> = new Map(
   Object.entries({
     ενέκρινε: "approve",
+    έγκρινε: "approve",
     απέρριψε: "reject",
+    απόρριψε: "reject",
     δες: "diff",
     αναίρεσε: "rollback",
   }).map(([word, verb]) => [foldWord(word), verb]),
@@ -60,7 +65,11 @@ export const COMMAND_NAMES = [
   },
   { command: "unsubscribe", english: "/unsubscribe", greek: "/ακύρωση" },
   { command: "briefing", english: "/briefing HH:MM|off", greek: "/ενημέρωση ΩΩ:ΛΛ|όχι" },
+  { command: "recall", english: "/recall <words>", greek: "/βρες <λέξεις>" },
+  { command: "remember", english: "/remember <text>", greek: "/κράτησε <κείμενο>" },
+  { command: "voice", english: "/voice auto|text|audio", greek: "/φωνή auto|text|audio" },
 ] as const;
+type CommandRow = (typeof COMMAND_NAMES)[number];
 
 /**
  * A word as the owner may type it: no accents, no capitals, and a final sigma read as a sigma. The Greek and the English names are compared
@@ -70,16 +79,30 @@ export function foldWord(word: string): string {
   return word.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/ς/g, "σ");
 }
 
-/** The English-only slash commands: they have no Greek name in the table. */
-const ENGLISH_ONLY = ["recall", "remember", "voice"] as const;
-
-/** The name of a command by the first word of its slash form, English or Greek, folded. */
-const SLASH_BY_WORD = new Map<string, string>();
+/** The row of a command by the first word of its slash form, English or Greek, folded. */
+const SLASH_BY_WORD = new Map<string, CommandRow>();
 for (const row of COMMAND_NAMES) {
-  SLASH_BY_WORD.set(foldWord(row.english.split(" ")[0] ?? ""), row.command);
-  SLASH_BY_WORD.set(foldWord(row.greek.split(" ")[0] ?? ""), row.command);
+  SLASH_BY_WORD.set(foldWord(row.english.split(" ")[0] ?? ""), row);
+  SLASH_BY_WORD.set(foldWord(row.greek.split(" ")[0] ?? ""), row);
 }
-for (const name of ENGLISH_ONLY) SLASH_BY_WORD.set(`/${name}`, name);
+
+/** The row of the command whose name stands in front of a text, whatever comes behind it. */
+export const slashRowOf = (text: string): CommandRow | undefined =>
+  SLASH_BY_WORD.get(foldWord(text.trim().split(/\s+/u)[0] ?? ""));
+
+/** A project in front of a question to its memory: `#shop /recall the opening hours`. */
+const TAG_BEFORE = /^(#\S+)\s+(\/[\s\S]*)$/u;
+
+/** The name of the project that stands before `/recall` or `/remember`, and the command behind it. Every other command is about no project. */
+export function memoryCommandOf(
+  text: string,
+): { readonly tag: string; readonly command: Command } | undefined {
+  const [, tag, rest] = TAG_BEFORE.exec(text.normalize("NFC").trim()) ?? [];
+  const command = rest === undefined ? undefined : commandOf(rest);
+  return tag !== undefined && (command?.kind === "recall" || command?.kind === "remember")
+    ? { tag, command }
+    : undefined;
+}
 
 /** The command of a text, or undefined when the text is free text. */
 export function commandOf(text: string): Command | undefined {
@@ -105,7 +128,7 @@ export function commandOf(text: string): Command | undefined {
 }
 
 function slashCommand(first: string, rest: readonly string[], value: string): Command {
-  const name = SLASH_BY_WORD.get(foldWord(first));
+  const name = slashRowOf(first)?.command;
   if (name === undefined) return { kind: "unknown_slash" };
   // The argument is cut by the length of the word as typed: folding can change the length of a Greek word.
   const argument = value.slice(first.length).trim();

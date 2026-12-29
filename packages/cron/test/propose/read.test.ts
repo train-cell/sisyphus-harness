@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PhraseError } from "../../src/propose/errors.ts";
-import { readSchedule } from "../../src/propose/read.ts";
+import { readSchedule, readWhen } from "../../src/propose/read.ts";
+import { scheduleText } from "../../src/propose/schedule-text.ts";
 import { Zone } from "../../src/schedule/zone.ts";
 
 /** Wednesday, 10:00 in Athens. */
@@ -264,5 +265,163 @@ describe("a schedule that cannot be kept as it was said", () => {
     reasonOf(long);
     expect(performance.now() - start).toBeLessThan(500);
     expect(reasonOf("α".repeat(20_001))).toBe("too_long");
+  });
+});
+
+/** A word that changes the meaning is never dropped in silence. */
+describe("words that change when something happens", () => {
+  it.each([
+    ["χθες στις 8", "past"],
+    ["yesterday at 8", "past"],
+    ["θύμισέ μου χθες στις 8 να πάρω τη Μαρία", "past"],
+    ["κάθε μέρα στις 9 ως τις 15 Ιανουαρίου", "until"],
+    ["κάθε μέρα ως την Παρασκευή στις 9", "until"],
+    ["every day at 9 for two weeks", "until"],
+    ["κάθε μέρα στις 9 για 3 μέρες", "until"],
+    ["every day at 9 until I am back", "until"],
+    ["αύριο ή μεθαύριο στις 9", "either"],
+    ["αύριο στις 9 ή μεθαύριο στις 10", "either"],
+    ["remind me on Monday or Tuesday at 9 to call Maria", "either"],
+    ["every day at 9 or 10", "either"],
+    ["κάθε μέρα στις 9 ή στις 10", "either"],
+    ["όχι κάθε μέρα στις 9", "negated"],
+    ["never at 9", "negated"],
+    ["ποτέ τη Δευτέρα στις 9", "negated"],
+    ["not on Monday at 9", "negated"],
+    ["every Monday at 9 Tokyo time", "zone"],
+    ["remind me every Monday at 9 New York time to call Ken", "zone"],
+    ["κάθε Δευτέρα στις 9 ώρα Τόκιο", "zone"],
+    ["tomorrow at 9 UTC", "zone"],
+  ])("are refused by their reason: %s", (text, reason) => {
+    expect(reasonOf(text)).toBe(reason);
+  });
+
+  it.each([
+    ["remind me tomorrow at 9 to answer the mail of yesterday", "to answer the mail of yesterday"],
+    ["θύμισέ μου αύριο στις 9 να μην ξεχάσω τα χάπια", "να μην ξεχάσω τα χάπια"],
+    ["θύμισέ μου αύριο στις 9 να ρωτήσω πότε ανοίγει", "να ρωτήσω πότε ανοίγει"],
+    // Only its accent tells "when" from "never".
+    [
+      "θύμισέ μου αύριο στις 9 να ρωτήσω πότε τη Δευτέρα ανοίγει",
+      "να ρωτήσω πότε τη Δευτέρα ανοίγει",
+    ],
+    ["remind me every day at 9 it is coffee time", "it is coffee time"],
+    ["θύμισέ μου κάθε βράδυ στις 9 ώρα για ύπνο", "ώρα για ύπνο"],
+    ["remind me tomorrow at 9 to buy 2 or 3 apples", "to buy 2 or 3 apples"],
+    ["αύριο στις 9 η Μαρία έχει γιορτή", "η Μαρία έχει γιορτή"],
+    ["remind me at 11 to book a room for two weeks", "to book a room for two weeks"],
+  ])("stay in the task when they belong to it: %s", (text, task) => {
+    expect(read(text).rest).toContain(task);
+  });
+});
+
+describe("a text that says only when", () => {
+  const when = (text: string) => readWhen(text, { now, zone });
+
+  it.each([
+    ["κάθε μέρα στις 9 εκτός αργιών", "«εκτός αργιών»"],
+    ["every day at 9 when it rains", '"when it rains"'],
+    ["every second day at 9 maybe", "every second day"],
+    ["last Monday at 9", '"last"'],
+    ["κάθε Δευτέρα στις 9 εναλλάξ", "«εναλλάξ»"],
+    [`every day at 9 ${"x".repeat(300)}`, `"${"x".repeat(100)}…"`],
+  ])("names what nobody understands: %s", (text, words) => {
+    expect(() => when(text)).toThrow(PhraseError);
+    expect(() => when(text)).toThrow(words);
+  });
+
+  it.each([
+    "κάθε Δευτέρα στις 9 ακριβώς",
+    "Θύμισέ μου κάθε Δευτέρα στις 9 η ώρα, παρακαλώ",
+    "every Monday at about 9",
+    "please, every Monday at 9 sharp, local time",
+  ])("may have small words that change nothing: %s", (text) => {
+    expect(when(text).trigger).toEqual({ kind: "cron_expression", expression: "0 9 * * 1" });
+  });
+});
+
+describe("a text that is no time", () => {
+  const when = (text: string) => readWhen(text, { now, zone }).trigger;
+
+  it.each([
+    'when "calendar_changed" happens',
+    "when calendar_changed happens",
+    "When calendar_changed happens.",
+    "on calendar_changed",
+    "every time calendar_changed comes",
+    "όταν συμβεί «calendar_changed»",
+    "Όταν συμβεί calendar_changed",
+    "όταν έρθει το calendar_changed",
+    "κάθε φορά που συμβαίνει το γεγονός calendar_changed",
+  ])("is an event: %s", (text) => {
+    expect(when(text)).toEqual({ kind: "event", event: "calendar_changed" });
+  });
+
+  it("takes back what it says about an event itself, in both languages", () => {
+    const trigger = { kind: "event", event: "deploy" } as const;
+    for (const language of ["el", "en"] as const)
+      expect(when(scheduleText(trigger, zone, language))).toEqual(trigger);
+  });
+
+  it.each([
+    ["when Calendar_changed happens", "small letters"],
+    ["όταν συμβεί «calendar-changed»", "μικρά λατινικά γράμματα"],
+    [`when "${"x".repeat(65)}" happens`, "small letters"],
+  ])("says how an event is written: %s", (text, words) => {
+    expect(() => when(text)).toThrow(PhraseError);
+    expect(() => when(text)).toThrow(words);
+  });
+
+  it.each(["when it rains", "after lunch", "όταν βρέχει", "when deploy happens at 9"])(
+    "takes no other words for an event: %s",
+    (text) => {
+      expect(() => when(text)).toThrow(PhraseError);
+    },
+  );
+
+  // A person who writes so means a time, or nothing that anybody could send. A job of it would never run.
+  it.each([
+    ...["when monday comes", "When Friday arrives", "whenever tomorrow comes", "on event monday"],
+    ...[
+      "when noon comes",
+      "when the weekend comes",
+      "when the evening comes",
+      "when january comes",
+    ],
+    ...["each time it happens", "every time something happens", "when nothing happens"],
+    ...["after the event tomorrow", "όταν έρθει monday", "when 9 comes", "when summer comes"],
+    ...[
+      "when sunset comes",
+      "when christmas comes",
+      "whenever somebody arrives",
+      "when time comes",
+    ],
+  ])("makes no event that nobody sends: %s", (text) => {
+    expect(() => when(text)).toThrow(PhraseError);
+  });
+
+  it.each([
+    ['when "monday" happens', "monday"],
+    ['on "deploy"', "deploy"],
+    ["when deploy happens", "deploy"],
+    ["on event mail", "mail"],
+    ["when monday_report arrives", "monday_report"],
+  ])("is an event when its name says so: %s", (text, event) => {
+    expect(when(text)).toEqual({ kind: "event", event });
+  });
+
+  it("leaves a day to whoever reads days", () => {
+    expect(when("on Monday")).toMatchObject({ kind: "once" });
+  });
+
+  it.each([
+    ["0 9 * * 1-5", "0 9 * * 1-5"],
+    ["  */15  8-18 * * mon-fri ", "*/15 8-18 * * 1-5"],
+  ])("is five fields of cron: %s", (text, expression) => {
+    expect(when(text)).toEqual({ kind: "cron_expression", expression });
+  });
+
+  it("names the field that is wrong", () => {
+    expect(() => when("0 25 * * *")).toThrow("hour");
   });
 });

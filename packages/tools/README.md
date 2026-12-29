@@ -3,6 +3,7 @@
 The tools of a run and the one way that every call of them takes (plan §7.2, §7.4). `RunTools` is the `ToolHost` and the
 `ToolGate` of `@harness/runtime`.
 
+<!-- check: reason a fragment of the package's own code, with names that come from the package; it does not run alone -->
 ```ts
 const registry = new ToolRegistry();          // servers and plugins add their tools here first
 const kernel = await KernelTools.connect({ appHome, run: grant.run });
@@ -44,11 +45,14 @@ out → a short result. The runtime keeps the whole result behind an `evidence:/
 `code` and `tool_search` are there only when the flags `tools.code_mode` and `tools.deferral` are on for the model. Both are
 off until a benefit is measured. Without deferral every tool is given in full.
 
-A loaded tool is called through `tool_search` (or in a script), not by its own name: providers take only calls of tools that
-the request lists, and that list is part of the prefix.
+A loaded tool is called through `tool_search` (or in a script): some providers take only calls of tools that the request
+lists, and that list is part of the prefix. A model that calls it by its own name all the same gets it done: the call goes on as
+the one of `tool_search`, and the conversation has it in that form. When the model has not seen the definition yet, it gets it as
+the answer.
 
 ## Edits and questions about code
 
+<!-- check: reason a fragment of the package's own code, with names that come from the package; it does not run alone -->
 ```ts
 const code = await CodeIntel.connect({ appHome, run: grant.run, kernel });
 registry.replace(CODE_SOURCE, code.tools);
@@ -76,6 +80,7 @@ else changed in that moment keeps what it has, and the answer says so.
 Language servers belong to the owner. They are named in `$APP_HOME/config/code.json`, start only in a folder that is trusted there, run
 in the sandbox without a network and without the right to write, and end when nobody has asked for a while:
 
+<!-- check: parse -->
 ```json
 {
   "trusted": ["/path/to/project"],
@@ -92,6 +97,7 @@ which languages there is no server and why, and whether there was one that ended
 
 They are events of the run (`inside_call` with the effects before a change, `inside_result` after every call). Reads run side
 by side, each change alone. A script that goes on calling after its last allowed call is ended. When nobody knows what became of a change, the script ends there and the runtime looks.
+A change that its tool certainly did not begin (`effect: "none"`) is an error like any other, and the script goes on.
 
 ## Limits of this build
 

@@ -23,6 +23,7 @@ import { hasRecipes, RECIPES_FLAG } from "@harness/router";
 import {
   FlagSet,
   learningIsOn,
+  RECORD_FLAG,
   RUNTIME_FLAGS,
   type RuntimeFlag,
   screenMayBeRecorded,
@@ -31,14 +32,18 @@ import { OWN_TOOL_FLAGS, TOOL_FLAGS, toolSettings } from "@harness/tools";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { VOICE_FLAGS, type VoiceFlag, VoiceFlags } from "../../../voice/src/flags.ts";
 import {
+  NIGHT_DOLLARS,
   NIGHT_HOUR,
   NIGHT_MINUTES,
+  nightDollars,
   nightHour,
   nightMinutes,
 } from "../../src/daemon/night-settings.ts";
 import { SKILLS_FLAG } from "../../src/parts/skill.ts";
 import { TOOLPACKS_FLAG } from "../../src/parts/toolpacks.ts";
 import { reviewIsOn } from "../../src/review/desk.ts";
+import { MCP_SERVE_FLAG } from "../../src/serve/flag.ts";
+import { mustServe } from "../../src/serve/tasks.ts";
 import { RunBrowser } from "../../src/work/browser.ts";
 import {
   EVOLVE_FLAGS,
@@ -47,7 +52,10 @@ import {
   KNOWN_FLAGS,
   storedFlags,
 } from "../../src/work/flags.ts";
+import { RunHosts } from "../../src/work/hosts.ts";
 import { OwnTools } from "../../src/work/own-tools.ts";
+import { mostRefusedCalls, REFUSED_CALLS } from "../../src/work/refused-calls.ts";
+import { RunWeb } from "../../src/work/web.ts";
 import { Workshop } from "../support/workshop.ts";
 
 const run = promisify(execFile);
@@ -65,8 +73,8 @@ afterAll(() => shop.close());
 type Rows = readonly FeatureFlag[];
 
 /**
- * Parts that are finished and that no command and no page uses yet. Nobody could use their flag, so `flags` does not list it. As soon as
- * the sign of such a part stands in a surface, its flag has to be in the list, and this test is red until it is.
+ * Parts that were finished before a command or a page used them. While nobody could use their flag, `flags` did not list it. As soon as
+ * the sign of such a part stands in a surface, its flag has to be in the list, and this test is red until it is. `learn show` uses this one.
  */
 const WITHOUT_A_SURFACE: Readonly<Record<string, { sign: RegExp; read: (rows: Rows) => boolean }>> =
   {
@@ -147,6 +155,7 @@ const readersOf = <Name extends string>(
 const TOOL_FIELDS = {
   code_mode: "codeMode",
   deferral: "deferral",
+  long_commands: "longCommands",
   shortlist: "shortlist",
 } as const satisfies Record<keyof typeof TOOL_FLAGS, string>;
 
@@ -165,13 +174,21 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
         ...{ modelId: MODEL, isLocal: true, flags },
         system: shop.at.system,
         // stands in: the agents that a run can ask. Nobody is asked here, and they need a run.
-        helpers: { ask: () => Promise.reject(new Error("nobody asks here")) },
+        helpers: {
+          ask: () => Promise.reject(new Error("nobody asks here")),
+          begin: () => Promise.reject(new Error("nobody asks here")),
+        },
+        // stands in: the record of a run. Nobody writes a step here.
+        steps: { read: async () => [], write: async () => undefined },
+        // stands in: the person. Nobody is asked here, and a question needs a run.
+        asker: { ask: () => Promise.reject(new Error("nobody asks here")) },
         // stands in: the calendar that a run can propose a job to. Nobody proposes one here, and it needs a run.
         calendar: { propose: () => Promise.reject(new Error("nobody proposes here")) },
         browser: new RunBrowser({
           ...{ folder: shop.at.home, allowed: NOTHING_ALLOWED, system: shop.at.system },
           projectId: "none",
         }),
+        web: new RunWeb({ allowed: NOTHING_ALLOWED, service: null, hosts: new RunHosts() }),
       }).tools.some((tool) => tool.name === name),
     ),
   ),
@@ -192,10 +209,34 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
   ),
   [NIGHT_HOUR.flag_id, fromRows((rows) => nightHour(valueIn(rows, NIGHT_HOUR.flag_id)))],
   [NIGHT_MINUTES.flag_id, fromRows((rows) => nightMinutes(valueIn(rows, NIGHT_MINUTES.flag_id)))],
+  // Two parts read the amount, and they have to see the same: the program that makes the arms, and the engine that adds up what was spent.
+  [
+    NIGHT_DOLLARS.flag_id,
+    async () => {
+      const here = nightDollars(valueIn(await storedFlags(shop.at.system), NIGHT_DOLLARS.flag_id));
+      const there = await engineSees(NIGHT_DOLLARS.flag_id, "number_of");
+      // No number is NaN, so two answers are never on and never off.
+      return here === there ? here : Number.NaN;
+    },
+  ],
+  [REFUSED_CALLS.flag_id, fromRows(mostRefusedCalls)],
   [ACP_FLAG.flag_id, fromRows((rows) => isOn(ACP_FLAG.flag_id, MODEL, rows))],
+  // `mcp serve` begins with this question to the kernel, and does nothing after a no.
+  [
+    MCP_SERVE_FLAG.flag_id,
+    () =>
+      mustServe(shop.at.system).then(
+        () => true,
+        (error: unknown) => {
+          if (String(error).includes(MCP_SERVE_FLAG.flag_id)) return false;
+          throw error;
+        },
+      ),
+  ],
   [HOOKS_FLAG.flag_id, fromRows((rows) => hooksAreOn(MODEL, rows))],
   [RECIPES_FLAG.flag_id, fromRows((rows) => hasRecipes(MODEL, rows))],
   [REVIEW_FLAG.flag_id, fromRows(reviewIsOn)],
+  [RECORD_FLAG.flag_id, fromRows(screenMayBeRecorded)],
   ["learning.corrections", fromRows((rows) => learningIsOn("corrections", MODEL, rows))],
   ["learning.experience", fromRows((rows) => learningIsOn("experience", MODEL, rows))],
   [DOCKER_FLAG.flag_id, fromRows((rows) => isOn(DOCKER_FLAG.flag_id, MODEL, rows))],
@@ -205,24 +246,25 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
   ...EVOLVE_FLAGS.map(({ flag_id }): [string, Reader] => [flag_id, () => engineSees(flag_id)]),
 ]);
 
-/** The engine reads its two switches in Python: the same function that its observer calls, over the real kernel. */
-async function engineSees(id: string): Promise<boolean> {
+/** What the engine reads in Python: the same functions that it calls itself, over the real kernel. */
+async function engineSees(id: string, by = "is_on"): Promise<Seen> {
   const script = [
     "import json, sys",
     "from pathlib import Path",
     "from harness_protocol.client import KernelClient",
-    "from harness_evolve.switches import is_on",
+    `from harness_evolve.switches import ${by} as read`,
     "with KernelClient.connect(Path(sys.argv[1]), 'system') as system:",
-    "    print(json.dumps(is_on(system, sys.argv[2])))",
+    "    print(json.dumps(read(system, sys.argv[2])))",
   ].join("\n");
   const { stdout } = await run(PYTHON, ["-c", script, shop.at.home, id], { cwd: ROOT });
-  return JSON.parse(stdout) as boolean;
+  return JSON.parse(stdout) as Seen;
 }
 
-/** The two that switch nothing on: a number of the person for the nightly work, whose steps have switches of their own. */
+/** The ones that are not 0 when nothing is set: numbers of the person for the nightly work, whose steps have switches of their own, and one for every run. */
 const OTHER_NUMBERS: Readonly<Record<string, string>> = {
   [NIGHT_HOUR.flag_id]: "5",
   [NIGHT_MINUTES.flag_id]: "60",
+  [REFUSED_CALLS.flag_id]: "7",
 };
 const offOf = (flag_id: string): unknown =>
   flag_id in OTHER_NUMBERS

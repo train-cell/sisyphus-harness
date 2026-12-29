@@ -2,7 +2,7 @@
  * The WhatsApp channel, as the `gateway` command starts it (plan §13, H14). It is loaded only while the owner's switch is on, with the plugin,
  * whose folder can be removed.
  */
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import type { SystemClock } from "@harness/cron";
 import {
   type ChannelTransport,
@@ -40,11 +40,14 @@ import { BRAND, type KernelClient } from "@harness/protocol";
 import type { MemoryProgram } from "@harness/runtime";
 import { oneLine } from "@harness/tools/text";
 import { messageOf } from "../cause.ts";
-import { NotAvailable } from "../errors.ts";
+import { NotAvailable, UsageError } from "../errors.ts";
 import type { Io } from "../io.ts";
-import { projectId } from "../work/project.ts";
+import { readModels } from "../models/settings.ts";
+import { recordNumbers } from "../web/numbers.ts";
+import { projectsOfPhone } from "./phone-projects.ts";
 import { phoneTasks } from "./phone-task.ts";
 import { reviewPort } from "./review.ts";
+import { screenOf } from "./screen.ts";
 import { soundOf, speechSettingOf, voiceFlagsOf } from "./voice.ts";
 
 /** Whether a phone is paired on this computer: then the library is used, unless the environment says something else. */
@@ -90,8 +93,25 @@ async function libraryTransport(
   return transport;
 }
 
-/** Where the owner's free text runs: the project of the gateway, and the options of `run` that the owner chose for it. */
+/** The models of the owner's file, read when the owner asks. Null: the file is wrong, which `models` at the computer explains. */
+async function modelsOf(appHome: string) {
+  try {
+    const { providers, default: usual } = await readModels(appHome);
+    return providers.flatMap(({ id, models }) =>
+      models.map((model) => {
+        const model_id = `${id}/${model.id}`;
+        return { model_id, isUsual: model_id === usual };
+      }),
+    );
+  } catch (error) {
+    if (error instanceof UsageError) return null;
+    throw error;
+  }
+}
+
+/** Where the owner's free text runs, and the options of `run` that the owner chose for it. */
 export interface WhatsappTask {
+  /** The project of the gateway. The owner's file can name others for the phone (`projectsOfPhone`). */
   readonly root: string;
   readonly mode: GatewayMode;
   readonly words: readonly string[];
@@ -126,7 +146,7 @@ export async function connectWhatsapp(
       throw new NotAvailable(messageOf(error));
     }
   }
-  const project = { project_id: projectId(task.root), root: task.root };
+  const projects = () => projectsOfPhone(io.env, appHome, task.root);
   // The owner's file is read again at each start; a file that is wrong stops the start with its name.
   let rules: OwnerRules;
   try {
@@ -167,15 +187,21 @@ export async function connectWhatsapp(
   // Without the owner's subscription limits no destination is allowed: `/subscribe` then refuses every number.
   const ports: { -readonly [Port in OptionalPort]?: WhatsAppOptions[Port] } = {
     aliases: rules.aliases,
-    bindings: [
-      { channel: "whatsapp", account, chat_id: ownerChat, project_id: project.project_id },
-    ],
-    projects: async () => [{ project_id: project.project_id, name: basename(task.root) }],
+    // No chat is bound to a project: the only one is found without it, and among several nobody guesses.
+    bindings: [],
+    projects,
     review: reviewPort(system, appHome),
+    screen: screenOf({ system, appHome, projects, closing: io.interrupted }),
     subscriptions: rules.subscriptions ?? { destinations: [], max_days: 1 },
     timezone: rules.timezone,
     voice,
   };
+  const numbers = recordNumbers(appHome);
+  ports.calls = async () =>
+    (await numbers.read())?.last_calls.map(({ model_id, ended_ms, decode_tps }) => ({
+      ...{ model_id, ended_ms, tokens_per_second: decode_tps },
+    })) ?? null;
+  ports.models = () => modelsOf(appHome);
   if (task.memory !== null) ports.memory = memoryPortOf(task.memory);
   const channel = await startWhatsapp({
     kernel: system,
@@ -197,7 +223,7 @@ export async function connectWhatsapp(
       phoneTasks({
         io,
         system,
-        projects: [project],
+        projects,
         words: task.words,
         localOnly: task.localOnly,
         closing: io.interrupted,

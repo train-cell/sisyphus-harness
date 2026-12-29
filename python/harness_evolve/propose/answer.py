@@ -60,10 +60,12 @@ def forget(app_home: Path, run_id: str) -> None:
 
 def forget_others(app_home: Path, open_runs: Iterable[str]) -> None:
     """Takes away what a stop has left after the end of a trial. `open_runs` still need theirs."""
-    needed = {_place(app_home, run_id) for run_id in open_runs}
+    needed = tuple(open_runs)
     # `keep` writes beside the file first, under the same name with another ending.
     for place in (app_home / "candidates").glob("*.answer.*"):
-        if place.with_suffix(".json") not in needed:
+        run_id = place.name.rpartition(".answer.")[0]
+        # An author with more than one step has an answer for each, below the name of the run.
+        if not any(run_id == name or run_id.startswith(f"{name}.") for name in needed):
             place.unlink(missing_ok=True)
 
 

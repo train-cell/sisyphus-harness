@@ -21,12 +21,17 @@ import { EXIT, type ExitCode } from "../exit.ts";
 import { findRun, shortId } from "../runs.ts";
 import { type Look, wrapped } from "../show/look.ts";
 import { everySign } from "../show/signs.ts";
+import { carryAim } from "../work/aim.ts";
 import { newRunId, refuseJobTalk } from "../work/begin.ts";
-import { copyFor, dropFilled } from "../work/copy.ts";
+import { fullCopy } from "../work/bring.ts";
+import { dropFilled } from "../work/copy.ts";
+import { aroundIn, getReady } from "../work/copy-command.ts";
 import { gapsOf, notKeptGap } from "../work/fork-look.ts";
 import { gapText, othersGap } from "../work/forking.ts";
+import { placeNow } from "../work/leave-copy.ts";
 import { projectAt } from "../work/project.ts";
 import { storyOf } from "../work/story.ts";
+import { carryStyle } from "../work/style.ts";
 import type { Told } from "../work/turns.ts";
 import { applying, busyOthers, inUse, recordsFrom, type Where } from "./rewind.ts";
 
@@ -87,7 +92,12 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const told: Told = { run, story, routes: [], next_run_id: null, forked_from: null };
   const here = { system, env: invocation.io.env, appHome: kernel.appHome };
   const gaps = await gapsOf(here, told, turn, last, files);
-  const begin = async () => (await trees.fork(tree, place.entry.entry_id)).sessionId;
+  const begin = async () => {
+    const { sessionId } = await trees.fork(tree, place.entry.entry_id);
+    await carryAim(kernel.appHome, run.session_id, sessionId);
+    await carryStyle(kernel.appHome, run.session_id, sessionId);
+    return sessionId;
+  };
   const made = files
     ? await withFiles(invocation, { system, run, turn, begin })
     : { session_id: await begin(), gaps: [] };
@@ -113,7 +123,7 @@ interface WithFiles {
  * begins only when nothing is left that can be known before. When something fails, the copy goes away again.
  */
 async function withFiles(
-  { io, kernel, output, look }: Invocation,
+  invocation: Invocation,
   {
     system,
     run,
@@ -126,8 +136,9 @@ async function withFiles(
     readonly begin: () => Promise<string>;
   },
 ): Promise<WithFiles> {
+  const { io, kernel, output, look } = invocation;
   const { run_id, session_id } = run;
-  const { root } = run.contract.project;
+  const root = await placeNow(system, run);
   const project = await projectAt(root, io.env).catch(() => {
     throw new UsageError(
       `the folder of the project is not there any more, so there is nothing to copy: ${root}`,
@@ -139,15 +150,27 @@ async function withFiles(
     ...at,
     root: project.ref.root,
     session: session_id,
-    project: run.contract.project,
+    project: { ...run.contract.project, root: project.ref.root },
   };
   const [busy] = await busyOthers(owner, system, here, null);
   if (busy !== undefined) throw inUse(busy.run_id);
-  const records = await recordsFrom(owner, system, here);
+  // What was done stands under the folder in which it was done, also when that was a copy that is gone.
+  const records = await recordsFrom(owner, system, {
+    session: session_id,
+    root: run.contract.project.root,
+  });
   const [first] = records;
   const changed =
     first === undefined ? [] : logOf(records, { session: session_id, run: first.runId }).paths;
-  const copy = await copyFor(project, shortId({ run_id: newRunId() }), io.env);
+  const { copy, notes } = await fullCopy(
+    {
+      ...{ appHome: kernel.appHome, env: io.env, signal: io.interrupted },
+      tell: (text) => output.note(look.quiet(`· ${text}`)),
+    },
+    project,
+    shortId({ run_id: newRunId() }),
+  );
+  for (const text of notes) output.note(look.warn(`· ${text}`));
   const { folder, branch } = copy;
   // Nothing takes a conversation back, so the person hears of one that has no files.
   let begun = "";
@@ -165,6 +188,8 @@ async function withFiles(
       project: { ...run.contract.project, root: folder },
     };
     const done = await applying(there, owner, system, kernel.appHome, plan);
+    // After the files of the turn, because it may read them. It takes the copy away itself when it fails.
+    await getReady(copy, { home: project.ref.root, from: project.ref.root }, aroundIn(invocation));
     const gaps = [
       ...(await notKeptGap(system, records)),
       ...othersGap(project.changed.filter((path) => !changed.includes(path))),

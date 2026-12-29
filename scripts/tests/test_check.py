@@ -4,6 +4,7 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -90,6 +91,7 @@ def test_missing_installation_is_not_a_pass(tmp_path: Path) -> None:
     ("names", "expected"),
     [
         (["docs/guides/a.md"], set()),
+        (["docs/guides/check/run.py"], {"python"}),
         (["README.md", ".github/workflows/ci.yml"], {"python"}),
         (["crates/a/src/lib.rs"], {"rust"}),
         (["packages/a/src/a.ts"], {"typescript"}),
@@ -156,6 +158,7 @@ def test_nothing_that_anybody_may_change_runs_beside_the_build_of_the_kernel() -
         ("build-web", "M2.7"),
         ("test-browser", "M2.7"),
         ("demo", "M0.3"),
+        ("docs", "M8.3"),
     ],
 )
 def test_a_step_applies_for_ever_once_its_chunk_is_done(
@@ -196,6 +199,59 @@ def test_the_step_of_the_page_leaves_the_page_there(tmp_path: Path) -> None:
     assert steps.step_build_web(context).status == steps.FAILED
 
 
+@pytest.mark.usefixtures("local_tools")
+def test_a_guide_whose_command_fails_stops_the_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The real program that checks the guides, over a folder with one of them."""
+    monkeypatch.delenv("HARNESS_NO_NETWORK", raising=False)
+    (tmp_path / "docs/guides/check").mkdir(parents=True)
+    (tmp_path / "docs/guides/check/run.py").symlink_to(REPO / "docs/guides/check/run.py")
+    (tmp_path / "scripts").symlink_to(REPO / "scripts")
+    shutil.copy(REPO / "brand.toml", tmp_path)
+    step = next(item for item in steps.STEPS if item.name == "docs")
+    context = steps.Context(tmp_path, "full", set(), [], tmp_path)
+    guide = "# A guide\n\n<!-- check: run -->\n```bash\ntest {} = 1\n```\n"
+
+    def said(number: int) -> tuple[str, str]:
+        (tmp_path / "README.md").write_text(guide.format(number), encoding="utf-8")
+        (tmp_path / "docs.log").unlink(missing_ok=True)
+        status = step.run(context).status
+        return status, (tmp_path / "docs.log").read_text(encoding="utf-8")
+
+    status, log = said(1)
+    assert status == steps.PASSED and "1 block(s), 0 link(s), 0 problem(s)" in log
+    # The commands of the guides reach nobody outside of this computer.
+    assert "every way out is refused" in log or sys.platform != "darwin"
+    status, log = said(2)
+    assert status == steps.FAILED and "README.md:4: exit 1, expected exit 0" in log
+
+
+def test_the_guides_wait_for_the_program_and_run_in_the_full_check_only() -> None:
+    step = next(item for item in steps.STEPS if item.name == "docs")
+    assert step.full_only and step.language is None and "build-rust" in step.needs
+
+
+def test_the_types_check_of_python_reads_the_check_of_the_guides_and_the_release() -> None:
+    """mypy reads the scripts, the check of the guides and the release, each by its own path: a step
+    that names only the older folders lets a type error in the other two pass."""
+    commands = steps.python_type_commands()
+    assert any("docs/guides/check" in command for command in commands)
+    assert any("scripts" in command for command in commands)
+    assert any(command[-1] == "packaging" for command in commands)
+
+
+def test_the_tests_of_the_release_are_python_test_files_that_the_check_runs() -> None:
+    """The tests of the release are Python tests too: a file of them that no run picks up is never
+    seen. Only a file that is named `test_*` counts, as in the other folders."""
+    names = [
+        "packaging/tests/test_contents.py",
+        "packaging/tests/conftest.py",
+        "packaging/parts.py",
+    ]
+    assert steps.forgotten("python", names, set()) == ["packaging/tests/test_contents.py"]
+
+
 def test_a_frozen_suite_without_its_checksums_is_checked(tmp_path: Path) -> None:
     (tmp_path / "evals/frozen").mkdir(parents=True)
     step = next(item for item in steps.STEPS if item.name == "frozen-suite")
@@ -234,12 +290,14 @@ def test_forgotten_test_files_are_found() -> None:
         "crates/a/tests/g.rs",
         "crates/a/tests/common/mod.rs",
         "evals/dev/tasks/a/test_h.py",
+        "docs/guides/check/tests/test_k.py",
     ]
     ran = {"packages/a/test/a.test.ts", "python/tests/x/test_d.py"}
     assert steps.forgotten("typescript", names, ran) == ["packages/a/src/b.test.tsx"]
     assert steps.forgotten("python", names, ran) == [
         "python/harness_x/test_e.py",
         "python/tests/x/fixtures/test_f.py",
+        "docs/guides/check/tests/test_k.py",
     ]
     assert steps.forgotten("rust", names, ran) == ["crates/a/tests/g.rs"]
 
@@ -685,7 +743,7 @@ def test_browser_report_is_read(tmp_path: Path) -> None:
     suite = {"title": "run.spec.ts", "file": "run.spec.ts", "suites": [inner]}
     report = tmp_path / "r.json"
     report.write_text(json.dumps({"suites": [suite]}), encoding="utf-8")
-    assert results.playwright_results(tmp_path, report, "apps/web/e2e") == {
+    assert results.playwright_results(report, "apps/web/e2e") == {
         "apps/web/e2e/run.spec.ts::run view > opens": "passed",
         "apps/web/e2e/run.spec.ts::run view > closes": "failed",
     }

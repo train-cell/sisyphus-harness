@@ -5,12 +5,18 @@
 import { access, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { BRAND } from "@harness/protocol";
-import type { AcceptanceCheck, CheckResult, CheckRunner, TaskContract } from "@harness/runtime";
+import { kindOf, ordersChange } from "@harness/router";
+import type { AcceptanceCheck, CheckAnswer, CheckRunner, TaskContract } from "@harness/runtime";
 import type { Approver, CommandEnd, KernelAccess } from "@harness/tools";
 import { fileCheck, type GoalChecks } from "../review/goal.ts";
+import type { FolderGate } from "./folder-gate.ts";
+import { withoutMark } from "./reply.ts";
 import type { Triage } from "./triage.ts";
 
 type Mode = TaskContract["mode"];
+
+/** The check that a contract has from the project itself, and not from the person. */
+export const TESTS = "tests";
 
 const WALL_MS = 15 * 60_000;
 /** What a person or the model reads of a failure: its end, where test programs say what broke. */
@@ -49,6 +55,18 @@ const KNOWN: readonly {
 
 type Has = (name: string) => Promise<boolean>;
 
+/**
+ * Those that the rules of the program allow without a question, with the rule that does (`defaults/permissions/default.toml`). Nobody is asked about
+ * them when they start, so the folder is asked about before (`folders.ts`). `folders.test.ts` asks the kernel whether this list still holds.
+ */
+export const UNASKED: Readonly<Record<string, string>> = {
+  "npm test": "project-tests",
+  "pnpm test": "project-tests",
+  "yarn test": "project-tests",
+  "cargo test": "cargo-build",
+  "go test ./...": "go-tests",
+};
+
 /** The first file that is there says which language the project is written in. */
 const TYPES = [
   ["tsconfig.json", "typescript"],
@@ -80,13 +98,19 @@ const isThere = (place: string): Promise<boolean> =>
   );
 
 /** The command with which this project is tested, or null when no file says so. */
-export async function testCommandOf(root: string): Promise<string | null> {
+export const testCommandOf = async (root: string): Promise<string | null> =>
+  (await testsOf(root))?.command ?? null;
+
+/** The same, with the file that says so. */
+export async function testsOf(
+  root: string,
+): Promise<{ readonly command: string; readonly file: string } | null> {
   const has: Has = (name) => isThere(join(root, name));
   for (const { file, command } of KNOWN) {
     if (!(await has(file))) continue;
     try {
       const found = await command(await readFile(join(root, file), "utf8"), has);
-      if (found !== null) return found;
+      if (found !== null) return { command: found, file };
     } catch {
       // intentionally ignored: a file that cannot be read says nothing about tests, and the next one may
     }
@@ -119,7 +143,7 @@ export function checksFor(
     mode !== "plan"
   ) {
     checks.push({
-      check_id: "tests",
+      check_id: TESTS,
       kind: "command",
       description: "The tests of the project pass",
       target: tests,
@@ -138,6 +162,44 @@ export function checksFor(
   ];
 }
 
+/** The kinds of tasks that are there to change files. */
+const CHANGES: ReadonlySet<ReturnType<typeof kindOf>> = new Set([
+  ...(["small_edit", "bug_fix", "feature", "refactor", "bulk"] as const),
+]);
+
+/**
+ * Whether the words of the person ask for a change. What says nothing about it does, and so does an order behind a question. An answer that they
+ * are about says nothing of it.
+ */
+export const wantsChange = (goal: string): boolean => {
+  const words = withoutMark(goal);
+  return CHANGES.has(kindOf(words, true)) || ordersChange(words);
+};
+
+/**
+ * The checks for this goal. Whoever only asks something hears no "failed" because the tests of the project were red before: they have to pass when
+ * the run is there to change something, or when it has changed something all the same (D219). The checks that the person has named always count.
+ */
+export const forGoal = (
+  checks: readonly AcceptanceCheck[],
+  mode: Mode,
+  goal: string,
+): AcceptanceCheck[] =>
+  checks.map((check) =>
+    check.check_id === TESTS ? { ...check, required: mode !== "ask" && wantsChange(goal) } : check,
+  );
+
+/** Where nobody has looked at what the person has said, the tests of the folder have no yes. */
+const noWord =
+  ({ acceptance_checks }: Pick<TaskContract, "acceptance_checks">): FolderGate =>
+  async (shell, { verdict, rule_id }) => {
+    const isOfFolder = acceptance_checks.some(
+      ({ check_id, kind, target }) => target === shell && (check_id === TESTS || kind === "test"),
+    );
+    const isSilent = verdict === "allow" && UNASKED[shell] === rule_id;
+    return isOfFolder && isSilent ? "nobody has looked whether this folder may start them" : null;
+  };
+
 export interface CommandChecksOptions {
   readonly contract: TaskContract;
   readonly kernel: KernelAccess;
@@ -148,6 +210,8 @@ export interface CommandChecksOptions {
   readonly triage: Pick<Triage, "of"> | null;
   /** The end condition of the person, or null when there is none. */
   readonly goal: Pick<GoalChecks, "tests" | "opinion"> | null;
+  /** What the person has said about the tests that the folder brings. Without it they do not run when nobody else is asked about them. */
+  readonly folder?: FolderGate;
 }
 
 export class CommandChecks implements CheckRunner {
@@ -159,7 +223,7 @@ export class CommandChecks implements CheckRunner {
     this.#options = options;
   }
 
-  async run(check: AcceptanceCheck, signal: AbortSignal): Promise<CheckResult> {
+  async run(check: AcceptanceCheck, signal: AbortSignal): Promise<CheckAnswer> {
     const { check_id } = check;
     if (check_id === this.#options.contract.acceptance_checks[0]?.check_id) this.#passed.clear();
     this.#passed.delete(check_id);
@@ -168,7 +232,7 @@ export class CommandChecks implements CheckRunner {
     return result;
   }
 
-  async #decide(check: AcceptanceCheck, signal: AbortSignal): Promise<CheckResult> {
+  async #decide(check: AcceptanceCheck, signal: AbortSignal): Promise<CheckAnswer> {
     const { contract, goal, hasChanged } = this.#options;
     const { check_id, kind, target, required } = check;
     if (kind === "person")
@@ -196,18 +260,20 @@ export class CommandChecks implements CheckRunner {
     return (await goal.tests(check, true)) ?? result;
   }
 
-  /** Everything that has to pass before this one has done so. */
+  /** Everything that has to pass before a model is asked has done so. Its opinions wait for no other opinion: one question asks for all. */
   #isLast(check_id: string): boolean {
     const { acceptance_checks: all } = this.#options.contract;
     const before = all.slice(
       0,
       all.findIndex((one) => one.check_id === check_id),
     );
-    return before.every((one) => !one.required || this.#passed.has(one.check_id));
+    return before.every(
+      (one) => !one.required || one.kind === "model" || this.#passed.has(one.check_id),
+    );
   }
 
-  async #command(check_id: string, shell: string, signal: AbortSignal): Promise<CheckResult> {
-    const { contract, kernel, approver } = this.#options;
+  async #command(check_id: string, shell: string, signal: AbortSignal): Promise<CheckAnswer> {
+    const { contract, kernel, approver, folder = noWord(this.#options.contract) } = this.#options;
     const request = {
       permission: "process_exec",
       tool_class: "shell",
@@ -218,6 +284,8 @@ export class CommandChecks implements CheckRunner {
     if (answer.verdict === "deny") {
       return { check_id, outcome: "missing", detail: `It may not run: ${answer.reason}` };
     }
+    const why = await folder(shell, answer, approver, signal);
+    if (why !== null) return { check_id, outcome: "missing", detail: `It did not run: ${why}` };
     if (answer.verdict === "ask") {
       const question = {
         contract,
@@ -233,18 +301,24 @@ export class CommandChecks implements CheckRunner {
       const given = await approver.ask(question, signal);
       if (!given.yes)
         return { check_id, outcome: "missing", detail: `It did not run: ${given.reason}` };
-      approvalId = given.approvalId;
+      // A rule can have come while the question stood there. What it allows needs no approval, and the kernel takes none for it.
+      const now = await kernel.check(request, signal);
+      if (now.verdict === "deny")
+        return { check_id, outcome: "missing", detail: `It may not run: ${now.reason}` };
+      if (now.verdict === "ask") approvalId = given.approvalId;
     }
     const end = await kernel.command(
       { request, wallMs: WALL_MS, ...(approvalId === undefined ? {} : { approvalId }) },
       signal,
     );
-    const evidence = end.stdout.bytes > 0 ? end.stdout.sha256 : end.stderr.sha256;
+    const { stdout, stderr } = end;
+    const [first, second] = [stdout, stderr].filter(({ bytes }) => bytes > 0).map(handleOf);
     return {
       check_id,
       outcome: end.end === "exited" && end.code === 0 ? "passed" : "failed",
       detail: await this.#detail(end, signal),
-      ...(end.stdout.bytes + end.stderr.bytes === 0 ? {} : { evidence: `evidence://${evidence}` }),
+      ...(first === undefined ? {} : { evidence: first }),
+      ...(second === undefined ? {} : { errors: second }),
     };
   }
 
@@ -269,3 +343,5 @@ export class CommandChecks implements CheckRunner {
     return `${first}: ${[...text].slice(-440).join("")}`;
   }
 }
+
+const handleOf = ({ sha256 }: CommandEnd["stdout"]): string => `evidence://${sha256}`;

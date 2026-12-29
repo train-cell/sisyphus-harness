@@ -334,11 +334,13 @@ describe("a question", () => {
     expect(await at.call("bash", copy)).toMatchObject({ ok: true });
     expect([read(at.root, "b.txt"), given === undefined]).toEqual(["α\n", false]);
     expect(at.kernel.commands.at(-1)?.approvalId).toBe(given);
-    // It is for this command and for one time. A file that the kernel does not write has no such approval.
+    // It is for this command and for one time. A file needs an approval of its own (D240), and that of a command is none.
     approve = async () => given;
     expect((await at.call("bash", copy)).ok).toBe(false);
-    const instructions = await at.call("write", { path: "AGENTS.md", text: "x" });
-    expect(instructions.code).toBe("ERR_APPROVAL_REQUIRED");
+    const instructions = { path: "AGENTS.md", text: "x" };
+    expect((await at.call("write", instructions)).code).toBe("ERR_APPROVAL_DRIFT");
+    approve = async () => undefined;
+    expect((await at.call("write", instructions)).code).toBe("ERR_APPROVAL_REQUIRED");
     expect(existsSync(join(at.root, "AGENTS.md"))).toBe(false);
   });
 
@@ -418,6 +420,44 @@ describe("credentials in a result", () => {
     expect((await call("spy", {})).text).toBe(
       "κλειδί [key removed], [key removed] and [key removed]\n[private key removed]\nAuthorization: Bearer [token removed]\nτέλος sk-1 AKIA",
     );
+  });
+
+  it("are taken out where only the end of a key is shown, as in a list of changes", async () => {
+    const body = ["MIIE".repeat(16), "MIIF".repeat(16), "Qw=="];
+    const said = [
+      "@@ -9,4 +9,4 @@",
+      ...body.map((line) => ` ${line}`),
+      ` ${edge("END")}`,
+      "-a",
+      "+b",
+    ].join("\n");
+    const { call } = await world({
+      settings: ALL_OFF,
+      more: [spy([], async () => ({ ok: true, text: said }))],
+    });
+    const { text } = await call("spy", {});
+    for (const line of body) expect(text).not.toContain(line);
+    expect(text.startsWith("@@ -9,4 +9,4 @@\n")).toBe(true);
+    expect(text.endsWith("\n-a\n+b")).toBe(true);
+  });
+
+  it("are taken out of what the hooks hear afterwards", async () => {
+    const heard: string[] = [];
+    const { call } = await world({
+      settings: ALL_OFF,
+      more: [spy([], async () => ({ ok: true, text: `κλειδί ${key}\n${pem}`, value: { github } }))],
+      // stands in: a hook of the owner that answers so. `packages/hooks/test/tools.test.ts` has real ones at this place.
+      hooks: {
+        before: async () => ({ action: "allow", reason: "ok" }),
+        after: async (_input, outcome) => {
+          heard.push(JSON.stringify(outcome));
+        },
+      },
+    });
+    expect((await call("spy", {})).ok).toBe(true);
+    expect(heard).toHaveLength(1);
+    expect(heard[0]).toContain("κλειδί [key removed]");
+    expect(heard[0]).not.toMatch(/Ab1|MIIE|a1B2/);
   });
 
   it("are taken out of the line that goes into the record and to whoever is asked", async () => {

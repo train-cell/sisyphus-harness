@@ -16,8 +16,9 @@ export const tui: Command = {
   summary: "the interface in this terminal. Without a command it opens too",
   help: `It shows what the agent may do, does and waits for, takes your tasks and asks before it changes anything. /help says the keys.
   -C, --project DIR   the project (the folder you are in)
-  --session ID        go on with this conversation (${BRAND.command} sessions)
-  --plain             line by line, for screen readers: no art, no boxes, nothing is drawn again
+  --session ID        go on with this conversation, by the beginning of its ID or its name (${BRAND.command} sessions)
+  --plain             line by line: no art, no boxes, nothing is drawn again
+  --reader            the same with words in the place of signs, and it says when the model thinks, writes and has ended
   --no-banner         without the picture
 NO_COLOR takes the colors away, and REDUCED_MOTION=1 everything that moves. $APP_HOME/config/terminal.json keeps the same for good:
 {"banner": false, "reduced_motion": true, "mouse": false}`,

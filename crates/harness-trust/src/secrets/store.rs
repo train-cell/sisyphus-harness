@@ -1,13 +1,11 @@
-//! Where secrets are kept: the store of the system, an encrypted file, or the memory of a test.
+//! Where secrets are kept: the store of the system or an encrypted file.
 
 use super::{Secret, SecretName};
 use crate::error::{Code, Result, TrustError};
 use crate::redact::Redactor;
 use harness_protocol::brand::BUNDLE_ID;
 use serde::Serialize;
-use std::collections::BTreeMap;
 use std::fmt;
-use std::sync::{Mutex, PoisonError};
 
 /// The answer to `trust.secret_status`. It says nothing about the value, not even its length.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -66,44 +64,6 @@ pub fn redactor_with(
         secrets.push(needed(store, name)?);
     }
     Ok(Redactor::new(&secrets))
-}
-
-/// Keeps secrets for the life of the program. For tests, and for a run without any store.
-#[derive(Default)]
-pub struct MemoryStore(Mutex<BTreeMap<SecretName, Secret>>);
-
-impl fmt::Debug for MemoryStore {
-    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-        out.write_str("MemoryStore")
-    }
-}
-
-impl SecretStore for MemoryStore {
-    fn set(&self, name: &SecretName, secret: Secret) -> Result<()> {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(name.clone(), secret);
-        Ok(())
-    }
-
-    fn delete(&self, name: &SecretName) -> Result<bool> {
-        Ok(self
-            .0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(name)
-            .is_some())
-    }
-
-    fn read(&self, name: &SecretName, _: &Inside) -> Result<Option<Secret>> {
-        Ok(self
-            .0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(name)
-            .map(Secret::again))
-    }
 }
 
 /// The keychain of macOS or the Secret Service of Linux. A call can wait for a person who unlocks it, so it does not belong

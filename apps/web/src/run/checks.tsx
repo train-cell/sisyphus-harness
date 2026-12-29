@@ -8,11 +8,20 @@ import { CommandLine, Fact, Facts, State } from "../ui/parts.tsx";
 import { plain } from "../ui/text.ts";
 import { useWords, type Words } from "../words/index.ts";
 import { CheckOutput, CheckState } from "./activity.tsx";
+import { FolderAsk } from "./folder-ask.tsx";
 import { type End, endOf, yoursOf } from "./proof.ts";
-import { sayingOf } from "./saying.ts";
+import { sayingOf, waitsForFolder } from "./saying.ts";
+import { nowOf, reasonOf } from "./states.ts";
 import type { Checked, Timeline } from "./timeline.ts";
 
-export function Checks({ run, timeline }: { run: Run; timeline: Timeline }) {
+interface ChecksProps {
+  readonly run: Run;
+  /** Its program is gone. */
+  readonly isLost: boolean;
+  readonly timeline: Timeline;
+}
+
+export function Checks({ run, isLost, timeline }: ChecksProps) {
   const id = useId();
   const words = useWords();
   const format = useFormat();
@@ -29,6 +38,11 @@ export function Checks({ run, timeline }: { run: Run; timeline: Timeline }) {
   );
   const yours = yoursOf(run);
   const names = [...new Set([...wanted.map(({ check_id }) => check_id), ...done.keys()])];
+  const { project } = useSigned();
+  // The page knows the folder of its own project only.
+  const isAsked =
+    project?.id === contract.project.project_id &&
+    [...done.values()].some(({ detail }) => waitsForFolder(detail));
   return (
     <div className="space-y-6">
       <section aria-label={words.checks.title} className="space-y-3">
@@ -78,6 +92,7 @@ export function Checks({ run, timeline }: { run: Run; timeline: Timeline }) {
             );
           })}
         </ul>
+        {isAsked && <FolderAsk />}
       </section>
       <section aria-labelledby={id} className="space-y-3">
         <h3 id={id} className="font-semibold">
@@ -89,7 +104,7 @@ export function Checks({ run, timeline }: { run: Run; timeline: Timeline }) {
           <ReceiptView receipt={receipt} end={endOf(run, words)} />
         )}
       </section>
-      <Next run={run} />
+      <Next run={run} isLost={isLost} />
     </div>
   );
 }
@@ -97,14 +112,16 @@ export function Checks({ run, timeline }: { run: Run; timeline: Timeline }) {
 function ReceiptView({ receipt, end }: { receipt: Receipt; end: End }) {
   const words = useWords();
   const format = useFormat();
-  const { state_reason: reason, usage } = receipt;
+  const { command } = useSigned();
+  const { terminal_state: state, state_reason, usage } = receipt;
+  const reason = reasonOf({ state, state_reason, is_lost: false });
   const ms = Date.parse(receipt.finished_utc) - Date.parse(receipt.started_utc);
   return (
     <div className="space-y-3 rounded-md border border-strong bg-surface p-4">
       <p className="font-semibold">
         <State sign={end.sign} tone={end.tone}>
           {end.text}
-          {reason !== undefined && ` – ${words.reasons[reason] ?? reason.replaceAll("_", " ")}`}
+          {reason !== null && ` – ${words.reasons[reason] ?? reason.replaceAll("_", " ")}`}
         </State>
       </p>
       {receipt.outstanding_effects.length > 0 && (
@@ -135,10 +152,17 @@ function ReceiptView({ receipt, end }: { receipt: Receipt; end: End }) {
         <div>
           <p className="text-sm text-muted">{words.checks.corrections}</p>
           <ul className="list-disc ps-6">
-            {receipt.corrections.map((one) => (
-              <li key={one}>{plain(one)}</li>
+            {receipt.corrections.map((one, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: a receipt never changes, and somebody can say the same thing twice
+              <li key={index}>{plain(one)}</li>
             ))}
           </ul>
+        </div>
+      )}
+      {receipt.rollback_available && (
+        <div className="space-y-1">
+          <p className="text-sm text-muted">{words.checks.wayBack}</p>
+          <CommandLine>{`${command} rewind ${receipt.run_id}`}</CommandLine>
         </div>
       )}
     </div>
@@ -170,20 +194,23 @@ function usageText(usage: Receipt["usage"], words: Words, format: Format): strin
 }
 
 /** Each state has a next step, and what this page cannot do has a line for the terminal. */
-function Next({ run }: { run: Run }) {
+function Next({ run, isLost }: { run: Run; isLost: boolean }) {
   const id = useId();
   const words = useWords();
   const { command } = useSigned();
-  const { run_id, state, receipt, contract } = run;
+  const { run_id, receipt, contract } = run;
+  const state = nowOf({ ...run, is_lost: isLost });
   const { succeeded, succeededApart } = words.next;
   const next =
     receipt !== undefined
       ? state === "succeeded"
         ? ([contract.mode === "worktree" ? succeededApart : succeeded, `review ${run_id}`] as const)
         : ([words.next.ended, `inspect ${run_id}`] as const)
-      : state === "waiting_input" || state === "paused" || state === "reconciling"
-        ? ([words.next[state], `resume ${run_id}`] as const)
-        : null;
+      : state === "gone"
+        ? ([words.next.gone, `resume ${run_id}`] as const)
+        : state === "waiting_input" || state === "paused" || state === "reconciling"
+          ? ([words.next[state], `resume ${run_id}`] as const)
+          : null;
   if (next === null) return null;
   const [text, line] = next;
   return (

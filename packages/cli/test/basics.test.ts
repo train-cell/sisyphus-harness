@@ -9,6 +9,7 @@ import { kernelHome, submit } from "../../runtime/test/support/kernel-run.ts";
 import { commandIn, readArguments } from "../src/arguments.ts";
 import { COMMANDS } from "../src/commands.ts";
 import { EXIT, EXIT_MEANING, exitOfError, exitOfRun } from "../src/exit.ts";
+import { find } from "../src/find.ts";
 import { findRun } from "../src/runs.ts";
 import { cells, duration, fit, table, wrapped } from "../src/show/look.ts";
 import { cli } from "./support/terminal.ts";
@@ -56,6 +57,7 @@ describe("exit codes", () => {
 
   it.each([
     ["succeeded", null, 0],
+    ["succeeded", "answer_missing", 3],
     ["failed", "check_failed", 1],
     ["failed", "repeated_failure", 1],
     ["failed", "provider_unreachable", 6],
@@ -73,6 +75,7 @@ describe("exit codes", () => {
 
   it.each([
     ["ERR_SCHEMA_TYPE", 2],
+    ["ERR_MCP_SETTINGS", 2],
     ["ERR_NOT_FOUND", 2],
     ["ERR_SCHEMA_TOO_NEW", 6],
     ["ERR_APPROVAL_REQUIRED", 3],
@@ -166,6 +169,10 @@ describe("the program", () => {
     expect((await cli(["--version", "--json"])).json()).toEqual({
       name: BRAND.command,
       version: "0.1.0",
+      json_output: "1.0",
+      plugin_sdk: "0.1.0",
+      plugin_protocol: "1.0",
+      deprecated: [],
     });
   });
 
@@ -173,12 +180,40 @@ describe("the program", () => {
     const said = await cli(["dance"]);
     expect([said.exit, said.out]).toEqual([2, ""]);
     expect(said.err).toContain('there is no command "dance"');
+    // Other programs have these words, so people try them. The answer says what does it here.
+    for (const [word, instead] of [
+      ["setup", "models add"],
+      ["login", "key set"],
+    ] as const)
+      expect((await cli([word])).err).toContain(`${BRAND.command} ${instead}`);
     const json = await cli(["dance", "--json"]);
     expect([json.exit, json.json()]).toEqual([
       2,
       { error: { code: "ERR_USAGE", message: expect.stringContaining("dance"), exit_code: 2 } },
     ]);
     expect((await cli(["history", "--limit", "many", "--json"])).exit).toBe(2);
+  });
+
+  it.each([
+    [["plugin", "list"], "plugins"],
+    [["mcp", "list"], "servers"],
+    [["models", "list"], "models"],
+    [["cron", "list"], "cron"],
+  ])("shows the list that %j means", async (words, name) => {
+    const helped = await cli([...words, "--help", "--json"]);
+    expect([helped.exit, helped.json()]).toEqual([0, expect.objectContaining({ name })]);
+  });
+
+  it("leaves a task that is called list a task", async () => {
+    const { command, rest } = (await find(["run", "list"])) ?? {};
+    expect([command?.name, rest]).toEqual(["run", ["list"]]);
+  });
+
+  it("takes --json and --plain in front of the command as well: they are no command, and no word of the command is lost", async () => {
+    const helped = await cli(["--json", "approve", "--help"]);
+    expect(helped.err).not.toContain("there is no command");
+    expect(helped.exit).toBe(0);
+    expect(JSON.stringify(helped.json())).toContain("approve");
   });
 
   it("names no home folder of the person when it fails, also when the folder is behind a link", async () => {

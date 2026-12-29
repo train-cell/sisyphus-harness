@@ -45,6 +45,7 @@ async function withForks(projects?: ReadonlySet<string>) {
       const copy = { folder: "/copy", branch: "copy", left: [] };
       return { session_id: `fork-${made.length}`, is_partial: false, gaps: [], copy };
     },
+    carry: async () => undefined,
   };
   const project = { id: "demo", name: "demo", branch: async () => "main" };
   const server = await lab.serve({ ports: { ...lab.ports, project, forks } });

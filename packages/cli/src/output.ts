@@ -8,8 +8,21 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { Writable } from "node:stream";
 import { visible } from "@harness/tools/text";
 import { codeOf, messageOf } from "./cause.ts";
-import { Interrupted } from "./errors.ts";
+import { Interrupted, Refused } from "./errors.ts";
 import type { ExitCode } from "./exit.ts";
+import { cells } from "./show/look.ts";
+import { spoken } from "./show/spoken.ts";
+
+/** The width of words that come in lines already, such as a refusal of the export. */
+const NOTE_WIDTH = 80;
+
+/** The words and their code. Words in lines keep their width; a sentence stays whole, because a command in it is there to be copied. */
+function withCode(message: string, code: string): string {
+  const last = message.slice(message.lastIndexOf("\n") + 1);
+  const isInLines = last !== message;
+  const isTooWide = cells(`${last} (${code})`) > NOTE_WIDTH;
+  return `${message}${isInLines && isTooWide ? "\n" : " "}(${code})`;
+}
 
 export type Form = "human" | "json" | "jsonl";
 
@@ -56,6 +69,8 @@ export class Output {
   readonly #stdout: Writable;
   readonly #stderr: Writable;
   readonly #home: string | undefined;
+  /** A screen reader reads the lines for people. A piece of a text of the model is its own words, and stays as it is. */
+  speaks = false;
   #hasResult = false;
   /** Whoever read the output has gone. That is no error of the command. */
   readonly closed = new AbortController();
@@ -98,7 +113,8 @@ export class Output {
   /** Lines for people on stdout. */
   text(text: string): void {
     if (this.form !== "human" || text === "") return;
-    this.#write(text.endsWith("\n") ? text : `${text}\n`);
+    const said = this.#said(text);
+    this.#write(said.endsWith("\n") ? said : `${said}\n`);
   }
 
   /** A piece of a line, for text that comes bit by bit. */
@@ -108,8 +124,10 @@ export class Output {
 
   /** Progress and hints, on stderr. */
   note(text: string): void {
-    if (!this.#stderr.destroyed) this.#stderr.write(`${text}\n`);
+    if (!this.#stderr.destroyed) this.#stderr.write(`${this.#said(text)}\n`);
   }
+
+  readonly #said = (text: string): string => (this.speaks ? spoken(text) : text);
 
   /** Why the command failed. A program gets it as its one result. */
   failure(error: unknown, exit: ExitCode): void {
@@ -117,10 +135,15 @@ export class Output {
     const message = visible(withoutHome(messageOf(error), this.#home));
     if (this.form !== "human" && !this.#hasResult) {
       this.#hasResult = true;
-      this.#write(`${JSON.stringify({ error: { code, message, exit_code: exit } })}\n`);
+      // What a person reads on the screen beside it, such as each place that a check has found.
+      const more = error instanceof Refused ? error.more : undefined;
+      const told = { error: { code, message, exit_code: exit, more } };
+      const plain = (_: string, value: unknown) =>
+        typeof value === "string" ? withoutHome(value, this.#home) : value;
+      this.#write(`${JSON.stringify(told, plain)}\n`);
     }
     // Whoever has pressed Ctrl-C knows why it ended, and the words can end with a command to type.
-    this.note(error instanceof Interrupted ? message : `${message} (${code})`);
+    this.note(error instanceof Interrupted ? message : withCode(message, code));
   }
 
   /** Waits until everything is out: a program that ends early cuts what goes through a pipe. */

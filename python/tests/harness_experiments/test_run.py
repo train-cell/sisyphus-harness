@@ -22,6 +22,9 @@ from harness_experiments.summary import plain
 from harness_protocol.canonical import canonical_json
 from tests.harness_experiments.lab import Lab, answer, at_work, calls, says
 
+# What `code_search` says about a name that the project does not have.
+NOTHING_FOUND = "no symbol in a file that the index reads has this name"
+
 
 def _run(lab: Lab, out: Path, *, quick: bool = True) -> tuple[Result, list[str]]:
     told: list[str] = []
@@ -188,7 +191,7 @@ def test_a_tool_that_another_tool_runs_is_one_call_of_the_model(tmp_path: Path) 
     lab.settings["quick_task"] = "en-size"
     # The model that has the wrong tool at hand calls it. The other one looks for the right one.
     lab.turns["en-size"] = [
-        {**says(f"It is 7.\n{answer(7)}"), "when": {"contains": "no symbol has this name"}},
+        {**says(f"It is 7.\n{answer(7)}"), "when": {"contains": NOTHING_FOUND}},
         {**calls("run_status"), "when": {"turn": 1, "contains": "[offered] run_status\n"}},
         {**says(f"It is 7.\n{answer(7)}"), "when": {"turn": 2, "contains": '"state"'}},
         {**calls("tool_search", load=["code_search"]), "when": {"turn": 1}},

@@ -2,10 +2,20 @@
  * A kernel that refuses to start says why. The person hears it, and what to do next (plan H12: a clear message with the next step). The
  * program, the kernel and the ledger are the real ones.
  */
-import { chmodSync, mkdirSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+} from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { BRAND, ensureKernel } from "@harness/protocol";
+import { BRAND, ensureKernel, KernelError } from "@harness/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   kernelBinary,
@@ -13,6 +23,7 @@ import {
   removeHomes,
   stopKernelAt,
 } from "../../protocol/test/client/support/real-kernel.ts";
+import { nextStepOf } from "../src/kernel-start.ts";
 import { cli } from "./support/terminal.ts";
 
 const DIFFERS = "migration 1 differs from the one this build knows";
@@ -46,6 +57,45 @@ describe("a kernel that cannot start", () => {
     expect(readFileSync(join(foreign, "state", "ledger.sqlite")).equals(before)).toBe(true);
   });
 
+  it("sends the person to the newer version when that one has written here, and the copy from before it works", async () => {
+    const used = await makeHome();
+    await ensureKernel({ appHome: used, binary: kernelBinary() });
+    await stopKernelAt(used);
+    const ledger = join(used, "state", "ledger.sqlite");
+    const copies = join(used, "state", "backups");
+    mkdirSync(copies, { recursive: true });
+    // stands in: a build of tomorrow. It would first make a copy in this way, and then write its own migration.
+    const newer = new DatabaseSync(ledger);
+    newer.exec(`VACUUM INTO '${join(copies, "ledger-v25-1800000000000.sqlite")}'`);
+    newer
+      .prepare(
+        "INSERT INTO schema_migrations SELECT 9999, name, sha256, applied_utc FROM schema_migrations WHERE version = 1",
+      )
+      .run();
+    newer.close();
+    const before = readFileSync(ledger);
+    const said = await started(used, ["history"]);
+    expect(said.exit).toBe(6);
+    expect(said.err).toContain("the ledger has migration 9999, which this build does not know");
+    const words = said.err.replace(/\s+/gu, " ");
+    expect(words).toContain("A newer version has worked in this folder. Use that one again");
+    expect(words).toContain("state/backups");
+    expect(words).not.toContain("Put that folder aside");
+    expect(readFileSync(ledger).equals(before)).toBe(true);
+    const greek = await started(used, ["history"], { LANG: "el_GR.UTF-8" });
+    expect(greek.err.replace(/\s+/gu, " ")).toContain(
+      "Σε αυτόν τον φάκελο δούλεψε νεότερη έκδοση. Χρησιμοποίησε ξανά εκείνη",
+    );
+    // What the words say, done.
+    for (const end of ["", "-wal", "-shm"])
+      if (existsSync(`${ledger}${end}`)) renameSync(`${ledger}${end}`, `${ledger}${end}.newer`);
+    const [copy = ""] = readdirSync(copies);
+    copyFileSync(join(copies, copy), ledger);
+    const again = await started(used, ["history"]);
+    await stopKernelAt(used);
+    expect(again.exit, again.err).toBe(0);
+  });
+
   it("says the next step in Greek to a person who reads Greek", async () => {
     const said = await started(foreign, ["history"], { LANG: "el_GR.UTF-8" });
     expect(said.err).toContain(DIFFERS);
@@ -70,4 +120,96 @@ describe("a kernel that cannot start", () => {
     expect(said.err).toContain(`${BRAND.command} doctor`);
     expect(said.err).not.toContain("Put that folder aside");
   });
+
+  it("does not say that a folder is of another version when another program holds the ledger", async () => {
+    const used = await makeHome();
+    await ensureKernel({ appHome: used, binary: kernelBinary() });
+    await stopKernelAt(used);
+    // stands in: nothing. This is what a copy or a look with another program does to the file.
+    const other = new DatabaseSync(join(used, "state", "ledger.sqlite"));
+    other.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE");
+    const said = await started(used, ["history"]).finally(() => other.close());
+    expect(said.err).toMatch(/the kernel did not start: the ledger is locked/);
+    expect(said.err).toContain(`${BRAND.command} doctor`);
+    expect(said.err).not.toContain("Put that folder aside");
+    // Nothing was wrong with the folder: with the other program gone it works.
+    const again = await started(used, ["history"]);
+    await stopKernelAt(used);
+    expect(again.exit, again.err).toBe(0);
+  });
+
+  it("names the part of the folder that is closed, and doctor has the command that opens it", async () => {
+    const used = await makeHome();
+    await ensureKernel({ appHome: used, binary: kernelBinary() });
+    await stopKernelAt(used);
+    const ledger = join(used, "state", "ledger.sqlite");
+    chmodSync(ledger, 0o000);
+    const said = await started(used, ["history"]);
+    expect(said.err).toMatch(
+      /the kernel did not start: the ledger cannot be opened: .*state\/ledger\.sqlite/,
+    );
+    expect(said.err).toContain(`${BRAND.command} doctor`);
+    const looked = await cli(["doctor", "--no-servers"], {
+      env: { PATH: process.env.PATH, APP_HOME: used, HARNESS_KERNEL_BIN: kernelBinary() },
+      columns: 400,
+    });
+    expect(looked.exit).toBe(6);
+    const command = looked.out.split("\n").find((line) => line.includes("chmod")) ?? "";
+    execFileSync("/bin/sh", ["-c", command.replace(/^ *→ /, "")]);
+    expect(statSync(ledger).mode & 0o777).toBe(0o600);
+    const again = await started(used, ["history"]);
+    await stopKernelAt(used);
+    expect(again.exit, again.err).toBe(0);
+  });
+
+  it("reads on with a ledger that is closed for writing, and a change says why it is refused and what to do", async () => {
+    const used = await makeHome();
+    await ensureKernel({ appHome: used, binary: kernelBinary() });
+    await stopKernelAt(used);
+    const ledger = join(used, "state", "ledger.sqlite");
+    chmodSync(ledger, 0o400);
+    const read = await started(used, ["history"]);
+    const refused = await started(used, ["flags", "set", "gateway.whatsapp", "on"]);
+    const greek = await started(used, ["flags", "set", "gateway.whatsapp", "on"], {
+      LANG: "el_GR.UTF-8",
+    });
+    await stopKernelAt(used);
+    chmodSync(ledger, 0o600);
+    expect(read.exit, read.err).toBe(0);
+    expect(refused.exit).toBe(6);
+    expect(refused.err).toMatch(/the ledger cannot be written: .*\(ERR_FILE_CLOSED\)/);
+    expect(refused.err).toContain(`What is missing or closed: ${BRAND.command} doctor`);
+    expect(greek.err).toContain(`Τι λείπει ή τι είναι κλειστό: ${BRAND.command} doctor`);
+  });
+
+  it("does not take the name of the folder for the reason", async () => {
+    const open = join(await makeHome(), "my database");
+    mkdirSync(join(open, "state"), { recursive: true });
+    chmodSync(open, 0o777);
+    const said = await started(open, ["history"]);
+    chmodSync(open, 0o700);
+    expect(said.err).toMatch(/the folder .*my database is writable by others/);
+    expect(said.err).toContain(`${BRAND.command} doctor`);
+    expect(said.err).not.toContain("Put that folder aside");
+  });
+});
+
+/** In the words of the ledger (`crates/harness-ledger/src/error.rs`), where nobody can cause it here: a full disk, a file that is closed. */
+it.each([
+  ["the ledger is damaged: integrity check failed: row 3 missing", true],
+  ["free disk space is too low: database or disk is full", false],
+  [
+    "the ledger cannot be opened: look whether state/ledger.sqlite and its folder are open for this program",
+    false,
+  ],
+  [
+    "the ledger cannot be written: state/ledger.sqlite or its folder is closed for this program, or the disk only reads",
+    false,
+  ],
+])("%s: put the folder aside is the right advice: %s", (reason, isAside) => {
+  const message = `the kernel did not start: ${reason}`;
+  const error = new KernelError({ code: "ERR_KERNEL_START", message, outcome: "not_sent" });
+  const next = nextStepOf(error, {});
+  expect(next?.includes("Put that folder aside")).toBe(isAside);
+  expect(next?.includes(`${BRAND.command} doctor`)).toBe(!isAside);
 });

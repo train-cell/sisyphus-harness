@@ -1,7 +1,7 @@
 /** The command line program (plan H12): finds the command, gives it what it needs and answers with a published exit code. */
 import { setImmediate as nextLook } from "node:timers/promises";
 import { BRAND } from "@harness/protocol";
-import { formIn, readArguments } from "./arguments.ts";
+import { FRONT, formIn, frontOptionsOf, readArguments } from "./arguments.ts";
 import { codeOf } from "./cause.ts";
 import type { Command } from "./command.ts";
 import { Interrupted, UsageError } from "./errors.ts";
@@ -13,7 +13,8 @@ import { nextStepOf } from "./kernel-start.ts";
 import { Output } from "./output.ts";
 import { lookOf } from "./show/look.ts";
 import { hasTerminal, tui } from "./tui/command.ts";
-import { VERSION } from "./version.ts";
+import { VERSION, versions } from "./version.ts";
+import { forgetOldRecordings } from "./work/old-recordings.ts";
 
 /** What a person can call. Only a list needs all of them. */
 const listed = async (): Promise<readonly Command[]> =>
@@ -21,7 +22,7 @@ const listed = async (): Promise<readonly Command[]> =>
 
 export async function main(typed: readonly string[], io: Io): Promise<ExitCode> {
   // Without a command a person gets the interface, and a program gets the list of commands.
-  const isBare = typed.every((word) => word === "--plain" || word === "--no-banner");
+  const isBare = typed.every((word) => ["--plain", "--reader", "--no-banner"].includes(word));
   const words = isBare && hasTerminal(io) ? [tui.name, ...typed] : typed;
   const output = new Output(formIn(words), io.stdout, io.stderr, io.env.HOME);
   let kernel: KernelDoor | null = null;
@@ -30,9 +31,14 @@ export async function main(typed: readonly string[], io: Io): Promise<ExitCode> 
     const early = await beforeCommands(words, output);
     if (early !== null) exit = early;
     else {
-      const found = await find(words);
+      const { front, rest } = frontOptionsOf(words);
+      const found = await find(rest);
       if (found === null) throw new UsageError(unknown(words, await listed()));
-      const given = readArguments(found.command, found.rest);
+      const typedOptions = readArguments(found.command, [...front, ...found.rest]);
+      const own = await lookSettingsOf(io);
+      const reader = typedOptions.reader || own?.reader === true;
+      const given = { ...typedOptions, reader, plain: typedOptions.plain || reader };
+      if (reader) output.speaks = true;
       if (given.help) {
         output.result(helpValue(found.command), () => helpText(found.command));
         exit = EXIT.success;
@@ -43,7 +49,7 @@ export async function main(typed: readonly string[], io: Io): Promise<ExitCode> 
           io,
           output,
           kernel,
-          look: lookOf(io, given.plain),
+          look: lookOf(io, given.plain, { speaks: reader, palette: own?.palette }),
         });
       }
     }
@@ -58,17 +64,32 @@ export async function main(typed: readonly string[], io: Io): Promise<ExitCode> 
     const next = isStopped ? null : nextStepOf(error, io.env);
     if (next !== null) output.note(next);
   }
+  if (kernel !== null) await forgetOld(kernel, output);
   await kernel?.close();
   await output.flush();
   return exit;
 }
 
+/** What the person has shown on the screen goes after a day, whatever command they use then. It changes no result. */
+async function forgetOld({ appHome }: KernelDoor, output: Output): Promise<void> {
+  try {
+    await forgetOldRecordings(appHome);
+  } catch (error) {
+    output.note(`! an old recording could not be removed (${codeOf(error)})`);
+  }
+}
+
+/** What the person has chosen for lines on a terminal. What goes into a file or to a program stays as it is. */
+async function lookSettingsOf(io: Io) {
+  if (io.stdout.isTTY !== true) return null;
+  const { lookSettings } = await import("./tui/settings.ts");
+  return lookSettings(io.env);
+}
+
 async function beforeCommands(words: readonly string[], output: Output): Promise<ExitCode | null> {
-  const [first] = words.filter(
-    (word) => !["--json", "--jsonl", "--plain", "--no-banner"].includes(word),
-  );
+  const [first] = words.filter((word) => !FRONT.includes(word));
   if (first === "--version" || first === "-V") {
-    output.result({ name: BRAND.command, version: VERSION }, () => `${BRAND.command} ${VERSION}`);
+    output.result(output.form === "human" ? null : versions(), () => `${BRAND.command} ${VERSION}`);
     return EXIT.success;
   }
   if (first === undefined || first === "--help" || first === "-h" || first === "help") {
@@ -81,12 +102,19 @@ async function beforeCommands(words: readonly string[], output: Output): Promise
   return null;
 }
 
+/** Words that people try because other programs have them, and what does it here. */
+const INSTEAD: Readonly<Record<string, string>> = {
+  setup: `the one thing to set up is a model: ${BRAND.command} models add. What is missing says: ${BRAND.command} doctor`,
+  login: `the key of a provider is kept with: ${BRAND.command} key set`,
+};
+
 function unknown(words: readonly string[], commands: readonly Command[]): string {
   const typed = words.find((word) => !word.startsWith("-"));
   const first = typed ?? words[0] ?? "";
   const parts = commands.map(({ name }) => name).filter((name) => name.startsWith(`${first} `));
   if (parts.length > 0) return `choose one of: ${parts.join(", ")}`;
-  return `there is no command "${first}". See: ${BRAND.command} --help`;
+  const instead = Object.hasOwn(INSTEAD, first) ? INSTEAD[first] : `See: ${BRAND.command} --help`;
+  return `there is no command "${first}". ${instead}`;
 }
 
 const usageOf = (command: Command): string =>
@@ -105,7 +133,7 @@ const helpValue = (command: Command) => ({
 });
 
 const helpText = (command: Command): string =>
-  `${usageOf(command)}\n\n${command.summary}\n\n${command.help}\n\nWith every command: --json, --jsonl, --plain, --no-banner`.replace(
+  `${usageOf(command)}\n\n${command.summary}\n\n${command.help}\n\nWith every command: ${FRONT.join(", ")}`.replace(
     /\n{3,}/g,
     "\n\n",
   );

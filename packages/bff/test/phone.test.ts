@@ -3,10 +3,11 @@
  * fails, the words go with the owner who asked for them, and a phone that was withdrawn anywhere is out everywhere. The kernel is real,
  * and the phone speaks HTTPS with the home listener.
  */
+import { KernelError } from "@harness/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { proposeJob } from "../../gateways/test/whatsapp/cards.ts";
 import type { WebServer } from "../src/server.ts";
-import type { Capabilities, OpenApprovals, RunView } from "../src/wire.ts";
+import type { Capabilities, OpenApprovals, QuestionList, RunView } from "../src/wire.ts";
 import {
   isDoneWithin,
   Phone,
@@ -139,12 +140,15 @@ describe("a job that a run proposes", () => {
       return phone.ask("POST", `/approvals/${approval_id}/${word}`, yesTo(question));
     };
     const work = await proposeJob(lab.at, "task");
+    const jobsNow = async () => (await phone.read<QuestionList>("/approvals")).phone?.jobs;
+    expect(await jobsNow()).toEqual([work.approval_id]);
     const yes = await answer(work.approval_id, "approve");
     expect([yes.status, codeOf(yes)]).toEqual([403, "ERR_NEEDS_TERMINAL"]);
     expect(yes.text).toContain(`approve ${work.short_code}`);
     const no = await answer(work.approval_id, "deny");
     expect(dataOf<{ status: string }>(no).status).toBe("denied");
     const reminder = await proposeJob(lab.at, "remind");
+    expect(await jobsNow()).toEqual([]);
     const taken = await answer(reminder.approval_id, "approve");
     expect(dataOf<{ status: string }>(taken).status).toBe("approved");
     expect((await lab.at.system.call("cron.list", { limit: 10 })).items).toHaveLength(1);
@@ -226,6 +230,59 @@ describe("a phone that was withdrawn", () => {
   }, 60_000);
 });
 
+describe("what a phone may start", () => {
+  it("a phone that only reads may not send a message, because a message starts a run", async () => {
+    // stands in: the project that the sessions belong to, and the terminal that begins the run of a message.
+    const project = { id: "demo", name: "demo", branch: async () => "main" };
+    let began = 0;
+    const continueRun = async (wish: { session_id: string; goal: string }) => {
+      began += 1;
+      return { run_id: `run-phone-said-${began}`, session_id: wish.session_id };
+    };
+    const server = await lab.serve({ ...atHome(), ports: { ...lab.ports, project, continueRun } });
+    const owner = await Browser.signIn(server);
+    const reader = await phoneOf(server, owner);
+    const acting = await phoneOf(server, owner, { acts_for_owner: true });
+    await lab.run("run-phone-reads");
+    const sessionId = (await owner.read<RunView>("/runs/run-phone-reads")).run.session_id;
+    const refused = await reader.ask("POST", `/sessions/${sessionId}/messages`, {
+      command_id: "cmd-reader-said",
+      text: "Please read the notes.",
+    });
+    expect(refused.status).toBe(403);
+    expect(began).toBe(0);
+    const sent = await acting.ask("POST", `/sessions/${sessionId}/messages`, {
+      command_id: "cmd-acting-said",
+      text: "Please read the notes.",
+    });
+    expect(sent.status).toBe(201);
+    expect(began).toBe(1);
+  });
+
+  it("a phone whose mark is taken away while its session is open may not send a message", async () => {
+    // stands in: the project that the sessions belong to, and the terminal that begins the run of a message.
+    const project = { id: "demo", name: "demo", branch: async () => "main" };
+    let began = 0;
+    const continueRun = async (wish: { session_id: string; goal: string }) => {
+      began += 1;
+      return { run_id: `run-phone-took-${began}`, session_id: wish.session_id };
+    };
+    const server = await lab.serve({ ...atHome(), ports: { ...lab.ports, project, continueRun } });
+    const owner = await Browser.signIn(server);
+    const acting = await phoneOf(server, owner, { acts_for_owner: true });
+    await lab.run("run-phone-mark");
+    const sessionId = (await owner.read<RunView>("/runs/run-phone-mark")).run.session_id;
+    // The owner takes the mark away with the kernel, as `devices disallow` does, while the phone's session stays open.
+    await lab.at.owner.call("trust.device_pair", { device_id: acting.id, acts_for_owner: false });
+    const refused = await acting.ask("POST", `/sessions/${sessionId}/messages`, {
+      command_id: "cmd-taken-said",
+      text: "Please read the notes.",
+    });
+    expect(refused.status).toBe(403);
+    expect(began).toBe(0);
+  });
+});
+
 describe("what a phone sees and takes", () => {
   it("a run shows it only the questions that are addressed to it", async () => {
     const server = await lab.serve(atHome());
@@ -269,4 +326,100 @@ it("a session for some projects reads what the server can do, like every other o
   const few = await Browser.signIn(server, { projects: new Set(["demo"]) });
   const said = await few.get("/capabilities");
   expect(said.status).toBe(200);
+});
+
+describe("the brake is released at this computer only", () => {
+  it("a paired phone is refused the release of one model and of everybody, and the kernel keeps its brake", async () => {
+    const server = await lab.serve(atHome());
+    const owner = await Browser.signIn(server);
+    const phone = await phoneOf(server, owner);
+    const one = await phone.ask("POST", "/brake/release", {
+      command_id: command_id(),
+      provider_id: "lab-provider",
+      model_id: "lab-model",
+    });
+    // The home listener serves the mobile routes only (web.ts), so a phone does not reach this route at all.
+    expect([one.status, codeOf(one)]).toEqual([404, "ERR_NOT_FOUND"]);
+    const all = await phone.ask("POST", "/brake/release", { command_id: command_id() });
+    expect([all.status, codeOf(all)]).toEqual([404, "ERR_NOT_FOUND"]);
+    const brake = await owner.read<{ models: unknown[] }>("/brake");
+    expect(brake.models).toEqual([]);
+  });
+});
+
+describe("the restore is made at this computer only", () => {
+  it("a paired phone does not reach the restore of the last good state", async () => {
+    const server = await lab.serve(atHome());
+    const owner = await Browser.signIn(server);
+    const phone = await phoneOf(server, owner);
+    const refused = await phone.ask("POST", "/restore", {
+      command_id: command_id(),
+      state_id: "state-unknown-1",
+      live_sha256: "a".repeat(64),
+    });
+    // The home listener serves the mobile routes only (web.ts), so the route is not there for a phone.
+    expect([refused.status, codeOf(refused)]).toEqual([404, "ERR_NOT_FOUND"]);
+  });
+});
+
+describe("the rows of the evolution lab are not served to a paired phone", () => {
+  it("each row that this chunk adds answers a paired phone not found, as the home listener does for every local row", async () => {
+    const server = await lab.serve(atHome());
+    const owner = await Browser.signIn(server);
+    const phone = await phoneOf(server, owner);
+    const rows: readonly (readonly [string, string, boolean])[] = [
+      ["GET", "/evolve/candidates/lesson-x", false],
+      ["GET", "/evolve/candidates/lesson-x/change", false],
+      ["GET", "/evolve/candidates/lesson-x/bundle", false],
+      ["GET", "/evolve/edits/skill.x", false],
+      ["POST", "/evolve/rollback/skill.x", true],
+      ["POST", "/evolve/go-on", true],
+      ["GET", "/ability", false],
+      ["GET", "/ability/levels", false],
+      ["GET", "/brake", false],
+      ["POST", "/brake/release", true],
+      ["GET", "/restore/preview", false],
+      ["POST", "/restore", true],
+      ["GET", "/organs", false],
+      ["GET", "/costs", false],
+      ["GET", "/record-numbers", false],
+      ["POST", "/organs/organ-x/archive", true],
+      ["POST", "/organs/organ-x/restore", true],
+      ["POST", "/organs/organ-x/enable", true],
+      ["POST", "/organs/organ-x/disable", true],
+    ];
+    for (const [method, path, command] of rows) {
+      const refused = await phone.ask(
+        method,
+        path,
+        command ? { command_id: command_id() } : undefined,
+      );
+      expect([path, refused.status, codeOf(refused)]).toEqual([path, 404, "ERR_NOT_FOUND"]);
+    }
+  });
+});
+
+it("a phone hears that the kernel cannot start, and not why, because the reason can name a folder of the owner", async () => {
+  const own = await Lab.open();
+  try {
+    let isGone = false;
+    // stands in: a kernel that cannot start again (`ensureKernel` in the client). The kernel before it is real, and it is really killed.
+    const openDevice: NonNullable<typeof own.ports.openDevice> = (token) => {
+      const message =
+        "the kernel did not start: the folder /srv/nobodys-folder is writable by others";
+      if (isGone) throw new KernelError({ code: "ERR_KERNEL_START", message, outcome: "not_sent" });
+      return own.ports.openDevice?.(token) ?? Promise.reject(new Error("no device"));
+    };
+    const server = await own.serve({ ...atHome(), ports: { ...own.ports, openDevice } });
+    const phone = await phoneOf(server, await Browser.signIn(server));
+    expect((await phone.ask("GET", "/approvals")).status).toBe(200);
+    isGone = true;
+    await own.crash();
+    const answer = await phone.ask("GET", "/approvals");
+    expect([answer.status, codeOf(answer)]).toEqual([500, "ERR_KERNEL_START"]);
+    expect(answer.text).not.toContain("nobodys-folder");
+    expect(answer.text).toContain("The computer says more");
+  } finally {
+    await own.close();
+  }
 });

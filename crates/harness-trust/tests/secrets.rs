@@ -4,7 +4,8 @@
 use harness_trust::Code;
 use harness_trust::redact::Redactor;
 use harness_trust::secrets::{
-    Cost, MemoryStore, OsStore, Secret, SecretName, SecretStatus, SecretStore, VaultStore, redactor,
+    Cost, MemoryStore, OsStore, Secret, SecretName, SecretStatus, SecretStore, VaultStore,
+    proxy_password, redactor,
 };
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
@@ -381,4 +382,16 @@ fn secrets_are_cleared_when_they_are_dropped() {
     const fn clears<T: zeroize::ZeroizeOnDrop>() {}
     clears::<Secret>();
     clears::<VaultStore>();
+}
+
+#[test]
+fn the_password_of_a_proxy_is_the_stored_one_and_a_missing_one_is_no_empty_one() {
+    let store = MemoryStore::default();
+    store.set(&name("corp-proxy"), secret(&value(1))).unwrap();
+    let is_it = proxy_password(&store, &name("corp-proxy"), |given| given == value(1));
+    assert!(is_it.unwrap());
+    let mut was_asked = false;
+    let missing = proxy_password(&store, &name("another"), |_| was_asked = true).unwrap_err();
+    assert_eq!(missing.code(), Code::SecretMissing);
+    assert!(!was_asked);
 }

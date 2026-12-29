@@ -8,15 +8,31 @@ import {
   type MethodResults,
 } from "@harness/protocol";
 import type { Preference } from "@harness/router";
-import { type RunGrant, type SessionTree, SessionTrees, type TaskContract } from "@harness/runtime";
+import {
+  ASIDE,
+  type Effort,
+  type RunGrant,
+  type SessionTree,
+  SessionTrees,
+  type TaskContract,
+} from "@harness/runtime";
 import { codeOf } from "../cause.ts";
 import { UsageError } from "../errors.ts";
-import { isRewind, limitsOf, taskOf } from "../runs.ts";
+import { isNoTask, limitsOf, taskOf } from "../runs.ts";
+import type { AnswerSchema } from "./answer-schema.ts";
 import { type ContractParts, contractOf } from "./contract.ts";
 import { maySchedule } from "./flags.ts";
+import { homeOfGone } from "./leave-copy.ts";
 import { originIn } from "./origin.ts";
 import { type Chosen, type Routed, recordOfChoice } from "./route.ts";
 import { scopeOf } from "./scope.ts";
+import type { SetOnce } from "./set-once.ts";
+
+/** Where the last answer goes: an absolute path, and whether it may be written over a file that is there. */
+export interface AnswerFile {
+  readonly path: string;
+  readonly force: boolean;
+}
 
 /** What a worker needs. It goes to another process as text, and its token is worth the run. */
 export interface Job {
@@ -25,9 +41,17 @@ export interface Job {
   readonly model: string;
   /** The entry of the session after which the run goes on, or null at its beginning. */
   readonly after: string | null;
+  /** The run begins the conversation anew, although the session has entries: their words were taken back before a model had answered them. */
+  readonly isAnew?: boolean;
   readonly hasServers: boolean;
+  /** Servers of the project or of the person that do not start for this run (`--without-server`). */
+  readonly withoutServers?: readonly string[];
   /** False when the person has switched the snapshots off (`--no-snapshots`): then nothing before a change is kept. */
   readonly snapshots?: boolean;
+  /** False when no person has written the goal (`--no-attachments`): then a word with `@` in it names nothing. */
+  readonly attachments?: boolean;
+  /** What came through the pipe beside the words of the goal. */
+  readonly piped?: string;
   /** How long a question waits for an answer from another surface when nobody sits at this one. */
   readonly patienceMs: number;
   readonly goalMessage?: string;
@@ -35,24 +59,48 @@ export interface Job {
   readonly undone?: readonly string[];
   /** How much is spent on the task and how widely it is checked. */
   readonly preference?: Preference;
+  /** How much the model works on each answer, when the person has said it. */
+  readonly effort?: Effort;
+  /** The time of `run --timeout` in milliseconds. A run that ends by it has used up its budget. */
+  readonly timeoutMs?: number;
+  /** `--wait-for-limit`: how long the task may wait, all in all, for the end of a limit of its provider. Absent: only a person at the terminal says so. */
+  readonly waitForLimitMs?: number;
   /** `provider/model` of whoever plans, and looks at a change a second time. Absent when it is the one that does the work. */
   readonly planner?: string;
   /** `provider/model` of whoever answers for the person. Absent when it is the one that does the work. */
   readonly reviewer?: string;
+  /** `provider/model` that the run may ask for advice. Absent: it has no tool for that. */
+  readonly advisor?: string;
   /** How the tests stood before the task, when its end condition is measured by them. */
   readonly testsBefore?: TestsBefore;
   /** Several agents do it. `null` when they have begun already, and then the record says how. */
   readonly team?: { readonly plan: Plan; readonly choice: WayChoice } | null;
   /** For a trial: the folder with the parts of the harness that count in place of the stored ones. */
   readonly parts?: string;
+  /** `--answer FILE`: where the last answer of the run is written when it ends. */
+  readonly answerTo?: AnswerFile;
+  /** `--set KEY=VALUE`: for this run and every agent below it. */
+  readonly setOnce?: SetOnce;
+  /** `--schema FILE`: what the last answer of the run fits. */
+  readonly answerSchema?: AnswerSchema;
   /** Every switch is off in this run, and nothing that was learned counts, whatever is stored. */
   readonly allOff?: true;
+  /** `--web`: the tool web is on in this run, and in no other. */
+  readonly webNow?: true;
   /** Nothing of the task leaves this computer (`--local-only`), so no command goes to another one either. */
   readonly staysHome?: true;
+  /** Only a helper or the advisor may be asked on another computer. The conversation itself stays on this one. */
+  readonly asksAway?: true;
   /** For a try of a plugin: the origin of a test, which counts nothing as use. */
   readonly origin?: TestOrigin;
+  /** Whoever began it sees no question of its model, such as a program that asks over the local API. */
+  readonly asksNobody?: true;
   /** What the choice of the model was made from, when another model may take the task over. */
   readonly route?: Relayed;
+  /** The helper of a file that does this task (`@NAME`), for the record. */
+  readonly asHelper?: string;
+  /** With which model the conversation goes on, when that helper has worked with its own. Null: nobody has chosen one for it. */
+  readonly talkModel?: string | null;
 }
 
 export interface Relayed {
@@ -82,12 +130,17 @@ export interface NewRun extends Omit<ContractParts, "sessionId" | "privacy"> {
   readonly origin?: ContractTypes["OriginId"];
   /** The ID that a new conversation has already, because an editor knew it before its first run. */
   readonly newSessionId?: string;
+  /** The model of a new conversation, when it is not the one of its first run. Null: none is chosen. */
+  readonly talkModel?: string | null;
 }
+
+/** What a conversation says that names no model. */
+const NO_MODEL = "default";
 
 /** The conversation that a trial has is marked `eval`, so `--continue` never goes on with it. */
 export const TRIAL_SURFACE = "eval";
 /** The conversation of a job. */
-const JOB_SURFACE = "cron";
+export const JOB_SURFACE = "cron";
 const WITHOUT_PERSON: ReadonlySet<string> = new Set([TRIAL_SURFACE, JOB_SURFACE]);
 
 /**
@@ -115,12 +168,12 @@ export async function begin(system: KernelClient, given: NewRun): Promise<RunGra
 }
 
 async function newSession(system: KernelClient, given: NewRun): Promise<string> {
-  const { project, chosen, mode, copy, surface = "tui", newSessionId } = given;
+  const { project, chosen, mode, copy, surface = "tui", newSessionId, talkModel } = given;
   const made = system.call("ledger.session_create", {
     ...(newSessionId === undefined ? {} : { session_id: newSessionId }),
     surface,
     mode,
-    model_profile: chosen.model.name,
+    model_profile: talkModel === undefined ? chosen.model.name : (talkModel ?? NO_MODEL),
     project_id: project.ref.project_id,
     repo_root: copy?.original ?? project.ref.root,
     worktree_path: copy?.folder ?? null,
@@ -186,14 +239,16 @@ export interface Earlier {
   readonly hasCopy: boolean;
   /** The project itself, also when the conversation works in a copy of it. */
   readonly home: string | null;
+  /** Its copy had nothing of its own and is gone. It goes on with the project, and what works in a copy gets a new one. */
+  readonly isCopyGone: boolean;
 }
 
-/** The conversation that somebody wants to go on with: by its ID, or the last one of the project. */
-export async function earlier(
+/** The conversation that somebody has named by the beginning of its ID, or the last one of the project. */
+export async function conversationOf(
   system: KernelClient,
   typed: string | null,
   projectId: string,
-): Promise<Earlier> {
+): Promise<MethodResults["ledger.session_get"]> {
   const { sessions } = await system.call("ledger.session_list", {
     ...(typed === null ? { project_id: projectId } : {}),
     limit: 500,
@@ -201,7 +256,12 @@ export async function earlier(
   // Neither a trial (D47) nor the work of a job is a conversation of the person, so the newest one that is theirs is the one that goes on.
   const like =
     typed === null
-      ? sessions.filter(({ surface }) => !WITHOUT_PERSON.has(surface)).slice(0, 1)
+      ? sessions
+          .filter(
+            ({ surface, session_id }) =>
+              !WITHOUT_PERSON.has(surface) && !session_id.startsWith(ASIDE),
+          )
+          .slice(0, 1)
       : sessions.filter((one) => one.session_id.startsWith(typed));
   const [session, second] = like;
   if (session === undefined) {
@@ -211,6 +271,16 @@ export async function earlier(
   }
   if (second !== undefined)
     throw new UsageError(`"${typed}" is the beginning of ${like.length} sessions. Type more of it`);
+  return session;
+}
+
+/** The conversation that somebody wants to go on with: by its ID, or the last one of the project. */
+export async function earlier(
+  system: KernelClient,
+  typed: string | null,
+  projectId: string,
+): Promise<Earlier> {
+  const session = await conversationOf(system, typed, projectId);
   refuseJobTalk(session);
   const tree = await new SessionTrees(system).read(session.session_id);
   if (tree.openRuns.length > 0) {
@@ -220,7 +290,7 @@ export async function earlier(
   }
   const { runs } = await system.call("run.list", { session_id: session.session_id, limit: 500 });
   // A rewind has no scope, no limits and no checks that a task could go on with.
-  const works = runs.filter((run) => !isRewind(run));
+  const works = runs.filter((run) => !isNoTask(run));
   const last = works[0]?.run_id ?? (await runBefore(system, session));
   if (last === null)
     throw new UsageError("this conversation has no run, so there is nothing to go on with");
@@ -232,15 +302,23 @@ export async function earlier(
     made === undefined
       ? run.contract.project
       : (await system.call("run.get", { run_id: made.run_id })).contract.project;
-  const contract = { ...run.contract, project, caps: await limitsOf(system, run) };
+  const { repo_root } = session;
+  const gone =
+    repo_root === null ? null : await homeOfGone({ home: repo_root, folder: project.root });
+  const contract = {
+    ...run.contract,
+    project: gone === null ? project : { ...project, root: gone },
+    caps: await limitsOf(system, run),
+  };
   return {
     tree,
     contract,
     scope: await scopeOf(system, session.session_id, contract),
     model: session.model_profile.includes("/") ? session.model_profile : null,
     isFork: works.length === 0,
-    hasCopy: made !== undefined,
+    hasCopy: made !== undefined && gone === null,
     home: session.repo_root,
+    isCopyGone: gone !== null,
   };
 }
 

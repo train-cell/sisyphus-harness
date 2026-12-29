@@ -37,6 +37,10 @@
 /scripts/                        @owner
 /python/tests/harness_eval/      @owner
 /python/tests/harness_protocol/  @owner
+/python/harness_documents/__init__.py @owner
+/python/harness_documents/__main__.py @owner
+/python/harness_documents/errors.py @owner
+/python/harness_documents/wall.py @owner
 /.venv/                          @owner
 /.cache/target/*/harness-kernel  @owner
 /.cache/cargo/                   @owner
@@ -46,8 +50,7 @@
 /target/*/harness-kernel         @owner
 /packages/organ-sdk/             @owner
 /packages/testkit/package.json   @owner
-/packages/testkit/src/errors.ts  @owner
-/packages/testkit/src/egress/    @owner
+/packages/testkit/src/           @owner
 /node_modules/                   @owner
 /packages/*/node_modules/        @owner
 /Cargo.toml                      @owner
@@ -90,4 +93,12 @@ biome.jsonc                      @owner
 /vite.config.*                   @owner
 /vitest.config.*                 @owner
 /vitest.workspace.*              @owner
+/postcss.config.*                @owner
+/.postcssrc*                     @owner
+/crates/.gitignore               @owner
+/crates/**/.gitignore            @owner
+/packages/.gitignore             @owner
+/packages/**/.gitignore          @owner
+/python/.gitignore               @owner
+/python/**/.gitignore            @owner
 /GOVERNANCE.md                   @owner

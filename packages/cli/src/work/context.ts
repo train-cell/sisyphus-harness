@@ -33,16 +33,20 @@ import {
 } from "@harness/context";
 import { HookError } from "@harness/hooks";
 import type { CalibratedModel, ContractTypes, KernelClient } from "@harness/protocol";
-import type {
-  ContextDoor,
-  ModelInfo,
-  RunTrace,
-  ShortenWishes,
-  SpanAttributes,
-  TaskContract,
+import {
+  type ContextDoor,
+  type Fewer,
+  fewerPictures,
+  type ModelInfo,
+  type RunTrace,
+  type ShortenWishes,
+  type SpanAttributes,
+  sentOf,
+  type TaskContract,
 } from "@harness/runtime";
 import { codeOf } from "../cause.ts";
 import { decisionsIn } from "./decisions.ts";
+import { withoutMark } from "./reply.ts";
 
 export interface RunContextOptions {
   readonly system: Pick<KernelClient, "call">;
@@ -69,7 +73,7 @@ export interface RunContextOptions {
   /** What the model has before it in the next request, without the prompt. */
   readonly onMessages?: (messages: readonly ContextMessage[]) => void;
   /** What a person has asked for: the conversation made shorter now, however full the window is. */
-  readonly wishes: Pick<ShortenWishes, "waiting" | "done">;
+  readonly wishes: Pick<ShortenWishes, "wanted" | "done">;
   /** Writes the summary of a compaction beside the conversation. Without it the rules do. */
   readonly writer?: SummaryWriter;
   /** Where the spans of the counts, of the context and of a compaction go (plan §15). Without it nothing is written. */
@@ -122,6 +126,8 @@ function compactionAttributes(
     summary_model_asked: result.summary === undefined ? null : result.summary === "model",
   };
 }
+
+type Asked = Parameters<ContextDoor>[0];
 
 /** After a compaction the newest messages fill at most this part of the window. */
 const KEEP = 0.25;
@@ -180,6 +186,12 @@ export function runContext(options: RunContextOptions): RunContext {
     sizes.set(message, size);
     return size;
   };
+  const forPicture = model.mostTokensPerPicture ?? 0;
+  // What a request asks for, and not the longest answer of the model: that one can be as long as half of its window.
+  const forAnswer = Math.min(
+    options.profile.output_limits.max_output_tokens,
+    model.maxOutputTokens,
+  );
   const beside = flags.isOn("background_compaction")
     ? new BackgroundCompaction({
         writer: options.writer ?? extractSummary,
@@ -215,10 +227,14 @@ export function runContext(options: RunContextOptions): RunContext {
     const all = async () => {
       prefixSize ??= await countPrefix();
       const found = { system: prefixSize.tokens, history: 0, appended: 0, way: prefixSize.way };
+      // Only the newest pictures go along, so an older one weighs nothing.
+      const going: ReadonlySet<unknown> = forPicture === 0 ? new Set() : sentOf(given);
       for (const message of messages) {
         const size = await sizeOf(message);
-        found.history += size.tokens;
-        if (!sent.has(message)) found.appended += size.tokens;
+        const pictures = (message.pictures ?? []).filter((one) => going.has(one)).length;
+        const tokens = size.tokens + pictures * forPicture;
+        found.history += tokens;
+        if (!sent.has(message)) found.appended += tokens;
         found.way = worse(found.way, size.way);
       }
       return found;
@@ -238,7 +254,7 @@ export function runContext(options: RunContextOptions): RunContext {
       working: 0,
       skills: 0,
       history,
-      output_reserve: model.maxOutputTokens,
+      output_reserve: forAnswer,
     };
     const profile = (await counter.profile())?.profile.profile_id ?? learned ?? PLAIN_PROFILE;
     if (profile === CALIBRATED_PROFILE) flags.fired("calibrated_counts");
@@ -265,7 +281,7 @@ export function runContext(options: RunContextOptions): RunContext {
       });
     }
     isFirst = false;
-    const used = systemTokens + history + model.maxOutputTokens;
+    const used = systemTokens + history + forAnswer;
     const window = model.contextWindow;
     const budgets = { ...usage, history: Math.max(history, window - used + history) };
     const room = new Room({
@@ -289,11 +305,21 @@ export function runContext(options: RunContextOptions): RunContext {
       ...{ readState, handoffs, snapshots, counter, signal },
       ...(onStep === undefined ? {} : { onStep }),
     };
-    const wishes = await options.wishes.waiting();
+    const { ids: wishes, words } = await options.wishes.wanted();
+    // Pictures are the heaviest and are found again, so the older ones leave before a word is made shorter, or the model refuses all of it.
+    const point = flags.isOn("compaction") ? window * policy.trigger_ratio : window + 1;
+    const fewer =
+      room.used >= point && wishes.length === 0 && forPicture > 0
+        ? withoutPictures(given, room.used - point, forPicture)
+        : null;
+    if (fewer !== null) {
+      note(leftText(fewer.left));
+      return (await door({ turn, messages: fewer.messages, signal })) ?? fewer.messages;
+    }
     const endCompaction = options.trace?.note("harness.compaction", turn, {});
     const compacting =
       wishes.length > 0
-        ? shortened(input, history, ports)
+        ? shortened(input, history, ports, words)
         : beside === null
           ? compactWhenFull({ flags, room, policy }, input, ports)
           : beside.atBorder({ room, policy, input, ports });
@@ -325,7 +351,13 @@ export function runContext(options: RunContextOptions): RunContext {
       // The request goes out all the same: the sizes are counted, and only the model knows its own limit.
       const isFull = room.left < 0;
       const full = `. With room for an answer it is larger than the window of the model (${window} tokens), so the model may refuse it`;
-      note(`the conversation could not be shortened (${compacted.code})${isFull ? full : ""}`);
+      // Nothing went wrong when a summary would have been as long as the words themselves.
+      const isShort =
+        compacted.code === "ERR_NO_GAIN" || compacted.code === "ERR_NOTHING_TO_COMPACT";
+      const why = isShort
+        ? "the conversation stays as it is: a summary of it would save nothing"
+        : `the conversation could not be shortened (${compacted.code})`;
+      note(`${why}${isFull ? full : ""}`);
     }
     try {
       const pinned = await readState();
@@ -360,6 +392,23 @@ export function runContext(options: RunContextOptions): RunContext {
 }
 
 /**
+ * The conversation without its older pictures, when that alone makes it as much lighter as it has to be. Null: it does not, and the words have
+ * to become fewer anyway.
+ */
+function withoutPictures(given: Asked["messages"], tokens: number, each: number): Fewer | null {
+  let [messages, left] = [[...given], 0];
+  while (left * each <= tokens) {
+    const next = fewerPictures(messages);
+    if (next === null) return null;
+    [messages, left] = [next.messages, left + next.left];
+  }
+  return { messages, left };
+}
+
+const leftText = (count: number): string =>
+  `${count === 1 ? "1 picture has" : `${count} pictures have`} left the conversation, because it was nearly full: the words about ${count === 1 ? "it" : "them"} stay`;
+
+/**
  * The compaction that a person has asked for. The rules write the summary, so the same conversation gives the same one, and no model is
  * paid for it. At most the newer half stays as it is: a short conversation would otherwise stay whole.
  */
@@ -367,10 +416,14 @@ async function shortened(
   input: CompactionInput,
   history: number,
   ports: Omit<CompactionPorts, "writer">,
+  wish: string,
 ): Promise<CompactionResult> {
   const keepTokens = Math.min(input.keepTokens, Math.floor(history / 2));
+  // What the person asked to keep goes into the summary as their wish; the rules write it, as before.
+  const writer: SummaryWriter = (summary, signal) =>
+    extractSummary({ ...summary, ...(wish === "" ? {} : { wish }) }, signal);
   try {
-    return await compact({ ...input, keepTokens }, { ...ports, writer: extractSummary });
+    return await compact({ ...input, keepTokens }, { ...ports, writer });
   } catch (error) {
     if (ports.signal?.aborted) throw error;
     // The run did not need it: it goes on with the conversation as it is, and says why.
@@ -381,8 +434,9 @@ async function shortened(
 
 type Language = ContractTypes["LanguagePreference"];
 
-/** The language of a text without a word about the language. */
-export function languageOf(text: string): Language {
+/** The language of a message without a word about the language. */
+export function languageOf(message: string): Language {
+  const text = withoutMark(message);
   const greek = text.match(/\p{Script=Greek}/gu)?.length ?? 0;
   const latin = text.match(/\p{Script=Latin}/gu)?.length ?? 0;
   // Code and names are Latin in a Greek text too, so a third is enough.

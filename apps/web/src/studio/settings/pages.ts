@@ -37,6 +37,14 @@ export const pages: readonly PageEntry[] = [
     load: () => import("./hooks.tsx"),
   },
   {
+    path: "/settings/permissions",
+    area: "settings",
+    title: { en: "Rules and folders", el: "Κανόνες και φάκελοι" },
+    sign: "settings",
+    commands: ["rules", "folders"],
+    load: () => import("./permissions.tsx"),
+  },
+  {
     path: "/settings/jobs",
     area: "settings",
     title: { en: "Scheduled jobs", el: "Προγραμματισμένες δουλειές" },
@@ -49,6 +57,13 @@ export const pages: readonly PageEntry[] = [
     title: { en: "Channels and webhooks", el: "Κανάλια και webhooks" },
     sign: "settings",
     load: () => import("./channels.tsx"),
+  },
+  {
+    path: "/settings/devices",
+    area: "settings",
+    title: { en: "Devices", el: "Συσκευές" },
+    sign: "settings",
+    load: () => import("./devices.tsx"),
   },
   {
     path: "/settings/voice",

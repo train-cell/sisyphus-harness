@@ -4,7 +4,7 @@
  */
 import type { JsonValue } from "../../reader.ts";
 import { anyJson, bool, contract, int, list, nullable, object, optional, str } from "../checks.ts";
-import { type Specs, WORKER } from "./shape.ts";
+import { type NoParams, OWNER_SYSTEM, type Specs, WORKER } from "./shape.ts";
 
 export interface ProviderAsk {
   readonly run_id: string;
@@ -19,6 +19,8 @@ export interface ProviderAsk {
   readonly path: string;
   /** Null or absent for a list of models. */
   readonly body?: JsonValue;
+  /** The name of one of the keys that the person has given this provider. Absent: the first one. */
+  readonly key_name?: string;
 }
 
 const providerAsk = object<ProviderAsk>({
@@ -27,13 +29,14 @@ const providerAsk = object<ProviderAsk>({
   provider: str,
   path: str,
   body: optional(anyJson),
+  key_name: optional(str),
 });
 
 export interface ProviderAsked {
   readonly request_id: string;
 }
 
-const providerAsked = object<ProviderAsked>({ request_id: str });
+export const providerAsked = object<ProviderAsked>({ request_id: str });
 
 export interface ProviderRead {
   readonly run_id: string;
@@ -44,7 +47,7 @@ export interface ProviderRead {
   readonly stop?: boolean;
 }
 
-const providerRead = object<ProviderRead>({
+export const providerRead = object<ProviderRead>({
   run_id: contract("Id"),
   request_id: str,
   wait_ms: optional(int),
@@ -56,14 +59,14 @@ export interface ProviderHeader {
   readonly value: string;
 }
 
-const providerHeader = object<ProviderHeader>({ name: str, value: str });
+export const providerHeader = object<ProviderHeader>({ name: str, value: str });
 
 export interface ProviderFailed {
   readonly code: string;
   readonly message: string;
 }
 
-const providerFailed = object<ProviderFailed>({ code: str, message: str });
+export const providerFailed = object<ProviderFailed>({ code: str, message: str });
 
 export interface ProviderPiece {
   /** Null while there is no answer. */
@@ -87,12 +90,57 @@ const providerPiece = object<ProviderPiece>({
   most_micro_usd: nullable(int),
 });
 
+export interface ProviderLoad {
+  /** The ID of a provider in `config/models.json`. */
+  readonly provider: string;
+  /** Requests that have not ended. */
+  readonly open: number;
+  /** Those of them of whose answer nothing has come yet. */
+  readonly waiting: number;
+}
+
+const providerLoad = object<ProviderLoad>({ provider: str, open: int, waiting: int });
+
+export interface ProvidersNow {
+  /** By name. A provider without a request is not there. */
+  readonly providers: ProviderLoad[];
+}
+
+const providersNow = object<ProvidersNow>({ providers: list(providerLoad) });
+
+export interface RequestBegun {
+  readonly run_id: string;
+  /** The reservation that pays for the request. */
+  readonly entry_id: string;
+}
+
+const none = object<NoParams>({});
+
 export interface ProviderMethods {
+  /** A run that asks a server on this computer itself: the first word of the answer is there. */
+  "provider.has_begun": { params: RequestBegun; result: { is_known: boolean } };
+  "provider.now": { params: NoParams; result: ProvidersNow };
   "provider.open_request": { params: ProviderAsk; result: ProviderAsked };
   "provider.read_answer": { params: ProviderRead; result: ProviderPiece };
 }
 
 export const providerSpecs: Specs<ProviderMethods> = {
+  "provider.has_begun": {
+    principals: WORKER,
+    writes: false,
+    repeat: "none",
+    types: { params: "RequestBegun", result: "RequestKnown" },
+    params: object<RequestBegun>({ run_id: contract("Id"), entry_id: contract("Id") }),
+    result: object<{ is_known: boolean }>({ is_known: bool }),
+  },
+  "provider.now": {
+    principals: OWNER_SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: null, result: "ProvidersNow" },
+    params: none,
+    result: providersNow,
+  },
   "provider.open_request": {
     principals: WORKER,
     writes: true,

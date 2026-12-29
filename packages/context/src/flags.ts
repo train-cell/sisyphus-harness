@@ -1,7 +1,7 @@
 /**
  * The flags of this package (plan 5.4, 4 rule 6). Everything that a session can do without has one, and each is off until a
  * measured benefit is proven. With all of them off a session is the plain baseline: the context grows, the runtime cuts
- * the middle out of long outputs, and a full window is an error with choices.
+ * the middle out of long outputs, and only a full window is made shorter, by the rules.
  */
 import type { ContractTypes } from "@harness/protocol";
 import { ContextError } from "./errors.ts";
@@ -19,7 +19,7 @@ export const CONTEXT_FLAGS = {
   },
   model_summary: {
     flag_id: "context.model_summary",
-    what: "Lets a model write the summary of a compaction, instead of the rules",
+    what: "Is meant to let a model write the summary of a compaction. It has no effect yet: the program has no such writer, so the rules write it",
   },
   evidence_lines: {
     flag_id: "context.evidence_lines",

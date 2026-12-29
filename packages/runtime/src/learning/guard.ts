@@ -61,7 +61,7 @@ export function neutral(request: string, redact: Redact): string | null {
       OUTSIDE,
       (path) => `/Users/example/file${/\.[a-z\d]{1,5}(?=\.?$)/iu.exec(path)?.[0] ?? ""}`,
     )
-    .replace(PHONE, (found) => (digitsIn(found) >= MIN_PHONE ? NEUTRAL_PHONE : found));
+    .replace(NUMBER, (found) => (isPhone(found) ? NEUTRAL_PHONE : found));
   if (text === "" || text.length > MAX_EXAMPLE) return null;
   const rest = text
     .replaceAll(NEUTRAL_MAIL, "")
@@ -77,7 +77,17 @@ const MAIL = /[\p{L}\d._%+-]{1,64}@[\p{L}\d-]{1,64}(?:\.[\p{L}\d-]{1,64})+/gu;
 /** A home, or a place outside of every project: its folders say what somebody works on, and a replay has no such place. */
 const OUTSIDE =
   /(?:(?<![\p{L}\d_./-])(?:~|\/(?:Volumes|mnt|media)(?=\/))|\/Users(?=\/)|\/home(?=\/)|\b[A-Za-z]:(?=\\)|\\Users(?=\\))[/\\][^\s"'`<>|,;:)]+/gu;
-const PHONE = /(?<![\p{L}\d./-])\+?\d[\d ().-]{6,20}\d(?![\p{L}\d])/gu;
+const MONTH = "(?:0?[1-9]|1[0-2])";
+const DAY = "(?:0?[1-9]|[12]\\d|3[01])";
+const YEAR = "(?:19|20)\\d\\d";
+/** `2026-12-27`, `27.12.2026` and `2019-2026`: as many digits as a telephone number has, and no person behind them. */
+const DATE = `(?:${YEAR}([-.])${MONTH}\\1${DAY}|${DAY}([-.])${MONTH}\\2${YEAR}|${YEAR} ?- ?${YEAR})(?![-.]?\\d)`;
+const IS_DATE = new RegExp(`^${DATE}$`, "u");
+/** A date, or what may be a telephone number. A date is tried first, so that a number beside it stands alone. */
+const NUMBER = new RegExp(
+  `(?<![\\p{L}\\d./-])(?:${DATE}|\\+?\\d[\\d ().-]{6,20}\\d(?![\\p{L}\\d]))`,
+  "gu",
+);
 const MIN_PHONE = 8;
 const ADDRESS = /\b\d{1,3}(?:\.\d{1,3}){3}\b|\b[a-z][a-z+.-]{1,20}:\/\//iu;
 /** The form of a bank account, of a card and of an identity card. */
@@ -96,7 +106,13 @@ const SECRET_NEXT = new RegExp(
 const KEY =
   /(?<![\p{L}\d_-])(?=[\w-]*[a-z])(?=[\w-]*[A-Z])(?=[\w-]*\d[\w-]*\d)[\w-]{20,}(?![\p{L}\d_-])/u;
 
-const digitsIn = (text: string): number => text.replace(/\D/g, "").length;
+const isPhone = (found: string): boolean =>
+  !isDate(found) && found.replace(/\D/g, "").length >= MIN_PHONE;
+/** `2019-2026`: the years of a span go forward, and `2012-1999` is a whole number to call in some countries. */
+function isDate(found: string): boolean {
+  const [from, to] = /^(\d{4}) ?- ?(\d{4})$/u.exec(found)?.slice(1).map(Number) ?? [];
+  return IS_DATE.test(found) && (from === undefined || to === undefined || from <= to);
+}
 const isPrivate = (text: string): boolean => PRIVATE.test(text);
 const hasSecret = (text: string, redact: Redact): boolean =>
   redact(text) !== text ||
@@ -108,12 +124,9 @@ function isPersonal(text: string): boolean {
   // The patterns are used for replacing too, so each search begins at the start.
   if (text.search(MAIL) >= 0 || text.search(OUTSIDE) >= 0) return true;
   if (ADDRESS.test(text) || ACCOUNT.test(text)) return true;
-  const numbers = text.match(PHONE) ?? [];
-  if (numbers.some((found) => digitsIn(found) >= MIN_PHONE && !DATE.test(found))) return true;
+  if ((text.match(NUMBER) ?? []).some(isPhone)) return true;
   return mayNamePerson(text);
 }
-
-const DATE = /^\d{4}-\d\d-\d\d$/u;
 
 /** A date, a bare number, a digest, or a place that is gone tomorrow. */
 function isOneTime(name: string): boolean {

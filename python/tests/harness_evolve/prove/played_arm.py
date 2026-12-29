@@ -7,7 +7,8 @@
 shortened so that the examples of the weakness go right, which families only the old part does well,
 and how much each of the two works. The examples of a new tool pack go right when the real program
 of the pack, called with the input of the task, gives the right answer, or when the model needs no
-tool for them (`knows_abilities`).
+tool for them (`knows_abilities`). With `asks` the folder is a whole checkout, and its version is
+the new one when this command, which runs its code, says `new_says`.
 """
 
 import json
@@ -51,6 +52,10 @@ def main(part: Path, told: Path) -> int:
     filled = settings[0]["trigger_ratio"] if settings else 0.8
     # A new part with a program is there, or the setting is another one.
     has_program = any(part.glob("*/entry.mjs"))
+    if "asks" in what:
+        words = [word.replace("{checkout}", str(part)) for word in what["asks"]]
+        shown = subprocess.run(words, capture_output=True, text=True, check=True).stdout
+        has_program = shown.strip() == what["new_says"]
     is_new = has_program or filled != 0.8
     is_right = task.family not in what["only_old"] or not is_new
     if task.family.startswith("case-"):

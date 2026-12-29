@@ -1,19 +1,13 @@
 /** The small rules of the command line about several agents. */
 
-import { spawnSync } from "node:child_process";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Errand } from "@harness/orchestrator";
 import type { ContractTypes } from "@harness/protocol";
-import { KernelRunStore } from "@harness/runtime";
 import { describe, expect, it } from "vitest";
-import {
-  kernelBinary,
-  killKernel,
-  removeHomes,
-} from "../../protocol/test/client/support/real-kernel.ts";
+import { killKernel, removeHomes } from "../../protocol/test/client/support/real-kernel.ts";
 import { contractOf } from "../../runtime/test/support/contract.ts";
-import { type KernelHome, kernelHome } from "../../runtime/test/support/kernel-run.ts";
+import { kernelHome } from "../../runtime/test/support/kernel-run.ts";
 import { closeReplays, replay, says, text } from "../../runtime/test/support/replay.ts";
 import { modelsIn } from "../src/models/settings.ts";
 import { lookOf } from "../src/show/look.ts";
@@ -24,9 +18,9 @@ import { agentsFor, bestOf, placesAt } from "../src/team/room-for.ts";
 import { inTurn } from "../src/team/sitting.ts";
 import type { Asked } from "../src/work/approver.ts";
 import { chooseModel, type KnownModel, meet } from "../src/work/provider.ts";
+import { measured, speedOf } from "./support/measured.ts";
 
 type Receipt = ContractTypes["ResultReceipt"];
-type AbilityReceipt = ContractTypes["AbilityReceipt"];
 
 describe("a change of a hook for an agent", () => {
   const first = {
@@ -91,57 +85,14 @@ describe("a change of a hook for an agent", () => {
   });
 });
 
-/** A finished measurement with this speed and one exercise that a real run did. The functions of the ledger itself write it down. */
-async function measured(
-  { system, home }: KernelHome,
-  speed: AbilityReceipt["speed"],
-): Promise<void> {
-  const project_id = "model-measurement";
-  const { session_id } = await system.call("ledger.session_create", {
-    ...{ surface: "eval", mode: "accept_edits", model_profile: "here/small", project_id },
-  });
-  const project = { project_id, root: "/tmp", display_name: "exam" };
-  const contract = contractOf({ run_id: "run-exam", session_id, project });
-  const grant = await system.call("run.submit", { contract, origin_id: "eval_run" });
-  const store = await KernelRunStore.connect({ appHome: home, grant });
-  await store.append({ type: "status", payload: { phase: "setup", model_version: "v1" } });
-  await store.close();
-  await system.call("run.cancel", { run_id: "run-exam" });
-  const asked = { provider_id: "here", model_id: "small", version: "v1", quantization: "Q4" };
-  const { rules } = await system.call("ability.level", asked);
-  if (rules === null) throw new Error("this build has no rules");
-  const why = "it was stopped";
-  const told = {
-    model: { ...asked, revision: "v1" },
-    suite: { ...rules.suite, seed: "b".repeat(64) },
-    attempts: [{ run_id: "run-exam", family: "small_change", exercise: 0, why }],
-    speed,
-  };
-  const probe = join(dirname(kernelBinary()), "exam-probe");
-  const { status, stderr } = spawnSync(probe, [join(home, "state", "ledger.sqlite")], {
-    ...{ input: JSON.stringify(told), encoding: "utf8" },
-  });
-  if (status !== 0) throw new Error(`the measurement was not kept: ${stderr}`);
-}
-
 describe("how many work at once", () => {
-  const speed = (one: number | null, ...more: [number, number | null][]) => ({
-    ttft_ms: null,
-    tokens_per_second: one,
-    at_once: more.map(([requests, tokens_per_second]) => ({
-      requests,
-      ttft_ms: null,
-      tokens_per_second,
-    })),
-  });
-
   it("is where the model gives the most words in all, as it was measured", () => {
-    expect(bestOf(speed(40, [2, 30], [4, 20]))).toBe(4);
-    expect(bestOf(speed(40, [2, 30], [4, 10]))).toBe(2);
-    expect(bestOf(speed(40, [2, 18], [4, 9]))).toBe(1);
-    expect(bestOf(speed(40, [16, 30]))).toBe(4);
-    expect(bestOf(speed(40))).toBe(1);
-    expect(bestOf(speed(null, [2, null]))).toBe(1);
+    expect(bestOf(speedOf(40, [2, 30], [4, 20]))).toBe(4);
+    expect(bestOf(speedOf(40, [2, 30], [4, 10]))).toBe(2);
+    expect(bestOf(speedOf(40, [2, 18], [4, 9]))).toBe(1);
+    expect(bestOf(speedOf(40, [16, 30]))).toBe(4);
+    expect(bestOf(speedOf(40))).toBe(1);
+    expect(bestOf(speedOf(null, [2, null]))).toBe(1);
   });
 
   it("follows the measurement of exactly this model, as the kernel has it", async () => {
@@ -165,13 +116,16 @@ describe("how many work at once", () => {
       );
       const known = async (name: string, version: string): Promise<KnownModel> => {
         const model = await meet(chooseModel(file, name), new AbortController().signal);
-        return { ...model, facts: { ...model.facts, version, quantization: "Q4" } };
+        return {
+          ...model,
+          facts: { ...model.facts, version, revision: version, quantization: "Q4" },
+        };
       };
       const small = await known("here/small", "v1");
       // A model far away is not measured here, and has room for everybody.
       expect(await placesAt(at.system, await known("far/big", "v1"))).toBe(4);
       expect(await placesAt(at.system, small)).toBe(1);
-      await measured(at, speed(40, [2, 30], [4, 10]));
+      await measured(at, small, speedOf(40, [2, 30], [4, 10]));
       expect(await placesAt(at.system, small)).toBe(2);
       expect(await placesAt(at.system, await known("here/small", "v2"))).toBe(1);
       const ledger = new DatabaseSync(join(at.home, "state", "ledger.sqlite"), { timeout: 5_000 });
@@ -198,6 +152,8 @@ describe("one person for several agents", () => {
       ...{ ring: null, inKernel: false, answeredBy: "person" },
     },
     kept: null,
+    others: [],
+    files: null,
   });
   const never = new AbortController().signal;
 

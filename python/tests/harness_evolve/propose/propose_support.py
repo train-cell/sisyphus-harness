@@ -26,6 +26,7 @@ from harness_evolve.propose.writer import CommandWriter, Model
 from harness_protocol.client import KernelClient, Token
 from tests.harness_evolve.observe.evolve_support import (
     CORRECTIONS,
+    ENDED_UTC,
     LONG_AGO,
     OBSERVE,
     PROPOSE,
@@ -72,7 +73,7 @@ def a_case(cause: str = CONTEXT_LOSS, times: int = 2, **more: Any) -> Case:
             seq=number,
             conversation=f"{name}-talk-{number}",
             request_of=f"{name}-run-{number}",
-            ended_utc="2026-12-24T09:00:00.000Z",
+            ended_utc=ENDED_UTC,
             project_id="proj",
             code=None,
             tokens=1_000,
@@ -179,6 +180,19 @@ def goes_live(desk: Desk, artifact_id: str, sha256: str) -> None:
             capture_output=True, text=True, check=False, timeout=PATIENCE_S,
         )  # fmt: skip
     assert done.returncode == 0, done.stderr
+
+
+def locked(desk: Desk, skill_id: str, pinned: bool) -> None:
+    """What `skills lock` and `skills unlock` leave in the kernel. A skill has an account before."""
+    known = {row["organ_id"] for row in desk.system.call("ledger.organ_accounts", {})["items"]}
+    if skill_id not in known:
+        now = desk.clock.now().strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        account: Json = {"organ_id": skill_id, "organ_kind": "skill_hook", "state": "active"}
+        account |= {"provenance": "upstream", "state_since_utc": now, "last_used_utc": None}
+        account |= dict.fromkeys(("invocations_30d", "errors_30d"), 0)
+        account |= dict.fromkeys(("avg_prompt_tokens", "avg_wall_ms"), 0)
+        desk.system.call("ledger.record_organ", account | {"installed_sha256": hashed(skill_id)})
+    desk.owner.call("ledger.pin_organ", {"organ_id": skill_id, "pinned": pinned})
 
 
 def taught(desk: Desk, name: str, lines: list[str]) -> None:
@@ -310,7 +324,9 @@ def measured_in(
                 }
             )
     told: Json = {
-        "model": model.named() | {"revision": model.version},
+        # A server that names no revision has a version of ours with a digest in it.
+        "model": model.named()
+        | {"revision": None if model.version.startswith("unreported-") else model.version},
         "suite": POLICY["suite"] | {"seed": prefix.encode().hex().ljust(64, "0")},
         "attempts": attempts,
     }

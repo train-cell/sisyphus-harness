@@ -20,9 +20,10 @@ from __future__ import annotations
 import os
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from harness_eval.arena import processes
-from harness_eval.arena.bare_table import is_in_environment, open_names
+from harness_eval.arena.bare_table import is_in_environment, open_names, program_file
 from harness_eval.arena.isolate import RunPlace
 from harness_eval.arena.processes import (
     Identity,
@@ -144,6 +145,36 @@ def find_marked(
         tuple(table[pid] for pid in sorted(ours)),
         tuple(process for process in new if process.pid in suspected),
     )
+
+
+def programs_in(folder: Path, known: Table) -> tuple[Process, ...]:
+    """The processes of this user that began after `known` was written and whose own program file
+    lies in this folder. Only for a folder that the caller has made under a random name and has
+    filled itself: then nobody else starts a program from there, and this proves that it is ours.
+
+    macOS knows a file with two names by any of them. So a program that somebody has started under
+    its other name, outside of the folder, could look like one from inside: it proves nothing."""
+    me, table = os.getuid(), process_table()
+    new = {
+        pid: process
+        for pid, process in table.items()
+        if process.user == me and pid != os.getpid()
+        if pid not in known or not same_start(known[pid].started, process.started)
+    }
+    inside = f"{folder.resolve()}{os.sep}"
+    programs = {pid: program_file(processes.PROC, pid) for pid in new}
+    return tuple(
+        new[pid]
+        for pid, name in programs.items()
+        if name.startswith(inside) and _has_one_name(name)
+    )
+
+
+def _has_one_name(path: str) -> bool:
+    try:
+        return os.lstat(path).st_nlink == 1
+    except OSError:
+        return False
 
 
 def _sort(groups: list[Identity], mark: str) -> tuple[list[Process], list[Process]]:

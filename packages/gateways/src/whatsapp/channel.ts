@@ -12,7 +12,7 @@ import { type RunningChannel, startChannel } from "../core/channel.ts";
 import { isOwnEcho, REPLY_PREFIX } from "../core/echo.ts";
 import { GatewayError } from "../core/errors.ts";
 import { type AnswerRequest, Gateway, type GatewayEvent } from "../core/gateway.ts";
-import { messageKey } from "../core/inbound.ts";
+import { messageKey, waitingMessages } from "../core/inbound.ts";
 import { Lease } from "../core/lease.ts";
 import { ReplyLimit } from "../core/limits.ts";
 import type { MockTransport } from "../core/mock-transport.ts";
@@ -33,9 +33,10 @@ import {
 } from "../core/types.ts";
 import { OutboxWorker } from "../core/worker.ts";
 import { passAlerts } from "./alerts.ts";
-import { answerCommand } from "./answer.ts";
+import { answerCommand, type CallsPort, type ModelsPort, unknownText } from "./answer.ts";
+import { awayText } from "./away-answer.ts";
 import { briefingLines } from "./briefing.ts";
-import { type Command, commandOf } from "./commands.ts";
+import { type Command, commandOf, memoryCommandOf } from "./commands.ts";
 import { Decisions } from "./decisions.ts";
 import { canonicalId } from "./identity.ts";
 import { isForLater, Lane } from "./lane.ts";
@@ -53,6 +54,7 @@ import {
   reminderAnswer,
 } from "./reminders.ts";
 import type { ReviewPort } from "./review.ts";
+import { type ScreenPort, screenText } from "./screen.ts";
 import { answerSubscribe, isDestination, type SubscriptionLimits } from "./subscribe.ts";
 import { mimetypeOf, SoundCache, type VoiceWiring } from "./voice.ts";
 import { VoiceBook } from "./voice-book.ts";
@@ -77,9 +79,12 @@ const bothKeyOf = (textKey: string): string => `${textKey}/both`;
 export const OPTIONAL_PORTS = [
   "aliases",
   "bindings",
+  "calls",
   "memory",
+  "models",
   "projects",
   "review",
+  "screen",
   "subscriptions",
   "timezone",
   "voice",
@@ -123,12 +128,18 @@ export interface WhatsAppOptions {
   readonly answer: (request: AnswerRequest) => Promise<string>;
   readonly projects?: () => Promise<readonly ProjectEntry[]>;
   readonly bindings?: readonly Binding[];
+  /** The last call of each model in the last 24 hours, for the speeds of `/models`. Null while they are read. Without it no speed is told. */
+  readonly calls?: CallsPort["calls"];
+  /** The models that the owner has set up, for `/models` and `/status`. Without it only the profiles of the kernel are told. */
+  readonly models?: ModelsPort;
   /** The memory program, when one runs. Without it the memory commands say that they are not connected. */
   readonly memory?: MemoryPort;
   /** Voice notes (R2, R37): without it a voice note gets one sentence: voice is off. */
   readonly voice?: VoiceWiring;
   /** The changes that wait for the owner, as the program reads them (plan §13 function 3). Without it the changes are not shown here. */
   readonly review?: ReviewPort;
+  /** The picture of this program's own page for `/screenshot`. Without it, or without the owner's word at the computer, no picture is taken. */
+  readonly screen?: ScreenPort;
   /** The owner's time zone, by name, for reminders. Without it, the zone of this computer. */
   readonly timezone?: string;
   /** The alerts that the owner may subscribe to from the chat (R44). Without them `/subscribe` says that nothing is set up. */
@@ -477,19 +488,49 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
         language,
       );
     if (command.kind === "voice")
-      return voiceModeAnswer(message.chat_id, message.text ?? "", language);
+      return voiceModeAnswer(message.chat_id, `/voice ${command.mode}`, language);
+    if (command.kind === "unknown_slash") return unknownText(message.text ?? "", language);
+    if (command.kind === "away")
+      return awayText(kernel, language, command.on, {
+        key: messageKey(message),
+        said_ms: Date.parse(message.received_at),
+        now_ms: clock.now().getTime(),
+        zone: zoneName,
+      });
+    if (command.kind === "screenshot")
+      return screenText(
+        {
+          ...{ screen: options.screen, transport, channel: CHANNEL, ownerChat, note },
+          key: replyKey(`p${messageKey(message)}`),
+        },
+        language,
+      );
     if (command.kind !== "recall" && command.kind !== "remember")
-      return answerCommand(kernel, language, command);
-    // The memory of a chat is the memory of the project that the chat is bound to, or of the only project there is.
+      return answerCommand(
+        kernel,
+        language,
+        command,
+        undefined,
+        options.calls === undefined
+          ? undefined
+          : { calls: options.calls, nowMs: clock.now().getTime() },
+        options.models,
+      );
+    // The memory of a chat is the memory of the project that the chat is bound to, of the only project there is, or of the one named in front.
     const route = routeOf(
-      { ...message, text: "" },
+      { ...message, text: memoryCommandOf(message.text ?? "")?.tag ?? "" },
       await (options.projects ?? (async () => []))(),
       options.bindings ?? [],
     );
     const memory =
       options.memory === undefined
         ? undefined
-        : { port: options.memory, project: route.kind === "route" ? route.project_id : undefined };
+        : {
+            port: options.memory,
+            ...(route.kind === "route"
+              ? { project: route.project_id, names: [] }
+              : { project: undefined, names: route.names }),
+          };
     return answerCommand(kernel, language, command, memory);
   };
 
@@ -603,8 +644,15 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
         return true;
       }
     }
-    const command = commandOf(text);
-    if (command === undefined && !CODE_ALONE.test(text.toUpperCase())) return false;
+    const command = memoryCommandOf(text)?.command ?? commandOf(text);
+    if (command === undefined && !CODE_ALONE.test(text.toUpperCase())) {
+      const isOwners = message.chat_id === ownerChat && message.sender_id === ownerChat;
+      const hint = isOwners ? await decisions.hint(ownerChat, text, language) : undefined;
+      if (hint === undefined) return false;
+      takeSlot(message);
+      await replyTo(message, hint);
+      return true;
+    }
     takeSlot(message);
     await cards.run();
     const answer =
@@ -613,6 +661,26 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
         : await answerFor(message, keptMs, command, language);
     await replyTo(message, answer);
     return true;
+  };
+
+  /**
+   * Tells a new task that another message of its chat is still being worked on, and which question of the owner holds that one up. Only the first
+   * one that waits is told: the person knows it then for all that come after it. An answer never waits for this word: when the minute has many replies already, it is left out.
+   */
+  const tellOfTurn = async (message: InboundMessage): Promise<void> => {
+    const { chat_id, message_id: reply_to } = message;
+    const inWork = (await waitingMessages(kernel, CHANNEL, () => undefined)).filter(
+      (one) => one.message.chat_id === chat_id && one.message.message_id !== reply_to,
+    );
+    if (inWork.length !== 1 || !limit.takeSpare(CHANNEL)) return;
+    const language = languageOf(message.text ?? "");
+    const cards = chat_id === ownerChat ? await decisions.waiting(chat_id, language) : "";
+    const text = [
+      say("task_waits", language),
+      ...(cards === "" ? [] : [say("task_waits_for_you", language), cards]),
+    ].join("\n");
+    const key = replyKey(`w${messageKey(message)}`);
+    await replyOnce(kernel, { channel: CHANNEL, chat_id, reply_to, text, key }, TRAITS, clock);
   };
 
   /**
@@ -660,7 +728,9 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
       const heard = await answerVoice(message);
       return heard === undefined ? undefined : wrapped.passOn(heard);
     }
-    if (!(await answerCommandOf(message, keptMs))) await wrapped.passOn(message);
+    if (await answerCommandOf(message, keptMs)) return;
+    if (message.kind === "text") await tellOfTurn(message);
+    await wrapped.passOn(message);
   };
 
   const lane = new Lane({

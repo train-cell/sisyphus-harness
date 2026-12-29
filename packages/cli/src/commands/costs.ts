@@ -8,7 +8,7 @@ import { EXIT } from "../exit.ts";
 import { findRun, leaderOf, lessonTries } from "../runs.ts";
 import { type CostsTold, costsText } from "../show/costs.ts";
 import { runCostsText } from "../show/run-costs.ts";
-import { costsOfRun } from "../work/split.ts";
+import { costsOfRun, isUnpriced } from "../work/split.ts";
 import { setupOfRun } from "../work/story.ts";
 
 const PAGE = 100;
@@ -38,7 +38,8 @@ Why a task went as it did: ${BRAND.command} explain RUN`,
   },
 };
 
-const NOTHING: CostsTold = {
+/** What is known in a home that nobody has used: no task, and nothing to add up. */
+export const NOTHING: CostsTold = {
   since: null,
   report: costReport([], 0),
   isWhole: true,
@@ -46,6 +47,7 @@ const NOTHING: CostsTold = {
   at_most_tokens: 0,
   later_day: null,
   limits: [],
+  keys: [],
   adds: null,
 };
 
@@ -74,9 +76,18 @@ export async function costsOf(system: Pick<KernelClient, "call">): Promise<Costs
     at_most_tokens: month.uncertain_tokens,
     later_day: budget.later_month ?? budget.later_day,
     limits: budget.limits,
+    keys: severalOf(budget.keys),
     adds: setup?.adds ?? null,
   };
 }
+
+type KeyUses = MethodResults["guards.owner_budget"]["keys"];
+
+/** A provider with one key has nothing to tell apart. */
+const severalOf = (keys: KeyUses): KeyUses =>
+  [...Map.groupBy(keys, ({ provider_id }) => provider_id).values()]
+    .filter((all) => all.length > 1)
+    .flat();
 
 /** Less than any price, and more than the error of adding up. */
 const NOTHING_USD = 1e-9;
@@ -144,6 +155,7 @@ async function rowsOf(
       output: usage?.output_tokens ?? null,
       wallMs: wall_ms,
       usd: isHidden ? null : charged.cost_usd,
+      isUnpriced: !isHidden && isUnpriced({ decision, charged }),
     });
     const leader = await leaderOf(system, run);
     if (leader !== null) leaders.set(run.run_id, leader);

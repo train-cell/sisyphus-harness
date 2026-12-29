@@ -176,6 +176,11 @@ export async function student(
       response.end(JSON.stringify(about()));
       return;
     }
+    // A question that is no chat and has no body is a probe for another kind of server: this one has no such answer.
+    if (body === "") {
+      response.writeHead(404).end();
+      return;
+    }
     open += 1;
     state.atOnce = Math.max(state.atOnce, open);
     state.answers += 1;
@@ -203,7 +208,10 @@ export async function student(
     await new Promise((done) => setTimeout(done, 5));
     open -= 1;
   });
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  await new Promise<void>((done, fail) => {
+    server.once("error", fail);
+    server.listen(0, "127.0.0.1", done);
+  });
   return Object.assign(state, {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     close: async () => {

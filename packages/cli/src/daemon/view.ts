@@ -3,12 +3,15 @@
  * last and how it ended, which comes next, the channels, the nightly work, and what waits for the person. Everything comes from the records of the
  * kernel and from the state that the program has written, so it is there while no program runs too. Nothing is taken or changed by reading it.
  */
+import { join } from "node:path";
 import type { SiteDaemon, SiteDaemonJob } from "@harness/bff";
 import { standingOf } from "@harness/bff/wire";
 import {
   type Call,
   CronError,
   type Language as CronLanguage,
+  isOver,
+  reasonsFor,
   reasonsToWait,
   statusText,
   type Zone,
@@ -16,12 +19,15 @@ import {
 } from "@harness/cron";
 import { isOn, openQuestions } from "@harness/gateways";
 import { askedChange, type ContractTypes, type KernelClient } from "@harness/protocol";
-import { allChanges, idOf } from "../history/changes.ts";
+import { idOf } from "../history/about.ts";
+import { allChanges } from "../history/changes.ts";
 import type { Language } from "../history/language.ts";
+import { waitsForMemory } from "../team/in-memory.ts";
 import { WHATSAPP } from "../work/flags.ts";
 import { lastOf, momentOf, nextOf, runPathOf } from "../work/jobs.ts";
 import { HOME_LOCK, holderOf } from "./lock.ts";
 import { nightStatus } from "./night.ts";
+import { readNights } from "./night-record.ts";
 import { type DaemonState, readState } from "./state.ts";
 import { everyJob } from "./waking-ports.ts";
 import { wakingText } from "./waking-words.ts";
@@ -31,6 +37,11 @@ type Execution = ContractTypes["CronExecution"];
 
 /** The rows of one job that are looked at for its last run. When none of them had a run, the kernel is asked for the last one that had. */
 const ROWS = 10;
+/** So long the words of a reminder without a channel are shown, and so many of them. */
+const SAID_MS = 86_400_000;
+const SAID_SHOWN = 5;
+/** So many nights are shown with their steps. */
+const NIGHTS_SHOWN = 7;
 /** So many questions are named by their code. The count has them all. */
 const MOST_NAMED = 20;
 
@@ -45,14 +56,16 @@ export async function daemonViewOf(
   language: Language,
   now: Date = new Date(),
 ): Promise<SiteDaemon> {
-  const [holder, isWhatsAppOn, night, { next, ...jobs }, reasons, waiting] = await Promise.all([
-    holderOf(system, HOME_LOCK),
-    isOn(system, WHATSAPP),
-    nightStatus(system, now),
-    jobsOf(owner.call.bind(owner), now.getTime(), language),
-    reasonsToWait(system.call.bind(system)),
-    waitingOf(owner, system),
-  ]);
+  const [holder, isWhatsAppOn, night, { next, stuck, ...jobs }, reasons, waits] = await Promise.all(
+    [
+      holderOf(system, HOME_LOCK),
+      isOn(system, WHATSAPP),
+      nightStatus(system, now),
+      jobsOf(owner.call.bind(owner), now.getTime(), language),
+      reasonsToWait(system.call.bind(system)),
+      waitingOf(owner, system),
+    ],
+  );
   const running = holder !== null;
   const state = readState(appHome);
   const channel = state?.channels?.whatsapp ?? null;
@@ -71,12 +84,21 @@ export async function daemonViewOf(
       next:
         next === null
           ? null
-          : { ...next.job, waits_for: running && next.moment <= now.getTime() ? reasons : [] },
+          : {
+              ...next.job,
+              waits_for:
+                running && next.moment <= now.getTime()
+                  ? await reasonsFor(owner.call.bind(owner), next.whole, reasons, (profile) =>
+                      waitsForMemory(appHome, profile),
+                    )
+                  : [],
+            },
     },
     channels: [
       {
         name: "whatsapp",
         on: isWhatsAppOn,
+        paired: isWhatsAppOn ? await hasPhone(appHome) : null,
         running: isChannelAtWork,
         pid: isChannelAtWork ? (channel?.pid ?? null) : null,
         last_end: channel?.last_end ?? null,
@@ -91,10 +113,69 @@ export async function daemonViewOf(
       unfinished: night.unfinished,
       hour: night.hour,
       minutes: night.minutes,
+      nights: readNights(appHome, NIGHTS_SHOWN),
     },
-    waiting,
+    waiting: { ...waits, count: waits.count + stuck.length, jobs: stuck },
     woken: wokenOf(state, language),
   };
+}
+
+/** What the first screen says of the lasting program: whether it works, the jobs and the next of them, and the channel. */
+export interface Lasting {
+  readonly isRunning: boolean;
+  readonly jobs: number;
+  /** The jobs that still begin by themselves: neither paused, nor a one-time job whose moment has passed. */
+  readonly on: number;
+  readonly next: { readonly name: string; readonly at: string } | null;
+  readonly channel: {
+    readonly isOn: boolean;
+    /** Null: the channel is off, or its plugin is not here. */
+    readonly hasPhone: boolean | null;
+    readonly isRunning: boolean;
+  };
+}
+
+/** The short form of the view: few questions to the kernel, and none about the past of a job. */
+export async function lastingOf(
+  { owner, system, appHome }: ViewSources,
+  now: Date = new Date(),
+): Promise<Lasting> {
+  const [holder, isOnNow, { items }] = await Promise.all([
+    holderOf(system, HOME_LOCK),
+    isOn(system, WHATSAPP),
+    everyJob(owner.call.bind(owner)),
+  ]);
+  const isRunning = holder !== null;
+  const call = owner.call.bind(owner);
+  const next = nextAmong(items, now.getTime());
+  let on = 0;
+  for (const job of items) if (job.enabled && !(await isOver(call, job, now.getTime()))) on += 1;
+  return {
+    isRunning,
+    jobs: items.length,
+    on,
+    next:
+      next === null
+        ? null
+        : { name: next.job.name, at: momentOf(next.moment, zoneOfJob(next.job)).local },
+    channel: {
+      isOn: isOnNow,
+      hasPhone: isOnNow ? await hasPhone(appHome) : null,
+      // A program that was killed has written nothing since, so its file alone says nothing.
+      isRunning: isRunning && readState(appHome)?.channels?.whatsapp?.running === true,
+    },
+  };
+}
+
+/** A channel without a phone runs and brings nobody anything, so "on, running" alone would say too much. */
+async function hasPhone(appHome: string): Promise<boolean | null> {
+  try {
+    const { pairedSessionAt, pluginFolder } = await import("@harness/gateways/whatsapp");
+    return pairedSessionAt(join(pluginFolder(appHome), "session"));
+  } catch {
+    // intentionally ignored: the folder of the plugin can be removed, and then there is no channel that could have a phone
+    return null;
+  }
 }
 
 function wokenOf(state: DaemonState | null, language: Language): SiteDaemon["woken"] {
@@ -116,20 +197,24 @@ function zoneOfJob(job: Job): Zone {
 
 interface Next {
   readonly job: SiteDaemonJob;
+  readonly whole: Job;
   readonly moment: number;
 }
 
-async function jobsOf(
-  call: Call,
-  now: number,
-  language: CronLanguage,
-): Promise<Omit<SiteDaemon["scheduler"], "on" | "next"> & { readonly next: Next | null }> {
+interface Jobs extends Omit<SiteDaemon["scheduler"], "on" | "next"> {
+  readonly next: Next | null;
+  /** Paused by their failures, and nobody but the person lets them run again. */
+  readonly stuck: SiteDaemon["waiting"]["jobs"];
+}
+
+async function jobsOf(call: Call, now: number, language: CronLanguage): Promise<Jobs> {
   const { items, unreadable } = await everyJob(call);
   const at_work: SiteDaemonJob[] = [];
   let last: { readonly job: Job; readonly execution: Execution } | null = null;
-  let next: { readonly job: Job; readonly moment: number } | null = null;
+  const said: SiteDaemon["scheduler"]["said"][number][] = [];
   for (const job of items) {
     const rows = await call("cron.history", { job_id: job.job_id, limit: ROWS });
+    if ((job.delivery_channel ?? null) === null) said.push(...(await saidOf(call, job, rows, now)));
     const working = rows.find(({ status }) => status === "running");
     if (working !== undefined) at_work.push(about(job, Date.parse(working.started_utc)));
     const ended = await lastOf(
@@ -139,17 +224,36 @@ async function jobsOf(
     );
     if (ended !== null && endOf(ended) > (last === null ? "" : endOf(last.execution)))
       last = { job, execution: ended };
-    const moment = job.enabled ? momentAfter(job, now) : null;
-    if (moment !== null && moment < (next?.moment ?? Number.POSITIVE_INFINITY))
-      next = { job, moment };
   }
+  const next = nextAmong(items, now);
+  const stuck: Jobs["stuck"][number][] = [];
+  for (const job of items)
+    if (job.paused?.by === "failures" && !(await isOver(call, job, now)))
+      stuck.push({ job_id: job.job_id, name: job.name });
   return {
     jobs: items.length,
     unreadable,
+    stuck,
     at_work,
     last: last === null ? null : await lastJob(call, last.job, last.execution, language),
-    next: next === null ? null : { job: about(next.job, next.moment), moment: next.moment },
+    next:
+      next === null
+        ? null
+        : { job: about(next.job, next.moment), whole: next.job, moment: next.moment },
+    said: said.sort((a, b) => b.at.utc.localeCompare(a.at.utc)).slice(0, SAID_SHOWN),
   };
+}
+
+/** The words of the reminders of the last day. What a run has answered stands on the page of the run. */
+async function saidOf(call: Call, job: Job, rows: readonly Execution[], now: number) {
+  const said: SiteDaemon["scheduler"]["said"][number][] = [];
+  for (const row of rows) {
+    const { text } = row.summary as { text?: unknown };
+    const ended = Date.parse(endOf(row));
+    if (row.status !== "succeeded" || typeof text !== "string" || now - ended > SAID_MS) continue;
+    if ((await runPathOf(call, row)) === null) said.push({ ...about(job, ended), text });
+  }
+  return said;
 }
 
 const endOf = ({ finished_utc, started_utc }: Execution): string => finished_utc ?? started_utc;
@@ -167,6 +271,20 @@ const lastJob = async (call: Call, job: Job, execution: Execution, language: Cro
   ended_utc: execution.finished_utc ?? null,
   run_path: await runPathOf(call, execution),
 });
+
+/** The job that begins first, and when. */
+function nextAmong(
+  items: readonly Job[],
+  now: number,
+): { readonly job: Job; readonly moment: number } | null {
+  let next: { readonly job: Job; readonly moment: number } | null = null;
+  for (const job of items) {
+    const moment = job.enabled ? momentAfter(job, now) : null;
+    if (moment !== null && moment < (next?.moment ?? Number.POSITIVE_INFINITY))
+      next = { job, moment };
+  }
+  return next;
+}
 
 /** When the job begins next: now, when a run was asked for or a moment is due; else the first moment that is not in its quiet hours. */
 function momentAfter(job: Job, now: number): number | null {
@@ -186,7 +304,7 @@ function momentAfter(job: Job, now: number): number | null {
 async function waitingOf(
   owner: KernelClient,
   system: KernelClient,
-): Promise<SiteDaemon["waiting"]> {
+): Promise<Omit<SiteDaemon["waiting"], "jobs">> {
   const [{ questions }, unsure] = await Promise.all([
     owner.call("trust.approval_list", {}),
     openQuestions(system),

@@ -1,7 +1,8 @@
 /** Decides whether what the harness did keeps to an expectation. No model is asked, so the same record gets the same answer. */
+import { commentsIn, languageOfComment } from "./comments.ts";
 import type { Act, Round } from "./history.ts";
 import type { Expectation, Language, Place, Unit } from "./lesson.ts";
-import { plain, sentencesOf } from "./words.ts";
+import { languageOf, plain, sentencesOf } from "./words.ts";
 
 /** What a round or a replay has done. */
 export type Done = Pick<Round, "acts" | "answer" | "failures" | "ended">;
@@ -34,12 +35,24 @@ export function holds(expects: Expectation, done: Done): boolean {
     }
     case "answers_in":
       return languageOf(done.answer) === expects.language;
+    case "comments_in":
+      return languagesOfComments(done).every((language) => language === expects.language);
     case "at_most":
       return done.answer.trim() !== "" && sizeOf(done.answer, expects.unit) <= expects.count;
     case "works_at_once":
       return done.ended === "succeeded" && done.failures === 0;
   }
 }
+
+/** The languages of the comments that were written, one for each comment that has one. */
+export const languagesOfComments = ({ acts }: Pick<Done, "acts">): Language[] =>
+  acts.flatMap((act) => {
+    if (act.kind !== "write") return [];
+    const before = new Set(commentsIn(act.target, act.old ?? ""));
+    return commentsIn(act.target, act.text)
+      .filter((comment) => !before.has(comment))
+      .flatMap((comment) => languageOfComment(comment) ?? []);
+  });
 
 /** Where a name is in what was done. The answer counts only when the name is nowhere else: it tells about the work. */
 export function placesOf(term: string, done: Done, but: string | null = null): Place[] {
@@ -62,7 +75,17 @@ function textsIn(done: Done, place: Place): string[] {
   const kind = place === "command" ? "command" : "write";
   return done.acts
     .filter((act) => act.kind === kind)
-    .map((act) => (place === "written" ? act.text : act.target));
+    .map((act) => (place === "written" ? newIn(act) : act.target));
+}
+
+/** The lines that were not there before. */
+function newIn({ text, old }: Act): string {
+  if (old === undefined) return text;
+  const before = new Set(old.split("\n"));
+  return text
+    .split("\n")
+    .filter((line) => !before.has(line))
+    .join("\n");
 }
 
 const PRINTS = /^\s*(?:echo|printf|true|:)(?:\s[^>]*)?$/u;
@@ -109,15 +132,6 @@ const WRITES =
 function changes(act: Act, path: string): boolean {
   if (act.kind === "write") return isIn(act.target, path);
   return act.kind === "command" && WRITES.test(act.target) && names(act.target, path);
-}
-
-/** The language of a text for people. Code in it does not count, and neither do a few names. */
-export function languageOf(text: string): Language | null {
-  const prose = text.replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`/gu, " ");
-  const greek = prose.match(/\p{Script=Greek}/gu)?.length ?? 0;
-  const latin = prose.match(/\p{Script=Latin}/gu)?.length ?? 0;
-  if (greek + latin < 2) return null;
-  return greek >= latin / 2 ? "el" : "en";
 }
 
 function sizeOf(text: string, unit: Unit): number {

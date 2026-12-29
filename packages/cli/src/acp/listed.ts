@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { type AcpOptions, INVALID_PARAMS, type Listed } from "@harness/acp";
 import { RequestError } from "@harness/acp/protocol";
 import type { KernelClient } from "@harness/protocol";
-import { isRewind } from "../runs.ts";
+import { isNoTask } from "../runs.ts";
 import { scopeOf } from "../work/scope.ts";
 
 /** So many at once. */
@@ -16,11 +16,13 @@ export async function listed(
   system: KernelClient,
   { project_id, root }: { readonly project_id: string; readonly root: string },
   { folder, cursor }: Parameters<AcpOptions["list"]>[0],
+  /** Those that the person has taken out of every list (`sessions archive`). */
+  out: ReadonlySet<string>,
 ): ReturnType<AcpOptions["list"]> {
   const { sessions } = await system.call("ledger.session_list", { project_id, limit: MOST });
   const own = sessions.filter(
-    ({ surface, repo_root, status }) =>
-      surface === "acp" && repo_root === root && status !== "archived",
+    ({ surface, repo_root, status, session_id }) =>
+      surface === "acp" && repo_root === root && status !== "archived" && !out.has(session_id),
   );
   const after = own.findIndex(({ session_id }) => session_id === cursor);
   if (cursor !== null && after < 0)
@@ -46,7 +48,7 @@ async function wordsOf(
   root: string,
 ): Promise<Omit<Listed, "sessionId"> | null> {
   const page = await system.call("run.list", { session_id, limit: MOST });
-  const runs = page.runs.filter((one) => !isRewind(one));
+  const runs = page.runs.filter((one) => !isNoTask(one));
   const [last, first] = [runs[0], runs.at(-1)];
   if (last === undefined || first === undefined) return null;
   const { contract } = await system.call("run.get", { run_id: last.run_id });

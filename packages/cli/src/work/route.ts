@@ -35,8 +35,9 @@ import { whyAway } from "../models/ask-port.ts";
 import { isLoopback, MODELS_FILE, type ModelsFile } from "../models/settings.ts";
 import type { Caps } from "./budget.ts";
 import { projectTypeOf } from "./checks.ts";
-import { runProfile } from "./profile.ts";
+import { longestAnswerOf, runProfile } from "./profile.ts";
 import { chooseModel, type KnownModel, meet } from "./provider.ts";
+import { withoutMark } from "./reply.ts";
 import { readRules } from "./rules-file.ts";
 
 /** A change of the words with which every run begins makes the old counts of outcomes worthless. */
@@ -88,11 +89,15 @@ export interface Chosen extends Routed {
 export async function chooseForRun(wish: RouteWish): Promise<Chosen> {
   const { file, named, before, system } = wish;
   const usual = before?.model ?? file.default;
-  const { names, isList } = namesFor(wish, usual);
-  const hasChoice = names.length > 1;
+  const { names: wanted, isList } = namesFor(wish, usual);
+  const hasChoice = wanted.length > 1;
   // What the owner has said about the list holds also for a list with one model.
   const localOnly = wish.localOnly || (isList && file.routing?.local_only === true);
-  const models = await Promise.all(names.map((name) => meet(chooseModel(file, name), wish.signal)));
+  const models = await Promise.all(
+    wanted.map((name) => meet(chooseModel(file, name), wish.signal)),
+  );
+  // The person can have named a model by its second name. From here on it has only its own.
+  const names = models.map(({ name }) => name);
   const privacy = {
     local_only: localOnly || models.every((model) => model.isLocal),
     allowed_providers: [...new Set(models.map(({ provider }) => provider.id))],
@@ -168,9 +173,8 @@ export async function modelOfRun(system: KernelClient, run_id: string): Promise<
 
 /** What the person reads before the run begins: who does it and why, and what it may use at most, when that is not said beside it. */
 export function announced({ choice, model }: Chosen, limits: Caps | null): string {
-  const { estimate } = choice.selected.option;
-  const first = estimate?.cost_usd_high ?? null;
   const caps = limits ?? {};
+  const first = firstCost(choice.selected.option.estimate, model.info, caps);
   const most = [
     ...(caps.max_tokens === undefined ? [] : [`${caps.max_tokens.toLocaleString("en-US")} tokens`]),
     ...(caps.max_turns === undefined ? [] : [`${caps.max_turns} turns`]),
@@ -182,6 +186,21 @@ export function announced({ choice, model }: Chosen, limits: Caps | null): strin
   const cost =
     first === null || first === 0 ? "" : ` The first request can cost $${first.toFixed(4)}.`;
   return `${choice.reason}.${most.length === 0 ? "" : ` At most ${most.join(", ")}.`}${cost}`;
+}
+
+/**
+ * What the first request can cost at most. The choice counts an answer of the usual length. A model that takes an effort may write a longer
+ * one, as far as the money of the run goes: a request is made shorter before it costs more than that.
+ */
+function firstCost(
+  estimate: ContractTypes["UsageEstimate"] | undefined,
+  info: KnownModel["info"],
+  { max_cost_usd = Number.POSITIVE_INFINITY }: Caps,
+): number | null {
+  const usual = estimate?.cost_usd_high ?? null;
+  if (usual === null || info.price === null) return usual;
+  const longer = Math.max(0, longestAnswerOf(info) - (estimate?.output_tokens_high ?? 0));
+  return Math.min(max_cost_usd, usual + (longer * info.price.outputPerMtok) / 1_000_000);
 }
 
 interface Names {
@@ -213,10 +232,11 @@ async function errandFor(
   names: readonly string[],
   privacy: ContractTypes["PrivacyRule"],
 ): Promise<Errand> {
-  const { goal, changes, kind, places, caps, preference, before, named, root } = wish;
+  const { changes, kind, places, caps, preference, before, named, root } = wish;
+  const goal = withoutMark(wish.goal);
   if (kind !== undefined && !isTaskClass(kind))
     throw new UsageError(`--kind is ${TASK_CLASSES.join(", ")}, not "${kind}"`);
-  const words = Buffer.byteLength(goal) + wish.wordBytes;
+  const words = Buffer.byteLength(wish.goal) + wish.wordBytes;
   const held = before?.tokens ?? 0;
   const [only] = names;
   // The default model without a list is one that the person has chosen, as one that was named.

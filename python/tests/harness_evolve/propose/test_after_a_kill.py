@@ -173,3 +173,20 @@ def test_a_trial_whose_time_is_over_gives_its_money_back(desk: Desk) -> None:
     assert len(states) == 4
     # Only the trial that goes on holds something.
     assert held_tokens(desk) == (whole_comparison(30_000), 0)
+
+
+@pytest.mark.parametrize(("times", "when"), [(2, "after"), (3, "before")])
+def test_a_trial_that_was_left_while_it_was_ended_does_not_stand_in_the_way(
+    desk: Desk, times: int, when: str
+) -> None:
+    """The computer is busy, so the trial ends before it has begun, one run after the other."""
+    desk.work.lab.is_busy(True)
+    killed(desk, "run.cancel", when, times)
+    paused = desk.propose(a_case(CONTEXT_LOSS))
+    assert isinstance(paused, NoProposal), paused
+    assert paused.code == "rests", paused
+    desk.work.lab.is_busy(False)
+    made = desk.propose(a_case(CONTEXT_LOSS))
+    assert isinstance(made, Proposal), made
+    # Only the trial that goes on holds something.
+    assert held_tokens(desk) == (whole_comparison(30_000), 0)

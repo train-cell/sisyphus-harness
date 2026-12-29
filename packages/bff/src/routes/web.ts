@@ -11,10 +11,12 @@ import { type BodyLimits, bodyOf, commandIn, type Fields, numberIn } from "../bo
 import type { Cleaner } from "../clean.ts";
 import type { Commands } from "../commands.ts";
 import { ApiError, apiErrorOf, badRequest } from "../errors.ts";
-import { BODY_MS, LIMITS, type Limits } from "../limits.ts";
+import type { InTurn } from "../in-turn.ts";
+import { BODY_MS, LARGE_BODY_MS, LIMITS, type Limits } from "../limits.ts";
 import type { Metrics } from "../metrics.ts";
 import { reasonOf, stillPaired } from "../paired.ts";
 import type { Pairings } from "../pairing.ts";
+import { failureForPhone } from "../phone-view.ts";
 import type { Ports } from "../ports.ts";
 import { isSame, type KernelLine, type Session, type Sessions } from "../sessions.ts";
 import type { FollowRequest } from "../stream/follow.ts";
@@ -31,6 +33,8 @@ export interface Server {
   readonly cleaner: Cleaner;
   readonly sessions: Sessions;
   readonly commands: Commands;
+  /** Whoever turns away mode on here does it alone: a phone leaves a mode that is on as it is, and has to look first. */
+  readonly awayTurns: InTurn;
   readonly places: Places;
   /** The name of the cookie. It has the port in it, because browsers send a cookie to every port of a host. */
   readonly cookie: () => string;
@@ -43,6 +47,8 @@ export interface Server {
   readonly registered: Set<string>;
   /** The listener is the home-network one: it serves the mobile routes of the table, and no other route. */
   readonly home: boolean;
+  /** The address on the home network, once its listener is open. Null without one. */
+  readonly homeOrigin: () => string | null;
   /** Whether the cookie is for HTTPS only, which is the home-network listener. */
   readonly secure: boolean;
   readonly pairings: Pairings;
@@ -212,22 +218,38 @@ export function route(
   app.on(method, path, async (c) => {
     const session = admit(c, server, entry);
     server.limits.ask(session);
-    await stillPaired(server.sessions, session);
+    try {
+      await stillPaired(server.sessions, session);
+    } catch (error) {
+      throw await asShown(server, error, session.device !== null);
+    }
     wordsAreKnown(c, entry);
-    const input = await inputOf(c, entry, limitsOf(server, session));
+    const input = await inputOf(c, entry, limitsOf(server, session, entry));
     try {
       return checked(await handle(c, session, input), entry);
     } catch (error) {
-      throw await server.cleaner.failure(await reasonOf(server.sessions, session, error));
+      const reason = await reasonOf(server.sessions, session, error);
+      const clean = await server.cleaner.failure(reason);
+      throw session.device === null ? clean : failureForPhone(reason, clean);
     }
   });
 }
 
-/** The body limits of a session: a device sends less. */
-const limitsOf = (server: Server, session: Session): BodyLimits => ({
-  most: server.limits.bodyBytes(session),
-  ms: BODY_MS,
-});
+/**
+ * Our own refusals have our own words, and give the kernel no work. Any other is cleaned: that of a kernel that cannot start names a folder,
+ * and a phone gets none of its words.
+ */
+async function asShown(server: Server, error: unknown, isPhone: boolean): Promise<ApiError> {
+  if (error instanceof ApiError) return error;
+  const clean = await server.cleaner.failure(error);
+  return isPhone ? failureForPhone(error, clean) : clean;
+}
+
+/** The body limits of a session: a device sends less. A row with a larger body of its own also gets more time for it. */
+const limitsOf = (server: Server, session: Session, { bodyBytes }: Entry): BodyLimits =>
+  bodyBytes === undefined
+    ? { most: server.limits.bodyBytes(session), ms: BODY_MS }
+    : { most: bodyBytes, ms: LARGE_BODY_MS };
 
 /** A route that needs no session. The row says so, and it is the only kind that the page may reach without one. */
 export function openRoute(
@@ -253,8 +275,7 @@ export function openRoute(
     try {
       return checked(await handle(c, input), entry);
     } catch (error) {
-      // Our own refusals have our own words. Whoever has no session yet gives the kernel no work with them.
-      throw error instanceof ApiError ? error : await server.cleaner.failure(error);
+      throw await asShown(server, error, server.home);
     }
   });
 }

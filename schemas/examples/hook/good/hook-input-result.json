@@ -1,0 +1,17 @@
+{
+  "type": "HookInput",
+  "value": {
+    "event": "PostToolUse",
+    "session_id": "sess-7",
+    "tool_class": "shell",
+    "tool_name": "bash",
+    "arguments": {
+      "command": "make test"
+    },
+    "result": {
+      "ok": false,
+      "code": "ERR_COMMAND_FAILED",
+      "text": "Δύο δοκιμές απέτυχαν"
+    }
+  }
+}

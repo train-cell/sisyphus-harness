@@ -7,10 +7,16 @@ import {
   type WayChoice,
 } from "@harness/orchestrator";
 import type { ContractTypes, JsonValue, KernelClient } from "@harness/protocol";
+import type { NearLimit, TakenEffort } from "@harness/runtime";
+import type { StepOfRun } from "@harness/tools";
 import { UsageError } from "../errors.ts";
 import type { UsedPart } from "../parts/in-use.ts";
-import { isRewind } from "../runs.ts";
+import { isNoTask } from "../runs.ts";
+import { lastNear, nearIn } from "../show/near.ts";
+import { STEPS, stepsIn } from "../show/steps.ts";
 import type { Added } from "./adds.ts";
+import type { AnswerSchema } from "./answer-schema.ts";
+import type { SetOnce } from "./set-once.ts";
 
 type RunEvent = ContractTypes["RunEvent"];
 type Usage = ContractTypes["Usage"];
@@ -29,10 +35,14 @@ export interface Setup {
   readonly is_local: boolean;
   /** So many tokens the model reads at once. Null when nobody knows it, absent in the record of an older program. */
   readonly context_window?: number | null;
+  /** How much the model worked on each answer. In a run that leads others what the person has said. Absent when nothing was said about it. */
+  readonly effort?: TakenEffort;
   /** `provider/model` of whoever plans and reviews, in the record of a run that leads others. */
   readonly planner?: string;
   /** `provider/model` of whoever answers for the person, when it is another one. */
   readonly reviewer?: string;
+  /** `provider/model` that the run may ask for advice. */
+  readonly advisor?: string;
   /** Files whose words the model gets, below the project. The ones of the person have no path here. */
   readonly instructions: readonly string[];
   readonly own_instructions: number;
@@ -44,8 +54,26 @@ export interface Setup {
   readonly adds?: readonly Added[];
   /** The run had every switch off and nothing that was learned, whatever was stored (`--all-off`). */
   readonly all_off?: true;
+  /** No word with `@` named a file in this run (`--no-attachments`). `resume` keeps that, and it is not asked again. */
+  readonly no_attachments?: true;
+  /** Nothing before a change was kept in this run (`--no-snapshots`). `resume` keeps that. */
+  readonly no_snapshots?: true;
+  /** Servers that the person had switched off (`--without-server`, `/mcp off`), by their names. `resume` keeps that. */
+  readonly without_servers?: readonly string[];
+  /** The run read the parts of a folder of a trial (`--parts`). Only that folder can give them again, and no path of it is kept. */
+  readonly parts_trial?: true;
+  /** What was set for this run only (`--set`). `resume` keeps that. */
+  readonly set_once?: SetOnce;
+  /** What the last answer has to fit (`--schema`). `resume` keeps that. */
+  readonly answer_schema?: AnswerSchema;
+  /** The tool web was on for this run only (`--web`). `resume` keeps that. */
+  readonly web_now?: true;
   /** Nothing of the task was to leave this computer (`--local-only`). */
   readonly stays_home?: true;
+  /** A helper or the advisor on another computer could be asked a question. The conversation itself has not left this one by that. */
+  readonly asks_away?: true;
+  /** The helper of a file that did the task (`@NAME`). */
+  readonly as_helper?: string;
   /** The parts of the harness itself that the run worked with, each with its version. */
   readonly parts?: readonly UsedPart[];
 }
@@ -89,9 +117,11 @@ export interface Story {
   /** Questions to a person, as they were asked. */
   readonly questions: readonly string[];
   /** The entry of the session after which the run went on, and its turn. */
-  readonly follows: { readonly entry: string; readonly turn: number } | null;
+  readonly follows: { readonly entry: string | null; readonly turn: number } | null;
   /** The limit that stopped the run before a request, in the words of the kernel. */
   readonly limit: string | null;
+  /** Limits that came near, each with the last that the run has said about it. */
+  readonly near_limits: readonly NearLimit[];
   /** The run from which this one took the task over, and why. */
   readonly took_over: TookOver | null;
   /** How the task was worked on, when several agents did it, and why. */
@@ -100,6 +130,8 @@ export interface Story {
   readonly agents: readonly Agent[];
   /** What a program of somebody else did, when this run was one start of it. */
   readonly outside: Outside | null;
+  /** The list of steps that the model has kept, as it stood last. Empty without `tools.steps`. */
+  readonly steps: readonly StepOfRun[];
 }
 
 export interface Outside {
@@ -158,14 +190,16 @@ export async function storyOf(kernel: Pick<KernelClient, "call">, run_id: string
 
 /**
  * Whether what a conversation holds stays on this computer until the person names another place for it. A part that went to a program of
- * somebody else opened the way for that program only, and where the model of the task works says what was true for the rest.
+ * somebody else opened the way for that program only, and a question to a helper or to the advisor only for that question. Where the model of the
+ * task works says then what was true for the rest.
  */
 export function staysHere(
   { privacy }: Pick<ContractTypes["TaskContract"], "privacy">,
   { setup }: Pick<Story, "setup">,
 ): boolean {
   const { local_only, allowed_providers } = privacy;
-  return local_only || (allowed_providers.some(isOutside) && setup?.is_local === true);
+  const wasOpenedForOthers = allowed_providers.some(isOutside) || setup?.asks_away === true;
+  return local_only || (wasOpenedForOthers && setup?.is_local === true);
 }
 
 /** Why a run with `--local-only` has less than another one. */
@@ -211,7 +245,7 @@ export async function heldIn(
   if (story.way === null) return heldBy(story);
   // Who led the task asked no model, and neither did a rewind. The last one who worked in this conversation did.
   const { runs } = await kernel.call("run.list", { session_id, limit: 500 });
-  const last = runs.find((run) => !isRewind(run));
+  const last = runs.find((run) => !isNoTask(run));
   return last === undefined || last.run_id === run_id
     ? 0
     : heldBy(await storyOf(kernel, last.run_id));
@@ -227,9 +261,11 @@ function tell(events: readonly RunEvent[]): Story {
   let setup: Setup | null = null;
   let follows: Story["follows"] = null;
   let limit: string | null = null;
+  const near: NearLimit[] = [];
   let took_over: TookOver | null = null;
   let way: WayChoice | null = null;
   let outside: Outside | null = null;
+  let steps: readonly StepOfRun[] = [];
   let takeovers = 0;
   let repairs = 0;
   let isShortened = false;
@@ -301,7 +337,10 @@ function tell(events: readonly RunEvent[]): Story {
       reviews[payload.decision === "allow" ? "allowed" : "refused"] += 1;
       reviews.by.add(wordOf(payload.model));
     } else if (payload.phase === "no_budget") limit = wordOf(payload.limit) || null;
-    else if (payload.phase === "takeover")
+    else if (payload.phase === "near_limit") {
+      const one = nearIn(payload);
+      if (one !== null) near.push(one);
+    } else if (payload.phase === "takeover")
       took_over = {
         run_id: wordOf(payload.run_id),
         kind: wordOf(payload.kind),
@@ -312,6 +351,7 @@ function tell(events: readonly RunEvent[]): Story {
       if (change.change === "way") way = { way: change.way, by: change.by, why: change.why };
       else board.push(change);
     } else if (payload.phase === "external") outside = outsideAfter(outside, payload);
+    else if (payload.phase === STEPS) steps = stepsIn(payload) ?? steps;
     else if (payload.phase === "resumed") takeovers += 1;
     else if (payload.phase === "repair") repairs += 1;
   }
@@ -325,10 +365,12 @@ function tell(events: readonly RunEvent[]): Story {
     questions,
     follows,
     limit,
+    near_limits: lastNear(near),
     took_over,
     way,
     agents: agentsOn(board),
     outside,
+    steps,
   };
 }
 

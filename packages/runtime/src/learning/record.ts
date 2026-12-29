@@ -100,7 +100,10 @@ export async function roundsOf(
         ...refused,
         turn,
       });
-    } else if (payload.phase === "check" && payload.required === true) {
+    } else if (
+      payload.phase === "check" &&
+      (payload.required === true || payload.outcome === "failed")
+    ) {
       const ok = payload.outcome === "passed";
       if (ok) round.checked = true;
       else round.failures += 1;
@@ -125,7 +128,7 @@ function textOf({ content }: Message): string {
 
 const LOOKS: ReadonlySet<string> = new Set(["read", "search"]);
 
-function actOf(toolClass: string, values: Payload): Pick<Act, "kind" | "target" | "text"> {
+function actOf(toolClass: string, values: Payload): Pick<Act, "kind" | "target" | "text" | "old"> {
   if (typeof values.command === "string") {
     return { kind: "command", target: values.command, text: "" };
   }
@@ -133,14 +136,65 @@ function actOf(toolClass: string, values: Payload): Pick<Act, "kind" | "target" 
   const target = typeof path === "string" ? path : "";
   if (LOOKS.has(toolClass)) return { kind: "look", target, text: "" };
   const kind = target === "" ? "other" : "write";
-  return { kind, target, text: textsIn(rest as JsonValue).join("\n") };
+  const parts = partsOf(rest as JsonValue, OWN.has(toolClass) ? roleInOurs : roleInTheirs);
+  const [text, old] = [parts.text.join("\n"), parts.old.join("\n")];
+  return { kind, target, text, ...(old === "" ? {} : { old }) };
 }
 
-/** Every text in the arguments of a call, for example each part of an edit. */
-function textsIn(value: JsonValue): string[] {
-  if (typeof value === "string") return [value];
-  if (typeof value !== "object" || value === null) return [];
-  return Object.values(value).flatMap((item) => textsIn(item as JsonValue));
+/** What an argument is for: new text, text that was there, or a place in the file. */
+type Role = "new" | "old" | "place";
+type RoleOf = (name: string, isInList: boolean) => Role;
+
+/** The classes of our own tools that write. Every other tool belongs to somebody else, who names its arguments as they like. */
+const OWN: ReadonlySet<string> = new Set(["edit", "write"]);
+const PLACES: ReadonlySet<string> = new Set(["digest", "times"]);
+/** The places of one part of an edit. */
+const PLACES_OF_A_PART: ReadonlySet<string> = new Set([...PLACES, "from", "to", "after"]);
+
+/** `name` is the symbol that gets another name. */
+const roleInOurs: RoleOf = (name, isInList) => {
+  if (name === "old" || (name === "name" && !isInList)) return "old";
+  return (isInList ? PLACES_OF_A_PART : PLACES).has(name) ? "place" : "new";
+};
+
+/** `old_string`, `oldText`, `search`, `before`. Any other text counts as written, also after a name that is a place in our own tools. */
+const THEIR_OLD = /^(?:old|search|find|before)(?:[_-]?(?:string|str|text|content|code|lines?))?$/iu;
+const roleInTheirs: RoleOf = (name) => (THEIR_OLD.test(name) ? "old" : "new");
+
+/** Every text in the arguments of a call that it writes, for example each part of an edit, and every text that it finds there. */
+function partsOf(value: JsonValue, roleOf: RoleOf, isInList = false): Parts {
+  if (typeof value === "string") return { text: [value], old: [] };
+  if (typeof value !== "object" || value === null) return NOTHING;
+  const parts = Array.isArray(value)
+    ? value.map((item) => partsOf(item, roleOf, true))
+    : Object.entries(value).map(([name, item]) => {
+        const role = roleOf(name, isInList);
+        if (role === "place") return NOTHING;
+        if (typeof item === "string" && DIFFS.has(name) && IS_DIFF.test(item))
+          return changedBy(item);
+        const found = partsOf(item as JsonValue, roleOf, isInList);
+        return role === "old" ? { text: [], old: found.text } : found;
+      });
+  return { text: parts.flatMap(({ text }) => text), old: parts.flatMap(({ old }) => old) };
+}
+
+interface Parts {
+  readonly text: readonly string[];
+  readonly old: readonly string[];
+}
+const NOTHING: Parts = { text: [], old: [] };
+
+const DIFFS: ReadonlySet<string> = new Set(["patch", "diff"]);
+const IS_DIFF = /^(?:@@|\+\+\+ |\*\*\* )/mu;
+
+/** The lines that a patch adds, and those that it takes away. */
+function changedBy(patch: string): Parts {
+  const lines = patch.split("\n");
+  const after = (sign: string, head: string) =>
+    lines.flatMap((line) =>
+      line.startsWith(sign) && !line.startsWith(head) ? [line.slice(1)] : [],
+    );
+  return { text: after("+", "+++ "), old: after("-", "--- ") };
 }
 
 /** A run that was kept in memory. */

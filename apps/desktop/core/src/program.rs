@@ -1,4 +1,4 @@
-//! Which program the window starts: the word of the environment, the package file, then the install place of the home.
+//! Which program the window starts: the word of the environment, the package file, the install place of the home, then the formula of Homebrew.
 use harness_protocol::brand::COMMAND;
 use serde_json::Value;
 use std::ffi::OsString;
@@ -8,6 +8,9 @@ use std::path::{Path, PathBuf};
 
 /// The environment word for tests and developers.
 pub const ENV_NAME: &str = "HARNESS_PROGRAM";
+
+/// Where Homebrew lies: on Apple silicon, and on Intel.
+pub const HOMEBREW: [&str; 2] = ["/opt/homebrew", "/usr/local"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProgramError {
@@ -22,6 +25,8 @@ pub struct Sources {
     pub env: Option<OsString>,
     pub bundle_json: Option<PathBuf>,
     pub app_home: Option<PathBuf>,
+    /// The places where Homebrew may lie, the first one first.
+    pub homebrew: Vec<PathBuf>,
 }
 
 /// The first source that names a program decides, and a source that names a program that cannot be used is an error, never a fallback.
@@ -43,6 +48,14 @@ pub fn resolve(sources: &Sources) -> Result<PathBuf, ProgramError> {
             .join(COMMAND);
         if fs::symlink_metadata(&candidate).is_ok() {
             return usable(&candidate).map_err(ProgramError::InstalledUnusable);
+        }
+    }
+    for prefix in &sources.homebrew {
+        // The folder that Homebrew keeps for this formula. In `bin` beside it a program of somebody else could have the same name.
+        let formula = prefix.join("opt").join(COMMAND);
+        if fs::symlink_metadata(&formula).is_ok() {
+            return usable(&formula.join("bin").join(COMMAND))
+                .map_err(ProgramError::InstalledUnusable);
         }
     }
     Err(ProgramError::NoneFound)

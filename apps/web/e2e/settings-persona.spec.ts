@@ -52,6 +52,29 @@ test.describe("persona, in a fresh home", () => {
     );
   });
 
+  for (const [language, field, name, begins] of [
+    ["en", "Your persona", "Begin with a ready text", "Calm, direct and honest."],
+    ["el", "Η περσόνα σου", "Ξεκίνα από ένα έτοιμο κείμενο", "Ήρεμα, ευθέως και με ειλικρίνεια."],
+  ] as const)
+    test(`a ready text to begin with goes into the field and is saved by nobody but the person, ${language}`, async ({
+      page,
+      context,
+    }) => {
+      await prefers(context, { language });
+      await open(page);
+      await settled(page);
+      await page.getByRole("button", { name }).click();
+      await expect(page.getByLabel(field)).toHaveValue(new RegExp(`^${begins}`));
+      await expect(page.getByRole("button", { name })).toHaveCount(0);
+      // It fits, so it can be saved as it is.
+      const save = language === "en" ? "Save the persona" : "Αποθήκευσε την περσόνα";
+      await expect(page.getByRole("button", { name: save })).toBeVisible();
+      await isAccessible(page);
+      await page.reload();
+      await settled(page);
+      await expect(page.getByLabel(field)).toHaveValue("");
+    });
+
   test("a persona is saved, the version before is kept, and it can be gone back to", async ({
     page,
     context,

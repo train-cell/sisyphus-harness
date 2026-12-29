@@ -7,22 +7,28 @@ import { type ModelFacts, readFacts } from "@harness/router";
 import {
   type AdapterOptions,
   anthropicCompatible,
+  kernelBegun,
   kernelCarrier,
   kernelScale,
   type ModelInfo,
   openAiCompatible,
+  openAiResponses,
   type ProviderAdapter,
+  ProviderKeys,
   type RunGrant,
 } from "@harness/runtime";
-import { Interrupted, NotAvailable, UsageError } from "../errors.ts";
+import { Interrupted, NoModel, NotAvailable, UsageError } from "../errors.ts";
 import {
   findModel,
   isLoopback,
+  keysOf,
   MODELS_FILE,
   type ModelSettings,
   type ModelsFile,
+  namedIn,
   type ProviderSettings,
 } from "../models/settings.ts";
+import { count } from "../show/look.ts";
 
 /** What a model gets of which nobody has said how much it can read. Most local servers cut a longer request without a word. */
 const CAREFUL_WINDOW = 32_768;
@@ -40,12 +46,15 @@ export interface ChosenModel {
   readonly privacy: ContractTypes["PrivacyRule"];
   /** What the person should know before the run. */
   readonly notes: readonly string[];
+  /** What the owner could say about it once. A conversation that goes on has said it already. */
+  readonly hint: string | null;
 }
 
 export function chooseModel(file: ModelsFile, wanted: string | undefined): ChosenModel {
-  const name = wanted ?? file.default;
+  // A second name of a model is the model itself: the run keeps the name of the model, not the alias.
+  const name = wanted === undefined ? file.default : namedIn(file, wanted);
   if (name === null) {
-    throw new UsageError(
+    throw new NoModel(
       "no model is chosen yet. See which ones answer here with: models find, and choose one with: models use PROVIDER/MODEL",
     );
   }
@@ -92,8 +101,10 @@ function modelOf(
   const real = facts?.context_window ?? null;
   const window = Math.min(said ?? real ?? CAREFUL_WINDOW, real ?? Number.POSITIVE_INFINITY);
   const notes: string[] = [];
-  if (said === null && real === null)
-    notes.push(`nobody has said how much ${name} can read at once, so it gets ${window} tokens`);
+  const hint =
+    said === null && real === null
+      ? `nobody has said how much ${name} can read at once, so it gets ${count(window, "token")}. Whoever knows it says it once: ${BRAND.command} models add ${provider.id} ${model.id} --window N`
+      : null;
   if (said !== null && window < said)
     notes.push(`the server gives ${name} ${window} tokens and not ${said}, so it gets ${window}`);
   if (!isLocal)
@@ -101,14 +112,16 @@ function modelOf(
   if (isLoopback(new URL(provider.base_url)) && !isLocal && model.price === null)
     notes.push(`no price is known for ${name}, so its cost cannot be limited, only its tokens`);
   const privacy = { local_only: isLocal, allowed_providers: [provider.id] };
-  return { name, provider, info: infoOf(model, window), isLocal, privacy, notes };
+  return { name, provider, info: infoOf(model, window), isLocal, privacy, notes, hint };
 }
 
 function infoOf(model: ModelSettings, contextWindow: number): ModelInfo {
-  const { price } = model;
+  const { price, efforts, most_tokens_per_picture: picture } = model;
   return {
     id: model.id,
     contextWindow,
+    ...(picture === null ? {} : { mostTokensPerPicture: picture }),
+    ...(efforts === null ? {} : { efforts }),
     maxOutputTokens: Math.min(
       model.max_output_tokens ?? CAREFUL_OUTPUT,
       Math.floor(contextWindow / 2),
@@ -126,15 +139,43 @@ function infoOf(model: ModelSettings, contextWindow: number): ModelInfo {
   };
 }
 
-/** What is said before a run whose key nobody has stored. The kernel refuses its first request, and cannot say to the run why. */
-export async function keyMissing(
-  { name, provider: { secret } }: ChosenModel,
-  system: Pick<KernelClient, "call">,
-): Promise<string | null> {
-  if (secret === null || (await system.call("trust.secret_status", { name: secret })).is_set)
-    return null;
-  return `the key of ${name} is not stored yet, so nobody will answer: ${BRAND.command} key set ${secret}`;
+type Asked = Pick<KernelClient, "call">;
+
+/** What is said before a run of whose keys nobody has stored one, so that every request is refused. */
+export async function keyMissing(model: ChosenModel, system: Asked): Promise<string | null> {
+  const { provider, name } = model;
+  const missing = await missingKeys(provider, system);
+  if (missing.length === 0 || missing.length < keysOf(provider).length) return null;
+  const none =
+    missing.length === 1
+      ? `the key of ${name} is not stored yet`
+      : `none of the ${missing.length} keys of ${name} is stored yet`;
+  return `${none}, so nobody will answer: ${howToSet(missing)}`;
 }
+
+/** What is said before a run of its keys. Without some of several ones it works, and passes these over. */
+export async function keysNote(model: ChosenModel, system: Asked): Promise<string | null> {
+  const none = await keyMissing(model, system);
+  if (none !== null) return none;
+  const missing = await missingKeys(model.provider, system);
+  if (missing.length === 0) return null;
+  const are = missing.length === 1 ? "is not stored yet and is" : "are not stored yet and are";
+  return `${count(missing.length, "key")} of ${model.provider.id} ${are} passed over: ${howToSet(missing)}`;
+}
+
+/** The names of its keys that nobody has stored. */
+export async function missingKeys(
+  provider: ProviderSettings,
+  system: Asked,
+): Promise<readonly string[]> {
+  const missing: string[] = [];
+  for (const name of keysOf(provider))
+    if (!(await system.call("trust.secret_status", { name })).is_set) missing.push(name);
+  return missing;
+}
+
+export const howToSet = (names: readonly string[]): string =>
+  names.map((name) => `${BRAND.command} key set ${name}`).join(", ");
 
 /** Refuses a model that cannot be asked, before a run begins with it. */
 export function mustBeUsable({ name, provider, info }: ChosenModel): void {
@@ -155,12 +196,16 @@ export function adapterOf(
 ): ProviderAdapter {
   const isDirect = provider.secret === null && isLoopback(new URL(provider.base_url));
   const way = { ...run, providerId: provider.id };
+  const { keys } = provider;
   return adapterFor(
     provider,
     info,
     isDirect
-      ? { onSent: kernelScale({ ...way, modelId: info.id }) }
-      : { carrier: kernelCarrier(way) },
+      ? { onSent: kernelScale({ ...way, modelId: info.id }), onBegun: kernelBegun(way) }
+      : {
+          carrier: kernelCarrier(way),
+          ...(keys === undefined ? {} : { keys: new ProviderKeys(keys) }),
+        },
   );
 }
 
@@ -174,11 +219,12 @@ export function directAdapterOf(provider: ProviderSettings, info: ModelInfo): Pr
 function adapterFor(
   { id, base_url: baseUrl, dialect }: ProviderSettings,
   info: ModelInfo,
-  way: Pick<AdapterOptions, "carrier" | "onSent">,
+  way: Pick<AdapterOptions, "carrier" | "keys" | "onSent" | "onBegun">,
 ): ProviderAdapter {
   const options = {
     ...{ id, baseUrl, models: [info] },
     ...way,
   };
+  if (dialect === "openai-responses") return openAiResponses(options);
   return dialect === "openai" ? openAiCompatible(options) : anthropicCompatible(options);
 }

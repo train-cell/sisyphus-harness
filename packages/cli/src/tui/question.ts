@@ -1,5 +1,5 @@
 /** What a question says to the person: the exact effect, whole, with every hidden sign made visible (plan §6.2, H12, H13). */
-import type { ApprovalQuestion } from "@harness/protocol";
+import { type ApprovalQuestion, askedFiles } from "@harness/protocol";
 import type { Question } from "@harness/tools";
 import type { Row } from "../art/card.ts";
 import type { Language } from "../history/language.ts";
@@ -20,9 +20,16 @@ export interface Shown {
   rows(now: number, isClose: boolean): Row[];
   /** What it would change in a file. */
   readonly change: FileChange | null;
+  /** The other files of the same change. */
+  readonly others?: readonly FileChange[];
   /** The words of the call when there are no lines to show, or why there are none. */
   readonly text: string | null;
+  /** There is a third answer, and a row says what it means. */
+  readonly always?: true;
 }
+
+/** What a person says to a question. `always`: they want to see what a yes to all commands like this would be. */
+export type Said = boolean | "always" | null;
 
 export interface QuestionContext {
   /** Why the rules do not decide it alone. */
@@ -43,7 +50,7 @@ export function rowsOf({ approval }: ApprovalQuestion, context: QuestionContext)
   const commit = approval.base_revision?.slice(0, 12);
   const rows: Row[] = [
     command === undefined
-      ? { name: "what", text: approval.summary }
+      ? { name: "what", text: whatOf(approval) }
       : { name: "command", text: commandText(command) },
     folder === null ? { name: "where", text: approval.target } : { name: "folder", text: folder },
     ...(folder === null || approval.target === folder
@@ -64,6 +71,13 @@ export function rowsOf({ approval }: ApprovalQuestion, context: QuestionContext)
   ];
   if (context.isClose) rows.push(...recordOf(approval));
   return rows.map((row) => ({ ...row, text: everySign(row.text) }));
+}
+
+/** Of a change the files stand below with their lines, so their names are enough here. */
+function whatOf(approval: ApprovalQuestion["approval"]): string {
+  const asked = askedFiles(approval);
+  if (asked === null) return approval.summary;
+  return `${asked.tool} ${asked.files.map(({ path }) => path).join(", ")}`;
 }
 
 /** A job that a run proposes. It belongs to no run, and a yes here is a yes to the same words as in the terminal, whole. */
@@ -89,12 +103,15 @@ const recordOf = (approval: ApprovalQuestion["approval"]): Row[] => [
   { name: "id", text: approval.approval_id },
 ];
 
-/** A question that lives only in this program, for example about the change of a file. What would change is shown below it. */
+/** A question that lives only in this program, for example one of a hook. What would change in a file is shown below it. */
 export function rowsOfAsk(question: Question, scope: readonly string[]): Row[] {
   const { request, summary, reason, tool } = question;
   const paths = request !== null && "paths" in request ? (request.paths ?? []) : [];
+  const command = request !== null && "command" in request ? request.command : undefined;
   const rows: Row[] = [
     { name: "what", text: summary },
+    // The whole command, not only the beginning that the summary has.
+    ...(command === undefined ? [] : [{ name: "command", text: commandText(command) }]),
     ...(paths.length === 0 ? [] : [{ name: "where", text: paths.join(", ") }]),
     ...(request?.target === undefined ? [] : [{ name: "to", text: request.target }]),
     ...(request === null ? [] : [{ name: "rights", text: request.permission }]),

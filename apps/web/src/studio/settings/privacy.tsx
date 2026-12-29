@@ -4,7 +4,7 @@
  * things that are off in a new profile, the addresses of the model providers and the tool servers. It changes nothing: the switches are
  * on the overview page, and the key of a provider is named here, never shown.
  */
-import type { ModelsView, SiteNetwork, SiteToolServers } from "@harness/bff/wire";
+import type { ModelsView, SiteNetwork, SiteNetworkRow, SiteToolServers } from "@harness/bff/wire";
 import type { MethodResults } from "@harness/protocol";
 import { useRead } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
@@ -16,6 +16,9 @@ import { useSettingsWords } from "./words.ts";
 
 type Switches = MethodResults["guards.killswitch_status"];
 type AutoPromote = Switches["autopromote"];
+
+/** The row of the steps of a run that go to a collector of the person: the only one with an address of its own. */
+const COLLECTOR = "trace_export";
 
 export default function Privacy(_: PageProps) {
   const words = useSettingsWords();
@@ -31,6 +34,18 @@ export default function Privacy(_: PageProps) {
     return out.length === 0
       ? noneOut
       : someOut(out.map(({ id }) => names[id]?.title ?? id).join(", "));
+  };
+  const nowOf = ({ id, on_now, host, default: usual }: SiteNetworkRow): string => {
+    const { collector, defaults, no, yes } = words.privacy.network;
+    if (id === COLLECTOR) return host === null ? no : collector.eachTime;
+    if (on_now === null) return defaults[usual];
+    return on_now ? yes : no;
+  };
+  /** The server sends no part of an address that does not count, so the page says only that there is one. */
+  const addressOf = ({ host, on_now }: SiteNetworkRow): string => {
+    const { broken, none } = words.privacy.network.collector;
+    if (host !== null) return exposed(host);
+    return on_now === false ? none : broken;
   };
   return (
     <Page title={words.privacy.title} about={words.privacy.about}>
@@ -80,9 +95,13 @@ export default function Privacy(_: PageProps) {
                       <Fact name={words.privacy.providers.key}>
                         {one.key === null
                           ? words.privacy.providers.noKey
-                          : one.key.is_set
-                            ? words.privacy.providers.keySet(exposedName(one.key.name))
-                            : words.privacy.providers.keyNotSet(exposedName(one.key.name))}
+                          : [one.key, ...one.more_keys]
+                              .map(({ name, is_set }) =>
+                                is_set
+                                  ? words.privacy.providers.keySet(exposedName(name))
+                                  : words.privacy.providers.keyNotSet(exposedName(name)),
+                              )
+                              .join(" · ")}
                       </Fact>
                     </Facts>
                   </li>
@@ -141,13 +160,12 @@ export default function Privacy(_: PageProps) {
                         <Fact name={words.privacy.network.columns.fresh}>
                           {words.privacy.network.defaults[one.default]}
                         </Fact>
-                        <Fact name={words.privacy.network.onNow}>
-                          {one.on_now === null
-                            ? words.privacy.network.defaults[one.default]
-                            : one.on_now
-                              ? words.privacy.network.yes
-                              : words.privacy.network.no}
-                        </Fact>
+                        <Fact name={words.privacy.network.onNow}>{nowOf(one)}</Fact>
+                        {one.id === COLLECTOR && (
+                          <Fact name={words.privacy.network.collector.isSet}>
+                            <span className="break-all">{addressOf(one)}</span>
+                          </Fact>
+                        )}
                         {one.setting !== null && (
                           <Fact name={words.privacy.network.columns.setting}>
                             <span className="break-all">{exposedName(one.setting)}</span>

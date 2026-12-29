@@ -25,4 +25,12 @@ export const pages: readonly PageEntry[] = [
     most: 1,
     load: () => import("./waterfall.tsx"),
   },
+  {
+    path: "/history/analytics",
+    area: "history",
+    title: { en: "Analytics", el: "Αναλυτικά" },
+    sign: "history",
+    most: 1,
+    load: () => import("./analytics.tsx"),
+  },
 ];

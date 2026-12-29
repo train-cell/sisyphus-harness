@@ -255,6 +255,7 @@ def facts_for(trial: Trial, **changes: Any) -> Facts:
         artifact_id=trial.artifact_id,
         trust_ring="ring_2a",
         is_new=False,
+        is_core=False,
         candidate_sha256=trial.candidate_sha256,
         baseline_sha256=trial.baseline_sha256,
         ring0=(),

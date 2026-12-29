@@ -14,6 +14,17 @@ export function retryAfterMs(
   return Number.isNaN(date) ? null : Math.max(0, date - nowMs);
 }
 
+/**
+ * `x-should-retry: false`: asking again is of no use, also when a wait stands beside it (developers.openai.com/api/docs/guides/rate-limits and
+ * platform.claude.com/docs/en/api/errors, both read on 2026-12-28). The word `true` changes nothing here: it would let a run repeat what it
+ * does not repeat by itself.
+ */
+export const saysFinal = (headers: Readonly<Record<string, string>>): boolean =>
+  Object.entries(headers).some(
+    ([name, value]) =>
+      name.toLowerCase() === "x-should-retry" && value.trim().toLowerCase() === "false",
+  );
+
 /** A plain decimal number from zero up, also one that is absurdly large: that is a wait which nobody makes. `Number` alone would also read "", "0x10" and "Infinity". */
 function number(text: string | undefined): number | null {
   if (text === undefined || !/^\s*\d+(?:\.\d+)?\s*$/.test(text)) return null;

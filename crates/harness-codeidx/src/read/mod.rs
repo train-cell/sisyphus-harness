@@ -4,9 +4,10 @@
 //! No node is ever asked for its parent or its neighbours: the library looks for them from the top each time, so a long list would take
 //! as many steps as the square of its length. The walk knows them already (`Level`).
 
-mod python;
-mod rust;
-mod typescript;
+pub(crate) mod go;
+pub(crate) mod python;
+pub(crate) mod rust;
+pub(crate) mod typescript;
 
 use crate::facts::{Facts, GapKind, Import, Kind, Language, Symbol, Use, Via};
 use std::collections::HashSet;
@@ -48,30 +49,30 @@ pub(crate) struct Reader<'a> {
     /// The part that the present node plays in its parent.
     part: &'a str,
     scopes: Vec<Scope>,
+    /// Go: the name by which the present method calls the value to which it belongs.
+    own: &'a str,
     seen: HashSet<Use>,
     facts: Facts,
 }
 
 pub(crate) fn read(path: &str, language: Language, source: &str) -> Facts {
+    read_within(MOST_TIME, path, language, source)
+}
+
+fn read_within(most: Duration, path: &str, language: Language, source: &str) -> Facts {
     let mut parser = Parser::new();
-    let is_typed_only = path.ends_with(".ts") || path.ends_with(".mts") || path.ends_with(".cts");
-    let grammar = match language {
-        Language::Python => tree_sitter_python::LANGUAGE,
-        Language::Rust => tree_sitter_rust::LANGUAGE,
-        // `<T>x` is a cast in one of the two and a tag in the other one.
-        Language::TypeScript if is_typed_only => tree_sitter_typescript::LANGUAGE_TYPESCRIPT,
-        Language::TypeScript => tree_sitter_typescript::LANGUAGE_TSX,
-    };
-    let broken = |line| Facts {
-        gaps: vec![(GapKind::Syntax, line)],
+    let grammar = (language.rules().grammar)(path);
+    // Nothing of such a file is known, so it may have any name: more than a mistake in the grammar, beside which the rest is read.
+    let unread = || Facts {
+        gaps: vec![(GapKind::Unreadable, 0)],
         ..Facts::default()
     };
     if parser.set_language(&grammar.into()).is_err() {
-        return broken(0);
+        return unread();
     }
     let begun = Instant::now();
     let mut goes_on = |_: &ParseState| {
-        if begun.elapsed() < MOST_TIME {
+        if begun.elapsed() < most {
             ControlFlow::Continue(())
         } else {
             ControlFlow::Break(())
@@ -80,18 +81,20 @@ pub(crate) fn read(path: &str, language: Language, source: &str) -> Facts {
     let options = ParseOptions::new().progress_callback(&mut goes_on);
     let mut rest = |at: usize, _: Point| source.as_bytes().get(at..).unwrap_or_default();
     let Some(tree) = parser.parse_with_options(&mut rest, None, Some(options)) else {
-        return broken(0);
+        return unread();
     };
     walk(&tree, path, language, source)
 }
 
 fn walk<'a>(tree: &'a Tree, path: &'a str, language: Language, source: &'a str) -> Facts {
+    let enter = language.rules().enter;
     let mut reader = Reader {
         source,
         path,
         levels: vec![Level::below(None)],
         part: "",
         scopes: Vec::new(),
+        own: "",
         seen: HashSet::new(),
         facts: Facts::default(),
     };
@@ -106,12 +109,7 @@ fn walk<'a>(tree: &'a Tree, path: &'a str, language: Language, source: &'a str) 
         if is_deep && node.child_count() > 0 {
             reader.gap(GapKind::Syntax, node);
         }
-        let goes_in = node.is_named()
-            && match language {
-                Language::Python => python::enter(&mut reader, node),
-                Language::Rust => rust::enter(&mut reader, node),
-                Language::TypeScript => typescript::enter(&mut reader, node),
-            };
+        let goes_in = node.is_named() && enter(&mut reader, node);
         if goes_in && !is_deep && cursor.goto_first_child() {
             reader.levels.push(Level::below(Some(node)));
             continue;
@@ -165,12 +163,14 @@ impl<'a> Reader<'a> {
         node.child_by_field_name(name).map(|node| self.text(node))
     }
 
+    /// A node around the present one. 0 is its parent.
+    fn above(&self, steps: usize) -> Option<Node<'a>> {
+        self.levels.iter().rev().nth(steps)?.parent
+    }
+
     /// The kind of the node in which the present one stands.
     fn parent(&self) -> &'a str {
-        let level = self.levels.last();
-        level
-            .and_then(|level| level.parent)
-            .map_or("", |parent| parent.kind())
+        self.above(0).map_or("", |parent| parent.kind())
     }
 
     /// True for the name in `name(…)`. Whoever sees the call has kept it.
@@ -289,5 +289,22 @@ impl<'a> Reader<'a> {
 
     fn gap(&mut self, kind: GapKind, node: Node<'_>) {
         self.facts.gaps.push((kind, line_of(node)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MOST_TIME, read_within};
+    use crate::facts::{GapKind, Language};
+    use std::time::Duration;
+
+    #[test]
+    fn a_file_that_takes_too_long_is_unreadable_and_not_only_wrong_at_one_place() {
+        let source = "def helper():\n    return [1, 2, 3]\n\n".repeat(2_000);
+        let whole = read_within(MOST_TIME, "a.py", Language::Python, &source);
+        assert!(whole.gaps.is_empty() && !whole.symbols.is_empty());
+        let none = read_within(Duration::ZERO, "a.py", Language::Python, &source);
+        assert_eq!(none.gaps, [(GapKind::Unreadable, 0)]);
+        assert!(none.symbols.is_empty());
     }
 }

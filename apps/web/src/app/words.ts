@@ -60,12 +60,49 @@ export const useFrameWords = wordsOf(
         battery: "the battery is low",
         battery_unknown: "nobody knows how full the battery is",
         heat: "the computer is hot",
-      },
+        loaded_model: "another model is in the memory of the model server",
+        money: "the money of this month is used up",
+      } as Readonly<Record<string, string>>,
+      paused: (why: string) => `Evolution paused: ${why}`,
+      models: "Models",
+      noModels: "No model is set up yet.",
+      server: {
+        answers: "answers on this computer",
+        wants_key: "is on this computer and wants a key, so what it has in memory is not known",
+        does_not_answer: "does not answer",
+        not_asked: "not on this computer, so nobody asks it",
+      } as Readonly<Record<string, string>>,
+      requests: (open: number, waiting: number) =>
+        `${open} ${open === 1 ? "request" : "requests"} now, ${waiting} of them ${waiting === 1 ? "waits" : "wait"} for a first word`,
+      inMemory: "In memory",
+      lastCall: "Last call today",
+      nothingInMemory: "nothing is in memory",
+      loadedUnknown: "which one is loaded is not known",
+      until: (when: string) => `until ${when}`,
+      unmeasured: "not measured",
+      notMeasuredToday: "not measured today",
+      firstWord: (how: string) => `first word ${how}`,
+      perSecond: (n: string) => `${n} tokens a second`,
+      ago: (how: string) => `${how} ago`,
     },
     nowhere: {
       title: "There is no such page",
       about: "The address may have been cut, or it is from another version.",
       back: "Go to the first page",
+    },
+    link: {
+      opens: "Opening the conversation…",
+      damaged: {
+        title: "This link is damaged",
+        about:
+          "A link to a conversation ends with its ID and nothing more. Part of it may have been cut. Nothing was opened.",
+      },
+      unknown: {
+        title: "There is no such conversation here",
+        about:
+          "This computer has nothing with the ID of the link. It may be of another computer, or nothing was done in it yet.",
+      },
+      all: "See all conversations",
     },
     palette: {
       title: "Find or do",
@@ -140,12 +177,50 @@ export const useFrameWords = wordsOf(
         battery: "η μπαταρία είναι χαμηλά",
         battery_unknown: "δεν ξέρει κανείς πόση μπαταρία μένει",
         heat: "ο υπολογιστής έχει ζεσταθεί",
+        loaded_model: "στη μνήμη του διακομιστή των μοντέλων είναι άλλο μοντέλο",
+        money: "τα χρήματα του μήνα τελείωσαν",
       },
+      paused: (why) => `Η εξέλιξη σε παύση: ${why}`,
+      models: "Μοντέλα",
+      noModels: "Δεν έχει ρυθμιστεί ακόμη κανένα μοντέλο.",
+      server: {
+        answers: "απαντά σε αυτόν τον υπολογιστή",
+        wants_key:
+          "είναι σε αυτόν τον υπολογιστή και θέλει κλειδί, γι' αυτό δεν είναι γνωστό τι έχει στη μνήμη",
+        does_not_answer: "δεν απαντά",
+        not_asked: "δεν είναι σε αυτόν τον υπολογιστή, γι' αυτό δεν ρωτιέται",
+      },
+      requests: (open, waiting) =>
+        `${open} ${open === 1 ? "κλήση" : "κλήσεις"} τώρα, ${waiting} ${waiting === 1 ? "περιμένει" : "περιμένουν"} την πρώτη λέξη`,
+      inMemory: "Στη μνήμη",
+      lastCall: "Τελευταία κλήση σήμερα",
+      nothingInMemory: "τίποτα δεν είναι στη μνήμη",
+      loadedUnknown: "δεν είναι γνωστό ποιο είναι φορτωμένο",
+      until: (when) => `ως τις ${when}`,
+      unmeasured: "δεν έχει μετρηθεί",
+      notMeasuredToday: "δεν έχει μετρηθεί σήμερα",
+      firstWord: (how) => `πρώτη λέξη ${how}`,
+      perSecond: (n) => `${n} tokens το δευτερόλεπτο`,
+      ago: (how) => `πριν ${how}`,
     },
     nowhere: {
       title: "Δεν υπάρχει τέτοια σελίδα",
       about: "Ίσως κόπηκε η διεύθυνση, ή είναι από άλλη έκδοση.",
       back: "Πήγαινε στην πρώτη σελίδα",
+    },
+    link: {
+      opens: "Ανοίγει η συνομιλία…",
+      damaged: {
+        title: "Αυτός ο σύνδεσμος είναι χαλασμένος",
+        about:
+          "Ένας σύνδεσμος για συνομιλία τελειώνει με το ID της και τίποτα άλλο. Ίσως κόπηκε ένα κομμάτι του. Δεν άνοιξε τίποτα.",
+      },
+      unknown: {
+        title: "Δεν υπάρχει τέτοια συνομιλία εδώ",
+        about:
+          "Αυτός ο υπολογιστής δεν έχει τίποτα με το ID του συνδέσμου. Ίσως είναι άλλου υπολογιστή, ή δεν έγινε ακόμα τίποτα σε αυτήν.",
+      },
+      all: "Δες όλες τις συνομιλίες",
     },
     palette: {
       title: "Βρες ή κάνε κάτι",

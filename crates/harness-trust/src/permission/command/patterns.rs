@@ -13,8 +13,11 @@ use super::looks::{Answer, for_a_person};
 use super::{Judge, Touch};
 use crate::paths::{CheckedPath, ring0_names};
 use crate::permission::Decision;
+use crate::permission::engine::strictest;
 use crate::rules::command::{Part, Word};
+use crate::rules::{Pattern, RuleSet};
 use std::cell::LazyCell;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 /// So many names in folders are compared for the stars of a whole command. `**/*.{ts,tsx,js,css}` goes through a project four times. A file that is
@@ -31,6 +34,10 @@ impl Judge<'_> {
         if !word.text.contains(SIGNS) {
             return Ok(());
         }
+        self.unless(
+            word.masked && !word.fixed,
+            "quotes in a pattern hide which files it means; quote the whole word or nothing of it",
+        )?;
         let names = spelled(&word.text)
             .ok_or_else(|| self.person("it has more names in braces than anybody compares"))?;
         for name in names {
@@ -51,7 +58,7 @@ impl Judge<'_> {
                         self.is_over(),
                         "it took too long to look at the files that it means",
                     )?;
-                    let decision = self.look_at(part, &file.to_string_lossy(), Touch::Changes);
+                    let decision = self.look_at(part, self.written(&file)?, Touch::Changes);
                     unless_for_a_person(decision)?;
                 }
             }
@@ -59,18 +66,69 @@ impl Judge<'_> {
         Ok(())
     }
 
-    fn is_kept(&self, path: &Path) -> bool {
-        let kept = self.effects.kept.get_or_init(|| self.all_kept());
-        kept.iter().any(|(top, kept)| {
-            let below = path.strip_prefix(top).ok().and_then(Path::to_str);
-            below.is_some_and(|below| {
-                let below: Vec<Name> = below.split('/').map(Name::of).collect();
-                kept.iter().any(|kept| can_mean(&below, kept))
-            })
-        })
+    /// What is to say about a pattern in a command that only reads. Its letters may not spell a name that nobody may read (`.en?`), whether the
+    /// file is there or not, and each file that it means now is judged by its own name. What comes after this look is closed by the sandbox. A
+    /// pattern from the top of the disk is outside, also `/U*/…`: a name with the same letters would be no place at all.
+    pub(super) fn meant(&self, part: &Part, text: &str) -> Option<Decision> {
+        self.all_meant(part, text).unwrap_or_else(Some)
     }
 
+    fn all_meant(&self, part: &Part, text: &str) -> Result<Option<Decision>, Decision> {
+        let mut all = Vec::new();
+        // The first letter of the word is for the shell to say, so it can be a `-`.
+        let is_open = text.starts_with(SIGNS) || text.starts_with('-');
+        for place in self.places_of(part, text)? {
+            let found = self.found(&place)?;
+            let closed = self.effects.closed.get_or_init(|| self.all_closed());
+            self.unless(
+                is_one_of(closed, &found.path),
+                "a pattern in it can mean a file with keys; write the names of the files",
+            )?;
+            for file in self.there(&found)? {
+                self.unless(
+                    self.is_over(),
+                    "it took too long to look at the files that it means",
+                )?;
+                // `wc *` with a file `--files0-from=list`: the program reads that as an option, and no rule has looked at it.
+                let below = file.strip_prefix(self.engine.guard.root()).unwrap_or(&file);
+                let is_option = |name: &OsStr| name.as_encoded_bytes().starts_with(b"-");
+                self.unless(
+                    is_open && below.iter().any(is_option),
+                    "a file that it means has the name of an option; write ./ before the pattern",
+                )?;
+                all.extend(self.look_at(part, self.written(&file)?, Touch::Reads));
+            }
+        }
+        Ok(strictest(all.into_iter()))
+    }
+
+    /// The name of a file as text. One that is no text would be looked at under another name.
+    fn written<'a>(&self, file: &'a Path) -> Result<&'a str, Decision> {
+        file.to_str()
+            .ok_or_else(|| self.person("a file that it means has a name that is no text"))
+    }
+
+    fn is_kept(&self, path: &Path) -> bool {
+        is_one_of(self.effects.kept.get_or_init(|| self.all_kept()), path)
+    }
+
+    /// The names that nobody may read.
+    fn all_closed(&self) -> Kept {
+        vec![self.kept_by(|set| set.unreadable(true))]
+    }
+
+    /// Those, and the names that no command or only a person changes.
     fn all_kept(&self) -> Kept {
+        let of_the_rules =
+            self.kept_by(|set| [set.unwritable(false), set.unreadable(true)].concat());
+        let of_ring_0 = ring0_names(self.engine.guard.root()).into_iter();
+        std::iter::once(of_the_rules)
+            .chain(of_ring_0.map(|(top, names)| (top, split_all(&names))))
+            .collect()
+    }
+
+    /// The hidden places of the project, what git keeps for itself, and what the rules say.
+    fn kept_by(&self, of: impl Fn(&RuleSet) -> Vec<Pattern>) -> (PathBuf, Vec<Vec<Name>>) {
         let guard = &self.engine.guard;
         let hidden = guard.hidden_places().into_iter().filter_map(|place| {
             let below = place.strip_prefix(guard.root()).ok()?.to_str()?;
@@ -78,18 +136,11 @@ impl Judge<'_> {
         });
         let mut names: Vec<String> = hidden.chain(["**/.git/**".to_owned()]).collect();
         for set in &self.engine.rules {
-            let kept = [set.unwritable(false), set.unreadable(true)].concat();
-            names.extend(kept.into_iter().map(|(name, _)| name));
+            names.extend(of(set).into_iter().map(|(name, _)| name));
         }
         names.sort();
         names.dedup();
-        let split = |name: &String| name.split('/').map(Name::of).collect();
-        let read = |names: Vec<String>| names.iter().map(split).collect();
-        let of_the_rules = (guard.root().to_path_buf(), read(names));
-        let of_ring_0 = ring0_names(guard.root()).into_iter();
-        std::iter::once(of_the_rules)
-            .chain(of_ring_0.map(|(top, names)| (top, read(names))))
-            .collect()
+        (guard.root().to_path_buf(), split_all(&names))
     }
 
     /// The files that are there now and that this pattern means.
@@ -101,6 +152,11 @@ impl Judge<'_> {
             if name.is_deep {
                 is_deep = true;
             } else if is_deep || text.contains(SIGNS) {
+                // Many shells find `..` in each folder, and no list of a folder has it.
+                self.unless(
+                    text.starts_with('.') && name.fits(&Name::plain(".."))[0],
+                    "a pattern in it can mean the folder above",
+                )?;
                 places = self.listed(places, is_deep, text)?;
                 is_deep = false;
             } else {
@@ -116,8 +172,8 @@ impl Judge<'_> {
     }
 
     /// The files in these folders that a name means, and behind `**` also those in every folder below them. A place that is no folder has none, and
-    /// behind a link only the next names count, so that no circle of links is walked. A star at the beginning means no hidden file. No tool looks
-    /// for files in `node_modules`, and the plan of a review keeps it closed.
+    /// behind a link only the next names count, so that no circle of links is walked. A star at the beginning means no hidden file. In `node_modules`
+    /// only the next names count too: no tool looks through it, but for most shells `**` is one star.
     fn listed(
         &self,
         folders: Vec<PathBuf>,
@@ -138,11 +194,18 @@ impl Judge<'_> {
         let loose = LazyCell::new(|| name.loose());
         let mut found = Vec::new();
         let mut waiting: Vec<_> = folders.into_iter().map(|place| (place, is_deep)).collect();
+        let is_late = || {
+            self.unless(
+                self.is_over(),
+                "it took too long to look at the files that it means",
+            )
+        };
         while let Some((folder, is_deep)) = waiting.pop() {
             // To open a folder is work too, also when nothing is in it.
             count(1)?;
             for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
                 count(1)?;
+                is_late()?;
                 let other = entry.file_name().to_string_lossy().into_owned();
                 let is_hidden = other.starts_with('.');
                 let plain = Name::plain(&other);
@@ -152,17 +215,33 @@ impl Judge<'_> {
                     count(WORK_FOR_A_FILE)?;
                     found.push(entry.path());
                 }
-                if is_deep && !is_hidden && other != "node_modules" {
+                if is_deep && !is_hidden {
                     let kind = entry.file_type().ok();
                     let is_link = kind.is_some_and(|kind| kind.is_symlink());
                     if is_link || kind.is_some_and(|kind| kind.is_dir()) {
-                        waiting.push((entry.path(), !is_link));
+                        waiting.push((entry.path(), !is_link && other != "node_modules"));
                     }
                 }
             }
         }
         Ok(found)
     }
+}
+
+fn split_all(names: &[String]) -> Vec<Vec<Name>> {
+    let split = |name: &String| name.split('/').map(Name::of).collect();
+    names.iter().map(split).collect()
+}
+
+/// Whether the letters of this pattern can spell one of these names.
+fn is_one_of(kept: &Kept, path: &Path) -> bool {
+    kept.iter().any(|(top, kept)| {
+        let below = path.strip_prefix(top).ok().and_then(Path::to_str);
+        below.is_some_and(|below| {
+            let below: Vec<Name> = below.split('/').map(Name::of).collect();
+            kept.iter().any(|kept| can_mean(&below, kept))
+        })
+    })
 }
 
 fn unless_for_a_person(decision: Option<Decision>) -> Answer {

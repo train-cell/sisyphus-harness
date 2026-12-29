@@ -4,6 +4,7 @@
  */
 import type { TaskContract } from "@harness/runtime";
 import { ToolError } from "../errors.ts";
+import { partWithoutKeys, withoutKeys } from "../run/private-key.ts";
 import type { Outcome, Tool } from "../tool.ts";
 import {
   ASK_TIMEOUT_MS,
@@ -98,7 +99,8 @@ async function searched(
   const where = isHere ? { session: own } : { except_session: own, ...leaving(contract) };
   const wish = { project: project.project_id, query, limit: MOST_PLACES, ...where };
   const places = foundIn(await askMemory(desk, "search_sessions", wish, signal));
-  const lines = places.map((place) => ({ ...aboutOf(place), text: place.passage }));
+  // Before it is a line of JSON, because there the lines of a key would be one.
+  const lines = places.map((place) => ({ ...aboutOf(place), text: withoutKeys(place.passage) }));
   const nothing = isHere ? NOTHING_HERE : NOTHING;
   return {
     ok: true,
@@ -156,11 +158,15 @@ function windowOf({ link, text, start, is_cut }: Opened) {
   }
   const at = (letter: number) => `${whole}#${first + letter}-${first + letter + 1}`;
   return {
-    text: letters.slice(begin, end).join(""),
+    text: partWithoutKeys(text, lengthOf(letters, begin), lengthOf(letters, end)),
     ...(first + begin > 0 ? { before: at(begin) } : {}),
     ...(end < letters.length || (is_cut && end > 0) ? { after: at(end - 1) } : {}),
   };
 }
+
+/** Where a whole sign stands in the text as a program counts it. */
+const lengthOf = (letters: readonly string[], until: number): number =>
+  letters.slice(0, until).join("").length;
 
 const sizeOf = (letter: string): number => Buffer.byteLength(JSON.stringify(letter)) - 2;
 

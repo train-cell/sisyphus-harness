@@ -84,7 +84,9 @@ test("the search and the reading of a note work with the keyboard alone", async 
 }) => {
   await prefers(context, { language: "en" });
   await signIn(page, `${new URL(web.url).origin}/learn/memory`, await web.anotherCode());
+  // Whoever has signed in stands at the content, and not somewhere in the menu, which has more places than anybody wants to walk through.
   // Tab reaches the field and Enter sends the search; Tab then reaches the read button of the hit.
+  await expect(page.locator("#content")).toBeFocused();
   for (let at = 0; at < 20; at++) {
     if (
       await page
@@ -110,4 +112,18 @@ test("the search and the reading of a note work with the keyboard alone", async 
   await expect(page.getByRole("button", { name: "Read it: Θύρα του API" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("region", { name: "The note" })).toContainText("Θύρα του API");
+});
+
+test("the first stop of a page leads past the menu, to its content", async ({ page, context }) => {
+  await prefers(context, { language: "en" });
+  await signIn(page, `${new URL(web.url).origin}/learn/memory`, await web.anotherCode());
+  // Somebody who comes back has a session already: the browser begins at the top, and so does Tab.
+  await page.reload();
+  const field = page.getByRole("textbox", { name: "What to look for" });
+  await expect(field).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Go to the content" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#content")).toBeFocused();
+  await expect(page).toHaveURL(/\/learn\/memory$/);
 });

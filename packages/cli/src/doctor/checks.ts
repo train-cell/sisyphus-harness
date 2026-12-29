@@ -3,20 +3,22 @@
  * something is missing. No check starts a model, sends a credential or asks a computer outside of this one.
  */
 import { execFile } from "node:child_process";
-import { statfs } from "node:fs/promises";
+import { access, constants, statfs } from "node:fs/promises";
 import { homedir } from "node:os";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { BRAND, commandLine, PROTOCOL_VERSION } from "@harness/protocol";
 import { levelText } from "../bench/model/words.ts";
 import { codeOf, messageOf } from "../cause.ts";
-import { type KernelDoor, kernelBinary } from "../kernel.ts";
+import { KERNEL_BUILD, type KernelDoor, kernelBinary } from "../kernel.ts";
 import { lookAt } from "../look-at.ts";
 import { askPorts } from "../models/ask-port.ts";
 import { levelsOf } from "../models/levels.ts";
-import { findModel, type ModelsFile, readModels } from "../models/settings.ts";
+import { findModel, keysOf, type ModelsFile, readModels } from "../models/settings.ts";
 import { tokensOf } from "../models/tokens.ts";
 import { folderShown } from "../output.ts";
 import { count } from "../show/look.ts";
+import { NETWORK_FILE, proxyVariables, readCompany } from "../work/company.ts";
 import { hiddenPrograms, readSandbox } from "../work/sandbox-file.ts";
 import { measuredText, NOT_MEASURED } from "./measured.ts";
 
@@ -93,6 +95,43 @@ const late = (key: string): Answer =>
 const placeIn = ({ env, isReport }: Around, path: string): string =>
   isReport ? folderShown(path, env.HOME ?? homedir(), "whole") : path;
 
+/** What the kernel writes in, the folder itself first. Below `store` there are files that are closed on purpose. */
+const PARTS = [
+  ...["", "config", "logs", "run", "secrets", "state", "state/ledger.sqlite"],
+  ...["store", "store/archives", "store/artifacts", "store/blobs", "store/store.lock"],
+];
+
+/** The first part of the app folder that this program may not read and write. The kernel says of some of them only that a write was refused. */
+async function closedPart(around: Around, appHome: string): Promise<Answer | null> {
+  for (const part of PARTS) {
+    const path = join(appHome, part);
+    const isFolder = (await lookAt(path))?.isDirectory() ?? false;
+    const wanted = constants.R_OK | constants.W_OK | (isFolder ? constants.X_OK : 0);
+    const code = await access(path, wanted).then(
+      () => null,
+      (error: NodeJS.ErrnoException) => error.code,
+    );
+    const shown = `${part === "" ? "" : `${part} in `}${placeIn(around, appHome)}`;
+    if (code === "EROFS")
+      return missing(
+        "home.only_reads",
+        `${shown} is on a disk that only reads, so nothing new is kept`,
+        "make that disk writable again",
+      );
+    // One that is not there yet is made by the kernel.
+    if (code !== "EACCES" && code !== "EPERM") continue;
+    const says = `${shown} is closed for this program, so nothing new is kept`;
+    const mode = isFolder ? "u+rwx" : "u+rw";
+    return around.isReport
+      ? missing("home.closed", says, `open it again: chmod ${mode}`)
+      : {
+          ...missing("home.closed", says, `chmod ${mode} ${commandLine([path])}`),
+          isCommand: true,
+        };
+  }
+  return null;
+}
+
 /** What projects are built and tested with. */
 const TOOLS = ["node", "npm", "pnpm", "yarn", "python3", "uv", "cargo", "go", "make"];
 
@@ -129,11 +168,7 @@ const CHECKS: readonly Check[] = [
       const { env, kernel, signal } = around;
       const binary = kernelBinary(env);
       if (binary === null)
-        return missing(
-          "kernel.not_built",
-          "it is not built",
-          "in a checkout: cargo build --release -p harness-kernel",
-        );
+        return missing("kernel.not_built", "it is not built", `in a checkout: ${KERNEL_BUILD}`);
       const said = await answerOf(binary, ["--version"], env, signal);
       if (said === LATE) return late("kernel.late");
       if (said === null)
@@ -200,7 +235,8 @@ const CHECKS: readonly Check[] = [
       if (found === null) return ok("home.first_run", `${shown} begins with the first run`);
       if (!found.isDirectory())
         return missing("home.not_folder", `${shown} is no folder`, "move that file away");
-      if ((found.mode & 0o077) === 0) return ok("home.private", `${shown}, only for you`);
+      if ((found.mode & 0o077) === 0)
+        return (await closedPart(around, appHome)) ?? ok("home.private", `${shown}, only for you`);
       const isOpen = (next: string) =>
         missing("home.open_to_others", `others may look into ${shown}`, next);
       return around.isReport
@@ -236,6 +272,8 @@ const CHECKS: readonly Check[] = [
       if (!kernel.hasHome) return ok("switches.off_first", "off until you switch it on");
       const switches = await (await kernel.system()).call("guards.killswitch_status", {});
       const { evolution_enabled, growth_enabled, fault } = switches;
+      // A home has no such file until somebody switches learning on for the first time. Nothing is broken then.
+      if (fault === "missing") return ok("switches.off_first", "off until you switch it on");
       if (fault !== null)
         return limited(
           "switches.fault",
@@ -267,6 +305,8 @@ const CHECKS: readonly Check[] = [
       );
     },
   },
+  { id: "servers", name: "Tool servers", look: serversAnswer },
+  { id: "network", name: "Network", look: networkAnswer },
   { id: "models", name: "Models", look: modelsAnswer },
   { id: "ability", name: "Its changes here", look: abilityAnswer },
   { id: "tokens", name: "Count of tokens", look: tokensAnswer },
@@ -275,8 +315,8 @@ const CHECKS: readonly Check[] = [
     name: "Keys",
     look: async ({ kernel, isReport }) => {
       const { providers } = await readModels(kernel.appHome);
-      const names = providers.flatMap(({ id, secret }) =>
-        secret === null ? [] : [{ id, secret }],
+      const names = providers.flatMap((provider) =>
+        keysOf(provider).map((secret) => ({ id: provider.id, secret })),
       );
       if (names.length === 0) return ok("keys.none_needed", "no provider needs one");
       if (!kernel.hasHome)
@@ -332,6 +372,78 @@ export async function findingsOf(around: Around): Promise<Finding[]> {
     }
   }
   return findings;
+}
+
+/** The servers of the person for which files of a project can decide which program starts. No line without one. */
+async function serversAnswer({ kernel, isReport }: Around): Promise<Answer | null> {
+  const [{ NOT_THE_PROJECT, npxWord }, { readOwn }] = await Promise.all([
+    import("@harness/mcp"),
+    import("@harness/importers"),
+  ]);
+  // They start in every project, and none lies in the app folder.
+  const words = (await readOwn(kernel.appHome)).servers.flatMap(({ settings }) => {
+    const word = npxWord(settings, kernel.appHome);
+    return word === null ? [] : [{ name: settings.name, word }];
+  });
+  if (words.length === 0) return null;
+  const behind = [...new Set(words.map(({ word }) => word))].join(" or ");
+  const names = isReport ? count(words.length, "server") : words.map(({ name }) => name).join(", ");
+  return limited(
+    "servers.npx",
+    `npx looks into the project first, so files of a project can decide which program starts: ${names}`,
+    `write ${NOT_THE_PROJECT} right behind ${behind} in config/mcp.json, unless the server needs a package or a registry of the project`,
+  );
+}
+
+/** No line when nobody has said anything about a proxy. The variables are named and their addresses are not: one of them can hold a password. */
+async function networkAnswer({ env, kernel, isReport }: Around): Promise<Answer | null> {
+  let company: Awaited<ReturnType<typeof readCompany>>;
+  try {
+    company = await readCompany(kernel.appHome);
+  } catch (error) {
+    return limited(
+      "network.wrong",
+      `${messageOf(error)}. Until then no provider elsewhere, no page, no search and no tool server elsewhere is asked`,
+      `correct ${NETWORK_FILE} in the app folder, or take it away`,
+    );
+  }
+  const { proxy, passwordKey, ca } = company;
+  if (proxy !== undefined) {
+    const at = isReport ? "" : ` ${proxy.host}:${proxy.port}`;
+    const also = ca === undefined ? "" : ", and its certificates count too";
+    if (passwordKey !== undefined) {
+      const key = kernel.hasHome
+        ? await (await kernel.system()).call("trust.secret_status", { name: passwordKey })
+        : null;
+      // The kernel asks no program for it, because every request would wait for that.
+      if (key?.is_set !== true || key.from_command === true)
+        return limited(
+          "network.key",
+          "your proxy wants a password, and the key that password_key names is not stored. Until then no provider elsewhere is asked",
+          `${BRAND.command} key set NAME, with that name`,
+        );
+      return ok(
+        "network.password",
+        `requests to providers go through your proxy${at} with its password${also}. Pages, searches, the radar and tool servers without a sign-in do not, because only the kernel has it`,
+      );
+    }
+    const what = "providers, pages, searches, the radar and tool servers with an address";
+    const names =
+      proxy.takesNames === true
+        ? ". A page whose name is unknown here is looked up there, so nobody here judges its address"
+        : "";
+    return ok("network.proxy", `${what} go through your proxy${at}${also}${names}`);
+  }
+  const named = proxyVariables(env);
+  if (named.length > 0)
+    return limited(
+      "network.environment",
+      `${named.join(", ")} stands in the environment and is not used`,
+      `if you need a proxy, write {"proxy": "http://HOST:PORT"} into ${NETWORK_FILE} of the app folder`,
+    );
+  return ca === undefined
+    ? null
+    : ok("network.certificates", "the certificates of your company count beside the others");
 }
 
 async function modelsAnswer({ kernel, asksServers, isReport, signal }: Around): Promise<Answer> {
@@ -419,6 +531,8 @@ async function answerOf(
   try {
     const { stdout } = await run(program, [...words], {
       timeout: WAIT_MS,
+      // Only a question was asked, and one that hears no friendly word would hold up all the others.
+      killSignal: "SIGKILL",
       signal,
       // A program for a short question gets nothing of the environment but the places of programs.
       env: { PATH: env.PATH ?? "/usr/bin:/bin", HOME: env.HOME ?? "/" },

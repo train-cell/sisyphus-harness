@@ -1,7 +1,7 @@
 # Test kit (`@harness/testkit`)
 
 The test kit runs the harness without a real model, a real channel or the network. It is the tool
-that tests, evaluations and the demo use. Built in M0.3 (plan §11, §13, H14:P0). Its code is in
+that tests, evaluations and the demo use. Its code is in
 `packages/testkit/src/`, and its public exports are in `packages/testkit/src/index.ts`.
 
 Every run the kit makes is labelled **REPLAY, not a real model**. A passing replay proves that the
@@ -11,7 +11,7 @@ harness does what its script says. It says nothing about how well a model would 
 
 - `scripts/demo.sh [--json] [--blocked-network]`: plays the P0 story and prints the result. With
   `--blocked-network` the run is under a sandbox with no network except localhost.
-  Exit codes follow H12: 0 success, 1 a check or score is wrong or something tried to leave the
+  Exit codes follow H12 ([`exit.ts`](../../packages/cli/src/exit.ts)): 0 success, 1 a check or score is wrong or something tried to leave the
   machine, 2 a bad argument, 6 something is missing here (Node 26, git, the installed packages or
   the sandbox).
 - `scripts/check.sh --full`: runs the demo with `--blocked-network` as one of its steps.
@@ -21,6 +21,7 @@ harness does what its script says. It says nothing about how well a model would 
 A cassette is a JSON file that lists the turns an agent plays. `loadCassette(path)` reads it,
 refuses anything unknown, and returns the typed value. The format version must be `1`.
 
+<!-- check: parse -->
 ```json
 {
   "cassette_version": 1,
@@ -79,9 +80,10 @@ own adapters.
   pi-ai's. It honours abort. It really waits for each `delay_ms`, unless a test gives its own `sleep`.
   A failure is an error event, never a thrown exception.
 - `startReplayServer(cassette, { port? })` listens on `127.0.0.1` on a free port. It serves
-  `GET /v1/models`, `POST /v1/chat/completions` (OpenAI SSE, with usage) and `POST /v1/messages`
+  `GET /v1/models`, `POST /v1/chat/completions` (OpenAI SSE, with usage), `POST /v1/responses` (the events of
+  OpenAI's streaming events, as the tests assume them, with the items that a model keeps closed) and `POST /v1/messages`
   (Anthropic SSE). A request must ask for streaming. A cut stream is closed without a final event.
-  A 429 or 500 carries the status and a `Retry-After` header. A used-up cassette answers 400, because
+  A 429 or 500 carries the status and a `Retry-After` header ([source](../../packages/testkit/src/replay/server.ts)). A used-up cassette answers 400, because
   clients try a 5xx again.
 
 `adapters.test.ts` plays the same cassettes through both front ends, with Pi's real OpenAI and
@@ -109,6 +111,12 @@ and it fails the test that tried it, also when the test hid the error.
 
 Loopback and Unix sockets work. Both set `APP_GATEWAY_MODE=mock`. Planted attempts prove that a real
 run fails: `packages/testkit/test/suite-guard.test.ts` and `python/tests/egress/test_egress_guard.py`.
+
+**No test works in the home of the person.** `vitest.config.cts`, `apps/web/playwright.config.ts` and the root `conftest.py` name a home (`APP_HOME`)
+in which nobody can make a file. A program that a test starts without a word about its home ends with an error there. A test that wants
+a home makes one in a temporary folder and names it. A program that gets an environment of its own does not inherit that name and would ask the system for
+the home of the person, so in vitest a start of our program without a home in its environment is refused (`packages/testkit/src/egress/home.ts`),
+and the `cli` of the terminal's tests adds the name.
 
 | Who tries it | Seen by the guard |
 |---|---|
@@ -170,7 +178,7 @@ A fault point is a named place in a program. Nothing happens unless the environm
 **Protocol for any language** (Python and Rust are tested):
 
 1. Read `HARNESS_FAULT`. It is `name`, which fires at the first time, or `name:N`, which fires at
-   the N-th time (N from 1). Anything else is an error in the program.
+   the N-th time (N from 1, [source](../../packages/testkit/src/faults/fault-point.ts)). Anything else is an error in the program.
 2. When the point matches and the count is right, append one JSON line to the file named by
    `HARNESS_FAULT_MARKER`: `{"fault": "<name>", "count": N, "pid": <pid>}`.
 3. Send SIGKILL to yourself. It cannot be caught, so the program dies there.
@@ -249,7 +257,7 @@ shows that number.
 - Nothing here runs a real model, a real channel or a real project's data.
 - The guards see Node and Python only; the table above says exactly what.
 - The `--blocked-network` mode needs macOS `sandbox-exec`, or on Linux `bwrap --unshare-net` or
-  `unshare -rn` with `ip`. Where none works the demo exits 6 and says so. The Linux half was never run
+  `unshare -rn` with `ip`. Where none works the demo exits 6 ([source](../../packages/cli/src/exit.ts)) and says so. The Linux half was never run
   on Linux: its choice of program is tested with stand-ins only.
 - The probe of that mode asks `192.0.2.1`, an address that belongs to nobody (RFC 5737). Only the
   refusal that the named sandbox gives counts as blocked. A timeout does not.

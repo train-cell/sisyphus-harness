@@ -4,6 +4,7 @@
  *
  * The package `context` folds words too, but it is built on this one, so it cannot be used from here.
  */
+import type { Language } from "./lesson.ts";
 import { isSmall } from "./lexicon.ts";
 
 export interface Word {
@@ -169,4 +170,13 @@ function stems(text: string): Set<string> {
       )
       .map((word) => word.plain.slice(0, STEM)),
   );
+}
+
+/** The language of a text for people. Code in it does not count, and neither do a few names. */
+export function languageOf(text: string): Language | null {
+  const prose = text.replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`/gu, " ");
+  const greek = prose.match(/\p{Script=Greek}/gu)?.length ?? 0;
+  const latin = prose.match(/\p{Script=Latin}/gu)?.length ?? 0;
+  if (greek + latin < 2) return null;
+  return greek >= latin / 2 ? "el" : "en";
 }

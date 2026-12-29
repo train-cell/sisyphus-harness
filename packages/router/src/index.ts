@@ -29,6 +29,7 @@ export {
 export { chooseProfile, type Known, type ProfileChoice } from "./profiles/choose.ts";
 export { type ModelFacts, type ModelPlace, readFacts } from "./profiles/facts.ts";
 export { type ProfileFiles, profileIn, readProfiles } from "./profiles/files.ts";
+export { type LoadedModel, type LoadedOn, loadedOn } from "./profiles/loaded.ts";
 export { type ModelStamp, type SwapNotice, stampOf, swapNotice } from "./profiles/swap.ts";
 export {
   type FirstFailure,
@@ -59,7 +60,14 @@ export {
   relayText,
 } from "./routes/detour.ts";
 export { type Refusal, type RefusalCode, refusalsOf } from "./routes/eligible.ts";
-export { isTaskClass, kindOf, languageOf, riskOf, TASK_CLASSES } from "./routes/kind.ts";
+export {
+  isTaskClass,
+  kindOf,
+  languageOf,
+  ordersChange,
+  riskOf,
+  TASK_CLASSES,
+} from "./routes/kind.ts";
 export type { OutcomeRow, TrackRecord } from "./routes/outcomes.ts";
 export { EFFORTS, type Effort } from "./routes/preference.ts";
 export {
@@ -74,11 +82,4 @@ export {
   routeIdOf,
 } from "./routes/route.ts";
 export { defaultRules, type RouterRules, rulesIn } from "./routes/rules.ts";
-export {
-  type Compared,
-  type Sampled,
-  type ShadowLook,
-  sampleForTrial,
-  shadowOf,
-  shareInRealWork,
-} from "./routes/shadow.ts";
+export { type ShadowLook, shadowOf } from "./routes/shadow.ts";

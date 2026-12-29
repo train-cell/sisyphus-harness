@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -57,6 +57,26 @@ const tone = (): Uint8Array => {
     "import sys; sys.path.insert(0, 'python'); from tests.harness_voice.voice_support import tone; sys.stdout.buffer.write(tone())";
   return new Uint8Array(execFileSync(join(root, ".venv/bin/python"), ["-c", code], { cwd: root }));
 };
+
+describe("the program", () => {
+  it("leaves nothing beside its own code", async () => {
+    const own = mkdtempSync(join(tmpdir(), "voice-code-"));
+    folders.push(own);
+    cpSync(join(root, "python/harness_voice"), join(own, "harness_voice"), {
+      recursive: true,
+      filter: (path) => !path.endsWith("__pycache__"),
+    });
+    const python = join(root, ".venv/bin/python");
+    const paths = [own, join(root, "python")].join(delimiter);
+    const command = [python, "-m", "harness_voice", "--app-home", own] as const;
+    const voice = new Voice({
+      program: start(command, 20_000, { PYTHONPATH: paths }),
+      flags: flags("hear"),
+    });
+    expect(await voice.hear(tone(), true)).toMatchObject({ kind: "write", code: "ERR_VOICE_NONE" });
+    expect(readdirSync(join(own, "harness_voice"))).not.toContain("__pycache__");
+  });
+});
 
 describe("a voice note", () => {
   it("is asked for in writing while the flag is off, and no program starts", async () => {
@@ -168,6 +188,23 @@ describe("an answer", () => {
     );
     // A request that the program could not read gets its answer without a name, and at once.
     expect(await voice.reply("nameless", "audio", false)).toEqual({ text: "nameless", note: "no" });
+  });
+
+  it("is spoken for a page that asks for it, in the form that it plays, or the code says why not", async () => {
+    const voice = speaking();
+    const said = async (form?: "wav") => {
+      const answer = await voice.speak("ναι", form);
+      return answer.kind === "sound"
+        ? [answer.sound.form, Buffer.from(answer.sound.data).toString()]
+        : answer;
+    };
+    expect(await said()).toEqual(["ogg", "ναι"]);
+    expect(await said("wav")).toEqual(["wav", "ναι"]);
+    expect(await voice.speak("nameless")).toEqual({
+      ...{ kind: "text", code: "ERR_VOICE_REQUEST", note: "no" },
+    });
+    const off = new Voice({ program: start(["/nowhere/at/all"]), flags: flags("hear") });
+    expect(await off.speak("ναι")).toEqual({ kind: "text", code: "ERR_VOICE_OFF" });
   });
 
   it("says when another voice speaks than the one that was wanted first", async () => {

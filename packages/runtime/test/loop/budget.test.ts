@@ -292,7 +292,9 @@ describe("the size of a request", () => {
     const book = new Book(at, () => bodies.length);
     await at.run(adapter);
     const sent = bodies.map((body) => {
-      return Math.ceil(Buffer.byteLength(body) / 3) + JSON.parse(body).max_tokens;
+      // The limit of the answer is `max_tokens` in the chat forms and `max_output_tokens` at `/v1/responses`.
+      const { max_tokens, max_output_tokens } = JSON.parse(body);
+      return Math.ceil(Buffer.byteLength(body) / 3) + (max_tokens ?? max_output_tokens);
     });
     expect(sent).toHaveLength(2);
     expect(book.entries.map(({ wish }) => wish.tokensHigh)).toEqual(sent);

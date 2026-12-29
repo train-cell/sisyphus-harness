@@ -1,7 +1,7 @@
 # How the harness proposes a change of itself
 
 The engine in `python/harness_evolve` looks at the work that was done, finds what goes wrong again and again, and proposes one change
-for it (`docs/PLAN.md` §10.1, H10). This guide covers the first half: watching (M4.1) and proposing (M4.2). A proposal changes nothing.
+for it (`docs/PLAN.md` §10.1, H10). This guide covers the first half: watching and proposing. A proposal changes nothing.
 Whether it is better is decided later, by the arena and the gate (`docs/guides/PROMOTION.md`), and only then can it come into use.
 
 ## Switches
@@ -12,7 +12,7 @@ All are off in a new profile. While one is off, nothing of it is asked and nothi
 |---|---|
 | `evolve.observe` | to read codes and numbers of tasks that have ended. No word of a conversation, a prompt or a file |
 | `evolve.propose` | to try the examples of a weakness, and to propose a change |
-| `evolve.homeostasis` | to keep the 30-day accounts of the plugins, and to mark the ones that nobody uses, whenever `plugins review` is called |
+| `evolve.homeostasis` | to keep the 30-day accounts of the plugins, and to mark the ones that nobody uses, whenever `plugins review` is called, and each night. The skills have an account of their own, and the night looks at it too ([SKILLS.md](SKILLS.md#the-curator)) |
 | `evolve.radar` | to read the public release pages of six other agent programs once a day |
 
 The kill switch has two more, one for changes of what is there and one for new parts. When its file is damaged, both are off.
@@ -23,9 +23,13 @@ back (`sisyphus undo CHANGE`). After `sisyphus evolve off` no new conversation g
 
 ## Commands
 
+<!-- check: reason a pattern with placeholders in angle brackets; the real arguments are in the help of the module -->
 ```bash
-python -m harness_evolve <command> --app-home <folder>
+.venv/bin/python -m harness_evolve <command> --app-home <folder>
 ```
+
+You type this in the folder of the checkout; [INSTALL.md](INSTALL.md#what-an-installed-program-does-not-change) has the line for an installed
+program. `<folder>` is the home of the harness, `~/.sisyphus` when you have named no other. Its kernel has to run, and `sisyphus evolve` starts it.
 
 | Command | What it does |
 |---|---|
@@ -34,15 +38,19 @@ python -m harness_evolve <command> --app-home <folder>
 | `rank` | the cases in the order of their turn, with what a change would save and cost |
 | `reproduce --case C --arm FILE` | tries the examples of a case in the arena |
 | `propose --case C --arm FILE` | shows the case again, and proposes one change for it |
-| `learned` | proposes the lessons that you have taught with your corrections and that wait. No command of the program collects corrections yet, so it finds none |
+| `learned` | proposes the lessons that you have taught with your corrections and that wait. They are collected while `sisyphus learn on` is set, and the command `learn` calls this step for you |
 | `radar` | reads the release pages that are due today, and keeps idea cards of their news |
 | `ideas [--lang el]` | shows the idea cards |
 | `no-idea --idea I --reason TEXT` | closes a card with your reason, so that it does not come again |
-| `grow --writer FILE [WORDS]` | makes a new tool for something that is missing (below). A person types `sisyphus grow` |
+| `grow [WORDS]` | makes a new tool for something that is missing (below). A person types `sisyphus grow` |
 | `prove --candidate C --arm FILE` | tries a proposed change and says what the gate has decided (`docs/guides/PROMOTION.md`) |
 | `flags --arm FILE` | tries which switches of the program help one model, and proposes them together (below) |
 | `rollout` | takes every accepted change the next step that is due (`docs/guides/PROMOTION.md`) |
 | `drift --arm FILE` | compares all live versions with the last good state when that is due |
+
+**What runs by itself, and what does not.** While the lasting program runs (`sisyphus daemon start`, [AWAY.md](AWAY.md#nightly-work)), it does `observe`,
+`learned`, `rollout`, the look at the plugins and `radar` once a night, each only when its switch is on. At the end of the night it does `propose` and `prove` for one
+change (below), and a person can begin both at any time.
 
 Every answer is JSON, and `flags --text` writes for a person. A command that was stopped goes on where it was when it is started again.
 
@@ -66,7 +74,7 @@ time, and the way back. The kernel compares the two versions itself, so the cont
   itself, stays a claim of the engine, and you see it there.
 - **The simplest thing goes first:** a setting, then a rule, then a skill. Fixed rules write the change. A model is asked only when
   they have nothing left, and only when it was measured (`bench model`) and has at least level 1. Its exact name stands in the proposal.
-  Nobody can prove which version of a model has answered, so the weakest one that was measured in the last 30 days counts.
+  Nobody can prove which version of a model has answered, so the weakest one that was measured in the last 30 days ([source](../../policy/ability.json)) counts.
 - **A model that writes is asked once** for a trial. Its answer is kept until the trial has an end, so a stop loses nothing that was
   paid for. When the program was stopped before the answer came, the most that it can have used is charged, and the trial is over.
 - **What you have taught stays yours.** The part of a skill with your corrections is not shown to a model that writes, and its
@@ -82,9 +90,10 @@ The answer has a code and a sentence.
 | `learning_off`, `proposals_off` | the switch that this kind of lesson needs is off: `learning.corrections` for what you have said, `evolve.propose` for a skill from a hard task |
 | `check_input`, `explain` | a file or a right was missing. That is explained to the person, and nothing is changed for it |
 | `grow`, `learn` | a new part would help (`grow`, below), or a new skill |
+| `measure` | in two tasks of 30 days a model read the whole of a long output again and again, because its short form (`context.output_filters`) hid what it needed. No text cures that. The sentence of the night names the form and the command that switches the short forms off for this model, and [the search for switches](#which-switches-help-a-model) can measure it |
 | `not_shown` | the weakness did not show again on the examples, so it is only watched |
 | `waits` | the change would cost more than it saves in 30 days. The missing number is named |
-| `rests` | three trials for one case, one trial of a part in 24 hours, the trials of the day are used up, a month has cost more than it saved, or too many changes failed one after the other |
+| `rests` | three trials for one case, one trial of a part in 24 hours (what you have taught does not wait for the next day), the trials of the day are used up, a month has cost more than it saved, or too many changes failed one after the other |
 | `queued` | the whole comparison does not fit into the budget of today, so nothing of it was begun |
 | `busy` | somebody else holds the part at this moment, or a change of it waits for a decision |
 | `held` | a part with lessons of yours was changed by hand, so it is left alone |
@@ -97,16 +106,98 @@ The answer has a code and a sentence.
 The limits stand in `config/limits.json` under `trials`: `max_per_cluster`, `cooldown_hours`, `max_per_day` and `max_days`. A comparison with a model
 whose price nobody knows does not fit into a limit of money. A model on this computer costs none.
 
-## A new tool for what is missing
+## What the harness tries at night
 
+<!-- check: help it switches parts on, and starts a program that stays -->
 ```bash
-sisyphus grow --writer FILE                    # for the tool that was missing most often
-sisyphus grow --writer FILE count the lines    # for what you need, in your own words
+sisyphus evolve on      # once: the switches `evolve.observe` and `evolve.propose`, and the one for new parts
+sisyphus daemon start   # the lasting program does the rest, each night
 ```
 
-`/grow` on the screen is the same command. It needs the switches `evolve.observe` and `evolve.propose`, and the one for new parts
-(`sisyphus evolve on` sets them). `FILE` says which model writes the tool; `sisyphus grow --help` shows what stands in it. The model must have
-shown before that it can do large changes (`bench model`, level 2). There is no model that is taken by itself yet.
+Nobody types a case or a candidate. At the end of the nightly work ([AWAY.md](AWAY.md)) the engine does the next right thing for **one** change, as
+far as it goes:
+
+1. a proof that was stopped goes on, with every attempt that it has already;
+2. else a proposal that waits is proven, the oldest first, wherever it comes from: a change of a part, a tool that `grow` has made, or a tool pack
+   that you have brought (`plugin add`). One that cannot be tried keeps no other one back: nothing is set aside for its trial, its time is over, or
+   the switches of the tools are off. The night names the reason;
+3. else the first case of the ranking for which a change is known is shown once more, with every part that is in use now. One change for it is
+   proposed, and it is proven.
+
+One night brings one new change at most, and two nights at once are not possible in one home. While a change for a weakness is on its way, also when it
+waits for your yes, no second one is tried for the same weakness. The limits of the section above stay as they are.
+
+**With what it works.** The arm is this harness with the model in which the weakness was seen, with your switches, and in a home of its own for
+each attempt. The critic is another model that was measured (`bench model`, level 1 or more). When there is no other one, the same model
+judges, and the night says so. When none was measured, nothing begins.
+
+**A model that costs money** or is not on this computer is never asked at night. For that there is a yes of its own with an amount:
+`sisyphus flags set trust.night_dollars 20` is for 30 days ([`night.py`](../../python/harness_evolve/night/night.py)) and for all changes together. Only you can set it, and the whole trial has to fit into what is left
+of it before it begins, together with what showing the weakness has cost and with what its critic may cost. A critic that costs money gets a twentieth
+of the amount for each question, two questions at most for one proof in a night, and counts with all of that, also when the model that works is free.
+`config/limits.json` has to allow it too. When nobody knows what a trial would cost, or what a night of the last month has cost (its record does not
+read, or a step of it was cut off), nothing that costs money begins, and the night names the file. A record that does not read is never written over:
+it stays beside the new one as `<day>.damaged-<number>.json`. A record that somebody has deleted cannot be seen, so its dollars are not counted.
+
+**A server that wants a key.** Each attempt has an empty home and a kernel of its own. The key gets there only through the keychain of macOS, with a
+release build of the kernel (`docs/guides/ARENA.md`, "The key"). Where it does not, the model is left out with that reason before any attempt.
+
+**You need not wait for the night.** `evolve prove CHANGE` does the same for one change, now: the same engine, models and limits. It shows
+what is set aside for the trial and asks you. Then it says how many attempts it has made, and Ctrl-C stops it. Nothing is lost: the same command goes on where it
+was, and so does the next night. A month that did not pay does not hold it back, because you have asked for it. `evolve` and `evolve show CHANGE` say of
+each open change whether something is set aside for its trial. One that has nothing cannot be tried by anybody, so take it back (`undo CHANGE`).
+
+**What has to be there** is asked first, and what is missing is one sentence: the switch, a model that answers, a measured critic, the
+generator of the unseen tasks (it comes with the program), 5 GB on the disk ([`night.py`](../../python/harness_evolve/night/night.py)), no pause after a month that did not pay, no brake after changes
+that failed one after the other. In that pause only what you have asked for goes on (`evolve go-on CASE`), and while the brake holds nothing does
+(`evolve release all`). The private and the sealed tasks are made in your own home, new ones for each batch.
+
+**What comes of it.** Nothing of it is in use while automatic promotion is off, and it is off until you switch it on. What the gate has
+accepted waits for your yes (`evolve show`, `evolve approve`). `daemon status` and `history --nights` say what was tried, how long it took and what it used.
+The record is `$APP_HOME/evals/nights/<day>.json`. It has codes, numbers and one sentence, and no word of a conversation.
+
+You go first: a run of yours stops the proof within seconds, and it goes on at a later look. So does a server of the model that goes away: the attempt
+that it leaves in the middle is made again and counts against nobody. When a server is there and answers only with errors, the proof stops after three
+such attempts in a row, and each later look tries one more. These few stay in the numbers as attempts that failed. A version that cannot be read is an
+error of the attempt too, and never a task that was done without it.
+
+Your no counts in the middle too. `evolve off`, or fewer dollars in `trust.night_dollars`, ends the proof within seconds, and nothing else is begun.
+
+A night belongs to the day on which it begins, also after midnight, and the hour that comes twice in October makes no second one.
+
+The lasting program starts two commands for it, and you can do the same:
+
+<!-- check: reason a pattern with placeholders in angle brackets; it needs a home with a kernel that runs -->
+```bash
+.venv/bin/python -m harness_evolve night --app-home <folder> --night 2026-12-27 --look          # is there anything to do? asks no model
+.venv/bin/python -m harness_evolve night --app-home <folder> --night 2026-12-27 --hands FILE    # does it
+```
+
+`FILE` has `hands`, one for each model: `model`, `arm` (`docs/guides/ARENA.md`, with `{part}`), `server` (`host` and `port`, or null), `critic`
+(`command`, `model` and `most_usd`, the most that one question to it may cost, or null when it is free) and `prices`; and `without`, why there are not
+more of them. `packages/cli/src/daemon/night-hands.ts` makes it from your settings.
+
+## A new tool for what is missing
+
+<!-- check: help it needs a measured model that writes the tool, and asks it -->
+```bash
+sisyphus grow                            # for the tool that was missing most often
+sisyphus grow count the lines            # for what you need, in your own words
+sisyphus grow --model here/large count   # another model than the one that you work with
+```
+
+`/grow` on the screen is the same command, and the page "What was missing" of the Studio (`/learn/gaps`) has a field and a button for it, with
+the steps and a stop. It needs the switches `evolve.observe` and `evolve.propose`, and the one for new parts (`sisyphus evolve on` sets
+them). The model that you work with writes the tool. It must have shown before that it can do large changes (`bench model`, level 2). It gets
+the wish and our rules, no tool and nothing of your project, and 30,000 tokens for one answer ([source](../../python/harness_evolve/grow/grow.py)). A model that costs money or is not on this computer
+needs `--yes`, and `--max-cost` sets the most that one answer may cost. On the page such a model is refused, with the command for the terminal.
+A model of your own server that has a price of zero needs none. An answer that was cut off or is empty makes no tool, and the reason is said. Whoever
+stops the work, on the page or with Ctrl-C, stops the question to the model too.
+With `--writer FILE` a program of your own asks the model; `sisyphus grow --help` shows what stands in that file.
+
+The local API has one route of this that answers unavailable, `POST /api/v1/evolve/grow`: a growth needs the program of the model that writes the
+tool, and a page may not name a program for this computer to start. `GET /api/v1/evolve/candidates/:id/bundle` gives what the engine has found
+out about an accepted change of the program (its `REPORT.md`), and whether that still holds. The page of the change shows both. The table in [API.md](API.md) says so for each route.
 
 1. **What opens it.** The same tool was missing in two independent tasks of the last 30 days, or you ask for it. When you have done the same
    work three times by hand and no tool is missing, a skill is enough for that, and the command says so.
@@ -120,17 +211,20 @@ shown before that it can do large changes (`bench model`, level 2). There is no 
 4. **What the model writes, and what it does not.** It writes the program, the description of the tools and the cases. The manifest, the rights
    and the limits are ours: one right, to run its own file in the sandbox, without a network and without files. An answer that does not fit
    is refused and never repaired.
-5. **The cases.** At least twelve inputs with their right answers, and at least ten different wrong ones with at least five kinds of mistakes. Ours are
-   added to them, and the model does not see them before: for each tool a missing argument, a wrong type, a text that is too long, a member
+5. **The cases.** At least twelve inputs with their right answers, and at least ten different wrong ones with at least five kinds of mistakes. A wrong
+   input that says its code itself does not count, because a program can repeat it without looking. Ours are added to them, and the model does not see them before: for each tool a missing argument, a wrong type, a text that is too long, a member
    that nobody knows, another tool, a name with a Greek letter that looks the same, and others. The kernel runs all of them in the sandbox.
 6. **What you get** is a change that waits, and it says in words what the tool may do, what it costs and that the same model wrote its
    examples. It is not in use. The trial (`prove`) makes a task of each of the first twelve right cases, and the old version has no tool for
    them. When they go right without it too, the tool is not needed and is rejected. The trial compares everything else as well, and then you
-   decide (`docs/guides/PROMOTION.md`). Nothing begins that trial by itself yet.
+   decide (`docs/guides/PROMOTION.md`). The night begins that trial like every other one ("What the harness tries at night"), or you do:
+   `evolve prove CHANGE`. A run has the tools of a pack only with the switches `tools.grown` and `tools.deferral` on, so with one of them off no
+   trial begins, and the night says which one.
 
 The model has written the right cases together with the tool. They show that the tool does what the model says, and not that this is what
 you meant, so read them before you say yes. When you stop the command, nothing is lost: the same command goes on where it was. The model is
-asked a second time only when its answer was not there yet. A tool that has failed can be tried again after 24 hours, three times in all.
+asked a second time only when its answer was not there yet. A tool that has failed can be tried again after 24 hours, three times in all
+([source](../../python/harness_evolve/grow/words.py)).
 
 What you have typed goes to the model and is written down nowhere: the contract only says that you have asked for a tool.
 
@@ -138,8 +232,9 @@ What you have typed goes to the model and is written down nowhere: the contract 
 
 What helps one model can hurt another one, so switches belong to a model. `flags` finds out which ones help, by trying:
 
+<!-- check: reason a pattern with placeholders and a file name; the real arguments are in the help of the module -->
 ```bash
-python -m harness_evolve flags --app-home <folder> --arm FILE --text --report-only
+.venv/bin/python -m harness_evolve flags --app-home <folder> --arm FILE --text --report-only
 ```
 
 The arm is a program that does one task with `--parts {part}`, as for `prove` (`docs/guides/PROMOTION.md`). Its `model_id` is the exact
@@ -154,7 +249,7 @@ name of the model. The tasks are the open ones of `evals/dev`, or those of `--su
    does now, so what is proposed is exactly what was measured.
 
 In every comparison the first set runs twice, and all of them take turns. A difference counts only when it is larger than the one
-between runs of the same set, and a saving below 5 % does not count. This is a search on a few tasks and no proof. A better set becomes one proposed
+between runs of the same set, and a saving below 5 % does not count ([source](../../python/harness_evolve/flaglab/compared.py)). This is a search on a few tasks and no proof. A better set becomes one proposed
 change, and the gate tries it on hundreds of tasks that nobody has seen, like every other change.
 
 | Word | Meaning |
@@ -167,13 +262,13 @@ change, and the gate tries it on hundreds of tasks that nobody has seen, like ev
 | no room in the budget | it was not tried |
 | you have decided | there is a row of yours for exactly this model. Nobody tries another setting, and nobody tries a switch that needs one which you have switched off |
 
-**The budget** is `--tokens` (10 million), `--minutes` (480), and `--dollars`, which a model that costs money needs. It is set aside in the kernel before the first
+**The budget** is `--tokens` (10 million), `--minutes` (480), and `--dollars`, which a model that costs money needs ([source](../../python/harness_evolve/__main__.py)). It is set aside in the kernel before the first
 run, together with the comparison that the gate will need; with `--report-only` nothing is proposed, and only the search is set
 aside. A comparison begins only when all of it fits, and there has to be room for the ones that must come after it: for one switch that is nine times
 all tasks, three times each, after the first measurement. Before each attempt the lab asks again: none begins that could go over the tokens or the money.
 Only the time can end a little later, because an attempt that has begun is not cut off. An attempt that was killed counts as the largest that a
 task may use, also in money. When nobody knows the price of a paid model, the search ends after three attempts (`ERR_PRICE`). A trial like this one takes its turn like the others: one a day for a model, none while a month has cost
-more than it saved, and none while the computer has other work. With 14 switches the first comparison alone is 16 times all tasks, three times each.
+more than it saved, and none while the computer has other work. With 16 switches the first comparison alone is 18 times all tasks, three times each.
 `--only a,b` tries fewer of them.
 
 **What it finds** stands in a part of its own, `flags.for-…`, and never in your settings. Your own word for this model goes before it, and it
@@ -205,18 +300,20 @@ learned (`docs/PLAN.md` §11.5, H6):
 
 1. **What is kept:** one row for each request in the table `token_pairs`: the model with its version and quantization, the guess for five
    kinds of text (Greek, English, code, mixed, tools), the limit of that guess, the number of the provider, the window, and the time. No text,
-   no digest of one, and no name of a run or a conversation. A model keeps its newest 500 rows. A request with a picture, one that was cut
+   no digest of one, and no name of a run or a conversation. A model keeps its newest 500 rows ([source](../../crates/harness-ledger/src/token_pairs.rs)). A request with a picture, one that was cut
    off, and one whose number cannot be true leave none.
 2. **What is learned:** a factor for each kind of text, from 0.25 to 4. Three of four rows make the factors and the fourth judges them. They
    count only with at least 40 different requests on at least 8 different days (or 200 requests), when the error on the judging rows is below 2 % and
-   smaller than before, and when none of those rows is above the new limit.
-3. **When it ends:** when the newest 40 requests do not fit any more, for example because another tokenizer stands behind the same name, or
+   smaller than before, and when none of those rows is above the new limit
+   ([source](../../crates/harness-tokenizer/src/growth/mod.rs)).
+3. **When it ends:** when the newest 40 requests do not fit any more ([source](../../crates/harness-tokenizer/src/growth/mod.rs)), for example because another tokenizer stands behind the same name, or
    when the provider refuses a request that would have had room. Then the plain guess counts again at once, and learning begins anew.
 4. **What it is used for:** only for the question how full the window is. What a request may cost and what is reserved for it stay the limits
    for the worst case, and nothing that was learned makes them smaller.
 
 It is off until you switch it on. The flag lab does not try it: each of its tasks begins in an empty home, so there is nothing to learn from.
 
+<!-- check: help the second names a model of yours -->
 ```bash
 sisyphus models tokens                                       # what was learned, and whether it would have helped
 sisyphus flags set tokenizer.calibrated on --model MODEL     # count with it from the next run on
@@ -224,7 +321,7 @@ sisyphus flags set tokenizer.calibrated on --model MODEL     # count with it fro
 
 `models tokens` also says how often in the last 30 days the plain guess was in the way: it was wrong by more than 10 % in a request that filled
 more than 80 % of the window, a request was refused as too long, or a conversation was made shorter although more than 10 % less was in the
-window than the guess said. When that is above zero and the switch is off, `doctor` says it in one line. Nothing is switched on by it.
+window than the guess said. When that is above zero and the switch is off, `doctor` says it in one line ([source](../../crates/harness-tokenizer/src/growth/worth.rs)). Nothing is switched on by it.
 
 How good it is depends on what the rows have shown. In our tests the error was 1.5 percent on texts like the ones before. When another project
 began, with texts like none before, its first requests were counted worse, and after 1 to 40 of them the correction ended and the plain
@@ -238,9 +335,9 @@ limit and no promise.
 ## What it costs
 
 Dollars, tokens and minutes of a person stand side by side. They are never added and never converted, and what nobody knows is
-"unknown" and not zero. Correctness and safety go first and need no payback. Everything else has to save more in 30 days than the
+"unknown" and not zero. Correctness and safety go first and need no payback. Everything else has to save more in 30 days ([source](../../crates/harness-ledger/src/evolution/economics.rs)) than the
 trial, the review and the upkeep cost. A whole trial has about 2,200 attempts, and all of them are set aside before the first one. What
-nobody has tried after 14 days (`max_days`) makes room for the next change, and may be proposed again. None of the cases that the engine finds
+nobody has tried after 14 days (`max_days`, [the default](../../crates/harness-guards/src/limits.rs)) makes room for the next change, and may be proposed again. None of the cases that the engine finds
 today is one of safety, so that lane is empty for now.
 
 A proposal that cannot be read any more, because its row is damaged, is named by the kernel with its state. The others go on, and
@@ -259,17 +356,17 @@ you can refuse it, so that its part is free again.
 - **A change that repairs something wrong or unsafe** is shown with a star. It does not have to pay for itself, so the month leaves it out.
   The engine cannot just say so: the kernel has to know two tasks that went wrong in this way, or that you have taught it.
 - **The tries of a lesson** (each lesson that you teach is tried twice before you see it) stand in lines of their own, with what they have
-  used in the last 30 days. A lesson repairs something wrong, so no month counts them. The kernel does not know which try belongs to which
+  used in the last 30 days ([source](../../crates/harness-ledger/src/evolution/economics.rs)). A lesson repairs something wrong, so no month counts them. The kernel does not know which try belongs to which
   lesson, so this is one sum for all of them.
 - **Tokens and dollars are two measures of the same work.** The result is in dollars when something was paid and every price is known.
   When a price is missing, dollars that are lost for certain are still a loss. Otherwise the result is in tokens. Work of a model on this
   computer is shown in tokens. Work whose price nobody knows says so, and does not look free.
 
-When the last 30 days, or the time since the last finished month with trials began, have cost more than they saved, **no new trial begins by
+When the last 30 days ([source](../../crates/harness-ledger/src/evolution/economics.rs)), or the time since the last finished month with trials began, have cost more than they saved, **no new trial begins by
 itself**. One of the two is enough. What was begun goes on, and what is in use stays. It ends when you say `evolve go-on`. By itself it ends
-only when the last 30 days have saved more than they cost and the other month has not cost more than it saved.
+only when the last 30 days ([source](../../crates/harness-ledger/src/evolution/economics.rs)) have saved more than they cost and the other month has not cost more than it saved.
 What was spent up to your word does not count again. When the record of the pause is damaged, `doctor` says so, and `evolve go-on` ends it all
-the same. `evolve go-on CASE` is for the next trial of this case: it is let through, and the word is used up. The first look comes 30 days after the first cost, because the savings of a change come
+the same. `evolve go-on CASE` is for the next trial of this case: it is let through, and the word is used up. The first look comes 30 days ([source](../../crates/harness-ledger/src/evolution/economics.rs)) after the first cost, because the savings of a change come
 later than its trial.
 
 Before a trial the engine asks whether it can pay. The cost that it expects is what an attempt of the last trials with the same model has
@@ -283,7 +380,8 @@ kind have a sum.
 With `evolve.radar` on, the command `radar` reads the release pages of Claude Code, Codex, Antigravity, Pi, oh-my-pi and Hermes. Each page
 is read once a day, and only while the computer has nothing better to do. A page that did not answer is tried again after an hour. The
 list of the pages stands in `python/harness_evolve/radar/sources.py`. Nothing that a page says adds an address to it, a redirect to
-another site is refused, and the only thing that is sent is the name `harness-radar`.
+another site is refused, and the only thing that is sent is the name `harness-radar`. In the network of a company the radar takes the proxy
+and the certificates of [`config/network.json`](PROVIDERS.md#behind-the-proxy-of-a-company) too.
 
 A release that names a part that the harness has too becomes an **idea card**: the address, the version, the licence and the first lines
 of the text. You get the five newest of each page at most, no versions for testers, and the number of what was left out.
@@ -294,3 +392,7 @@ of the text. You get the five newest of each page at most, no versions for teste
   gives none. `unknown` means: ideas only, no code.
 - **You decide what comes of it.** `propose --case C --arm FILE --idea I` tries a change for a weakness that your own work has shown. The
   change comes from the case and never from the card. The card and the proposal name each other, and the card gets the same end.
+
+## Fine-tuning
+
+Fine-tuning is not built. It stays outside autonomous execution. A proposal needs a repeated weakness on at least 20 independent tasks after cheaper alternatives have been tested ([the boundary in the plan](../PLAN.md), Appendix H10).

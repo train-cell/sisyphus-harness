@@ -179,6 +179,52 @@ describe("alerts", () => {
     expect(await waitingRows(home.system, ALERT_TARGET)).toEqual([]);
   });
 
+  it("what the owner has asked for in the own chat comes there without a subscription, also when its record is damaged", async () => {
+    mkdirSync(join(home.home, "gateways", "whatsapp"), { recursive: true, mode: 0o700 });
+    MorningBook.open(home.home).setBriefing({ job_id: "job-briefing", time: "08:00" });
+    const pass = () =>
+      passAlerts({
+        ...options(),
+        reminderJobs: () => ["job-reminder"],
+        briefing: async () => ["one line"],
+      });
+    await rowOf("reminder", "see the doctor", "job-reminder");
+    await rowOf("briefing", "assistant briefing", "job-briefing");
+    await rowOf("alert", "the nightly job has paused", "job-1");
+    expect(await pass()).toEqual({ sent: 1, dropped: 1 });
+    const replies = await repliesOf();
+    expect(replies.map(({ chat_id }) => chat_id)).toEqual([DESTINATION, DESTINATION]);
+    const said = replies.map(({ parts }) => parts.join()).join();
+    expect(said).toContain("see the doctor");
+    expect(said).toContain("one line");
+    expect(said).not.toContain("the nightly job has paused");
+    // Nobody knows now where the alerts go. Where this one goes is known.
+    subscribeAlerts(home.home, DESTINATION, UNTIL);
+    writeFileSync(join(home.home, "gateways", "whatsapp", "alerts.json"), "{");
+    await rowOf("reminder-2", "call mum", "job-reminder");
+    await rowOf("alert-2", "an alert that waits", "job-1");
+    await expect(pass()).rejects.toMatchObject({ code: "ERR_SUBSCRIPTION" });
+    expect((await repliesOf()).map(({ parts }) => parts.join()).join()).toContain("call mum");
+    expect(await waitingRows(home.system, ALERT_TARGET)).toHaveLength(1);
+  });
+
+  it("a briefing that a kill has left before the outbox still goes to its owner without a subscription, and once", async () => {
+    mkdirSync(join(home.home, "gateways", "whatsapp"), { recursive: true, mode: 0o700 });
+    MorningBook.open(home.home).setBriefing({ job_id: "job-b", time: "08:00" });
+    await rowOf("briefing", "assistant briefing", "job-b");
+    const [row] = await waitingRows(home.system, ALERT_TARGET);
+    MorningBook.open(home.home).change({
+      sending: {
+        ...{ day: "2026-12-25", key: "hx-morning", chat_id: DESTINATION, parts: ["words"] },
+        ...{ rows: [row?.outbox_id ?? ""], digest: true, window_until_ms: 1, is_asked_for: true },
+      },
+    });
+    const briefing = async () => ["other words"];
+    expect(await passAlerts({ ...options(), briefing })).toEqual({ sent: 0, dropped: 0 });
+    expect((await repliesOf()).map(({ parts }) => parts)).toEqual([["words"]]);
+    expect(await waitingRows(home.system, ALERT_TARGET)).toEqual([]);
+  });
+
   it("after the end of the subscription nothing is sent", async () => {
     subscribeAlerts(home.home, DESTINATION, "2026-12-25T09:00:00Z");
     await cronWrites();
@@ -370,7 +416,7 @@ describe("alerts", () => {
     expect(state.sending).toBeUndefined();
   });
 
-  it("another person's number gets the alerts and nothing that is the owner's own: no reminder, no briefing, no digest", async () => {
+  it("another person's number gets the alerts and nothing that is the owner's own: the reminder, the briefing and its digest go to the owner", async () => {
     const OTHER = "15555550101";
     subscribeAlerts(home.home, OTHER, UNTIL);
     MorningBook.open(home.home).setBriefing({ job_id: "job-briefing", time: "08:00" });
@@ -396,12 +442,19 @@ describe("alerts", () => {
           },
         },
       });
-    expect(await pass()).toEqual({ sent: 1, dropped: 2 });
-    const replies = await repliesOf();
-    expect(replies.map(({ chat_id }) => chat_id)).toEqual([OTHER]);
-    expect(replies[0]?.parts.join()).toContain("the nightly job has paused");
-    expect(asked).toEqual([]);
-    expect(events.map(({ code }) => code)).toEqual(["ERR_NOT_SUBSCRIBED", "ERR_NOT_SUBSCRIBED"]);
+    expect(await pass()).toEqual({ sent: 2, dropped: 0 });
+    const toChat = async (chat: string) =>
+      (await repliesOf())
+        .filter(({ chat_id }) => chat_id === chat)
+        .map(({ parts }) => parts.join());
+    expect(await toChat(OTHER)).toEqual([expect.stringContaining("the nightly job has paused")]);
+    const own = await toChat(DESTINATION);
+    expect(own).toHaveLength(2);
+    expect(own.join()).toContain("see the doctor");
+    expect(own.join()).toContain("what waits for the owner");
+    expect(own.join()).not.toContain("the nightly job has paused");
+    expect(asked).toEqual(["digest", "briefing"]);
+    expect(events).toEqual([]);
     expect(await waitingRows(home.system, ALERT_TARGET)).toEqual([]);
   });
 

@@ -38,6 +38,7 @@ const SHAPES = {
     </>
   ),
   files: <path d="M4 2.5h5l3 3v8H4zM9 2.5v3h3M6 8.5h4M6 11h4" />,
+  picture: <path d="M2.5 3.5h11v9h-11zM2.5 10.8l3-3 2.6 2.6 1.9-1.9 3.5 3.3M10.6 6.2v.1" />,
   copy: <path d="M5.5 5.5h7.5v7.5H5.5zM10.5 5.5V3H3v7.5h2.5" />,
   again: <path d="M12.8 6.3A5.2 5.2 0 1 0 13 9.5M13 3v3.5H9.5" />,
   sun: (
@@ -71,6 +72,9 @@ const SHAPES = {
     </>
   ),
   side: <path d="M2.5 3h11v10h-11zM6.3 3v10" />,
+  sound: (
+    <path d="M2.5 6.2v3.6h2.4L8.2 13V3L4.9 6.2zM10.4 6a2.8 2.8 0 0 1 0 4M12.3 4.2a5.4 5.4 0 0 1 0 7.6" />
+  ),
   computer: <path d="M2.5 3.5h11v7.3h-11zM5.5 13h5M8 10.8V13" />,
   leave: <path d="M9.5 3H3.5v10h6M7 8h6.5M11.3 5.6 13.7 8l-2.4 2.4" />,
   words: (

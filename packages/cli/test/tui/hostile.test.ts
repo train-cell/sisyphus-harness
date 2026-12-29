@@ -109,12 +109,17 @@ describe("the record", () => {
     const evil = "\u001b]0;evil\u0007";
     const say = told();
     at.view.begins({ runId: "run-1", goal: "Φτιάξε το", contextWindow: null });
+    await settle();
+    // The title is the program's own, and no word of the record changes it.
+    const { title } = at.terminal.screen;
     at.view.show(
       say("tool_result", { turn: 1, call: 0, tool: `x${evil}`, ok: false, code: `ERR${evil}` }),
     );
     at.screen.putBack(`πίσω${evil}`);
     await settle();
-    expect(at.terminal.screen.title).toBe("");
+    expect(title).toMatch(/\S/u);
+    expect(at.terminal.screen.title).toBe(title);
+    expect(at.terminal.screen.title).not.toContain("evil");
     expect(at.terminal.screen.text).toContain("ERR]0;evil");
     expect(at.terminal.screen.text).toContain("πίσω]0;evil");
   });
@@ -137,6 +142,9 @@ describe("a name of a file", () => {
         writeFileSync(join(root, name), "");
       const at = await opened(80, 24, {}, root);
       at.view.begins({ runId: "run-1", goal: "Φτιάξε το", contextWindow: null });
+      await settle();
+      const { title } = at.terminal.screen;
+      expect(title).not.toContain("evil");
       const change = { how: "new" as const, added: 1, removed: 0, lines: [], why: null };
       at.view.changed([{ path: "z\u001b]0;evil\u0007.txt", ...change }]);
       for (const typed of ["./a", "/diff z", "./b"]) {
@@ -144,7 +152,7 @@ describe("a name of a file", () => {
         await settle();
         at.terminal.type(KEY.tab);
         await settle(500);
-        expect(at.terminal.screen.title).toBe("");
+        expect(at.terminal.screen.title).toBe(title);
         expect(at.terminal.screen.text).toContain(typed === "./b" ? "./b.txt" : typed);
         expect(at.terminal.screen.text).not.toContain("\u202e");
         at.terminal.type(...typed.split("").map(() => KEY.backspace));

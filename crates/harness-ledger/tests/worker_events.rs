@@ -209,6 +209,44 @@ fn the_effect_of_another_run_is_not_found() {
     assert_eq!(code(foreign), "ERR_NOT_FOUND");
 }
 
+/// Only what stands open can be closed as never begun, and it is closed in one step: no moment in which the run would wait for a look.
+#[test]
+fn an_effect_that_was_never_begun_is_closed_from_open_states_only() {
+    let (home, ledger) = setup();
+    running(&ledger);
+    let settle = |id: &str, outcome| {
+        ledger.write(|tx| effects::settle_in(&ledger, tx, Some(RUN), id, 0, outcome))
+    };
+    let made = |is_sent: bool| {
+        let effect = effects::prepare(&ledger, RUN, 0, &write_effect()).unwrap();
+        if is_sent {
+            effects::dispatch(&ledger, &effect.effect_id, 0).unwrap();
+        }
+        effect.effect_id
+    };
+    let events = count(&home, "stream_events");
+    for is_sent in [false, true] {
+        let id = made(is_sent);
+        let closed = settle(&id, Outcome::NotApplied).unwrap();
+        assert_eq!(closed.state, EffectState::Reconciled, "sent: {is_sent}");
+        // It is over, so it is no open effect of the run and nothing more is said about it.
+        for more in [Outcome::NotApplied, Outcome::Confirmed, Outcome::Unknown] {
+            assert_eq!(code(settle(&id, more)), "ERR_INVALID_TRANSITION");
+        }
+    }
+    assert_eq!(runs::get(&ledger, RUN).unwrap().state, RunState::Running);
+    assert_eq!(count(&home, "stream_events"), events);
+    for known in [Outcome::Confirmed, Outcome::Unknown] {
+        let id = made(true);
+        settle(&id, known).unwrap();
+        assert_eq!(
+            code(settle(&id, Outcome::NotApplied)),
+            "ERR_INVALID_TRANSITION",
+            "{known:?}"
+        );
+    }
+}
+
 #[test]
 fn a_receipt_that_hides_an_open_effect_or_changes_the_base_is_refused() {
     let (_home, ledger) = setup();

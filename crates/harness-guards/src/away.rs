@@ -68,6 +68,8 @@ pub struct Status {
     pub keeps_awake: bool,
     /// How the last away mode of this kernel ended.
     pub ended: Option<Ended>,
+    /// When it did. A word that the owner sent before that is older than the end.
+    pub ended_ms: Option<i64>,
 }
 
 /// The program that keeps the machine awake.
@@ -150,7 +152,7 @@ fn stop(child: &mut Child) {
 #[derive(Debug, Default)]
 struct State {
     mode: Option<Mode>,
-    ended: Option<Ended>,
+    ended: Option<(Ended, i64)>,
 }
 
 /// The away mode of one kernel.
@@ -161,10 +163,10 @@ pub struct Away {
 }
 
 impl State {
-    fn end(&mut self, why: Ended) {
+    fn end(&mut self, why: Ended, wall_ms: i64) {
         // Dropping the mode stops its program.
         if self.mode.take().is_some() {
-            self.ended = Some(why);
+            self.ended = Some((why, wall_ms));
         }
     }
 
@@ -178,7 +180,8 @@ impl State {
             limit: mode.map(|mode| mode.plan.limit).unwrap_or_default(),
             reason: mode.and_then(|mode| mode.plan.reason.clone()),
             keeps_awake: mode.is_some_and(|mode| mode.child.is_some()),
-            ended: self.ended,
+            ended: self.ended.map(|(why, _)| why),
+            ended_ms: self.ended.map(|(_, wall_ms)| wall_ms),
         }
     }
 }
@@ -199,9 +202,11 @@ impl Away {
             return state;
         };
         if now.wall_ms >= mode.plan.until_ms || now.steady_ms >= mode.steady_end_ms {
-            state.end(Ended::Time);
+            // Nobody may have looked for hours, while the machine slept.
+            let end = now.wall_ms.min(mode.plan.until_ms);
+            state.end(Ended::Time, end);
         } else if battery.is_low() {
-            state.end(Ended::Battery);
+            state.end(Ended::Battery, now.wall_ms);
         } else {
             let is_running = mode
                 .child
@@ -264,9 +269,9 @@ impl Away {
     }
 
     /// A person comes back, or the kernel stops.
-    pub fn end(&self) -> Status {
+    pub fn end(&self, now: Moment) -> Status {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        state.end(Ended::Person);
+        state.end(Ended::Person, now.wall_ms);
         state.status()
     }
 

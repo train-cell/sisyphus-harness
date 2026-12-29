@@ -92,14 +92,69 @@ describe("the shared form of settings", () => {
       ...http,
       name: "docs",
     });
+    const oauth = { clientId: "known-there", scope: "read", callbackPort: 8_123 };
+    expect(settingsFrom("docs", { url: "https://example.com/mcp", oauth })).toEqual({
+      ...{ ...http, name: "docs" },
+      signIn: { clientId: "known-there", scope: "read", port: 8_123 },
+    });
     expect(settingsFrom("off", { command: "x", enabled: false })).toBeNull();
     for (const entry of [
       {},
       { command: "x", cwd: "/" },
-      { url: "https://example.com", oauth: {} },
+      { url: "https://example.com", oauth: { clientSecret: "a-word-for-this-test" } },
+      { url: "https://example.com", oauth: { clientRegistration: "cimd" } },
+      { url: "https://example.com", oauth: { authServerMetadataUrl: "https://example.org/x" } },
       { command: "x", env: { SECRET: "a" } },
       "text",
     ])
       expect(() => settingsFrom("bad", entry)).toThrow('the MCP server "bad"');
+  });
+
+  it("has the name of a stored key for an address, with its header", () => {
+    const at = { url: "https://example.com/mcp" };
+    const key = { name: "tickets", header: "X-API-Key" };
+    expect(settingsFrom("docs", { ...at, key })).toEqual({ ...http, name: "docs", key });
+    expect(settingsFrom("docs", { ...at, key: { name: "tickets" } })).toEqual({
+      ...{ ...http, name: "docs" },
+      key: { name: "tickets" },
+    });
+  });
+
+  it("refuses a key that is no name, a header with another meaning and a second way to say who asks, and repeats none", () => {
+    // Somebody can have typed the key itself where its name belongs. Made up here, and in pieces.
+    const typed = ["sk-", "9f2c".repeat(4), "77ab"].join("");
+    const at = { url: "https://example.com/mcp" };
+    for (const entry of [
+      { ...at, key: typed },
+      { ...at, key: { name: typed } },
+      { ...at, key: { name: "With Space" } },
+      { ...at, key: { header: "X-API-Key" } },
+      { ...at, key: { name: "tickets", value: typed } },
+      { ...at, key: { name: "tickets", header: typed.repeat(9) } },
+      ...["Host", "accept", "MCP-Session-Id", "content-type", "x key", ""].map((header) => ({
+        ...at,
+        key: { name: "tickets", header },
+      })),
+      { ...at, key: { name: "tickets" }, oauth: { clientId: "known-there" } },
+      { command: "x", key: { name: "tickets" } },
+      // Keys of small letters and digits alone: each has the form of a name too.
+      ...[
+        `fc-${"9f2c".repeat(8)}`,
+        "9f2c".repeat(5),
+        ["9f2c9f2c", "9f2c", "49f2", "89f2", "9f2c9f2c9f2c"].join("-"),
+      ].flatMap((alike) => [
+        { ...at, key: { name: alike } },
+        { ...at, key: { name: "tickets", header: alike } },
+        { command: "x", keys: { TICKETS: alike } },
+        // The two were changed over.
+        { command: "x", keys: { [`K${"9F2c".repeat(6)}`]: "tickets" } },
+      ]),
+    ]) {
+      const refusal = () => settingsFrom("bad", entry);
+      expect(refusal, JSON.stringify(entry)).toThrow('the MCP server "bad"');
+      expect(refusal).not.toThrow("9f2c");
+    }
+    for (const name of ["tickets-of-the-company-2026.prod", "internationalization-key"])
+      expect(settingsFrom("docs", { ...at, key: { name } })).toMatchObject({ key: { name } });
   });
 });

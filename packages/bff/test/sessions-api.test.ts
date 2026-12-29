@@ -67,6 +67,21 @@ describe("the sessions of the page", () => {
     ]);
   });
 
+  it("do not have a question that somebody has asked beside a task in the terminal", async () => {
+    await lab.run("run-before-the-aside");
+    const { system } = lab.at;
+    const { session_id } = await system.call("run.get", { run_id: "run-before-the-aside" });
+    // stands in: `/aside` of the terminal (packages/cli/src/tui/aside.ts), whose fork has such an ID.
+    const aside = await system.call("ledger.fork_session", {
+      ...{ source_id: session_id, at_turn: 0, new_id: "aside-0123456789abcdef" },
+    });
+    const browser = await Browser.signIn(await withPort());
+    const listed = await browser.read<{ sessions: Shown[] }>("/sessions");
+    const ids = listed.sessions.map((one) => one.session_id);
+    expect(ids).toContain(session_id);
+    expect(ids).not.toContain(aside.session_id);
+  });
+
   it("makes one session for one command, and not in a project that the person may not see", async () => {
     const server = await withPort();
     const browser = await Browser.signIn(server);
@@ -80,8 +95,11 @@ describe("the sessions of the page", () => {
     expect(first.project_id).toBe("demo");
     const again = dataOf<Shown>(await browser.post("/sessions", body));
     expect(again.session_id).toBe(first.session_id);
-    const read = await browser.read<Shown>(`/sessions/${first.session_id}`);
-    expect(read).toEqual(first);
+    const read = await browser.read<Shown & { name: string | null }>(
+      `/sessions/${first.session_id}`,
+    );
+    // A new conversation has no name yet, so its head says null for the name that the answer of the creation did not give.
+    expect(read).toEqual({ ...first, name: null });
     const stranger = await Browser.signIn(server, others);
     const refused = await stranger.post("/sessions", { ...body, command_id: "make-session-2" });
     expect([refused.status, codeOf(refused)]).toEqual([404, "ERR_NOT_FOUND"]);
@@ -291,5 +309,98 @@ describe("the events of a session", () => {
     await lab.run("run-events-two", "demo", id);
     const several = await browser.get(`/sessions/${id}/events`);
     expect([several.status, codeOf(several)]).toEqual([409, "ERR_AMBIGUOUS_RUN"]);
+  });
+});
+
+describe("the names of the sessions", () => {
+  const kept = new Map<string, string>();
+  // stands in: the names that the terminal keeps in its folder. The real port reads and writes the same files.
+  const names: NonNullable<Ports["names"]> = {
+    read: async () => new Map(kept),
+    give: async (session_id, words) => {
+      const other = [...kept].find(([id, name]) => id !== session_id && name === words);
+      if (other !== undefined) return { refused: `"${words}" is the name of ${other[0]} already` };
+      kept.set(session_id, words);
+      return { name: words };
+    },
+    take: async (session_id) => {
+      kept.delete(session_id);
+    },
+  };
+  const withNames = () => lab.serve({ ports: { ...lab.ports, project, names } });
+
+  it("shows the name that the person gave a conversation in its list and its head, and null where there is none", async () => {
+    await lab.run("run-named-a");
+    await lab.run("run-named-b");
+    const server = await withNames();
+    const browser = await Browser.signIn(server);
+    const first = await sessionOf(browser, "run-named-a");
+    const second = await sessionOf(browser, "run-named-b");
+    // The page sends a number with every wish, as for each other change.
+    const wish = { command_id: "wish-name-1", name: "Ταξίδι" };
+    const given = await browser.change("PUT", `/sessions/${first}/name`, wish);
+    expect([given.status, codeOf(given)]).toEqual([200, "ok"]);
+    const listed = await browser.read<{ sessions: { session_id: string; name: string | null }[] }>(
+      "/sessions",
+    );
+    const byId = new Map(listed.sessions.map((one) => [one.session_id, one.name]));
+    expect(byId.get(first)).toBe("Ταξίδι");
+    expect(byId.get(second)).toBeNull();
+    const head = await browser.read<{ name: string | null }>(`/sessions/${first}`);
+    expect(head.name).toBe("Ταξίδι");
+  });
+
+  it("stands with each run of the conversation and with each place where words were found", async () => {
+    await lab.run("run-named-h");
+    const browser = await Browser.signIn(await withNames());
+    const id = await sessionOf(browser, "run-named-h");
+    await lab.at.system.call("ledger.append_entry", {
+      ...{ entry_id: "entry-named-h", session_id: id, turn_index: 1, role: "assistant" },
+      ...{ body: "Η πυξίδα δείχνει βόρεια.", command_id: "cmd-named-h" },
+    });
+    const search = `/sessions/search?q=${encodeURIComponent("πυξιδα")}`;
+    const nameOf = async () => [
+      (await browser.read<RunList>(`/runs?session_id=${id}`)).runs.map((run) => run.conversation),
+      (await browser.read<{ items: { conversation: string | null }[] }>(search)).items.map(
+        (hit) => hit.conversation,
+      ),
+    ];
+    expect(await nameOf()).toEqual([[null], [null]]);
+    await browser.change("PUT", `/sessions/${id}/name`, { name: "Πυξίδα" });
+    expect(await nameOf()).toEqual([["Πυξίδα"], ["Πυξίδα"]]);
+  });
+
+  it("is taken away by an empty name, and the list says null again", async () => {
+    await lab.run("run-named-c");
+    const browser = await Browser.signIn(await withNames());
+    const id = await sessionOf(browser, "run-named-c");
+    await browser.change("PUT", `/sessions/${id}/name`, { name: "Προσωρινό" });
+    const taken = await browser.change("PUT", `/sessions/${id}/name`, { name: "" });
+    expect(taken.status).toBe(200);
+    expect(await browser.read<{ name: string | null }>(`/sessions/${id}`)).toMatchObject({
+      name: null,
+    });
+  });
+
+  it("refuses a name that another conversation has, and says whose it is", async () => {
+    await lab.run("run-named-d");
+    await lab.run("run-named-e");
+    const browser = await Browser.signIn(await withNames());
+    const first = await sessionOf(browser, "run-named-d");
+    const second = await sessionOf(browser, "run-named-e");
+    await browser.change("PUT", `/sessions/${first}/name`, { name: "Κοινό" });
+    const twice = await browser.change("PUT", `/sessions/${second}/name`, { name: "Κοινό" });
+    expect([twice.status, codeOf(twice)]).toEqual([400, "ERR_INVALID_REQUEST"]);
+    expect(JSON.parse(twice.text).error.message).toContain(first);
+  });
+
+  it("is unavailable without the port that keeps names, and the head still answers", async () => {
+    await lab.run("run-named-f");
+    const browser = await Browser.signIn(await lab.serve({ ports: { ...lab.ports, project } }));
+    const id = await sessionOf(browser, "run-named-f");
+    const given = await browser.change("PUT", `/sessions/${id}/name`, { name: "Χωρίς" });
+    expect([given.status, codeOf(given)]).toEqual([501, "ERR_UNAVAILABLE"]);
+    const head = await browser.get(`/sessions/${id}`);
+    expect([head.status, JSON.parse(head.text).data.name]).toEqual([200, null]);
   });
 });

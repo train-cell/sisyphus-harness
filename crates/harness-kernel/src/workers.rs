@@ -65,6 +65,21 @@ impl Workers {
             .is_none_or(|life| !life.lives(now))
     }
 
+    /// Those of these leases, as the ledger has just shown them, that are lost: what `run.take_over` would give away now. One that looks lost
+    /// can be one that somebody gets in this moment (`giving`), so it is asked again when that is done. When none looks lost nobody waits.
+    pub fn lost_among<'a>(
+        &self,
+        leases: impl Iterator<Item = (&'a str, i64)>,
+    ) -> BTreeSet<&'a str> {
+        let is_lost = |(run_id, epoch): &(&str, i64)| self.lost(run_id, *epoch, Instant::now());
+        let mut lost: Vec<_> = leases.filter(is_lost).collect();
+        if !lost.is_empty() {
+            drop(self.giving());
+            lost.retain(is_lost);
+        }
+        lost.into_iter().map(|(run_id, _)| run_id).collect()
+    }
+
     /// The runs with a sign of life. One that has just ended may still be among them.
     pub fn live(&self, now: Instant) -> Vec<String> {
         self.lock()

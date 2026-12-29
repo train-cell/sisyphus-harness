@@ -12,8 +12,10 @@ export interface CostRow {
   readonly inputCached: number | null;
   readonly output: number | null;
   readonly wallMs: number | null;
-  /** Null: nobody knows it. 0: a model on this computer, which bills nothing. */
+  /** Null: nobody knows it. */
   readonly usd: number | null;
+  /** A model on this computer did it. Nobody bills that, so there is no price, and that is not the same as free (plan §11.3). */
+  readonly isUnpriced?: boolean;
 }
 
 /** A sum of what is known, and of how many tries it is not known. */
@@ -30,10 +32,12 @@ export interface CostGroup {
   readonly inputCached: Counted;
   readonly output: Counted;
   readonly usd: Counted;
+  /** So many tries have no price, because a model on this computer did them. They are in the sum of `usd` with nothing. */
+  readonly unpriced: number;
   readonly wallMs: Counted;
   /** The share of the input that came from the cache, or null when it is unknown or there was none. */
   readonly cacheShare: number | null;
-  /** Null when nothing was finished, and when a part is unknown. Neither is free. */
+  /** Null when nothing was finished, when a part is unknown, and when a part has no price. None of them is free. */
   readonly usdPerVerified: number | null;
   readonly msPerVerified: number | null;
 }
@@ -49,7 +53,8 @@ export interface CostReport {
 export function costReport(rows: readonly CostRow[], shared: number | null): CostReport {
   const classes = [...new Set(rows.map((row) => row.taskClass))].sort();
   const all = groupOf("all", rows);
-  const total = all.usd.unknown > 0 || shared === null ? null : all.usd.sum + shared;
+  const isPriced = all.usd.unknown === 0 && all.unpriced === 0;
+  const total = !isPriced || shared === null ? null : all.usd.sum + shared;
   return {
     groups: classes.map((name) =>
       groupOf(
@@ -69,6 +74,7 @@ function groupOf(taskClass: string, rows: readonly CostRow[]): CostGroup {
     return { sum: said.reduce((sum, one) => sum + one, 0), unknown: values.length - said.length };
   };
   const verified = rows.filter((row) => row.isVerified).length;
+  const unpriced = rows.filter((row) => row.isUnpriced === true).length;
   const inputFresh = counted((row) => row.inputFresh);
   const inputCached = counted((row) => row.inputCached);
   const usd = counted((row) => row.usd);
@@ -78,10 +84,10 @@ function groupOf(taskClass: string, rows: readonly CostRow[]): CostGroup {
   const input = inputFresh.sum + inputCached.sum;
   const isTold = inputFresh.unknown === 0 && inputCached.unknown === 0 && input > 0;
   return {
-    ...{ taskClass, tries: rows.length, verified, inputFresh, inputCached, usd, wallMs },
+    ...{ taskClass, tries: rows.length, verified, inputFresh, inputCached, usd, unpriced, wallMs },
     output: counted((row) => row.output),
     cacheShare: isTold ? inputCached.sum / input : null,
-    usdPerVerified: per(usd),
+    usdPerVerified: unpriced > 0 ? null : per(usd),
     msPerVerified: per(wallMs),
   };
 }

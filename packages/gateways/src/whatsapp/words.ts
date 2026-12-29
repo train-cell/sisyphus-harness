@@ -19,10 +19,40 @@ export const WORDS = {
       "3. Pairing needs your phone and a code. This program stops here and pairs nothing. You do it yourself, in a separate process (pending-live).",
     cannot_hear: "I cannot listen to voice messages yet. Please write it as text.",
     unknown_command:
-      "I do not know that command. Free text is a task. Try /status to see the computer.",
-    screenshot_off: "Screenshots are off, and this build takes none.",
-    away_later: "Away mode comes with the next part of the build.",
+      "I know no command that is written so. Free text is a task, and /help shows the commands.",
+    command_use: "It is written `{how}`: {what}.",
+    screenshot_off:
+      "Pictures of the program's page are off. You can allow them at the computer: {command}",
+    screenshot_sent: "The picture has been sent to your chat.",
+    screenshot_unsure: "I do not know whether the picture has arrived. If it has not, ask again.",
+    screenshot_failed: "I could not take or send the picture. Try /status.",
+    screenshot_no_browser:
+      "There is no browser for this on the computer. At the computer, `gateway whatsapp allow-screenshots` says how to get it.",
+    screenshot_caption: "What the harness does now. Private parts are hidden.",
+    away_on: "Away mode is on until {until}.",
+    away_awake: "The computer stays awake.",
+    away_not_awake:
+      "The computer is not kept awake, because the program for that does not run there: when it falls asleep, the work waits.",
+    away_may_cron: "Your scheduled jobs may begin meanwhile.",
+    away_no_program:
+      "No scheduled job begins, because the lasting program does not run: daemon start, at the computer.",
+    away_may_trials: "The tests of its own changes may begin too.",
+    away_may_nothing: "Nothing new begins meanwhile.",
+    away_no_right: "It gives no right to anything: what needs your yes waits for you.",
+    away_off: "Away mode is off. The computer may sleep again.",
+    away_low:
+      "Away mode was not switched on: the battery has {percent} %, and it needs 20 % or more.",
+    away_no_reading: "Away mode was not switched on: the battery of the computer cannot be read.",
+    away_too_old:
+      "This message is older than the ten hours that away mode lasts, so nothing was switched on. Send it again if you want it now.",
+    away_ended: "Away mode has ended since you sent this. Send it again if you want it now.",
     card: "[{id}] {summary}. Reply `approve {id} {code}`, `diff {id}` or `reject {id} <reason>`.",
+    card_bare:
+      "A yes or a no has to name its card, so nothing was decided. This waits for your answer:",
+    card_unclear:
+      "A card is answered with the words that stand on it, so nothing was decided. Once more:",
+    card_use:
+      "A card is answered with its own words, so nothing was decided. [{id}] takes `diff {id}`, `approve {id} CODE` or `reject {id} <reason>`. The code is on its card.",
     diff_line: "[{id}] {summary}. It waits until {expires}.",
     approval_kernel_refused:
       "This answer was not taken, so nothing was approved. Look at the question on the computer.",
@@ -45,7 +75,19 @@ export const WORDS = {
       "Connections {clients} of {max}, memory free {memory}, load {load} per core, free disk {disk}, sessions {sessions}, models set up {models}, approvals waiting {approvals}.",
     disk_unknown: "not measured",
     models_line: "Models set up: {models}.",
+    model_usual: "works when a task names none",
+    models_unreadable:
+      "The file with your models cannot be read, so no task can begin. At the computer, `{command}` says what is wrong with it.",
     no_models: "No model is set up yet.",
+    models_speed: "Speed in the last 24 hours, at the last call of each: {calls}.",
+    models_speed_later: "The speeds are still being read. Ask again in a minute.",
+    speed: "{speed} tokens a second",
+    speed_unknown: "not measured",
+    ago_now: "just now",
+    ago_minute: "1 min ago",
+    ago_minutes: "{count} min ago",
+    ago_hour: "1 h ago",
+    ago_hours: "{count} h ago",
     card_at_computer: "[{id}] {summary}. Answer this at your computer: `{command}`.",
     ...CHANGE_WORDS.en,
     review_off: "Changes cannot be shown here: the program is not connected to them.",
@@ -67,8 +109,6 @@ export const WORDS = {
     briefing_offer:
       "A briefing every day at {time} ({zone}), with the held alerts and the changes of the day. Say yes here to keep it.",
     briefing_kept: "Kept: a briefing every day at {time}.",
-    briefing_kept_unsubscribed:
-      "Kept. It reaches this chat only while the alerts are subscribed to it.",
     briefing_off: "The briefing is off.",
     briefing_off_none: "There is no briefing to switch off.",
     help_briefing: "a daily briefing at a time, or off",
@@ -84,10 +124,9 @@ export const WORDS = {
       "I could not tell the time. Say the time, for example: remind me tomorrow at 9 to …",
     reminder_past: "That moment has passed. Say a later time.",
     reminder_kept: "Kept. First: {first}.",
-    reminder_kept_unsubscribed:
-      "Kept. First: {first}. Reminders reach this chat only while it is subscribed to alerts: send /subscribe <number> <days>.",
     reminder_expired: "That answer is too old to keep. Ask again.",
     reminder_not_saved: "The reminder was not kept. Ask for it once more.",
+    reminder_dropped: "Not kept.",
     reminders_damaged:
       "The reminders file was damaged. It is kept as {name}, and the channel starts with an empty list; the reminders in the kernel are not changed.",
     reminder_list: "Your reminders:\n{lines}",
@@ -98,7 +137,7 @@ export const WORDS = {
     answer_at_computer: "This answer is not taken here. Answer it at your computer: `{command}`.",
     approval_allowed:
       "Your answer is recorded. The run that asked for it checks again before it goes on.",
-    approval_rejected: "Refused. The run that asked for it stops.",
+    approval_rejected: "Refused, so it is not done. The run that asked hears that.",
     refused_owner_only:
       "This is for the owner. Only the owner's own chat can answer a card or change a setting.",
     answer_failed: "Something went wrong on the computer, so this may not be done. Send it again.",
@@ -125,6 +164,8 @@ export const WORDS = {
     pair_timeout: "The pairing took too long, so nothing is kept. Run it again when you are ready.",
     pair_refused: "The phone was not paired: the account refused it, so nothing is kept.",
     pair_interrupted: "The pairing was stopped, so nothing is kept.",
+    pair_busy:
+      "Another pairing is under way on this computer, from a terminal or from the page, so this one has not begun. Stop that one there, or wait: it ends by itself, after {most} minutes at the latest.",
     pair_session_there:
       "A session is there already, so nothing is paired again. To pair a phone again, take the device back first with `gateway whatsapp remove`.",
     pair_library_missing:
@@ -137,17 +178,24 @@ export const WORDS = {
     memory_waiting:
       "Saved. It waits for your confirmation before anyone can find it: \u201c{title}\u201d.",
     memory_refused: "This note is not kept.",
-    memory_which_project: "Which project? Write its name first, for example #harness.",
+    memory_which_project:
+      "Which project? Send it again with one of these in front, for example #name /recall …: {names}.",
+    memory_no_project: "There is no project here yet. Open one on the computer first.",
     voice_off: "Voice notes are off, so please write your message.",
     voice_long: "This voice note is too long: send a shorter one or write it.",
     voice_failed: "I could not hear this voice note, so please write it.",
     voice_sound_not_sent: "The sound is not sent in this version: the answers come as text.",
     task_not_begun:
       "The task has not begun: no worker has taken it, so your project is not changed. Send the same message again in a while to hear how it went.",
+    task_waits:
+      "This waits its turn: an earlier message of this chat is still being worked on. It is kept, and its answer comes here.",
+    task_waits_for_you: "The earlier work waits for your answer first:",
     task_done: "Done. The work is in its own branch, and your project is not changed.",
+    task_done_plain: "Done.",
     task_stopped: "The task did not finish: {why}. Your project is not changed.",
     task_why_failed: "it failed",
     task_why_cancelled: "it was stopped",
+    task_why_undone: "a question had no answer",
     task_why_budget: "it has used all that it was given",
     task_why_other: "look at it on the computer",
     question_step: "a step of a task",
@@ -166,20 +214,27 @@ export const WORDS = {
       "This is a forwarded message, the words of someone else: say in your own words what should be done with it.",
     alerts_briefing: "The quiet hours are over. These {count} messages were held:",
     subscribe_off: "The owner has not set up alerts for other numbers, so nothing is subscribed.",
-    subscribe_destination: "This number is not one that the owner has allowed for alerts.",
+    subscribe_destination:
+      "This number is not one that the owner has allowed for alerts. The allowed ones stand on the computer, in gateways/whatsapp/owner.json under subscriptions.destinations. Your own reminders and your briefing need none of it: they come to this chat.",
     subscribe_days: "Write from 1 to {max} days, for example /subscribe 15555550101 2.",
     subscribe_done: "Alerts go to {destination} until {until}.",
-    unsubscribe_done: "Alerts are stopped. Nothing more is sent.",
+    unsubscribe_done:
+      "Alerts are stopped. What you have asked for here yourself, a reminder or the briefing, still comes.",
     help_title: "Commands. Each one has an English and a Greek name, and both work:",
     help_help: "this list",
     help_status: "the computer: connections, memory, disk and waiting questions",
-    help_models: "the model profiles that are set up",
-    help_away: "not connected in this build",
-    help_screenshot: "off in this build",
+    help_models: "the model profiles that are set up, and how fast each one was at its last call",
+    help_away: "keeps the computer awake for ten hours while you are away, or ends that",
+    help_screenshot:
+      "a picture of this program's own page, when you have allowed it at the computer",
     help_subscribe: "alerts go to a number that the owner has allowed, for some days",
     help_unsubscribe: "alerts stop",
+    help_recall: "what the memory of the project has on these words",
+    help_remember: "a note for the memory of the project, found after your yes",
+    help_voice:
+      "how answers come: always text, always sound, or sound only for a voice note (auto)",
     help_other:
-      "Other commands: diff SIS-n, approve SIS-n CODE, reject SIS-n reason, rollback SIS-n, /recall, /remember, /voice auto|text|audio. Anything else is a task.",
+      "Other commands: diff SIS-n, approve SIS-n CODE, reject SIS-n reason, rollback SIS-n. Anything else is a task.",
   },
   el: {
     notice:
@@ -192,10 +247,42 @@ export const WORDS = {
       "3. Η σύνδεση θέλει το τηλέφωνό σου και έναν κωδικό. Αυτό το πρόγραμμα σταματά εδώ και δεν συνδέει τίποτα. Το κάνεις εσύ, σε χωριστή διεργασία (pending-live).",
     cannot_hear: "Δεν μπορώ ακόμη να ακούσω φωνητικά μηνύματα. Γράψε μου το σε κείμενο.",
     unknown_command:
-      "Δεν ξέρω αυτή την εντολή. Το ελεύθερο κείμενο είναι εργασία. Δοκίμασε /status για να δεις τον υπολογιστή.",
-    screenshot_off: "Τα στιγμιότυπα οθόνης είναι κλειστά, και αυτή η έκδοση δεν παίρνει κανένα.",
-    away_later: "Η λειτουργία απουσίας έρχεται με το επόμενο κομμάτι της κατασκευής.",
+      "Δεν ξέρω εντολή που να γράφεται έτσι. Το ελεύθερο κείμενο είναι εργασία, και η /βοήθεια δείχνει τις εντολές.",
+    command_use: "Γράφεται `{how}`: {what}.",
+    screenshot_off:
+      "Οι εικόνες της σελίδας του προγράμματος είναι κλειστές. Τις επιτρέπεις στον υπολογιστή: {command}",
+    screenshot_sent: "Η εικόνα στάλθηκε στη συνομιλία σου.",
+    screenshot_unsure: "Δεν ξέρω αν έφτασε η εικόνα. Αν δεν τη βλέπεις, ζήτησέ την ξανά.",
+    screenshot_failed: "Δεν μπόρεσα να βγάλω ή να στείλω την εικόνα. Δοκίμασε /status.",
+    screenshot_no_browser:
+      "Δεν υπάρχει στον υπολογιστή browser για αυτό. Εκεί, η `gateway whatsapp allow-screenshots` λέει πώς τον βάζεις.",
+    screenshot_caption: "Τι κάνει τώρα το harness. Τα ιδιωτικά μέρη είναι κρυμμένα.",
+    away_on: "Η λειτουργία απουσίας είναι ανοιχτή έως {until}.",
+    away_awake: "Ο υπολογιστής μένει ξύπνιος.",
+    away_not_awake:
+      "Ο υπολογιστής δεν κρατιέται ξύπνιος, γιατί το πρόγραμμα που το κάνει δεν τρέχει εκεί: όταν κοιμηθεί, η δουλειά περιμένει.",
+    away_may_cron: "Στο μεταξύ μπορούν να ξεκινούν οι προγραμματισμένες εργασίες σου.",
+    away_no_program:
+      "Καμία προγραμματισμένη εργασία δεν ξεκινά, γιατί το συνεχές πρόγραμμα δεν τρέχει: daemon start, στον υπολογιστή.",
+    away_may_trials: "Μπορούν να ξεκινούν και οι δοκιμές των δικών του αλλαγών.",
+    away_may_nothing: "Στο μεταξύ δεν ξεκινά τίποτα καινούριο.",
+    away_no_right: "Δεν δίνει κανένα δικαίωμα: ό,τι θέλει το ναι σου σε περιμένει.",
+    away_off: "Η λειτουργία απουσίας είναι κλειστή. Ο υπολογιστής μπορεί πάλι να κοιμηθεί.",
+    away_low:
+      "Η λειτουργία απουσίας δεν άνοιξε: η μπαταρία έχει {percent} %, και χρειάζεται τουλάχιστον 20 %.",
+    away_no_reading:
+      "Η λειτουργία απουσίας δεν άνοιξε: η μπαταρία του υπολογιστή δεν μπορεί να διαβαστεί.",
+    away_too_old:
+      "Αυτό το μήνυμα είναι παλιότερο από τις δέκα ώρες που κρατά η λειτουργία απουσίας, οπότε δεν άνοιξε τίποτα. Στείλ' το ξανά αν τη θέλεις τώρα.",
+    away_ended:
+      "Η λειτουργία απουσίας έχει τελειώσει από τότε που το έστειλες. Στείλ' το ξανά αν τη θέλεις τώρα.",
     card: "[{id}] {summary}. Απάντησε `approve {id} {code}`, `diff {id}` ή `reject {id} <αιτία>`.",
+    card_bare:
+      "Ένα ναι ή ένα όχι πρέπει να λέει σε ποια κάρτα απαντά, γι' αυτό δεν αποφασίστηκε τίποτα. Αυτό περιμένει την απάντησή σου:",
+    card_unclear:
+      "Στην κάρτα απαντάς με τις λέξεις που γράφει, γι' αυτό δεν αποφασίστηκε τίποτα. Ξανά:",
+    card_use:
+      "Στην κάρτα απαντάς με τις δικές της λέξεις, γι' αυτό δεν αποφασίστηκε τίποτα. Στο [{id}] γράφεις `δες {id}`, `ενέκρινε {id} ΚΩΔΙΚΟΣ` ή `απέρριψε {id} <αιτία>`. Ο κωδικός είναι στην κάρτα του.",
     diff_line: "[{id}] {summary}. Περιμένει έως {expires}.",
     approval_kernel_refused:
       "Αυτή η απάντηση δεν έγινε δεκτή, οπότε δεν εγκρίθηκε τίποτα. Δες την ερώτηση στον υπολογιστή.",
@@ -220,7 +307,19 @@ export const WORDS = {
       "Συνδέσεις {clients} από {max}, ελεύθερη μνήμη {memory}, φόρτος {load} ανά πυρήνα, ελεύθερος δίσκος {disk}, συνεδρίες {sessions}, μοντέλα που έχουν στηθεί {models}, εγκρίσεις που περιμένουν {approvals}.",
     disk_unknown: "δεν μετράται",
     models_line: "Μοντέλα που έχεις ρυθμίσει: {models}.",
+    model_usual: "δουλεύει όταν δεν λες άλλο",
+    models_unreadable:
+      "Το αρχείο με τα μοντέλα σου δεν διαβάζεται, γι' αυτό δεν ξεκινά καμία εργασία. Στον υπολογιστή, η `{command}` λέει τι έχει.",
     no_models: "Δεν έχει ρυθμιστεί ακόμη μοντέλο.",
+    models_speed: "Ταχύτητα το τελευταίο 24ωρο, στην τελευταία κλήση του καθενός: {calls}.",
+    models_speed_later: "Οι ταχύτητες διαβάζονται ακόμη. Ρώτα ξανά σε ένα λεπτό.",
+    speed: "{speed} tokens το δευτερόλεπτο",
+    speed_unknown: "δεν μετρήθηκε",
+    ago_now: "μόλις τώρα",
+    ago_minute: "πριν από ένα λεπτό",
+    ago_minutes: "πριν από {count} λεπτά",
+    ago_hour: "πριν από μία ώρα",
+    ago_hours: "πριν από {count} ώρες",
     card_at_computer: "[{id}] {summary}. Απάντησε σε αυτό στον υπολογιστή σου: `{command}`.",
     ...CHANGE_WORDS.el,
     review_off: "Οι αλλαγές δεν φαίνονται εδώ: το πρόγραμμα δεν συνδέεται σε αυτές.",
@@ -242,8 +341,6 @@ export const WORDS = {
     briefing_offer:
       "Ενημέρωση κάθε μέρα στις {time} ({zone}), με τις κρατημένες ειδοποιήσεις και τις αλλαγές της ημέρας. Πες ναι εδώ για να την κρατήσω.",
     briefing_kept: "Κρατήθηκε: ενημέρωση κάθε μέρα στις {time}.",
-    briefing_kept_unsubscribed:
-      "Κρατήθηκε. Φτάνει σε αυτή τη συνομιλία μόνο όσο είναι εγγεγραμμένη στις ειδοποιήσεις.",
     briefing_off: "Η ενημέρωση είναι κλειστή.",
     briefing_off_none: "Δεν υπάρχει ενημέρωση να κλείσει.",
     help_briefing: "καθημερινή ενημέρωση σε μια ώρα, ή κλείσιμο",
@@ -259,10 +356,9 @@ export const WORDS = {
       "Δεν κατάλαβα την ώρα. Πες την ώρα, για παράδειγμα: θύμισέ μου αύριο στις 9 να …",
     reminder_past: "Αυτή η στιγμή πέρασε. Πες μια μεταγενέστερη ώρα.",
     reminder_kept: "Κρατήθηκε. Πρώτη φορά: {first}.",
-    reminder_kept_unsubscribed:
-      "Κρατήθηκε. Πρώτη φορά: {first}. Οι υπενθυμίσεις έρχονται σε αυτό το chat μόνο όταν είναι εγγεγραμμένο στις ειδοποιήσεις: στείλε /subscribe <αριθμός> <ημέρες>.",
     reminder_expired: "Αυτή η απάντηση είναι πολύ παλιά για να κρατηθεί. Ρώτα ξανά.",
     reminder_not_saved: "Η υπενθύμιση δεν κρατήθηκε. Ζήτησέ τη μία φορά ακόμη.",
+    reminder_dropped: "Δεν κρατήθηκε.",
     reminders_damaged:
       "Το αρχείο των υπενθυμίσεων ήταν χαλασμένο. Φυλάχτηκε ως {name}, και το κανάλι ξεκινά με κενή λίστα· οι υπενθυμίσεις στον πυρήνα δεν αλλάζουν.",
     reminder_list: "Οι υπενθυμίσεις σου:\n{lines}",
@@ -274,7 +370,7 @@ export const WORDS = {
       "Αυτή η απάντηση δεν γίνεται δεκτή εδώ. Απάντησε στον υπολογιστή σου: `{command}`.",
     approval_allowed:
       "Η απάντησή σου καταγράφηκε. Η εκτέλεση που το ζήτησε ελέγχει ξανά πριν συνεχίσει.",
-    approval_rejected: "Απορρίφθηκε. Η εκτέλεση που το ζήτησε σταματά.",
+    approval_rejected: "Απορρίφθηκε, άρα δεν γίνεται. Η εκτέλεση που το ζήτησε το μαθαίνει.",
     refused_owner_only:
       "Αυτό είναι για τον ιδιοκτήτη. Μόνο η δική του συζήτηση μπορεί να απαντήσει σε κάρτα ή να αλλάξει ρύθμιση.",
     answer_failed: "Κάτι πήγε στραβά στον υπολογιστή και ίσως αυτό δεν έγινε. Στείλε το ξανά.",
@@ -303,6 +399,8 @@ export const WORDS = {
     pair_refused:
       "Το τηλέφωνο δεν συζεύχθηκε: ο λογαριασμός το απέρριψε, γι' αυτό δεν κρατήθηκε τίποτα.",
     pair_interrupted: "Η σύζευξη σταμάτησε, γι' αυτό δεν κρατήθηκε τίποτα.",
+    pair_busy:
+      "Μια άλλη σύζευξη είναι σε εξέλιξη σε αυτόν τον υπολογιστή, από ένα τερματικό ή από τη σελίδα, γι' αυτό αυτή δεν ξεκίνησε. Σταμάτησε εκείνη εκεί που ξεκίνησε, ή περίμενε: τελειώνει μόνη της, το πολύ σε {most} λεπτά.",
     pair_session_there:
       "Υπάρχει ήδη συνεδρία, γι' αυτό δεν συζεύγνυται ξανά τίποτα. Για νέα σύζευξη, πρώτα απόσυρε τη συσκευή με `gateway whatsapp remove`.",
     pair_library_missing:
@@ -315,7 +413,9 @@ export const WORDS = {
     memory_waiting:
       "Αποθηκεύτηκε. Περιμένει την επιβεβαίωσή σου πριν μπορέσει να βρεθεί: \u201c{title}\u201d.",
     memory_refused: "Αυτή η σημείωση δεν κρατιέται.",
-    memory_which_project: "Ποιο έργο; Γράψε πρώτα το όνομά του, για παράδειγμα #harness.",
+    memory_which_project:
+      "Για ποιο έργο; Στείλε το ξανά και γράψε μπροστά ένα από αυτά, για παράδειγμα #όνομα /recall …: {names}.",
+    memory_no_project: "Δεν υπάρχει ακόμη κανένα έργο εδώ. Άνοιξε πρώτα ένα στον υπολογιστή.",
     voice_off: "Τα ηχητικά μηνύματα είναι κλειστά, γράψε το μήνυμά σου.",
     voice_long: "Αυτό το ηχητικό είναι πολύ μεγάλο: στείλε ένα μικρότερο ή γράψε το.",
     voice_failed: "Δεν μπόρεσα να ακούσω αυτό το ηχητικό, γράψε το μήνυμα.",
@@ -323,10 +423,15 @@ export const WORDS = {
       "Ο ήχος δεν στέλνεται σε αυτή την έκδοση: οι απαντήσεις έρχονται ως κείμενο.",
     task_not_begun:
       "Η εργασία δεν έχει ξεκινήσει: δεν την έχει πάρει ακόμη κανένας εκτελεστής, οπότε το έργο σου δεν έχει αλλάξει. Στείλε ξανά το ίδιο μήνυμα σε λίγο για να μάθεις πώς πήγε.",
+    task_waits:
+      "Αυτό περιμένει τη σειρά του: ένα προηγούμενο μήνυμα αυτής της συνομιλίας είναι ακόμη σε δουλειά. Κρατήθηκε, και η απάντησή του θα έρθει εδώ.",
+    task_waits_for_you: "Η προηγούμενη δουλειά περιμένει πρώτα τη δική σου απάντηση:",
     task_done: "Έγινε. Η δουλειά είναι στον δικό της κλάδο, και το έργο σου δεν άλλαξε.",
+    task_done_plain: "Έγινε.",
     task_stopped: "Η εργασία δεν τελείωσε: {why}. Το έργο σου δεν άλλαξε.",
     task_why_failed: "απέτυχε",
     task_why_cancelled: "τη σταμάτησαν",
+    task_why_undone: "μια ερώτηση έμεινε χωρίς απάντηση",
     task_why_budget: "χρησιμοποίησε όλο το όριό της",
     task_why_other: "δες την στον υπολογιστή",
     question_step: "ένα βήμα μιας εργασίας",
@@ -347,21 +452,27 @@ export const WORDS = {
     subscribe_off:
       "Ο ιδιοκτήτης δεν έχει ρυθμίσει ειδοποιήσεις για άλλους αριθμούς, άρα δεν γίνεται καμία συνδρομή.",
     subscribe_destination:
-      "Αυτός ο αριθμός δεν είναι από αυτούς που έχει επιτρέψει ο ιδιοκτήτης για ειδοποιήσεις.",
+      "Αυτός ο αριθμός δεν είναι από αυτούς που έχει επιτρέψει ο ιδιοκτήτης για ειδοποιήσεις. Όσοι επιτρέπονται είναι γραμμένοι στον υπολογιστή, στο gateways/whatsapp/owner.json, στο subscriptions.destinations. Οι δικές σου υπενθυμίσεις και η ενημέρωσή σου δεν το χρειάζονται: έρχονται σε αυτό το chat.",
     subscribe_days: "Γράψε από 1 έως {max} μέρες, για παράδειγμα /subscribe 15555550101 2.",
     subscribe_done: "Οι ειδοποιήσεις πηγαίνουν στο {destination} έως {until}.",
-    unsubscribe_done: "Οι ειδοποιήσεις σταμάτησαν. Δεν στέλνεται άλλο τίποτα.",
+    unsubscribe_done:
+      "Οι ειδοποιήσεις σταμάτησαν. Όσα ζήτησες εδώ ο ίδιος, μια υπενθύμιση ή η ενημέρωση, έρχονται ακόμα.",
     help_title: "Εντολές. Κάθε μία έχει αγγλικό και ελληνικό όνομα, και δουλεύουν και τα δύο:",
     help_help: "αυτή η λίστα",
     help_status: "ο υπολογιστής: συνδέσεις, μνήμη, δίσκος και εκκρεμείς ερωτήσεις",
-    help_models: "τα μοντέλα που έχουν ρυθμιστεί",
-    help_away: "δεν είναι συνδεδεμένο σε αυτή την έκδοση",
-    help_screenshot: "κλειστό σε αυτή την έκδοση",
+    help_models:
+      "τα μοντέλα που έχουν ρυθμιστεί, και πόσο γρήγορο ήταν το καθένα στην τελευταία κλήση του",
+    help_away: "κρατά τον υπολογιστή ξύπνιο για δέκα ώρες όσο λείπεις, ή το σταματά",
+    help_screenshot: "εικόνα της σελίδας του προγράμματος, αν την επέτρεψες στον υπολογιστή",
     help_subscribe:
       "οι ειδοποιήσεις πάνε σε αριθμό που έχει επιτρέψει ο ιδιοκτήτης, για μερικές μέρες",
     help_unsubscribe: "οι ειδοποιήσεις σταματούν",
+    help_recall: "τι έχει η μνήμη του έργου για αυτές τις λέξεις",
+    help_remember: "μια σημείωση για τη μνήμη του έργου, που βρίσκεται μετά το ναι σου",
+    help_voice:
+      "πώς έρχονται οι απαντήσεις: πάντα κείμενο, πάντα ήχος, ή ήχος μόνο σε ηχητικό μήνυμα (auto)",
     help_other:
-      "Άλλες εντολές: diff SIS-n, approve SIS-n ΚΩΔΙΚΟΣ, reject SIS-n αιτία, rollback SIS-n, /recall, /remember, /voice auto|text|audio. Ό,τι άλλο είναι εργασία.",
+      "Άλλες εντολές: δες SIS-n, ενέκρινε SIS-n ΚΩΔΙΚΟΣ, απέρριψε SIS-n αιτία, αναίρεσε SIS-n. Ό,τι άλλο είναι εργασία.",
   },
 } as const;
 

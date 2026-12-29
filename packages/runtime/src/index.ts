@@ -10,9 +10,11 @@ export {
   RUNTIME_FLAGS,
   type RuntimeFlag,
 } from "./flags/registry.ts";
+export { commandContract, isCommandRun, isKeptCommand } from "./interaction/command-run.ts";
 export { instructionOf, type LineComment } from "./interaction/comment.ts";
 export { BEGIN, END, FileLog } from "./interaction/file-log.ts";
 export { type FileState, MAX_KEPT_BYTES, type MaybeFile } from "./interaction/files.ts";
+export { type HeldFolder, heldFolders } from "./interaction/held-folder.ts";
 export { JOIN_TURN, JoinLog } from "./interaction/join-log.ts";
 export {
   MAX_MESSAGE_CHARS,
@@ -36,18 +38,23 @@ export {
   type Target,
 } from "./interaction/rewind.ts";
 export { isRewindRun, rewindContract } from "./interaction/rewind-run.ts";
-export { ShortenWishes } from "./interaction/shorten.ts";
+export { MOST_WISH_LETTERS, ShortenWishes } from "./interaction/shorten.ts";
 export {
   keptOf,
   type SnapshotHost,
   type SnapshotOptions,
   withSnapshots,
 } from "./interaction/snapshots.ts";
-export { SessionTree, SessionTrees } from "./interaction/tree.ts";
+export { ASIDE, type Said, SessionTree, SessionTrees } from "./interaction/tree.ts";
 export { MAX_FILES, WorkTree } from "./interaction/work-tree.ts";
 export { type JobEnd, jobReport } from "./jobs/report.ts";
-export { type CarrierOptions, kernelCarrier } from "./kernel/kernel-carrier.ts";
-export { kernelScale } from "./kernel/kernel-scale.ts";
+export {
+  type CarrierOptions,
+  carriedMessage,
+  kernelCarrier,
+  type MessageOptions,
+} from "./kernel/kernel-carrier.ts";
+export { kernelBegun, kernelScale } from "./kernel/kernel-scale.ts";
 export { KernelRunStore, keptBytes, type RunGrant } from "./kernel/kernel-store.ts";
 export { MemoryRunStore } from "./kernel/memory-store.ts";
 export type {
@@ -94,6 +101,7 @@ export {
   type SkillVersions,
 } from "./learning/skill-desk.ts";
 export { type Replayer, type ReplayPlace, type Room, replayIn } from "./learning/trial.ts";
+export type { AnswerForm } from "./loop/answer-form.ts";
 export { Cancelled } from "./loop/control.ts";
 export { type Grace, withGrace } from "./loop/grace.ts";
 export type { Observer } from "./loop/journal.ts";
@@ -105,20 +113,34 @@ export {
   leadTask,
   TaskOver,
 } from "./loop/lead-task.ts";
+export type { LimitWait } from "./loop/model-call.ts";
+export { NEAR_LIMIT, type NearLimit, NearTask } from "./loop/near-limits.ts";
+export {
+  type Fewer,
+  fewerPictures,
+  type Picture,
+  picturesOf,
+  type ShownPicture,
+  sentOf,
+} from "./loop/pictures.ts";
 export type {
   AcceptanceCheck,
   AnswerWatcher,
+  Beside,
+  CheckAnswer,
   CheckResult,
   CheckRunner,
   ContextDoor,
   GateDecision,
   History,
   Inbox,
+  NamedFiles,
   PlannedCall,
   Steering,
   StreamPiece,
   StreamWatch,
   TaskContract,
+  Told,
   ToolCall,
   ToolGate,
   ToolHost,
@@ -128,15 +150,16 @@ export type {
   WaitingMessage,
   WorkFacts,
 } from "./loop/ports.ts";
-export { receiptOf } from "./loop/receipt.ts";
+export { receiptOf, type Undone } from "./loop/receipt.ts";
 export { MAX_IDENTICAL_FAILURES } from "./loop/repeats.ts";
 export { type Line, type RunDeps, type RunResult, runTask } from "./loop/run-task.ts";
 export { DEFAULT_SETTINGS, type RunSettings, settingsOf } from "./loop/settings.ts";
-export { NO_USE, totalUse, type Usage } from "./loop/spend.ts";
+export { type AttemptUse, NO_USE, totalUse, type Usage } from "./loop/spend.ts";
 export {
   type AdapterOptions,
   anthropicCompatible,
   openAiCompatible,
+  openAiResponses,
 } from "./providers/adapter.ts";
 export {
   CONFORMANCE_CHECKS,
@@ -149,7 +172,15 @@ export {
   type CredentialRequest,
   Secret,
 } from "./providers/credentials.ts";
-export type { ModelInfo, Price, ProviderAdapter } from "./providers/types.ts";
+export {
+  EFFORT_LEVELS,
+  effortFor,
+  effortsIn,
+  isEffort,
+  type TakenEffort,
+} from "./providers/effort.ts";
+export { type HereAs, isLoopback, thisComputer, WRITE_IT_SO } from "./providers/this-computer.ts";
+export type { Effort, ModelInfo, Price, ProviderAdapter } from "./providers/types.ts";
 export {
   BYTES_PER_TOKEN,
   estimateTokens,
@@ -180,8 +211,18 @@ export {
   ShowOnce,
   type ShowOnceDeps,
 } from "./record/show-once.ts";
+export { ProviderKeys } from "./retry/keys.ts";
 export { FAILURE_CLASSES, type FailureClass, failureIn } from "./retry/policy.ts";
 export { languageMix } from "./trace/attributes.ts";
+export {
+  type Asked,
+  askedOf,
+  type Cause,
+  type Front,
+  frontHash,
+  type Miss,
+  missesOf,
+} from "./trace/cache-miss.ts";
 export { toolSpanId, turnSpanId } from "./trace/ids.ts";
 export { KernelTrace, type KernelTraceOptions } from "./trace/kernel.ts";
 export {

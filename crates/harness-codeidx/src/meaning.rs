@@ -4,7 +4,6 @@
 //! counts, and is marked as a guess: one caller too many costs a look, and one that is missing costs a defect. Only what surely comes
 //! from outside of the project leads to nothing.
 
-use crate::everywhere::{RUST_TYPES, VALUES};
 use crate::facts::{Facts, Import, Kind, Language, Symbol, Use, Via};
 use crate::index::Index;
 use crate::kin::Kin;
@@ -118,9 +117,10 @@ impl<'a> Meaning<'a> {
     /// The files that an import means, also when its last name is a module.
     pub(crate) fn imported(&self, at: usize, import: &Import) -> Vec<usize> {
         let language = self.files[at].language;
-        let mut files = self.resolver.module(at, language, &import.module).files;
+        let target = self.resolver.module(at, language, &import.module);
+        let mut files: Vec<usize> = target.files().collect();
         if language == Language::Python && !import.name.is_empty() {
-            files.extend(self.module_below(at, &import.module, &import.name).files);
+            files.extend(self.module_below(at, &import.module, &import.name).files());
         }
         files
     }
@@ -180,7 +180,7 @@ impl<'a> Meaning<'a> {
         let mut found = Vec::new();
         let (mut module, mut inside) = (one.before.as_str(), String::new());
         loop {
-            for file in self.resolver.module(at, language, module).files {
+            for file in self.resolver.module(at, language, module).files() {
                 let named = self.named_in(file, &one.name);
                 found.extend(few(named.filter(|(_, own)| own.container == inside)));
             }
@@ -200,6 +200,7 @@ impl<'a> Meaning<'a> {
         let own = self.named_in(at, name);
         let own = own.filter(|(_, symbol)| symbol.kind != Kind::Method);
         lead.sure.extend(few(own));
+        lead.sure.extend(few(self.beside(at, name)));
         let mut done = Meant::default();
         // In Rust `use super::name` in a module inside of this file leads to this file, and that was found.
         if lead.sure.is_empty() || language != Language::Rust {
@@ -209,13 +210,10 @@ impl<'a> Meaning<'a> {
             }
         }
         if lead.is_nothing() && !lead.is_foreign && !lead.is_module {
-            let by = match language {
-                _ if lead.is_star_open => Some(Reach::Free),
-                // Macros go from file to file without an import.
-                Language::Rust => Some(Reach::Macros),
-                // So does everything in a script that is no module.
-                Language::TypeScript => Some(Reach::Scripts),
-                Language::Python => None,
+            let by = if lead.is_star_open {
+                Some(Reach::Free)
+            } else {
+                language.rules().reaches
             };
             let reached = by.map(|by| self.reached(language, name, by));
             done.guesses.extend(reached.into_iter().flatten());
@@ -256,13 +254,13 @@ impl<'a> Meaning<'a> {
                 _ => import.name.as_str(),
             };
             let target = if is_own {
-                Target::file(at)
+                Target::of([at], false)
             } else {
                 self.resolver.module(at, language, &import.module)
             };
             let mut found = Lead::default();
-            for to in &target.files {
-                self.given(*to, &target.inside, there, seen, &mut found);
+            for (to, inside) in &target.places {
+                self.given(*to, inside, there, seen, &mut found);
             }
             if target.is_guess {
                 found.guesses.append(&mut found.sure);
@@ -270,7 +268,10 @@ impl<'a> Meaning<'a> {
             if found.is_nothing() && !import.name.is_empty() {
                 let is_module = language != Language::TypeScript
                     && !self.module_below(at, &import.module, there).is_no_file();
-                if self.resolver.is_foreign(language, &import.module, there) {
+                if self
+                    .resolver
+                    .is_foreign(at, language, &import.module, there)
+                {
                     lead.is_foreign |= !is_star;
                 } else if is_module {
                     lead.is_module = true;
@@ -314,18 +315,17 @@ impl<'a> Meaning<'a> {
         let language = self.files[at].language;
         let before = one.before.as_str();
         let (name, mut done) = (one.name.as_str(), Meant::default());
-        let is_own = is_self(before);
+        let (is_own, mut is_elsewhere) = (is_self(before), false);
         if is_own {
             if let Some(own) = self.own_type(at, one.from) {
-                done.sure = self.members([own].into_iter(), language, name);
-                self.with_family(&mut done, language, own, name);
+                is_elsewhere = self.in_type(&mut done, at, &own, name);
             }
         } else if one.via == Via::Name {
             for target in self.modules(at, before) {
                 let mut lead = Lead::default();
                 let seen = &mut HashSet::new();
-                for to in &target.files {
-                    self.given(*to, &target.inside, name, seen, &mut lead);
+                for (to, inside) in &target.places {
+                    self.given(*to, inside, name, seen, &mut lead);
                 }
                 if target.is_guess {
                     done.guesses.append(&mut lead.sure);
@@ -337,13 +337,20 @@ impl<'a> Meaning<'a> {
         // The type may have another name in its own file. `Ledger.add()` is a call on a value that has no name but its type.
         let (path, last) = before.rsplit_once("::").unwrap_or(("", before));
         if !is_own && done.sure.is_empty() && is_name(last) {
-            let types = self.type_behind(at, one, path, last);
-            done.sure = self.members(types.iter().copied(), language, name);
-            for own in types {
-                self.with_family(&mut done, language, own, name);
+            for (file, own) in self.type_behind(at, one, path, last) {
+                is_elsewhere |= self.in_type(&mut done, file, &own, name);
             }
         }
         if !done.sure.is_empty() || !done.guesses.is_empty() {
+            // A variable can hide the module or the type, and nobody here knows where. Two types can have one name, and this is not the one
+            // that has the method. And whoever calls a method without a body calls that of a type which does not say that it fits.
+            let root = before.split(['.', ':', '?']).next().unwrap_or(before);
+            let is_hidden = !is_own && self.files[at].facts.locals.contains(root);
+            if is_hidden || is_elsewhere || done.sure.iter().any(|id| self.is_asked_of_any(*id)) {
+                let more = self.of_value(language, one);
+                done.guesses.extend(more.guesses);
+                done.is_open |= more.is_open;
+            }
             return done;
         }
         let is_module = language == Language::Rust
@@ -386,15 +393,12 @@ impl<'a> Meaning<'a> {
         if known.peek().is_some() {
             return known.all(|import| {
                 self.resolver
-                    .is_foreign(language, &import.module, &import.name)
+                    .is_foreign(at, language, &import.module, &import.name)
             });
         }
-        match language {
-            Language::Rust => {
-                RUST_TYPES.contains(&root) || self.resolver.is_foreign(language, root, "")
-            }
-            _ => VALUES.contains(&root),
-        }
+        let is_crate =
+            || language == Language::Rust && self.resolver.is_foreign(at, language, root, "");
+        language.rules().values.contains(&root) || is_crate()
     }
 
     /// The modules that a path means in a file.
@@ -438,8 +442,8 @@ impl<'a> Meaning<'a> {
             if !is_star {
                 found.push(self.module_below(at, &import.module, there));
             }
-            for next in target.files.iter().filter(|next| **next != at) {
-                found.extend(self.module_named(*next, there, seen));
+            for next in target.files().filter(|next| *next != at) {
+                found.extend(self.module_named(next, there, seen));
             }
         }
         found

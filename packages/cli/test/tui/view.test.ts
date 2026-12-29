@@ -1,4 +1,5 @@
 /** What a surface knows of a run, from its events alone (plan H12, H13). */
+import { BRAND } from "@harness/protocol";
 import { describe, expect, it } from "vitest";
 import { type Block, View } from "../../src/tui/view.ts";
 import { receipt, told, usage } from "./support/events.ts";
@@ -75,6 +76,18 @@ describe("the view of a run", () => {
     ]);
   });
 
+  it("knows what the last look at each check has found, and forgets it with the next run", () => {
+    const [view, ev] = [begun(), told()];
+    const check = (outcome: string) =>
+      view.show(ev("status", { phase: "check", check_id: "goal-file-1", outcome, detail: "x" }));
+    check("failed");
+    check("passed");
+    expect([...view.checked]).toEqual([["goal-file-1", { outcome: "passed", detail: "x" }]]);
+    // The next task can have a check of the same name, and nobody has looked at that one.
+    view.begins({ runId: "run-2", goal: "και το άλλο", contextWindow: null });
+    expect(view.checked.size).toBe(0);
+  });
+
   it("does not say that a call still runs when nobody knows it any more", () => {
     const [view, ev] = [begun(), told()];
     view.show(ev("tool_start", { turn: 1, call: 0, tool: "bash", summary: "bash: sleep 9" }));
@@ -89,6 +102,18 @@ describe("the view of a run", () => {
     expect(short(view)[1]).toBe("failed bash: bash, not begun ERR_DENIED");
   });
 
+  it("says below a call why it failed, when only the person can change that", () => {
+    const [view, ev] = [begun(), told()];
+    const call = { turn: 1, call: 0, call_id: "c", tool: "tool_search" };
+    view.show(ev("tool_start", { ...call, summary: "tool_search call container_run" }));
+    const why = "Docker is not running.\u001b[2J Start Docker.";
+    view.show(ev("tool_result", { ...call, ok: false, code: "ERR_SANDBOX_UNAVAILABLE", why }));
+    expect(short(view).slice(1)).toEqual([
+      "failed tool_search: tool_search call container_run ERR_SANDBOX_UNAVAILABLE",
+      "note: Docker is not running.[2J Start Docker.",
+    ]);
+  });
+
   it("shows calls from inside of a call below it", () => {
     const [view, ev] = [begun(), told()];
     view.show(
@@ -101,6 +126,26 @@ describe("the view of a run", () => {
     expect(nested).toMatchObject({ kind: "call", isInside: true, state: "done", ms: 12 });
   });
 
+  it("says how far a long call is, before its name, until the call ends", () => {
+    const [view, ev] = [begun(), told()];
+    const call = { turn: 1, call: "c", tool: "mcp__demo__far" };
+    view.show(ev("tool_start", { ...call, summary: "demo: far {}" }));
+    const far = (said: object) => {
+      view.show(ev("status", { phase: "call_progress", ...said }));
+      return view.activity;
+    };
+    expect(far({ ...call, done: 4, of: 10, text: "reads" })).toBe("40 %, reads · demo: far {}");
+    // More than all of it, and a share that would be rounded up to all of it.
+    expect(far({ ...call, done: 12, of: 10 })).toBe("100 % · demo: far {}");
+    expect(far({ ...call, done: 999, of: 1_000 })).toBe("99 % · demo: far {}");
+    const inside = { turn: 1, parent: "c", inside: 1, tool: "mcp__demo__add" };
+    expect(far({ ...inside, done: 17.04 })).toBe("17 so far · mcp__demo__add");
+    expect(far({ ...call, done: "much" })).toBe("17 so far · mcp__demo__add");
+    expect(view.blocks).toHaveLength(2);
+    view.show(ev("tool_result", { ...call, ok: true }));
+    expect(view.activity).toBe("works");
+  });
+
   it("counts what is used and what the last request had in its context", () => {
     const [view, ev] = [begun(), told()];
     view.show(ev("status", { phase: "request", turn: 1 }));
@@ -110,6 +155,26 @@ describe("the view of a run", () => {
     view.show(ev("status", { phase: "answer", turn: 2, calls: 0, use: second }));
     expect(view.spent).toMatchObject({ turns: 2, tokens: 2_800, cost: 0.02, isCostKnown: true });
     expect(view.context).toEqual({ used: 2_500, window: 10_000 });
+    // As many servers of this computer say it: the whole, and not how much of it came from the cache.
+    const whole = usage(3_000, 100, { input_uncached_tokens: null, input_cached_tokens: null });
+    view.show(ev("status", { phase: "answer", turn: 3, calls: 0, use: whole }));
+    expect(view.context).toEqual({ used: 3_100, window: 10_000 });
+    // Where a server says nothing, the tokens are only an estimate of ours, and the last fact stays.
+    const guess = { ...usage(9_000, 100), usage: null };
+    view.show(ev("status", { phase: "answer", turn: 4, calls: 0, use: guess }));
+    expect(view.context).toEqual({ used: 3_100, window: 10_000 });
+    // An answer of nothing counts nothing: the last fact stays, and an empty memory is not shown for it.
+    view.show(ev("status", { phase: "answer", turn: 5, calls: 0, use: usage(0, 0) }));
+    expect(view.context).toEqual({ used: 3_100, window: 10_000 });
+  });
+
+  it("puts a page that the person opens above the answer that is being written, which stays in one piece", () => {
+    const [view, ev] = [begun(), told()];
+    view.show(ev("token_delta", { text: "Η μισή " }));
+    view.page("context", "αριθμοί");
+    view.show(ev("token_delta", { text: "απάντηση" }));
+    const last = view.blocks.slice(-2).map((block) => ("text" in block ? block.text : block.kind));
+    expect(last).toEqual(["αριθμοί", "Η μισή απάντηση"]);
   });
 
   it("does not call a cost known that nobody has told", () => {
@@ -154,6 +219,57 @@ describe("the view of a run", () => {
     expect(view.waiting).toEqual([]);
     expect(short(view)[1]).toBe("steer: όχι έτσι");
   });
+
+  it("says until when a run waits for the limit of its provider, and nothing of a failure", () => {
+    const [view, ev] = [begun(), told()];
+    const until = new Date(2026, 11, 28, 17, 30).toISOString();
+    const waits = { phase: "retry", turn: 1, reason: "provider_rate_limit", status: 429 };
+    view.show(ev("status", { ...waits, wait_ms: 3 * 3_600_000, until }));
+    expect(short(view).slice(1)).toEqual([
+      "note: the provider takes nothing more until 2026-12-28 17:30 (3 h 0 min). The run waits.",
+    ]);
+    expect(view.activity).toBe("waits for the limit of the provider");
+  });
+
+  it.each([
+    [
+      "en",
+      'your key "work" is at a limit of the provider until 2026-12-28 17:30. "own" goes on',
+      'your key "own" is at a limit of the provider, and it does not say until when. "third" goes on',
+      `your key "third" is not there (${BRAND.command} key status third). "work" goes on`,
+      `your key "third" is not there (${BRAND.command} key status third). "work" goes on. the provider takes nothing more until 2026-12-28 17:30 (1 h 0 min). The run waits.`,
+      'the provider refuses (HTTP 401), with your key "third": no',
+    ],
+    [
+      "el",
+      'το κλειδί σου "work" έφτασε σε όριο του παρόχου ως 2026-12-28 17:30. Συνεχίζει το "own"',
+      'το κλειδί σου "own" έφτασε σε όριο του παρόχου, χωρίς να λέει ως πότε. Συνεχίζει το "third"',
+      `το κλειδί σου "third" δεν υπάρχει (${BRAND.command} key status third). Συνεχίζει το "work"`,
+      expect.stringMatching(
+        /^το κλειδί σου "third" δεν υπάρχει .*Συνεχίζει το "work"\. .*2026-12-28 17:30.*Η εκτέλεση περιμένει\.$/,
+      ),
+      'ο πάροχος αρνείται (HTTP 401), με το κλειδί σου "third": no',
+    ],
+  ] as const)(
+    "names the keys of a provider in %s: which one is at a limit, which one goes on, and which one is not taken",
+    (language, ...said) => {
+      const view = new View(() => 0, language);
+      const ev = told();
+      const retry = { phase: "retry", turn: 1, status: 429, wait_ms: 0 };
+      const rests_until = new Date(2026, 11, 28, 17, 30).toISOString();
+      const limit = { reason: "provider_rate_limit", instead_of: "work", key: "own", rests_until };
+      view.show(ev("status", { ...retry, ...limit }));
+      const spent = { reason: "provider_quota", instead_of: "own", key: "third" };
+      view.show(ev("status", { ...retry, ...spent }));
+      const gone = { reason: "provider_not_allowed", instead_of: "third", key: "work" };
+      view.show(ev("status", { ...retry, ...gone, status: null }));
+      const later = { wait_ms: 3_600_000, until: rests_until };
+      view.show(ev("status", { ...retry, ...gone, ...later, status: null }));
+      const refused = { phase: "refused", turn: 1, reason: "provider_refused", status: 401 };
+      view.show(ev("status", { ...refused, said: "no", key: "third" }));
+      expect(short(view).map((line) => line.replace(/^note: /, ""))).toEqual(said);
+    },
+  );
 
   it("says that a hook has refused a message, and does not go on showing it as waiting", () => {
     const [view, ev] = [begun(), told()];
@@ -234,5 +350,26 @@ describe("the view of a run", () => {
       "changes",
       "receipt",
     ]);
+  });
+});
+
+describe("a provider that ends a run", () => {
+  it("is quoted, and below the receipt stands what helps now", () => {
+    const [view, ev] = [begun(), told()];
+    const said = "prompt is\n too\u001b[2J long";
+    view.show(
+      ev("status", { phase: "refused", turn: 1, reason: "request_too_large", status: 400, said }),
+    );
+    view.ends(receipt({ terminal_state: "failed", state_reason: "request_too_large" }));
+    const [, words, end, next] = short(view);
+    expect(words).toBe("note: the provider refuses (HTTP 400): prompt is too[2J long");
+    expect(end).toBe("receipt failed");
+    expect(next).toMatch(/^note: .*\/compact/);
+  });
+
+  it("says nothing more when the reason says it all", () => {
+    const view = begun();
+    view.ends(receipt({ terminal_state: "failed", state_reason: "repeated_failure" }));
+    expect(short(view).at(-1)).toBe("receipt failed");
   });
 });

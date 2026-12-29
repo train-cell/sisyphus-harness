@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { type ContractTypes, KernelClient } from "@harness/protocol";
 import {
   keepSecrets,
+  kernelBinary,
   linkedKernel,
   makeHome,
   type RunningKernel,
@@ -11,6 +12,7 @@ import {
 import type { RunGrant } from "../../src/kernel/kernel-store.ts";
 import type { TaskContract } from "../../src/loop/ports.ts";
 import { contractOf } from "./contract.ts";
+import { sealedCheckout } from "./sealed-checkout.ts";
 
 type RunEvent = ContractTypes["RunEvent"];
 
@@ -21,15 +23,31 @@ export interface KernelHome {
   readonly owner: KernelClient;
 }
 
-/** With `isLinked` the programs of this kernel are links in the folder `programs` beside the home, and a test can take one away. */
+/**
+ * With `isLinked` the programs of this kernel are links in the folder `programs` beside the home, and a test can take one away. With
+ * `isSealed` the kernel belongs to a small sealed checkout beside the home (`checkout`). `starts` names another program that starts this kernel, such as
+ * one with a wall around it; it may write it into the folder beside the home.
+ */
 export async function kernelHome({
   isLinked = false,
+  isSealed = false,
   keepsSecrets = false,
+  starts,
+}: {
+  readonly isLinked?: boolean;
+  readonly isSealed?: boolean;
+  readonly keepsSecrets?: boolean;
+  readonly starts?: (kernel: string, beside: string) => string;
 } = {}): Promise<KernelHome> {
   const home = await makeHome();
   if (keepsSecrets) keepSecrets(home);
-  const program = isLinked ? await linkedKernel(join(home, "..", "programs")) : undefined;
-  const kernel = await startKernel(home, undefined, program);
+  const program = isSealed
+    ? sealedCheckout(join(home, "..", "checkout")).program
+    : isLinked
+      ? await linkedKernel(join(home, "..", "programs"))
+      : undefined;
+  const own = starts?.(program ?? kernelBinary(), join(home, "..")) ?? program;
+  const kernel = await startKernel(home, undefined, own);
   const system = await KernelClient.connect({ appHome: home, as: "system" });
   const owner = await KernelClient.connect({ appHome: home, as: "owner" });
   return { home, kernel, system, owner };

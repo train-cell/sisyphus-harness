@@ -14,7 +14,8 @@ afterAll(() => shop.close());
 
 it("a run with one tool call gives its turns, its times to the first piece, and null for what is not measured", async () => {
   await shop.scene([writes("ζ.txt", "επτά\n"), says(text("Έγινε."))]);
-  expect((await shop.cli(["run", "Γράψε το ζ.txt"])).exit).toBe(0);
+  // Nobody says yes to its file, so somebody is needed (D219). The trace is there all the same.
+  expect((await shop.cli(["run", "Γράψε το ζ.txt"])).exit).toBe(3);
 
   const { runs } = await shop.at.system.call("run.list", { limit: 1 });
   const spans = (await shop.at.system.call("ledger.query_trace", {

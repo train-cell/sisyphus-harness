@@ -1,17 +1,40 @@
 /**
  * The end condition of a person as a list of checks (plan §7.6): "tests first and a model second". A part that says a command, the tests or a
- * file becomes a fixed check. Only what is left over is judged by a model, last, and what that one says is an opinion.
+ * file becomes a fixed check. Only what is left over is judged by a model, last, and what that one says is an opinion. Each part has a state of
+ * its own, and the condition is met when all of them hold.
  */
 import type { AcceptanceCheck } from "@harness/runtime";
 import { oneLine } from "@harness/tools";
 
-/** The check that a model decides. There is never a second one. */
+/** The check that a model decides. Of several each one has a number after it, and one question asks for all of them. */
 export const OPINION = "goal-opinion";
+export const isOpinion = (check_id: string): boolean =>
+  check_id === OPINION || check_id.startsWith(`${OPINION}-`);
+/** So many parts have a state of their own. Whoever writes more of them gets one answer for all. */
+const MOST_OPINIONS = 8;
 export const GOAL_TESTS = "goal-tests";
 
 const PASSES =
   "(?:passes|pass|succeeds|succeed|is green|are green|is clean|works|runs|exits (?:with )?0|περνάει|περνά|περνούν|περνάνε|πετυχαίνει|πετυχαίνουν|είναι πράσιν[οα]|τρέχει|δουλεύει|βγάζει 0)";
 const COMMAND = new RegExp(`^(?:the command |η εντολή |το )?\`([^\`]+)\`(?: ${PASSES})?$`, "iu");
+/** Commands that nobody takes for a sentence, so they need no backquotes. `make`, `go` and `yarn` alone are words too. */
+const RUNS = [
+  "(?:pytest|tox)(?: [^\\n]+?)??",
+  "(?:npm|pnpm|yarn|bun) (?:test|(?:run|exec) [^\\n]+?)",
+  "(?:npx|uv run) [^\\n]+?",
+  "(?:cargo|go|dotnet) (?:test|build|check|vet|clippy)(?: [^\\n]+?)??",
+  "python3? (?:-m [^\\n]+?|[^\\s]+\\.py(?: [^\\n]+?)??)",
+].join("|");
+/** Between the command and what it does. They are no arguments of it. */
+const FILLS =
+  "(?:still|now|also|again|always|finally|must|should|has to|will|ακόμα|ακόμη|πάλι|τώρα|πάντα|επίσης|πρέπει να)";
+const PLAIN_COMMAND = new RegExp(
+  `^(?:the command |η εντολή |το )?(${RUNS})(?: ${FILLS})* ${PASSES}$`,
+  "u",
+);
+/** With one of these among its words it is a sentence about a command, and the model reads that. In backquotes everything is the command. */
+const OF_A_SENTENCE =
+  /(?<=\s)(?:for|of|the|a|an|in|on|from|with|without|when|suite|does|do|not|never|no|για|του|της|των|τον|την|στο|στη|στην|στα|με|χωρίς|όταν|δεν)(?=\s|$)/u;
 const TESTS = new RegExp(
   `^(?:(?:all|the|all the|all of the|όλα τα|όλες οι|τα|οι) )?(?:tests?|test suite|τεστ|δοκιμές)(?: of the project| του έργου)? ${PASSES}$`,
   "iu",
@@ -28,7 +51,8 @@ const THERE_IS = new RegExp(
   "iu",
 );
 /** Where one part of a condition ends. A sign within a command or a path is no end. */
-const BETWEEN = /\s*(?:[;\n]|\.(?=\s|$)|,(?:\s+(?:and|και)(?=\s))?(?=\s)|\s(?:and|και)\s)\s*/iu;
+const BETWEEN =
+  /\s*(?:[;\n]|(?<![./])\.(?=\s|$)|,(?:\s+(?:and|και)(?=\s))?(?=\s)|\s(?:and|και)\s)\s*/iu;
 
 /** A command that speaks of tests is one, also when no file of the project says so. */
 const OF_TESTS = /test|spec|check/i;
@@ -59,7 +83,9 @@ export function partsOf(condition: string): GoalParts {
   const open: string[] = [];
   let wantsTests = false;
   for (const part of split(condition)) {
-    const command = COMMAND.exec(part)?.[1];
+    const plain = PLAIN_COMMAND.exec(part)?.[1] ?? "";
+    const isPlain = plain !== "" && !OF_A_SENTENCE.test(plain);
+    const command = isPlain ? plain : COMMAND.exec(part)?.[1];
     const file = (FILE.exec(part) ?? THERE_IS.exec(part))?.[1];
     if (TESTS.test(part) || PASSING_TESTS.test(part)) wantsTests = true;
     else if (file !== undefined) files.push(file);
@@ -118,16 +144,15 @@ export function goalChecks(condition: string, tests: string | null): AcceptanceC
               "The tests of the project pass, and nobody has changed the ones that were there",
           },
         ];
-  const left =
-    open.length === 0
-      ? []
-      : [
-          {
-            ...{ check_id: OPINION, kind: "model" as const },
-            // Between two parts stood at least one sign, so this is never longer than the condition and nothing has to be cut.
-            target: open.join("\n").toWellFormed(),
-            description: "A model that has not done the work finds the rest of your condition met",
-          },
-        ];
+  const isEach = open.length > 1 && open.length <= MOST_OPINIONS;
+  // Between two parts stood at least one sign, so all of them are never longer than the condition and nothing has to be cut.
+  const parts = isEach || open.length === 0 ? open : [open.join("\n")];
+  const left = parts.map((part, at) => ({
+    ...{ check_id: isEach ? `${OPINION}-${at + 1}` : OPINION, kind: "model" as const },
+    target: part.toWellFormed(),
+    description: isEach
+      ? "A model that has not done the work finds this part of your condition met"
+      : "A model that has not done the work finds the rest of your condition met",
+  }));
   return [...fixed, ...inOrder, ...own, ...left].map((check) => ({ ...check, required: true }));
 }

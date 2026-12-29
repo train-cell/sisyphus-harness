@@ -354,17 +354,35 @@ pub fn list(context: &Context<'_>, params: &Value) -> Result<Value, KernelError>
     };
     let found =
         runs::page(&context.app.ledger, &of_caller, DEFAULT_RUNS).map_err(KernelError::from)?;
-    Ok(json!({"runs": to_value(&found.runs)?, "next_cursor": found.next_cursor}))
+    let mut at_work = Vec::new();
+    for run in &found.runs {
+        if run.has_worker().map_err(KernelError::from)? {
+            at_work.push((run.run_id.as_str(), run.lease_epoch));
+        }
+    }
+    // The program that should be at work on such a run is gone: it has ended without a word, or was killed. Another one can take the run over
+    // then (`run.take_over`), or a person closes it. Without this it looks for ever as if somebody worked on it.
+    let lost = context.app.workers.lost_among(at_work.into_iter());
+    let mut told = Vec::with_capacity(found.runs.len());
+    for run in &found.runs {
+        let mut shown = to_value(run)?;
+        shown["is_lost"] = json!(lost.contains(run.run_id.as_str()));
+        told.push(shown);
+    }
+    Ok(json!({"runs": told, "next_cursor": found.next_cursor}))
 }
 
-/// `run.review`: what a person needs to decide: the run, its receipt if any, and its effects.
+/// `run.review`: what a person needs to decide: the run, whether its worker is lost, its receipt if any, and its effects.
 pub fn review(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     only_keys(params, &["run_id"])?;
     let run_id = id_param(params, "run_id")?;
     let record = runs::get(&context.app.ledger, run_id).map_err(KernelError::from)?;
     let effects = effects::list_for_run(&context.app.ledger, run_id).map_err(KernelError::from)?;
+    let at_work = runs::has_worker(record.state).then_some((run_id, record.lease_epoch));
+    let lost = context.app.workers.lost_among(at_work.into_iter());
     Ok(json!({
         "run": to_value(&record)?,
+        "is_lost": !lost.is_empty(),
         "effects": to_value(&effects)?,
         "approvals": super::trust_approvals::questions(context, run_id)?,
     }))

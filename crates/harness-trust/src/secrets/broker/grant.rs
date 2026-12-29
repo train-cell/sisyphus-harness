@@ -3,6 +3,7 @@
 use super::BodyClass;
 use crate::error::{Code, Result, TrustError};
 use crate::secrets::SecretName;
+use std::net::Ipv4Addr;
 
 /// Headers that say where a message goes or where it ends, or that carry a key. No grant sets them as plain text.
 const RESERVED: [&str; 10] = [
@@ -85,7 +86,7 @@ fn is_port(text: &str) -> bool {
         && text.bytes().all(|byte| byte.is_ascii_digit())
 }
 
-fn is_origin(origin: &str) -> bool {
+pub(super) fn is_origin(origin: &str) -> bool {
     if let Some(rest) = origin.strip_prefix("http://") {
         // A name like `localhost` can lead anywhere. A number cannot.
         let port = rest
@@ -108,7 +109,21 @@ fn is_origin(origin: &str) -> bool {
                 .bytes()
                 .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
     };
-    host.len() <= 253 && host.split('.').all(is_label) && port.is_none_or(is_port)
+    host.len() <= 253
+        && host.split('.').all(is_label)
+        && !is_odd_number(host)
+        && port.is_none_or(is_port)
+}
+
+/// Whether a host is an address in a way that nobody can read: `2130706433`, `0x7f.1` and `127.1` lead to this computer. No name ends in a
+/// number, so what does is an address, and it has one spelling: four numbers.
+fn is_odd_number(host: &str) -> bool {
+    let last = host.rsplit('.').next().unwrap_or(host);
+    let is_number = last.bytes().all(|byte| byte.is_ascii_digit())
+        || last
+            .strip_prefix("0x")
+            .is_some_and(|rest| rest.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    is_number && host.parse::<Ipv4Addr>().is_err()
 }
 
 /// A path that means the same to everybody who reads it.
@@ -125,7 +140,14 @@ fn is_path(path: &str) -> bool {
         .is_some_and(|rest| rest.split('/').all(is_plain))
 }
 
-fn is_header_name(name: &str) -> bool {
+/// Whether an address of the owner can be used as it stands: `https` to a plain host, or `http` to this computer, and a plain path.
+/// Whoever sends something of the owner without a grant asks here first, so there is one rule for every address.
+#[must_use]
+pub fn is_plain_address(origin: &str, path: &str) -> bool {
+    is_origin(origin) && is_path(path)
+}
+
+pub(super) fn is_header_name(name: &str) -> bool {
     !name.is_empty()
         && name
             .bytes()

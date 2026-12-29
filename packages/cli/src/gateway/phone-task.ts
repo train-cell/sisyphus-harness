@@ -14,8 +14,11 @@ import { changesIn } from "@harness/orchestrator";
 import { BRAND, type ContractTypes, type KernelClient, KernelError } from "@harness/protocol";
 import { readHeadInside } from "@harness/tools";
 import type { Io } from "../io.ts";
+import { appHomeOf } from "../kernel.ts";
 import { shortId } from "../runs.ts";
-import { testCommandOf } from "../work/checks.ts";
+import { isUndone } from "../undone.ts";
+import { wantsChange } from "../work/checks.ts";
+import { testsOfPhone } from "../work/folder-gate.ts";
 import { projectId } from "../work/project.ts";
 import { beginRun } from "./begin.ts";
 import { diffWithout, MOST_BYTES, secretNamed } from "./files.ts";
@@ -35,8 +38,8 @@ export interface PhoneProject {
 export interface PhoneTaskOptions {
   readonly io: Pick<Io, "env" | "interrupted">;
   readonly system: KernelClient;
-  /** The projects the phone may name. The router of the channel decides which one a message means. */
-  readonly projects: readonly PhoneProject[];
+  /** The projects that the phone may name now. The router of the channel decides which one a message means. */
+  readonly projects: () => Promise<readonly PhoneProject[]>;
   /** Options of `run` that the owner chose for the gateway: mode, limits. */
   readonly words: readonly string[];
   readonly localOnly: boolean;
@@ -50,7 +53,8 @@ export interface PhoneTaskOptions {
 export function phoneTasks(options: PhoneTaskOptions): TaskPort {
   return {
     run: async ({ project_id, goal, key, session_id }) => {
-      const project = options.projects.find((entry) => entry.project_id === project_id);
+      // Asked again here: the owner may have taken the project away since the message was read.
+      const project = (await options.projects()).find((entry) => entry.project_id === project_id);
       if (project === undefined)
         throw new Error(`the project ${project_id} is not given to the phone`);
       // The conversation of the chat is kept by the kernel for this project's ID: the ID must be the one of its folder.
@@ -59,7 +63,10 @@ export function phoneTasks(options: PhoneTaskOptions): TaskPort {
       const run_id = runIdOf(key, session_id);
       // The message may come again: when its run is there, that run is followed, and no other one begins.
       if ((await runNamed(options.system, run_id)) === null) {
-        const testing = await testCommandOf(project.root);
+        // Whoever only asks something names no test: the run finds them by itself, and they count when it has changed something.
+        const testing = wantsChange(goal)
+          ? await testsOfPhone(appHomeOf(options.io.env), project.root)
+          : null;
         const checks = testing === null ? [] : ["--check", testing];
         // The first message of a chat has a conversation with no run yet: the run begins it. The next ones go on with it.
         const { runs } = await options.system.call("run.list", { session_id, limit: 1 });
@@ -157,7 +164,7 @@ async function finishedRun(
     diff = excerpt(await redactedText(options.system, shown.slice(0, JUDGED_CHARS)));
   }
   return {
-    state: end.state,
+    state: isUndone(end) ? "undone" : end.state,
     summary: (pieces.at(-1) ?? "").trim(),
     checks:
       outcomes.length === 0

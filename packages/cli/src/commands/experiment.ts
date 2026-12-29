@@ -5,6 +5,7 @@ import type { Command, Invocation } from "../command.ts";
 import { Interrupted, NotAvailable, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { cells, count, duration, type Look, table, wrapped } from "../show/look.ts";
+import { needsExperiments } from "../trials/checkout.ts";
 import { askPython, refusalIn } from "../trials/python.ts";
 
 export const evalExperiment: Command = {
@@ -62,6 +63,7 @@ interface Arm {
 }
 
 async function experiment({ given, io, output, look }: Invocation): Promise<ExitCode> {
+  needsExperiments();
   const [name = ""] = given.places;
   const out = textOf(given, "out");
   const args = ["-m", "harness_experiments", "run", name];

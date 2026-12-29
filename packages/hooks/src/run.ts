@@ -16,6 +16,7 @@ import {
   runTask,
   systemClock,
   type TaskContract,
+  type Told,
   type Values,
   type WaitingMessage,
 } from "@harness/runtime";
@@ -179,7 +180,9 @@ class HookedRun {
       reconcile: (effectId) => store.reconcile(effectId),
       reserve: (wish) => store.reserve(wish),
       settleCharge: (chargeId, end) => store.settleCharge(chargeId, end),
+      limitsUsed: (providerId) => store.limitsUsed(providerId),
       account: () => store.account(),
+      canRewind: () => store.canRewind(),
       keep: (content) => store.keep(content),
       read: (handles) => store.read(handles),
       bytes: (handles) => store.bytes(handles),
@@ -251,13 +254,14 @@ class HookedRun {
   }
 
   /** New words of the user on their way to the model. What a hook refuses is left out, and the record says so. */
-  async #allowed(texts: readonly string[]): Promise<readonly string[]> {
-    const allowed: string[] = [];
-    for (const text of texts) {
+  async #allowed(all: readonly Told[]): Promise<readonly Told[]> {
+    const allowed: Told[] = [];
+    for (const told of all) {
+      const text = typeof told === "string" ? told : told.text;
       if (this.#stopped.aborted) break;
       const input = this.#input("UserPromptSubmit", { source: "steering" }, text);
       const refusal = text === "" ? null : await this.#refusalOf(input, "a message of the user");
-      if (refusal === null) allowed.push(text);
+      if (refusal === null) allowed.push(told);
       else if (!this.#stopped.aborted) await this.#note("prompt_refused", refusal);
     }
     return allowed;

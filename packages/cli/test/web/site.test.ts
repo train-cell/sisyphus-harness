@@ -9,6 +9,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { KernelDoor } from "../../src/kernel.ts";
+import { readModels } from "../../src/models/settings.ts";
 import { siteOf } from "../../src/web/site.ts";
 import { soulSiteOf } from "../../src/web/soul.ts";
 import { Workshop } from "../support/workshop.ts";
@@ -97,7 +98,7 @@ describe("the setup of the person, through the command line's own functions", ()
     expect(JSON.stringify(models)).not.toMatch(/sk-|api[_-]?key"\s*:/i);
   });
 
-  it("keeps the price of a model that the page does not send, and the routing and the ports the person wrote", async () => {
+  it("keeps the price of a model and of a picture that the page does not send, and the routing and the ports the person wrote", async () => {
     await nothingYet();
     await mkdir(join(app, "config"), { recursive: true });
     await writeFile(
@@ -111,6 +112,8 @@ describe("the setup of the person, through the command line's own functions", ()
               models: [
                 {
                   ...provider.models[0],
+                  most_tokens_per_picture: 1_600,
+                  efforts: ["low", "high"],
                   price: {
                     input_per_mtok: 1,
                     cached_input_per_mtok: 0.5,
@@ -130,6 +133,7 @@ describe("the setup of the person, through the command line's own functions", ()
     );
     const site = siteOf(app);
     const before = await site.models();
+    expect(before.providers[0]?.models[0]?.efforts).toEqual(["low", "high"]);
     const changed = await site.changeModels(before.revision, {
       default: "lab/small",
       providers: [{ ...provider, base_url: "http://127.0.0.1:9/v2" }],
@@ -137,9 +141,48 @@ describe("the setup of the person, through the command line's own functions", ()
     expect(changed.kind).toBe("written");
     if (changed.kind !== "written") return;
     expect(changed.models.providers[0]?.models[0]?.priced).toBe(true);
+    const [lab] = (await readModels(app)).providers;
+    // The levels on their own first: a page that drops them is named by this line.
+    expect(lab?.models[0]?.efforts).toEqual(["low", "high"]);
+    expect(lab?.models[0]).toMatchObject({
+      most_tokens_per_picture: 1_600,
+      efforts: ["low", "high"],
+      price: { cached_input_per_mtok: 0.5 },
+    });
     expect(changed.models.providers[0]?.base_url).toBe("http://127.0.0.1:9/v2");
     expect(changed.models.ask_ports).toEqual([8080]);
     expect(changed.models.routing).toMatchObject({ models: ["lab/small"], local_only: true });
+  });
+
+  it("keeps the several keys of a provider, and lets nobody put one in the place of the list", async () => {
+    await nothingYet();
+    await mkdir(join(app, "config"), { recursive: true });
+    const file = join(app, "config", "models.json");
+    const { secret, ...rest } = provider;
+    const several = { default: "lab/small", providers: [{ ...rest, keys: [secret, "own"] }] };
+    await writeFile(file, JSON.stringify(several));
+    const site = siteOf(app);
+    const before = await site.models();
+    expect(before.providers[0]).toMatchObject({ secret, more_keys: ["own"] });
+    const send = (revision: string | null, change: object) =>
+      site.changeModels(revision, {
+        ...{ default: "lab/small", providers: [{ ...provider, ...change }] },
+      });
+    const moved = await send(before.revision, { base_url: "http://127.0.0.1:9/v2" });
+    expect(moved.kind).toBe("written");
+    const written = await readFile(file, "utf8");
+    const [lab] = JSON.parse(written).providers;
+    expect(lab).toMatchObject({ keys: [secret, "own"], base_url: "http://127.0.0.1:9/v2" });
+    expect(lab).not.toHaveProperty("secret");
+    const { revision } = await site.models();
+    for (const other of ["own", "third", null]) {
+      const refused = await send(revision, { secret: other });
+      expect(refused).toMatchObject({
+        kind: "refused",
+        reason: expect.stringContaining("several keys"),
+      });
+    }
+    expect(await readFile(file, "utf8")).toBe(written);
   });
 
   it("two changes of the providers at once on one revision: exactly one is written, and the other hears stale", async () => {
@@ -280,5 +323,63 @@ describe("the count of the persona for the page", () => {
     const counted = await soulCountOf(() => Promise.reject(new Error("the connection is gone")));
     expect(counted).toMatchObject({ kind: "unavailable" });
     expect(counted).not.toHaveProperty("tokens");
+  });
+});
+
+describe("a second name of a model, and the page", () => {
+  it("stays in its own file when the page takes its model away", async () => {
+    await nothingYet();
+    const names = join(app, "config", "aliases.json");
+    await mkdir(join(app, "config"), { recursive: true });
+    const lab = { ...provider, models: [...provider.models, { ...provider.models[0], id: "big" }] };
+    await writeFile(
+      join(app, "config", "models.json"),
+      JSON.stringify({ default: "lab/small", providers: [lab] }),
+    );
+    await writeFile(names, JSON.stringify({ strong: "lab/big" }));
+    try {
+      const site = siteOf(app);
+      const { revision } = await site.models();
+      const next = { default: "lab/small", providers: [provider] };
+      expect((await site.changeModels(revision, next)).kind).toBe("written");
+      const now = await readModels(app);
+      expect(now.providers.flatMap(({ models }) => models.map(({ id }) => id))).toEqual(["small"]);
+      expect(now.aliases).toEqual({ strong: "lab/big" });
+      // The next change of the page does not stumble over it either.
+      const again = await site.models();
+      expect(again.aliases).toEqual([{ name: "strong", model: "lab/big", is_gone: true }]);
+      expect((await site.changeModels(again.revision, next)).kind).toBe("written");
+    } finally {
+      await rm(names, { force: true });
+      await nothingYet();
+    }
+  });
+
+  it("is told with its model, and a file of names that is broken takes no model away from the page", async () => {
+    await nothingYet();
+    const names = join(app, "config", "aliases.json");
+    await mkdir(join(app, "config"), { recursive: true });
+    await writeFile(
+      join(app, "config", "models.json"),
+      JSON.stringify({ default: "lab/small", providers: [provider] }),
+    );
+    try {
+      const site = siteOf(app);
+      expect((await site.models()).aliases).toEqual([]);
+      await writeFile(names, JSON.stringify({ quick: "lab/small" }));
+      const { aliases, aliases_problem } = await site.models();
+      expect([aliases, aliases_problem]).toEqual([
+        [{ name: "quick", model: "lab/small", is_gone: false }],
+        null,
+      ]);
+      await writeFile(names, "{ no json");
+      const broken = await site.models();
+      expect(broken.providers).toHaveLength(1);
+      expect(broken.aliases).toEqual([]);
+      expect(broken.aliases_problem).toContain("config/aliases.json");
+    } finally {
+      await rm(names, { force: true });
+      await nothingYet();
+    }
   });
 });

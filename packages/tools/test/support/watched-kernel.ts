@@ -5,6 +5,7 @@
  */
 import type { CommandAsk, CommandEnd, KernelAccess, KernelTools } from "../../src/kernel/access.ts";
 import type { PermissionAnswer } from "../../src/run/approver.ts";
+import type { FilesYes } from "../../src/run/file-asks.ts";
 import type { ActionRequest } from "../../src/tool.ts";
 
 /** `count` begins with one. */
@@ -32,9 +33,17 @@ export class WatchedKernel implements KernelAccess {
     return answer;
   }
 
+  named(request: ActionRequest, signal: AbortSignal) {
+    return this.#kernel.named(request, signal);
+  }
+
   command(ask: CommandAsk, signal: AbortSignal): Promise<CommandEnd> {
     this.commands.push(ask);
     return this.#kernel.command(ask, signal);
+  }
+
+  useFiles(yes: FilesYes) {
+    return this.#kernel.useFiles(yes);
   }
 
   blob(sha256: string, offset: number, length: number) {
@@ -60,6 +69,10 @@ export class WatchedKernel implements KernelAccess {
 
   jobStop(jobId: string) {
     return this.#kernel.jobStop(jobId);
+  }
+
+  jobTold(jobId: string) {
+    return this.#kernel.jobTold(jobId);
   }
 
   close(): void {

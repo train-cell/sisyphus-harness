@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { type BrowserDesk, browserTool, oncePerHost, type ReadPage } from "../src/own/browser.ts";
-import type { Question } from "../src/run/approver.ts";
+import type { Approver, Question } from "../src/run/approver.ts";
 import type { ActContext, ActionRequest, CallContext } from "../src/tool.ts";
 
 const context = { signal: new AbortController().signal } as unknown as CallContext;
@@ -106,6 +106,43 @@ describe("a yes", () => {
     ["a question of a hook alone", { request: null }],
   ])("to a host is none for %s", async (_, other) => {
     expect(await answered(other)).toEqual([false, 1]);
+  });
+});
+
+describe("two questions about one host at the same time", () => {
+  const about = (target: string) =>
+    ({
+      request: { permission: "network_connect", tool_class: "browser", target },
+      ...{ answeredBy: "review", ring: null },
+    }) as unknown as Question;
+  const bothTo = async (targets: readonly string[], answers: readonly (boolean | null)[]) => {
+    let asked = 0;
+    // stands in: the person, who answers each question in turn, or leaves (null).
+    const person: Approver = {
+      async ask() {
+        const answer = answers[asked++];
+        await Promise.resolve();
+        if (answer == null) throw new Error("it was stopped");
+        return answer ? { yes: true } : { yes: false, reason: "no" };
+      },
+    };
+    const approver = oncePerHost(person, { isAllowed: () => false });
+    const all = targets.map((target) => approver.ask(about(target), context.signal));
+    const yes = (await Promise.allSettled(all)).map(
+      (one) => one.status === "fulfilled" && one.value.yes,
+    );
+    return [yes, asked];
+  };
+  const [a, b] = ["a.example:443", "b.example:443"];
+
+  it("are one for the person, whose yes counts for both", async () => {
+    expect(await bothTo([a, a, a], [true])).toEqual([[true, true, true], 1]);
+  });
+
+  it("are two after a no, after a question that was stopped, and for two hosts", async () => {
+    expect(await bothTo([a, a], [false, true])).toEqual([[false, true], 2]);
+    expect(await bothTo([a, a], [null, true])).toEqual([[false, true], 2]);
+    expect(await bothTo([a, b], [true, false])).toEqual([[true, false], 2]);
   });
 });
 

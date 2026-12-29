@@ -29,7 +29,7 @@ describe("a server over HTTP", () => {
       "grown",
     );
     const steering = at.tools.steering();
-    let heard: readonly string[] = [];
+    let heard: readonly unknown[] = [];
     for (let tries = 0; heard.length === 0 && tries < 100; tries += 1) {
       await pause(50);
       heard = await steering();
@@ -54,11 +54,13 @@ describe("a server over HTTP", () => {
     // The question, and again after the yes, because the rules can be others by then.
     expect(at.kernel.asked).toEqual([request, request]);
     await at.call("mcp__demo__echo", { text: "x" });
+    // The call says which tool gets which values, for the rules of the person about one of them.
+    const asked = { ...request, tool: { server: "demo", name: "echo", values: { text: "x" } } };
     // Before anything is planned, right before the call, and after the yes.
-    expect(at.kernel.asked).toEqual(Array(5).fill(request));
+    expect(at.kernel.asked).toEqual([request, request, asked, asked, asked]);
     expect(about).toEqual([
       ["mcp:demo", request],
-      ["mcp__demo__echo", request],
+      ["mcp__demo__echo", asked],
     ]);
     isAllowed = false;
     expect((await at.call("mcp__demo__echo", { text: "x" })).code).toBe("ERR_APPROVAL_DENIED");
@@ -66,6 +68,9 @@ describe("a server over HTTP", () => {
       .log()
       .filter(({ http, method }) => http === "POST" && method === "tools/call");
     expect(sent).toHaveLength(1);
+    // Values that are too long are not looked at, and the kernel hears that nobody has.
+    await at.call("mcp__demo__echo", { text: "x".repeat(64 << 10) });
+    expect(at.kernel.asked.at(-1)).toEqual({ ...request, tool: { server: "demo", name: "echo" } });
   });
 
   it("is not reached without a yes", async () => {
@@ -76,6 +81,61 @@ describe("a server over HTTP", () => {
     expect(server.log()).toEqual([]);
     const other = await withServers([server.settings], { begin: false });
     expect((await other.servers.start(go))[0]?.state).toBe("ready");
+  });
+});
+
+describe("a server over HTTP at which the person signs in while the run works", () => {
+  it("is asked about once more, because the run now acts in the name of the person", async () => {
+    const server = await overHttp();
+    const asked: string[] = [];
+    let signedIn = false;
+    const at = await withServers([server.settings], {
+      ...direct,
+      // stands in: the person at the screen, who says yes each time.
+      approver: {
+        ask: async ({ summary }) => {
+          asked.push(summary);
+          return { yes: true };
+        },
+      },
+      // stands in: the way through the kernel, which has tests of its own. Here only whether there is one counts.
+      wayTo: async () => (signedIn ? fetch : null),
+    });
+    const { url } = server.settings;
+    const plain = `Connect to the MCP server demo: ${url}`;
+    expect(asked).toEqual([plain]);
+    await at.servers.again("demo", new AbortController().signal);
+    expect(asked).toEqual([plain]);
+    signedIn = true;
+    await at.servers.again("demo", new AbortController().signal);
+    await at.servers.again("demo", new AbortController().signal);
+    expect(asked).toEqual([plain, `Connect to the MCP server demo with your sign-in: ${url}`]);
+    expect(at.servers.status()[0]?.state).toBe("ready");
+  });
+});
+
+describe("a server over HTTP that wants a key of the person", () => {
+  it("is a question for a person and for no other model, and without a way for the key there is no question", async () => {
+    const server = await overHttp({}, { key: { name: "tickets", header: "X-API-Key" } });
+    const asked: [string, string][] = [];
+    // stands in: the person at the screen, who says yes each time.
+    const approver: Approver = {
+      ask: async ({ summary, answeredBy }) => {
+        asked.push([answeredBy, summary]);
+        return { yes: true };
+      },
+    };
+    const without = await withServers([server.settings], { ...direct, approver });
+    expect(without.servers.status()[0]?.problem).toContain("ERR_MCP_KEY");
+    expect(asked).toEqual([]);
+    expect(server.log()).toEqual([]);
+    // stands in: the way through the kernel, which adds the key and has tests of its own.
+    const wayTo = async () => fetch;
+    await withServers([server.settings], { ...direct, approver, wayTo });
+    const how = 'with your key "tickets" in the header X-API-Key';
+    expect(asked).toEqual([
+      ["person", `Connect to the MCP server demo ${how}: ${server.settings.url}`],
+    ]);
   });
 });
 
@@ -126,7 +186,7 @@ describe("a call over HTTP that gets no result", () => {
   it.each([
     ["hang-call", "ERR_TOOL_TIMEOUT", "unknown", "did not answer within 0.5 seconds"],
     ["status-500", "ERR_MCP_LOST", "unknown", "status 500: σφάλμα inside"],
-    ["status-401", "ERR_MCP_REFUSED", "none", "requires authentication"],
+    ["status-401", "ERR_MCP_REFUSED", "none", "wants you to sign in: "],
     ["redirect", "ERR_MCP_LOST", "unknown", "leads to another address"],
     ["cut-stream", "ERR_MCP_LOST", "unknown", "response stream failed"],
     ["wrong-json", "ERR_MCP_LOST", "unknown", "JSON"],

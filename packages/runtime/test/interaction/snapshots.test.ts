@@ -125,6 +125,7 @@ function callOf(
   turn: number,
   callId: string,
   effects: ToolPlan["effects"],
+  named?: readonly string[],
 ): PlannedCall {
   return {
     contract: contractOf(RUN, h.root),
@@ -132,7 +133,10 @@ function callOf(
     callId,
     tool: EDIT,
     values: {},
-    plan: { summary: `turn ${turn}`, effects },
+    plan: {
+      ...{ summary: `turn ${turn}`, effects },
+      ...(named === undefined ? {} : { named: async () => ({ paths: named, isAll: true }) }),
+    },
   };
 }
 
@@ -143,6 +147,7 @@ async function change(
   callId: string,
   work: () => Promise<void>,
   effects: ToolPlan["effects"] = [],
+  named?: readonly string[],
 ): Promise<void> {
   const host = withSnapshots({
     host: standIn(work),
@@ -151,7 +156,8 @@ async function change(
     ...(h.maxFiles === undefined ? {} : { maxFiles: h.maxFiles }),
   });
   try {
-    const outcome = await host.run(callOf(h, turn, callId, effects), new AbortController().signal);
+    const call = callOf(h, turn, callId, effects, named);
+    const outcome = await host.run(call, new AbortController().signal);
     expect(outcome).toMatchObject({ ok: true });
   } finally {
     await host.close();
@@ -510,6 +516,73 @@ describe("a rewind", () => {
     ]);
   });
 
+  it("keeps a file that a command names also in a project with more files than the snapshots keep, and says that the rest is not known", async () => {
+    const h = await setup(3);
+    const { root } = h;
+    for (let index = 0; index < 6; index += 1) await writeFile(join(root, `f${index}.txt`), "mine");
+    const work = async () => {
+      await writeFile(join(root, "f0.txt"), "changed");
+      await writeFile(join(root, "f1.txt"), "by a script");
+    };
+    await change(h, 1, "c1", work, [], ["f0.txt"]);
+    const plan = await planOf(h);
+    expect(plan.unknown.map(({ path }) => path)).toEqual(["."]);
+    await applyOf(h, plan);
+    expect(await textOf(join(root, "f0.txt"))).toBe("mine");
+    expect(await textOf(join(root, "f1.txt"))).toBe("by a script");
+  });
+
+  it("takes no file of a person away because there were too many files before a command and fewer after it", async () => {
+    const h = await setup(4);
+    const { root } = h;
+    for (let index = 0; index < 6; index += 1) await writeFile(join(root, `f${index}.txt`), "mine");
+    const fewer = async () => {
+      for (const name of ["f3.txt", "f4.txt", "f5.txt"]) await unlink(join(root, name));
+    };
+    await change(h, 1, "c1", fewer, [], ["f3.txt"]);
+    await back(h);
+    const there = await Promise.all([0, 1, 2, 3].map((at) => exists(join(root, `f${at}.txt`))));
+    expect(there).toEqual([true, true, true, true]);
+  });
+
+  it("takes no file of a repository inside of the project away, which had too many files before a command and fewer after it", async () => {
+    const h = await setup(4);
+    const inside = join(h.root, "inside");
+    await mkdir(inside);
+    for (const folder of [h.root, inside])
+      await promisify(execFile)("git", ["init", "-q"], { cwd: folder });
+    await writeFile(join(h.root, "a.txt"), "mine");
+    const names = [0, 1, 2, 3, 4, 5].map((at) => join(inside, `f${at}.txt`));
+    for (const name of names) await writeFile(name, "mine");
+    await change(h, 1, "c1", async () => {
+      await writeFile(join(h.root, "a.txt"), "changed");
+      for (const name of names.slice(2)) await unlink(name);
+    });
+    const plan = await planOf(h);
+    expect(plan.actions.map(({ path }) => path)).toEqual(["a.txt"]);
+    expect(plan.unknown.map(({ path }) => path)).toEqual(["."]);
+    await applyOf(h, plan);
+    expect(await textOf(join(h.root, "a.txt"))).toBe("mine");
+    expect(await Promise.all(names.slice(0, 2).map(exists))).toEqual([true, true]);
+  });
+
+  it("names what a command has changed in a repository inside that has too many files only after it, and touches nothing there", async () => {
+    const h = await setup(4);
+    const inside = join(h.root, "inside");
+    await mkdir(inside);
+    for (const folder of [h.root, inside])
+      await promisify(execFile)("git", ["init", "-q"], { cwd: folder });
+    await writeFile(join(inside, "mine.txt"), "mine");
+    await writeFile(join(inside, "same.txt"), "mine");
+    await change(h, 1, "c1", async () => {
+      await writeFile(join(inside, "mine.txt"), "changed");
+      for (const at of [0, 1, 2, 3, 4]) await writeFile(join(inside, `made${at}.txt`), "x");
+    });
+    const plan = await planOf(h);
+    expect(plan.actions).toEqual([]);
+    expect(plan.kept.map(({ path }) => path)).toEqual(["inside/mine.txt"]);
+  });
+
   it("names a save that a person makes after the plan, and leaves that file as it is", async () => {
     const h = await setup();
     const { root } = h;
@@ -571,6 +644,160 @@ describe("a rewind", () => {
     expect(second?.size).toBe(5000);
     expect(firstMs).toBeLessThan(120_000);
   }, 180_000);
+});
+
+describe("a file that git ignores", () => {
+  const LOCAL = "local.json";
+  /** A project with git that ignores `local.json`, which is there. */
+  async function ignoring(): Promise<Harness> {
+    const h = await setup();
+    await promisify(execFile)("git", ["init", "-q"], { cwd: h.root });
+    await writeFile(join(h.root, ".gitignore"), `${LOCAL}\n`);
+    await writeFile(join(h.root, LOCAL), "mine");
+    // The clock of some disks moves in steps, and the file is there before anything begins.
+    await new Promise((done) => setTimeout(done, 20));
+    return h;
+  }
+
+  it("comes back when the command has named it, also after it was taken away", async () => {
+    const h = await ignoring();
+    await change(h, 1, "c1", () => writeFile(join(h.root, LOCAL), "x"), [], [LOCAL]);
+    await change(h, 2, "c2", () => unlink(join(h.root, LOCAL)), [], [LOCAL]);
+    expect((await planOf(h)).actions.map(({ path }) => path)).toEqual([LOCAL]);
+    await back(h);
+    expect(await textOf(join(h.root, LOCAL))).toBe("mine");
+  });
+
+  it("is left alone when no command has named it: somebody else may write there", async () => {
+    const h = await ignoring();
+    await change(h, 1, "c1", () => writeFile(join(h.root, LOCAL), "by a server"), [], ["a.txt"]);
+    expect((await planOf(h)).actions).toEqual([]);
+  });
+
+  it.each<[string, (h: Harness) => Promise<void>, string]>([
+    ["the list of git", (h) => writeFile(join(h.root, ".gitignore"), "other\n"), "mine"],
+    ["the repository", (h) => rm(join(h.root, ".git"), { recursive: true }), "mine"],
+    [
+      "the list and the file",
+      async (h) => {
+        await writeFile(join(h.root, ".gitignore"), "other\n");
+        await writeFile(join(h.root, LOCAL), "by the command");
+      },
+      "by the command",
+    ],
+  ])(
+    "was there before a command that changes %s, so no rewind takes it away",
+    async (_, work, left) => {
+      const h = await ignoring();
+      await writeFile(join(h.root, "a.txt"), "one");
+      await change(h, 1, "c1", async () => {
+        await work(h);
+        await writeFile(join(h.root, "made.txt"), "new");
+        await rename(join(h.root, "a.txt"), join(h.root, "moved.txt"));
+      });
+      await back(h);
+      expect(await textOf(join(h.root, LOCAL))).toBe(left);
+      // What the command has made and moved is as before all the same.
+      expect(await exists(join(h.root, "made.txt"))).toBe(false);
+      expect(await exists(join(h.root, "moved.txt"))).toBe(false);
+      expect(await textOf(join(h.root, "a.txt"))).toBe("one");
+    },
+  );
+
+  it("has nothing to do with one that a command brings from outside: that one is new, however old it is", async () => {
+    const h = await ignoring();
+    const outside = join(h.root, "..", "fetched.txt");
+    await writeFile(outside, "fetched");
+    await new Promise((done) => setTimeout(done, 20));
+    await change(h, 1, "c1", () => rename(outside, join(h.root, "here.txt")));
+    expect((await planOf(h)).actions.map(({ path }) => path)).toEqual(["here.txt"]);
+    await back(h);
+    expect(await exists(join(h.root, "here.txt"))).toBe(false);
+  });
+
+  it("stays also when a command has given it to git by force", async () => {
+    const h = await ignoring();
+    await change(h, 1, "c1", async () => {
+      await promisify(execFile)("git", ["add", "-f", LOCAL], { cwd: h.root });
+    });
+    expect((await planOf(h)).actions).toEqual([]);
+    expect(await textOf(join(h.root, LOCAL))).toBe("mine");
+  });
+
+  it("changed by the command that takes the repository away, stays too", async () => {
+    const h = await ignoring();
+    await change(h, 1, "c1", async () => {
+      await rm(join(h.root, ".git"), { recursive: true });
+      await writeFile(join(h.root, LOCAL), "by the command");
+    });
+    await back(h);
+    expect(await textOf(join(h.root, LOCAL))).toBe("by the command");
+  });
+
+  it("only since the command, is not gone for that: it stays, or comes back as it was", async () => {
+    const h = await ignoring();
+    await writeFile(join(h.root, "a.txt"), "one");
+    await writeFile(join(h.root, "same.txt"), "same");
+    await change(h, 1, "c1", async () => {
+      await writeFile(join(h.root, ".gitignore"), "*.txt\n");
+      await writeFile(join(h.root, "a.txt"), "two");
+    });
+    expect((await planOf(h)).actions.map(({ path }) => path).sort()).toEqual([
+      ".gitignore",
+      "a.txt",
+    ]);
+    await back(h);
+    expect(await textOf(join(h.root, "a.txt"))).toBe("one");
+    expect(await textOf(join(h.root, "same.txt"))).toBe("same");
+  });
+
+  it("is one file under every spelling, and one that git has is not there twice", async () => {
+    const h = await ignoring();
+    await writeFile(join(h.root, "a.txt"), "one");
+    const work = new WorkTree(h.root, h.scratch);
+    try {
+      const tree = await work.look(["LOCAL.json", LOCAL, "A.txt", "a.txt"]);
+      const isOneName = await exists(join(h.root, "A.txt"));
+      const first = isOneName ? "LOCAL.json" : LOCAL;
+      expect([...(tree?.keys() ?? [])].sort()).toEqual([".gitignore", "a.txt", first].sort());
+    } finally {
+      await work.close();
+    }
+  });
+
+  it("is never one of git itself, a folder, or one behind a link", async () => {
+    const h = await ignoring();
+    const beside = join(h.root, "..", "beside");
+    await mkdir(beside);
+    await writeFile(join(beside, "b.txt"), "of somebody else");
+    await symlink(beside, join(h.root, "link"));
+    await mkdir(join(h.root, "folder"));
+    const work = new WorkTree(h.root, h.scratch);
+    try {
+      const named = [".git/config", ".GIT/config", "link/b.txt", "folder", "nobody.txt"];
+      const tree = await work.look(named);
+      expect([...(tree?.keys() ?? [])].sort()).toEqual([".gitignore", "link"]);
+    } finally {
+      await work.close();
+    }
+  });
+
+  it("whose name the kernel cannot say does not let the command begin", async () => {
+    const h = await ignoring();
+    let hasRun = false;
+    const work = async () => {
+      hasRun = true;
+    };
+    const store = h.stores.get(RUN) ?? (await recordOf(RUN, h.root));
+    const host = withSnapshots({ host: standIn(work), store, scratch: h.scratch });
+    const call = callOf(h, 1, "c1", []);
+    const plan = { ...call.plan, named: () => Promise.reject(new Error("the kernel is gone")) };
+    const outcome = await host.run({ ...call, plan }, new AbortController().signal);
+    await host.close();
+    expect(outcome).toMatchObject({ ok: false, effect: "none" });
+    expect(outcome.text).toContain("the kernel is gone");
+    expect(hasRun).toBe(false);
+  });
 });
 
 describe("a look that fails, and a file that a person makes in the moment of a rewind", () => {
@@ -759,6 +986,32 @@ describe("what is read of a project", () => {
     try {
       const tree = await work.look();
       expect([...(tree?.keys() ?? [])].sort()).toEqual([".gitignore", "a.txt"]);
+    } finally {
+      await work.close();
+    }
+  });
+
+  it("a project whose git never answers: the files are looked for without it, and it is ended", async () => {
+    const h = await setup();
+    const { root } = h;
+    const git = promisify(execFile);
+    await git("git", ["init", "-q"], { cwd: root });
+    await writeFile(join(root, "a.txt"), "one");
+    // Git reads this settings file for every question, and waits for somebody to write into it.
+    const pipe = join(root, ".git", "never");
+    await git("mkfifo", [pipe]);
+    await writeFile(join(root, ".git", "config"), "[include]\n\tpath = never\n");
+    const work = new WorkTree(root, h.scratch, undefined, 300);
+    try {
+      const tree = await work.look();
+      expect([...(tree?.keys() ?? [])]).toEqual(["a.txt"]);
+      const { stdout } = await git("ps", ["-axo", "args="]);
+      expect(stdout.split("\n").filter((line) => line.includes(`-C ${root} `))).toEqual([]);
+      // It is not asked again, so a run waits for it once, and both of its looks are of one kind.
+      await writeFile(join(root, ".git", "config"), "");
+      await writeFile(join(root, ".git", "info", "exclude"), "b.txt\n");
+      await writeFile(join(root, "b.txt"), "two");
+      expect([...((await work.look()) ?? new Map()).keys()]).toEqual(["a.txt", "b.txt"]);
     } finally {
       await work.close();
     }

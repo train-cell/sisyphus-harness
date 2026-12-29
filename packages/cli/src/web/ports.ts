@@ -4,18 +4,26 @@
  */
 import { join } from "node:path";
 import type { Ports, Site } from "@harness/bff";
+import type { ReviewPort } from "@harness/gateways/whatsapp";
 import { isForOutside } from "@harness/orchestrator";
 import { BRAND, KernelClient, Token } from "@harness/protocol";
-import { NotAvailable } from "../errors.ts";
+import { NotAvailable, UsageError } from "../errors.ts";
 import type { Io } from "../io.ts";
 import { appHomeOf, KernelDoor, kernelFor } from "../kernel.ts";
+import { giveName, readNames, takeName } from "../names.ts";
 import { askForRun } from "../work/ask-for-run.ts";
+import { oldText } from "../work/own-changes.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
+import { AgentsOfRuns } from "./agents.ts";
 import { forksOf } from "./forks.ts";
+import { ModelsNowReader } from "./models-now.ts";
 import { recordNumbers } from "./numbers.ts";
+import { alwaysPort } from "./permissions.ts";
 
 /** So long the files are compared for the page, which waits a little longer. */
 const LOOK_MS = 45_000;
+/** The same for the question who uses the changed files. What has no answer by then stands in the order of git. */
+const ORDER_MS = 30_000;
 
 export function portsOf(
   io: Pick<Io, "env" | "interrupted">,
@@ -23,6 +31,25 @@ export function portsOf(
   site: Site,
 ): Ports {
   const recorded = recordNumbers(appHomeOf(io.env));
+  const agents = new AgentsOfRuns();
+  const models = new ModelsNowReader({
+    appHome: appHomeOf(io.env),
+    recorded: () => recorded.read(),
+    load: async () => {
+      try {
+        // As for the numbers of the record: a page that looks starts no kernel.
+        const system = await KernelClient.connect({ appHome: appHomeOf(io.env), as: "system" });
+        try {
+          return (await system.call("provider.now", {})).providers;
+        } finally {
+          system.close();
+        }
+      } catch {
+        // intentionally ignored: no kernel answers now. The page says "not known" for the requests and shows the rest
+        return null;
+      }
+    },
+  });
   return {
     // Each session has a connection of its own, and it ends with the session.
     openKernel: () => new KernelDoor(io.env).owner(),
@@ -46,7 +73,27 @@ export function portsOf(
     // The setup of the person (models, providers, persona), read and written with the command's own rules.
     site,
     branch: ({ session_id }) => branchOf(io, session_id),
+    // The names that the person gives conversations, kept where `sessions name` keeps them. A refused name answers with its reason.
+    names: {
+      read: () => readNames(appHomeOf(io.env)),
+      give: async (session_id, words) => {
+        try {
+          return { name: await giveName(appHomeOf(io.env), session_id, words) };
+        } catch (failure) {
+          if (failure instanceof UsageError) return { refused: failure.message };
+          throw failure;
+        }
+      },
+      take: (session_id) => takeName(appHomeOf(io.env), session_id),
+    },
+    // The same rule as for `sessions` in the terminal, so the page and a phone have the same list.
+    archived: () =>
+      kernelFor(io.env)(async (kernel) => {
+        const { outOfLists } = await import("../show/standing.ts");
+        return outOfLists(kernel.appHome, () => kernel.system());
+      }),
     needsTerminal: ({ contract }) => isForOutside(contract.privacy),
+    always: alwaysPort(io),
     // The system connection is the runtime of this person. The page reads and writes the ledger through it.
     openSystem: () => new KernelDoor(io.env).system(),
     // A paired phone speaks for itself: the kernel knows it by the token that it gave this phone once, and by nothing else.
@@ -82,12 +129,16 @@ export function portsOf(
             ),
         }),
     recorded: () => recorded.read(),
+    modelsNow: () => models.read(),
     forks: forksOf(io),
     costsOf: async (run_id) => {
       const { costsOfRun } = await import("../work/split.ts");
       return kernelFor(io.env)(async (kernel) => costsOfRun(await kernel.system(), run_id));
     },
+    agentsOf: (run_id) =>
+      kernelFor(io.env)(async (kernel) => agents.of(await kernel.system(), run_id)),
     talk: talkTo(io),
+    review: reviewFor(io),
     changes: async ({ contract }, written, signal) => {
       // No other command waits for the files of the interface in the terminal.
       const [{ Before }, { whyOf }] = await Promise.all([
@@ -104,6 +155,44 @@ export function portsOf(
         throw new NotAvailable(`the files of the project cannot be read: ${why}`);
       }
     },
+    order: async ({ contract }, files, signal) => {
+      const [{ weighed }, { gitIn }] = await Promise.all([
+        import("../work/weight.ts"),
+        import("@harness/context"),
+      ]);
+      const { project, base_revision: base } = contract;
+      const git = gitIn(project.root, { signal, timeout: LOOK_MS });
+      const isOld = ({ how }: (typeof files)[number]) => how !== "new" && base !== null;
+      return kernelFor(io.env)(async (kernel) => {
+        const { files: sorted, unknown } = await weighed({
+          ...{ appHome: kernel.appHome, system: await kernel.system(), root: project.root, git },
+          ...{ signal, patience: ORDER_MS },
+          changes: {
+            known: files.filter(isOld).map(({ path }) => path),
+            fresh: files.filter((file) => !isOld(file)).map(({ path }) => path),
+            before: (path) => (base === null ? Promise.resolve(null) : oldText(git, base, path)),
+          },
+        });
+        return {
+          files: sorted.map(({ file, place, users }) => ({ path: file, place, users })),
+          unknown,
+        };
+      });
+    },
+  };
+}
+
+/** A change of the harness for a phone, by the same rules as for the messenger of the owner (plan §13 function 3, D67). */
+function reviewFor(io: Pick<Io, "env">): NonNullable<Ports["review"]> {
+  const appHome = appHomeOf(io.env);
+  const withReview = <T>(ask: (review: ReviewPort) => Promise<T>): Promise<T> =>
+    kernelFor(io.env)(async (kernel) => {
+      const { reviewPort } = await import("../gateway/review.ts");
+      return ask(reviewPort(await kernel.system(), appHome));
+    });
+  return {
+    present: (candidate_id) => withReview((review) => review.present(candidate_id)),
+    diff: (candidate_id) => withReview((review) => review.diff(candidate_id)),
   };
 }
 

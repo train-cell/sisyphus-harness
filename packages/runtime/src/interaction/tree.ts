@@ -16,6 +16,11 @@ const PAGE = 500;
 /** A summary is short. The whole branch stays in the session. */
 const MAX_SUMMARY_CHARS = 8_000;
 
+export interface Said {
+  readonly node: EntryNode;
+  readonly message: Message;
+}
+
 export class SessionTree {
   readonly sessionId: string;
   /** Every entry of every branch, in the order in which they were written. */
@@ -70,6 +75,12 @@ export class SessionTree {
   }
 }
 
+/** The conversation up to an entry that is there. */
+type Placed = History & { readonly entry: string };
+
+/** The ID of a conversation in which somebody has only asked something beside another one begins so. No list of conversations shows it. */
+export const ASIDE = "aside-";
+
 export class SessionTrees {
   readonly #kernel: Pick<KernelClient, "call">;
   readonly #clock: Clock;
@@ -97,7 +108,7 @@ export class SessionTrees {
    * The place from which the next run goes on. `summary` tells the model in a few words what happened on the branch that is
    * left. It becomes an entry of its own behind the target, so the branch and the target stay as they were.
    */
-  async goTo(tree: SessionTree, entryId: string, summary?: string): Promise<History> {
+  async goTo(tree: SessionTree, entryId: string, summary?: string): Promise<Placed> {
     const { entry } = tree.get(entryId);
     if (summary === undefined) return this.#place(tree, entryId);
     if (summary.trim() === "" || summary.length > MAX_SUMMARY_CHARS) {
@@ -141,10 +152,34 @@ export class SessionTrees {
     };
   }
 
-  async #place(tree: SessionTree, entryId: string): Promise<History> {
+  /** What the program itself has said to the model in one run, in its order. */
+  async saidIn(tree: SessionTree, runId: string): Promise<readonly string[]> {
     const project = await this.#projectOf(tree.sessionId);
-    const messages: Message[] = [];
-    for (const node of tree.path(entryId)) messages.push(await this.#message(node, project));
+    const said: string[] = [];
+    for (const node of tree.nodes) {
+      if (node.run_id !== runId || node.entry.role !== "program") continue;
+      const { content } = await this.#wordsOf(node, project);
+      if (typeof content === "string") said.push(content);
+    }
+    return said;
+  }
+
+  /** Every message from the beginning to this entry, as the model had it, each with its place. */
+  async said(tree: SessionTree, entryId: string): Promise<readonly Said[]> {
+    const project = await this.#projectOf(tree.sessionId);
+    const said: Said[] = [];
+    for (const node of tree.path(entryId))
+      said.push({ node, message: await this.#message(node, project) });
+    return said;
+  }
+
+  /** The message of one entry alone, as the model had it or gave it. */
+  async messageAt(tree: SessionTree, entryId: string): Promise<Message> {
+    return this.#message(tree.get(entryId), await this.#projectOf(tree.sessionId));
+  }
+
+  async #place(tree: SessionTree, entryId: string): Promise<Placed> {
+    const messages = (await this.said(tree, entryId)).map(({ message }) => message);
     return {
       entry: entryId,
       // Behind the turns of every branch: the session has one snapshot for each turn (`ledger.save_turn_snapshot`).

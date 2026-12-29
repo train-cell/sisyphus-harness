@@ -52,7 +52,11 @@ pub struct App {
     pub exams: Exams,
     /// Held while a part is checked by the kit for plugins.
     pub checking: Mutex<()>,
+    /// The same for a change of the core, which takes much longer. A person who installs a plugin does not wait for it.
+    pub checking_core: Mutex<()>,
     pub flights: Flights,
+    /// Messages to servers of tools at which the owner has signed in.
+    pub messages: Flights,
     /// What the requests to models without a tokenizer file have in tokens.
     pub growth: Growth,
     pub instance_id: String,
@@ -103,7 +107,7 @@ impl App {
         passphrase_file: Option<PathBuf>,
         clock: Arc<dyn Clock>,
     ) -> io::Result<Self> {
-        let tokens = Tokens::create(&home.run_dir())?;
+        let tokens = Tokens::create(&home.run_dir()).map_err(|error| in_folder("run", &error))?;
         crate::own_program::place::sweep(&home);
         let instance_id = format!("kernel-{:016x}", random::<u64>());
         let ledger = Arc::new(
@@ -132,7 +136,7 @@ impl App {
                 blob_index: Arc::new(LedgerBlobIndex::new(Arc::clone(&ledger))),
             },
         )
-        .map_err(|error| io::Error::other(error.message().to_owned()))?;
+        .map_err(|error| in_folder("store", error.message()))?;
         let mended = journal::mend_open(&ledger, || on_disk(&store))
             .map_err(|error| io::Error::other(error.to_string()))?;
         for row in mended {
@@ -151,7 +155,7 @@ impl App {
         // (`Store::recover`), then the command intents that a crash left open (decision 0002, "Store intents").
         let recovery = store
             .recover()
-            .map_err(|error| io::Error::other(error.message().to_owned()))?;
+            .map_err(|error| in_folder("store", error.message()))?;
         tell_what_is_left(&troubles, &recovery);
         let mut intents = crate::intents::recover(&home, &ledger, &store)?;
         intents.add(crate::intents::recover_at_start(&home, &ledger)?);
@@ -173,7 +177,9 @@ impl App {
             servers: Servers::default(),
             exams: Exams::default(),
             checking: Mutex::default(),
+            checking_core: Mutex::default(),
             flights: Flights::default(),
+            messages: Flights::default(),
             growth: Growth::default(),
             instance_id,
             troubles,
@@ -224,6 +230,11 @@ impl App {
     pub fn request_stop(&self) {
         self.stop.store(true, Ordering::SeqCst);
     }
+}
+
+/// Why the kernel does not start, with the part of the home where it stopped. A person reads it, so no path of the home stands in it.
+fn in_folder(name: &str, why: impl std::fmt::Display) -> io::Error {
+    io::Error::other(format!("the folder {name} of the app home: {why}"))
 }
 
 /// What is live now. A part that does not even say this is left where it is, and is told by the recovery.

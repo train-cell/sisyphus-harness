@@ -156,6 +156,22 @@ describe("the list", () => {
     await mine.loads(first, again.sessions[1]?.cwd ?? "");
   });
 
+  it("leaves out a conversation that the person has taken out of the lists, and has it again after --back", async () => {
+    await shop.scene([DONE]);
+    const mine = await at.one();
+    const sessionId = await mine.opens(shop.root);
+    await mine.says(sessionId, "Αυτή φεύγει");
+    const ids = async () =>
+      ((await mine.request("session/list", {})) as unknown as Listed).sessions.map(
+        (one) => one.sessionId,
+      );
+    expect(await ids()).toEqual([sessionId]);
+    expect((await shop.cli(["sessions", "archive", sessionId])).exit).toBe(0);
+    expect(await ids()).toEqual([]);
+    expect((await shop.cli(["sessions", "archive", sessionId, "--back"])).exit).toBe(0);
+    expect(await ids()).toEqual([sessionId]);
+  });
+
   it("comes page by page, and says when a page is no more", async () => {
     await shop.scene([DONE]);
     const mine = await at.one();

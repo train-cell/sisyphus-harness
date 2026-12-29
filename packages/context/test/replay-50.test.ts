@@ -52,23 +52,26 @@ function news() {
   };
 }
 
-/** The bytes of a request before its first message of the conversation: tools, and the prompt in either dialect. */
+/**
+ * The conversation of a request: `messages` in the two forms of chat, `input` at `/v1/responses`, where the prompt is an item of its own too.
+ */
+const conversationOf = (request: Record<string, unknown>): { role: string; content: unknown }[] =>
+  (request.messages ?? request.input ?? []) as { role: string; content: unknown }[];
+
+/** The bytes of a request before its first message of the conversation: tools, and the prompt in each dialect. */
 function headOf(body: string): string {
-  const { messages, system, tools } = JSON.parse(body) as {
-    messages: { role: string; content: unknown }[];
-    system?: unknown;
-    tools?: unknown;
-  };
+  const request = JSON.parse(body) as Record<string, unknown>;
   const prompt =
-    system ?? messages.find(({ role }) => role === "system" || role === "developer")?.content;
+    request.system ??
+    conversationOf(request).find(({ role }) => role === "system" || role === "developer")?.content;
   return createHash("sha256")
-    .update(JSON.stringify([tools, prompt]))
+    .update(JSON.stringify([request.tools, prompt]))
     .digest("hex");
 }
 
 /** The messages of a request, without the marks of a cache, which go along with the end of the conversation. */
 const saidIn = (body: string): unknown[] =>
-  JSON.parse(body, (name, value) => (name === "cache_control" ? undefined : value)).messages;
+  conversationOf(JSON.parse(body, (name, value) => (name === "cache_control" ? undefined : value)));
 
 const turns = Array.from({ length: TURNS - 1 }, (_, at) =>
   calls(

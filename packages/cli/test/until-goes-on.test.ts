@@ -122,14 +122,16 @@ describe("a test that was bent in one task", () => {
   it("still counts as changed for a message in the terminal", async () => {
     await sceneOf(shop, [BEND, ...many(done, 8)]);
     const at = new Opened(shop);
+    // Behind the receipt of a failed run stands how the person goes on.
+    const lastReceipt = () => at.lines.findLast((line) => !line.startsWith("note: "));
     try {
       await at.desk.open();
       await at.desk.submit("/mode accept-edits");
       await at.desk.submit("/until τα τεστ περνάνε");
       await at.desk.submit("Διόρθωσε");
-      expect(at.lines.at(-1)).toBe("receipt: failed");
+      expect(lastReceipt()).toBe("receipt: failed");
       await at.desk.submit("Συνέχισε");
-      expect(at.lines.at(-1)).toBe("receipt: failed");
+      expect(lastReceipt()).toBe("receipt: failed");
       const { runs } = await shop.at.system.call("run.list", { limit: 1 });
       const { receipt } = await shop.at.system.call("run.receipt", {
         run_id: runs[0]?.run_id ?? "",

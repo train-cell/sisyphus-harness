@@ -103,6 +103,20 @@ def test_a_task_that_went_well_tells_what_slowed_it(work: Work) -> None:
     assert told["compaction"]["metadata"]["times"] == 1
 
 
+def test_a_model_that_asks_for_the_whole_output_again_and_again_opens_a_case(work: Work) -> None:
+    """Plan §8.4: then the filter is wrong and becomes a candidate for repair."""
+    asked = [
+        {"phase": "filter_asked", "filter": "log", "asked": times, "outputs": 1} for times in (2, 4)
+    ]
+    for goal in ("Διάβασε το log του build", "Βρες το λάθος στα τεστ"):
+        work.run(goal, Task([Call("bash", tool_class="shell")], status=asked))
+    work.look()
+    [event, _] = work.told("task_done")
+    assert event["metadata"]["asked_filters"] == [{"filter": "log", "times": 4}]
+    [case] = work.cases().cases
+    assert (case.cause, case.at, case.next_step) == ("hidden_output", "log", "measure")
+
+
 def test_an_ability_that_is_missing_is_told_also_when_the_task_went_well(work: Work) -> None:
     for goal in ("Στείλε ένα fax", "Send a fax"):
         work.run(goal, Task([Call("send_fax", "ERR_TOOL_UNKNOWN", "other"), Call("read")]))

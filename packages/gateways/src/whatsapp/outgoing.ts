@@ -18,7 +18,13 @@ export const TRAITS: ChannelTraits = { counts: "characters", most: 4_000, settle
 
 export type OutgoingContent =
   | { readonly text: string }
-  | { readonly audio: Uint8Array; readonly ptt: true; readonly mimetype: string };
+  | { readonly audio: Uint8Array; readonly ptt: true; readonly mimetype: string }
+  | {
+      readonly image: Uint8Array;
+      readonly caption: string;
+      readonly mimetype: string;
+      readonly jpegThumbnail: string;
+    };
 
 export interface MarkedPart {
   readonly content: OutgoingContent;
@@ -43,6 +49,20 @@ export function markedText(message: OutboundMessage, index: number): MarkedPart 
 /** A voice note of the answer, for the part with this key. The id carries the marker, since there is no text to carry it. */
 export function markedVoice(key: string, audio: Uint8Array, mimetype: string): MarkedPart {
   return { content: { audio, ptt: true, mimetype }, messageId: ownIdOf(key) };
+}
+
+/**
+ * A picture for the part with this key. Its caption carries the prefix of an answer, and its id the marker. The library makes a small picture of
+ * its own when it gets none, and writes the whole one into the temporary folder of the computer for that (`prepareWAMessageMedia` and
+ * `encryptedStream` of Baileys 7.3.0). So it gets an empty one, and only the encrypted picture is ever in a file.
+ */
+export function markedPicture(
+  key: string,
+  { bytes, mimetype }: { readonly bytes: Uint8Array; readonly mimetype: string },
+  caption: string,
+): MarkedPart {
+  const content = { image: bytes, caption, mimetype, jpegThumbnail: "" };
+  return { content, messageId: ownIdOf(key) };
 }
 
 /**

@@ -23,8 +23,12 @@ _YOUR_MEMORY: Final[Say] = (
 # Every other flag, by its name or by the first part of it.
 LEFT_OUT: Final[Mapping[str, Say]] = {
     **dict.fromkeys(
-        ("daemon", "runtime.check_repair"),
+        ("daemon", "run.refused_calls", "runtime.check_repair"),
         ("it is a number and no switch", "είναι αριθμός και όχι διακόπτης"),
+    ),
+    "tools.ask": (
+        "it asks a person in the middle of the work, and nobody is there in the lab to answer",
+        "ρωτά έναν άνθρωπο μέσα στη δουλειά, και στο εργαστήριο δεν είναι κανείς να απαντήσει",
     ),
     "tools.schedule": (
         "it proposes a job to a person, and nobody is there in the lab to say yes",
@@ -54,9 +58,16 @@ LEFT_OUT: Final[Mapping[str, Say]] = {
         "the model has it only while you sit at the terminal, and nobody sits there in the lab",
         "το μοντέλο τον έχει μόνο όσο κάθεσαι στο τερματικό, και στο εργαστήριο δεν κάθεται κανείς",
     ),
+    "tools.web": (
+        "the model has it only while you sit at the terminal, and nobody sits there in the lab",
+        "το μοντέλο το έχει μόνο όσο κάθεσαι στο τερματικό, και στο εργαστήριο δεν κάθεται κανείς",
+    ),
     **dict.fromkeys(("tools.note", "tools.past", "tools.recall"), _YOUR_MEMORY),
     **dict.fromkeys(
-        ("acp", "backend", "evolve", "gateway", "hooks", "learning", "record", "trust", "voice"),
+        (
+            *("acp", "backend", "evolve", "gateway", "hooks", "learning"),
+            *("mcp", "record", "trust", "voice"),
+        ),
         _ONLY_YOU,
     ),
 }

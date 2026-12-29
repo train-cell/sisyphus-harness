@@ -10,6 +10,7 @@ import type { Fields } from "../body.ts";
 import { ApiError, badRequest } from "../errors.ts";
 import { read } from "../kernel.ts";
 import type { Site, SiteModelsWrite, SiteProviderWrite, SiteSoulCount } from "../ports.ts";
+import type { KeyView, ProviderView } from "../wire.ts";
 import { type App, answer, route, type Server } from "./web.ts";
 
 const DIGEST = /^[0-9a-f]{64}$/;
@@ -94,8 +95,8 @@ function writeIn(fields: Fields): SiteModelsWrite {
     (entry): SiteProviderWrite => {
       const provider = objectOf(entry, "a provider");
       const dialect = provider.dialect;
-      if (dialect !== "openai" && dialect !== "anthropic")
-        throw badRequest("dialect has to be openai or anthropic");
+      if (dialect !== "openai" && dialect !== "openai-responses" && dialect !== "anthropic")
+        throw badRequest('dialect has to be "openai", "openai-responses" or "anthropic"');
       const models = listOf(provider.models, "models", MOST_MODELS).map((model) => {
         const row = objectOf(model, "a model");
         return {
@@ -119,32 +120,26 @@ function writeIn(fields: Fields): SiteModelsWrite {
 export function providerRoutes(app: App, server: Server): void {
   route(app, server, "GET", "/api/v1/providers", async (c, session) => {
     const view = await siteOf(server).models();
+    // The kernel says whether the key is set. Its value is never asked for, and never given.
+    const stateOf = async (name: string): Promise<KeyView> => {
+      const status = await read(session.kernel, (kernel) =>
+        kernel.call("trust.secret_status", { name }),
+      );
+      return { name, is_set: status.is_set };
+    };
     const providers = await Promise.all(
-      view.providers.map(async (provider) => {
-        const name = provider.secret;
-        const key =
-          name === null
-            ? null
-            : {
-                name,
-                // The kernel says whether the key is set. Its value is never asked for, and never given.
-                is_set: (
-                  await read(session.kernel, (kernel) =>
-                    kernel.call("trust.secret_status", { name }),
-                  )
-                ).is_set,
-              };
-        return {
+      view.providers.map(
+        async (provider): Promise<ProviderView> => ({
           id: provider.id,
           dialect: provider.dialect,
           base_url: provider.base_url,
-          key,
+          key: provider.secret === null ? null : await stateOf(provider.secret),
+          more_keys: await Promise.all((provider.more_keys ?? []).map(stateOf)),
           models: provider.models,
-        };
-      }),
+        }),
+      ),
     );
-    const { revision, routing, ask_ports } = view;
-    const shown = { revision, default: view.default, providers, routing, ask_ports };
+    const shown = { ...view, providers };
     return answer(c, shown, 200, null, { tells: true });
   });
 
@@ -158,6 +153,8 @@ export function providerRoutes(app: App, server: Server): void {
           model: model.id,
           context_window: model.context_window,
           max_output_tokens: model.max_output_tokens,
+          most_tokens_per_picture: model.most_tokens_per_picture,
+          efforts: model.efforts,
           priced: model.priced,
         })),
       ),

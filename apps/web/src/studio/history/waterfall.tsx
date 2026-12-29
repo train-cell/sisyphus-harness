@@ -4,14 +4,17 @@
  */
 
 import { type KeyboardEvent, useCallback, useEffect, useId, useMemo, useState } from "react";
+import { ApiFailed } from "../../api/client.ts";
 import { useRead } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
-import { isRunId } from "../../ui/address.ts";
+import { isRunId, linkTo } from "../../ui/address.ts";
 import { type Format, useFormat } from "../../ui/format.ts";
 import { Empty, Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
 import { Button, Notice } from "../../ui/parts.tsx";
 import { plain } from "../../ui/text.ts";
+import { useWords } from "../../words/index.ts";
+import { ChooseRun } from "./choose-run.tsx";
 import { MonitorLink } from "./monitor.tsx";
 import { layoutOf, msOf, type Row, type Span } from "./spans.ts";
 import { useWaterfallWords } from "./words.ts";
@@ -35,6 +38,7 @@ const LAST_STEPS_MS = 10_000;
 
 export default function Waterfall({ rest }: PageProps) {
   const words = useWaterfallWords();
+  const common = useWords();
   const [id] = rest;
   const isValid = id !== undefined && isRunId(id);
   // A run that still goes on is read again, so its spans and its state keep up with it. A while after its end it changes no more.
@@ -42,6 +46,8 @@ export default function Waterfall({ rest }: PageProps) {
   const live = isRunning ? { every: LIVE_MS } : {};
   const trace = useRead<Trace>(isValid ? `/traces/${id}` : null, live);
   const run = useRead<Shown>(isValid ? `/runs/${id}` : null, live);
+  // The steps of a run that is not there are none, and that is not the same as a run without measured steps.
+  const isUnknown = run.error instanceof ApiFailed && run.error.status === 404;
   const isRunningNow = run.data !== undefined && !TERMINAL.includes(run.data.run.state);
   const { refetch } = trace;
   useEffect(() => {
@@ -57,13 +63,14 @@ export default function Waterfall({ rest }: PageProps) {
   return (
     <Page title={words.title} about={words.about}>
       <MonitorLink />
-      {!isValid ? (
-        <Empty sign="history" title={words.none}>
-          <p>{words.noneAbout}</p>
-        </Empty>
+      {!isValid || isUnknown ? (
+        <>
+          {id !== undefined && <Empty sign="find" title={common.wrong.codes.ERR_NOT_FOUND ?? ""} />}
+          <ChooseRun to="/history/trace" />
+        </>
       ) : (
         <Loaded found={trace}>
-          {({ items }) => <Shape spans={items} isRunning={isRunningNow} />}
+          {({ items }) => <Shape runId={id} spans={items} isRunning={isRunningNow} />}
         </Loaded>
       )}
     </Page>
@@ -96,7 +103,15 @@ const timeOf = (nanoseconds: number, format: Format): string =>
 /** Of a longer run the first steps are drawn: with more of them the page would not answer the keys at once any more. */
 const MOST_DRAWN = 5_000;
 
-function Shape({ spans: all, isRunning }: { spans: readonly Span[]; isRunning: boolean }) {
+function Shape({
+  runId,
+  spans: all,
+  isRunning,
+}: {
+  runId: string;
+  spans: readonly Span[];
+  isRunning: boolean;
+}) {
   const words = useWaterfallWords();
   const format = useFormat();
   const spans = useMemo(() => all.slice(0, MOST_DRAWN), [all]);
@@ -245,6 +260,7 @@ function Shape({ spans: all, isRunning }: { spans: readonly Span[]; isRunning: b
                   key={row.span.span_id}
                   id={`${rowId}${row.span.span_id}`}
                   row={row}
+                  runId={runId}
                   isOpen={row.span.span_id === open}
                   onOpen={setOpen}
                   parentName={names.get(row.span.parent_span_id ?? "")}
@@ -304,14 +320,37 @@ function Bar({
   );
 }
 
+/** A step keeps numbers and no words (plan §15). What a tool was asked and answered, and what a turn had in it, stand on the pages of the run. */
+function Further({ runId, span: { name, attributes } }: { runId: string; span: Span }) {
+  const { further } = useWaterfallWords();
+  const { turn_index: turn } = (attributes ?? {}) as Partial<Record<string, unknown>>;
+  const link = "inline-block min-h-6 underline";
+  return (
+    <p className="mt-1 flex flex-wrap gap-x-4">
+      {name === "harness.tool.exec" && (
+        <a {...linkTo(`/runs/${runId}`)} className={link}>
+          {further.call}
+        </a>
+      )}
+      {typeof turn === "number" && turn > 0 && (
+        <a {...linkTo(`/history/run/${runId}#turn=${turn}`)} className={link}>
+          {further.turn(turn)}
+        </a>
+      )}
+    </p>
+  );
+}
+
 function TableRow({
   id,
+  runId,
   row,
   parentName,
   isOpen,
   onOpen,
 }: {
   id: string;
+  runId: string;
   row: Row;
   parentName: string | undefined;
   isOpen: boolean;
@@ -333,9 +372,12 @@ function TableRow({
         >
           <summary className="cursor-pointer text-secondary">{words.attributes}</summary>
           {isOpen && (
-            <pre className="mt-1 max-w-prose overflow-x-auto whitespace-pre-wrap text-xs wrap-anywhere">
-              {plain(JSON.stringify(row.span.attributes, null, 2))}
-            </pre>
+            <>
+              <pre className="mt-1 max-w-prose overflow-x-auto whitespace-pre-wrap text-xs wrap-anywhere">
+                {plain(JSON.stringify(row.span.attributes, null, 2))}
+              </pre>
+              <Further runId={runId} span={row.span} />
+            </>
           )}
         </details>
       </th>

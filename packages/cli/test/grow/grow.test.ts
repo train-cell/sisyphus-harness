@@ -21,6 +21,30 @@ vi.setConfig({ testTimeout: 300_000, hookTimeout: 300_000 });
 const PROGRAM = resolve(import.meta.dirname, "../../src/bin.ts");
 const GREEK = { LANG: "el_GR.UTF-8" };
 
+/** They tune how the program works inside. Nobody wishes for one of them in words of their own. */
+const INSIDE = new Set([
+  "context.background_compaction",
+  "context.compaction",
+  "context.evidence_lines",
+  "context.follow_up_rules",
+  "context.model_summary",
+  "context.read_cache",
+  "context.triggered_rules",
+  "daemon.night_hour",
+  "daemon.night_minutes",
+  // What a person asks for here is the command `evolve on`, which opens both.
+  "evolve.observe",
+  "evolve.propose",
+  "run.refused_calls",
+  "runtime.check_repair",
+  "runtime.input_check",
+  "runtime.prompt_cache",
+  "tokenizer.calibrated",
+  "tools.deferral",
+  "tools.shortlist",
+  "trust.night_dollars",
+]);
+
 let shop: Workshop;
 let writer: string;
 let asked: string;
@@ -43,19 +67,21 @@ const greek = () => ({ env: { ...shop.env, ...GREEK } });
 const lines = (said: string) => said.split("\n").filter((line) => line !== "");
 
 describe("grow", () => {
-  it("says in the language of the person that it needs a model, and asks nobody", async () => {
-    const english = await shop.cli(["grow", "count", "the", "rows"]);
-    expect(english.exit).toBe(2);
-    expect(english.err).toContain("say with --writer FILE which model writes the tool");
-    const said = await shop.cli(["grow", "μέτρησε", "τις", "γραμμές"], greek());
-    expect(said.exit).toBe(2);
-    expect(said.err).toContain("πες με --writer FILE ποιο μοντέλο γράφει το εργαλείο");
+  it("takes one writer and not two, and says so in the language of the person", async () => {
+    const two = ["--writer", writer, "--model", "replay/replay-model"];
+    const english = await shop.cli(["grow", "count", "the", "rows", ...two]);
+    expect([english.exit, english.err]).toEqual([
+      2,
+      expect.stringContaining("a program of its own"),
+    ]);
+    const said = await shop.cli(["grow", "μέτρησε", "τις", "γραμμές", ...two], greek());
+    expect([said.exit, said.err]).toEqual([2, expect.stringContaining("δικό του πρόγραμμα")]);
     expect(await candidatesOf(shop)).toEqual([]);
   });
 
   it("asks no model that has not shown what it can", async () => {
     const said = await shop.cli(["grow", "sum", "my", "receipts", "--writer", writer]);
-    expect(said.exit, said.err).toBe(0);
+    expect(said.exit, said.err).toBe(6);
     expect(said.out).toContain("Nothing was made: small may not write a tool yet");
     expect(existsSync(asked)).toBe(false);
   });
@@ -98,6 +124,13 @@ describe("grow", () => {
       expect(Object.keys(table).filter((name) => !names.includes(name))).toEqual([]);
       expect(things.some(({ greek }) => /[α-ω]/.test(greek ?? ""))).toBe(true);
     }
+  });
+
+  it("has Greek words for every command, and for every switch that a person would ask for", async () => {
+    const { COMMANDS } = await import("../../src/commands.ts");
+    const { commands, flags } = inventoryOf(COMMANDS, KNOWN_FLAGS);
+    const without = [...commands, ...flags].filter(({ greek }) => greek === undefined);
+    expect(without.map(({ name }) => name).filter((name) => !INSIDE.has(name))).toEqual([]);
   });
 
   it("without words and without a gap says what helps", async () => {

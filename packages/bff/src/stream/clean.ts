@@ -5,6 +5,8 @@
  * whole, and what was held at its end comes with the event after it.
  */
 import { type Cleaner, gather, type Piece, rebuilt } from "../clean.ts";
+import { forPhone } from "../phone-view.ts";
+import type { Session } from "../sessions.ts";
 import type { RunEvent, StreamMessage } from "../wire.ts";
 import {
   eventsBefore,
@@ -133,6 +135,16 @@ export function followClean(request: FollowRequest, cleaner: Cleaner): Messages 
     before: (cursor) => eventsBefore(line, runId, cursor, LOOK_BACK),
     ...(pauseMs === undefined ? {} : { pauseMs }),
   });
+}
+
+/** The messages of a run as this session may see them, on whichever way they go to it. */
+export function followAs(
+  session: Session,
+  request: FollowRequest,
+  cleaner: Cleaner,
+): Messages | ReturnType<typeof forPhone> {
+  const messages = followClean(request, cleaner);
+  return session.device === null ? messages : forPhone(messages);
 }
 
 async function failureOf(cleaner: Cleaner, error: unknown) {

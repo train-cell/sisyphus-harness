@@ -1,20 +1,16 @@
 /** The changes that the harness has made in itself, as a person asks about them (plan §4 rule 6, §10.1, Appendix J4). */
 import { type AnyChange, isDamaged, isLesson, standingOf } from "@harness/bff/wire";
-import type {
-  ContractTypes,
-  KernelClient,
-  Proposal,
-  ProposalPage,
-  RolloutStory,
-} from "@harness/protocol";
+import type { ContractTypes, KernelClient, ProposalPage, RolloutStory } from "@harness/protocol";
 import { oneLine } from "@harness/tools/text";
 import { codeOf } from "../cause.ts";
 import { UsageError } from "../errors.ts";
 import { cells, facts, fit, hung, type Look, localTime, table, wrapped } from "../show/look.ts";
 import type { FileChange } from "../tui/changes.ts";
+import { aboutOf, CAN_GO, expectedOf, idOf, shortChange, stateText, whatOf } from "./about.ts";
 import type { Language } from "./language.ts";
 import { fileLines, filesOfChange } from "./lines.ts";
 import { codeText, reasonText } from "./reasons.ts";
+import { type SetAside, setAsideFor, trialText, waitsForTrial } from "./trial.ts";
 import { type Words, wordsIn } from "./words.ts";
 
 type System = Pick<KernelClient, "call">;
@@ -28,6 +24,8 @@ export interface Change {
   readonly decision: Decision | null;
   /** What it does to the files of its part. Null: nobody can read that any more. */
   readonly files: readonly FileChange[] | null;
+  /** What is set aside for its trial, while it waits for one. Null: nothing, so nobody can try it. Absent: it waits for none. */
+  readonly trial?: SetAside | null;
 }
 
 const PAGE = 100;
@@ -46,13 +44,6 @@ export async function* allChanges(system: System): AsyncGenerator<AnyChange> {
     cursor = page.next_cursor;
   } while (cursor !== null && seen < MOST);
 }
-
-export const idOf = (one: AnyChange): string =>
-  isDamaged(one) ? one.candidate_id : one.candidate.candidate_id;
-
-/** As a person types it: without the word that every ID of the engine begins with. */
-export const shortChange = (id: string): string =>
-  id.replace(/^cand-(?=[0-9a-f]{32}$)/, "").slice(0, 16);
 
 /** Finds a change by its ID, by the beginning of it, or the newest one of `wanted` by `last`. */
 export async function findChange(
@@ -102,41 +93,34 @@ export async function changeOf(
   proposal: AnyChange,
 ): Promise<Change> {
   const candidate_id = idOf(proposal);
-  const [story, decision, files] = await Promise.all([
+  const [story, decision, files, aside] = await Promise.all([
     system.call("promotion.rollout", { candidate_id }),
     whatReads(system.call("promotion.decision", { candidate_id })),
     isDamaged(proposal) ? null : whatReads(filesOfChange(system, appHome, proposal)),
+    setAsideFor(system, [proposal]),
   ]);
-  return { proposal, story, decision, files };
+  const trial = waitsForTrial(proposal) ? { trial: aside.get(candidate_id) ?? null } : {};
+  return { proposal, story, decision, files, ...trial };
 }
 
-const SIGNS: Readonly<Record<Status, string>> = {
-  staged: "·",
-  evaluating: "·",
-  awaiting_approval: "?",
-  approved: "·",
-  shadow: "·",
-  canary: "·",
-  promoted: "✓",
-  rejected: "✗",
-  undecided: "-",
-  rolled_back: "-",
-};
-export const stateText = (status: Status, words: Words): string =>
-  `${SIGNS[status]} ${words.states[status]}`;
-
-/** What a change does, in the words of whoever proposed it, without line breaks and hidden signs. */
-export const whatOf = (one: AnyChange, words: Words): string =>
-  isDamaged(one) ? words.damagedOf(one.artifact_id) : oneLine(one.contract.change, 400);
-
-export function changesText(changes: readonly AnyChange[], language: Language, look: Look): string {
+/** `aside`: what is set aside for their trials. Whoever knows it says which of them wait for one, and which wait for nothing. */
+export function changesText(
+  changes: readonly AnyChange[],
+  language: Language,
+  look: Look,
+  aside?: ReadonlyMap<string, SetAside>,
+): string {
   const words = wordsIn(language);
+  const standing = (one: AnyChange) => {
+    if (aside === undefined || !waitsForTrial(one)) return stateText(standingOf(one), words);
+    return `· ${aside.has(idOf(one)) ? words.waitsForTrial : words.waitsForNothing}`;
+  };
   const rows = changes.map(
     (one) =>
       [
         shortChange(idOf(one)),
         isDamaged(one) ? "" : localTime(one.candidate.created_at),
-        stateText(standingOf(one), words),
+        standing(one),
         whatOf(one, words),
       ] as const,
   );
@@ -151,34 +135,9 @@ export function changesText(changes: readonly AnyChange[], language: Language, l
     .join("\n");
 }
 
-function partName(one: AnyChange, words: Words): string {
-  if (isDamaged(one)) return one.artifact_id;
-  const { artifact_id, artifact_type } = one.candidate;
-  return `${words.kinds[artifact_type] ?? artifact_type.replaceAll("_", " ")}, ${artifact_id}`;
-}
-
-/** What a change does, for which reason and to which part. A damaged one tells only its part. */
-export const aboutOf = (one: AnyChange, words: Words): (readonly [string, string])[] => [
-  [words.what, whatOf(one, words)],
-  ...(isDamaged(one) ? [] : [[words.why, oneLine(one.contract.weakness, 400)] as const]),
-  [words.part, partName(one, words)],
-];
-
-/** What it is expected to bring. */
-function expectedOf(one: Proposal, language: Language, words: Words): string[] {
-  const { contract, economics } = one;
-  const saving = economics.expected_saving_30d_tokens;
-  return [
-    ...(contract.expected_fixes.length > 0 ? [words.fixes(contract.expected_fixes.length)] : []),
-    ...(saving === null || saving === undefined || saving <= 0
-      ? []
-      : [words.saves(saving.toLocaleString(language === "el" ? "el-GR" : "en-US"))]),
-  ];
-}
-
 /** One change from its reason to its way back. `isAsked`: the question about it follows, so no other way to answer is named. */
 export async function changeText(
-  { proposal, story, decision, files }: Change,
+  { proposal, story, decision, files, trial }: Change,
   language: Language,
   look: Look,
   isAsked = false,
@@ -194,6 +153,9 @@ export async function changeText(
     ...(reason === null ? [] : [[words.reason, reasonText(reason, language)] as const]),
     ...aboutOf(proposal, words),
     ...(expected.length === 0 ? [] : [[words.expected, expected.join(", ")] as const]),
+    ...(trial === undefined
+      ? []
+      : [[words.trial, trialText(trial ?? undefined, language, words)] as const]),
     ...(watched.sessions === 0
       ? []
       : [
@@ -214,20 +176,10 @@ export async function changeText(
     ...(status === "awaiting_approval" && isWhole && !isAsked
       ? [look.quiet(words.sayYes(id))]
       : []),
+    ...(trial != null && !isAsked ? [look.quiet(words.sayProve(id))] : []),
     ...(CAN_GO.includes(status) && !isAsked ? [look.quiet(words.sayUndo(id))] : []),
   ].join("\n\n");
 }
-
-/** What a person can take back. */
-export const CAN_GO: readonly Status[] = [
-  "staged",
-  "evaluating",
-  "awaiting_approval",
-  "approved",
-  "shadow",
-  "canary",
-  "promoted",
-];
 
 /** How it was tested, one line for each check. */
 export function checkLines(

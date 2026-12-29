@@ -4,8 +4,9 @@
  */
 import { type AnyChange, isLesson } from "@harness/bff/wire";
 import { handedOver, proposalOf } from "../commands/learn.ts";
-import { afterYes, readable, sayNo, sayYes, waiting } from "../history/approval.ts";
-import { aboutOf, checkLines, findChange, idOf, whatOf } from "../history/changes.ts";
+import { aboutOf, afterYes, idOf, whatOf } from "../history/about.ts";
+import { readable, sayNo, sayYes, waiting } from "../history/approval.ts";
+import { checkLines, findChange } from "../history/changes.ts";
 import { languageOf } from "../history/language.ts";
 import { fileLines } from "../history/lines.ts";
 import { laterLines, takeBack, undoOf } from "../history/undo.ts";
@@ -65,7 +66,7 @@ export async function reject(desk: Desk, [typed]: Typed): Promise<void> {
   const words = wordsOf(desk);
   if (typed === undefined) return desk.say(words.nameOne("evolve reject"));
   const owner = await desk.kernel.owner();
-  const change = await waiting(owner, typed, words);
+  const change = await waiting(owner, typed, words, { isNo: true });
   if (!(await agrees(desk, change, words.askNo, null))) return;
   await sayNo(owner, change, undefined, words);
   desk.view.note(words.refusedNow(whatOf(change, words)), "good");

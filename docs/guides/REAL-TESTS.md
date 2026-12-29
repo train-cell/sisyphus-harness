@@ -67,15 +67,17 @@ these by hand:
 
 ## When a test fails only sometimes
 
-`scripts/check.sh` runs all tests at once: 19,225 in the last full check (M6.4 in
-`docs/EVIDENCE-LEDGER.md`). A test that asks how long something takes can be too
+`scripts/check.sh` runs all tests at once: 18,221 in the full check at `8fb433aeb076`
+(`docs/EVIDENCE-LEDGER.md`). A test that asks how long something takes can be too
 slow on a busy computer, and that says nothing about the code. So a test file that fails there runs
-once more, alone, when everything else has ended (D53). It counts as passed only when every test of the
+once more, alone, when everything else has ended. It counts as passed only when every test of the
 file is there again and passes; only one that was skipped at first may be skipped again. A hook that
 fails (`beforeAll`, `afterAll`) is a failure of its file, also when no test failed. Nobody looks again
 when more than three files failed, when a test file did not run, when a program crashed, hung or could
 not be read, when a Python file tried to leave the computer outside of its tests, or when another step
-failed. The run without a network follows the same rule.
+failed. The run without a network follows the same rule, and so do the browser tests: there a test that
+never began, because something before it failed, counts as failed too. One that asks for more tries by
+itself and needs them has failed, without a second look, and no run writes down what a test compares with.
 
 Such a pass is never silent. The end of the check says `seen twice: <test>`, the report has it under
 `second_look`, the evidence ledger and the gate name it, and both logs stay
@@ -90,33 +92,37 @@ not exist. What is left of `ours` is a fault, a person who answers at the screen
 a helper that begins the real thing in another way than the program does. One place replaces a whole part
 of ours: the desk in the tests of the screen and of the plain lines, which need a clock that the test
 moves. `packages/cli/test/tui/terminal.test.ts` has the real desk there. "Open" has no reason yet (`LATER`).
-"Now" is the output of `scripts/find_doubles.py --list` on 2026-12-25; "–" means that the folder was not there before.
+"Now" is the output of `scripts/find_doubles.py --list` on 2026-12-26; "–" means that the folder was not there before, and
+for `apps/web` that nobody counted it then.
 
 | | before: limit | outside | ours | now: limit | watches | outside | ours, with its reason | open |
 |---|---|---|---|---|---|---|---|---|
+| `apps/web` | – | – | – | 0 | 1 | 0 | 4 | 0 |
 | `crates/harness-kernel` | 0 | 0 | 1 | 0 | 0 | 0 | 2 | 0 |
 | `crates/harness-store` | 0 | 0 | 3 | 0 | 0 | 0 | 3 | 0 |
 | `crates/harness-trust` | 0 | 0 | 4 | 0 | 0 | 0 | 4 | 0 |
-| `packages/bff` | 0 | 0 | 13 | 0 | 3 | 0 | 9 | 0 |
-| `packages/cli` | 0 | 2 | 27 | 0 | 5 | 1 | 12 | 0 |
+| `packages/bff` | 0 | 0 | 13 | 0 | 4 | 0 | 21 | 0 |
+| `packages/cli` | 0 | 2 | 27 | 0 | 6 | 1 | 24 | 0 |
 | `packages/context` | 0 | 0 | 32 | 0 | 8 | 0 | 9 | 0 |
 | `packages/cron` | 0 | 0 | 13 | 0 | 1 | 0 | 8 | 0 |
 | `packages/gateways` | – | – | – | 0 | 0 | 0 | 2 | 0 |
 | `packages/hooks` | 0 | 1 | 17 | 0 | 3 | 0 | 3 | 0 |
 | `packages/mcp` | 0 | 1 | 8 | 0 | 0 | 1 | 8 | 0 |
 | `packages/orchestrator` | 0 | 2 | 11 | 0 | 2 | 0 | 0 | 0 |
+| `packages/organ-sdk` | – | – | – | 0 | 0 | 0 | 1 | 0 |
 | `packages/protocol` | 0 | 0 | 2 | 0 | 0 | 0 | 2 | 0 |
 | `packages/router` | 0 | 0 | 2 | 0 | 0 | 0 | 2 | 0 |
-| `packages/runtime` | 0 | 4 | 89 | 0 | 45 | 1 | 39 | 11 |
+| `packages/runtime` | 0 | 4 | 89 | 0 | 45 | 1 | 46 | 13 |
 | `packages/testkit` | 0 | 1 | 1 | 0 | 1 | 1 | 0 | 0 |
-| `packages/tools` | 0 | 0 | 32 | 0 | 8 | 0 | 19 | 0 |
+| `packages/tools` | 0 | 0 | 32 | 0 | 9 | 0 | 22 | 0 |
 | `python/tests/harness_eval` | 20 | 18 | 88 | 27 | 1 | 15 | 34 | 0 |
-| `python/tests/harness_evolve` | – | – | – | 0 | 0 | 0 | 1 | 0 |
-| `python/tests/harness_memory` | 5 | 0 | 20 | 5 | 7 | 0 | 5 | 0 |
+| `python/tests/harness_evolve` | – | – | – | 1 | 1 | 0 | 3 | 0 |
+| `python/tests/harness_experiments` | – | – | – | 0 | 0 | 0 | 2 | 0 |
+| `python/tests/harness_memory` | 5 | 0 | 20 | 5 | 7 | 0 | 4 | 0 |
 | `python/tests/harness_protocol` | 0 | 1 | 2 | 0 | 0 | 0 | 3 | 0 |
 | `python/tests/harness_voice` | 3 | 4 | 5 | 3 | 0 | 4 | 4 | 0 |
 | `scripts/tests` | 1 | 4 | 13 | 1 | 0 | 4 | 4 | 0 |
-| all | 29 | 38 | 383 | 36 | 84 | 27 | 173 | 11 |
+| all | 29 | 38 | 383 | 37 | 89 | 27 | 215 | 13 |
 
 Test files that can start the real kernel, before and after. Each of them takes in the helper that starts
 it, by itself or through another helper. Not every one has to use it, so this is an upper limit. "Now" was counted on 2026-12-24;
@@ -146,12 +152,12 @@ the real command in `packages/cli/test/route-proof.test.ts`.
 `LATER` in `scripts/harness_dev/doubles.py` has the files whose stand-ins have no reason yet. A line
 that nothing needs any more makes the step red, so the list can only get shorter.
 
-- `packages/runtime/test/learning/` and `support/made-up.ts` (M3.3). The kernel, the store and the
+- `packages/runtime/test/learning/` and `support/made-up.ts`. The kernel, the store and the
   memory program are real there. The folder in which a request is played again, and the commands in
   it, are not: they do not go through the sandbox of the kernel. The product has no such folder yet
-  (`ReplayPlace` has no implementation), so M3.3-R8 and M3.3-R9 are shown only with the stand-in.
-- The switch for automatic changes (M3.4-R10). It needs a sealed Ring 0, and only a person can seal
+  (`ReplayPlace` has no implementation), so playing a request again after a correction, and what is learned from it, are shown only with the stand-in.
+- The switch for automatic changes. It needs a sealed Ring 0, and only a person can seal
   it. One answer of the real kernel is changed there.
-- Every provider on the internet, and every model server of a person (M8.3-R7). Seven kinds of servers are played as their own pages and
+- Every provider on the internet, and every model server of a person. Seven kinds of servers are played as their own pages and
   sources describe them (`packages/runtime/test/support/played-servers.ts`). A real request costs money, or needs a server that is not ours.
   `models check` asks a real server on this computer, and [PROVIDERS.md](PROVIDERS.md) says how to try one on the internet.

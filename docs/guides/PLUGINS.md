@@ -2,13 +2,17 @@
 
 This guide is for whoever writes a plugin (an "organ") for the harness, and for the owner who takes one in. It covers the SDK
 (`packages/organ-sdk`), the eight templates (`templates/organs`) and the check (`organ-sdk check`). It says what the program does today.
-What does not work yet stands at the end, with the card of the plan that brings it, or with the word that no card has it.
+What does not work yet stands at the end.
 
 ## Begin with a template
 
+Do this in the folder of the checkout. The check starts a kernel for tests, so build it first ([CONTRIBUTE.md](CONTRIBUTE.md#build-the-kernel)).
+
+<!-- check: run at=checkout timeout=600 -->
 ```sh
-cp -R templates/organs/toolpack_template my-tools
-node packages/organ-sdk/src/cli.ts check my-tools
+source scripts/env.sh                                   # names the kernel for tests
+cp -R templates/organs/toolpack_template ~/my-tools
+node packages/organ-sdk/src/cli.ts check ~/my-tools
 ```
 
 Change `organ_id`, `owner` and `purpose` in `organ.json`, then the program, its cases and its texts. Run the check after each step.
@@ -51,9 +55,9 @@ Greek and English are both fine, also in names of files and in answers.
 
 ## Kinds and rings
 
-The kind says what a plugin is for. The ring says how much trust its content needs (plan, Appendix H3).
+The kind says what a plugin is for. The ring says how much trust its content needs.
 
-| Kind | Rings |
+| Kind ([source](../../policy/promotion.json)) | Rings |
 | --- | --- |
 | `skill_hook` | 2A (text), 2B (script) |
 | `tokenizer` | 2A (data), 2B (script), 1 (host code) |
@@ -108,6 +112,7 @@ When a change with a tool pack is in use, the kernel runs its program for a run 
 
 It exports `run(input)`. What it returns is the answer, as JSON. To refuse, it throws an error with a code:
 
+<!-- check: run -->
 ```js
 const refuse = (code) => Object.assign(new Error(code), { code });
 export async function run(input) {
@@ -117,7 +122,12 @@ export async function run(input) {
 ```
 
 It ends with its answer: a timer that it leaves behind ends too. A program that crashes, is stopped or prints something else has given no
-answer, whatever it had printed before. The input and the list of the files can have about 60 KiB together, and an answer 64 KiB.
+answer, whatever it had printed before.
+
+In the check, the input, the list of the files and the line that starts the program may have 64 KiB together
+([source](../../packages/protocol/src/client/command.ts)). That leaves about 60 KiB for the input when the plugin has a few files, and an apostrophe (`'`)
+counts as four bytes. With more than that the program is not started (`ERR_TOO_LARGE`). An answer may have 64 KiB
+([source](../../packages/protocol/src/client/programs.ts)), and a longer one counts as none.
 
 A skill can bring a hook. `hook.json` names the event and the command, as in [CLI.md](CLI.md#hooks). In the template the same `entry.mjs` is
 the hook, when its first argument is `hook`. A grown hook's command is `["node", "<file of the hook ending in .mjs or .js>"]` or a program of the
@@ -139,13 +149,13 @@ gone, so the hook does not run for that call. The terminal counts the live hooks
 
 A live part of kind `cron_blueprint` is copied, whole, into a folder under `blueprints-live` in the home (the same way as a hook). The cron
 service lists it as an offer, beside your jobs: "offered, not registered". An offer registers no job and runs nothing. Only your own yes, given
-through the cron service's `save`, makes a job of it. `plugin off ID` takes the offer away from the list. The list does not show the offers yet:
-no command calls it (see "What does not work yet").
+through the cron service's `save`, makes a job of it. `plugin off ID` takes the offer away from the list. `sisyphus cron` shows
+the offers under your jobs.
 
 ## The tools of a tool pack
 
-A `toolpack` has a `tools.json`: a list of one to 32 tools, each with exactly these members: `name` (letters, digits, `_` and `-`, at most 64),
-`description` (a text, at most 8000 signs), `input_schema` (a JSON Schema object, admitted by the same rules as every tool of the harness) and
+A `toolpack` has a `tools.json`: a list of one to 32 tools ([source](../../packages/organ-sdk/src/tools-file.ts)), each with exactly these members: `name` (letters, digits, `_` and `-`, at most 64 ([source](../../packages/protocol/src/schema/admit.ts))),
+`description` (a text, at most 8000 signs ([source](../../packages/protocol/src/schema/admit.ts))), `input_schema` (a JSON Schema object, admitted by the same rules as every tool of the harness) and
 `reads_only` (`true` or `false`; a run that only plans is not given a tool that says `false`). The names are unique in the pack. A program is asked with `{tool, args}`, where `args` is an object that fits
 the schema of `tool`. Each tool needs at least one positive case in `cases.json` whose `tool` is its name (`ERR_TOOLS` otherwise). The kit does
 not know which tools the harness has, so a name that clashes with one of them is found when a part is in use, not here.
@@ -157,6 +167,7 @@ A pack counts as offered once for each run, and as used only when one of its cal
 
 ## The cases
 
+<!-- check: parse -->
 ```json
 {
   "negative": [{ "case_id": "n-1", "input": { "text": 7 }, "refuse": "ERR_SHAPE" }],
@@ -191,12 +202,15 @@ still passes there tests nothing, and it is named (`own_tests_not_trivial`).
 
 ## The check
 
+The check is the conformance kit of the plugin contract.
+
+<!-- check: reason a pattern with placeholders in angle brackets and brackets for options -->
 ```sh
 node packages/organ-sdk/src/cli.ts check <folder> [--out <file>]
 ```
 
 It starts a kernel of its own in a temporary folder and stops it again. Your home, your rules and your keychain are not touched, and your
-folder is only read. `HARNESS_KERNEL_BIN` names another kernel. The report is JSON. The exit code is 0 when everything has passed, 1 when
+folder is only read. `HARNESS_KERNEL_BIN` names another kernel. The report is JSON. The exit code (see [`exit.ts`](../../packages/cli/src/exit.ts)) is 0 when everything has passed, 1 when
 something has not, and 2 when the check could not run.
 
 | Check | What has to be true |
@@ -230,7 +244,8 @@ in its own store, and keeps the receipt that the gate reads (`promotion.check_pa
 it asks for another right, another scope or another ring, the owner has to approve it again (`ERR_RIGHT_CHANGED`). A plugin with another ID,
 owner or kind is no new version (`ERR_OTHER_PLUGIN`).
 
-Nothing here needs an account or a server. The SDK opens no connection.
+Nothing here needs an account or a server. The SDK opens no connection. Only `plugin get`, `plugin updates` and `plugin update` do, each time you call
+them, and it is git that connects ([HUB.md](HUB.md#from-an-address)).
 
 `plugin add FOLDER --license TEXT [--rights a,b]` takes such a folder in, with the owner's yes. A link, a folder inside the app home (also
 by way of a link above it), a folder without a licence, or a folder that the scan refuses is refused, and nothing is stored. The licence is
@@ -238,16 +253,16 @@ a short text as SPDX writes it (`MIT`, `Apache-2.0 OR MIT`), and the store keeps
 `flags.` or `context.`, and the name of a skill that comes with the harness, is refused too: those are the harness's own parts, and a run
 takes their words as its own. The owner sees the ID, the owner, the purpose, the kind, the ring, the version, the licence, the whole pin,
 the prompt cost, and each right with the places it touches. A sign that gives a terminal an order, or that ends a line, is written out, so
-no purpose can paint over the rights below it. One question follows (`[y/N]`). A no, and nobody at the terminal, end the command with 3, and
+no purpose can paint over the rights below it. One question follows (`[y/N]`). A no, and nobody at the terminal, end the command with 3 ([`exit.ts`](../../packages/cli/src/exit.ts)), and
 nothing is stored.
 
 A yes stores the version as the owner's rights allow it: its `organ.json` holds only the rights that were allowed. The kit has checked that
-version, and the command proposes it to the promotion gate as the system, with the pin and the licence in the text of the change. The command
-then says that the version is stored and checked and NOT in use, and that nothing begins its trial yet. `plugin try FOLDER "goal"` tries it. It
-comes into use only after a trial that it wins and the owner's yes at the gate; this command writes no word of the gate and gets around none of it.
+version, and the command proposes it to the promotion gate as the system, with the pin and the licence in the text of the change. The version
+is NOT in use then. `plugin try FOLDER "goal"` tries it. It comes into use only after a trial that it wins and the owner's yes at the gate; this
+command writes no word of the gate and gets around none of it. The next section says who begins that trial.
 
-The kernel counts a trial for a run, so the command has one. It stands in the session `plugin-add`, never in your project, it is cancelled before
-the kit begins, and no account counts it as work. After a `kill -9` the same command goes on where the killed one was, and the next command for
+The kernel counts a trial for a run, so the command has one. For a plugin without a trial it stands in the session `plugin-add`, never in your
+project, it is cancelled before the kit begins, and no account counts it as work. After a `kill -9` the same command goes on where the killed one was, and the next command for
 another plugin ends the run that was left open.
 
 A second version of a plugin that is in use keeps its ID and comes in its place when it has the same owner, kind, ring and rights, each
@@ -258,6 +273,47 @@ same, another `tools.json` or `cases.json`, another file of settings, and an add
 the gate (`ERR_MORE_RIGHTS`), and that version is a new part too. While a part is in the archive, no version of it is taken: bring it back
 first (`plugin on ID`, or `plugins restore ID`).
 
+### How it comes into use
+
+The command says it before the question, because a yes is for the rights and proves nothing.
+
+| Kind | How it comes into use |
+| --- | --- |
+| Tool pack | It wins a trial, and then you say yes once more (`evolve approve`). See below |
+| Hook | No trial can show what a hook is worth. It works like one of your own: read it, copy its folder below `hooks` in the app home, and say yes to exactly its text with `hooks approve` ([HOOKS.md](HOOKS.md)) |
+| Automation | No trial either. Make a job of your own with the same times (`cron add`) |
+| Gateway, backend, surface, tokenizer, search | A person merges it into the program. The gate only keeps the version |
+
+**The trial of a tool pack.** The cases that the pack must accept (`positive` in `cases.json`) are its examples. Twelve of them become tasks, which
+your model does with the pack and without it, and the usual tasks are done with both as well, so that nothing else gets worse. A case counts as an
+example when it has its answer, when no other one has the same input, and when another case of the same tool has another answer. A pack with fewer than twelve is
+stored like before and waits, and you read that before you answer: ask whoever has written it for more. The template
+`templates/organs/toolpack_template` has twelve.
+
+**What the yes does.** The most that the whole trial may use is set aside: some 2,300 attempts
+([how they are counted](../../python/harness_eval/gate/size.py)), on a model of your own computer without any money. For a model that costs money you read how many dollars, and what the night may spend (`flags set trust.night_dollars`). Its price has to stand in
+`config/models.json` before your yes: without it no dollar is set aside, nothing begins with that model, and a price that comes later changes nothing. Then
+`undo CHANGE` and add the pack again. The yes also switches on `tools.grown` and
+`tools.deferral`, if they were off, and the question says so: without them no conversation has the tools of any plugin, and no attempt either.
+
+**Who begins it.** The night, while `daemon` runs, or you with `evolve prove CHANGE`. Both need a model that `bench model` has measured, because one has
+to judge ([EVOLVE.md](EVOLVE.md#what-the-harness-tries-at-night)). `evolve` and the page "Plugins in use" say what waits for its trial. When it has won, `evolve
+approve CHANGE` is your last yes. `plugin off` switches it off, and `undo CHANGE` takes it away again.
+
+**A newer version** may change neither its tools nor its cases, so its own cases say nothing about what it puts right. Name that yourself, or let whoever has
+written it do it: `plugin add FOLDER --fixed FILE`, or `plugin update NAME --fixed FILE`. The file is a list of at least twelve cases as in `cases.json`:
+
+<!-- check: parse -->
+```json
+[{ "input": { "tool": "count_words", "args": { "text": "two\nlines" } }, "answer": { "result": 2 } }]
+```
+
+Nobody believes the file. The trial does these tasks with the version in use and with the new one, and when the old one is right about them too, the new
+one is rejected. Without the file the version is stored, and nothing brings it into use.
+
+A folder with many plugins and an index is a hub: [HUB.md](HUB.md) says how you look at it before you add one (`plugin look PLACE`), how
+`plugin add PLACE NAME` goes this same way, and how you give your own setup to somebody (`plugin bundle`).
+
 ## Try a plugin, and turn it off and on
 
 `plugin try FOLDER GOAL` checks the folder with the kit first (`checkPlugin`, the same check as the one that runs on a plugin before it is
@@ -265,12 +321,13 @@ stored). If the kit does not pass the folder, nothing of it is kept, and the che
 store as a candidate, and the rights that it is tried with are said. `--rights a,b` allows fewer, as in `plugin add`. Nobody proposes it, so it
 passes no gate and no run is given it as a version in use. The conversation that follows is of origin `test`: its run is given the tools of this
 folder, and nothing that it does counts as use in the record of any part. A try records no switch marks either: `usedIn` is not told for it.
-No model is asked when the conversation would have nothing of the plugin. While `tools.grown` is off, the command ends with 6 and says how to
+No model is asked when the conversation would have nothing of the plugin. While `tools.grown` is off, the command ends with 6 ([`exit.ts`](../../packages/cli/src/exit.ts)) and says how to
 switch it on. A plugin without tools is only checked, and nothing of it is stored.
 
 `plugin off ID` and `plugin on ID` put the plugin away and bring it back, with the owner's connection (`store.disable_organ` and
 `store.enable_organ`). While it is off, no run is given its tools; the next run after `plugin on` is given them again. A call that is open when
-it goes off ends at once with the words "this part is put away".
+it goes off ends at once with the words "this part is put away". What comes back has 30 days again ([source](../../packages/cli/src/plugins/commands.ts)) before anybody judges it: the engine turns
+a plugin on and writes its account anew, on the page as well. A part without an account, for example a skill, the kernel turns on alone.
 
 ## An example: the check of a page
 
@@ -278,6 +335,7 @@ it goes off ends at once with the words "this part is put away".
 that has written a page of HTML asks it whether the page may be shown. The example shows what a pack with real work looks like, with its cases,
 its tests and a program in several files.
 
+<!-- check: parse -->
 ```json
 { "tool": "check_page",
   "args": { "html": "<!doctype html>…", "strangers": ["the text of a mail that the page shows"], "works": true } }
@@ -333,15 +391,19 @@ that means for you who write one:
 
 ## What does not work yet
 
-| What | Today | Card |
-| --- | --- | --- |
-| The program of a plugin in a conversation | With the flag `tools.grown` on (off by default), a model finds the tools of a live tool pack with `tool_search`, and each call goes to the kernel (see above). Shown from start to end in `packages/cli/test/parts/grown-tools.test.ts`, where the word of the gate is written by a stand-in (`Changes`) and no trial of the arena runs. `sisyphus grow` makes such a pack ([EVOLVE.md](EVOLVE.md)), and `packages/cli/test/grow/story.test.ts` shows its whole way. Not shown: a run that has no `shell` class, and a version that goes live while a run is open (the kernel refuses it until the run ends) | M5.2 |
-| A plugin of a stranger in use | `plugin add FOLDER` stores and checks it as a candidate, and says it is NOT in use. It comes into use when it has won a trial and you have said yes, and no command begins the trial of such a candidate yet: the engine tries only what it has proposed itself. What comes after the word of the gate is shown in `packages/cli/test/parts/plugin-add-second.test.ts`, where a stand-in writes that word (`Changes`) | M5.2 |
-| Install a plugin as one piece | There is no command for it. A hook lies in `hooks/`, or is live in the store, and needs your yes (`hooks approve`) and the flag `hooks.enabled`, and a skill goes through the gate. Both work from the next run on, without a restart | no card has it |
-| Archive and remove a plugin | Withdraw the hook, bring the old version of the skill back (`rollback`), and delete the folder. `uninstall` in the manifest is text for a person | M5.4 |
-| The rights other than files and programs | They can be declared and give nothing (see "Rights") | no card has it |
-| Host code (gateway, backend, surface, search) | A person merges it | M5.3, M8.2 |
-| A cron blueprint that the store has live, shown to you | The cron service lists it as an offer, and no command calls the service's list yet | M5.1 §12, step 4 |
-| Plugins of strangers from a command, and bundles | `plugin add` stores a candidate and `plugin try` tries one; bundles are not made | M8.6 |
-| A list of the programs that may run | The sandbox alone starts `/usr/bin/curl`, which then reaches no address. Node's permissions refuse it before that. The plan asks for a list of what is refused, and that is what the kernel has (Appendix B) | none needed |
-| The rights in the ring of the kernel | The kernel works out the ring from the content alone, by `evals/contracts/rings.json`. That a right makes a plugin 2B is a rule of the check. A change is refused when `organ.json` names another kind or another ring than the change | none needed |
+| What | Today |
+| --- | --- |
+| The program of a plugin in a conversation | With the flag `tools.grown` on (off by default), a model finds the tools of a live tool pack with `tool_search`, and each call goes to the kernel (see above). Shown from start to end in `packages/cli/test/parts/grown-tools.test.ts`, where the word of the gate is written by a stand-in (`Changes`) and no trial of the arena runs. `sisyphus grow` makes such a pack ([EVOLVE.md](EVOLVE.md)), and `packages/cli/test/grow/story.test.ts` shows its whole way. Not shown: a run that has no `shell` class, and a version that goes live while a run is open (the kernel refuses it until the run ends) |
+| A plugin of a stranger in use | Only a tool pack has a trial ("How it comes into use"). A pack with fewer than twelve examples, and a newer version without `--fixed`, is stored and only waits. The whole way of the template, from the folder until it is gone again, is shown in `packages/cli/test/parts/brought-story.test.ts`. There the trial begins and is stopped, and a stand-in writes the word at its end (`Changes`); `python/tests/harness_evolve/grow/test_brought_trial.py` has a small trial from its beginning to its end. Not shown: a trial of the full size with a real model |
+| Install a plugin as one piece | There is no command for it. A hook lies in `hooks/`, or is live in the store, and needs your yes (`hooks approve`) and the flag `hooks.enabled`, and a skill goes through the gate. Both work from the next run on, without a restart |
+| Archive and remove a plugin | Withdraw the hook, bring the old version of the skill back (`rollback`), and delete the folder. `uninstall` in the manifest is text for a person |
+| The rights other than files and programs | They can be declared and give nothing (see "Rights") |
+| Host code (gateway, backend, surface, search) | A person merges it |
+| A yes to an offer of a cron blueprint | `sisyphus cron` shows the offer. No command takes it as it is: you make a job of your own, with `cron add` or `cron task` |
+| Plugins of strangers from a command, and bundles | `plugin add` stores a candidate, `plugin try` tries one, and `plugin bundle` writes a folder with your own for somebody else ([HUB.md](HUB.md)). Nothing sends such a folder |
+| A list of the programs that may run | The sandbox alone starts `/usr/bin/curl`, which then reaches no address. Node's permissions refuse it before that. The kernel has a list of what is refused, and none of what may run |
+| The rights in the ring of the kernel | The kernel works out the ring from the content alone, by `evals/contracts/rings.json`. That a right makes a plugin 2B is a rule of the check. A change is refused when `organ.json` names another kind or another ring than the change |
+
+## Sharing a plugin
+
+A plugin, a skill or a profile that you submit comes with its evidence: the cases that show it, and the output of the check (`node packages/organ-sdk/src/cli.ts check <folder>`). CI repeats the tests (`.github/workflows/ci.yml`). A number that comes with a submission is measured again before it counts, and it is never trusted as it is.

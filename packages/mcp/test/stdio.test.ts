@@ -99,7 +99,7 @@ describe("a server that behaves", () => {
     const before = JSON.stringify(at.tools.tools);
     expect((await use(at, "grow")).ok).toBe(true);
     const steering = at.tools.steering();
-    let heard: readonly string[] = [];
+    let heard: readonly unknown[] = [];
     for (let tries = 0; heard.length === 0 && tries < 100; tries += 1) {
       await pause(50);
       heard = await steering();
@@ -107,6 +107,55 @@ describe("a server that behaves", () => {
     expect(heard).toEqual(["[harness] The tools of mcp:demo have changed. New: mcp__demo__late."]);
     expect((await use(at, "late")).text).toBe("I am late");
     expect(JSON.stringify(at.tools.tools)).toBe(before);
+  });
+});
+
+describe("how far a long call is", () => {
+  const key = `sk-${"A1b2".repeat(10)}`;
+
+  it("stands in the record for the person, without a key and in one line, and the model reads none of it", async () => {
+    const at = await withServers([program().settings], direct);
+    const steps = [
+      { progress: 1, total: 10, message: "begins" },
+      { progress: 4, total: 10, message: `διαβάζει\nτο αρχείο ${key} ${"x".repeat(300)}` },
+    ];
+    const done = await at.call("mcp__demo__far", { ms: 3_000, steps });
+    expect(done).toMatchObject({ ok: true, text: "arrived" });
+    const told = await at.events("call_progress");
+    expect(told).toEqual([
+      {
+        ...{ phase: "call_progress", turn: 1, call: "call-1", tool: "mcp__demo__far" },
+        ...{ done: 4, of: 10, text: expect.stringMatching(/^διαβάζει το αρχείο .*x…$/u) },
+      },
+    ]);
+    expect(JSON.stringify(told)).not.toContain(key.slice(0, 12));
+    expect([...String(told[0]?.text)]).toHaveLength(160);
+  });
+
+  it("is told for a tool that was loaded later, by the call around it", async () => {
+    const at = await withServers([program().settings]);
+    expect((await use(at, "far", { ms: 2_600, steps: [{ progress: 7 }] })).text).toBe("arrived");
+    expect(await at.events("call_progress")).toEqual([
+      {
+        ...{ phase: "call_progress", turn: 2, parent: "call-2", inside: 1, tool: "mcp__demo__far" },
+        done: 7,
+      },
+    ]);
+  });
+
+  it("is not told by a server that sends no number", async () => {
+    const at = await withServers([program().settings], direct);
+    const steps = [{ progress: -1, total: 10 }];
+    await at.call("mcp__demo__far", { ms: 2_600, steps });
+    expect(await at.events("call_progress")).toEqual([]);
+  });
+
+  it("gives a server no more time than it has", async () => {
+    const { settings } = program({}, { limits: { callMs: 1_000 } });
+    const at = await withServers([settings], direct);
+    const done = await at.call("mcp__demo__far", { ms: 20_000, goesOn: true });
+    expect(done).toMatchObject({ ok: false, code: "ERR_TOOL_TIMEOUT", effect: "unknown" });
+    expect(done.text).toContain("did not answer within 1 seconds");
   });
 });
 
@@ -448,6 +497,27 @@ describe("the start of a server", () => {
     expect(status?.problem).toContain("ERR_APPROVAL_REQUIRED");
   });
 
+  it("says that npx would let the files of the project decide which program it is, and what to write", async () => {
+    const seen: string[] = [];
+    // stands in: the person at the screen, with the answer that this test needs. The rules are those of the kernel.
+    const approver = {
+      ask: async ({ summary }: Question) => {
+        seen.push(summary);
+        return { yes: false as const, reason: "όχι" };
+      },
+    };
+    const npx = (name: string, ...args: string[]) =>
+      ({ kind: "stdio", name, command: "npx", args }) as const;
+    const servers = [npx("open", "-y", "weather"), npx("shut", "--prefix=/", "-y", "weather")];
+    await withServers(servers, { approver, hasNoRules: true });
+    const [open, shut] = ["open", "shut"].map((name) => seen.find((one) => one.includes(name)));
+    expect(open).toContain(
+      "npx looks into the project first, so files there can decide which program this is: --prefix=/ right behind npx ends that",
+    );
+    expect(shut).toContain("Start the MCP server shut");
+    expect(shut).not.toContain("looks into the project");
+  });
+
   it("says when the rules let every call of its tools through", async () => {
     const seen: string[] = [];
     // stands in: the person at the screen, with the answer that this test needs. The rules are those of the kernel.
@@ -523,7 +593,7 @@ describe("the start of a server", () => {
     });
     const few = await withServers([program({}, { limits: { tools: 2 } }).settings]);
     expect(few.servers.status()[0]?.tools).toHaveLength(2);
-    expect(few.servers.status()[0]?.refused).toHaveLength(6);
+    expect(few.servers.status()[0]?.refused).toHaveLength(7);
   });
 });
 

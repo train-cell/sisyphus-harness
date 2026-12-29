@@ -4,10 +4,12 @@
  */
 import type { KernelClient } from "@harness/protocol";
 import type { TaskContract } from "@harness/runtime";
-import { isRewind } from "../runs.ts";
+import { isNoTask } from "../runs.ts";
 import type { Receipt } from "../show/receipt.ts";
+import { isDone } from "../undone.ts";
 import { testCommandOf } from "./checks.ts";
 import { NOT_SEARCHED, namesIn } from "./names.ts";
+import { withoutMark } from "./reply.ts";
 
 export interface Range {
   readonly least: number;
@@ -38,7 +40,7 @@ export async function planFacts(system: KernelClient, contract: TaskContract): P
   // What the harness tries for itself is no work like this one, and neither is a rewind.
   const mine = { project_id, origin_id: "user" } as const;
   const { runs } = await system.call("run.list", { ...mine, limit: 200 });
-  const good = runs.filter((run) => run.state === "succeeded" && !isRewind(run));
+  const good = runs.filter((run) => isDone(run) && !isNoTask(run));
   const of = async (isPlan: boolean) => {
     const like = good.filter(({ mode }) => (mode === "plan") === isPlan).slice(0, MOST_RUNS);
     const found = await Promise.all(
@@ -77,7 +79,7 @@ function rangeOf(values: readonly number[]): Range {
 }
 
 async function missingIn(contract: TaskContract, root: string): Promise<string[]> {
-  const { missing: names, isPartial } = await namesIn(contract.goal, root);
+  const { missing: names, isPartial } = await namesIn(withoutMark(contract.goal), root);
   const more = names.length > MOST_NAMES ? ` and ${names.length - MOST_NAMES} more` : "";
   const isTested =
     contract.acceptance_checks.some(({ kind }) => kind === "command") ||

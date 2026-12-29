@@ -2,18 +2,21 @@
 //! command line program writes the same file. The kernel reads it again for each request, so a change counts at once, and a file that
 //! somebody else could have written does not count.
 
+use super::company::is_near;
 use crate::errors::KernelError;
 use harness_guards::{Fault, Settings};
 use harness_trust::secrets::SecretName;
 use harness_trust::secrets::broker::{AuthHeader, BodyClass, Endpoint, ModelGrant, ProviderGrant};
 use serde::Deserialize;
-use std::net::Ipv4Addr;
+
 use std::path::Path;
 
 const NAME: &str = "models.json";
 /// The same as in `packages/cli/src/work/provider.ts`: what a model may write of which nobody has said it.
 const CAREFUL_OUTPUT: u64 = 4_096;
 const LONGEST_ANSWER: u64 = 64 << 20;
+/// The same as in `packages/cli/src/models/settings.ts`.
+const MOST_KEYS: usize = 8;
 /// Writing to a cache for an hour costs twice the price of the input, and no other token of the input costs more
 /// (<https://platform.claude.com/docs/en/build-with-claude/prompt-caching>, read on 2026-12-23).
 const DEAREST_INPUT: u64 = 2;
@@ -22,9 +25,11 @@ const MICRO: f64 = 1_000_000.0;
 const MOST_USD: f64 = 1_000_000.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "kebab-case")]
 enum Dialect {
     Openai,
+    /// The second form of OpenAI. A provider has one address for a conversation, so this one is a provider of its own.
+    OpenaiResponses,
     Anthropic,
 }
 
@@ -46,6 +51,12 @@ struct Model {
     _context_window: Option<u64>,
     #[serde(default)]
     max_output_tokens: Option<u64>,
+    /// The most that one picture can cost with this model, whatever its size. Nothing: it gets none.
+    #[serde(default)]
+    most_tokens_per_picture: Option<u64>,
+    /// The levels of effort that the command line may ask it for. They cost only what the answer costs, so the kernel asks nothing of them.
+    #[serde(default, rename = "efforts")]
+    _efforts: Option<serde::de::IgnoredAny>,
     #[serde(default)]
     price: Option<Price>,
 }
@@ -58,6 +69,9 @@ struct Provider {
     base_url: String,
     #[serde(default)]
     secret: Option<String>,
+    /// Several keys in the order of the owner, in the place of `secret`.
+    #[serde(default)]
+    keys: Option<Vec<String>>,
     #[serde(default)]
     models: Vec<Model>,
 }
@@ -79,7 +93,10 @@ struct ModelsFile {
 /// One provider of the owner, ready for the broker.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Granted {
+    /// With the first of its keys, until a request takes another one.
     pub grant: ProviderGrant,
+    /// The names of all its keys, in the order of the owner.
+    keys: Vec<SecretName>,
     /// Before the path of every address. Empty, or with a slash in front.
     folder: String,
     /// Nothing leaves this computer.
@@ -104,15 +121,7 @@ pub fn is_far(home: &Path, alias: &str) -> Result<bool, KernelError> {
     let Some(provider) = listed(home, alias)? else {
         return Ok(false);
     };
-    let address = provider.base_url.split_once("://");
-    let host = address.map_or("", |(_, rest)| rest.split('/').next().unwrap_or(rest));
-    let (name, port) = host.rsplit_once(':').unwrap_or((host, ""));
-    // The last part of an address in brackets is no port.
-    let name = if port.ends_with(']') { host } else { name };
-    let is_near = name == "[::1]"
-        || name.eq_ignore_ascii_case("localhost")
-        || name.parse().is_ok_and(|ip: Ipv4Addr| ip.is_loopback());
-    Ok(!is_near)
+    Ok(!is_near(&provider.base_url))
 }
 
 fn listed(home: &Path, alias: &str) -> Result<Option<Provider>, KernelError> {
@@ -142,11 +151,17 @@ fn granted(provider: &Provider) -> Result<Granted, KernelError> {
     let name = |text: &str| {
         SecretName::new(text).map_err(|_| invalid("the name of a provider or of its key"))
     };
+    let keys = keys_of(provider)?;
     let (origin, folder) = place_of(&provider.base_url)?;
     let is_local = is_here(&origin);
     let mut models = Vec::new();
     let mut unpriced = Vec::new();
     for model in &provider.models {
+        if model.most_tokens_per_picture == Some(0) {
+            return Err(invalid(
+                "a picture is never free: leave most_tokens_per_picture out, and the model gets none",
+            ));
+        }
         let (input, output) = match &model.price {
             // What runs on this computer has no price. A server elsewhere has one, and nobody has said it.
             None if is_local => (0, 0),
@@ -164,8 +179,8 @@ fn granted(provider: &Provider) -> Result<Granted, KernelError> {
             input_micro_usd_per_million: input,
             output_micro_usd_per_million: output,
             max_output_tokens: model.max_output_tokens.unwrap_or(CAREFUL_OUTPUT),
-            // Nobody has said how much a picture costs with it, so none is sent.
-            most_tokens_per_image: None,
+            // The owner says it, also for a model on this computer. Where nobody has said it, no picture is sent.
+            most_tokens_per_image: model.most_tokens_per_picture,
         });
     }
     let endpoint = |path: &str, class| Endpoint {
@@ -178,6 +193,14 @@ fn granted(provider: &Provider) -> Result<Granted, KernelError> {
             Vec::new(),
             vec![
                 endpoint("/chat/completions", BodyClass::Chat),
+                endpoint("/models", BodyClass::ModelList),
+            ],
+        ),
+        Dialect::OpenaiResponses => (
+            AuthHeader::Bearer,
+            Vec::new(),
+            vec![
+                endpoint("/responses", BodyClass::Responses),
                 endpoint("/models", BodyClass::ModelList),
             ],
         ),
@@ -195,7 +218,7 @@ fn granted(provider: &Provider) -> Result<Granted, KernelError> {
         grant: ProviderGrant {
             alias: name(&provider.id)?,
             origin,
-            secret: provider.secret.as_deref().map(name).transpose()?,
+            secret: keys.first().cloned(),
             auth,
             headers,
             endpoints,
@@ -204,14 +227,34 @@ fn granted(provider: &Provider) -> Result<Granted, KernelError> {
             ceiling_micro_usd: u64::MAX,
             longest_answer_bytes: LONGEST_ANSWER,
         },
+        keys,
         folder,
         is_local,
         unpriced,
     })
 }
 
+fn keys_of(provider: &Provider) -> Result<Vec<SecretName>, KernelError> {
+    let names = match (&provider.secret, &provider.keys) {
+        (secret, None) => secret.as_slice(),
+        (Some(_), Some(_)) => return Err(invalid("a provider has secret or keys, and not both")),
+        (None, Some(keys)) if (1..=MOST_KEYS).contains(&keys.len()) => keys,
+        (None, Some(_)) => return Err(invalid("keys of a provider are one to eight names")),
+    };
+    let mut keys = Vec::new();
+    for text in names {
+        let name =
+            SecretName::new(text).map_err(|_| invalid("the name of the key of a provider"))?;
+        if keys.contains(&name) {
+            return Err(invalid("a provider has the same key twice"));
+        }
+        keys.push(name);
+    }
+    Ok(keys)
+}
+
 /// The address is a number of this computer itself. A name can lead anywhere, so no name counts.
-fn is_here(origin: &str) -> bool {
+pub(crate) fn is_here(origin: &str) -> bool {
     let host = origin.split_once("://").map_or("", |(_, host)| host);
     ["127.0.0.1", "[::1]"].iter().any(|here| {
         host.strip_prefix(here)
@@ -239,6 +282,15 @@ fn place_of(base_url: &str) -> Result<(String, String), KernelError> {
 }
 
 impl Granted {
+    /// The same provider with the key that a request names. Nothing when the owner has not given it this one.
+    pub fn with_key(mut self, wished: Option<&str>) -> Option<Self> {
+        if let Some(wished) = wished {
+            let mut keys = self.keys.iter();
+            self.grant.secret = Some(keys.find(|name| name.as_str() == wished)?.clone());
+        }
+        Some(self)
+    }
+
     pub fn is_encrypted(&self) -> bool {
         self.grant.origin.starts_with("https://")
     }
@@ -294,8 +346,12 @@ mod tests {
     fn the_file_of_the_command_line_is_read_with_every_member_that_it_may_have() {
         let home = tempfile::tempdir().unwrap();
         std::fs::create_dir(home.path().join("config")).unwrap();
+        let mut with_pictures = remote(&json!({}));
+        with_pictures["models"][0]["context_window"] = json!(200_000);
+        with_pictures["models"][0]["most_tokens_per_picture"] = json!(1_600);
+        with_pictures["models"][0]["efforts"] = json!(["low", "high"]);
         let file = json!({
-            "default": "cloud/big", "providers": [remote(&json!({}))], "ask_ports": [11434],
+            "default": "cloud/big", "providers": [with_pictures], "ask_ports": [11434],
             "routing": {"models": ["cloud/big"], "local_only": false, "prefer": "economy"},
         });
         let empty = json!({"default": null, "providers": [remote(&json!({}))], "routing": null, "ask_ports": null});
@@ -306,6 +362,56 @@ mod tests {
         }
     }
 
+    /// Which addresses a provider has depends on its form alone, and each of the three has one for a conversation.
+    #[test]
+    fn a_provider_has_the_one_address_of_its_form() {
+        let of_form = |dialect: &str| {
+            let granted = of(remote(&json!({"dialect": dialect}))).unwrap();
+            let endpoints = granted.grant.endpoints.into_iter();
+            let found = endpoints.map(|one| (one.path, one.class));
+            (found.collect::<Vec<_>>(), granted.grant.auth)
+        };
+        let at = |path: &str, class| (format!("/v1{path}"), class);
+        let list = || at("/models", BodyClass::ModelList);
+        assert_eq!(
+            of_form("openai"),
+            (
+                vec![at("/chat/completions", BodyClass::Chat), list()],
+                AuthHeader::Bearer
+            )
+        );
+        assert_eq!(
+            of_form("openai-responses"),
+            (
+                vec![at("/responses", BodyClass::Responses), list()],
+                AuthHeader::Bearer
+            )
+        );
+        let (theirs, auth) = of_form("anthropic");
+        assert_eq!(auth, AuthHeader::Named("x-api-key".to_owned()));
+        assert_eq!(
+            theirs,
+            [
+                at("/v1/messages", BodyClass::Chat),
+                at("/v1/messages/count_tokens", BodyClass::TokenCount),
+                at("/v1/models", BodyClass::ModelList),
+            ]
+        );
+        for other in [
+            "responses",
+            "openairesponses",
+            "OpenAI",
+            "openai_responses",
+            "",
+        ] {
+            let wrong = remote(&json!({"dialect": other}));
+            assert!(
+                serde_json::from_value::<Provider>(wrong).is_err(),
+                "{other}"
+            );
+        }
+    }
+
     #[test]
     fn what_runs_here_costs_nothing_and_needs_no_key() {
         let local = json!({"id": "here", "dialect": "anthropic", "base_url": "http://127.0.0.1:9", "models": [{"id": "m"}]});
@@ -313,6 +419,26 @@ mod tests {
         assert!(granted.is_local && granted.grant.secret.is_none());
         assert_eq!(granted.grant.models[0].input_micro_usd_per_million, 0);
         assert_eq!(granted.url("v1/messages"), "http://127.0.0.1:9/v1/messages");
+    }
+
+    /// Also for a model on this computer, which costs no money: the limits of tokens count its pictures.
+    #[test]
+    fn no_picture_goes_to_a_model_of_which_nobody_has_said_what_one_costs() {
+        let here = |model: Value| {
+            let local = json!({"id": "here", "dialect": "openai", "base_url": "http://127.0.0.1:9", "models": [model]});
+            of(local).map(|granted| granted.grant.models[0].most_tokens_per_image)
+        };
+        assert_eq!(here(json!({"id": "m"})).unwrap(), None);
+        assert_eq!(
+            here(json!({"id": "m", "most_tokens_per_picture": null})).unwrap(),
+            None
+        );
+        assert_eq!(
+            here(json!({"id": "m", "most_tokens_per_picture": 1_600})).unwrap(),
+            Some(1_600)
+        );
+        let error = here(json!({"id": "m", "most_tokens_per_picture": 0})).unwrap_err();
+        assert_eq!(error.code, "ERR_SETTINGS_INVALID");
     }
 
     #[test]

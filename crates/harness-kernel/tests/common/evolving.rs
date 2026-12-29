@@ -29,7 +29,7 @@ use checkout::Checkout;
 
 pub const PILOT: &str = "proj-alpha";
 pub const DAY_MS: i64 = 24 * 60 * 60 * 1000;
-const NIGHT: &str = "run-night";
+pub const NIGHT: &str = "run-night";
 const RULES: &[u8] = include_bytes!("../../../../policy/promotion.json");
 
 /// How the task of a session goes.

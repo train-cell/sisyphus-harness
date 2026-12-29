@@ -113,13 +113,17 @@ describe("one agent for the rest", () => {
   });
 
   it("that cannot do it either is no success, also when no check of the task sees it", async () => {
-    for (const check of [checkOf("test -f α.txt"), { ...checkOf("test -f no"), required: false }]) {
+    // A red check that is not required counts too, and it is what the person hears first (D219).
+    for (const [check, state_reason] of [
+      [checkOf("test -f α.txt"), "work_failed"],
+      [{ ...checkOf("test -f no"), required: false }, "check_failed"],
+    ] as const) {
       await anew({ acceptance_checks: [check] });
       const { receipt, answer } = await go(
         { a: [good("a/1")], b: [stuck(), stuck()], stage: [stuck(), stuck()] },
         [card("a", ["a"]), card("b", ["b"])],
       );
-      expect(receipt).toMatchObject({ terminal_state: "failed", state_reason: "work_failed" });
+      expect(receipt).toMatchObject({ terminal_state: "failed", state_reason });
       expect(answer).toContain("rest (given up)");
       expect(accepted("a/1")).toEqual(["καλό\n"]);
     }

@@ -171,6 +171,18 @@ describe("a try gets no right", () => {
     expect(existsSync(shop.inProject("ξένο.txt"))).toBe(false);
   });
 
+  it("and git answers there whatever it only reads, so a lesson about git can be shown to help", async () => {
+    await shop.scene([...WITHOUT]);
+    expect((await runWithYes(shop, ["run", INSTALL])).exit).toBe(0);
+    const reads = ["git log --oneline -1", "git status --short", "git blame a.txt"];
+    const asks = reads.map((command, at) => [call(`g${at}`, "bash"), args({ command })]);
+    const withLesson = [{ ...calls(...asks.flat()), when: { system_contains: "`pnpm`" } }, DONE];
+    await shop.modelSays([YES, ...WITHOUT, ...withLesson]);
+    await runWithYes(shop, ["run", IN_GREEK.correction, "--continue"]);
+    const [second] = await triesOf(shop);
+    expect(await resultsOf(second?.run_id ?? "")).toMatchObject(reads.map(() => ({ ok: true })));
+  });
+
   it("and is no conversation and no task of the person: no list has it, and no estimate counts it", async () => {
     await shop.scene([...WITHOUT]);
     expect((await runWithYes(shop, ["run", INSTALL])).exit).toBe(0);

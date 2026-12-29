@@ -7,6 +7,7 @@ use super::sandbox_settings::SandboxSettings;
 use super::{Context, decode, id_param, only_keys};
 use crate::errors::KernelError;
 use crate::project_folder;
+use crate::server_file;
 use crate::session::HOME_PROJECT;
 use crate::trust::OWNER;
 use base64::Engine as _;
@@ -24,7 +25,9 @@ use harness_trust::paths::{PathGuard, check_ring0_path as judge_path};
 use harness_trust::permission::{Decision, Engine, Request, RunRights, Saved};
 use harness_trust::rules::Verdict;
 use harness_trust::sandbox::{Sandbox, Stop, Warden, git_folders};
-use harness_trust::secrets::{Secret, SecretName, SecretStatus, SignedWebhook, verify_webhook};
+use harness_trust::secrets::{
+    KeyCommand, Secret, SecretName, SecretStatus, SignedWebhook, verify_webhook,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
@@ -332,7 +335,7 @@ pub(super) fn as_it_fits(name: impl Iterator<Item = char>) -> Vec<String> {
 }
 
 /// The end of a path says more than its beginning.
-fn end_of_path(path: &str) -> String {
+pub(super) fn end_of_path(path: &str) -> String {
     let mut signs = as_it_fits(path.chars().rev());
     signs.reverse();
     signs.concat()
@@ -383,9 +386,20 @@ fn summary(project: &str, request: &Value) -> String {
     format!("Run in \"{project}\"{folder}: {shown}{rest}")
 }
 
+/// What the rules say about a request. Whether a call of a tool goes to a server of the owner stands in their file, and not in the request.
+fn judged(context: &Context<'_>, judge: &Judge, request: &Value) -> Decision {
+    match Request::parse(request) {
+        Ok(mut request) if request.tool.is_some() => {
+            request.is_of_owner = server_file::names(context.app.home.root(), &request);
+            judge.engine.check(&request)
+        }
+        _ => judge.engine.check_value(request),
+    }
+}
+
 /// `trust.check_permission`: what the rules of now say about an action of a run. Nothing is written down. With `files` the answer also has the
 /// files that a command names or starts, with their content as an approval would bind it, so that a review reads the same ones, and git has said
-/// what the command would lose.
+/// what the command would lose. It says too whether the command only reads, for whoever keeps these files before it runs.
 pub fn check_permission(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     only_keys(params, &["run_id", "request", "files"])?;
     let judge = Judge::of(context, id_param(params, "run_id")?)?;
@@ -397,7 +411,7 @@ pub fn check_permission(context: &Context<'_>, params: &Value) -> Result<Value, 
         Some(Value::Bool(wanted)) => *wanted,
         Some(_) => return Err(wrong(Code::SchemaType, "/files", "files is true or false")),
     };
-    let mut decision = judge.engine.check_value(request);
+    let mut decision = judged(context, &judge, request);
     if wants_files {
         decision = judge.with_saved(context, decision, &Stop::default());
     }
@@ -406,7 +420,9 @@ pub fn check_permission(context: &Context<'_>, params: &Value) -> Result<Value, 
     // About what is refused nothing is told, also not which of its files are there.
     if wants_files && decision.verdict != Verdict::Deny {
         let opened = SandboxSettings::of(context, &judge.run)?;
-        let files = judge.files(&Request::parse(request)?, &decision, opened.as_ref());
+        let request = Request::parse(request)?;
+        let files = judge.files(&request, &decision, opened.as_ref());
+        answer["only_reads"] = judge.engine.only_reads(&request).into();
         let runs = |name: &str| decision.started.iter().any(|file| file.name == name);
         answer["files"] = files
             .iter()
@@ -459,8 +475,20 @@ fn secret_name(params: &Value) -> Result<SecretName, KernelError> {
 pub fn secret_status(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     only_keys(params, &["name"])?;
     let name = secret_name(params)?;
-    let status = context.app.trust.secrets.open()?.status(&name)?;
-    Ok(json!({"name": name.as_str(), "is_set": status == SecretStatus::Present}))
+    let secrets = &context.app.trust.secrets;
+    if secrets.open()?.status(&name)? == SecretStatus::Present {
+        return Ok(json!({"name": name.as_str(), "is_set": true}));
+    }
+    Ok(state_of(&name, secrets.has_command(&name)?))
+}
+
+/// A key that a program prints counts as set, and the answer says where it is from. The program is not asked for that.
+fn state_of(name: &SecretName, has_command: bool) -> Value {
+    if has_command {
+        json!({"name": name.as_str(), "is_set": true, "from_command": true})
+    } else {
+        json!({"name": name.as_str(), "is_set": false})
+    }
 }
 
 /// `trust.secret_set`: the owner gives a secret. The value goes to the store of secrets and nowhere else: not into the answer, the log, an
@@ -478,6 +506,36 @@ pub fn secret_set(context: &Context<'_>, params: &Value) -> Result<Value, Kernel
     Ok(json!({"name": name.as_str(), "is_set": true}))
 }
 
+#[derive(Serialize, Deserialize)]
+struct SecretCommand {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    command_id: Option<String>,
+    name: String,
+    command: Vec<String>,
+}
+
+/// `trust.secret_command`: the owner names a program that prints the key, such as a password manager. It is run once now, while the owner is
+/// there, and nothing is stored when it prints no key. The answer says nothing of what it has printed.
+pub fn secret_command(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let ask: SecretCommand = decode(params)?;
+    let name = SecretName::new(&ask.name)?;
+    let command = KeyCommand::new(ask.command)?;
+    command.check_apart(&project_folder::of_every_run(context.app)?)?;
+    let secrets = &context.app.trust.secrets;
+    // Before the act: it can wait for a finger on a sensor, and the acts of the others do not wait with it.
+    let printed = secrets.try_out(&name, &command)?;
+    once(
+        context,
+        "trust.secret_command",
+        params,
+        || Ok(json!({})),
+        || {
+            secrets.set_command(&name, &command, printed)?;
+            Ok(state_of(&name, true))
+        },
+    )
+}
+
 /// `trust.secret_delete`.
 pub fn secret_delete(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     only_keys(params, &["name"])?;
@@ -488,7 +546,7 @@ pub fn secret_delete(context: &Context<'_>, params: &Value) -> Result<Value, Ker
         params,
         || Ok(json!({})),
         || {
-            let deleted = context.app.trust.secrets.open()?.delete(&name)?;
+            let deleted = context.app.trust.secrets.delete(&name)?;
             Ok(json!({"name": name.as_str(), "deleted": deleted}))
         },
     )

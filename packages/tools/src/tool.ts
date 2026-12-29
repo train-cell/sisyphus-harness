@@ -2,8 +2,22 @@
  * What a tool is (plan §7.2). A tool says what it wants to do before it does anything: the kernel is asked about that, and
  * a change is in the record before it begins. A tool never decides whether it may.
  */
-import type { ContractTypes, EffectIntent, JsonValue, MethodParams } from "@harness/protocol";
-import type { EffectRef, TaskContract, ToolOutcome, ToolSpec, Values } from "@harness/runtime";
+import type {
+  ContractTypes,
+  EffectIntent,
+  FileToChange,
+  JsonValue,
+  MethodParams,
+} from "@harness/protocol";
+import type {
+  EffectRef,
+  NamedFiles,
+  TaskContract,
+  ToolOutcome,
+  ToolSpec,
+  Values,
+} from "@harness/runtime";
+import type { Progress } from "./run/progress.ts";
 
 /** What the kernel is asked: one permission and exactly what it is for. */
 export type ActionRequest = MethodParams["trust.check_permission"]["request"];
@@ -39,6 +53,12 @@ export interface Action {
   readonly wallMs?: number;
   /** A command that goes on after its turn, as a job. Its yes is a yes of its own, which the kernel keeps apart. */
   readonly background?: boolean;
+  /** The call waits for such a job as for a command, and says how it ended, or that it goes on (`ToolOutcome.goesOn`). */
+  readonly isAwaited?: boolean;
+  /** What each file becomes, by the path that the kernel judged, for the question to the person. Only when one is asked. */
+  readonly told?: () => ReadonlyMap<string, FileToChange>;
+  /** The files of the project that its command names and can change, as far as they are there now. */
+  readonly named?: (signal: AbortSignal) => Promise<NamedFiles>;
   run(context: ActContext): Promise<Outcome>;
 }
 
@@ -52,6 +72,10 @@ export interface CallContext {
 export interface ActContext extends CallContext {
   /** The answer of a person to one of the requests, for the kernel. */
   readonly approvalId?: string;
+  /** Hears what a command prints while it works, for somebody who looks on. The result has it too. */
+  readonly says?: (text: string) => void;
+  /** Hears how far a long call is. As often as it likes: only what a person can follow goes on from here. */
+  readonly far?: (now: Progress) => void;
   /** Calls another tool from inside this one. It passes the same checks as a call of the model. A refusal is thrown. */
   inside(name: string, values: unknown, options: InsideOptions): Promise<Outcome>;
 }

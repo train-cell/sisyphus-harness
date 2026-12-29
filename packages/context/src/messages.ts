@@ -20,6 +20,8 @@ export interface ContextMessage {
   readonly timestamp: number;
   /** With the role `user`: the program says it, and no person has written it. The record keeps this, and no provider gets it. */
   readonly by?: "program";
+  /** The names of the pictures that a model gets beside the words, when it sees. Their bytes stand nowhere in a message. */
+  readonly pictures?: readonly unknown[];
   /** A tool result has these three. */
   readonly toolCallId?: string;
   readonly toolName?: string;

@@ -5,8 +5,17 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { ToolError } from "../../tools/src/index.ts";
 import { closeKernelWorlds } from "../../tools/test/support/kernel-world.ts";
-import { callHidden, type Daemon, dockerWorld, IMAGE, newDaemon } from "./support/place-world.ts";
+import { dockerTool } from "../src/index.ts";
+import {
+  callHidden,
+  type Daemon,
+  dockerWorld,
+  IMAGE,
+  newDaemon,
+  placeWorld,
+} from "./support/place-world.ts";
 
 afterEach(closeKernelWorlds);
 
@@ -90,6 +99,27 @@ describe("the tool for containers", () => {
     expect(done.text).toContain("The command has not begun in a container");
     expect(at.asked).toHaveLength(1);
     expect(existsSync(join(at.root, "began"))).toBe(false);
+  });
+
+  it("says of a command that may have begun that nobody knows, whatever the code of the failure is", async () => {
+    const daemon = await newDaemon({ access: "write" });
+    const failing = (kernel: Parameters<typeof dockerTool>[0]) => {
+      const command: typeof kernel.command = async (...given) => {
+        await kernel.command(...given);
+        throw new ToolError("ERR_SANDBOX_UNAVAILABLE", "Docker is gone", "unknown");
+      };
+      // stands in: a kernel that fails with this code when its command has begun. Ours gives it only before that.
+      const late = new Proxy(kernel, {
+        get: (real, name) =>
+          name === "command" ? command : Reflect.get(real, name, real)?.bind?.(real),
+      });
+      return dockerTool(late, [daemon.place]);
+    };
+    const at = await placeWorld([daemon.place], failing, { isShown: true });
+    const done = await at.call(NAME, { place: "tests", command: sh("touch began") });
+    expect(existsSync(join(at.root, "began"))).toBe(true);
+    expect(done).toMatchObject({ ok: false, code: "ERR_SANDBOX_UNAVAILABLE", effect: "unknown" });
+    expect(done).not.toHaveProperty("tellsPerson");
   });
 
   it("gives the code of the program and its words as data", async () => {

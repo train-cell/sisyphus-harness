@@ -1,23 +1,23 @@
 /**
- * Channels and webhooks (plan §14, §13, §16.3): the ways in which messages reach this computer. WhatsApp is not built in this version, so it
- * says that it is not connected, and why. A phone is paired only when the person asks for its words, and it is listed once a phone has typed
- * them. A webhook is added with its name and event, and its secret is shown once. The page starts nothing.
+ * Channels and webhooks (plan §14, §13, §16.3): the ways in which messages reach this computer. WhatsApp has a file
+ * of its own. The phones are listed here, and a phone is paired on the Devices page, which this page links to. A webhook
+ * is added with its name and event, and its secret is shown once. Opening the page starts nothing.
  */
 
-import type { Capabilities } from "@harness/bff/wire";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useChange } from "../../api/change.ts";
-import { ApiFailed, change, isSignedOut } from "../../api/client.ts";
+import { ApiFailed } from "../../api/client.ts";
 import { useRead, useReadAgain } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
+import { linkTo } from "../../ui/address.ts";
 import { ConsequenceButton, Outcome } from "../../ui/consequence.tsx";
 import { Switch, TextField } from "../../ui/fields.tsx";
 import { useFormat } from "../../ui/format.ts";
 import { Empty, Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
-import { Button, Fact, Facts, Notice, Wrong } from "../../ui/parts.tsx";
+import { Button, Fact, Facts } from "../../ui/parts.tsx";
 import { exposed, exposedName } from "../../ui/text.ts";
-import { reasonOf } from "./unavailable.ts";
+import { WhatsApp } from "./whatsapp.tsx";
 import { useSettingsWords } from "./words.ts";
 
 interface Phone {
@@ -32,11 +32,7 @@ interface Webhook {
   readonly event: string;
   readonly has_secret: boolean;
   readonly waiting: number;
-}
-
-interface Offer {
-  readonly words: string;
-  readonly expires_at: string;
+  readonly starts: readonly string[];
 }
 
 interface Added {
@@ -48,29 +44,20 @@ interface Added {
 
 export default function ChannelsPage(_: PageProps) {
   const words = useSettingsWords();
-  const capabilities = useRead<Capabilities>("/capabilities");
   return (
     <Page title={words.channels.title} about={words.channels.about}>
       <div className="space-y-6">
         <Part title={words.channels.whatsapp}>
-          <Loaded found={capabilities}>
-            {(view) => {
-              const reason = reasonOf(view, "GET", "/api/v1/gateways/whatsapp/status");
-              return (
-                <div className="space-y-3">
-                  <p className="text-lg font-semibold">{words.channels.whatsappState}</p>
-                  <p className="text-secondary">{words.channels.whatsappAbout}</p>
-                  {reason !== null && <p lang="en">{exposed(reason)}</p>}
-                  <Notice tone="warn" sign="skip" title={words.channels.whatsappRisk} />
-                </div>
-              );
-            }}
-          </Loaded>
+          <WhatsApp />
         </Part>
         <Part title={words.channels.phones} about={words.channels.phonesAbout}>
           <Phones />
           <Part title={words.channels.pair} about={words.channels.pairAbout}>
-            <PairPhone />
+            <p>
+              <a {...linkTo("/settings/devices")} className="underline underline-offset-4">
+                {words.channels.pairLink}
+              </a>
+            </p>
           </Part>
         </Part>
         <Part title={words.channels.webhooks} about={words.channels.webhooksAbout}>
@@ -142,89 +129,6 @@ function PhoneRow({ phone, tell }: { phone: Phone; tell: (text: string) => void 
   );
 }
 
-/** The words of a phone that is to be paired. The words are shown once; the phone is listed only after it has typed them. Without the home
- * address of this server the route is not offered: the page says so, with the server's own sentence, and shows no button. */
-function PairPhone() {
-  const capabilities = useRead<Capabilities>("/capabilities");
-  return (
-    <Loaded found={capabilities}>
-      {(view) => <PairWords reason={reasonOf(view, "POST", "/api/v1/devices/pair")} />}
-    </Loaded>
-  );
-}
-
-function PairWords({ reason }: { reason: string | null }) {
-  const words = useSettingsWords();
-  const format = useFormat();
-  const [acting, setActing] = useState(false);
-  const [offer, setOffer] = useState<Offer | null>(null);
-  const [isAsking, setAsking] = useState(false);
-  const [refusal, setRefusal] = useState<unknown>(null);
-  const [isOver, setOver] = useState(false);
-  // The words go when their time is over: nobody has to type words that no longer count.
-  useEffect(() => {
-    if (offer === null) return;
-    const left = Date.parse(offer.expires_at) - Date.now();
-    const timer = setTimeout(
-      () => {
-        setOffer(null);
-        setOver(true);
-      },
-      Math.max(0, left),
-    );
-    return () => clearTimeout(timer);
-  }, [offer]);
-  if (reason !== null)
-    return (
-      <Notice tone="warn" sign="skip" title={words.channels.pairNoHome}>
-        <span lang="en">{exposed(reason)}</span>
-      </Notice>
-    );
-  return (
-    <div className="space-y-3">
-      <Switch
-        label={words.channels.acting}
-        about={words.channels.actingAbout}
-        isOn={acting}
-        onChange={(next) => {
-          setActing(next);
-          // The words that are shown were made with the other answer.
-          setOffer(null);
-        }}
-      />
-      <Button
-        look="main"
-        isBusy={isAsking}
-        onClick={() => {
-          setAsking(true);
-          setRefusal(null);
-          setOver(false);
-          // A pairing is an invitation, which the kernel does not keep as a change: it carries no command id.
-          change<Offer>("POST", "/devices/pair", { acts_for_owner: acting })
-            .then((made) => setOffer(made))
-            .catch((error: unknown) => setRefusal(error))
-            .finally(() => setAsking(false));
-        }}
-      >
-        {words.channels.makeWords}
-      </Button>
-      {refusal !== null && !isSignedOut(refusal) && (
-        <Wrong error={refusal} title={words.common.refused} />
-      )}
-      <p role="status" className="empty:hidden">
-        {isOver ? words.channels.wordsOver : ""}
-      </p>
-      {offer !== null && (
-        <div className="space-y-2 rounded-md border border-subtle p-3">
-          <p>{words.channels.wordsOnce}</p>
-          <code className="block break-words font-mono text-lg">{offer.words}</code>
-          <p className="text-secondary">{words.channels.until(format.time(offer.expires_at))}</p>
-        </div>
-      )}
-    </div>
-  );
-}
-
 function Webhooks() {
   const words = useSettingsWords();
   const found = useRead<{ items: readonly Webhook[] }>("/webhooks");
@@ -267,6 +171,11 @@ function WebhookRow({ hook, tell }: { hook: Webhook; tell: (text: string) => voi
           <code className="break-all">{`/hooks/${exposed(hook.name)}`}</code>
         </Fact>
         <Fact name={words.channels.event}>{exposed(hook.event)}</Fact>
+        <Fact name={words.channels.starts}>
+          {hook.starts.length === 0
+            ? words.channels.startsNone(exposed(hook.event))
+            : hook.starts.map(exposed).join(", ")}
+        </Fact>
         <Fact name={words.channels.secret}>
           {hook.has_secret ? words.channels.secretSet : words.channels.secretNotSet}
         </Fact>

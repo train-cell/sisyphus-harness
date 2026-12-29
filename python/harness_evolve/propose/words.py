@@ -5,12 +5,14 @@ from __future__ import annotations
 from typing import Final
 
 from harness_evolve.observe.cases import Case
+from harness_evolve.observe.diagnose import unread_in
 from harness_evolve.observe.record import Json
 from harness_evolve.propose.operators import Say, say
 from harness_evolve.propose.part import Part
 
 # Why there is no proposal. The first ones say what helps instead.
 REASONS: Final[dict[str, Say]] = {
+    "locked": ("{more}", "{more}"),
     "check_input": (
         "Something was not there. Look for the input before a model is asked. A change of the "
         "harness cannot make a file appear.",
@@ -30,6 +32,14 @@ REASONS: Final[dict[str, Say]] = {
     "learn": (
         "The same work comes again and again. It can be learned as a skill.",
         "Η ίδια δουλειά ξανάρχεται. Μπορεί να γίνει skill με τη μάθηση.",
+    ),
+    "measure": (
+        "A short form of an output hid what the model needed. Switch the short forms off for this "
+        "model (flags set context.output_filters off --model MODEL), or let the search for "
+        "switches measure them (python -m harness_evolve flags).",
+        "Η σύντομη μορφή μιας εξόδου έκρυβε κάτι που χρειαζόταν το μοντέλο. Κλείσε τις σύντομες "
+        "μορφές για αυτό το μοντέλο (flags set context.output_filters off --model MODEL), ή άσε "
+        "την αναζήτηση διακοπτών να τις μετρήσει (python -m harness_evolve flags).",
     ),
     "not_shown": (
         "The weakness could not be shown again, so it is only watched: {more}",
@@ -58,6 +68,14 @@ REASONS: Final[dict[str, Say]] = {
     "unfit": (
         "The text of the model was not taken: {more}",
         "Το κείμενο του μοντέλου δεν έγινε δεκτό: {more}",
+    ),
+    "ring0": (
+        "The change wanted something that only a person changes, so nothing of it was kept: {more}",
+        "Η αλλαγή ήθελε κάτι που αλλάζει μόνο ο άνθρωπος, οπότε δεν κρατήθηκε τίποτα: {more}",
+    ),
+    "covered": (
+        "The program itself stays as it is. Something smaller comes first: {more}",
+        "Το ίδιο το πρόγραμμα μένει όπως είναι. Πρώτα δοκιμάζεται κάτι μικρότερο: {more}",
     ),
     "held": ("The part is left alone: {more}", "Το κομμάτι μένει όπως είναι: {more}"),
     "refused": ("The kernel refused it: {more}", "Ο πυρήνας το αρνήθηκε: {more}"),
@@ -95,6 +113,10 @@ _CAUSES: Final[dict[str, Say]] = {
         "το μοντέλο έφτασε σε ένα όριο χωρίς αποτέλεσμα",
     ),
 }
+_UNREAD: Final[Say] = (
+    "the code index reads no file of the language of these projects ({name})",
+    "το ευρετήριο κώδικα δεν διαβάζει τη γλώσσα αυτών των έργων ({name})",
+)
 SOLVED: Final[Say] = ("goes wrong now and is solved", "τώρα πάει λάθος και θα λύνεται")
 RISK: Final[Say] = (
     "goes right now, and the change could distract from it",
@@ -106,9 +128,20 @@ RISK: Final[Say] = (
 LESSON: Final = "lesson"
 # Nobody knows yet how something of the program does with a model.
 UNMEASURED: Final = "unmeasured"
+# `skills lock` (`packages/cli/src/commands/skills.ts`).
+LOCKED: Final[Say] = (
+    "{name} is locked by its person, so it is left alone",
+    "το {name} είναι κλειδωμένο, οπότε μένει όπως είναι",
+)
 BY_HAND: Final[Say] = (
     "{name} was changed by hand, so it is left alone",
     "το {name} άλλαξε με το χέρι, οπότε μένει όπως είναι",
+)
+NOT_COMMITTED: Final[Say] = (
+    "{files} is not in your checkout as in its last commit. The author begins with the commit, so "
+    "commit your work or put it aside first",
+    "το {files} δεν είναι στο checkout σου όπως στο τελευταίο commit. Ο συγγραφέας ξεκινά από το "
+    "commit, οπότε κάνε πρώτα commit τη δουλειά σου ή βάλ' την στην άκρη",
 )
 LOST: Final[Say] = (
     "the program was stopped while the model was writing. Its answer is lost, and what it can have "
@@ -143,7 +176,9 @@ def weakness(case: Case) -> str:
         return say(_SWITCHES, case.language)
     if case.cause == LESSON:
         return say(_TAUGHT, case.language)
-    cause = say(_CAUSES[case.cause], case.language)
+    unread = unread_in(case.at)
+    known = _CAUSES[case.cause] if unread is None else _UNREAD
+    cause = say(known, case.language).format(name=unread)
     return say(_WEAKNESS, case.language).format(independent=case.independent, cause=cause)
 
 

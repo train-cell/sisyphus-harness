@@ -31,11 +31,9 @@ import {
   expressionOf,
   timeOf,
 } from "./briefing.ts";
-import { canonicalId } from "./identity.ts";
 import { isObject, KeptFile } from "./kept.ts";
 import { MorningBook } from "./morning.ts";
 import { inside } from "./paths.ts";
-import { alertsSubscription, isSubscribedAt, type Subscription } from "./subscription.ts";
 import { type Language, say } from "./words.ts";
 
 /** A proposal that waits for the yes of the owner. A yes after this long is no yes to it. */
@@ -203,7 +201,8 @@ export type ReminderAsk =
   | { readonly kind: "remind"; readonly text: string }
   | { readonly kind: "list" }
   | { readonly kind: "stop"; readonly name: string }
-  | { readonly kind: "yes" };
+  | { readonly kind: "yes" }
+  | { readonly kind: "no" };
 
 /** The words without their accents and in lower case, for reading a request whatever its spelling. */
 function plain(text: string): string {
@@ -214,6 +213,7 @@ export function askOf(text: string): ReminderAsk | undefined {
   const value = plain(text);
   const words = text.trim().split(/\s+/u);
   if (/^(ναι|yes|y|ν)$/u.test(value)) return { kind: "yes" };
+  if (/^(οχι|no|n)$/u.test(value)) return { kind: "no" };
   if (/^(θυμισε μου|remind me) /u.test(value))
     return { kind: "remind", text: words.slice(2).join(" ") };
   if (
@@ -244,14 +244,14 @@ export interface ReminderOptions {
 }
 
 /**
- * Whether a message of the owner is one for the reminders. A yes is one only when something waits for it, or when this very message was
- * answered here before: any other yes is a word of the owner for the core.
+ * Whether a message of the owner is one for the reminders. A yes or a no is one only when something waits for it, or when this very message was
+ * answered here before: any other is a word of the owner for the core.
  */
 export function isForReminders(options: ReminderOptions, text: string): boolean {
   if (briefingAskOf(text) !== undefined) return true;
   const ask = askOf(text);
   if (ask === undefined) return false;
-  if (ask.kind !== "yes") return true;
+  if (ask.kind !== "yes" && ask.kind !== "no") return true;
   const { book, chatId, messageKey } = options;
   return (
     book.pending.some((item) => item.chat_id === chatId) ||
@@ -285,6 +285,8 @@ async function settle(
   switch (ask?.kind) {
     case "yes":
       return yesOf(options, service, language);
+    case "no":
+      return { text: say("reminder_dropped", language), change: taken(options.chatId) };
     case "list": {
       const lines = (await activeOf(options, service)).map((line) => `${line.name} · ${line.next}`);
       return {
@@ -303,23 +305,6 @@ async function settle(
   }
 }
 
-/** Whether the alerts of this chat are on until this moment: a reminder reaches the chat only while they are (R44). */
-function reaches(options: ReminderOptions, firstUtc: string | undefined): boolean {
-  let subscription: Subscription | undefined;
-  try {
-    subscription = alertsSubscription(options.appHome);
-  } catch (error) {
-    // intentionally ignored: with a record that cannot be read no reminder comes, and the answer below says what to send.
-    if (!(error instanceof GatewayError)) throw error;
-  }
-  const until = Math.max(options.clock.now().getTime(), Date.parse(firstUtc ?? "") || 0);
-  return (
-    subscription !== undefined &&
-    subscription.destination === canonicalId(options.chatId) &&
-    isSubscribedAt(subscription, until)
-  );
-}
-
 /**
  * The yes of the owner to what was offered. The job is saved in the kernel first, and then one write of the book takes the offer away, keeps
  * the job and has the answer. After a stop between the two the same yes finds its job by its name, which no other job had at the offer.
@@ -333,7 +318,7 @@ async function yesOf(
   const waiting = book.pending.find((item) => item.chat_id === chatId);
   const expired: Settled = { text: say("reminder_expired", language), change: taken(chatId) };
   if (waiting === undefined) return expired;
-  const { job, next, next_utc } = waiting.proposal;
+  const { job, next } = waiting.proposal;
   const found = (await service.list()).find((line) => line.name === job.name);
   // Somebody has given this name to another job since: nothing is saved, and the owner asks once more.
   if (found !== undefined && !isDeepStrictEqual(found.job?.trigger, job.trigger))
@@ -349,20 +334,15 @@ async function yesOf(
       throw error;
     }
   }
-  const isReached = reaches(options, next_utc[0]);
   if (waiting.purpose === "briefing") {
     await takeOver(options, service, saved, waiting.time ?? "08:00");
     return {
-      text: say(isReached ? "briefing_kept" : "briefing_kept_unsubscribed", language, {
-        time: waiting.time ?? "",
-      }),
+      text: say("briefing_kept", language, { time: waiting.time ?? "" }),
       change: taken(chatId),
     };
   }
   return {
-    text: say(isReached ? "reminder_kept" : "reminder_kept_unsubscribed", language, {
-      first: next[0] ?? "",
-    }),
+    text: say("reminder_kept", language, { first: next[0] ?? "" }),
     change: taken(chatId, {
       job_id: saved,
       name: job.name,
@@ -435,7 +415,8 @@ async function offerOf(
   try {
     reading = readSchedule(text, { now, zone });
   } catch (error) {
-    if (error instanceof PhraseError) return unclear;
+    if (error instanceof PhraseError)
+      return error.reason === "no_time" ? unclear : { text: `${unclear.text}\n${error.message}` };
     throw error;
   }
   const what = reading.rest.trim();

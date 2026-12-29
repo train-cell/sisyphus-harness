@@ -148,8 +148,17 @@ export class MemoryProgram implements SkillDesk {
     const lost = (why: string) =>
       this.#refuse(child, new RuntimeError("ERR_MEMORY_PROGRAM", `the memory program ${why}`));
     child.once("error", () => lost("could not be started"));
-    child.once("close", () => lost("ended"));
-    child.stdin?.on("error", () => lost("does not listen"));
+    // Of a program that has just ended a busy computer hears first that nobody reads the question, and then of the end. So the end is waited
+    // for. One that goes on without listening gets no other question and is ended: a signal does nothing to one that has ended by itself.
+    let isDeaf = false;
+    child.once("close", (_code, signal) =>
+      lost(isDeaf && signal === "SIGKILL" ? "does not listen" : "ended"),
+    );
+    child.stdin?.on("error", () => {
+      isDeaf = true;
+      if (this.#child === child) this.#child = null;
+      child.kill("SIGKILL");
+    });
     // Counted as it comes: a line without an end would otherwise fill the memory of whoever waits for it.
     let pieces: Buffer[] = [];
     let size = 0;

@@ -6,6 +6,7 @@ mod common;
 
 use common::evolving::{Lab, PILOT, Task, code_of, text};
 use common::machine::{contract, ok, refused, submit};
+use common::seen::taught;
 use common::work::{moves, token_of, worker};
 use serde_json::json;
 use std::cell::Cell;
@@ -185,9 +186,8 @@ fn an_owner_who_says_no_in_the_middle_is_heard_at_once() {
     assert_eq!(files, [text("Κράτα το έργο.")]);
 }
 
-/// The first step of this change waits, for this reason and no other one. The kernel looks at the machine every few seconds only, so the test
-/// waits until it has seen it.
-fn waits(lab: &mut Lab, id: &str, reasons: &[&str]) {
+/// The kernel looks at the machine every few seconds only, so the test waits until it has seen it.
+fn until_it_sees(lab: &mut Lab, reasons: &[&str]) {
     let until = Instant::now() + Duration::from_secs(60);
     loop {
         let machine = ok(&mut lab.system, "kernel.resource_status", json!({}))["machine"].clone();
@@ -197,10 +197,50 @@ fn waits(lab: &mut Lab, id: &str, reasons: &[&str]) {
         assert!(Instant::now() < until, "{machine}");
         std::thread::sleep(Duration::from_millis(100));
     }
+}
+
+/// The first step of this change waits, for this reason and no other one.
+fn waits(lab: &mut Lab, id: &str, reasons: &[&str]) {
+    until_it_sees(lab, reasons);
     let answer = lab.try_step("promotion.start_shadow", id);
     assert_eq!(code_of(&answer), "ERR_PAUSED", "{answer}");
     let wanted = format!("background work waits: {}", reasons.join(", "));
     assert_eq!(answer["error"]["message"], json!(wanted));
+}
+
+/// The owner of a busy computer teaches something. It was tried already, and nothing but their yes is missing (plan §9.2, §10.6).
+#[test]
+fn what_a_person_has_taught_does_not_wait_for_a_quiet_computer() {
+    let mut lab = Lab::new();
+    lab.home
+        .machine("proc/loadavg", "4000.00 0.05 0.01 1/500 12345\n");
+    until_it_sees(&mut lab, &["load"]);
+    let own = lab.trial("case-mine", "rule.other");
+    assert_eq!(code_of(&own), "ERR_PAUSED", "{own}");
+    // The name of a lesson alone opens nothing: nobody has taught this one.
+    let named = lab.trial("lesson-of-nobody", "rule.named");
+    assert_eq!(code_of(&named), "ERR_PAUSED", "{named}");
+    lab.taught("lesson-1", "rule.mine", "Κράτα ό,τι λέω εγώ.");
+    assert!(lab.live("rule.mine").is_some());
+}
+
+/// They correct it again on the same day. The rest between two trials of a part is for what the harness tries by itself (decision D250).
+#[test]
+fn a_second_correction_on_the_same_day_is_heard() {
+    let mut lab = Lab::new();
+    lab.taught("lesson-1", "rule.mine", "Κράτα ό,τι λέω εγώ.");
+    assert_eq!(code_of(&lab.trial("case-own", "rule.mine")), "ERR_COOLDOWN");
+    let named = lab.trial("lesson-of-nobody", "rule.mine");
+    assert_eq!(code_of(&named), "ERR_COOLDOWN", "{named}");
+    let (case, said) = taught("lesson-2", "rule.mine");
+    ok(&mut lab.system, "ledger.record_telemetry", said);
+    // Three trials for one case stay three.
+    for number in 1..=3 {
+        let begun = lab.trial(&case, "rule.mine");
+        assert_eq!(code_of(&begun), "no code", "{number}: {begun}");
+    }
+    let fourth = lab.trial(&case, "rule.mine");
+    assert_eq!(code_of(&fourth), "ERR_TRIAL_LIMIT", "{fourth}");
 }
 
 #[test]

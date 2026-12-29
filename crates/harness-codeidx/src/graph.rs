@@ -178,11 +178,13 @@ impl<'a> Graph<'a> {
     }
 
     /// Who uses what was asked about, directly or through one other, and which tests do. Nothing when the question names something
-    /// that the index does not have.
+    /// that the index does not have, and no file that nobody can read could have it. Where such a file may have it, the answer is not
+    /// complete and says which files they are, in every language.
     #[must_use]
     pub fn impact(&self, asked: &[Asked], hops: u8) -> Option<Impact> {
         let mut start: BTreeSet<Id> = BTreeSet::new();
         let mut files: BTreeSet<usize> = BTreeSet::new();
+        let mut is_missing = false;
         for one in asked {
             match one {
                 Asked::File(path) => {
@@ -195,12 +197,16 @@ impl<'a> Graph<'a> {
                 Asked::Symbol(name) => {
                     let found = self.named(name);
                     if found.is_empty() {
-                        return None;
+                        is_missing = true;
+                        continue;
                     }
                     files.extend(found.iter().map(|to| to.0));
                     start.extend(found);
                 }
             }
+        }
+        if is_missing && !self.gaps.iter().any(|gap| hides_names(gap.kind)) {
+            return None;
         }
         let languages: HashSet<Language> =
             files.iter().map(|at| self.files()[*at].language).collect();
@@ -276,7 +282,7 @@ impl<'a> Graph<'a> {
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
-        self.say_what_is_missing(&mut done, more, &languages);
+        self.say_what_is_missing(&mut done, more, &languages, is_missing);
         Some(done)
     }
 
@@ -298,13 +304,19 @@ impl<'a> Graph<'a> {
         done: &mut Impact,
         more: BTreeSet<Gap>,
         languages: &HashSet<Language>,
+        is_missing: bool,
     ) {
         let of_language = |gap: &&Gap| {
             // A closed folder can hold code of any language.
             let language = Language::of(&gap.path).or_else(|| Language::inside(&gap.path));
             language.is_none_or(|language| languages.contains(&language))
         };
-        let gaps = self.gaps.iter().filter(of_language);
+        // A name that no symbol has may be in a file of any language that nobody can read.
+        let is_hidden = |gap: &&Gap| is_missing && hides_names(gap.kind);
+        let gaps = self
+            .gaps
+            .iter()
+            .filter(|gap| of_language(gap) || is_hidden(gap));
         let gaps: Vec<&Gap> = more.iter().chain(gaps).collect();
         done.gap_count = gaps.len();
         done.is_complete = gaps.is_empty() && !done.is_cut;
@@ -387,6 +399,11 @@ impl<'a> Graph<'a> {
         found.dedup();
         found
     }
+}
+
+/// A file that nobody can read, or that is too large to read, may have any name, whatever language it is in.
+fn hides_names(kind: GapKind) -> bool {
+    matches!(kind, GapKind::TooLarge | GapKind::Unreadable)
 }
 
 #[cfg(test)]

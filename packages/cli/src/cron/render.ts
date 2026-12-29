@@ -5,7 +5,7 @@
  * local time of the person, not in those of the job.
  */
 import type { HistoryLine, JobLine, Language, Proposal, Zone } from "@harness/cron";
-import { localText, statusText } from "@harness/cron";
+import { localText, momentsText, statusText } from "@harness/cron";
 import { oneLine } from "@harness/tools/text";
 import { UsageError } from "../errors.ts";
 import type { CronWords } from "./words.ts";
@@ -23,14 +23,30 @@ export interface HistoryRow {
 
 export const isOffer = (line: JobLine): boolean => line.job_id.startsWith("offer:");
 
+/** So long after its moment a job that is still waiting for it has missed it: nothing was running that could begin it. */
+const MISSED_MS = 60_000;
+
+const isMissed = ({ next, job }: JobLine): boolean =>
+  next !== null &&
+  job?.next_run_utc != null &&
+  Date.now() - Date.parse(job.next_run_utc) > MISSED_MS;
+
 export function jobLineText(line: JobLine, words: CronWords): string {
   return [
     `${line.job_id}  ${line.state}  ${oneLine(line.name, NAME_LETTERS)}`,
     ...(line.schedule === null ? [] : [`   ${oneLine(line.schedule, TEXT_LETTERS)}`]),
     ...(line.next === null ? [] : [`   ${words.next}: ${oneLine(line.next, TEXT_LETTERS)}`]),
+    ...(isMissed(line) ? [`   ${words.missed}`] : []),
     ...line.notes.map((note) => `   ${oneLine(note, TEXT_LETTERS)}`),
+    ...onwardLines(line, words).map((way) => `   ${way}`),
     ...(line.problem === null ? [] : [`   ${oneLine(line.problem, TEXT_LETTERS)}`]),
   ].join("\n");
+}
+
+/** What a person types so that a paused job goes on. One that is over cannot be resumed. */
+function onwardLines({ job_id, job, is_over }: JobLine, words: CronWords): string[] {
+  if (job?.paused === undefined || is_over) return [];
+  return [job.paused.by === "failures" ? words.goesOnRepaired(job_id) : words.goesOn(job_id)];
 }
 
 /** The jobs first, then the offers under their own heading, which says that nothing runs from them. */
@@ -82,15 +98,16 @@ export function pickJob(lines: readonly JobLine[], text: string, words: CronWord
   return found[0] ?? text;
 }
 
-export function proposalText(proposal: Proposal, words: CronWords): string {
+export function proposalText(proposal: Proposal, words: CronWords, language: Language): string {
   const { job } = proposal;
   const says = job.does.kind === "remind" ? oneLine(job.does.text, TEXT_LETTERS) : "";
   return [
     `${words.schedule}: ${proposal.schedule}`,
     `${words.zone}: ${job.timezone}`,
-    `${words.next}: ${proposal.next.join(" · ")}`,
+    `${words.next}: ${momentsText(job.trigger, proposal.next, language)}`,
     `${words.says}: ${says}`,
     `${words.rights}: ${job.permissions.length === 0 ? words.noRights : job.permissions.map(({ permission }) => permission).join(", ")}`,
+    `${words.channel}: ${job.delivery_channel ?? words.noChannel}`,
     ...proposal.notes,
   ].join("\n");
 }

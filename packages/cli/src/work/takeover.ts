@@ -94,6 +94,13 @@ export async function takeoverAfter(
   };
 }
 
+/** Whether another allowed model goes on when the provider of this run takes nothing more. */
+export const goesOverAtLimit = ({ route, team }: Job): boolean =>
+  team === undefined &&
+  route !== undefined &&
+  route.routed.choice.eligible.length > 1 &&
+  fallbackFrom(route.routed.choice, "rate_limit", route.tried, route.routed.rules).to !== null;
+
 function detourFor(
   { state_reason }: Receipt,
   { choice, rules }: Routed,

@@ -4,11 +4,12 @@
  * conversations, which finds Greek without accents, and shows the place where the words were found.
  */
 
-import type { RunList } from "@harness/bff/wire";
-import type { MethodResults } from "@harness/protocol";
+import type { NamedHit, RunList } from "@harness/bff/wire";
 import { type FormEvent, useEffect, useState } from "react";
 import { useList, useRead } from "../../api/read.ts";
+import { Conversation } from "../../run/conversation.tsx";
 import { endOfState } from "../../run/proof.ts";
+import { nowOf } from "../../run/states.ts";
 import { linkTo, rename, useHash } from "../../ui/address.ts";
 import { Choice, TextField } from "../../ui/fields.tsx";
 import { useFormat } from "../../ui/format.ts";
@@ -18,6 +19,7 @@ import { Page, Part } from "../../ui/page.tsx";
 import { Button, State } from "../../ui/parts.tsx";
 import { oneLine } from "../../ui/text.ts";
 import { useWords } from "../../words/index.ts";
+import { OWN_RUNS } from "../work/listed.tsx";
 import {
   ENDS,
   type Filters,
@@ -33,7 +35,6 @@ import { MonitorLink } from "./monitor.tsx";
 import { useHistoryWords } from "./words.ts";
 
 type Run = RunList["runs"][number];
-type Hit = MethodResults["ledger.session_search"]["items"][number];
 
 export default function History() {
   const words = useHistoryWords();
@@ -48,9 +49,9 @@ export default function History() {
   const problems = problemsOf(draft);
   const isSearch = filters.words.trim() !== "";
   const runs = useList<Run>(isSearch ? null : pathOf(filters), "runs");
-  const hits = useList<Hit>(isSearch ? pathOf(filters) : null, "items");
+  const hits = useList<NamedHit>(isSearch ? pathOf(filters) : null, "items");
   // The projects of the newest runs. The overview asks the same, so the answer is often there already.
-  const newest = useRead<RunList>("/runs?limit=100");
+  const newest = useRead<RunList>(OWN_RUNS);
   const names = { ...newest.data?.projects, ...runs.projects };
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -87,6 +88,16 @@ export default function History() {
                 ...ENDS.map((end) => [end, usual.states[end] ?? end] as const),
               ]}
               onChange={(ends) => setDraft({ ...draft, ends })}
+            />
+            <Choice
+              label={words.whose}
+              hint={words.whoseHint}
+              value={draft.whose}
+              options={[
+                ["", words.whoseMine],
+                ["all", words.whoseAll],
+              ]}
+              onChange={(whose) => setDraft({ ...draft, whose })}
             />
             <TextField
               label={words.from}
@@ -137,6 +148,7 @@ export default function History() {
                     {data.map((hit) => (
                       <li key={hit.entry_id} className="rounded-md border border-control p-3">
                         <p className="text-sm text-secondary wrap-anywhere">
+                          {hit.conversation !== null && `${oneLine(hit.conversation, 80)} · `}
                           {oneLine(names[hit.project_id] ?? hit.project_id, 80)} ·{" "}
                           {words.role[hit.role]} · {format.time(hit.created_at)}
                         </p>
@@ -175,7 +187,12 @@ export default function History() {
           </Loaded>
         </Part>
       ) : (
-        <Part title={filters.session === "" ? words.list : words.listOfOne}>
+        <Part
+          title={filters.session === "" ? words.list : words.listOfOne}
+          {...(filters.session === ""
+            ? {}
+            : { about: <Conversation sessionId={filters.session} /> })}
+        >
           <Loaded found={runs}>
             {(data) =>
               data.length === 0 ? (
@@ -228,7 +245,7 @@ function projectsIn(
 function RunLine({ run, project = run.project_id }: { run: Run; project: string | undefined }) {
   const usual = useWords();
   const format = useFormat();
-  const { text, sign, tone } = endOfState(run.state, usual);
+  const { text, sign, tone } = endOfState(nowOf(run), usual);
   return (
     <li>
       <a
@@ -238,6 +255,7 @@ function RunLine({ run, project = run.project_id }: { run: Run; project: string 
         <span className="min-w-0 max-w-prose wrap-anywhere">
           {oneLine(run.goal, 160)}
           <span className="block text-sm text-secondary">
+            {run.conversation !== null && `${oneLine(run.conversation, 80)} · `}
             {oneLine(project, 80)} · {format.time(run.created_at)}
           </span>
         </span>

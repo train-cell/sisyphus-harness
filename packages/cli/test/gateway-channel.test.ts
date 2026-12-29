@@ -108,6 +108,11 @@ describe("the WhatsApp channel of the owner, from the command", () => {
       version: null,
       paired: false,
       connected: false,
+      answers_for_owner: false,
+      waiting: 0,
+      // Nobody has named a project for the phone, and no picture may leave.
+      projects: [],
+      screenshots: false,
     });
   });
 
@@ -214,10 +219,15 @@ describe("the WhatsApp channel of the owner, from the command", () => {
     writeFileSync(join(folder, "device.json"), "{}");
     mkdirSync(other, { recursive: true });
     writeFileSync(join(other, "keep.txt"), "kept");
-    expect((await runCli(["gateway", "whatsapp", "remove"], {}, "no")).code).toBe(0);
+    const remove = ["gateway", "whatsapp", "remove"];
+    const answered = (answer: string) =>
+      shop.cli(remove, { isTerminal: true, replies: [["Take the WhatsApp device back", answer]] });
+    // A yes out of a pipe is nobody's: the question is not even asked there.
+    expect((await runCli(remove, {}, "yes")).code).toBe(3);
+    expect((await answered("no")).exit).toBe(0);
     expect(existsSync(join(folder, "device.json"))).toBe(true);
-    const yes = await runCli(["gateway", "whatsapp", "remove"], {}, "yes");
-    expect(yes.code).toBe(0);
+    const yes = await answered("yes");
+    expect(yes.exit).toBe(0);
     expect(yes.out + yes.err).toContain("taken back");
     expect(existsSync(folder)).toBe(false);
     expect(readFileSync(join(other, "keep.txt"), "utf8")).toBe("kept");

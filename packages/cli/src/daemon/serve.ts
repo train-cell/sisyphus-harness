@@ -13,6 +13,7 @@ import { messageOf } from "../cause.ts";
 import { languageOf } from "../history/language.ts";
 import { WHATSAPP } from "../work/flags.ts";
 import { ALERTS } from "../work/job-wish.ts";
+import { forgetOldRecordings } from "../work/old-recordings.ts";
 import { AwayWatch } from "./away-watch.ts";
 import { ChannelKeeper, type PauseRule, pauseFor } from "./channels.ts";
 import { startJobs } from "./jobs.ts";
@@ -35,8 +36,8 @@ const LOST = new Set([
 const lostConnection = (error: unknown, connection: KernelClient): boolean =>
   connection.closed || (error instanceof KernelError && LOST.has(error.code));
 /**
- * What is not done at each look, in looks. The questions, away mode and the size of the log: each fifth. The state, when nothing but the time
- * has changed: each tenth. The night: once in sixty, because a pass opens a connection and reads all switches.
+ * What is not done at each look, in looks. The questions, away mode, the size of the log and the end of old recordings: each fifth. The state,
+ * when nothing but the time has changed: each tenth. The night: once in sixty, because a pass opens a connection and reads all switches.
  */
 const ASK_LOOKS = 5;
 const STATE_LOOKS = 10;
@@ -223,6 +224,7 @@ export async function serve(
           waking.remember(await openAsks(call));
           await away.look();
           trimLog(appHome);
+          await forgetOldRecordings(appHome);
         }
         looks += 1;
         last_look_at = new Date().toISOString();

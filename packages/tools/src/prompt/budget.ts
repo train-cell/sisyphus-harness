@@ -40,13 +40,16 @@ const noKernel = async (): Promise<never> => {
 };
 const NO_KERNEL: KernelAccess = {
   check: noKernel,
+  named: noKernel,
   command: noKernel,
+  useFiles: noKernel,
   blob: noKernel,
   status: noKernel,
   job: noKernel,
   jobs: noKernel,
   jobRead: noKernel,
   jobStop: noKernel,
+  jobTold: noKernel,
 };
 
 export async function measure(
@@ -62,6 +65,9 @@ export async function measure(
     kernel: NO_KERNEL,
     record: { append: noKernel, dispatch: noKernel, settle: noKernel },
     settings: { ...ALL_OFF, codeMode: true, deferral: true },
+    // With it `read` has more words about itself.
+    documents: noKernel,
+    pictures: noKernel,
   });
   const counts: TokenCount[] = [];
   const tokens = async (text: string): Promise<number> => {

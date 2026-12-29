@@ -58,6 +58,7 @@ pub(super) struct Done {
     pub repairs: i64,
     pub retries: Vec<Counted>,
     pub refused_answers: Vec<Counted>,
+    pub asked_filters: Vec<Counted>,
     pub steps: Vec<Step>,
     pub used: Option<UsedParts>,
     /// The calls that did something, in their order and each one once in a row. This never leaves the ledger.
@@ -83,6 +84,7 @@ pub(super) fn of(connection: &Connection, run_id: &str) -> Result<Done> {
     let mut last: BTreeMap<String, Option<String>> = BTreeMap::new();
     let mut retries = BTreeMap::new();
     let mut refused = BTreeMap::new();
+    let mut asked = BTreeMap::new();
     while let Some(row) = rows.next()? {
         // An event that cannot be read says nothing, and the others still count.
         let Some(kind) = stored::text(row, 0) else {
@@ -138,11 +140,18 @@ pub(super) fn of(connection: &Connection, run_id: &str) -> Result<Done> {
             ("status", "answer") if !event["refused"].is_null() => {
                 count(&mut refused, code_of(&event["refused"]));
             }
+            // It is written again each time the number has doubled, so the largest one counts.
+            ("status", "filter_asked") => {
+                let times = event["asked"].as_i64().unwrap_or(0).clamp(0, stored::MOST);
+                let most = one_of(&mut asked, word_of(&event["filter"]), |_| OTHER.to_owned());
+                *most = times.max(*most);
+            }
             _ => {}
         }
     }
     done.retries = counted(retries);
     done.refused_answers = counted(refused);
+    done.asked_filters = counted(asked);
     done.steps = calls
         .into_iter()
         .map(|((tool, code), calls)| Step {

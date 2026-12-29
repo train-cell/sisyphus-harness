@@ -73,6 +73,25 @@ describe("/learn", () => {
     expect(learned).toMatchObject({ code: "proposed", proposal: { line: PNPM } });
   });
 
+  it.each([
+    ["χρησιμοποίησε pnpm, όχι npm", "Τίποτα από όσα έκανα"],
+    ["use pnpm, not npm", "Nothing that I did in this conversation went against this"],
+    ["Μην αγγίζεις ποτέ το package.json", "Τίποτα από όσα έκανα"],
+  ])(
+    "says why a rule that nothing went against is not tried, and what the person can do: %s",
+    async (focus, says) => {
+      const name = `learn-kept-${focus.length}`;
+      const talk = new Talk(at, name);
+      await talk.say("Τρέξε τα tests.", runs("pnpm test")());
+      const { learner } = learnerFor(at, name, pnpm);
+      const learned = await learner.learn(talk, focus, never);
+      expect(learned).toMatchObject({ code: "nothing_against_it", way: "learn", proposal: null });
+      expect(learned.explanation).toContain(says);
+      expect(learned.explanation).toContain("AGENTS.md");
+      await nothingIn(learned, name);
+    },
+  );
+
   it("takes a focus that says what it is about", async () => {
     const talk = await corrected("learn-about");
     const { learner } = learnerFor(at, "learn-about", pnpm);
@@ -204,6 +223,31 @@ describe("what is there comes first", () => {
       expect(version?.texts[SKILL_FILE]).toContain("name: commit-message");
       expect(Object.keys(version?.texts ?? {})).toContain("examples.toml");
     } finally {
+      await program.close();
+    }
+  });
+
+  it("a skill that its person has locked keeps its text, and the line becomes a rule of its own", async () => {
+    const program = memoryProgram(at.home);
+    const person = memoryProgram(at.home, { asOwner: true });
+    try {
+      const before = await versionsOf(at, "skill.commit-message");
+      await person.ask("pin_skill", { skill: "skill.commit-message", pinned: true });
+      const talk = new Talk(at, "locked");
+      const wrong = "git log --oneline -10";
+      const right = "git log -5";
+      await talk.say("Γράψε ένα commit message για τις αλλαγές.", runs(wrong)());
+      await talk.say(`Όχι \`${wrong}\`, βάλε \`${right}\`.`, runs(right)());
+      const line = `Χρησιμοποίησε \`${right}\`, όχι \`${wrong}\`.`;
+      const { learner } = learnerFor(at, "locked", habit(line, right, wrong), { skills: program });
+      expect(await learner.watch(talk, never)).toMatchObject({
+        code: "proposed",
+        proposal: { kind: "prompt_module", is_new: true, reason: "nothing_fits", line },
+      });
+      expect(await versionsOf(at, "skill.commit-message")).toEqual(before);
+    } finally {
+      await person.ask("pin_skill", { skill: "skill.commit-message", pinned: false });
+      await person.close();
       await program.close();
     }
   });

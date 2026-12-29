@@ -2,7 +2,12 @@
 
 /** The request is wrong. The message says what is wrong and, where it helps, what is right. */
 export class UsageError extends Error {
-  readonly code = "ERR_USAGE";
+  readonly code: string = "ERR_USAGE";
+}
+
+/** Nobody has chosen a model. It has a code of its own, so that the page can say it in its language and lead to the search for one. */
+export class NoModel extends UsageError {
+  override readonly code = "ERR_NO_MODEL";
 }
 
 /** Nothing can go on without a person, and there is none at this terminal. */
@@ -29,6 +34,8 @@ export class Interrupted extends Error {
  * names the reason, and the exit codes know it. The message says what to do. */
 export class Refused extends Error {
   readonly code: string;
+  /** What a program needs to go on, such as each place that was found. `--json` gives it beside the message. */
+  readonly more?: object;
 
   constructor(code: string, message: string) {
     super(message);

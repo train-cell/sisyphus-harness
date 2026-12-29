@@ -2,6 +2,9 @@
  * A program of the engine that is told to end (plan §13): it is waited for as long as it may take and no longer, also when it does not listen, and also
  * when something that it has started lives on and holds its output open. The programs are real ones, written here in a few lines of Python.
  */
+import { mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { type Answered, askPython } from "../src/trials/python.ts";
 
@@ -78,4 +81,33 @@ time.sleep(300)
     stop();
     expect(await answer).toEqual({ code: 0, out: "", err: `${line}\n` });
   }, 20_000);
+});
+
+/** The desktop app and a job of the system start the harness with a short PATH, and the judge of a change does its tasks with Node. */
+describe("where its programs are", () => {
+  const nodeWith = async (env: NodeJS.ProcessEnv): Promise<string> => {
+    const { out } = await askPython({
+      args: ["-c", 'import shutil; print(shutil.which("node"))'],
+      io: {
+        ...{ stdin: process.stdin, stdout: process.stdout, stderr: process.stderr },
+        ...{ env, cwd: process.cwd(), interrupted: new AbortController().signal },
+      },
+      env,
+    });
+    return out.trim();
+  };
+
+  it("the Node of the harness is found when the PATH has none", async () => {
+    expect(realpathSync(await nodeWith({ PATH: "/usr/bin:/bin" }))).toBe(
+      realpathSync(process.execPath),
+    );
+    expect(realpathSync(await nodeWith({}))).toBe(realpathSync(process.execPath));
+  });
+
+  it("the one of the person comes first", async () => {
+    const own = mkdtempSync(join(tmpdir(), "own-node-"));
+    symlinkSync("/usr/bin/true", join(own, "node"));
+    expect(await nodeWith({ PATH: `${own}:/usr/bin:/bin` })).toBe(join(own, "node"));
+    rmSync(own, { recursive: true });
+  });
 });

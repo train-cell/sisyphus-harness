@@ -172,21 +172,21 @@ The `run.event` example:
 `harness-kernel --methods` prints the table as JSON: one object per registered method, sorted by name, with
 `principals`, `writes`, `repeat`, `params` and `result`, then `shapes` (each object type that has no contract type,
 with its exact members) and the notifications with their `type`. `params` and `result` name a contract type, a shape or
-`[T]` for a list. `params` is `null` only for the seventeen methods that take nothing. `repeat` is `null` for a read, and otherwise
+`[T]` for a list. `params` is `null` only for the nineteen methods that take nothing. `repeat` is `null` for a read, and otherwise
 `command_id`, `same_key` (with its `key`) or `not_safe` (with its `reason`). The clients compare their own tables with
-this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 88
-methods are reads, 88 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown`, `trust.secret_set`,
-`trust.device_pair`, `trust.place_add`, `trust.place_remove`, `codeidx.open_server`, `codeidx.talk_server`, the two of `provider.*`, `ability.begin_exam`, `ability.judge` and
+this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 95
+methods are reads, 93 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown`, `trust.secret_set`,
+`trust.device_pair`, `trust.place_add`, `trust.place_remove`, `codeidx.open_server`, `codeidx.talk_server`, the two of `provider.*`, `mcp.sign_in`, `mcp.open_request`, `mcp.open_program`, `mcp.read_answer`, `ability.begin_exam`, `ability.judge` and
 `ability.end_exam` are not safe to repeat.
 
-Registered now, by namespace (191 methods):
+Registered now, by namespace (205 methods):
 
 - `ability.*`: `hardware`, `record_hardware` (system only), `level`, `lower` (owner only), and the measurement of a model (system only):
   `exam_plan`, `begin_exam`, `next_exercise`, `judge`, `end_exam`; `brake`, `release_brake` (owner only).
 - `kernel.*`: `ping`, `version`, `health`, `resource_status`, `away_mode_set`, `away_mode_status`, `shutdown`. `kernel.handshake` is the protocol's own
   method and is not in the table.
-- `trust.*`: `check_permission`, `check_ring0_path`, `approval_create` (system only), `approval_list`, `approval_resolve` (the owner or a paired device), `review_allow` (system only),
-  `run_sandboxed` (system only), `run_part` (system only), `run_place` (system only, M8.2), `place_add`, `place_remove` (both owner only), `place_list`, `kill_sandbox`, `secret_set` (owner only), `secret_status`, `secret_delete`, `device_pair`, `device_verify`,
+- `trust.*`: `check_permission`, `check_ring0_path`, `approval_create`, `approval_use` (both system only), `approval_list`, `approval_resolve` (the owner or a paired device), `review_allow` (system only),
+  `run_sandboxed` (system only), `run_part` (system only), `run_place` (system only, M8.2), `place_add`, `place_remove` (both owner only), `place_list`, `kill_sandbox`, `secret_set`, `secret_command` (both owner only), `secret_status`, `secret_delete`, `device_pair`, `device_verify`,
   `device_revoke`, `device_list`, `webhook_verify` (system only), `redact`, `redact_many` (both system only).
 - `guards.*`: `acquire_lock`, `release_lock`, `lock_holder` (it only looks), `check_budget`, `owner_budget`, `reserve`, `settle` (system only), `killswitch_status`, `set_killswitch`,
   `set_autopromote` (on only for the owner).
@@ -195,7 +195,9 @@ Registered now, by namespace (191 methods):
 - `run.*`: `submit`, `get`, `list`, `cancel`, `resume`, `receipt`, `events`, `review`, `reconcile`; for the worker of the run
   `append_event`, `dispatch_effect`, `settle_effect`, `finish`, `renew_token`; for a run whose worker is lost `take_over`, `close`.
 - `jobs.*` (M1.8): `start` (system only, a command that goes on after its turn), `list`, `read`, `stop` (owner or system).
-- `tokenizer.*` (system only): `count`, `compress_tool_output`, `discover_local`, `list_profiles`, `tokenize_search`.
+- `tokenizer.*` (system only): `count`, `calibrate_drift`, `compress_tool_output`, `discover_local`, `list_profiles`, `tokenize_search`; for the worker of the run `weigh_request`.
+- `mcp.*` (M8.2): `sign_in`, `sign_out` (both owner only), `sign_ins`, and for the worker of the run `open_request`, `read_answer`: a message to a server of tools with the token or a key of the owner, which stays in the kernel; `open_program` (system only): the program of such a server, with a key in its environment
+- `provider.*`: for the worker of the run `open_request`, `read_answer`: a request to a model with the key of the owner, which stays in the kernel (of several keys the one that the run names), and `has_begun` for one that the run has sent itself; `now` (owner and system): how many requests each provider has.
 - `ledger.*` (system only, but the owner may also call `session_search`, `get_entry`, `organ_accounts` and `organ_usage`): `session_create`, `session_get`, `session_list`, `session_update`, `session_search`,
   `fork_session`, `record_telemetry`, `query_telemetry`, `query_gaps`, `observe`, `keep_findings`, `write_span`, `query_trace`, `list_traces`,
   `save_turn_snapshot`, `get_turn_snapshots`, `session_turns`, `append_stream_event`, `replay_stream_events`, `outbox_enqueue`, `outbox_pending`,
@@ -206,11 +208,12 @@ Registered now, by namespace (191 methods):
   `restore_good`, `keep_good`, `disable_organ`, `enable_organ` (these four for the owner only).
 - `cron.*`: `register`, `propose` (system only, for a run; the owner is asked), `pause`, `resume`, `trigger_now`, `history`, `list`, `record_execution` (system only).
 - `flags.*`: `set`, `get`, `list`. `profiles.*`: `get`, `list`, `stage`, `verify` (system only). `ideas.*`: `add`, `resolve`, `list`.
-- `promotion.*`: `propose`, `evaluate`, `ask_critic` (these three for the system only), `check_part`, `candidates`, `decision`, `reject`,
+- `promotion.*`: `propose`, `evaluate`, `ask_critic`, `ask_owner` (these four for the system only), `check_part`, `candidates`, `decision`, `reject`,
   `rollout`, `roll_back`, `accounts`, `approve` and `go_on` (owner only); for the system only `start_shadow`, `start_canary`, `promote`, `versions`, `note_shadow`, `drift_check`,
   `settle_drift`.
 - `memory.*`: `get_note`, `graph`, `fts_search`, `index_sync` (system only), `list_probation`, `approve_probation`, `reject_probation`.
 - `arena.*`: `register_experiment`, `record_run`, `record_result`, `finish_run`, `look`, `report`, `list_runs`, `get_run`.
+- `trace.*` (owner only): `export_preview`, `export_run`: the spans of one run for the collector that the owner has set.
 
 `store.approve_and_promote` takes the next step of the change that brings this version, and a version without an accepted change is refused with
 `ERR_APPROVAL_REQUIRED` for every caller. `store.rollback` works also when the kill switch is off, and only to a version that came before the live one.
@@ -254,7 +257,7 @@ An event may bring the message that it names: `"message":{"content":"…","entry
 Both texts, the entry and the event are kept in one transaction, and the answer has `message` (the handle) and `entry_id`.
 
 Then `run.dispatch_effect` with the effect ID, then the act itself, then `run.settle_effect` with the outcome
-`confirmed` or `unknown`. `run.finish` ends the run with its `ResultReceipt`. The decision is in
+`confirmed`, `unknown`, or `not_applied` when the act was certainly never begun: then the run goes on at once. `run.finish` ends the run with its `ResultReceipt`. The decision is in
 `docs/decisions/0002-kernel.md` ("What a worker writes").
 
 ## Questions, commands and limits
@@ -312,7 +315,7 @@ A client may send a write again, for example after a lost connection. Each regis
   the same transaction as its change; the table is pruned after 30 days.
 - `same_key`: `store.put_blob` only. Its key is the hash of the content, so a repeat with the same bytes changes nothing.
   It takes no command ID.
-- `not_safe`: `kernel.shutdown`, `trust.secret_set` and `trust.device_pair`, and the table says why.
+- `not_safe`: `kernel.shutdown`, `trust.secret_set`, `mcp.sign_in` and `trust.device_pair`, and the table says why.
 - A store write that acts on files (`store.stage_candidate`, `store.rollback`, `store.archive_organ`, `store.restore_organ`, `store.disable_organ`,
   `store.enable_organ`) records an intent before the act, with the decision the act needs (the artifact, the digest before and after, and the answer),
   and its answer after it. A start, before the socket opens, decides each intent that a crash left open against the store:

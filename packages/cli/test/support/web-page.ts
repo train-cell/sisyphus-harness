@@ -17,9 +17,13 @@ export interface Page {
   readonly child: ChildProcess;
 }
 
-/** Starts `web` on a free port and waits until it prints where the page is and the code for signing in. `more` are further options. */
-export function startPage(shop: Workshop, more: readonly string[] = []): Promise<Page> {
-  const words = [PROGRAM, "web", "--port", "0", "--print-code", ...more];
+/** Starts `web` on a free port and waits until it prints where the page is and the code for signing in. `more` are further options, and `program` is the one of another installation. */
+export function startPage(
+  shop: Workshop,
+  more: readonly string[] = [],
+  program = PROGRAM,
+): Promise<Page> {
+  const words = [program, "web", "--port", "0", "--print-code", ...more];
   const child = spawn(process.execPath, words, {
     env: { ...shop.env, NO_COLOR: "1" },
     cwd: shop.root,

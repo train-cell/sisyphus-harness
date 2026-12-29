@@ -7,19 +7,25 @@ import { oneLine } from "@harness/tools/text";
 import { codeOf } from "../cause.ts";
 import { UsageError } from "../errors.ts";
 import type { FileChange } from "../tui/changes.ts";
-import { type Change, changeOf, findChange, idOf, shortChange } from "./changes.ts";
+import { idOf, OWNER_NO, shortChange } from "./about.ts";
+import { type Change, changeOf, findChange } from "./changes.ts";
 import type { Words } from "./words.ts";
 
 type Owner = Pick<KernelClient, "call">;
 
-/** The code that the record keeps when the person gives no reason. */
-const OWNER_NO = "OWNER_NO";
+/** A no can come earlier than a yes: then nothing more is spent on trying the change, and its trial ends (plan §10.3). */
+const EARLY_NO: ReadonlySet<string> = new Set(["staged", "evaluating"]);
 
-/** The change that a word names, when it waits for the person. */
-export async function waiting(owner: Owner, typed: string, words: Words): Promise<AnyChange> {
+/** The change that a word names, when it waits for the person or when a no may end it already. */
+export async function waiting(
+  owner: Owner,
+  typed: string,
+  words: Words,
+  { isNo = false } = {},
+): Promise<AnyChange> {
   const change = await findChange(owner, typed, words, ["awaiting_approval"]);
   const standing = standingOf(change);
-  if (standing !== "awaiting_approval")
+  if (standing !== "awaiting_approval" && !(isNo && EARLY_NO.has(standing)))
     throw new UsageError(words.waitsForNobody(words.states[standing]));
   return change;
 }
@@ -72,7 +78,3 @@ async function unlessDecided<Said>(
     throw new UsageError(words.waitsForNobody(words.states[status]));
   }
 }
-
-/** What comes after a yes. */
-export const afterYes = ({ status }: RolloutStory, words: Words): string =>
-  status === "promoted" ? words.inUseNow : words.goesOn;

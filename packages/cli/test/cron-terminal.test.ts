@@ -9,15 +9,19 @@ import {
   removeHomes,
 } from "../../protocol/test/client/support/real-kernel.ts";
 import { type KernelHome, kernelHome } from "../../runtime/test/support/kernel-run.ts";
-import { cli } from "./support/terminal.ts";
+import { cli, type Reply } from "./support/terminal.ts";
 
 let at: KernelHome;
 let env: Record<string, string>;
 const greek = { LANG: "el_GR.UTF-8" };
-const run = (words: string[], more: { input?: string; env?: Record<string, string> } = {}) =>
+/** With `replies` a person sits at the terminal. */
+const run = (
+  words: string[],
+  more: { replies?: readonly Reply[]; env?: Record<string, string> } = {},
+) =>
   cli(words, {
     env: { ...env, ...more.env },
-    ...(more.input === undefined ? {} : { input: more.input }),
+    ...(more.replies === undefined ? {} : { isTerminal: true, replies: more.replies }),
   });
 const both = (said: { out: string; err: string }) => `${said.out}${said.err}`;
 
@@ -53,7 +57,7 @@ describe("cron in the terminal", () => {
         "--tz",
         "Europe/Athens",
       ],
-      { input: "όχι\n" },
+      { replies: [["Save this job?", "όχι"]] },
     );
     const text = both(shown);
     expect(text).toContain("κάθε Δευτέρα στις 09:00");
@@ -61,6 +65,8 @@ describe("cron in the terminal", () => {
     expect(text).toContain("Πάρε τα χάπια");
     expect(text).toMatch(/Next: \d{4}-\d{2}-\d{2} 09:00/);
     expect(text).toContain("none: it only says its text");
+    // Without a channel nobody is called, and the person hears it before the yes.
+    expect(text).toContain("Answer to: only its history, daemon status and the first page");
     expect(text).toContain("nothing was saved");
     expect(shown.exit).toBe(0);
     const after = await run(["cron", "--json"]);
@@ -92,6 +98,11 @@ describe("cron in the terminal", () => {
     expect(listed).toEqual([
       expect.objectContaining({ job_id: job.job_id, state: "ενεργή", next: expect.any(String) }),
     ]);
+    // A person reads the whole list in the language of the terminal, whatever language the job has.
+    const [english, inGreek] = [await run(["cron"]), await run(["cron"], { env: greek })];
+    expect(english.out).toMatch(/active.*χάπια\n.*every Monday at 09:00/u);
+    expect(english.out).not.toMatch(/ενεργή|κάθε/u);
+    expect(inGreek.out).toMatch(/ενεργή/u);
   });
 
   it("refuses a wish that cannot be kept, with the reason and a way on, and saves nothing", async () => {

@@ -19,18 +19,30 @@ import { codeOf, RuntimeError } from "../errors.ts";
 import { FlagSet } from "../flags/registry.ts";
 import { jobEventOf } from "../jobs/report.ts";
 import type { AttemptEnd, Interruption, ResultReceipt, RunStore } from "../kernel/run-store.ts";
+import type { Redact } from "../learning/guard.ts";
 import type { Admitted, ModelInfo, ProviderAdapter } from "../providers/types.ts";
-import { estimateTokens, type Weight } from "../providers/weight.ts";
-import { mayHaveWorked, SharedRetries } from "../retry/policy.ts";
+import { estimateTokens, leastAnswerOf, type Weight } from "../providers/weight.ts";
+import { type AttemptFailure, mayHaveWorked, SharedRetries } from "../retry/policy.ts";
 import { callAttributes, languageMix } from "../trace/attributes.ts";
+import { type FrontWritten, frontHash, frontWritten } from "../trace/cache-miss.ts";
 import type { EndSpan, RunTrace } from "../trace/trace.ts";
 import { admit, isFolder, offeredTools } from "./admission.ts";
+import {
+  ANSWER_FORM,
+  ANSWER_MISFIT,
+  type AnswerForm,
+  formAskText,
+  MOST_FORM_ASKS,
+} from "./answer-form.ts";
 import { RunControl } from "./control.ts";
 import { mustBeWhole, saidByProgram } from "./conversation.ts";
 import { allKnown, fateLines, lookAtOpenEffects } from "./effects.ts";
 import { Journal, type Observer, saidIn } from "./journal.ts";
-import { type Attempted, streamAnswer } from "./model-call.ts";
+import { type Attempted, type LimitWait, streamAnswer } from "./model-call.ts";
+import { NEAR_LIMIT, type NearLimit, NearLimits } from "./near-limits.ts";
+import { type Fewer, fewerPictures, kept, sentOf, withPictures } from "./pictures.ts";
 import type {
+  Beside,
   CheckResult,
   CheckRunner,
   ContextDoor,
@@ -39,15 +51,17 @@ import type {
   Steering,
   StreamWatch,
   TaskContract,
+  Told,
   ToolGate,
   ToolHost,
   ToolSpec,
 } from "./ports.ts";
-import { receiptOf } from "./receipt.ts";
-import { RefusedAnswers } from "./refused.ts";
+import { receiptOf, type Undone } from "./receipt.ts";
+import { RefusedAnswers, RefusedCalls } from "./refused.ts";
 import { Repeats } from "./repeats.ts";
 import { answerLeftCalls, countAgain, type Recorded, readRecorded, spentSoFar } from "./resume.ts";
 import { DEFAULT_SETTINGS, type RunSettings } from "./settings.ts";
+import { shortenResults } from "./shorter.ts";
 import {
   type AttemptUse,
   endOfTime,
@@ -70,9 +84,13 @@ export interface RunDeps {
   readonly gate: ToolGate;
   readonly store: RunStore;
   readonly checks?: CheckRunner;
+  /** What the last answer has to look like. Without it every answer will do. */
+  readonly answerForm?: AnswerForm;
   readonly steering?: Steering;
   /** What people and jobs have for this run while it works. */
   readonly inbox?: Inbox;
+  /** The helpers that work beside this run. What they say comes through the inbox. */
+  readonly beside?: Beside;
   /** The waiting message whose text is the goal: a run that began for it delivers it with its first words. */
   readonly goalMessage?: string;
   /** For a run below another one that works in the conversation of a person: what that person has asked for. The goal can begin with it. */
@@ -88,6 +106,7 @@ export interface RunDeps {
   readonly line?: Line;
   /** What runs below this one have used, for example a review. It is asked once, before the receipt, which counts it too. */
   readonly usageBelow?: () => Promise<readonly Usage[]>;
+  readonly undone?: Undone;
   /** Reads along while the model answers. */
   readonly watch?: StreamWatch;
   /** Cancels the run. Abort it with `Cancelled` to say why. */
@@ -100,6 +119,13 @@ export interface RunDeps {
   readonly trace?: RunTrace;
   readonly clock?: Clock;
   readonly random?: () => number;
+  /**
+   * Asked when a provider takes nothing more until a time that it has named, and no repeat is left that a run makes by itself. True: the run
+   * waits until then, with the same model and the same budget. Absent: it ends, as it does after a no.
+   */
+  readonly mayWait?: (wait: LimitWait, signal: AbortSignal) => Promise<boolean>;
+  /** Takes the credentials out of the words of a provider, which can repeat them. The kernel knows only the ones that it stores. */
+  readonly redact?: Redact;
   readonly projectExists?: (root: string) => Promise<boolean>;
 }
 
@@ -116,6 +142,8 @@ export interface RunResult {
   readonly answer: string;
   /** How often each flag changed what the run did. */
   readonly flagsFired: Readonly<Record<string, number>>;
+  /** Limits that came near while the run worked, each with the last that was said about it. */
+  readonly nearLimits: readonly NearLimit[];
 }
 
 /**
@@ -159,7 +187,10 @@ class TaskRun {
   readonly #control = new RunControl();
   readonly #repeats = new Repeats();
   readonly #refused: RefusedAnswers;
+  readonly #refusedCalls: RefusedCalls;
   readonly #journal: Journal;
+  /** The thinking that the provider has refused. The conversation goes on without it. */
+  readonly #notTaken = new Set<string>();
   #shared: SharedRetries;
   readonly #sizes = new Sizes();
   /** Messages that are in the record already when the loop takes them. */
@@ -169,12 +200,19 @@ class TaskRun {
   #tools: ToolRunner | null = null;
   readonly #offered: readonly ToolSpec[];
   readonly #shapes: ReadonlyMap<string, ToolShape>;
+  readonly #hashes = new WeakMap<Message, string>();
+  /** The messages of the last request that this worker has sent, as hashes. */
+  #before: readonly string[] = [];
   #spend: Spend | null = null;
   #checked: CheckedAnswer | null = null;
   #use: AttemptUse = { usage: NO_USE, tokens: 0, cost: 0 };
   /** What the runtime itself has to say to the model before the next request. */
   readonly #corrections: string[] = [];
+  /** What the person has said to this run while it worked, also to the workers before this one. */
+  readonly #heard: string[] = [];
   #repairs = 0;
+  #formAsks = 0;
+  readonly #nearLimits = new NearLimits();
   /** From this moment on no request is sent any more, so that the checks still have time. */
   #checksFrom: ReturnType<typeof endOfTime> = null;
   readonly #stopped: StoppedAnswers;
@@ -196,6 +234,7 @@ class TaskRun {
     this.#journal = new Journal(deps.store, deps.observe);
     this.#shared = new SharedRetries(this.#settings.sharedRetries);
     this.#refused = new RefusedAnswers(this.#repeats, this.#settings.maxRefusedAnswers);
+    this.#refusedCalls = new RefusedCalls(this.#settings.maxRefusedCalls);
     this.#stopped = new StoppedAnswers({
       watch: deps.watch,
       most: this.#settings.maxStoppedAnswers,
@@ -265,7 +304,8 @@ class TaskRun {
   }
 
   #resultOf(receipt: ResultReceipt): RunResult {
-    return { receipt, answer: this.#answer, flagsFired: this.#flags.uses() };
+    const flagsFired = this.#flags.uses();
+    return { receipt, answer: this.#answer, flagsFired, nearLimits: this.#nearLimits.said };
   }
 
   /** The time limit of the contract and its deadline, whichever comes first. */
@@ -285,6 +325,7 @@ class TaskRun {
 
   async #work(state: string, recorded: Recorded): Promise<void> {
     const { provider, modelId, host } = this.#deps;
+    this.#heard.push(...recorded.heard);
     if (state !== "reconciling") {
       const begun = recorded.turns > 0 || recorded.messages.length > 0;
       await this.#journal.event({
@@ -317,6 +358,9 @@ class TaskRun {
       gate: this.#deps.gate,
       control: this.#control,
       repeats: this.#repeats,
+      counts: (code, turn) => {
+        if (this.#refusedCalls.count(code, turn)) this.#control.end("failed", "calls_refused");
+      },
       maxOutputBytes: this.#settings.maxToolOutputBytes,
       width: this.#settings.parallelism,
       ...(this.#deps.inbox === undefined ? {} : { inbox: this.#deps.inbox }),
@@ -338,8 +382,10 @@ class TaskRun {
       }
       seen = fateLines(fates);
     }
-    countAgain(recorded, this.#repeats, this.#refused);
+    countAgain(recorded, this.#repeats, { answers: this.#refused, calls: this.#refusedCalls });
     this.#repairs = recorded.repairs;
+    this.#formAsks = recorded.formAsks;
+    this.#nearLimits.sayAgain(recorded.nearLimits);
     this.#stopped.countAgain(recorded.stops);
     this.#shared = new SharedRetries(this.#settings.sharedRetries - recorded.retries);
     const left = await answerLeftCalls(
@@ -353,7 +399,20 @@ class TaskRun {
     if (messages.length === 0) messages.push(...(await this.#goOnFromHistory()));
     if (refusal !== null) this.#control.end("failed", refusal);
     if (model === null || this.#control.stop !== null) return;
+    if (!this.#whole(messages)) return;
+    await this.#sayNearLimits(recorded.turns);
     await this.#loop(model, messages, recorded);
+  }
+
+  /** A conversation that a provider would refuse is not sent. The run ends as a broken context, before any request. */
+  #whole(messages: readonly Message[]): boolean {
+    try {
+      mustBeWhole(messages);
+      return true;
+    } catch {
+      this.#control.end("failed", "context_failed");
+      return false;
+    }
   }
 
   /** The system prompt is the one of this run, also when an earlier run of the session had another one. */
@@ -364,7 +423,7 @@ class TaskRun {
     const before = history.messages.filter(({ role }) => role !== "system");
     const timestamp = this.#clock.now();
     const messages: Message[] = [{ role: "system", content: systemPrompt, timestamp }, ...before];
-    mustBeWhole(messages);
+    if (!this.#whole(messages)) return [];
     await this.#journal.context(messages, 0, { entry, turn });
     return messages;
   }
@@ -436,7 +495,7 @@ class TaskRun {
       },
       convertToLlm: (all) => all as Message[],
       toolExecution: "parallel",
-      prepareRequest: async ({ context }) => this.#beforeRequest(context),
+      prepareRequest: async ({ context }) => this.#beforeRequest(context, model),
       refuseToolCalls: () => {
         const refusal = this.#runner().refusal();
         return refusal === null ? undefined : (call) => refusal(call.id);
@@ -458,7 +517,10 @@ class TaskRun {
   }
 
   /** The last point before money and time are spent on a turn. */
-  async #beforeRequest(context: AgentContext): Promise<{ context: AgentContext } | undefined> {
+  async #beforeRequest(
+    context: AgentContext,
+    model: ModelInfo,
+  ): Promise<{ context: AgentContext } | undefined> {
     // The turn begins here, before its context is assembled, so that the spans of the context lie inside it.
     const startedMs = this.#clock.now();
     this.#leaveIfStopped();
@@ -476,7 +538,12 @@ class TaskRun {
     this.#leaveIfStopped();
     this.#endTurn();
     spend.beginTurn();
-    await this.#journal.event({ type: "status", payload: { phase: "request", turn: spend.turns } });
+    // What stands in front of this request is written down, so that a cache that reads less later can be explained (plan 7.3).
+    const sent = this.#asWritten(messages ?? (context.messages as Message[]));
+    await this.#journal.event({
+      type: "status",
+      payload: { phase: "request", turn: spend.turns, front: this.#frontOf(model, sent) },
+    });
     this.#turnEnd =
       this.#deps.trace?.turn(spend.turns, { language_mix: this.#language }, startedMs) ?? null;
     this.#leaveIfStopped();
@@ -488,7 +555,7 @@ class TaskRun {
   async #replaced(given: readonly Message[], turn: number): Promise<Message[] | null> {
     const { signal } = this.#control;
     // Each message as the record has it. Whoever keeps the context then finds it there, and so does a worker that takes the run over.
-    const messages = given.map((message) => this.#written.get(message) ?? message);
+    const messages = this.#asWritten(given);
     let next: readonly Message[] | null = null;
     try {
       next = (await this.#deps.context?.({ turn, messages, signal })) ?? null;
@@ -502,17 +569,52 @@ class TaskRun {
     return [...next];
   }
 
+  /** The loop makes messages of its own for results. Those of the record say more, for example which pictures belong to them. */
+  #asWritten(given: readonly Message[]): Message[] {
+    return given.map((message) => this.#written.get(message) ?? message);
+  }
+
   #leaveIfStopped(): void {
     if (this.#control.stop !== null) throw new Left();
   }
 
-  #callOf(model: ModelInfo, messages: readonly Message[]): Parameters<typeof streamAnswer>[0] {
+  /** What stands in front of a request, as hashes: the same hash means the same bytes. A message is hashed once, as it never changes. */
+  #frontOf(model: ModelInfo, messages: readonly Message[]): FrontWritten {
+    const before = this.#before;
+    this.#before = messages.map((message) => this.#hashOf(message));
+    const front = {
+      model: model.id,
+      effort: this.#settings.effort ?? null,
+      rules: frontHash(this.#deps.systemPrompt),
+      tools: frontHash([...this.#shapes.values()]),
+      earlier: this.#before,
+    };
+    return frontWritten(front, before);
+  }
+
+  #hashOf(message: Message): string {
+    let hash = this.#hashes.get(message);
+    if (hash === undefined) {
+      hash = frontHash(message);
+      this.#hashes.set(message, hash);
+    }
+    return hash;
+  }
+
+  #callOf(model: ModelInfo, given: readonly Message[]): Parameters<typeof streamAnswer>[0] {
+    const messages = this.#asWritten(given);
     const { provider } = this.#deps;
     const spend = this.#spent();
     const turn = spend.turns;
     // The request is longer than its messages, so what does not fit now fits even less when it is written.
-    const least = estimateTokens(this.#sizes.of(messages));
-    const wanted = spend.room({ tokens: least, mostInputTokens: least }, this.#most(model));
+    const { mostTokensPerPicture: forPicture = null } = model;
+    const pictures = forPicture === null ? 0 : sentOf(messages).size * forPicture;
+    const least = estimateTokens(this.#sizes.of(messages)) + pictures;
+    const wanted = spend.room(
+      { tokens: least, mostInputTokens: least },
+      this.#most(model),
+      leastAnswerOf(this.#deps.provider.dialects),
+    );
     if (typeof wanted !== "number") {
       this.#control.end("budget_exhausted", wanted);
       throw new Left();
@@ -525,17 +627,25 @@ class TaskRun {
       request: {
         model,
         maxOutputTokens: wanted,
+        ...(this.#settings.effort === undefined ? {} : { effort: this.#settings.effort }),
         cache,
         ...(cache ? { sessionId: this.#contract.session_id } : {}),
       },
       tools: this.#shapes,
       turn,
       rule: this.#settings.retry,
+      fewerPictures: (all) => (forPicture === null ? null : fewerPictures(this.#asWritten(all))),
+      shorter: shortenResults,
       shared: this.#shared,
       patience: this.#settings.patience,
       clock: this.#clock,
       random: this.#deps.random ?? Math.random,
       mayBegin: () => this.#hasPlace(),
+      filled: (all) =>
+        withPictures(this.#asWritten(all), forPicture !== null, (handles) =>
+          this.#deps.store.bytes(handles),
+        ),
+      notTaken: this.#notTaken,
       reader: () => this.#stopped.reader(turn),
       onStopped: () => this.#stopped.stopped(turn, this.#use),
       admit: async (weight) => {
@@ -554,14 +664,45 @@ class TaskRun {
         const end = endOf(done, this.#use, spend.costOf(this.#use));
         if (before !== null) await this.#deps.store.settleCharge(before.chargeId, end);
       },
-      onRetry: (failure, _made, waitMs) => this.#journal.retry(turn, failure, waitMs, this.#use),
+      onRetry: async (failure, _made, waitMs, untilMs, fewer, takeover) => {
+        const about = { untilMs, picturesLeft: fewer?.left, takeover };
+        await this.#journal.retry(turn, failure, waitMs, this.#use, about);
+        if (fewer !== undefined) await this.#goesOnWith(fewer, given, turn);
+      },
+      mayWait: (failure, untilMs) => this.#mayWait(failure, untilMs),
       onAnswer: (message, checked) => {
         this.#checked = checked;
         this.#runner().begin(turn, message, checked);
       },
-      onFailure: (failure) => this.#control.end("failed", failure.reason),
+      onFailure: async (failure, key) => {
+        await this.#journal.refused(turn, failure, this.#wordsOf(failure), key);
+        this.#control.end("failed", failure.reason);
+      },
       onBroken: (error) => this.#control.broken(error),
     };
+  }
+
+  /** From here on the conversation is without these pictures, for this worker and for whoever reads the record. */
+  async #goesOnWith({ messages }: Fewer, given: readonly Message[], turn: number): Promise<void> {
+    await this.#journal.context(messages, turn);
+    for (const [nth, message] of given.entries()) {
+      const next = messages[nth];
+      if (next !== undefined && next !== message) this.#written.set(message, next);
+    }
+  }
+
+  #wordsOf({ said }: AttemptFailure): string | null {
+    return said === null ? null : (this.#deps.redact?.(said) ?? said);
+  }
+
+  /** Whether somebody lets the run wait for the end of a limit. Its checks need their time after it. */
+  async #mayWait(failure: AttemptFailure, untilMs: number): Promise<boolean> {
+    const { mayWait } = this.#deps;
+    if (mayWait === undefined) return false;
+    const fits = untilMs < (this.#checksFrom?.at ?? Number.POSITIVE_INFINITY);
+    const waitMs = untilMs - this.#clock.now();
+    const wait = { reason: failure.reason, said: this.#wordsOf(failure), untilMs, waitMs, fits };
+    return (await mayWait(wait, this.#control.signal)) && fits;
   }
 
   /** False when the run ended while it waited. */
@@ -589,7 +730,7 @@ class TaskRun {
     wanted: number,
   ): Promise<Paid | null> {
     const spend = this.#spent();
-    const room = spend.room(weight, wanted);
+    const room = spend.room(weight, wanted, leastAnswerOf(this.#deps.provider.dialects));
     if (typeof room !== "number") {
       this.#control.end("budget_exhausted", room);
       return null;
@@ -672,12 +813,28 @@ class TaskRun {
     const defect = this.#checked?.defect ?? null;
     this.#answer = saidIn(message);
     this.#answerHandles = await this.#journal.answer(message, turn, this.#use, defect);
+    await this.#sayNearLimits(turn);
     const hasCalls = message.content.some((part) => part.type === "toolCall");
     const refused = defect?.code ?? null;
     const { ends, advice } = this.#refused.count({ turn, refused, hasCalls });
     if (ends !== null) this.#control.end("failed", ends);
     // Without a call there is no result that could say it, so the model hears it as a message.
     if (defect !== null && !hasCalls) this.#corrections.push(`${lineOf(defect)}${advice}`);
+  }
+
+  /** A person hears of a limit before it ends the work. The model hears nothing of it. */
+  async #sayNearLimits(turn: number): Promise<void> {
+    const { store, provider } = this.#deps;
+    const { costsMoney, own } = this.#spent();
+    const now = this.#clock.now();
+    if (!this.#nearLimits.isDue(now, own)) return;
+    const used = await store.limitsUsed(provider.id);
+    const mine = used.filter(({ what }) => what === "tokens" || costsMoney);
+    for (const near of this.#nearLimits.of(mine, now, own))
+      await this.#journal.event({
+        type: "status",
+        payload: { phase: NEAR_LIMIT, turn, ...near },
+      });
   }
 
   /** New words for the model: first what the runtime has to say, then what came for it meanwhile. */
@@ -701,6 +858,7 @@ class TaskRun {
     for (const { id, text, holds, job } of await inbox()) {
       try {
         said.push(await this.#say(text, holds ? "steer" : "program", id));
+        if (holds) this.#heard.push(text);
       } catch (error) {
         // Somebody took it back, or another run of the session has it. When it still waits, the refusal had another reason.
         if (codeOf(error) !== "ERR_NOT_FOUND") throw error;
@@ -715,23 +873,59 @@ class TaskRun {
   }
 
   /** Writes the message down before the loop takes it, so the record has all of them in the order in which the model reads them. */
-  async #say(content: string, role: "steer" | "program", delivers?: string): Promise<Message> {
-    const words: Message = { role: "user", content, timestamp: this.#clock.now() };
+  async #say(told: Told, role: "steer" | "program", delivers?: string): Promise<Message> {
+    const { text: content, pictures } = typeof told === "string" ? { text: told } : told;
+    const words: Message = {
+      ...{ role: "user", content, timestamp: this.#clock.now() },
+      ...(await kept(pictures, (bytes) => this.#deps.store.keep(bytes))),
+    };
     const message = role === "program" ? saidByProgram(words) : words;
     await this.#journal.input(message, this.#spent().turns, role, { delivers });
     this.#recorded.add(message);
     return message;
   }
 
+  /**
+   * The model has nothing more to do, but a helper that it has asked still works. The answer belongs to this run, so the model hears it before
+   * the checks decide. At a limit nobody could read it any more, and nobody waits.
+   */
+  async #afterHelpers(): Promise<AgentMessage[]> {
+    const { beside } = this.#deps;
+    if (beside === undefined) return [];
+    for (let isTold = false; ; ) {
+      if (this.#control.stop !== null || this.#spent().reached() !== null) return [];
+      if (!isTold && beside.atWork() > 0) {
+        await this.#journal.event({
+          type: "status",
+          payload: { phase: "waits_for_helpers", count: beside.atWork() },
+        });
+        isTold = true;
+      }
+      const isOver = beside.atWork() === 0;
+      if (!isOver) await beside.moment(this.#control.signal);
+      const said = await this.#take();
+      if (said.length > 0 || isOver) return said;
+    }
+  }
+
   /** The model has nothing more to do, so the checks decide. The answer is a message when the work goes on. */
   async #afterAnswer(): Promise<AgentMessage[]> {
+    const heard = await this.#afterHelpers();
+    if (heard.length > 0) return heard;
     if (this.#control.stop !== null) return [];
+    const misfit = this.#deps.answerForm?.problemIn(this.#answer) ?? null;
+    if (misfit !== null && this.#formAsks < MOST_FORM_ASKS) return this.#askForForm(misfit);
     const checks = this.#contract.acceptance_checks;
     await this.#check();
     if (this.#control.stop !== null) return [];
     const problem = verdict(checks, this.#results);
-    if (problem !== "check_failed" || this.#repairs >= this.#flags.number("check_repair"))
-      return this.#afterChecks();
+    if (problem !== "check_failed" || this.#repairs >= this.#flags.number("check_repair")) {
+      const said = await this.#afterChecks();
+      // What failed of the work itself is the first thing to say.
+      if (misfit !== null && problem === null && said.length === 0)
+        this.#control.end("failed", ANSWER_MISFIT);
+      return said;
+    }
     this.#repairs += 1;
     this.#flags.fired("check_repair");
     await this.#journal.event({
@@ -741,6 +935,20 @@ class TaskRun {
     });
     const failed = repairText(checks, this.#results);
     return [await this.#say(failed, "program"), ...(await this.#take())];
+  }
+
+  async #askForForm(problem: string): Promise<AgentMessage[]> {
+    this.#formAsks += 1;
+    await this.#journal.event({
+      type: "status",
+      payload: {
+        phase: ANSWER_FORM,
+        round: this.#formAsks,
+        most: MOST_FORM_ASKS,
+        problem: problem.split("\n", 1)[0] ?? "",
+      },
+    });
+    return [await this.#say(formAskText(problem), "program"), ...(await this.#take())];
   }
 
   /** False when only a person could decide, or when nothing has to pass. */
@@ -796,6 +1004,9 @@ class TaskRun {
         openEffects,
         approvals,
         usage: below.length === 0 ? own : totalUse([own, ...below]),
+        heard: this.#heard,
+        canRewind: await store.canRewind(),
+        undone: stop === null ? ((await this.#deps.undone?.(this.#results)) ?? null) : null,
         startedUtc,
         nowMs: this.#clock.now(),
       }),

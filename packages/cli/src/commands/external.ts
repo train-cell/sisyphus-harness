@@ -18,11 +18,11 @@ import { EXIT, type ExitCode } from "../exit.ts";
 import { hasPerson } from "../io.ts";
 import { count, type Look, table, wrapped } from "../show/look.ts";
 import {
+  changeExternal,
   MOST_MINUTES,
   readExternal,
   type SwitchedOn,
   USUAL_MINUTES,
-  writeExternal,
 } from "../team/external-file.ts";
 import { closedText, foundIn, problemOf } from "../team/external-ready.ts";
 import { EVERY_MODEL, KNOWN_FLAGS, storedFlags, storeFlag } from "../work/flags.ts";
@@ -86,8 +86,9 @@ export const externalOff: Command = {
   help: `NAME is ${NAMES}. It counts from the next start on, also in a task that works now.`,
   async run({ given, output, kernel }) {
     const name = nameIn(given);
-    const file = new Map(await readExternal(kernel.appHome));
-    if (file.delete(name)) await writeExternal(kernel.appHome, file);
+    await changeExternal(kernel, (file) =>
+      file.has(name) ? new Map([...file].filter(([worker]) => worker !== name)) : file,
+    );
     output.result({ name, state: "off" }, () => `✓ ${name} gets nothing to do`);
     return EXIT.success;
   },
@@ -106,7 +107,6 @@ async function switchOn({ given, io, output, kernel, look }: Invocation): Promis
   if (!program.startsWith("/")) throw new UsageError("--program is the whole path of the program");
   const problem = await problemOf(program);
   if (problem !== null) throw new UsageError(problem);
-  const file = await readExternal(kernel.appHome);
   output.note(noticeText(name, program, minutes, look));
   if (!hasPerson(io))
     throw new PersonNeeded(
@@ -115,7 +115,7 @@ async function switchOn({ given, io, output, kernel, look }: Invocation): Promis
   if (!(await askYes(io, `Let ${name} do the parts that you give it?`, UNCHANGED)))
     throw new PersonNeeded(UNCHANGED);
   const mine: SwitchedOn = { program, minutes, agreed: TERMS_READ };
-  await writeExternal(kernel.appHome, new Map([...file, [name, mine]]));
+  await changeExternal(kernel, (file) => new Map([...file, [name, mine]]));
   await flagOn(await kernel.owner());
   const closed = await closedText(program, await readSandbox(kernel.appHome));
   output.result({ name, state: "on", ...mine, problem: closed }, () =>

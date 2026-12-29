@@ -9,6 +9,7 @@ import {
   type Blueprint,
   CronError,
   type CronService,
+  momentsText,
   type Proposal,
   type Zone,
   zoneOf,
@@ -27,10 +28,11 @@ import {
 } from "../cron/render.ts";
 import { type CronWords, cronWordsOf } from "../cron/words.ts";
 import { HOME_LOCK, isHeld } from "../daemon/lock.ts";
-import { UsageError } from "../errors.ts";
+import { PersonNeeded, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { calendarOf } from "../gateway/calendar.ts";
 import { languageOf } from "../history/language.ts";
+import { hasPerson } from "../io.ts";
 import type { KernelDoor } from "../kernel.ts";
 
 const NAME_HELP = "  --name NAME     the name of the job, one line; it is the text when left out";
@@ -47,7 +49,10 @@ that the store has live: they are no job until you make one with: cron add.
   cron history JOB                                      the runs of a job, newest first`,
   async run({ io, output, kernel }: Invocation): Promise<ExitCode> {
     const words = cronWordsOf(languageOf(io.env));
-    const lines = await serviceOf(kernel).then((service) => service.list());
+    // One list for a person speaks one language. For a program each job goes on to speak its own.
+    const lines = await serviceOf(kernel).then((service) =>
+      service.list(output.form === "human" ? languageOf(io.env) : undefined),
+    );
     output.result(lines, () => listText(lines, words));
     return EXIT.success;
   },
@@ -64,14 +69,16 @@ export const cronAdd: Command = {
     yes: { type: "boolean" },
   },
   summary: 'make a job from words such as "every Monday at 9", after a yes',
-  help: `WHEN is the schedule in words, in Greek or in English, for example "κάθε Δευτέρα στις 9" or "every day at 8".
+  help: `WHEN is the schedule in words, in Greek or in English, for example "κάθε Δευτέρα στις 9" or "every day at 8", the five fields of
+cron ("0 9 * * 1-5"), or the name of an event: "when calendar_changed happens". A webhook brings an event: gateway hook.
   --does TEXT     what the job says when it runs. It is sent as it is, and no model runs
 ${NAME_HELP}
   --tz ZONE       the time zone of the schedule (this computer's, when left out)
   --channel ID    the channel that gets the words of the job
   --yes           save without asking: the yes is given already`,
   async run({ given, io, output, kernel }: Invocation): Promise<ExitCode> {
-    const words = cronWordsOf(languageOf(io.env));
+    const language = languageOf(io.env);
+    const words = cronWordsOf(language);
     const [when = ""] = given.places;
     if (when.trim() === "") throw new UsageError(words.needsWhen);
     const does = textOf(given, "does");
@@ -85,8 +92,9 @@ ${NAME_HELP}
       delivery_channel: textOf(given, "channel") ?? null,
     });
     // The proposal is shown first, also with --yes: what the yes lets through is then what the person saw.
-    io.stderr.write(`${proposalText(proposal, words)}\n`);
+    io.stderr.write(`${proposalText(proposal, words, language)}\n`);
     if (given.options.yes !== true) {
+      if (!hasPerson(io)) throw new PersonNeeded(words.nobody);
       if (!(await askYes(io, words.question, words.unchanged))) {
         output.result({ saved: false, job: null }, () => words.unchanged);
         return EXIT.success;
@@ -96,7 +104,7 @@ ${NAME_HELP}
     output.result(
       job,
       () =>
-        `${words.saved(oneLine(job.name, NAME_LETTERS))}, ${words.next}: ${proposal.next[0] ?? words.noNext}`,
+        `${words.saved(oneLine(job.name, NAME_LETTERS))}, ${words.next}: ${momentsText(proposal.job.trigger, proposal.next.slice(0, 1), language)}`,
     );
     return EXIT.success;
   },
@@ -131,7 +139,10 @@ export const cronPause: Command = {
     const words = cronWordsOf(languageOf(io.env));
     const service = await serviceOf(kernel);
     const job_id = await jobIdOf(service, given.places, "pause", words);
-    const job = await service.pause(job_id);
+    // Through the owner's door, because the kernel keeps who has paused a job, and here it is the person.
+    const job = await calendarOf(await kernel.owner(), kernel.appHome).then((owner) =>
+      owner.pause(job_id),
+    );
     output.result(job, () => words.paused(job?.name ?? job_id));
     return EXIT.success;
   },

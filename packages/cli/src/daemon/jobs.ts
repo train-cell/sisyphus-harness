@@ -12,6 +12,9 @@ import {
   SystemClock,
   Worktrees,
 } from "@harness/cron";
+import { isCommandRun } from "@harness/runtime";
+import { waitsForMemory } from "../team/in-memory.ts";
+import { saidByCommand } from "../work/job-command.ts";
 import { lastWords } from "../work/last-words.ts";
 import { PROGRAM } from "./spawn.ts";
 
@@ -75,7 +78,9 @@ export function startJobs(
     }),
     worktrees: new Worktrees(jobFolders(appHome)),
     room: () => reasonsToWait(link.call),
-    answerOf: (run) => lastWords(link, run),
+    roomOfModel: (profile) => waitsForMemory(appHome, profile),
+    answerOf: (run) =>
+      isCommandRun(run.contract) ? saidByCommand(link, run) : lastWords(link, run),
     onNotice: (notice) => {
       const line = lineOf(notice);
       if (line !== null) say(line);

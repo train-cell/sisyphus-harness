@@ -3,7 +3,7 @@ import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SeenDesk } from "../../src/tui/desk.ts";
 import { Plain } from "../../src/tui/plain.ts";
-import type { Shown } from "../../src/tui/question.ts";
+import type { Said, Shown } from "../../src/tui/question.ts";
 import { View } from "../../src/tui/view.ts";
 import { receipt, told, usage } from "./support/events.ts";
 import { facts, quiet } from "./support/facts.ts";
@@ -32,9 +32,12 @@ function opened() {
       isBackground: false,
     },
     submit: async (words: string) => void said.push(`submit ${words}`),
+    answerAsked: async (words: string | null) => said.push(`answers ${words}`) > 0,
     queue: async (words: string) => void said.push(`queue ${words}`),
     stop: () => (desk.task === null ? "nothing" : (stops.shift() ?? "leave")),
     completions: async () => [],
+    typed: async () => [],
+    dropGuess: () => undefined,
   };
   const plain = new Plain({
     stdin,
@@ -115,6 +118,43 @@ describe("the plain interface", () => {
     at.plain.changed();
     await settle();
     expect(at.text()).toContain("now: nothing works");
+  });
+
+  it("sends a command of the person to the desk, says its lines as they come, and once how it ended", async () => {
+    const at = opened();
+    await settle();
+    at.type("! pnpm test\n");
+    await settle();
+    expect(at.said).toEqual(["submit ! pnpm test"]);
+    const from = at.text().length;
+    const said = () => at.text().slice(from);
+    const printed = at.view.printing();
+    printed.lines("ένα\tδύο\n");
+    await settle();
+    expect(said()).toBe("  ένα  δύο\n");
+    printed.lines("τρία\n");
+    await settle();
+    printed.lines("τέσσερα");
+    printed.ends("[exit 1, 2.0 s]", "bad");
+    await settle();
+    at.view.note("και μετά");
+    await settle();
+    expect(said()).toBe("  ένα  δύο\n  τρία\n  τέσσερα\nfailed: [exit 1, 2.0 s]\nκαι μετά\n");
+  });
+
+  it("keeps the end of a very long output, and says how much is only in the record", async () => {
+    const at = opened();
+    await settle();
+    const from = at.text().length;
+    const printed = at.view.printing();
+    for (let line = 1; line <= 9_000; line += 1) printed.lines(`line ${line} of it\n`);
+    printed.ends("[exit 0, 9.0 s]", "good");
+    await settle();
+    const lines = at.text().slice(from).trimEnd().split("\n");
+    expect(lines[0]).toMatch(/^ {2}⋯ [\d,]+ letters before this are in the record only$/);
+    expect(lines[1]).toMatch(/^ {2}line \d+ of it$/);
+    expect(lines.slice(-2)).toEqual(["  line 9000 of it", "done: [exit 0, 9.0 s]"]);
+    expect(lines.length).toBeLessThan(5_000);
   });
 
   it("says each thing once and with a word: text in whole lines, calls, checks, the result", async () => {
@@ -233,7 +273,7 @@ describe("the plain interface", () => {
 
 describe("a question in the plain interface", () => {
   const ask = (at: ReturnType<typeof opened>, shown = question(), signal?: AbortSignal) => {
-    const answers: (boolean | null)[] = [];
+    const answers: Said[] = [];
     void at.plain
       .ask(shown, signal ?? new AbortController().signal)
       .then((yes) => answers.push(yes));
@@ -267,6 +307,22 @@ describe("a question in the plain interface", () => {
     at.type("όχι\n");
     await settle();
     expect(answers).toEqual([false]);
+  });
+
+  it.each(["always", "πάντα", "ΠΑΝΤΑ"])("takes %s only where that is an answer", async (word) => {
+    const at = opened();
+    const answers = ask(at, question({ always: true }));
+    await settle(1_500);
+    expect(at.text()).toContain("Type yes, no, always or closer");
+    at.type(`${word}\n`);
+    await settle();
+    expect(answers).toEqual(["always"]);
+    const other = ask(at);
+    await settle(1_500);
+    at.type(`${word}\n`);
+    await settle();
+    expect(other).toEqual([]);
+    expect(at.said).toEqual([`submit ${word}`]);
   });
 
   it.each(["όχι", "ΌΧΙ", "οχι"])(
@@ -312,6 +368,34 @@ describe("a question in the plain interface", () => {
     expect(at.text()).toContain("The question is over");
   });
 
+  // Both ask for the word yes, and one of them allows a command.
+  it.each(["before", "after"])(
+    "takes no yes that was meant for the words of a recording, heard %s the question",
+    async (when) => {
+      const at = opened();
+      if (when === "before") at.plain.takeWords("Τι έχει το a.txt;");
+      const answers = ask(at);
+      await settle(1_500);
+      if (when === "after") at.plain.takeWords("Τι έχει το a.txt;");
+      await settle(1_500);
+      expect(at.text().includes("Type yes and Enter to send it")).toBe(when === "before");
+      // Whatever is asked for last is what a yes would do.
+      expect(at.text().trimEnd().split("\n").at(-1)).toContain("Type yes, no or closer");
+      at.type("yes\n");
+      await settle();
+      expect([answers, at.said]).toEqual([[], []]);
+      expect(at.text()).toContain("answer once more");
+      at.type("no\n");
+      await settle();
+      expect([answers, at.said]).toEqual([[false], []]);
+      // The words were not lost meanwhile, and now the yes is for them.
+      expect(at.text().trimEnd().split("\n").at(-1)).toContain("Type yes and Enter to send it");
+      at.type("yes\n");
+      await settle();
+      expect([answers, at.said]).toEqual([[false], ["submit Τι έχει το a.txt;"]]);
+    },
+  );
+
   it("shows the lines that a file would get", async () => {
     const at = opened();
     const lines = [{ sign: "+" as const, old: null, now: 1, text: "νέα γραμμή" }];
@@ -321,5 +405,94 @@ describe("a question in the plain interface", () => {
     );
     await settle();
     expect(at.text()).toContain("1 + νέα γραμμή");
+  });
+});
+
+describe("a question of the model", () => {
+  const asks = { phase: "asks", question: "Ποια\u202e βάση;", choices: ["SQLite", "PostgreSQL"] };
+  const asked = async () => {
+    const at = opened();
+    at.desk.task = HERE;
+    at.view.begins({ runId: "run-1", goal: "Διάλεξε", contextWindow: null });
+    at.view.show(told()("status", asks));
+    await settle();
+    return at;
+  };
+
+  it("is said once with the number of each choice, and a number is the words of its choice", async () => {
+    const at = await asked();
+    at.plain.changed();
+    await settle();
+    const lines = at.text().split("\n");
+    expect(lines.filter((line) => line.startsWith("Question of the model: "))).toHaveLength(1);
+    expect(at.text()).not.toContain("\u202e");
+    expect(at.text()).toContain(
+      "choice 1: SQLite\nchoice 2: PostgreSQL\nType a number or your own",
+    );
+    at.type("2\n");
+    await settle();
+    // Answered once: the next line is a message like any other.
+    at.type("και γρήγορα\n");
+    await settle();
+    expect(at.said).toEqual(["answers PostgreSQL", "submit και γρήγορα"]);
+  });
+
+  it.each([
+    ["own words", "Όποια θες", "answers Όποια θες"],
+    ["the word none", "none", "answers null"],
+    ["the Greek word", "καμία", "answers null"],
+    ["a number that is no choice", "7", "answers 7"],
+    ["a command stays one", "/status", "submit /status"],
+  ])("takes %s", async (_name, typed, said) => {
+    const at = await asked();
+    at.type(`${typed}\n`);
+    await settle();
+    expect(at.said).toEqual([said]);
+  });
+
+  it("takes the next words as the answer when the first ones did not arrive", async () => {
+    const at = await asked();
+    const { answerAsked } = at.desk;
+    // stands in: a kernel that does not answer in this moment, so the words do not arrive.
+    at.desk.answerAsked = async () => false;
+    at.type("1\n");
+    await settle();
+    at.desk.answerAsked = answerAsked;
+    at.type("2\n");
+    await settle();
+    expect(at.said).toEqual(["answers PostgreSQL"]);
+  });
+
+  it("is over when the record says so, before the result of its call", async () => {
+    const at = await asked();
+    at.view.show(told()("status", { phase: "asks_over", answer: "answered" }));
+    at.type("2\n");
+    await settle();
+    expect(at.said).toEqual(["submit 2"]);
+  });
+
+  it("says the lines of a helper with its name before them, beside those of the task, until the person looks back", async () => {
+    const at = opened();
+    await settle();
+    const before = at.text();
+    const [task, helper] = [told(), told()];
+    at.view.begins({ runId: "run-1", goal: null, contextWindow: null });
+    const inside = new View();
+    inside.onChange = () => at.view.onChange();
+    inside.begins({ runId: "run-2", goal: "Τι γράφει το a.txt;", contextWindow: null });
+    at.view.looksInto({ name: "helper 1", view: inside });
+    inside.show(helper("token_delta", { text: "Γράφει ένα\n" }));
+    at.view.show(task("token_delta", { text: "Συνεχίζω\n" }));
+    await settle();
+    at.plain.changed();
+    await settle();
+    at.view.looksInto(null);
+    inside.show(helper("token_delta", { text: "Κι άλλο\n" }));
+    await settle();
+    expect(at.text().slice(before.length).trimEnd().split("\n")).toEqual([
+      "agent: Συνεχίζω",
+      "helper 1: you: Τι γράφει το a.txt;",
+      "helper 1: agent: Γράφει ένα",
+    ]);
   });
 });

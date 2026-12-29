@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Cleaner } from "../src/clean.ts";
 import { Commands } from "../src/commands.ts";
 import { ApiError } from "../src/errors.ts";
+import { InTurn } from "../src/in-turn.ts";
 import { Limits } from "../src/limits.ts";
 import { Metrics } from "../src/metrics.ts";
 import { Pairings } from "../src/pairing.ts";
@@ -95,6 +96,7 @@ describe("a route that gives an answer of its own", () => {
       const server: Server = {
         ...{
           ports: { ...NO_PORTS, hasHome: false },
+          homeOrigin: () => null,
           system: null,
           cleaner: new Cleaner(null),
           now,
@@ -102,6 +104,7 @@ describe("a route that gives an answer of its own", () => {
         ...{
           sessions,
           commands: new Commands(),
+          awayTurns: new InTurn(),
           places: new Places(),
           pairings: new Pairings(now),
         },

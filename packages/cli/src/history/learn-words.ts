@@ -1,5 +1,5 @@
 /** What the learner says to a person, in both languages: a part of the table in `words.ts`, with the same rule of one line of 80 columns. */
-import { BRAND } from "@harness/protocol";
+import { BRAND } from "@harness/protocol/brand";
 
 const run = BRAND.command;
 
@@ -48,6 +48,8 @@ export const LEARN_EN = {
   counts: "This is what counts with your yes, letter by letter:",
   goes: "And this goes away:",
   stillWaits: "It still waits. To refuse it for good:",
+  waitsForRoom: (why: string) => `Waiting: ${why}. Ctrl-C stops only the waiting.`,
+  noRoom: (why: string) => `No room now: ${why}. The lesson waits: say the same later.`,
   skillFirst: "A skill has to be compared on other tasks first. To hand it over:",
   firstOn: "Learning is off now, and a yes counts only while it is on. First:",
   byHand: "You have changed this text by hand, so it stays as you wrote it.",
@@ -60,6 +62,9 @@ export const LEARN_EN = {
   noProposal: "The proposal could not be made, and nothing has changed.",
   atTerminal: "A yes to a lesson is said at a terminal, where you see what changes.",
   first: "Another text of this lesson comes first, and you have not read it yet:",
+  waiting: (count: number) =>
+    count === 1 ? "1 lesson waits for your yes:" : `${count} lessons wait for your yes:`,
+  notProposed: "Learned, and not proposed yet:",
   which: "Its two words stand below the proposal: /learn yes ARTIFACT DIGEST",
 };
 
@@ -108,6 +113,8 @@ export const LEARN_EL: LearnWords = {
   counts: "Με το ναι σου ισχύει αυτό, γράμμα προς γράμμα:",
   goes: "Και φεύγει αυτό:",
   stillWaits: "Περιμένει ακόμη. Για να απορριφθεί οριστικά:",
+  waitsForRoom: (why) => `Περιμένω: ${why}. Το Ctrl-C σταματά μόνο την αναμονή.`,
+  noRoom: (why) => `Δεν χωρά τώρα: ${why}. Το μάθημα περιμένει: πες το ίδιο αργότερα.`,
   skillFirst: "Ένα skill πρέπει πρώτα να συγκριθεί σε άλλες εργασίες. Για να παραδοθεί:",
   firstOn: "Η μάθηση είναι τώρα κλειστή, και το ναι ισχύει μόνο όταν είναι ανοιχτή. Πρώτα:",
   byHand: "Έχεις αλλάξει αυτό το κείμενο με το χέρι, οπότε μένει όπως το έγραψες.",
@@ -120,5 +127,8 @@ export const LEARN_EL: LearnWords = {
   noProposal: "Η πρόταση δεν έγινε, και δεν άλλαξε τίποτα.",
   atTerminal: "Το ναι για ένα μάθημα λέγεται σε τερματικό, όπου βλέπεις τι αλλάζει.",
   first: "Προηγείται άλλο κείμενο αυτού του μαθήματος, που δεν το έχεις διαβάσει:",
+  waiting: (count) =>
+    count === 1 ? "1 μάθημα περιμένει το ναι σου:" : `${count} μαθήματα περιμένουν το ναι σου:`,
+  notProposed: "Έχουν μαθευτεί και δεν έχουν προταθεί ακόμη:",
   which: "Οι δύο λέξεις του είναι κάτω από την πρόταση: /learn yes ARTIFACT DIGEST",
 };

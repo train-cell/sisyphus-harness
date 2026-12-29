@@ -15,16 +15,21 @@ import { LinedText } from "../preview/lined-text.tsx";
 import { usePreviewWords } from "../preview/words.ts";
 import { useFormat } from "../ui/format.ts";
 import { Icon, type Sign } from "../ui/icons.tsx";
+import { useLayout } from "../ui/layout.ts";
 import { Redacted } from "../ui/loaded.tsx";
 import { Button, State, TONES, type Tone } from "../ui/parts.tsx";
 import { Prose } from "../ui/safe-text.tsx";
 import { oneLine } from "../ui/text.ts";
 import { useWords } from "../words/index.ts";
+import { AsksLine } from "./asks.tsx";
 import { type Followed, useContent, wordsIn } from "./data.ts";
 import { Output } from "./output.tsx";
 import { yoursOf } from "./proof.ts";
+import { InSession, ReplyButton } from "./replying.tsx";
 import { sayingOf } from "./saying.ts";
-import type { Call, Checked, Item } from "./timeline.ts";
+import { Speak } from "./speak.tsx";
+import { alongIn } from "./staying.ts";
+import type { Call, Checked, Item, Remark } from "./timeline.ts";
 
 /** So many entries come at once, when somebody asks for more of them. */
 const PART = 300;
@@ -129,28 +134,31 @@ export function Activity({
           {words.activity.earlier(start)}
         </Button>
       )}
-      <ol className="space-y-4">
-        {start === 0 && (
-          <Entry sign="person" name={words.activity.goal}>
-            <Prose text={run.contract.goal} most={12} />
-          </Entry>
-        )}
-        {shown.map((item) =>
-          item.kind === "check" && yours.has(item.name) ? (
-            <Entry key={item.id} sign="ask">
-              <p className="text-secondary">{words.checks.yours}</p>
+      <InSession value={run.session_id}>
+        <ol className="space-y-4">
+          {start === 0 && (
+            <Entry sign="person" name={words.activity.goal}>
+              <Prose text={run.contract.goal} most={12} />
             </Entry>
-          ) : (
-            <ActivityLine
-              key={item.id}
-              item={item}
-              runId={run.run_id}
-              isHere={item.kind === "asked" && item.approval !== null && isAsked(item.approval)}
-              onAgain={readAgain}
-            />
-          ),
-        )}
-      </ol>
+          )}
+          {shown.map((item) =>
+            item.kind === "check" && yours.has(item.name) ? (
+              <Entry key={item.id} sign="ask">
+                <p className="text-secondary">{words.checks.yours}</p>
+              </Entry>
+            ) : (
+              <ActivityLine
+                key={item.id}
+                item={item}
+                runId={run.run_id}
+                isHere={item.kind === "asked" && item.approval !== null && isAsked(item.approval)}
+                sessionId={run.receipt === undefined ? run.session_id : null}
+                onAgain={readAgain}
+              />
+            ),
+          )}
+        </ol>
+      </InSession>
       {items.length === 0 && <p className="mt-4 text-secondary">{words.activity.empty}</p>}
       <div className="sticky bottom-0 mt-4 flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 border-t border-subtle bg-canvas py-2 text-sm">
         <p className="flex-1 basis-40 text-secondary">
@@ -205,6 +213,8 @@ interface LineProps {
   readonly item: Item;
   readonly runId: string;
   readonly isHere: boolean;
+  /** Where a message for the run goes. Null when it reads none any more. */
+  readonly sessionId?: string | null;
   readonly onAgain: () => void;
 }
 
@@ -213,6 +223,7 @@ export const ActivityLine = memo(function ActivityLine({
   item,
   runId,
   isHere,
+  sessionId = null,
   onAgain,
 }: LineProps) {
   const words = useWords();
@@ -244,10 +255,19 @@ export const ActivityLine = memo(function ActivityLine({
         <Entry sign="ask" tone="warn" name={words.asked}>
           <p className="font-mono text-sm whitespace-pre-wrap">{item.summary}</p>
           {item.approval === null ? (
-            <p className="mt-1 text-sm text-secondary">{words.askedElsewhere}</p>
+            // Without a conversation the run is over, and nobody can answer it any more.
+            <p className="mt-1 text-sm text-secondary">
+              {sessionId === null ? words.askedOver : words.askedElsewhere}
+            </p>
           ) : (
             isHere && <p className="mt-1 text-sm text-secondary">{words.askedHere}</p>
           )}
+        </Entry>
+      );
+    case "asks":
+      return (
+        <Entry sign="ask" tone={item.isOpen ? "warn" : "quiet"} name={words.say.modelAsks}>
+          <AsksLine item={item} sessionId={sessionId} />
         </Entry>
       );
     case "gap":
@@ -262,19 +282,41 @@ export const ActivityLine = memo(function ActivityLine({
         </Entry>
       );
     case "remark":
-      return (
-        <Entry
-          sign={item.remark === "error" ? "cross" : "warn"}
-          tone={item.remark === "error" ? "bad" : item.remark === "resumed" ? "quiet" : "warn"}
-        >
-          <p>{words.remarks[item.remark]}</p>
-          {item.detail !== "" && <p className="text-sm text-secondary">{item.detail}</p>}
-        </Entry>
-      );
+      return <RemarkLine item={item} />;
   }
 });
 
-/** What the agent has said, for example its plan. A person can comment on any line of it, as on a line of a file. */
+const REMARKS: Partial<Record<Remark, readonly [Sign, Tone]>> = {
+  error: ["cross", "bad"],
+  resumed: ["warn", "quiet"],
+  attached: ["files", "quiet"],
+  waits: ["clock", "warn"],
+  queues: ["clock", "quiet"],
+  holds_back: ["clock", "quiet"],
+  puts_out: ["warn", "quiet"],
+  loaded_unknown: ["warn", "quiet"],
+};
+
+function RemarkLine({ item }: { item: Extract<Item, { kind: "remark" }> }) {
+  const words = useWords();
+  const format = useFormat();
+  const language = useLayout((layout) => layout.language);
+  const detail = alongIn(language, item.remark, item.detail);
+  const [sign, tone] = REMARKS[item.remark] ?? ["warn", "warn"];
+  return (
+    <Entry sign={sign} tone={tone}>
+      <p>{words.remarks[item.remark]}</p>
+      {detail !== "" && <p className="text-sm wrap-anywhere text-secondary">{detail}</p>}
+      {item.until !== undefined && (
+        <p className="text-sm text-secondary">
+          <time dateTime={item.until}>{format.time(item.until)}</time>
+        </p>
+      )}
+    </Entry>
+  );
+}
+
+/** What the agent has said, for example its plan. A person can comment on any line of it, as on a line of a file, and hear it. */
 function Said({ id, text }: { id: string; text: string }) {
   const words = usePreviewWords();
   const [isLined, setLined] = useState(false);
@@ -291,15 +333,13 @@ function Said({ id, text }: { id: string; text: string }) {
       ) : (
         <Prose text={text} most={200} />
       )}
-      <Button
-        isSmall
-        look="quiet"
-        className="-ms-2.5 mt-1"
-        aria-expanded={isLined}
-        onClick={() => setLined(!isLined)}
-      >
-        {isLined ? words.asText : words.byLine}
-      </Button>
+      <div className="-ms-2.5 mt-1 flex flex-wrap items-center gap-x-2">
+        <Button isSmall look="quiet" aria-expanded={isLined} onClick={() => setLined(!isLined)}>
+          {isLined ? words.asText : words.byLine}
+        </Button>
+        <Speak text={text} />
+        <ReplyButton text={text} />
+      </div>
     </>
   );
 }

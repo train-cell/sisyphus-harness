@@ -4,7 +4,8 @@ use crate::language::Language;
 use crate::refusal::{Reason, words};
 use harness_protocol::brand::NAME;
 
-/// Only the web view of this window knows these addresses. No other program can call them, because nothing is registered with the system.
+/// Only the web view of this window knows these addresses. No other program can call them, because this scheme is
+/// not registered with the system. The one that is (`link.rs`) shows a conversation and nothing else.
 pub const SCHEME: &str = "shell";
 pub const PAGE: &str = "shell://localhost/";
 pub const AGAIN: &str = "shell://localhost/again";

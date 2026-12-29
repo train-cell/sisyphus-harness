@@ -3,6 +3,8 @@
  * program that keeps a computer awake unless it is told one, so nothing here keeps the computer of whoever runs the tests awake, and the page
  * has to say so.
  */
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { SiteDaemon } from "@harness/bff/wire";
 import type { Page } from "@playwright/test";
 import { submit } from "../../../packages/runtime/test/support/kernel-run.ts";
@@ -116,6 +118,11 @@ test.describe("away mode", () => {
     const saved = await shop.cli([...add, "--tz", "Europe/Athens", "--yes", "--json"]);
     const { job_id } = saved.json() as { job_id: string };
     await shop.scene([says(text("Εντάξει."))]);
+    const command = ["cron", "command", "κάθε μέρα στις 7", "--name", "Δες", "--", "git status"];
+    const yes = { isTerminal: true, replies: [["Save this job?", "y"]] } as const;
+    expect((await shop.cli(command, yes)).exit).toBe(0);
+    const { items } = await system.call("cron.list", { limit: 10 });
+    const looks = items.find(({ name }) => name === "Δες")?.job_id ?? "";
     const project = { project_id: "demo", root: shop.root, display_name: "Έργο" };
     const wish = { project, mode: "ask", tool_classes: ["shell"] } as const;
     const { grant } = await submit(system, "run-asks", { ...wish, tool_classes: ["shell"] });
@@ -138,11 +145,13 @@ test.describe("away mode", () => {
 
     try {
       expect((await shop.cli(["daemon", "start"])).exit).toBe(0);
-      expect((await shop.cli(["cron", "run", job_id])).exit).toBe(0);
-      // The run that asks is the person's, and it goes first.
+      expect((await shop.cli(["cron", "run", looks])).exit).toBe(0);
+      // The run that asks is the person's, and it goes first. Only a reminder, which starts no program, goes out beside it.
       await page.reload();
       await expect(program.getByText("It waits: a run of yours is at work")).toBeVisible();
       await isAccessible(page);
+      expect((await shop.cli(["cron", "pause", looks])).exit).toBe(0);
+      expect((await shop.cli(["cron", "run", job_id])).exit).toBe(0);
       expect((await shop.cli(["cancel", "run-asks"])).exit).toBe(0);
       await expect
         .poll(async () => (await system.call("cron.history", { job_id, limit: 1 }))[0]?.status)
@@ -168,9 +177,75 @@ test.describe("away mode", () => {
         scheduler: { last: { job_id, run_path: null }, next: { job_id } },
         waiting: { count: 0 },
       });
+      // The job has no channel, so the first page says its words, on a narrow window too.
+      await page.goto(`${new URL(web.url).origin}/`);
+      const reminders = page.getByRole("region", { name: "Υπενθυμίσεις" });
+      await expect(reminders.getByText("Πάρε τα χάπια", { exact: true })).toBeVisible();
+      await isAccessible(page);
+      await fitsIn(page);
+      await picture(page, "start-reminder-greek-narrow", true);
     } finally {
       await shop.cli(["daemon", "stop"]);
     }
+  });
+
+  test("shows what the harness tried for itself at night: one sentence, and each step with its time, its tokens and its end", async ({
+    page,
+    context,
+  }) => {
+    // stands in: the engine, which needs hours for such a night. It is the file that it writes (`python/harness_evolve/night/book.py`).
+    const step = { began_utc: "2026-12-27T01:00:00.000Z", cost_usd: 0, why: null };
+    const part = "context.for-local-small";
+    const night = {
+      ...{ format: "night/1", night: "2026-12-27", began_utc: step.began_utc },
+      ...{ ended_utc: "2026-12-27T04:00:00.000Z", code: "rejected" },
+      said: {
+        en: `A change of ${part} was tried and refused: 129 attempts.`,
+        el: `Μια αλλαγή στο ${part} δοκιμάστηκε και απορρίφθηκε: 129 δοκιμές.`,
+      },
+      steps: [
+        {
+          ...{ ...step, what: "reproduce", about: "case-1", result: "shown" },
+          ...{ seconds: 61, tokens: 2_640 },
+        },
+        {
+          ...{ ...step, what: "prove", about: "cand-1", artifact_id: part, result: "reject" },
+          ...{ why: "REJECT_NOT_FIXED", seconds: 7_260, tokens: 412_800, attempts: 129 },
+          ...{ model: "here/small", critic: "here/small", critic_is_another: false },
+        },
+      ],
+    };
+    const folder = join(stage.shop.at.home, "evals", "nights");
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    writeFileSync(join(folder, "2026-12-27.json"), JSON.stringify(night));
+
+    await prefers(context, { language: "en" });
+    await open(page);
+    const program = page.getByRole("region", { name: "What works without you" });
+    await expect(program.getByText(night.said.en)).toBeVisible();
+    await expect(
+      program.getByText(/^Showed the weakness again \(case-1\): it is there · /),
+    ).toContainText("2,640 tokens");
+    const proof = program.getByText(
+      /^Proof \(context\.for-local-small\): refused, REJECT_NOT_FIXED/,
+    );
+    await expect(proof).toContainText("129 attempts");
+    await expect(proof).toContainText("judged by the same model");
+    // A model on this computer has cost no money, and that is not worth a word.
+    await expect(proof).not.toContainText("$");
+    await isAccessible(page);
+
+    await prefers(context, { language: "el", theme: "dark" });
+    await page.reload();
+    const greek = page.getByRole("region", { name: "Τι δουλεύει χωρίς εσένα" });
+    await expect(greek.getByText(night.said.el)).toBeVisible();
+    await expect(
+      greek.getByText(/^Απόδειξη \(context\.for-local-small\): απορρίφθηκε/),
+    ).toBeVisible();
+    await isAccessible(page);
+    await page.setViewportSize({ width: 320, height: 700 });
+    await fitsIn(page);
+    await picture(page, "away-night-greek-narrow", true);
   });
 
   test("a refusal of the kernel is said, and nothing is shown as done", async ({

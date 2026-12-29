@@ -13,6 +13,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterable
@@ -33,7 +34,9 @@ RUST, SCRIPT, PYTHON = "rust", "typescript", "python"
 TEST_FILES = {
     RUST: re.compile(r"(?:crates|apps/[^/]+)/[^/]+/tests/[^/]+\.rs"),
     SCRIPT: re.compile(r"(?:packages|apps)/.*\.(?:test|spec)\.[cm]?[jt]sx?"),
-    PYTHON: re.compile(r"(?:python|scripts)/(?:.*/)?(?:test_[^/]*|[^/]*_test)\.py"),
+    PYTHON: re.compile(
+        r"(?:python|scripts|docs/guides/check|packaging)/(?:.*/)?(?:test_[^/]*|[^/]*_test)\.py"
+    ),
 }
 
 
@@ -42,6 +45,7 @@ TEST_FILES = {
 PYTHON_FILE_LIMIT_S = 3600
 # How long each of them took last time. Only their order hangs on it.
 PYTHON_TIMES = "python-times.json"
+GUIDES_CHECK = Path("docs/guides/check/run.py")
 # The program, the path of its main source file and the folder of its package.
 RustProgram = tuple[Path, str, Path]
 
@@ -209,8 +213,14 @@ def step_lint_python(context: Context) -> Outcome:
     return command(context, "lint-python", tool("ruff", "check", "."))
 
 
+def python_type_commands() -> list[list[str]]:
+    # The files of the release are no package: they run from their own folder, with its own path.
+    release = tool("mypy", "--config-file", "packaging/mypy.ini", "packaging")
+    return [tool("mypy", "python", "scripts", "docs/guides/check"), release]
+
+
 def step_types_python(context: Context) -> Outcome:
-    return command(context, "types-python", tool("mypy", "python", "scripts"))
+    return in_order(context, "types-python", *python_type_commands())
 
 
 def step_types_typescript(context: Context) -> Outcome:
@@ -569,6 +579,8 @@ def run_alone(context: Context, step: str, name: str) -> FileRun:
         return rust_file(context.log_dir / f"{log}.log", programs[0])
     if step == "test-typescript":
         return typescript_file(context, name, log)
+    if step == "test-browser":
+        return browser_file(context, name, log)
     report = context.log_dir / "pytest-again.json"
     for old in (report, report.with_suffix(".hang")):
         old.unlink(missing_ok=True)
@@ -580,21 +592,67 @@ def step_test_docs_rust(context: Context) -> Outcome:
     return cargo(context, "test-rust-docs", args)
 
 
+BROWSER_TESTS = "apps/web/e2e"
+
+
 def step_test_browser(context: Context) -> Outcome:
     report = context.log_dir / "playwright.json"
+    outcome = playwright(context, "test-browser", report)
+    ran = {name.split("::", 1)[0] for name in outcome.tests}
+    left_out = [
+        name
+        for name in tracked_and_new_files(context.root)
+        if name.startswith(f"{BROWSER_TESTS}/") and TEST_FILES[SCRIPT].fullmatch(name)
+        # A file below `fixtures` is the input of a test.
+        if "/fixtures/" not in name and name not in ran
+    ]
+    # 1 is also the word of Playwright for much that is no failed test.
+    if outcome.exit_code == 1 and outcome.tests and not left_out:
+        if collect.only_tests_failed(report):
+            outcome.failed_files = files_with_a_failure(outcome.tests)
+    # A file can ask for more tries by itself, and then Playwright ends with 0 all the same.
+    red = [name for name, state in outcome.tests.items() if state == collect.FAILED]
+    if outcome.status == PASSED and red:
+        return Outcome(FAILED, f"tests that did not simply pass: {', '.join(red)}", outcome.tests)
+    return judged(outcome, left_out)
+
+
+def playwright(context: Context, log: str, report: Path, *more: str) -> Outcome:
     report.unlink(missing_ok=True)
     os.environ["PLAYWRIGHT_JSON_OUTPUT_FILE"] = str(report)
-    playwright = [node_bin(context, "playwright"), "test", "--reporter=json"]
     config = str(context.root / "apps" / "web" / "playwright.config.ts")
-    outcome = command(context, "test-browser", [*playwright, "-c", config])
+    # What a test compares with is in the repository. Else the first run writes it, and the second
+    # look finds its own words.
+    how = ["--reporter=json", "--update-snapshots=none", "-c", config]
+    args = [node_bin(context, "playwright"), "test", *how, *more]
+    outcome = command(context, log, args)
     if report.is_file():
-        outcome.tests = collect.playwright_results(context.root, report, "apps/web/e2e")
-    return judged(outcome, [])
+        outcome.tests = collect.playwright_results(report, BROWSER_TESTS)
+    return outcome
+
+
+def browser_file(context: Context, name: str, log: str) -> FileRun:
+    # Playwright empties its folder first, and the pictures of the first run are to stay.
+    kept = str(context.log_dir / "playwright-again")
+    # It takes a pattern for the whole path, and other names may have this one in them.
+    only = f"^{re.escape(str(context.root.resolve() / name))}$"
+    report = context.log_dir / "playwright-again.json"
+    outcome = playwright(context, log, report, "--output", kept, only)
+    return FileRun(name, outcome.tests, None if outcome.status == PASSED else name)
 
 
 def step_demo(context: Context) -> Outcome:
     script = context.root / "scripts" / "demo.sh"
     return command(context, "demo", ["bash", str(script), "--blocked-network"])
+
+
+def step_docs(context: Context) -> Outcome:
+    """Runs the commands of the guides and of the README, and follows their links. No command of a
+    guide needs a network, so on a Mac none is there; elsewhere nothing closes it for a command."""
+    guides = tool("python", str(GUIDES_CHECK), "--root", ".")
+    is_closed = os.environ.get("HARNESS_NO_NETWORK") == "1"
+    wall = [] if is_closed or sys.platform != "darwin" else ["bash", "scripts/no-network.sh"]
+    return command(context, "docs", [*wall, *guides])
 
 
 def arrives_with(chunk: str, path: str, what: str) -> Callable[[Context], str | None]:
@@ -667,5 +725,12 @@ STEPS = (
         needs=("build-rust",),
         full_only=True,
         applies=arrives_with("M0.3", "scripts/demo.sh", "demo"),
+    ),
+    Step(
+        "docs",
+        step_docs,
+        needs=("build-rust",),
+        full_only=True,
+        applies=arrives_with("M8.3", str(GUIDES_CHECK), "check of the guides"),
     ),
 )

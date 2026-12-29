@@ -7,11 +7,13 @@ import { HOOKS_FLAG } from "@harness/hooks";
 import { ORCHESTRATION_FLAGS, REVIEW_FLAG } from "@harness/orchestrator";
 import type { ContractTypes, KernelClient } from "@harness/protocol";
 import { RECIPES_FLAG } from "@harness/router";
-import { RUNTIME_FLAGS } from "@harness/runtime";
+import { RECORD_FLAG, RUNTIME_FLAGS } from "@harness/runtime";
 import { OWN_TOOL_FLAGS, TOOL_FLAGS } from "@harness/tools";
-import { NIGHT_HOUR, NIGHT_MINUTES } from "../daemon/night-settings.ts";
+import { NIGHT_DOLLARS, NIGHT_HOUR, NIGHT_MINUTES } from "../daemon/night-settings.ts";
 import { SKILLS_FLAG } from "../parts/skill.ts";
 import { TOOLPACKS_FLAG } from "../parts/toolpacks.ts";
+import { MCP_SERVE_FLAG } from "../serve/flag.ts";
+import { REFUSED_CALLS } from "./refused-calls.ts";
 
 export type FeatureFlag = ContractTypes["FeatureFlag"];
 export type FlagValue = ContractTypes["FlagValue"];
@@ -62,7 +64,7 @@ export const EVOLVE_FLAGS: readonly KnownFlag[] = [
   },
   {
     flag_id: HOMEOSTASIS,
-    what: "Counts for 30 days what each plugin is used for and costs, and marks the ones that nobody uses. Putting one away takes the gate or your yes",
+    what: "Counts for 30 days what each plugin and each skill is used for and costs, and marks the ones that nobody uses. Putting one away takes the gate or your yes",
   },
 ].map(asSwitch);
 
@@ -85,12 +87,14 @@ export const KNOWN_FLAGS: readonly KnownFlag[] = [
   ...EVOLVE_FLAGS,
   ...LEARNING_FLAGS,
   ...Object.values(RUNTIME_FLAGS),
+  asSwitch(RECORD_FLAG),
   ...Object.values(CONTEXT_FLAGS).map(asSwitch),
   ...Object.values(TOOL_FLAGS).map(asSwitch),
   ...Object.values(OWN_TOOL_FLAGS).map(asSwitch),
   ...Object.values(ORCHESTRATION_FLAGS).map(asSwitch),
   ...Object.values(GATEWAY_FLAGS).map(asSwitch),
   asSwitch(ACP_FLAG),
+  asSwitch(MCP_SERVE_FLAG),
   WHATSAPP,
   ...Object.values(VOICE_FLAGS).map(asSwitch),
   HOOKS,
@@ -100,8 +104,10 @@ export const KNOWN_FLAGS: readonly KnownFlag[] = [
   asSwitch(REVIEW_FLAG),
   asSwitch(SKILLS_FLAG),
   asSwitch(TOOLPACKS_FLAG),
+  NIGHT_DOLLARS,
   NIGHT_HOUR,
   NIGHT_MINUTES,
+  REFUSED_CALLS,
 ].sort((a, b) => (a.flag_id < b.flag_id ? -1 : 1));
 
 /** Whether a switch is on for a model: its own row, else the one for every model, else off. */
@@ -116,13 +122,32 @@ export function isOn(flag_id: string, modelId: string, rows: readonly FeatureFla
 /** For a run with `--all-off`: whatever is stored, no switch counts, and nothing that the harness has learned (plan §4 rule 6). */
 export interface AllOff {
   readonly allOff?: true;
+  /** `--web`: the tool web is on for this run and no other, whatever is stored. Nothing is written. */
+  readonly webNow?: true;
 }
 
 /** The switches that count for a run and for every agent of it. */
 export const flagsFor = async (
   system: KernelClient,
-  { allOff }: AllOff,
-): Promise<readonly FeatureFlag[]> => (allOff === true ? [] : storedFlags(system));
+  { allOff, webNow }: AllOff,
+): Promise<readonly FeatureFlag[]> => {
+  if (allOff === true) return [];
+  const stored = await storedFlags(system);
+  if (webNow !== true) return stored;
+  // The row for every model stands in the place of what is stored for the tool, so no model keeps it off.
+  return [
+    ...stored.filter(({ flag_id }) => flag_id !== OWN_TOOL_FLAGS.web.flag_id),
+    {
+      flag_id: OWN_TOOL_FLAGS.web.flag_id,
+      model_id: EVERY_MODEL,
+      value: { kind: "switch", value: true },
+      default_value: { kind: "switch", value: false },
+      proven_benefit: false,
+      times_fired_30d: 0,
+      updated_at: new Date().toISOString(),
+    },
+  ];
+};
 
 /** Every row that is stored, for all packages. */
 export async function storedFlags(system: KernelClient): Promise<FeatureFlag[]> {

@@ -3,7 +3,7 @@
  * run: what the row does not name is refused, and nobody is asked. So the row names exactly what the description of the job needs.
  */
 import type { ContractTypes } from "@harness/protocol";
-import type { Blueprint } from "./blueprint.ts";
+import type { JobBlueprint } from "./blueprint.ts";
 
 type Rights = ContractTypes["CronJob"]["permissions"];
 type ToolClass = ContractTypes["ToolClass"];
@@ -15,9 +15,10 @@ const CHANGES: readonly ToolClass[] = ["edit", "write", "shell", "test", "code"]
 const COMMANDS: readonly ToolClass[] = ["search", "shell", "test", "code"];
 
 /** What a job needs for what it does. The network is not here: a job that reaches another computer names the host itself. */
-export function rightsOf(does: Blueprint): Rights {
+export function rightsOf(does: JobBlueprint): Rights {
   if (does.kind === "remind") return [];
-  const { tool_classes, editable_scope } = does;
+  const { editable_scope } = does;
+  const tool_classes: readonly ToolClass[] = does.kind === "task" ? does.tool_classes : ["shell"];
   const has = (kinds: readonly ToolClass[]) => kinds.some((kind) => tool_classes.includes(kind));
   const isChanging = does.mode === "worktree";
   // Of more places than a row can name, the contract of the run still names each one, and the kernel holds the run to both.

@@ -1,5 +1,5 @@
-/** Channels and webhooks (plan §14, §13, §16.3) through the real server. WhatsApp is not built in this version: the page says that it is not
- * connected and why, and starts nothing. A phone is paired only when the person asks for its words, and it is listed only once a phone has
+/** Channels and webhooks (plan §14, §13, §16.3) through the real server. WhatsApp has its own file
+ * (`settings-whatsapp.spec.ts`); here it is only off, and starts nothing. A phone is paired only when the person asks for its words, and it is listed only once a phone has
  * typed them, which no test can do. A webhook is added and taken away on the real routes; its secret is shown once. The states that a fresh
  * home does not have (a paired phone, a webhook with messages that wait) are answered by the route in their tests, and each says so. */
 import type { Locator, Page } from "@playwright/test";
@@ -45,7 +45,7 @@ test.describe("channels and webhooks, in a fresh home", () => {
     await signIn(page, `${new URL(web.url).origin}/settings/channels`, await web.anotherCode());
   };
 
-  test("WhatsApp is not connected, says why, warns about the account, and offers no button", async ({
+  test("WhatsApp is off, says what comes first, warns about the account, and offers no pairing", async ({
     page,
     context,
   }) => {
@@ -56,13 +56,14 @@ test.describe("channels and webhooks, in a fresh home", () => {
       page.getByRole("heading", { level: 1, name: "Channels and webhooks" }),
     ).toBeVisible();
     const whatsapp = page.getByRole("region", { name: "WhatsApp" });
-    await expect(whatsapp).toContainText("Not connected");
-    await expect(whatsapp).toContainText("WhatsApp is not part of this version yet");
+    await expect(whatsapp).toContainText("Switched off");
+    await expect(whatsapp).toContainText("To pair your phone, turn WhatsApp on first.");
     await expect(whatsapp).toContainText("WhatsApp may restrict an account that uses one.");
+    await expect(whatsapp.getByRole("switch", { name: "Use WhatsApp" })).not.toBeChecked();
     await expect(whatsapp.getByRole("button")).toHaveCount(0);
   });
 
-  test("pairing a phone says that it needs a home address here, and offers no button", async ({
+  test("pairing a phone is done on the Devices page, and the channels page leads there with a link", async ({
     page,
     context,
   }) => {
@@ -73,17 +74,23 @@ test.describe("channels and webhooks, in a fresh home", () => {
     await expect(phones).toContainText("No phone is connected to this computer.");
     const pairing = page.getByRole("region", { name: "Connect a phone" });
     await expect(pairing).toContainText(
-      "A phone gets no right to a project or to publishing from this.",
+      "The words that pair a phone are made on the Devices page, which also lists the phones that are paired.",
     );
-    await expect(pairing).toContainText(
-      "To connect a phone, the page needs an address in your home network.",
-    );
-    await expect(pairing).toContainText("this server has no address there");
     await expect(pairing.getByRole("button")).toHaveCount(0);
-    await expect(phones).toContainText("No phone is connected to this computer.");
+    await pairing.getByRole("link", { name: "Open Devices to connect a phone" }).click();
+    await expect(page).toHaveURL(/\/settings\/devices$/);
+    await settled(page);
+    const devices = page.getByRole("region", { name: "Pair a phone" });
+    await expect(devices).toContainText(
+      "To pair a phone, this server needs an address on your home network.",
+    );
+    await expect(devices.getByRole("button")).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Paired devices" })).toContainText(
+      "No device is paired with this computer.",
+    );
   });
 
-  test("when the server offers the pairing, the words are shown once with the time they stop, and then they go", async ({
+  test("on the Devices page, when the server offers the pairing, the words are shown once with the time they stop, and then they go", async ({
     page,
     context,
   }) => {
@@ -105,13 +112,15 @@ test.describe("channels and webhooks, in a fresh home", () => {
           data: {
             words: "amber-quiet-river-stone",
             expires_at: new Date(Date.now() + 4_000).toISOString(),
+            // The server does not know its address here, so the page shows the words and no picture.
+            address: null,
           },
         },
       });
     });
-    await open(page);
+    await signIn(page, `${new URL(web.url).origin}/settings/devices`, await web.anotherCode());
     await settled(page);
-    const pairing = page.getByRole("region", { name: "Connect a phone" });
+    const pairing = page.getByRole("region", { name: "Pair a phone" });
     await pairing.getByRole("button", { name: "Make the words" }).click();
     await expect(pairing).toContainText("Type these words in the phone. They are shown once.");
     await expect(pairing.locator("code")).toHaveText("amber-quiet-river-stone");
@@ -121,8 +130,8 @@ test.describe("channels and webhooks, in a fresh home", () => {
     await expect(pairing).toContainText("The time of these words is over. Make new ones.");
     await expect(pairing.locator("code")).toHaveCount(0);
     // The words are not a phone: the list stays as it was until a phone types them.
-    await expect(page.getByRole("region", { name: "Phones" })).toContainText(
-      "No phone is connected to this computer.",
+    await expect(page.getByRole("region", { name: "Paired devices" })).toContainText(
+      "No device is paired with this computer.",
     );
   });
 
@@ -234,8 +243,14 @@ test.describe("channels and webhooks, in a fresh home", () => {
       page.getByRole("heading", { level: 1, name: "Κανάλια και webhooks" }),
     ).toBeVisible();
     await expect(page.getByRole("region", { name: "WhatsApp" })).toContainText(
-      "Δεν είναι συνδεδεμένο",
+      "Για να συνδέσεις το τηλέφωνό σου, άνοιξε πρώτα το WhatsApp.",
     );
+    const pairing = page.getByRole("region", { name: "Σύνδεση τηλεφώνου" });
+    await expect(pairing).toContainText("στη σελίδα Συσκευές");
+    await expect(pairing.getByRole("button")).toHaveCount(0);
+    await expect(
+      pairing.getByRole("link", { name: "Άνοιξε τις Συσκευές για να συνδέσεις τηλέφωνο" }),
+    ).toBeVisible();
   });
 });
 
@@ -283,7 +298,7 @@ test.describe("channels and webhooks, with the states that a fresh home does not
     await expect(phones.getByRole("status").first()).toHaveText("Kitchen tablet is disconnected.");
   });
 
-  test("a webhook with messages that wait says how many, and its secret is set", async ({
+  test("a webhook with messages that wait says how many, that its secret is set and which jobs it starts", async ({
     page,
     context,
   }) => {
@@ -300,6 +315,15 @@ test.describe("channels and webhooks, with the states that a fresh home does not
                 secret: "webhook.orders",
                 has_secret: true,
                 waiting: 2,
+                starts: ["Look at the orders", "Tell me"],
+              },
+              {
+                name: "builds",
+                event: "build_done",
+                secret: "webhook.builds",
+                has_secret: true,
+                waiting: 0,
+                starts: [],
               },
             ],
           },
@@ -308,11 +332,15 @@ test.describe("channels and webhooks, with the states that a fresh home does not
     );
     await open(page);
     await settled(page);
-    const listed = page.getByRole("region", { name: "Webhooks" }).getByRole("listitem").filter({
-      hasText: "orders",
-    });
+    const rows = page.getByRole("region", { name: "Webhooks" }).getByRole("listitem");
+    const listed = rows.filter({ hasText: "/hooks/orders" });
     await expect(listed).toContainText("2 messages wait");
     await expect(listed).toContainText("Set");
+    await expect(listed).toContainText("Look at the orders, Tell me");
+    // Without a job the sender starts nothing, and the page says how one is made.
+    await expect(rows.filter({ hasText: "/hooks/builds" })).toContainText(
+      "No job yet. On the page “Scheduled jobs”, write as its time: when build_done happens",
+    );
   });
 });
 

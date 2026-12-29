@@ -8,9 +8,11 @@ import { useNow } from "../ui/hooks.ts";
 import { Button, State, Wrong } from "../ui/parts.tsx";
 import { oneLine } from "../ui/text.ts";
 import { useWords, type Words } from "../words/index.ts";
+import { Conversation } from "./conversation.tsx";
 import type { Followed } from "./data.ts";
-import { endOf } from "./proof.ts";
+import { endOf, endOfState } from "./proof.ts";
 import { questionsOf } from "./question.tsx";
+import { nowOf, reasonOf } from "./states.ts";
 import type { Doing, Spent } from "./timeline.ts";
 
 /** The part of the window that the bar may take. */
@@ -26,7 +28,8 @@ interface StripProps {
   readonly onStopped: () => Promise<unknown>;
 }
 
-export function Strip({ view: { run, branch }, title, followed, waiting, onStopped }: StripProps) {
+export function Strip({ view, title, followed, waiting, onStopped }: StripProps) {
+  const { run, branch } = view;
   const words = useWords();
   const format = useFormat();
   const place = useRef<HTMLDivElement>(null);
@@ -84,7 +87,7 @@ export function Strip({ view: { run, branch }, title, followed, waiting, onStopp
       >
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <p className="min-w-0 flex-1 basis-40 font-medium">
-            <Now run={run} doing={timeline.doing} waiting={waiting} />
+            <Now view={view} doing={timeline.doing} waiting={waiting} />
           </p>
           {!isOver && (
             <Stop run={run} onStopped={onStopped} onOver={() => heading.current?.focus()} />
@@ -96,6 +99,9 @@ export function Strip({ view: { run, branch }, title, followed, waiting, onStopp
             {branch === null ? words.start.noBranch : oneLine(branch, 60)}
           </Part>
           <Part name={words.strip.mode}>{mode}</Part>
+          <Part name={words.strip.conversation}>
+            <Conversation sessionId={run.session_id} />
+          </Part>
           {!isOver && (
             <Part name={words.strip.left}>{leftOf(run, timeline.spent, now, words, format)}</Part>
           )}
@@ -107,7 +113,7 @@ export function Strip({ view: { run, branch }, title, followed, waiting, onStopp
 
 export function Part({ name, children }: { name: string; children: React.ReactNode }) {
   return (
-    <div className="flex min-w-0 gap-1.5">
+    <div className="flex min-w-0 items-baseline gap-1.5">
       <dt className="shrink-0 text-muted">{name}</dt>
       <dd className="min-w-0">{children}</dd>
     </div>
@@ -115,8 +121,10 @@ export function Part({ name, children }: { name: string; children: React.ReactNo
 }
 
 /** What the run does at this moment, or how it has ended. */
-export function Now({ run, doing, waiting }: { run: Run; doing: Doing; waiting: number }) {
+export function Now({ view, doing, waiting }: { view: RunView; doing: Doing; waiting: number }) {
+  const { run, is_lost } = view;
   const words = useWords();
+  const format = useFormat();
   if (run.receipt === undefined && waiting > 0)
     return (
       <a href={`#${questionsOf(run.run_id)}`} className="underline-offset-4 hover:underline">
@@ -125,13 +133,14 @@ export function Now({ run, doing, waiting }: { run: Run; doing: Doing; waiting: 
         </State>
       </a>
     );
-  const { text, sign, tone } = endOf(run, words);
-  const isAtWork = run.state === "running" || run.state === "verifying";
-  const reason = run.state_reason;
+  const isGone = nowOf({ state: run.state, is_lost }) === "gone";
+  const { text, sign, tone } = isGone ? endOfState("gone", words) : endOf(run, words);
+  const isAtWork = !isGone && (run.state === "running" || run.state === "verifying");
+  const reason = reasonOf({ ...run, is_lost });
   return (
     <State sign={sign} tone={isAtWork ? "warn" : tone} isAtWork={isAtWork}>
-      {isAtWork && doing.what !== "nothing" ? doingText(doing, words) : text}
-      {reason !== undefined && !isAtWork && (
+      {isAtWork && doing.what !== "nothing" ? doingText(doing, words, format) : text}
+      {reason !== null && !isAtWork && (
         <span className="font-normal text-secondary">
           {" – "}
           {words.reasons[reason] ?? reason.replaceAll("_", " ")}
@@ -141,10 +150,16 @@ export function Now({ run, doing, waiting }: { run: Run; doing: Doing; waiting: 
   );
 }
 
-const doingText = (doing: Doing, words: Words): string =>
-  doing.what === "calls"
-    ? `${words.activity.calls}: ${oneLine(doing.summary, 100)}`
-    : words.activity[doing.what];
+export function doingText(doing: Doing, words: Words, format: Format): string {
+  if (doing.what !== "calls") return words.activity[doing.what];
+  const call = `${words.activity.calls}: ${oneLine(doing.summary, 100)}`;
+  if (doing.far === undefined) return call;
+  const { done, of, text } = doing.far;
+  const share = of === null ? 0 : Math.min(1, done / of);
+  const far =
+    of === null ? words.activity.soFar(done) : format.percent(Math.floor(100 * share) / 100);
+  return [call, far, ...(text === "" ? [] : [oneLine(text, 160)])].join(" · ");
+}
 
 /** What is left of the limits. Without a limit nothing can run out, so then it says what was used. */
 export function leftOf(run: Run, spent: Spent, now: number, words: Words, format: Format): string {

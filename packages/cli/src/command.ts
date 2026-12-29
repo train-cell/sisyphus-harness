@@ -5,6 +5,8 @@ import type { Io } from "./io.ts";
 import type { KernelDoor } from "./kernel.ts";
 import type { Output } from "./output.ts";
 import type { Look } from "./show/look.ts";
+import type { Caps } from "./work/budget.ts";
+import type { LimitWaits } from "./work/limit-wait.ts";
 
 export interface Invocation {
   readonly given: Given;
@@ -21,6 +23,13 @@ export interface Invocation {
 export interface Assigned {
   readonly run_id?: string;
   readonly session_id?: string;
+  /** Of a batch, whose tasks share one budget and one time to wait: what this one may use. */
+  readonly caps?: Caps;
+  readonly waits?: LimitWaits;
+  /** Whoever begins the run shows no question of its model to anybody. */
+  readonly asksNobody?: true;
+  /** Of `--plan-with`: one model makes the plan, and the usual one of the conversation does the work with words that are ours. */
+  readonly step?: "plan" | "work";
 }
 
 export interface Command extends CommandShape {

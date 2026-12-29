@@ -2,11 +2,19 @@
  * The way of an answer (plan H13 "Review flow"). Nothing is shown as decided before the server has said it. One question takes one answer:
  * a second click does nothing, and the same answer that is sent again has the same number, so it counts once.
  */
-import type { Decided, DecisionBody, GivenAnswer, Question, RunView } from "@harness/bff/wire";
+import type {
+  AlwaysBody,
+  Decided,
+  DecisionBody,
+  GivenAnswer,
+  Question,
+  RunView,
+} from "@harness/bff/wire";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiFailed, change, isSignedOut, isUncertain, newCommand } from "../api/client.ts";
 
-type Word = "approve" | "deny";
+/** `always`: a yes to this one and to all commands like it, by a rule that the person has read. */
+type Word = "approve" | "deny" | "always";
 
 export type Step =
   | { readonly at: "open"; readonly note: "stale" | "notYet" | null }
@@ -16,7 +24,7 @@ export type Step =
   | { readonly at: "refused"; readonly error: unknown }
   | {
       readonly at: "settled";
-      readonly how: "allowed" | "denied" | "expired" | "elsewhere" | "gone";
+      readonly how: "allowed" | "forGood" | "denied" | "expired" | "elsewhere" | "gone";
       readonly answer: GivenAnswer | null;
     };
 
@@ -36,10 +44,15 @@ interface Kept {
 }
 
 const OPEN: Step = { at: "open", note: null };
+const HOW = { approve: "allowed", deny: "denied", always: "forGood" } as const;
 
 export interface Deciding {
   readonly cards: readonly Card[];
-  readonly decide: (question: Question, word: Word) => Promise<void>;
+  /**
+   * One answer to a question, or to all that came together (D291). Each goes to the server with the revision and the digest that the page has shown.
+   * `rule`: the digest of the rule, for `always`. It goes with the first, and the others get their yes only when it counts.
+   */
+  readonly decideAll: (questions: readonly Question[], word: Word, rule?: string) => Promise<void>;
   /** Asks the server how things stand. */
   readonly look: () => Promise<unknown>;
 }
@@ -64,31 +77,43 @@ export function useDeciding(known: Known | undefined, look: () => Promise<unknow
   }, []);
 
   const decide = useCallback(
-    async (question: Question, word: Word) => {
+    async (question: Question, word: Word, rule?: string): Promise<boolean> => {
       const { approval_id: id, decision_revision, payload_sha256 } = question;
-      if (sending.current.has(id)) return;
+      if (sending.current.has(id)) return false;
       sending.current.add(id);
       put(id, { word, step: { at: "sending", word } });
-      const key = [id, word, decision_revision, payload_sha256].join(" ");
+      const key = [id, word, decision_revision, payload_sha256, rule ?? ""].join(" ");
       const command_id = commands.current.get(key) ?? newCommand();
       commands.current.set(key, command_id);
-      const body: DecisionBody = {
+      const body: DecisionBody | AlwaysBody = {
         command_id,
         expected_revision: decision_revision,
         payload_sha256,
+        ...(rule === undefined ? {} : { rule_sha256: rule }),
       };
       let step: Step;
       try {
         await change<Decided>("POST", `/approvals/${encodeURIComponent(id)}/${word}`, body);
-        step = { at: "settled", how: word === "approve" ? "allowed" : "denied", answer: null };
+        step = { at: "settled", how: HOW[word], answer: null };
       } catch (error) {
         step = stepAfter(error, word);
       }
       sending.current.delete(id);
       put(id, { step });
       await look();
+      return step.at === "settled";
     },
     [look, put],
+  );
+  const decideAll = useCallback(
+    async ([first, ...others]: readonly Question[], word: Word, rule?: string) => {
+      if (first === undefined) return;
+      const said = decide(first, word, rule);
+      if (word === "always" && !(await said)) return;
+      const same = word === "always" ? "approve" : word;
+      await Promise.all([said, ...others.map((one) => decide(one, same))]);
+    },
+    [decide],
   );
 
   const cards = [...kept.values()].map(({ question, step, word }) => ({
@@ -96,7 +121,7 @@ export function useDeciding(known: Known | undefined, look: () => Promise<unknow
     step,
     isMine: word !== null,
   }));
-  return { cards, decide, look };
+  return { cards, decideAll, look };
 }
 
 function stepAfter(error: unknown, word: Word): Step {
@@ -151,9 +176,22 @@ function settledBy(
     const isTooOld = Date.parse(question.expires_at_utc) <= Date.parse(now);
     return settled(isTooOld || answer !== undefined ? "expired" : "gone");
   }
-  const own = word === "approve" ? "approved" : "denied";
+  const own = word === "deny" ? "denied" : "approved";
   // The answer of this page has arrived after all, and only the word about it was lost.
   if (step.at === "uncertain" && answer.surface === "studio" && answer.status === own)
-    return settled(word === "approve" ? "allowed" : "denied");
+    return settled(HOW[word ?? "approve"]);
   return settled("elsewhere");
+}
+
+/** The cards as the person answers them: those that came together are one. */
+export function groupsOf(cards: readonly Card[]): (readonly [Card, ...Card[]])[] {
+  const groups = new Map<string, [Card, ...Card[]]>();
+  for (const card of cards) {
+    const { approval_id, together } = card.question;
+    const mark = together ?? approval_id;
+    const group = groups.get(mark);
+    if (group === undefined) groups.set(mark, [card]);
+    else group.push(card);
+  }
+  return [...groups.values()];
 }

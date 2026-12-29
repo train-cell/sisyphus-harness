@@ -13,6 +13,11 @@ export const useHistoryWords = wordsOf(
     branchHint: "The git branch the conversation worked on.",
     ends: "How it ended",
     endsAny: "Any way",
+    whose: "Whose work",
+    whoseMine: "What I asked for",
+    whoseAll: "Also the jobs and the harness's own",
+    whoseHint:
+      "The harness's own: its measurements, and what it tries before it proposes something.",
     from: "From",
     to: "To",
     dayHint: "A day of this computer's clock, for example 2026‑12‑23.",
@@ -25,6 +30,9 @@ export const useHistoryWords = wordsOf(
     listOfWords: "Places where the words were found",
     searched:
       "What is searched: the words said in the conversations, as they were written down. The output of the runs is not searched.",
+    choose: "Choose a run",
+    chooseAbout:
+      "This page shows one run. These are the newest ones, and the history has them all.",
     none: "No run matches these filters",
     noneAbout: "Change a filter, or clear them all and look at every run.",
     noWords: "No conversation has these words in the project you chose.",
@@ -54,6 +62,10 @@ export const useHistoryWords = wordsOf(
     branchHint: "Ο κλάδος του git πάνω στον οποίο δούλεψε η συνομιλία.",
     ends: "Πώς τελείωσε",
     endsAny: "Με όποιον τρόπο",
+    whose: "Ποιου δουλειά",
+    whoseMine: "Όσα ζήτησα εγώ",
+    whoseAll: "Και οι προγραμματισμένες, και του ίδιου του harness",
+    whoseHint: "Του ίδιου του harness: οι μετρήσεις του, και όσα δοκιμάζει πριν προτείνει κάτι.",
     from: "Από",
     to: "Έως",
     dayHint: "Μια μέρα του ρολογιού αυτού του υπολογιστή, για παράδειγμα 2026‑12‑23.",
@@ -67,6 +79,9 @@ export const useHistoryWords = wordsOf(
     listOfWords: "Σημεία όπου βρέθηκαν οι λέξεις",
     searched:
       "Τι ψάχνουμε: τα λόγια που ειπώθηκαν στις συνομιλίες, όπως γράφτηκαν. Η έξοδος των εκτελέσεων δεν ψάχνεται.",
+    choose: "Διάλεξε μια εκτέλεση",
+    chooseAbout:
+      "Αυτή η σελίδα δείχνει μία εκτέλεση. Αυτές είναι οι πιο νέες, και στο ιστορικό είναι όλες.",
     none: "Καμία εκτέλεση δεν ταιριάζει σε αυτά τα φίλτρα",
     noneAbout: "Άλλαξε ένα φίλτρο, ή καθάρισέ τα όλα και δες κάθε εκτέλεση.",
     noWords: "Καμία συνομιλία δεν έχει αυτές τις λέξεις στο έργο που διάλεξες.",
@@ -113,6 +128,10 @@ export const useWaterfallWords = wordsOf(
         ? "1 step has no step above it that was kept"
         : `${count} steps have no step above them that was kept`,
     attributes: "Details",
+    further: {
+      call: "What was asked and what came back",
+      turn: (n: number) => `What the model had in turn ${n}`,
+    },
     total: (ms: string) => `The run took ${ms} ms in all.`,
     asked: {
       user: "Asked for by you",
@@ -166,6 +185,10 @@ export const useWaterfallWords = wordsOf(
         ? "1 βήμα δεν έχει βήμα από πάνω του που να κρατήθηκε"
         : `${count} βήματα δεν έχουν βήμα από πάνω τους που να κρατήθηκε`,
     attributes: "Λεπτομέρειες",
+    further: {
+      call: "Τι ζητήθηκε και τι ήρθε πίσω",
+      turn: (n: number) => `Τι είχε το μοντέλο στον γύρο ${n}`,
+    },
     total: (ms: string) => `Η εκτέλεση πήρε ${ms} ms συνολικά.`,
     asked: {
       user: "Το ζήτησες εσύ",
@@ -203,6 +226,8 @@ export const useTurnWords = wordsOf(
     turnTitle: (turn: number) => `Turn ${turn}`,
     lookAt: "Looking at a turn changes nothing and runs nothing.",
     tokens: "Tokens by part",
+    counted:
+      "Counted by the harness, and rather too high than too low. What the provider counted is in the use of the run.",
     part: "Part",
     changes: "Changes from the turn before",
     slot: {
@@ -258,6 +283,8 @@ export const useTurnWords = wordsOf(
     turnTitle: (turn: number) => `Γύρος ${turn}`,
     lookAt: "Η προβολή ενός γύρου δεν αλλάζει τίποτα και δεν τρέχει τίποτα.",
     tokens: "Τι είχε το μοντέλο",
+    counted:
+      "Τα μέτρησε το harness, μάλλον προς τα πάνω παρά προς τα κάτω. Όσα μέτρησε ο πάροχος είναι στη χρήση της εκτέλεσης.",
     part: "Μέρος",
     changes: "Αλλαγές από τον γύρο πριν",
     slot: {
@@ -305,5 +332,114 @@ export const useTurnWords = wordsOf(
     noTurns: "Αυτή η εκτέλεση δεν έχει ακόμη καταγεγραμμένο γύρο.",
     noRun: "Η διεύθυνση δεν δείχνει σε εκτέλεση.",
     openRun: "Άνοιγμα της εκτέλεσης",
+  },
+);
+
+/** /history/analytics: the costs of the month, as the terminal's `costs` counts them (`analytics.tsx`). */
+export const useAnalyticsWords = wordsOf(
+  {
+    title: "Analytics",
+    about:
+      "What the tasks of this month have cost, by kind of task, from the records of this computer.",
+    nothingLeaves:
+      "Nothing leaves this computer: these numbers are counted here, from the records of this computer.",
+    since: (month: string) => `Since ${month}`,
+    notMeasured: "not measured",
+    andMore: "and more",
+    read: "Read",
+    written: "Written",
+    perPassed: "A finished one",
+    finishedMeans: "A task is finished when one of its checks has passed.",
+    total: "All tasks",
+    shared: "Work that belongs to no single task",
+    none: "none",
+    noPrice: "price not known",
+    unpriced: "no price",
+    withoutPrice: (tries: string) => `${tries} without a price`,
+    unpricedMeans:
+      "No price: a model on this computer did it. It takes power and time, and nobody bills that.",
+    cache: (share: string) => `${share} of what was read came from the cache of the provider.`,
+    noCache: "How much came from the cache of the provider is not known.",
+    atMost: (tokens: string) =>
+      `${tokens} tokens of this month are of requests that did not say what they have used. They count with the most that it can be.`,
+    laterDay: (day: string) =>
+      `The clock of this computer once said ${day}. The limits count all use since then.`,
+    noTasks: "No tasks this month, so there is nothing to add up.",
+    incomplete: "Not all tasks of this month could be added up here.",
+    column: {
+      kind: "Kind of task",
+      tries: "Tries",
+      verified: "Finished",
+      cost: "Cost",
+    },
+    chart: "Cost by kind of task",
+    records: {
+      title: "Record numbers",
+      about:
+        "What this computer has recorded of its runs and changes. A number that nobody measured says so.",
+      runs: "Runs",
+      turns: "Turns",
+      ttft: "Time to the first word, on average",
+      tps: "Tokens per second, on average",
+      changes: "Changes looked at, by state",
+      since: (date: string) => `Counted since ${date}.`,
+      onlyNewestRuns: (n: string) => `Only the newest ${n} runs are counted; there were more.`,
+      onlyNewestChanges: (n: string) =>
+        `Only the newest ${n} changes were looked at; there were more.`,
+      noChanges: "No change has been looked at yet.",
+    },
+  },
+  {
+    title: "Αναλυτικά",
+    about:
+      "Τι κόστισαν οι εργασίες αυτού του μήνα, ανά είδος εργασίας, από τις εγγραφές αυτού του υπολογιστή.",
+    nothingLeaves:
+      "Τίποτα δεν φεύγει από αυτόν τον υπολογιστή: αυτοί οι αριθμοί μετρώνται εδώ, από τις εγγραφές του.",
+    since: (month: string) => `Από ${month}`,
+    notMeasured: "δεν μετρήθηκε",
+    andMore: "και άλλα",
+    read: "Διαβάστηκαν",
+    written: "Γράφτηκαν",
+    perPassed: "Μία ολοκληρωμένη",
+    finishedMeans: "Μια εργασία είναι ολοκληρωμένη όταν έχει περάσει έναν από τους ελέγχους της.",
+    total: "Όλες οι εργασίες",
+    shared: "Δουλειά που δεν ανήκει σε καμία εργασία",
+    none: "καμία",
+    noPrice: "άγνωστη τιμή",
+    unpriced: "χωρίς τιμή",
+    withoutPrice: (tries: string) => `${tries} χωρίς τιμή`,
+    unpricedMeans:
+      "Χωρίς τιμή: τη δουλειά την έκανε μοντέλο αυτού του υπολογιστή. Παίρνει ρεύμα και χρόνο, και κανείς δεν τα χρεώνει.",
+    cache: (share: string) => `Το ${share} όσων διαβάστηκαν ήρθε από την κρυφή μνήμη του παρόχου.`,
+    noCache: "Δεν είναι γνωστό πόσα ήρθαν από την κρυφή μνήμη του παρόχου.",
+    atMost: (tokens: string) =>
+      `${tokens} tokens του μήνα είναι από αιτήματα που δεν είπαν πόσα χρησιμοποίησαν. Μετρούν με το περισσότερο που μπορεί να είναι.`,
+    laterDay: (day: string) =>
+      `Το ρολόι αυτού του υπολογιστή είπε κάποτε ${day}. Τα όρια μετρούν όλη τη χρήση από τότε.`,
+    noTasks: "Δεν υπάρχουν εργασίες αυτόν τον μήνα, άρα δεν έχει τι να αθροιστεί.",
+    incomplete: "Δεν μπόρεσαν να αθροιστούν εδώ όλες οι εργασίες του μήνα.",
+    column: {
+      kind: "Είδος εργασίας",
+      tries: "Προσπάθειες",
+      verified: "Ολοκληρωμένες",
+      cost: "Κόστος",
+    },
+    chart: "Κόστος ανά είδος εργασίας",
+    records: {
+      title: "Αριθμοί εγγραφών",
+      about:
+        "Όσα έχει καταγράψει αυτός ο υπολογιστής για τις εκτελέσεις και τις αλλαγές του. Ό,τι δεν έχει μετρηθεί λέει «δεν μετρήθηκε».",
+      runs: "Εκτελέσεις",
+      turns: "Γύροι",
+      ttft: "Χρόνος ως την πρώτη λέξη, κατά μέσο όρο",
+      tps: "Tokens το δευτερόλεπτο, κατά μέσο όρο",
+      changes: "Αλλαγές που εξετάστηκαν, ανά κατάσταση",
+      since: (date: string) => `Μετρήθηκαν από ${date}.`,
+      onlyNewestRuns: (n: string) =>
+        `Μετρώνται μόνο οι ${n} τελευταίες εκτελέσεις· ήταν περισσότερες.`,
+      onlyNewestChanges: (n: string) =>
+        `Εξετάστηκαν μόνο οι ${n} τελευταίες αλλαγές· ήταν περισσότερες.`,
+      noChanges: "Καμία αλλαγή δεν έχει εξεταστεί ακόμη.",
+    },
   },
 );

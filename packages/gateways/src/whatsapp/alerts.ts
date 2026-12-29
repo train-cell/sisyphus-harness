@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { type Clock, HELD_BY_QUIET_HOURS } from "@harness/cron";
 import type { KernelClient } from "@harness/protocol";
 import { REPLY_PREFIX } from "../core/echo.ts";
+import { GatewayError } from "../core/errors.ts";
 import type { GatewayEvent } from "../core/gateway.ts";
 import { closeRow, dueRows, enqueueReply, type Row, replyKey } from "../core/outbox.ts";
 import { replyOnce } from "../core/reply.ts";
@@ -103,37 +104,46 @@ interface Held {
  * `cron_paused`) go as they come. The ones that the quiet hours held go together, in the morning message, once the hold has ended, with the
  * digest of the morning when it is due. A reply is written under a key of its own before its rows are closed, so a pass that stops in between
  * writes no second reply. Without a subscription, or after its end, the message is closed and told as not wanted, and nothing is sent. The
- * same holds for a number that the owner's file does not allow any more, and for the owner's own reminders and briefing when the alerts go to
- * the number of somebody else.
+ * same holds for a number that the owner's file does not allow any more.
+ *
+ * A reminder and the briefing are no alerts: the owner has asked for them in the owner's own chat, with a yes to each. So they come there
+ * without a subscription, also when the alerts go to the number of somebody else, and never to that number.
  */
 export async function passAlerts(options: AlertsOptions): Promise<AlertsCount> {
   const { kernel, appHome, channel, clock, note } = options;
   const zone = options.zone ?? computerZone();
   const morning = MorningBook.open(appHome);
-  const kept = alertsSubscription(appHome);
+  const { kept, fault } = subscriptionAt(appHome);
   const subscription = kept !== undefined && options.allows(kept.destination) ? kept : undefined;
-  const isOwners = subscription?.destination === options.ownerChat;
   const now = clock.now().getTime();
+  const isOn = subscription !== undefined && isSubscribedAt(subscription, now);
+  const isOwners = subscription?.destination === options.ownerChat;
+  const isOwnersOn = isOwners && isOn;
+  const briefingJob = morning.state.briefing?.job_id;
   let sent = 0;
   let dropped = 0;
   // A morning message that was written and not closed yet is finished first: the same key, the same parts, the same rows. When its chat is
   // not subscribed any more it is put away unsent, and its rows are judged below like any others: they are closed there as not wanted.
   const { sending } = morning.state;
-  if (sending !== undefined) {
-    const isWanted =
-      subscription?.destination === sending.chat_id && isSubscribedAt(subscription, now);
+  const isOwn = sending?.is_asked_for === true && sending.chat_id === options.ownerChat;
+  // One with alerts in it waits as they do, and nothing is written in its place.
+  const isWaiting = sending !== undefined && fault !== undefined && !isOwn;
+  if (sending !== undefined && !isWaiting) {
+    const isWanted = isOwn || (isOn && subscription.destination === sending.chat_id);
     if (isWanted) await finishSending(kernel, morning, channel, clock);
     else morning.change({ sending: undefined });
   }
   const held: Held[] = [];
   const briefingRows: Row[] = [];
-  const briefingJob = morning.state.briefing?.job_id;
   const ownJobs = new Set([...options.reminderJobs(), ...(briefingJob ? [briefingJob] : [])]);
   for (const row of await dueRows(kernel, ALERT_TARGET, clock)) {
-    // The owner's own reminder is not for the other number that gets the alerts: this chat is not subscribed, as the owner was told.
-    const isForOther =
-      !isOwners && (isForOwner(row.payload) || ownJobs.has(jobOf(row.payload) ?? ""));
-    if (subscription === undefined || isForOther || !isSubscribedAt(subscription, now)) {
+    const isAskedFor = ownJobs.has(jobOf(row.payload) ?? "");
+    // Nobody knows where the alerts go, so they wait. What the owner has asked for has its place.
+    if (fault !== undefined && !isAskedFor) continue;
+    const isForOther = !isOwners && isForOwner(row.payload);
+    const alertsTo = isOn && !isForOther ? subscription.destination : undefined;
+    const to = isAskedFor ? options.ownerChat : alertsTo;
+    if (to === undefined) {
       const isEnded = subscription !== undefined && !isForOther;
       const code = isEnded ? "ERR_SUBSCRIPTION_ENDED" : "ERR_NOT_SUBSCRIBED";
       note({ what: "message_refused", code, detail: row.idempotency_key });
@@ -153,7 +163,7 @@ export async function passAlerts(options: AlertsOptions): Promise<AlertsCount> {
       briefingRows.push(row);
       continue;
     }
-    if (isHeld(row.payload)) {
+    if (isHeld(row.payload) && (!isAskedFor || isOwnersOn)) {
       held.push({ row, text });
       continue;
     }
@@ -162,7 +172,7 @@ export async function passAlerts(options: AlertsOptions): Promise<AlertsCount> {
       kernel,
       {
         channel,
-        chat_id: subscription.destination,
+        chat_id: to,
         text,
         key: replyKey(`alert-${row.idempotency_key}`),
       },
@@ -174,41 +184,51 @@ export async function passAlerts(options: AlertsOptions): Promise<AlertsCount> {
   }
   const day = localDayOf(now, zone);
   const isBriefingDue = briefingRows.length > 0;
+  /** What of a morning there is goes into one message, and without any of it there is none. */
+  const compose = async (chat: string, held: readonly Held[], hasOwn: boolean): Promise<void> => {
+    const { review } = options;
+    const hasDigest = hasOwn && review !== undefined;
+    const digest = hasDigest ? await digestOf(review, morning.state, zone, day, now) : [];
+    const isBriefing = hasOwn && isBriefingDue;
+    const briefing = isBriefing ? [...((await options.briefing?.()) ?? [])] : [];
+    const rows = isBriefing ? briefingRows : [];
+    if (held.length === 0 && digest.length === 0 && briefing.length === 0) {
+      // Nothing changed and no briefing: no line and no message. The morning is still done for the day.
+      for (const row of rows) await closeRow(kernel, row.outbox_id);
+      morning.change({ done_day: day, window_from_ms: now });
+      return;
+    }
+    const closing = [...held.map(({ row }) => row), ...rows];
+    const isAskedFor = isBriefing && held.length === 0;
+    const message = { held, digest, briefing, closing, day, digestDue: hasDigest, isAskedFor, now };
+    await writeMorning(kernel, channel, chat, morning, clock, message);
+    sent += held.length;
+  };
+  if (isBriefingDue && !isOwnersOn && !isWaiting) await compose(options.ownerChat, [], true);
   // With a kept briefing its job is the clock of the morning message, and nothing is written before the job is due or plainly does not come.
   const isWithoutBriefing =
     briefingJob === undefined || !isOwners || (!isBriefingDue && isLate(morning, day, zone, now));
-  const isMorning = isBriefingDue || (isWithoutBriefing && now >= morningAt(day, zone));
+  const isDue = isOwnersOn && isBriefingDue;
+  const isMorning = isDue || (isWithoutBriefing && now >= morningAt(day, zone));
   const digestDue =
     options.review !== undefined &&
     isOwners &&
     isMorning &&
-    (isBriefingDue || morning.state.done_day !== day);
-  const composing = isBriefingDue || (isWithoutBriefing && (held.length > 0 || digestDue));
-  if (composing && subscription !== undefined && isSubscribedAt(subscription, now)) {
-    const digest =
-      digestDue && options.review !== undefined
-        ? await digestOf(options.review, morning.state, zone, day, now)
-        : [];
-    const briefing =
-      isBriefingDue && options.briefing !== undefined ? [...(await options.briefing())] : [];
-    if (held.length === 0 && digest.length === 0 && briefing.length === 0) {
-      // Nothing changed and no briefing: no line and no message. The morning is still done for the day.
-      for (const row of briefingRows) await closeRow(kernel, row.outbox_id);
-      morning.change({ done_day: day, window_from_ms: now });
-    } else {
-      await writeMorning(kernel, channel, subscription, morning, clock, {
-        held,
-        digest,
-        briefing,
-        closing: [...held.map(({ row }) => row), ...briefingRows],
-        day,
-        digestDue,
-        now,
-      });
-      sent += held.length;
-    }
-  }
+    (isDue || morning.state.done_day !== day);
+  if (isOn && (isDue || (isWithoutBriefing && (held.length > 0 || digestDue))))
+    await compose(subscription.destination, held, isDue || digestDue);
+  if (fault !== undefined) throw fault;
   return { sent, dropped };
+}
+
+/** The subscription, or why its record cannot be read. */
+function subscriptionAt(appHome: string): { kept?: Subscription | undefined; fault?: unknown } {
+  try {
+    return { kept: alertsSubscription(appHome) };
+  } catch (fault) {
+    if (!(fault instanceof GatewayError && fault.code === "ERR_SUBSCRIPTION")) throw fault;
+    return { fault };
+  }
 }
 
 /**
@@ -250,7 +270,7 @@ async function digestOf(
 async function writeMorning(
   kernel: KernelClient,
   channel: string,
-  subscription: Subscription,
+  chat: string,
   morning: MorningBook,
   clock: Clock,
   {
@@ -260,6 +280,7 @@ async function writeMorning(
     closing,
     day,
     digestDue,
+    isAskedFor,
     now,
   }: {
     readonly held: readonly Held[];
@@ -269,6 +290,8 @@ async function writeMorning(
     readonly closing: readonly Row[];
     readonly day: string;
     readonly digestDue: boolean;
+    /** The briefing without an alert of anybody else in it. */
+    readonly isAskedFor: boolean;
     readonly now: number;
   },
 ): Promise<void> {
@@ -293,11 +316,12 @@ async function writeMorning(
   const sending: Sending = {
     day,
     key: replyKey(name),
-    chat_id: subscription.destination,
+    chat_id: chat,
     parts: splitAnswer(clean, MOST_CHARS, "characters").map((part) => `${REPLY_PREFIX}${part}`),
     rows: closing.map((row) => row.outbox_id),
     digest: digestDue || briefing.length > 0,
     window_until_ms: now,
+    is_asked_for: isAskedFor,
   };
   morning.change({ sending });
   await finishSending(kernel, morning, channel, clock);

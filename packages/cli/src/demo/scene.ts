@@ -8,7 +8,7 @@ import { once } from "node:events";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
-import { ensureKernel, KernelClient } from "@harness/protocol";
+import { BRAND, ensureKernel, KernelClient, KernelError } from "@harness/protocol";
 import {
   type Cassette,
   createSyntheticWorld,
@@ -18,6 +18,9 @@ import {
   type SyntheticWorld,
   startReplayServer,
 } from "@harness/testkit";
+import { NotAvailable } from "../errors.ts";
+import { actsOf, keepAnswer } from "../work/folders.ts";
+import { projectAt } from "../work/project.ts";
 import { type Around, cli, type Said } from "./stage.ts";
 
 /** So small that the conversation has to be shortened before the second request of the person. */
@@ -36,6 +39,8 @@ export interface Scene {
   readonly server: ReplayServer;
   readonly system: KernelClient;
   readonly guard: EgressGuard;
+  /** Lets the tests of a project of this world run, one that was added to it. */
+  startsItsTests(folder: string): Promise<void>;
   /** Runs a command as the person of this world. */
   play(words: readonly string[], around?: Around): Promise<Said>;
   close(): Promise<void>;
@@ -95,9 +100,20 @@ export async function openScene(
       const { exit, err } = await play(words);
       if (exit !== 0) throw new Error(`the demo could not be prepared: ${err}`);
     }
-    return { env, world, server, system: kernel.system, guard, play, close };
+    /** This program has made the folder and everything in it, so it says the yes for its tests that a person says once. */
+    const startsItsTests = async (folder: string) => {
+      const { root } = (await projectAt(folder, env)).ref;
+      const acts = await actsOf(root);
+      if (acts.length > 0) await keepAnswer(appHome, { root, answer: "yes", acts });
+    };
+    for (const { root } of Object.values(world.projects)) await startsItsTests(root);
+    return { env, startsItsTests, world, server, system: kernel.system, guard, play, close };
   } catch (error) {
     await close();
+    if (error instanceof KernelError && error.code === "ERR_SOCKET_PATH")
+      throw new NotAvailable(
+        `the demo works in the temporary folder, and the name of that is too long here. Give it a short one: TMPDIR=/tmp ${BRAND.command} demo`,
+      );
     throw error;
   }
 }
@@ -110,7 +126,8 @@ function endsAtOnce(root: string): { owns(child: ChildProcess): void; over(): vo
   const children: ChildProcess[] = [];
   const atExit = () => {
     for (const child of children) child.kill("SIGTERM");
-    rmSync(root, { recursive: true, force: true });
+    // As `cleanup` does it: a run that is just ending may still write.
+    rmSync(root, { recursive: true, force: true, maxRetries: 12, retryDelay: 100 });
   };
   const atHangup = () => process.exit(HANGUP);
   process.once("exit", atExit);

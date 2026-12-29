@@ -1,11 +1,15 @@
 /** A run turn by turn, in words. */
 import type { ContractTypes } from "@harness/protocol";
+import type { MadeFiles } from "@harness/tools";
 import { visible } from "@harness/tools/text";
+import { openStateText } from "../runs.ts";
 import type { Agent, Call, Turn } from "../work/story.ts";
+import type { Thought } from "../work/thought.ts";
 import type { CameFrom, Told, TurnContext } from "../work/turns.ts";
 import { outsideText } from "./external.ts";
 import { count, duration, fit, type Look, localTime, table, wrapped } from "./look.ts";
 import { receiptText, usageText } from "./receipt.ts";
+import { stepLine, stepsHead } from "./steps.ts";
 
 type HookExecution = ContractTypes["HookExecution"];
 
@@ -56,10 +60,22 @@ export function storyText(told: Told, look: Look): string {
         fit(`forked after turn ${forked_from.turn} of ${forked_from.session_id}`, look.width),
       ),
     );
-  if (story.setup !== null) head.push(look.quiet(fit(`model ${story.setup.model}`, look.width)));
+  if (story.setup !== null) {
+    const { model, effort, as_helper } = story.setup;
+    const thinks = effort === undefined ? "" : ` · effort ${effort}`;
+    const by = as_helper === undefined ? "" : ` · the helper ${visible(as_helper)}`;
+    head.push(look.quiet(fit(`model ${model}${thinks}${by}`, look.width)));
+  }
   if (story.takeovers > 0)
     head.push(look.warn(`taken over by another worker ${count(story.takeovers, "time")}`));
   const parts = [head.join("\n")];
+  if (story.steps.length > 0)
+    parts.push(
+      [
+        look.strong(stepsHead(story.steps)),
+        ...story.steps.map((one) => `  ${fit(stepLine(one), look.width - 2)}`),
+      ].join("\n"),
+    );
   if (story.agents.length > 0)
     parts.push(
       [look.strong("Agents"), ...story.agents.map((agent) => agentText(agent, look))].join("\n"),
@@ -69,14 +85,25 @@ export function storyText(told: Told, look: Look): string {
     parts.push(story.turns.map((turn) => turnText(turn, look)).join("\n"));
   parts.push(
     run.receipt === undefined
-      ? `State: ${run.state.replaceAll("_", " ")}`
-      : receiptText(run.receipt, look),
+      ? openStateText({ ...run, is_lost: told.is_lost === true })
+      : receiptText(run.receipt, look, story.near_limits),
   );
+  if (told.made !== undefined && told.made.files.length > 0) parts.push(madeText(told.made, look));
   if (next_run_id !== null)
     parts.push(
       look.warn(wrapped(`→ another model went on with the task in run ${next_run_id}`, look.width)),
     );
   return parts.join("\n\n");
+}
+
+/** The files stand by name, so that a person finds them in the folder of the project. */
+function madeText({ files, more }: MadeFiles, look: Look): string {
+  const rows = files.map(({ path, how, bytes }) => {
+    const size = bytes === null ? "and not there any more" : count(bytes, "byte");
+    return [`  ${visible(path)}`, `${how === "made" ? "new" : "changed"}, ${size}`];
+  });
+  const rest = more === 0 ? [] : [look.quiet(`  and ${count(more, "more file")}`)];
+  return [look.strong("Files that it wrote"), table(rows, look.width), ...rest].join("\n");
 }
 
 function agentText({ run_id, what, outcome, why }: Agent, look: Look): string {
@@ -113,6 +140,25 @@ function callText(call: Call, look: Look): string {
   return look.bad(fit(`  ✗ ${words}: ${call.code ?? "failed"}`, look.width));
 }
 
+const MOST_THOUGHT = 40;
+
+/** The thinking is no answer and no promise, so its head says whose words they are. */
+export function thoughtText({ text, closed }: Thought, look: Look): string {
+  const head = look.strong("What the model thought");
+  if (text === "") return `${head}\n  Its provider keeps it to itself.`;
+  const lines = wrapped(visible(text), look.width, "  ").split("\n");
+  const left = lines.length - MOST_THOUGHT;
+  const more = `  [${count(left, "more line")}: --json has them]`;
+  return [
+    `${head}, as its provider tells it`,
+    ...lines.slice(0, MOST_THOUGHT),
+    ...(left > 0 ? [look.quiet(more)] : []),
+    ...(closed > 0
+      ? [look.quiet(`  Its provider keeps ${count(closed, "piece")} to itself.`)]
+      : []),
+  ].join("\n");
+}
+
 /** The parts of a context, in the order in which the model gets them. */
 export const PARTS: readonly (readonly [name: string, words: string])[] = [
   ["system", "prompt and tools"],
@@ -122,6 +168,9 @@ export const PARTS: readonly (readonly [name: string, words: string])[] = [
   ["history", "conversation"],
   ["output_reserve", "kept free for the answer"],
 ];
+
+/** The numbers of a provider are smaller: these decide whether a request still fits, so they may not be too low. */
+const COUNTED = "Counted by the harness, and rather too high than too low.";
 
 export function contextText(context: TurnContext | null, look: Look): string {
   if (context === null) return look.quiet("What the model had before this turn was not kept.");
@@ -137,6 +186,7 @@ export function contextText(context: TurnContext | null, look: Look): string {
   const hooks = context.hooks as unknown as readonly HookExecution[];
   return [
     look.strong("What the model had"),
+    look.quiet(wrapped(COUNTED, look.width)),
     table(rows, look.width),
     look.quiet(fit(`${count(context.messages, "message")} · ${place}`, look.width)),
     ...(hooks.length === 0 ? [] : [look.strong("Hooks that ran before it")]),

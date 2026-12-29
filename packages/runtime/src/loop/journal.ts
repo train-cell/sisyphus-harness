@@ -8,8 +8,10 @@
 import type { AssistantMessage, Message, ToolResultMessage } from "@earendil-works/pi-ai";
 import type { Defect } from "../checks/arguments.ts";
 import type { Follows, NewEvent, RunStore, WrittenEvent } from "../kernel/run-store.ts";
+import type { Takeover } from "../retry/keys.ts";
 import type { AttemptFailure } from "../retry/policy.ts";
 import { withWholeLetters } from "../text.ts";
+import { picturesOf } from "./pictures.ts";
 import type { AttemptUse } from "./spend.ts";
 
 /** Hears of each thing after it is in the record. */
@@ -25,6 +27,8 @@ export interface ToolResultNote {
   readonly index: number;
   readonly ok: boolean;
   readonly code?: string;
+  /** Why it failed, in one line for the person. Only when the person is the one who can change it. */
+  readonly why?: string;
   /** Where the whole output is, when the model got only a part. */
   readonly output?: readonly string[];
   /** Digests that say whether a later failure is the same one. */
@@ -113,7 +117,7 @@ export class Journal {
       const entry = by === "system" ? {} : { entry: { role: by, turn, text } };
       await this.event({
         type: "status",
-        payload: { phase: "input", turn, role },
+        payload: { phase: "input", turn, role, ...shows(message) },
         message: {
           content: JSON.stringify(message),
           ...entry,
@@ -165,6 +169,18 @@ export class Journal {
     failure: AttemptFailure,
     waitMs: number,
     use: AttemptUse,
+    {
+      untilMs,
+      picturesLeft,
+      takeover,
+    }: {
+      /** The end of a limit of the provider that the run waits for. */
+      readonly untilMs?: number | undefined;
+      /** How many pictures have left the conversation, because the request was too large. */
+      readonly picturesLeft?: number | undefined;
+      /** Another key of the provider goes on, by its name. */
+      readonly takeover?: Takeover | undefined;
+    } = {},
   ): Promise<void> {
     await this.event({
       type: "status",
@@ -174,9 +190,35 @@ export class Journal {
         reason: failure.reason,
         ...(failure.status === null ? {} : { status: failure.status }),
         wait_ms: waitMs,
+        ...(untilMs === undefined ? {} : { until: new Date(untilMs).toISOString() }),
+        ...(picturesLeft === undefined ? {} : { pictures_left: picturesLeft }),
+        ...(takeover === undefined ? {} : takenOver(takeover)),
         // Whoever shows the text of this turn takes it away: the next attempt says everything again.
         drop_text: true,
         use,
+      },
+    });
+  }
+
+  /**
+   * The provider, or a rule of ours, has refused for the last time, and the run ends because of it. `said`: the words of the refusal, or null.
+   * Without words and without a number the receipt says it all.
+   */
+  async refused(
+    turn: number,
+    { reason, status }: AttemptFailure,
+    said: string | null,
+    /** The one of several keys that the provider does not take, or that was not sent. */
+    key?: string,
+  ): Promise<void> {
+    if (said === null && (status === null || status < 400)) return;
+    await this.event({
+      type: "status",
+      payload: {
+        ...{ phase: "refused", turn, reason },
+        ...(status === null ? {} : { status }),
+        ...(said === null ? {} : { said }),
+        ...(key === undefined ? {} : { key }),
       },
     });
   }
@@ -208,7 +250,9 @@ export class Journal {
           tool: message.toolName,
           ok: note.ok,
           ...(note.code === undefined ? {} : { code: note.code }),
+          ...(note.why === undefined ? {} : { why: note.why }),
           ...(note.output === undefined ? {} : { output: note.output }),
+          ...shows(message),
           call_key: note.callKey,
           ...(note.failureKey === undefined ? {} : { failure_key: note.failureKey }),
         },
@@ -248,6 +292,12 @@ export class Journal {
   }
 }
 
+/** So a surface knows without reading each message which one has a picture to show. The message names it. */
+const shows = (message: Message): { readonly pictures?: number } => {
+  const { length } = picturesOf(message);
+  return length === 0 ? {} : { pictures: length };
+};
+
 /** Ends with the first half of a surrogate pair. */
 const HALF_LETTER = /[\ud800-\udbff]$/;
 
@@ -268,3 +318,8 @@ export function textOf(message: Message): string {
     .filter((text) => text !== "")
     .join("\n");
 }
+
+const takenOver = ({ key, instead_of, untilMs }: Takeover) => ({
+  ...{ key, instead_of },
+  ...(untilMs === null ? {} : { rests_until: new Date(untilMs).toISOString() }),
+});

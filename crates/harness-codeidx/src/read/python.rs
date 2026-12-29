@@ -1,8 +1,53 @@
 //! Python.
 
 use super::{Reader, is_word};
-use crate::facts::{GapKind, Kind, Via};
+use crate::facts::{GapKind, Kind, Language, Via};
+use crate::resolve::Target;
+use crate::rules::Rules;
 use tree_sitter::Node;
+
+pub(crate) const RULES: Rules = Rules {
+    language: Language::Python,
+    sample: &[
+        (
+            "bank/a.py",
+            "def Alpha(x):\n    return x + 1\n\n\ndef Eta(): ...\n\n\ndef Theta(): ...\n\n\nclass Omega:\n    def Theta(self): ...\n",
+        ),
+        (
+            "bank/b.py",
+            "from bank import a\nfrom bank.a import Eta, Alpha\n\n\ndef Beta():\n    much = Alpha(1)\n    return much\n\n\ndef Iota():\n    return Eta\n\n\ndef Kappa(a):\n    a.Theta()\n",
+        ),
+        (
+            "tests/test_c.py",
+            "from bank.b import Beta\n\n\ndef test_gamma():\n    assert Beta() == 2\n",
+        ),
+    ],
+    at_run_time: "\n\ndef Nu(x, name):\n    getattr(x, name)()\n",
+    endings: &["py", "pyi"],
+    inside: &["ipynb", "pyx"],
+    grammar: |_| tree_sitter_python::LANGUAGE,
+    enter,
+    manifests: &[],
+    module: |resolver, at, module| Target::of(resolver.python(at, module), false),
+    is_foreign: |resolver, _, module, name| resolver.is_foreign_python(module, name),
+    values: &[
+        "bytes",
+        "dict",
+        "float",
+        "frozenset",
+        "int",
+        "list",
+        "object",
+        "set",
+        "str",
+        "tuple",
+    ],
+    is_folder_whole: false,
+    reaches: None,
+    constructors: &["__init__", "__new__", "__post_init__"],
+    is_special: |name| name.starts_with("__") && name.ends_with("__"),
+    calls_from_above: true,
+};
 
 /// These look a name up at run time.
 const DYNAMIC: [&str; 10] = [
@@ -27,7 +72,7 @@ fn is_test_file(path: &str) -> bool {
 }
 
 /// Looks at a node. The answer says whether its children are looked at too.
-pub(super) fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
+fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
     match node.kind() {
         "function_definition" => {
             let Some(name) = reader.field(node, "name") else {
@@ -78,7 +123,12 @@ pub(super) fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
             let mut cursor = node.walk();
             for part in node.named_children(&mut cursor) {
                 let (module, local) = named(reader, part);
-                // `import a.b` binds `a`, and the code then says `a.b.name`.
+                // `import a.b` loads `a` and `a.b` and binds `a`: the code then says `a.name` and `a.b.name`. With `as` it has the last one only.
+                if local.is_none() {
+                    for (end, _) in module.match_indices('.') {
+                        reader.import(&module[..end], "", &module[..end]);
+                    }
+                }
                 reader.import(local.unwrap_or(module), "", module);
             }
             false
@@ -121,9 +171,21 @@ pub(super) fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
                 "pattern_list" | "tuple_pattern" | "as_pattern_target"
             ) || (matches!(parent, "for_statement" | "for_in_clause")
                 && reader.part == "left");
+            let is_named = reader.levels.last().and_then(|level| level.before[0]);
+            // In `case` nothing says whether `[name]`, `*name` and `x as name` ask for a value or make one.
+            if matches!(parent, "dotted_name" | "splat_pattern")
+                || is_named.is_some_and(|before| before.kind() == "as")
+            {
+                reader.local(node);
+            }
             if is_a_use(reader) && !is_bound {
                 reader.uses(node, reader.text(node), "", false);
-            } else if !reader.is_called() && parent != "keyword_argument" {
+            } else if !reader.is_called()
+                && !matches!(
+                    parent,
+                    "keyword_argument" | "function_definition" | "class_definition"
+                )
+            {
                 reader.local(node);
             }
             false
@@ -142,9 +204,8 @@ pub(super) fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
             // `patch("package.module.name")` in a test. Most texts with a dot lead to nothing in the project, and then nothing is said.
             let text = reader.text(node);
             // `value: "Name"`, a type that is written as a text.
-            let around = reader.levels.iter().rev().nth(1);
-            let around = around.and_then(|level| level.parent);
-            if is_word(text) && around.is_some_and(|around| around.kind() == "type") {
+            let around = reader.above(1).map(|around| around.kind());
+            if is_word(text) && around == Some("type") {
                 reader.uses(node, text, "", false);
             }
             if let Some((before, name)) = text.rsplit_once('.')

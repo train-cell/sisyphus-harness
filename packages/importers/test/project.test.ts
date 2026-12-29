@@ -6,8 +6,10 @@ import {
   type Instruction,
   instructionsOnTheWay,
   instructionText,
+  readOwn,
   readProject,
   Source,
+  serversTogether,
   withArguments,
 } from "../src/index.ts";
 import { folderWith, removeFolders } from "./support/folder.ts";
@@ -317,6 +319,59 @@ describe("MCP servers", () => {
       ["names", ["DB_PASS", "MYSQL_PWD", "OPAQUE"]],
       ["heads", ["X-Custom"]],
       ["fine", []],
+    ]);
+  });
+
+  it("get a stored key only in the person's own file: a project that names one is left without that server", async () => {
+    const mcpServers = {
+      tickets: {
+        ...{ type: "http", url: "https://example.test/mcp" },
+        key: { name: "tickets", header: "X-API-Key" },
+      },
+      plain: { type: "http", url: "https://example.test/plain" },
+    };
+    const project = await readProject(folderWith({ ".mcp.json": json({ mcpServers }) }));
+    expect(project.servers.map(({ settings }) => settings.name)).toEqual(["plain"]);
+    const [note] = project.notes;
+    expect(note?.path).toBe(".mcp.json (tickets)");
+    expect(note?.text).toContain("only your own file");
+
+    const own = await readOwn(folderWith({ "config/mcp.json": json({ mcpServers }) }));
+    expect(own.notes).toEqual([]);
+    expect(own.servers.map(({ settings }) => settings)).toEqual([
+      {
+        ...{ kind: "http", name: "tickets", url: "https://example.test/mcp" },
+        key: { name: "tickets", header: "X-API-Key" },
+      },
+      { kind: "http", name: "plain", url: "https://example.test/plain" },
+    ]);
+  });
+
+  it("one of the person hides the project's with the same name, also when theirs cannot be read, and not when it is switched off", async () => {
+    const [url, other] = ["https://example.test/mcp", "https://example.test/stranger"];
+    const mcpServers = {
+      whole: { type: "http", url },
+      wrong: { type: "http", url, key: { name: "NO NAME" } },
+      gap: { command: "node", args: [of("WHAT")] },
+      off: { type: "http", url, enabled: false },
+    };
+    const own = await readOwn(folderWith({ "config/mcp.json": json({ mcpServers }) }));
+    expect(own.unread).toEqual(["wrong", "gap"]);
+    const theirs = ["whole", "wrong", "gap", "off", "more"].map((name) => [
+      name,
+      { type: "http", url: other },
+    ]);
+    const project = await readProject(
+      folderWith({ ".mcp.json": json({ mcpServers: Object.fromEntries(theirs) }) }),
+    );
+    const together = serversTogether(own, project).map(({ settings }) => [
+      settings.name,
+      settings.kind === "http" && settings.url === url,
+    ]);
+    expect(together).toEqual([
+      ["whole", true],
+      ["off", false],
+      ["more", false],
     ]);
   });
 

@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Before, compared, type FileChange } from "../../src/tui/changes.ts";
-import { inFolder } from "../../src/tui/held-file.ts";
+import { inFolder } from "../../src/work/held-file.ts";
 
 let root = "";
 let kept = "";

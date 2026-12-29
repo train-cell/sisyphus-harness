@@ -14,6 +14,7 @@ import {
   type Entry,
   handleOf,
   type KeptMessage,
+  type LimitUse,
   type MessageNames,
   type NewEvent,
   type OpenedRun,
@@ -167,6 +168,12 @@ export class MemoryRunStore implements RunStore {
   }
 
   async settle(effectId: string, outcome: EffectOutcome): Promise<void> {
+    if (outcome === "not_applied") {
+      // Both steps at once, as in `effects.rs`: there is nothing to look at, so the run does not wait for a look.
+      this.#change(effectId, "unknown");
+      this.#change(effectId, "reconciled");
+      return;
+    }
     this.#change(effectId, outcome);
     if (outcome === "unknown" && !this.#ended() && this.#run.state !== "reconciling") {
       this.#move("reconciling", "effect_unknown");
@@ -222,6 +229,22 @@ export class MemoryRunStore implements RunStore {
     });
   }
 
+  /** The limits of the contract alone, as `reserve` counts them. */
+  async limitsUsed(): Promise<readonly LimitUse[]> {
+    const counted = [...this.charges.values()].filter(({ state }) => state !== "refunded");
+    const tokens = counted.reduce((sum, charge) => sum + charge.tokens, 0);
+    const money = counted.reduce((sum, charge) => sum + (charge.costUsd ?? 0), 0);
+    const { max_tokens, max_cost_usd } = this.#run.contract.caps;
+    return [
+      ...(max_tokens === undefined
+        ? []
+        : [{ limit: "run", what: "tokens", spent: tokens, most: max_tokens } as const]),
+      ...(max_cost_usd === undefined
+        ? []
+        : [{ limit: "run", what: "money", spent: money, most: max_cost_usd } as const]),
+    ];
+  }
+
   /** Nobody knows whether an attempt was made whose worker is gone. */
   #leaveCharges(): void {
     for (const [id, charge] of this.charges)
@@ -230,6 +253,11 @@ export class MemoryRunStore implements RunStore {
 
   async account(): Promise<RunAccount> {
     return { openEffects: this.#open(), approvals: [] };
+  }
+
+  /** No rewind finds a run that only the memory has. */
+  async canRewind(): Promise<boolean> {
+    return false;
   }
 
   async keep(content: string | Uint8Array): Promise<readonly string[]> {
@@ -289,15 +317,10 @@ export class MemoryRunStore implements RunStore {
 
   #maySucceed(receipt: ResultReceipt): void {
     for (const check of this.#run.contract.acceptance_checks) {
-      const passed = receipt.checks.some(
-        (result) => result.check_id === check.check_id && result.outcome === "passed",
-      );
-      if (check.required && !passed) {
-        throw new RuntimeError(
-          "ERR_CONTRACT_RULE",
-          `required check ${check.check_id} did not pass`,
-        );
-      }
+      const { check_id, required } = check;
+      const outcome = receipt.checks.find((result) => result.check_id === check_id)?.outcome;
+      if (outcome === "failed" || (required && outcome !== "passed"))
+        throw new RuntimeError("ERR_CONTRACT_RULE", `check ${check_id} did not pass`);
     }
     if (this.#open().length > 0) {
       throw new RuntimeError("ERR_RECONCILE_REQUIRED", "the run has open effects");

@@ -8,6 +8,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { request } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { WebSocket } from "ws";
 import type { WebServer } from "../../src/server.ts";
 import { type Answer, dataOf } from "./web.ts";
 
@@ -30,10 +31,9 @@ export function testCertificate(address = "127.0.0.1"): TestCertificate {
       [
         "req",
         "-x509",
+        // RSA, not P-256: the Chromium of the browser tests refuses a self-signed P-256 certificate with ERR_SSL_PROTOCOL_ERROR.
         "-newkey",
-        "ec",
-        "-pkeyopt",
-        "ec_paramgen_curve:P-256",
+        "rsa:2048",
         "-nodes",
         "-keyout",
         key,
@@ -76,7 +76,11 @@ export function homeSend(
   if (body !== undefined) given["content-length"] = String(Buffer.byteLength(body));
   return new Promise((done, fail) => {
     const sent = request(
-      { host, port, method, path, headers: given, ca: certificate.cert, agent: false },
+      {
+        ...{ host, port, method, path, headers: given, ca: certificate.cert, agent: false },
+        // The certificate is the one of the address, whatever another `Host` in the headers claims.
+        servername: "",
+      },
       (response) => {
         const chunks: Buffer[] = [];
         response.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -124,6 +128,9 @@ export const typeWords = (
 /** A phone with a session of its own. Everything that it asks goes over HTTPS to the home listener. */
 export class Phone {
   readonly id: string;
+  /** What this phone shows, for a test that shows it at another door. */
+  readonly cookie: string;
+  readonly csrf: string;
   readonly #server: Home;
   readonly #certificate: TestCertificate;
   readonly #shown: Readonly<Record<string, string>>;
@@ -134,11 +141,13 @@ export class Phone {
       csrf_token: string;
     }>(paired);
     this.id = device.device_id;
+    this.cookie = cookieOf(paired).pair;
+    this.csrf = csrf_token;
     this.#server = server;
     this.#certificate = certificate;
     this.#shown = {
-      cookie: cookieOf(paired).pair,
-      "x-csrf-token": csrf_token,
+      cookie: this.cookie,
+      "x-csrf-token": this.csrf,
       origin: server.homeOrigin ?? "",
     };
   }
@@ -156,6 +165,37 @@ export class Phone {
 
   async read<T>(path: string): Promise<T> {
     return dataOf<T>(await this.ask("GET", path));
+  }
+
+  /** The path exactly as it is written, with everything that the phone shows; `changed` says something else in its place. */
+  raw(
+    method: string,
+    path: string,
+    changed: Readonly<Record<string, string>> = {},
+    body?: string,
+  ): Promise<Answer> {
+    const shown = { ...JSON_TYPE, ...this.#shown, ...changed };
+    return homeSend(this.#server, this.#certificate, method, path, shown, body);
+  }
+
+  /** Follows a run over a WebSocket, with a ticket of this phone. `text` is what came so far. */
+  async follow(runId: string): Promise<{ text(): string; close(): void }> {
+    const { ticket } = dataOf<{ ticket: string }>(await this.ask("POST", "/auth/ws-ticket", {}));
+    const { host } = homeUrl(this.#server);
+    const socket = new WebSocket(`wss://${host}/ws/v1/stream`, ["stream.v1", `ticket.${ticket}`], {
+      ca: this.#certificate.cert,
+      origin: this.#server.homeOrigin ?? "",
+    });
+    let text = "";
+    socket.on("message", (bytes) => {
+      text += String(bytes);
+    });
+    await new Promise((done, fail) => {
+      socket.once("open", done);
+      socket.once("error", fail);
+    });
+    socket.send(JSON.stringify({ type: "follow", run_id: runId, after: 0 }));
+    return { text: () => text, close: () => socket.close() };
   }
 
   /** Holds a stream open. `ended` is done when the server closes it, and `text` is what came so far. */

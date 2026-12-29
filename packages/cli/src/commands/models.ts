@@ -9,15 +9,20 @@ import { askPorts, type FoundServer } from "../models/ask-port.ts";
 import { levelsOf } from "../models/levels.ts";
 import {
   findModel,
+  goneIn,
+  goneText,
   isLoopback,
   type ModelsFile,
+  namedIn,
+  namesOf,
   type ProviderSettings,
+  quoted,
   readModels,
 } from "../models/settings.ts";
 import { tokensText } from "../models/token-words.ts";
 import { tokensOf } from "../models/tokens.ts";
 import { changeModels } from "../models/write.ts";
-import { count, type Look, table } from "../show/look.ts";
+import { count, hung, type Look, table } from "../show/look.ts";
 
 export const models: Command = {
   name: "models",
@@ -30,7 +35,9 @@ The level of a model says which changes of the harness it may propose: ${BRAND.c
   async run({ io, output, kernel, look }) {
     const settings = await readModels(kernel.appHome);
     const levels = await levelsOf(settings, kernel, io.interrupted);
-    output.result({ ...settings, levels: Object.fromEntries(levels) }, () =>
+    const gone = goneIn(settings);
+    const told = { ...settings, ...(gone.length === 0 ? {} : { gone }) };
+    output.result({ ...told, levels: Object.fromEntries(levels) }, () =>
       settingsText(settings, levels, look),
     );
     return EXIT.success;
@@ -68,7 +75,10 @@ ${BRAND.command} flags set tokenizer.calibrated on --model ID`,
   async run({ given, io, output, kernel, look }) {
     const [name] = given.places;
     const settings = await readModels(kernel.appHome);
-    const found = await tokensOf(name === undefined ? settings : only(settings, name), kernel);
+    const found = await tokensOf(
+      name === undefined ? settings : only(settings, namedIn(settings, name)),
+      kernel,
+    );
     output.result({ models: found }, () => tokensText(found, languageOf(io.env), look));
     return EXIT.success;
   },
@@ -83,7 +93,9 @@ export const modelsUse: Command = {
   async run({ given, output, kernel }) {
     const [name = ""] = given.places;
     const settings = await changeModels(kernel, (before) => {
-      if (findModel(before.providers, name) !== null) return { ...before, default: name };
+      // An alias is written as the model it stands for, so the file never names a model by a second name.
+      const target = namedIn(before, name);
+      if (findModel(before.providers, target) !== null) return { ...before, default: target };
       const all = before.providers.flatMap((one) => namesOf(one));
       const near = all.filter((one) => one.toLowerCase().includes(name.toLowerCase())).slice(0, 5);
       const hint = near.length === 0 ? `${BRAND.command} models` : near.join(", ");
@@ -94,15 +106,55 @@ export const modelsUse: Command = {
   },
 };
 
+export const modelsAlias: Command = {
+  name: "models alias",
+  places: ["NAME", "PROVIDER/MODEL?"],
+  options: { remove: { type: "boolean" } },
+  summary: "a second name for a model that is set up",
+  help: `  --remove        takes the name away. The model stays
+NAME then stands for PROVIDER/MODEL: a run with --model NAME, ${BRAND.command} models use NAME and ${BRAND.command} models tokens NAME.
+A name has small letters, digits, dots and dashes, and no slash. It stands for a model only, never for another name.
+When its model goes, the name waits for it: ${BRAND.command} models shows that, and only a use of the name is refused.`,
+  async run({ given, output, kernel }) {
+    const [alias = "", target] = given.places;
+    if ((given.options.remove === true) === (target !== undefined))
+      throw new UsageError(
+        "give the name and its PROVIDER/MODEL, or --remove to take the name away",
+      );
+    if (target === undefined) {
+      const { aliases = {} } = await changeModels(kernel, (before) => {
+        if (before.aliases_problem !== undefined) throw new UsageError(before.aliases_problem);
+        const { [alias]: taken, ...rest } = before.aliases ?? {};
+        if (taken !== undefined) return { ...before, aliases: rest };
+        throw new UsageError(
+          `${quoted(alias)} is no name of a model. See: ${BRAND.command} models`,
+        );
+      });
+      output.result(
+        { alias, model: null, aliases },
+        () => `✓ ${alias} is no name of a model any more`,
+      );
+      return EXIT.success;
+    }
+    const settings = await changeModels(kernel, (before) => {
+      if (findModel(before.providers, target) === null)
+        throw new UsageError(`"${target}" is not set up. See: ${BRAND.command} models`);
+      return { ...before, aliases: { ...before.aliases, [alias]: target } };
+    });
+    output.result(
+      { alias, model: target, aliases: settings.aliases ?? {} },
+      () => `✓ ${alias} means ${target}`,
+    );
+    return EXIT.success;
+  },
+};
+
 /** The settings with this one model. */
 function only({ providers }: ModelsFile, name: string): Pick<ModelsFile, "providers"> {
   const found = findModel(providers, name);
   if (found === null) throw new UsageError(`"${name}" is not set up. See: ${BRAND.command} models`);
   return { providers: [{ ...found.provider, models: [found.model] }] };
 }
-
-const namesOf = ({ id, models: known }: ProviderSettings): string[] =>
-  known.map((model) => `${id}/${model.id}`);
 
 function portIn(word: string): number {
   const port = Number(word);
@@ -122,16 +174,18 @@ function withServers(before: ModelsFile, servers: readonly FoundServer[]): Model
           id,
           context_window,
           max_output_tokens: null,
+          most_tokens_per_picture: null,
+          efforts: null,
           price: null,
         },
     );
     // A model that its server does not offer now stays when it is the chosen one, which is never swapped silently, or when something is
     // known about it: the person may have written it.
     const kept = (old?.models ?? []).filter(
-      ({ id, context_window, max_output_tokens, price }) =>
+      ({ id, ...said }) =>
         known.every((one) => one.id !== id) &&
         (`${old?.id}/${id}` === before.default ||
-          [context_window, max_output_tokens, price].some((value) => value !== null)),
+          Object.values(said).some((value) => value !== null)),
     );
     const next = {
       ...(old ?? { id: freeName(`local-${port}`, providers), dialect, base_url, secret: null }),
@@ -155,11 +209,24 @@ function freeName(wanted: string, providers: readonly ProviderSettings[]): strin
   return name;
 }
 
+/** A server that shows nobody its models without a key. What to do about it stands there to be copied: the key itself is in no command. */
+function emptyText({ id, secret }: ProviderSettings, look: Look): string[] {
+  if (secret !== null) return [look.quiet(`${id}: no models known`)];
+  const command = BRAND.command;
+  return [
+    look.quiet(`${id}: no models known. It wants a key. Set it up with the name of a MODEL there:`),
+    `  ${command} models add ${id} MODEL --key ${id}-key`,
+    `  ${command} key set ${id}-key`,
+    `  ${command} models use ${id}/MODEL`,
+  ];
+}
+
 function settingsText(
-  { default: chosen, providers }: ModelsFile,
+  settings: ModelsFile,
   levels: ReadonlyMap<string, ModelLevel>,
   look: Look,
 ): string {
+  const { default: chosen, providers, aliases = {}, aliases_problem: problem } = settings;
   if (providers.length === 0)
     return `No model is set up. Start a model server, then: ${BRAND.command} models find`;
   const rows = providers.flatMap((provider) =>
@@ -176,11 +243,18 @@ function settingsText(
     }),
   );
   const empty = providers.filter((one) => one.models.length === 0);
+  const gone = goneIn(settings);
   return [
     ...(rows.length === 0 ? [] : [table(rows, look.width)]),
-    ...empty.map(({ id, secret }) =>
-      look.quiet(`${id}: no models known${secret === null ? ". It wants a key" : ""}`),
+    ...Object.entries(aliases).map(([name, target]) =>
+      gone.includes(name)
+        ? look.warn(`! ${hung(goneText(name, target), look.width - 2)}`)
+        : `  ${name} means ${target}`,
     ),
+    ...(problem === undefined
+      ? []
+      : [look.warn(`! ${hung(`${problem}. No second name works until then`, look.width - 2)}`)]),
+    ...empty.flatMap((one) => emptyText(one, look)),
     ...(chosen === null ? ["", `Choose one: ${BRAND.command} models use PROVIDER/MODEL`] : []),
   ].join("\n");
 }

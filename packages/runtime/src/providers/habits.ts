@@ -59,13 +59,15 @@ export function compatOf(habits: Habits, modelId: string): Compat {
   return {
     maxTokensField: habits.limit,
     supportsStore: habits.keepsConversations,
+    // Every server reads `system`, and many of this computer no other name for it.
+    supportsDeveloperRole: false,
     promptCacheKeyMode: habits.takesCacheKey ? "enabled" : "disabled",
     ...(isMarked ? { cacheControlFormat: "anthropic" as const } : {}),
   };
 }
 
-/** What Google takes in the place of a signature for a call that another model has made. */
-const NOT_SIGNED = "skip_thought_signature_validator";
+/** What Google takes in the place of a signature for a call that its model has not made, or not in this form. */
+export const NOT_SIGNED = "skip_thought_signature_validator";
 
 type Fields = Readonly<Record<string, unknown>>;
 const isFields = (value: unknown): value is Fields =>

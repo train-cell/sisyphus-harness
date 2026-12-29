@@ -7,6 +7,8 @@ import { canonicalSha256, type JsonValue } from "@harness/protocol";
 import {
   type HeldFolder,
   holdInside,
+  isInside,
+  madeFiles,
   type Place,
   placeOf,
   readFileBytes,
@@ -17,7 +19,8 @@ import {
 import { ApiError, badRequest, notFound } from "../errors.ts";
 import { read, runFor } from "../kernel.ts";
 import { allows, type Session } from "../sessions.ts";
-import type { BlobPart, DiffView, FileText, FileTree, Run } from "../wire.ts";
+import { NEEDS } from "../table.ts";
+import type { BlobPart, DiffView, FileText, FileTree, MadeView, Run } from "../wire.ts";
 import { type App, answer, route, type Server } from "./web.ts";
 
 /** The most that the kernel gives at once. */
@@ -176,8 +179,12 @@ async function listedIn(
   try {
     const shown: Dirent[] = [];
     let truncated = false;
+    const entries = await opendir(folder.pathOf(".")).catch((error: unknown) => {
+      // The folder was a link at this moment, and no link is followed.
+      throw systemCodeOf(error) === "ELOOP" ? changed() : error;
+    });
     // Leaving the loop early closes the folder again.
-    for await (const entry of await opendir(folder.pathOf("."))) {
+    for await (const entry of entries) {
       if (hiddenPart([entry.name])) continue;
       if (shown.length === TREE_ENTRIES) {
         truncated = true;
@@ -327,27 +334,32 @@ export function fileRoutes(app: App, server: Server): void {
   route(app, server, "GET", "/api/v1/files/diff", async (c, session) => {
     const run = await runFor(session, c.req.query("run") ?? "");
     const key = `${session.id}/${run.run_id}/${run.last_seq}`;
-    const look =
-      looks.get(key) ??
-      diffOf(session, run, async () => {
-        const { effects } = await read(session.kernel, (kernel) =>
-          kernel.call("run.review", { run_id: run.run_id }),
-        );
-        return effects
-          .filter(({ kind, state }) => kind === "file_write" && state !== "prepared")
-          .map(({ target }) => target)
-          .filter(isInside);
-      }).finally(() => looks.delete(key));
+    const look = looks.get(key) ?? diffOf(session, run).finally(() => looks.delete(key));
     looks.set(key, look);
     return answer(c, await look);
   });
 
-  async function diffOf(
-    session: Session,
-    run: Run,
-    writtenBy: () => Promise<string[]>,
-  ): Promise<DiffView> {
-    const written = await writtenBy();
+  route(app, server, "GET", "/api/v1/files/order", async (c, session) => {
+    const run = await runFor(session, c.req.query("run") ?? "");
+    const { order, changes } = server.ports;
+    if (order === undefined) throw new ApiError(501, "ERR_UNAVAILABLE", NEEDS.order);
+    const files = await changes(run, await writtenBy(session, run), session.ended);
+    return answer(c, await order(run, files, session.ended));
+  });
+
+  /** The files that the record of the run names, also one of which nobody has seen how the write ended. */
+  async function writtenBy(session: Session, { run_id }: Run): Promise<string[]> {
+    const { effects } = await read(session.kernel, (kernel) =>
+      kernel.call("run.review", { run_id }),
+    );
+    return effects
+      .filter(({ kind, state }) => kind === "file_write" && state !== "prepared")
+      .map(({ target }) => target)
+      .filter(isInside);
+  }
+
+  async function diffOf(session: Session, run: Run): Promise<DiffView> {
+    const written = await writtenBy(session, run);
     const byRun = new Set(written);
     const files = (await server.ports.changes(run, written, session.ended)).map((file) => ({
       ...file,
@@ -357,6 +369,21 @@ export function fileRoutes(app: App, server: Server): void {
     const revision = canonicalSha256({ base_revision, files } as unknown as JsonValue);
     return { run_id: run.run_id, base_revision, files, revision, seq: run.last_seq };
   }
+
+  // The diff says what is different now, whoever has done it. This names every file that the run itself wrote, also one that has gone since.
+  route(app, server, "GET", "/api/v1/files/made", async (c, session) => {
+    const run = await runFor(session, c.req.query("run") ?? "");
+    const { effects } = await read(session.kernel, (kernel) =>
+      kernel.call("run.review", { run_id: run.run_id }),
+    );
+    const { files, more } = await reading(() => madeFiles(run.contract.project.root, effects));
+    const made: MadeView = {
+      run_id: run.run_id,
+      files: files.map((file) => ({ ...file, hidden: holdsSecrets(file.path) })),
+      more,
+    };
+    return answer(c, made);
+  });
 
   route(app, server, "GET", "/api/v1/blobs/:sha256", async (c, session) => {
     const sha256 = c.req.param("sha256") ?? "";
@@ -388,10 +415,6 @@ export function fileRoutes(app: App, server: Server): void {
     return answer(c, blob, 200, null, { asIs: ["data_base64"] });
   });
 }
-
-/** Only files of the project are looked at, whatever a record says. */
-const isInside = (path: string): boolean =>
-  !isAbsolute(path) && !path.split(/[\\/]/).includes("..");
 
 function refuseBinary(): never {
   throw new ApiError(400, "ERR_FILE_BINARY", "the file is not text, so the page does not show it");

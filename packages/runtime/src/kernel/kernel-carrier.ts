@@ -1,12 +1,14 @@
 /**
- * Requests to a provider through the kernel, which has the key and the only way out to it (decision 0002, "Asking a provider"). This
- * process gives a path and a body and gets the answer piece by piece. Each request has a connection of its own, because a connection
- * that waits for the next piece can carry nothing else.
+ * Requests to a provider through the kernel, which has the key and the only way out to it (decision 0002, "Asking a provider"), and messages
+ * to a server of tools at which the person has signed in ("A server of tools with a sign-in"). This process gives a path and a body and gets
+ * the answer piece by piece. Each request has a connection of its own, because a connection that waits for the next piece can carry nothing
+ * else.
  */
 import { join } from "node:path";
 import {
   type JsonValue,
   KernelClient,
+  type MethodParams,
   type MethodResults,
   parseStrict,
   Token,
@@ -15,7 +17,7 @@ import { codeOf, messageOf, RuntimeError } from "../errors.ts";
 import type { Carried, Carrier } from "../providers/transport.ts";
 import type { RunGrant } from "./kernel-store.ts";
 
-type Piece = MethodResults["provider.read_answer"];
+type Piece = MethodResults["mcp.read_answer"];
 
 const WAIT_MS = 20_000;
 /** Longer than the kernel waits, so only a kernel that hangs reaches it. */
@@ -41,18 +43,48 @@ export interface CarrierOptions {
   readonly providerId: string;
 }
 
-export function kernelCarrier(options: CarrierOptions): Carrier {
-  return async (request) => {
-    request.signal?.throwIfAborted();
-    const carried = new CarriedRequest(options);
-    try {
-      return await carried.begin(request);
-    } catch (error) {
-      carried.close();
-      request.signal?.throwIfAborted();
-      throw failureOf(codeOf(error), messageOf(error));
-    }
-  };
+export function kernelCarrier({ providerId, ...way }: CarrierOptions): Carrier {
+  return ({ path, body, chargeId, signal, key }: Carried) =>
+    carry({ ...way, read: "provider.read_answer" }, signal, (client, run_id) =>
+      client.call("provider.open_request", {
+        ...{ run_id, entry_id: chargeId, provider: providerId, path },
+        ...(body === null ? {} : { body: parseStrict(body) as JsonValue }),
+        ...(key === undefined ? {} : { key_name: key }),
+      }),
+    );
+}
+
+export interface MessageOptions {
+  readonly appHome: string;
+  readonly grant: RunGrant;
+  readonly message: Omit<MethodParams["mcp.open_request"], "run_id">;
+  readonly signal?: AbortSignal;
+}
+
+/** One message to a server of tools. The kernel adds the token of the person, to the address of that server alone. */
+export function carriedMessage({ message, signal, ...way }: MessageOptions): Promise<Response> {
+  return carry({ ...way, read: "mcp.read_answer" }, signal, (client, run_id) =>
+    client.call("mcp.open_request", { run_id, ...message }),
+  );
+}
+
+interface Way {
+  readonly appHome: string;
+  readonly grant: RunGrant;
+  readonly read: "provider.read_answer" | "mcp.read_answer";
+}
+type Open = (client: KernelClient, run_id: string) => Promise<{ readonly request_id: string }>;
+
+async function carry(way: Way, signal: AbortSignal | undefined, open: Open): Promise<Response> {
+  signal?.throwIfAborted();
+  const carried = new CarriedRequest(way);
+  try {
+    return await carried.begin(open, signal);
+  } catch (error) {
+    carried.close();
+    signal?.throwIfAborted();
+    throw failureOf(codeOf(error), messageOf(error));
+  }
 }
 
 /** A failure on the way is an ordinary error, so the rules for a repeat hold. A refusal stops the run with its reason. */
@@ -61,7 +93,7 @@ function failureOf(code: string, message: string): Error {
 }
 
 class CarriedRequest {
-  readonly #options: CarrierOptions;
+  readonly #options: Way;
   readonly #run_id: string;
   #client: KernelClient | null = null;
   #requestId: string | null = null;
@@ -69,20 +101,14 @@ class CarriedRequest {
   #signal: AbortSignal | undefined;
   readonly #abort = () => this.#stop();
 
-  constructor(options: CarrierOptions) {
+  constructor(options: Way) {
     this.#options = options;
     this.#run_id = options.grant.run.run_id;
   }
 
-  async begin({ path, body, chargeId, signal }: Carried): Promise<Response> {
+  async begin(open: Open, signal: AbortSignal | undefined): Promise<Response> {
     this.#client = await this.#connect();
-    const asked = await this.#client.call("provider.open_request", {
-      run_id: this.#run_id,
-      entry_id: chargeId,
-      provider: this.#options.providerId,
-      path,
-      ...(body === null ? {} : { body: parseStrict(body) as JsonValue }),
-    });
+    const asked = await open(this.#client, this.#run_id);
     this.#requestId = asked.request_id;
     this.#signal = signal;
     signal?.addEventListener("abort", this.#abort, { once: true });
@@ -106,7 +132,7 @@ class CarriedRequest {
     if (this.#failure !== null) throw this.#failure;
     if (this.#client === null || this.#requestId === null) throw new TypeError("nothing was asked");
     const piece = await this.#client.call(
-      "provider.read_answer",
+      this.#options.read,
       { run_id: this.#run_id, request_id: this.#requestId, wait_ms: WAIT_MS },
       { deadlineMs: DEADLINE_MS },
     );
@@ -156,7 +182,7 @@ class CarriedRequest {
     const stopping = async () => {
       const client = await this.#connect();
       try {
-        await client.call("provider.read_answer", { run_id: this.#run_id, request_id, stop: true });
+        await client.call(this.#options.read, { run_id: this.#run_id, request_id, stop: true });
       } finally {
         client.close();
       }

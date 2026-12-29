@@ -7,12 +7,14 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./picture": "./src/files/picture/screen.ts",
     "./text": "./src/text.ts"
   },
   "dependencies": {
     "@earendil-works/pi-codemode": "1.11.0",
     "@harness/protocol": "workspace:*",
-    "@harness/runtime": "workspace:*"
+    "@harness/runtime": "workspace:*",
+    "jpeg-js": "0.4.4"
   },
   "devDependencies": {
     "@harness/testkit": "workspace:*"

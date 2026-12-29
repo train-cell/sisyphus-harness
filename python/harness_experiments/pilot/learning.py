@@ -37,6 +37,9 @@ BEFORE: Final[tuple[Work, ...]] = ("usual", "weak", "usual", "weak", "usual")
 WATCHED, TRIED = 5, 20
 # One conversation of five gets the new version, so nobody has to wait longer than this for enough.
 MOST_TALKS: Final = 400
+# When the kernel has no clear answer yet, so many more with the new version come before it is asked
+# again: "a doubt is no pass, and the next ones end it" (`harness-ledger/src/evolution/look.rs`).
+MORE: Final = 5
 # In a conversation of the canary: every fourth one is about the weakness.
 EVERY_WEAK: Final = 4
 # So many conversations follow when the change is in use for good, or was taken back. Were it still
@@ -207,18 +210,9 @@ class Learning:
         return made
 
     def _proves(self, person: Person, name: str) -> Any:
-        critic = self._folder / "critic.json"
-        write_atomically(critic, json.dumps([node(), str(E6 / "critic.ts"), str(person.home)]))
-        seed = (self._folder / SEED).read_text(encoding="utf-8")
-        words = ("--candidate", name, "--arm", str(self._arm(person, "{part}")))
+        arm = self._arm(person, "{part}")
         self._bench.tell(f"{self._story.id}: the trial begins")
-        word = person.engine(
-            "prove", *words, "--critic", str(critic), env={"PILOT_EXAM_SEED": seed}
-        )
-        if not is_last(word):
-            # It is not written down, so the next start goes on with the same trial.
-            raise ExperimentError("ERR_PILOT_STORY", f"the gate still waits: {why_open(word)}")
-        return word
+        return word_of_the_gate(person, self._folder, name, arm)
 
     def _comes_into_use(self, person: Person, name: str) -> Json:
         """How the change stood when the last conversation of its canary was over. After that
@@ -233,12 +227,18 @@ class Learning:
             number += 1
             self._talk(person, number, "usual")
         self._steps.once("canary", lambda: person.engine("rollout"))
-        new = 0
-        while new < TRIED and number < MOST_TALKS and self._is_tried(person, name, number):
-            number += 1
-            new += self._talk(person, number, "usual" if number % EVERY_WEAK else "weak").is_told
-        before: str = self._steps.once(UNASKED, lambda: _stands(person, name))
-        self._steps.once("last", lambda: person.engine("rollout"))
+        new, enough, look = 0, TRIED, 1
+        while True:
+            while new < enough and number < MOST_TALKS and self._is_tried(person, name, number):
+                number += 1
+                work: Work = "usual" if number % EVERY_WEAK else "weak"
+                new += self._talk(person, number, work).is_told
+            again = "" if look == 1 else f"-{look}"
+            before: str = self._steps.once(UNASKED + again, lambda: _stands(person, name))
+            asked = self._steps.once(f"last{again}", lambda: person.engine("rollout"))
+            if _status(asked, name) != "canary" or number >= MOST_TALKS:
+                break
+            enough, look = new + MORE, look + 1
         others = range(number + 1, number + 1 + LATER)
         after = self._steps.once(
             AFTER, lambda: [self._works(person, other, "usual") for other in others]
@@ -282,14 +282,8 @@ class Learning:
 
     def _arm(self, person: Person, part: str) -> Path:
         """The arm of the arena. `part` is the folder with one version of the part."""
-        evals = self._folder / "home" / "evals"
         told = self._folder / "told.json"
-        tasks = [str(root / "tasks" / "*") for root in OPEN_SUITES]
-        tasks += [
-            str(evals / "cases" / "*" / "suite" / "tasks" / "*"),
-            str(evals / "trials" / "*" / "examples" / "tasks" / "*"),
-            str(evals / "batches" / "*" / "evals" / "*" / "tasks" / "*"),
-        ]
+        tasks = task_places(self._folder / "home")
         # The kernel of an attempt gets its short name where the pilot takes all names away again.
         about = {"tasks": tasks, "model": self._model, "names": str(self._bench.base)}
         write_atomically(told, json.dumps(about))
@@ -317,6 +311,31 @@ def _open_change(person: Person, case_id: str) -> Json | None:
         if one["candidate"]["status"] not in GONE:
             return {"proposed": True, "candidate_id": one["candidate"]["candidate_id"], "kept": one}
     return None
+
+
+def word_of_the_gate(person: Person, folder: Path, name: str, arm: Path) -> Any:
+    """The whole trial of a change, to its last word. `folder` has the seed of the exam that the
+    played critic takes, and it keeps what a stopped trial goes on with."""
+    critic = folder / "critic.json"
+    write_atomically(critic, json.dumps([node(), str(E6 / "critic.ts"), str(person.home)]))
+    seed = (folder / SEED).read_text(encoding="utf-8")
+    words = ("--candidate", name, "--arm", str(arm), "--critic", str(critic))
+    word = person.engine("prove", *words, env={"PILOT_EXAM_SEED": seed})
+    if not is_last(word):
+        # It is not written down, so the next start goes on with the same trial.
+        raise ExperimentError("ERR_PILOT_STORY", f"the gate still waits: {why_open(word)}")
+    return word
+
+
+def task_places(home: Path) -> list[str]:
+    """Where the tasks of a trial lie: the open suites, and the ones that the engine makes."""
+    evals = home / "evals"
+    return [
+        *(str(root / "tasks" / "*") for root in OPEN_SUITES),
+        str(evals / "cases" / "*" / "suite" / "tasks" / "*"),
+        str(evals / "trials" / "*" / "examples" / "tasks" / "*"),
+        str(evals / "batches" / "*" / "evals" / "*" / "tasks" / "*"),
+    ]
 
 
 def is_last(word: Json) -> bool:

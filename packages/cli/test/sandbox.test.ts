@@ -1,8 +1,11 @@
 /** `sandbox`: which programs of this computer the commands of a run find (plan Appendix B, §7.7). */
 import { chmodSync, mkdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as pause } from "node:timers/promises";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { inTurn } from "../src/in-turn.ts";
+import { readSandbox, SANDBOX_FILE, writeSandbox } from "../src/work/sandbox-file.ts";
 import type { Around } from "./support/terminal.ts";
 import { Workshop, writes } from "./support/workshop.ts";
 
@@ -93,6 +96,45 @@ it("says in doctor which programs a command does not find", async () => {
     state: "limited",
     says: "commands of a run do not find cargo, which this terminal finds",
   });
+});
+
+it("keeps both folders when two opens of the sandbox file run at the same moment", async () => {
+  const one = join(tools, "..", "ένα");
+  const two = join(tools, "..", "δύο");
+  mkdirSync(one, { recursive: true });
+  mkdirSync(two, { recursive: true });
+  const cwd = join(tools, "..");
+  const [first, second] = await Promise.all([
+    shop.cli(["sandbox", "open", "ένα", "--yes"], { cwd }),
+    shop.cli(["sandbox", "open", "δύο", "--yes"], { cwd }),
+  ]);
+  expect([first.exit, second.exit]).toEqual([0, 0]);
+  const { tools: opened } = (await seen()) as { tools: string[] };
+  expect(opened).toEqual(expect.arrayContaining([realpathSync(one), realpathSync(two)]));
+});
+
+it("closes a folder only when an open that has begun is written, so neither of them is lost", async () => {
+  const cwd = join(tools, "..");
+  const [old, fresh] = ["παλιό", "νέο"].map((name) => join(cwd, name)) as [string, string];
+  for (const folder of [old, fresh]) mkdirSync(folder, { recursive: true });
+  expect((await shop.cli(["sandbox", "open", "παλιό", "--yes"], { cwd })).exit).toBe(0);
+  const kernel = { system: async () => shop.at.system };
+  const { closing, isEarly } = await inTurn(kernel, SANDBOX_FILE, async () => {
+    const before = await readSandbox(shop.at.home);
+    const closing = shop.cli(["sandbox", "close", "παλιό"], { cwd });
+    // As long as somebody has the turn, the close says nothing. A second is enough for one that does not wait.
+    const isEarly = await Promise.race([closing.then(() => true), pause(1_000).then(() => false)]);
+    await writeSandbox(shop.at.home, {
+      ...before,
+      tools: [...before.tools, realpathSync(fresh)],
+    });
+    return { closing, isEarly };
+  });
+  expect((await closing).exit).toBe(0);
+  expect(isEarly).toBe(false);
+  const { tools: opened } = (await seen()) as { tools: string[] };
+  expect(opened).toContain(realpathSync(fresh));
+  expect(opened).not.toContain(realpathSync(old));
 });
 
 it.each([

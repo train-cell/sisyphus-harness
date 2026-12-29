@@ -1,24 +1,21 @@
 /**
  * What `gateway whatsapp ACTION` does. It is loaded for these actions only, with the WhatsApp plugin, whose folder can be removed (plan §13).
  */
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { isOn } from "@harness/gateways";
 import {
   allowApprovals,
-  connectionKeptAt,
   denyApprovals,
   hasSessionAt,
   installCommandOf,
-  libraryEntryOf,
   libraryFolderOf,
   type OwnerRules,
+  ownerFileWith,
   ownerRulesOf,
   PAIR_PROGRAM,
   PAIRING_EXIT,
   type PairingNext,
   type PairingRun,
-  packageVersionAt,
-  pairedNumberAt,
   pairedSessionAt,
   pairingNextOf,
   pluginFolder,
@@ -31,11 +28,18 @@ import {
   waitSecondsOf,
 } from "@harness/gateways/whatsapp";
 import { BRAND } from "@harness/protocol";
+import { oneLine } from "@harness/tools/text";
 import { askYes, Person } from "../ask.ts";
+import { messageOf } from "../cause.ts";
 import type { Invocation } from "../command.ts";
-import { UsageError } from "../errors.ts";
+import { PersonNeeded, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
+import { inTurn } from "../in-turn.ts";
 import { hasPerson, type Io } from "../io.ts";
+import { writePrivate } from "../private-file.ts";
+import { projectAt } from "../work/project.ts";
+import { named } from "./phone-projects.ts";
+import { libraryPlaceOf, whatsAppFactsOf } from "./whatsapp-facts.ts";
 
 const MARK = { done: "✓", owner: "→", "pending-live": "·", stopped: "■" } as const;
 
@@ -46,10 +50,18 @@ export async function allow({ output, kernel, look }: Invocation): Promise<ExitC
     await kernel.system(),
     kernel.appHome,
   );
-  output.result({ device_id, acts_for_owner: true }, () =>
+  const paired = pairedSessionAt(join(pluginFolder(kernel.appHome), "session"));
+  output.result({ device_id, acts_for_owner: true, paired }, () =>
     [
       look.good("✓ the WhatsApp account of the owner can now answer approvals"),
       "It can also say yes or no to a change of the harness and take one back.",
+      ...(paired
+        ? []
+        : [
+            look.warn(
+              `No phone is paired yet, so nobody can answer there. First: ${BRAND.command} gateway whatsapp setup`,
+            ),
+          ]),
       `If the phone is lost: ${BRAND.command} gateway whatsapp deny-approvals`,
     ].join("\n"),
   );
@@ -67,72 +79,44 @@ export async function deny({ output, kernel, look }: Invocation): Promise<ExitCo
 }
 
 export async function status(invocation: Invocation): Promise<ExitCode> {
-  const { kernel, output, look } = invocation;
-  const system = await kernel.system();
-  const on = await isOn(system, WHATSAPP_FLAG);
-  // The numbers come from the owner's file, the paired session and the environment: the same sources as the channel reads.
-  const folder = pluginFolder(kernel.appHome);
-  let fromFile: OwnerRules | undefined;
-  let fileProblem: string | undefined;
-  try {
-    fromFile = ownerRulesOf(kernel.appHome);
-  } catch (error) {
-    fileProblem = error instanceof Error ? error.message : "the file cannot be read";
-  }
-  const hasOwner =
-    fromFile?.owner !== undefined || (invocation.io.env.APP_WHATSAPP_OWNER ?? "") !== "";
-  const hasAccount =
-    pairedNumberAt(join(folder, "session")) !== null ||
-    fromFile?.account !== undefined ||
-    (invocation.io.env.APP_WHATSAPP_ACCOUNT ?? "") !== "";
-  const numbers = hasOwner && hasAccount;
-  // The library is looked for only while the channel is on: with the channel off, "not installed" would state a fact nobody has checked.
-  const place = on ? libraryPlaceOf(kernel.appHome) : null;
-  const version = place?.entry ? packageVersionAt(place.entry) : null;
-  const libraryLine =
-    place === null
-      ? "not checked, because the channel is off"
-      : place.problem !== null
-        ? `not safe: ${place.problem}`
-        : place.entry !== null
-          ? `installed${version === null ? "" : `, version ${version}`}, in ${libraryFolderOf(kernel.appHome)}`
-          : `not installed. Its place is ${libraryFolderOf(kernel.appHome)}; the owner puts it there by hand, with: ${installCommandOf(kernel.appHome)}`;
-  const library =
-    place === null
-      ? "not checked"
-      : place.problem !== null
-        ? "not safe"
-        : place.entry !== null
-          ? "installed"
-          : "not installed";
-  const paired = pairedSessionAt(join(folder, "session"));
-  const connected = on && connectionKeptAt(join(folder, "connection.json"));
+  const { kernel, io, output, look } = invocation;
+  const { appHome } = kernel;
+  const facts = await whatsAppFactsOf(await kernel.system(), appHome, io.env);
+  const { on, numbers, library_version: version, paired, connected, waiting } = facts;
+  const library = facts.library.replaceAll("_", " ");
+  const libraryLine = {
+    not_checked: "not checked, because the channel is off",
+    not_safe: `not safe: ${facts.library_problem}`,
+    installed: `installed${version === null ? "" : `, version ${version}`}, in ${libraryFolderOf(appHome)}`,
+    not_installed: `not installed. Its place is ${libraryFolderOf(appHome)}; the owner puts it there by hand, with: ${facts.library_command}`,
+  }[facts.library];
+  const problem = facts.numbers_problem;
+  const rules = problem === null ? rulesNow(appHome) : null;
   const lines = [
     `channel: ${on ? "on" : "off"} (${BRAND.command} flags set ${WHATSAPP_FLAG.flag_id} on|off)`,
-    `numbers: ${numbers ? "given (the owner's file, the paired session or APP_WHATSAPP_OWNER and APP_WHATSAPP_ACCOUNT)" : "not given: write them in the owner's file, or set APP_WHATSAPP_OWNER and APP_WHATSAPP_ACCOUNT"}${fileProblem === undefined ? "" : `; the owner's file is not right: ${fileProblem}`}`,
+    `numbers: ${numbers ? "given (the owner's file, the paired session or APP_WHATSAPP_OWNER and APP_WHATSAPP_ACCOUNT)" : "not given: write them in the owner's file, or set APP_WHATSAPP_OWNER and APP_WHATSAPP_ACCOUNT"}${problem === null ? "" : `; the owner's file is not right: ${problem}`}`,
     `library: ${libraryLine}`,
     `paired: ${paired ? "yes, the session folder holds a paired device" : "no: pair it with gateway whatsapp setup"}`,
     `connected: ${connected ? "yes, the gateway process that has the connection is running" : "no"}`,
+    `approvals: ${facts.answers_for_owner ? "the account of the owner may answer them" : "only at the computer"}`,
+    `waiting: ${waiting} message${waiting === 1 ? "" : "s"} not sent yet`,
+    ...(rules === null
+      ? []
+      : [
+          `screenshots: ${rules.allowsScreenshots ? "on, /screenshot sends a picture of this program's own page to your chat" : `off (${BRAND.command} gateway whatsapp allow-screenshots)`}`,
+          ...projectLines(rules.projects),
+        ]),
   ];
-  output.result({ on, numbers, library, version, paired, connected }, () =>
-    lines.map((line) => look.quiet(line)).join("\n"),
+  const { answers_for_owner } = facts;
+  output.result(
+    {
+      ...{ on, numbers, library, version, paired, connected, answers_for_owner, waiting },
+      projects: rules?.projects ?? null,
+      screenshots: rules?.allowsScreenshots ?? null,
+    },
+    () => lines.map((line) => look.quiet(line)).join("\n"),
   );
   return EXIT.success;
-}
-
-/**
- * The library in its one place: the file that it is loaded from, or the sentence that says why the place cannot be used. Only the place is
- * looked at here: nothing is loaded.
- */
-function libraryPlaceOf(appHome: string): { entry: string | null; problem: string | null } {
-  try {
-    return { entry: libraryEntryOf(appHome), problem: null };
-  } catch (error) {
-    return {
-      entry: null,
-      problem: error instanceof Error ? error.message : "the place cannot be read",
-    };
-  }
 }
 
 /**
@@ -235,12 +219,135 @@ function exitOf(code: number | null): ExitCode {
   if (code === PAIRING_EXIT.paired) return EXIT.success;
   if (code === PAIRING_EXIT.interrupted) return EXIT.interrupted;
   if (code === PAIRING_EXIT.refused) return EXIT.denied;
-  if (code === PAIRING_EXIT.missing) return EXIT.unavailable;
+  if (code === PAIRING_EXIT.missing || code === PAIRING_EXIT.busy) return EXIT.unavailable;
   return EXIT.failedCheck;
+}
+
+/** A file of the owner that is not right is said as what the person has to put right. */
+function rulesNow(appHome: string): OwnerRules {
+  try {
+    return ownerRulesOf(appHome);
+  } catch (error) {
+    throw new UsageError(messageOf(error));
+  }
+}
+
+/**
+ * Changes lines of the owner's file, one change after the other. The file is read again in its turn: a question can stand open for long, and what
+ * another terminal has taken away meanwhile must not come back with the yes.
+ */
+const changeRules = (
+  kernel: Invocation["kernel"],
+  linesOf: (now: OwnerRules) => Parameters<typeof ownerFileWith>[1],
+): Promise<void> =>
+  inTurn(kernel, "gateways/whatsapp/owner.json", async () => {
+    const { file, text } = ownerFileWith(kernel.appHome, linesOf(rulesNow(kernel.appHome)));
+    await writePrivate(file, text);
+  });
+
+const projectsNow = (appHome: string): readonly string[] => rulesNow(appHome).projects;
+
+const projectLines = (roots: readonly string[]): string[] =>
+  roots.length === 0
+    ? ["projects: the one in which the gateway works"]
+    : named(roots).map(
+        ({ name, root }) =>
+          `project: #${oneLine(name.replace(/\s+/gu, "-"), 80)}  ${oneLine(root, 400)}`,
+      );
+
+/** More projects for the phone are more rights for whoever holds it, so a person says yes to each one. */
+export async function addProject(invocation: Invocation): Promise<ExitCode> {
+  const { io, kernel, output, look, given } = invocation;
+  const { root } = (await projectAt(resolve(io.cwd, given.places[1] ?? "."), io.env)).ref;
+  const before = projectsNow(kernel.appHome);
+  if (!before.includes(root)) {
+    const withRoot = (projects: readonly string[]) => [...new Set([...projects, root])];
+    // What the file does not take is said before the question.
+    ownerFileWith(kernel.appHome, { projects: withRoot(before) });
+    output.note(projectLines(withRoot(before)).join("\n"));
+    if (!hasPerson(io))
+      throw new PersonNeeded("only you can give your phone a project: do it at a terminal");
+    const question = `May your phone give work in ${oneLine(root, 400)}? Whoever holds it open can then do the same.`;
+    if (!(await askYes(io, question, "nothing was changed")))
+      throw new PersonNeeded("nothing was changed");
+    await changeRules(kernel, ({ projects }) => ({ projects: withRoot(projects) }));
+  }
+  return told(output, look, kernel.appHome, "the phone may give work there");
+}
+
+export async function removeProject(invocation: Invocation): Promise<ExitCode> {
+  const { io, kernel, output, look, given } = invocation;
+  const typed = resolve(io.cwd, given.places[1] ?? ".");
+  const before = projectsNow(kernel.appHome);
+  // The folder can be gone. Then what the person has typed is the name that the list has.
+  const root = before.includes(typed) ? typed : (await projectAt(typed, io.env)).ref.root;
+  if (!before.includes(root))
+    throw new UsageError(
+      `the phone has not got ${root} by name: ${BRAND.command} gateway whatsapp status`,
+    );
+  await changeRules(kernel, ({ projects }) => {
+    const left = projects.filter((one) => one !== root);
+    return { projects: left.length === 0 ? undefined : left };
+  });
+  return told(output, look, kernel.appHome, "the phone has it no more");
+}
+
+/** The owner's word for `/screenshot`. The question says what is in the picture, and whether something here can draw it. */
+export async function allowScreenshots({
+  io,
+  kernel,
+  output,
+  look,
+}: Invocation): Promise<ExitCode> {
+  const { appHome } = kernel;
+  if (!rulesNow(appHome).allowsScreenshots) {
+    ownerFileWith(appHome, { allow_screenshots: true });
+    if (!hasPerson(io)) throw new PersonNeeded("only you can allow pictures: do it at a terminal");
+    output.note(
+      "/screenshot sends a picture of a page of this program to your own chat: how your tasks stand, the names of the projects of your phone,\nthe tools, and how busy the computer is. Goals, words, files and commands are hidden, and the screen of the computer is never looked at.",
+    );
+    const question = "Send such pictures when your phone asks for one? They go through WhatsApp.";
+    if (!(await askYes(io, question, "nothing was changed")))
+      throw new PersonNeeded("nothing was changed");
+    await changeRules(kernel, () => ({ allow_screenshots: true }));
+  }
+  // The browser takes long to load, and no other action needs it.
+  const { tryScreen } = await import("./screen.ts");
+  const problem = await tryScreen({ appHome, closing: io.interrupted });
+  output.result({ allowed: true, problem }, () =>
+    [
+      look.good("✓ /screenshot may send a picture of this program's own page to your chat"),
+      problem === null
+        ? "One was drawn now as a trial, and thrown away."
+        : look.warn(`But none can be drawn yet: ${problem}`),
+      `To take it back: ${BRAND.command} gateway whatsapp deny-screenshots`,
+    ].join("\n"),
+  );
+  return EXIT.success;
+}
+
+export async function denyScreenshots({ kernel, output, look }: Invocation): Promise<ExitCode> {
+  if (rulesNow(kernel.appHome).allowsScreenshots)
+    await changeRules(kernel, () => ({ allow_screenshots: undefined }));
+  output.result({ allowed: false }, () => look.good("✓ no picture is taken any more"));
+  return EXIT.success;
+}
+
+function told(
+  output: Invocation["output"],
+  look: Invocation["look"],
+  appHome: string,
+  what: string,
+): ExitCode {
+  const projects = projectsNow(appHome);
+  output.result({ projects }, () => [look.good(`✓ ${what}`), ...projectLines(projects)].join("\n"));
+  return EXIT.success;
 }
 
 export async function remove(invocation: Invocation): Promise<ExitCode> {
   const { io, kernel, output, look } = invocation;
+  if (!hasPerson(io))
+    throw new PersonNeeded("only you can say this, at a terminal. Nothing was removed");
   const yes = await askYes(
     io,
     `Take the WhatsApp device back, and delete the folder ${pluginFolder("$APP_HOME")}? Nothing else is touched.`,

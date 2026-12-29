@@ -2,7 +2,7 @@
  * What a run has changed in the files of its project. The kernel keeps only the digests of a written file, and a command may change files
  * too. So the state before the run is remembered: the commit, and a private copy of each file that had changes in no commit. What the
  * person had changed before is then not taken for the work of the run. Git never opens a file of the project here: it compares copies that
- * were read through held folders (`held-file.ts`), so a folder that a run has exchanged for a link shows nothing from outside of the project.
+ * were read through held folders (`work/held-file.ts`), so a folder that a run has exchanged for a link shows nothing from outside of the project.
  */
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { type GitRunner, gitIn, readGit } from "@harness/context";
 import { isPrivateFile } from "@harness/importers";
-import { digestOf, type Found, inFolder } from "./held-file.ts";
+import { digestOf, type Found, inFolder } from "../work/held-file.ts";
 
 export interface DiffLine {
   /** `~`: some equal lines are left out here. */
@@ -29,6 +29,8 @@ export interface FileChange {
   readonly lines: readonly DiffLine[];
   /** Why there are no lines, or not all of them. */
   readonly why: string | null;
+  /** The lines that are left out, when there are more than the shown ones. */
+  readonly missing?: number;
 }
 
 const MOST_COPIES = 500;
@@ -276,8 +278,15 @@ function linesIn(diff: string): Omit<FileChange, "path" | "how"> {
     }
   }
   if (!isBody) return { added, removed, lines, why: whyNone(diff) };
-  const why = lines.length > MOST_LINES ? `only its first ${MOST_LINES} lines are shown` : null;
-  return { added, removed, lines: lines.slice(0, MOST_LINES), why };
+  const missing = lines.length - MOST_LINES;
+  const why = missing > 0 ? `only its first ${MOST_LINES} lines are shown` : null;
+  return {
+    added,
+    removed,
+    lines: lines.slice(0, MOST_LINES),
+    why,
+    ...(missing > 0 ? { missing } : {}),
+  };
 }
 
 function whyNone(diff: string): string | null {

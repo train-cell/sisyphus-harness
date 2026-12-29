@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -80,25 +81,53 @@ def pytest_results(report: Path, name: str) -> dict[str, str]:
     return data if is_right else {}
 
 
-def playwright_results(root: Path, report: Path, test_dir: str) -> dict[str, str]:
+def playwright_results(report: Path, test_dir: str) -> dict[str, str]:
+    """A test that a helper has written belongs to the file that calls it, which alone can run."""
     data = json.loads(report.read_text(encoding="utf-8"))
     found: dict[str, str] = {}
 
-    def visit(suite: dict[str, Any], titles: list[str]) -> None:
+    def visit(file: str, suite: dict[str, Any], titles: list[str]) -> None:
         for spec in suite.get("specs", []):
-            path = f"{test_dir}/{spec['file']}"
             name = " > ".join([*titles, spec["title"]])
-            results = [test["status"] for test in spec["tests"]]
-            if all(status == "skipped" for status in results):
-                outcome = SKIPPED
-            else:
-                outcome = PASSED if all(s in {"expected", "skipped"} for s in results) else FAILED
-            keep_worst(found, f"{path}::{name}", outcome)
+            states = {playwright_outcome(test) for test in spec["tests"]}
+            # In one of several browsers a test may say that it is not for this one.
+            outcome = FAILED if FAILED in states else PASSED if PASSED in states else SKIPPED
+            keep_worst(found, f"{test_dir}/{file}::{name}", outcome)
         for child in suite.get("suites", []):
-            title = child["title"]
-            is_file = title == child.get("file")
-            visit(child, titles if is_file else [*titles, title])
+            visit(file, child, [*titles, child["title"]])
 
     for suite in data.get("suites", []):
-        visit(suite, [])
+        visit(suite["file"], suite, [])
     return found
+
+
+def playwright_outcome(test: dict[str, Any]) -> str:
+    """Playwright also calls a test skipped that never began, because something before it failed.
+    Only one that says itself that it is not to run here expects that."""
+    if test["status"] == "skipped":
+        return SKIPPED if test["expectedStatus"] == "skipped" else FAILED
+    return PASSED if test["status"] == "expected" else FAILED
+
+
+# The words of Playwright on the test that ran when a program of the tests ended.
+DIED = "worker process exited unexpectedly"
+
+
+def only_tests_failed(report: Path) -> bool:
+    """Playwright lays all that went wrong to tests: it has no error beside them, and none of its
+    programs died."""
+    data = json.loads(report.read_text(encoding="utf-8"))
+
+    def runs(suite: dict[str, Any]) -> Iterator[dict[str, Any]]:
+        for spec in suite.get("specs", []):
+            for test in spec["tests"]:
+                yield from test["results"]
+        for child in suite.get("suites", []):
+            yield from runs(child)
+
+    return not data["errors"] and not any(
+        DIED in error.get("message", "")
+        for suite in data["suites"]
+        for run in runs(suite)
+        for error in run["errors"]
+    )

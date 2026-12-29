@@ -45,6 +45,10 @@ import type { StoreMethods } from "./table/store.ts";
 import { storeSpecs } from "./table/store.ts";
 import type { TokenMethods } from "./table/tokens.ts";
 import { tokenSpecs } from "./table/tokens.ts";
+import type { ToolServerMethods } from "./table/tool-servers.ts";
+import { toolServerSpecs } from "./table/tool-servers.ts";
+import type { TraceMethods } from "./table/trace.ts";
+import { traceSpecs } from "./table/trace.ts";
 import type { TrustMethods } from "./table/trust.ts";
 import { trustSpecs } from "./table/trust.ts";
 import type { WorkMethods } from "./table/work.ts";
@@ -63,10 +67,12 @@ export interface MethodTable
     MemoryMethods,
     OrganMethods,
     TokenMethods,
+    TraceMethods,
     TrustMethods,
     GuardMethods,
     CodeMethods,
     ProviderMethods,
+    ToolServerMethods,
     AbilityMethods,
     PromotionMethods,
     RolloutMethods,
@@ -96,10 +102,12 @@ const JOINED = {
   ...memorySpecs,
   ...organSpecs,
   ...tokenSpecs,
+  ...traceSpecs,
   ...trustSpecs,
   ...guardSpecs,
   ...codeSpecs,
   ...providerSpecs,
+  ...toolServerSpecs,
   ...abilitySpecs,
   ...promotionSpecs,
   ...rolloutSpecs,
@@ -120,7 +128,3 @@ function envelopes<T extends Record<string, Spec<unknown, unknown>>>(specs: T): 
 }
 
 export const METHODS: { readonly [M in MethodName]: MethodSpec<M> } = envelopes(JOINED);
-
-export function isMethod(name: string): name is MethodName {
-  return Object.hasOwn(METHODS, name);
-}

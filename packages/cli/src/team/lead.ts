@@ -3,6 +3,7 @@
  * of the task over the whole, and has one receipt for all of them.
  */
 
+import { gitIn } from "@harness/context";
 import { HOOKS_FLAG } from "@harness/hooks";
 import {
   MixedHands,
@@ -14,7 +15,7 @@ import {
 } from "@harness/orchestrator";
 import { BRAND, type ContractTypes, KernelClient } from "@harness/protocol";
 import { hasRecipes } from "@harness/router";
-import { JoinLog, type JsonRecord, KernelRunStore, totalUse } from "@harness/runtime";
+import { JoinLog, type JsonRecord, KernelRunStore, NearTask, totalUse } from "@harness/runtime";
 import { KernelTools } from "@harness/tools";
 import { NotAvailable } from "../errors.ts";
 import { shelfFor } from "../parts/run-parts.ts";
@@ -22,18 +23,23 @@ import { measuredFor } from "../parts/switches.ts";
 import { reviewedBy } from "../review/desk.ts";
 import { goalFor } from "../review/goal.ts";
 import { usesBelow } from "../runs.ts";
+import { readAim } from "../work/aim.ts";
 import { RunApprover } from "../work/approver.ts";
-import { Opened, type WorkOptions, type WorkResult } from "../work/assemble.ts";
+import { Opened, type WorkOptions, type WorkResult, withoutServers } from "../work/assemble.ts";
 import type { Job } from "../work/begin.ts";
+import { fillerFor, readyIn } from "../work/bring.ts";
 import { changedIn } from "../work/changed.ts";
 import { CommandChecks } from "../work/checks.ts";
 import { flagsFor } from "../work/flags.ts";
-import type { Setup } from "../work/story.ts";
+import { OwnChange, undoneBy } from "../work/own-change.ts";
+import type { KnownModel } from "../work/provider.ts";
+import { type Setup, setupOfRun } from "../work/story.ts";
 import { Triage } from "../work/triage.ts";
 import { usedIn } from "../work/used.ts";
 import { ExternalHands } from "./external-hands.ts";
 import { HelperGuard } from "./guard.ts";
 import { KernelHands } from "./hands.ts";
+import { turnTold } from "./home-line.ts";
 import { agentsFor, placesAt, Rooms } from "./room-for.ts";
 import { inTurn } from "./sitting.ts";
 import { needsParts } from "./ways.ts";
@@ -62,10 +68,11 @@ export async function lead(options: LeadOptions): Promise<WorkResult> {
 
 async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult> {
   const { work, env, given, planner, route } = options;
-  const { appHome, own, hookFolders, preference, parts, allOff, staysHome, history } = work;
+  const { appHome, own, hookFolders, preference, effort, parts, allOff, staysHome, history } = work;
+  const { servers, folder } = work;
   // Everybody who asks for this task shares one person.
   const asking = { ...work.asking, sitting: inTurn(work.asking.sitting) };
-  const { grant, model, note, signal, reviewer, goal } = work;
+  const { grant, model, note, signal, reviewer, goal, setOnce } = work;
   const { run } = grant;
   const { contract } = run;
   const close = (thing: { close(): unknown }) => thing.close();
@@ -81,16 +88,22 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   const tell = (event: Parameters<typeof store.append>[0]) => store.append(event);
   const person = new RunApprover({ ...asking, system, run, note, tell });
   const rooms = new Rooms(system);
+  const turn = turnTold(store, tell);
+  const lineOf = (one: KnownModel) => rooms.at(one, turn);
   const judge = reviewer === undefined ? {} : { reviewer };
   const approver = reviewedBy(
-    { ...{ appHome, system, run, rows, model, tell, ...judge }, lineOf: (one) => rooms.at(one) },
+    { appHome, system, run, rows, model, tell, ...judge, lineOf },
     person,
   );
   const changes = () => changedIn(contract);
+  const isTakenOver = work.from !== undefined || (await setupOfRun(system, run.run_id)) !== null;
+  const changed = new OwnChange(contract, gitIn(contract.project.root), { isTakenOver });
+  // Its helpers do the work, and each one of them can change something.
+  await changed.begins();
   const checks = new CommandChecks({
-    ...{ contract, kernel, approver },
+    ...{ contract, kernel, approver, ...(folder === undefined ? {} : { folder: folder.gate }) },
     triage: hasRecipes(model.info.id, rows) ? new Triage(kernel, contract.project.root) : null,
-    hasChanged: async () => ((await changes())?.files.length ?? 1) > 0,
+    hasChanged: () => changed.has(),
     goal: await goalFor(store, system, contract, goal),
   });
   const guard = opened.add(
@@ -102,10 +115,12 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
     close,
   );
   const width = agentsFor(await placesAt(system, model));
+  const aim = await readAim(appHome, run.session_id);
   const setup: JsonRecord = { ...setupOf(work, planner), phase: "setup" };
   await store.append({ type: "status", payload: setup });
   let hands: KernelHands | null = null;
   let outside: ExternalHands | null = null;
+  let nearTask: NearTask | null = null;
   // Its helpers have runs of their own, and each one says for itself what it used.
   const firedHere = () => ({
     ...outside?.flagsFired,
@@ -115,8 +130,11 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
     ...(guard.fired === 0 ? {} : { [HOOKS_FLAG.flag_id]: guard.fired }),
   });
   store.tellsUse(() => usedIn({ modelId: model.info.id, fired: firedHere() }));
+  const unanswered = () =>
+    person.unanswered + (hands?.unanswered ?? 0) + (outside?.unanswered ?? 0);
   const result = await orchestrate(given, {
     ...{ contract, store, checks, changes, width, note, signal },
+    undone: undoneBy(contract, unanswered, changed),
     // Each join of a part goes into the record of this run, so that `rewind` of this run takes it back.
     journal: new JoinLog(store, contract.project.root),
     command: (target, stop) =>
@@ -127,47 +145,69 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
         },
         stop,
       ),
-    stage: await stageOf(system, run, given?.choice.way ?? null),
-    hands: ({ until }) => {
+    stage: await stageOf(system, run, given?.choice.way ?? null, { appHome, env, note }),
+    hands: (at) => {
+      const { until } = at;
+      const near = new NearTask({ store, providerId: model.provider.id, at });
+      nearTask = near;
       hands = new KernelHands({
+        used: (use) => near.used(use),
         around: {
           ...{ appHome, own, hookFolders, asking, note, ...judge },
           ...(preference === undefined ? {} : { preference }),
+          ...(effort === undefined ? {} : { effort }),
+          ...(setOnce === undefined ? {} : { setOnce }),
           ...(parts === undefined ? {} : { parts }),
           ...(allOff === undefined ? {} : { allOff }),
           ...(staysHome === undefined ? {} : { staysHome }),
+          ...(servers === undefined ? {} : { servers }),
+          ...(folder === undefined ? {} : { folder }),
         },
         ...{ env, system, lead: run, worker: model.name, planner, until, guard, rooms, tell },
-        talk: history?.entry ?? null,
+        ...{ talk: history?.entry ?? null, aim },
         ...(route === undefined ? {} : { route }),
       });
       outside = new ExternalHands({
-        ...{ around: { appHome, asking, note }, env, system, lead: run, until, guard, tell },
+        around: { ...{ appHome, asking, note }, ...(folder === undefined ? {} : { folder }) },
+        ...{ env, system, lead: run, until, guard, tell },
         ...{ modelId: model.info.id, own: hands },
       });
       return new MixedHands(hands, outside);
     },
-    usage: async () => totalUse(await usesBelow(system, run, hands?.receipts)),
+    usage: async () => {
+      await nearTask?.settled();
+      return totalUse(await usesBelow(system, run, hands?.receipts));
+    },
   });
   // TypeScript does not see that `orchestrate` has called the function above.
-  const [crew, others] = [hands as KernelHands | null, outside as ExternalHands | null];
+  const crew = hands as KernelHands | null;
   const flagsFired = { ...crew?.flagsFired, ...firedHere() };
-  const unanswered = person.unanswered + (crew?.unanswered ?? 0) + (others?.unanswered ?? 0);
-  return { ...result, flagsFired, unanswered, refused: null };
+  const nearLimits = (nearTask as NearTask | null)?.said ?? [];
+  // Their hands work in copies of their own, and what comes together here can be anything.
+  const more = { unanswered: unanswered(), refused: null };
+  return { ...result, flagsFired, nearLimits, ...more };
 }
 
 /**
  * The copy in which the parts come together. It is cleaned again and again, so it has to be a copy that this program has made for this
  * conversation, and never the folder of a person.
  */
-async function stageOf(system: System, run: Run, way: WayChoice["way"] | null) {
+async function stageOf(
+  system: System,
+  run: Run,
+  way: WayChoice["way"] | null,
+  { appHome, env, note }: Pick<WorkOptions, "appHome" | "note"> & Pick<LeadOptions, "env">,
+) {
   const { session_id, contract } = run;
   const { root } = contract.project;
   const session = await system.call("ledger.session_get", { session_id });
   const { worktree_path, git_branch, repo_root } = session;
   const isOurs =
     worktree_path === root && repo_root !== root && git_branch?.startsWith(`${BRAND.command}/`);
-  if (isOurs === true && git_branch !== null) return new Stage(root, git_branch);
+  if (isOurs === true && git_branch !== null && repo_root !== null) {
+    const ready = await readyIn(appHome, repo_root, root, env);
+    return new Stage(root, git_branch, fillerFor({ appHome, env, note }, repo_root, ready));
+  }
   if (way !== null && needsParts(way))
     throw new NotAvailable(
       "parts of a task come together in a copy of the project, and there is none",
@@ -176,17 +216,21 @@ async function stageOf(system: System, run: Run, way: WayChoice["way"] | null) {
 }
 
 function setupOf(
-  { model, own, setup, reviewer, allOff, staysHome }: WorkOptions,
+  { model, own, setup, reviewer, effort, setOnce, allOff, staysHome, servers }: WorkOptions,
   planner: string,
 ): JsonRecord {
   const said: Setup = {
     ...{ model: model.name, model_version: model.facts.version },
     ...{ model_quantization: model.facts.quantization, planner, is_local: model.isLocal },
     ...(reviewer === undefined ? {} : { reviewer }),
+    // The word of the person, for whoever goes on with this task. What each agent made of it stands in the record of that one.
+    ...(effort === undefined ? {} : { effort }),
+    ...(setOnce === undefined ? {} : { set_once: setOnce }),
     ...{ instructions: setup.instructions.map(({ path }) => path) },
     ...{ own_instructions: own.instructions.length, skills: [], tools: [], on_the_shelf: [] },
     ...(allOff === undefined ? {} : { all_off: allOff }),
     ...(staysHome === undefined ? {} : { stays_home: staysHome }),
+    ...withoutServers(servers),
   };
   return { ...said };
 }

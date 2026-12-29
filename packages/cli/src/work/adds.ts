@@ -2,6 +2,7 @@
  * What each source adds to the beginning of every request (plan §8.5: "what each plugin adds to the prompt"). The sizes are estimates
  * from the letters, because each model counts in its own way.
  */
+import type { FoundSkill } from "@harness/importers";
 import { estimateTokens } from "@harness/runtime";
 import { deferredList, type SkillLine, skillList, type Tool } from "@harness/tools";
 
@@ -21,6 +22,16 @@ export interface Parts {
   readonly skills: readonly SkillLine[];
   readonly words: readonly { readonly source: string; readonly text: string }[];
 }
+
+/** A skill of the project in the list of a run. */
+export const skillLine = ({
+  name,
+  description,
+  folder,
+}: Pick<FoundSkill, "name" | "description" | "folder">): SkillLine => ({
+  name,
+  trigger: `${description} (read ${folder}/SKILL.md first)`,
+});
 
 /** The largest first. */
 export function addedBy({ core, tools, deferred, skills, words }: Parts): Added[] {

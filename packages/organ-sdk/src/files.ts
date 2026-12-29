@@ -26,6 +26,9 @@ export const MOST_BYTES = 4 << 20;
 /** The longest name of a file with its folders. All names together go to the host of a plugin in one command. */
 const MOST_NAME_BYTES = 512;
 
+/** What makes a folder a repository of git, as a folder or as a file that leads to one. */
+const HISTORY = ".git";
+
 /** The files that a plugin folder holds for the SDK itself. They are not part of the plugin's content. */
 export const SDK_FILES: ReadonlySet<string> = new Set([MANIFEST_FILE, CHECKSUMS_FILE]);
 
@@ -87,6 +90,12 @@ export function readFolder(root: string, skip: ReadonlySet<string> = SDK_FILES):
       if (Buffer.byteLength(path) > MOST_NAME_BYTES)
         throw new OrganError("ERR_FILE_NAME", `a name has more than ${MOST_NAME_BYTES} bytes`);
       if (prefix === "" && skip.has(name)) continue;
+      // Nothing is left out without a word, and nobody finds the way out in "it has a zero byte".
+      if (name.toLowerCase() === HISTORY)
+        throw new OrganError(
+          "ERR_FILE_NAME",
+          `the history of git lies in it (${path}), and every file of the folder would belong to it. Give a copy of the folder without ${path}`,
+        );
       const place = join(dir, entry.name);
       const kind = kindOf(place, path);
       if (kind.isDirectory()) {

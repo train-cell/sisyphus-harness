@@ -165,6 +165,31 @@ describe("a question", () => {
   });
 });
 
+it("a question has a mark in common with those that one yes says the same about, and none when it stands alone", async () => {
+  const asked: Question[] = [];
+  for (const [run, ...commands] of [
+    ["run-together", "touch a.txt", "touch b.txt", "rm a.txt", "touch a.txt; ls"],
+    ["run-beside", "touch a.txt"],
+  ] as const) {
+    await lab.run(run);
+    for (const command of commands) asked.push(await lab.question(run, command));
+  }
+  const { questions } = await browser.read<OpenApprovals>("/approvals");
+  const marks = asked.map(
+    ({ approval_id }) => questions.find((one) => one.approval_id === approval_id)?.together,
+  );
+  const [first, second, other, line, beside] = marks;
+  expect(first).toMatch(/^[0-9a-f]{16}$/);
+  expect(second).toBe(first);
+  expect(line).toBeNull();
+  expect(new Set([first, other, beside]).size).toBe(3);
+  // One answer is still for one of them.
+  const [one, two] = asked as [Question, Question];
+  expect((await decide(browser, one, "deny")).status).toBe(200);
+  const left = await browser.read<OpenApprovals>("/approvals");
+  expect(left.questions.map((open) => open.approval_id)).toContain(two.approval_id);
+});
+
 describe("the same answer twice", () => {
   it("from one page is one answer, also when both are on their way", async () => {
     await lab.run("run-double");

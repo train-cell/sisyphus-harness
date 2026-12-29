@@ -38,7 +38,15 @@ impl Reader<'_> {
     pub(super) fn word(&mut self) -> Read {
         let mut word = Word::fixed("");
         let (mut bare, mut variable) = (true, None);
+        // Behind a `[` that is a sign each quoted letter can be one that it takes away: the `-` of `[a"-"z]`.
+        let mut in_class = false;
+        // A sign of a pattern without quotes, and a `$'` or `$"`, whose text only some shells read.
+        let (mut has_sign, mut has_letters) = (false, false);
         while let Some(character) = self.peek() {
+            let before = word.text.len();
+            if matches!(character, '\\' | '\'' | '"') {
+                word.masked |= in_class;
+            }
             match character {
                 ' ' | '\t' | '\n' | ';' | '&' | '|' | '(' | ')' => break,
                 '\r' if self.next_is(1, '\n') => break,
@@ -56,6 +64,7 @@ impl Reader<'_> {
                         Some('\n') => self.at += 1,
                         Some(escaped) => {
                             word.text.push(escaped);
+                            word.masked |= is_sign(escaped);
                             bare = false;
                             self.at += 1;
                         }
@@ -64,12 +73,16 @@ impl Reader<'_> {
                 '\'' => {
                     bare = false;
                     self.single(&mut word);
+                    word.masked |= word.text[before..].contains(is_sign);
                 }
                 '"' => {
                     bare = false;
                     self.double(&mut word);
+                    word.masked |= word.text[before..].contains(is_sign);
                 }
                 '$' => {
+                    word.masked |= self.next_is(1, '\'') || self.next_is(1, '"');
+                    has_letters |= self.next_is(1, '\'') || self.next_is(1, '"');
                     self.dollar(&mut word, false);
                 }
                 '`' => self.backquote(&mut word, false),
@@ -80,6 +93,8 @@ impl Reader<'_> {
                 '*' | '?' | '[' | '{' | '}' => {
                     // One of the shells ends a group at any `}`.
                     word.fixed = false;
+                    in_class |= character == '[';
+                    has_sign |= !matches!(character, '{' | '}');
                     self.keep(&mut word, character);
                 }
                 '~' if word.text.is_empty() && bare => {
@@ -114,6 +129,10 @@ impl Reader<'_> {
                     self.keep(&mut word, found);
                 }
             }
+        }
+        if has_sign && (has_letters || !bare && word.text.contains('[')) {
+            // `["]"a]` is another pattern than `[]a]`, and the text of the word does not say which one it was.
+            self.doubt("a quote stands in a pattern for files");
         }
         if bare && matches!(word.text.as_str(), "[" | "{" | "}") {
             word.fixed = word.text == "[" || self.is_command_place;
@@ -346,6 +365,11 @@ impl Reader<'_> {
         }
         read(&inner, self.folders.clone(), self.depth + 1, self.script);
     }
+}
+
+/// What a shell reads as a sign of a pattern when nothing protects it.
+fn is_sign(letter: char) -> bool {
+    matches!(letter, '*' | '?' | '[' | ']' | '\\')
 }
 
 fn is_name(text: &str) -> bool {

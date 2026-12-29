@@ -351,6 +351,9 @@ mod tests {
             "packages/protocol/node_modules/zod",
             "packages/organ-sdk/node_modules/@harness/protocol",
             "packages/testkit/src/egress/guard.ts",
+            // What builds the wall around a document of a stranger.
+            "python/harness_documents/wall.py",
+            "python/harness_documents/__main__.py",
             "Packages/hooks/Node_module\u{17f}/a.js",
         ] {
             assert!(list.contains(name), "{name} must be protected");
@@ -369,6 +372,7 @@ mod tests {
             ".cache/own-target/debug/harness-kernel",
             ".cache/target/debug/deps/a.o",
             ".cache/scratch/a.txt",
+            "python/harness_documents/pdf.py",
             "packages/hooks/src/runner.ts",
             "examples/one/node_modules/a.js",
         ] {
@@ -408,15 +412,17 @@ mod tests {
         let list = Ring0List::built_in();
         let below = |name: &str| list.below(name).map(|rest| rest.join(" "));
         for (name, rest) in [
-            ("packages/hooks", Some("node_modules/**")),
-            ("Packages/ό,τι", Some("node_modules/**")),
+            ("packages/hooks", Some("node_modules/** **/.gitignore")),
+            ("Packages/ό,τι", Some("node_modules/** **/.gitignore")),
             (".cache/target/debug", Some("harness-kernel")),
-            ("packages/hooks/src", Some("")),
+            ("packages/hooks/src", Some("**/.gitignore")),
             (
                 "crates/harness-edit",
-                Some("cargo.toml build.rs src/bin/harness-kernel.rs src/bin/harness-kernel/**"),
+                Some(
+                    "cargo.toml build.rs src/bin/harness-kernel.rs src/bin/harness-kernel/** **/.gitignore",
+                ),
             ),
-            ("crates/harness-edit/tests", Some("")),
+            ("crates/harness-edit/tests", Some("**/.gitignore")),
             ("docs", Some("")),
             ("apps", None),
             ("packages", None),

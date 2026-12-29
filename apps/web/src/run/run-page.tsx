@@ -13,6 +13,7 @@ import { useWords } from "../words/index.ts";
 import { type Followed, useFollowed, useRunView } from "./data.ts";
 import { Connection, RunTabs, useRunParts } from "./run-parts.tsx";
 import { Say } from "./say.tsx";
+import { goneRunOf } from "./states.ts";
 import { Strip } from "./strip.tsx";
 
 export function RunPage({ runId }: { runId: string }) {
@@ -67,6 +68,7 @@ function Shown({ view, followed, refetch }: ShownProps) {
       <Say
         sessionId={run.session_id}
         isAtWork={run.receipt === undefined}
+        goneRun={goneRunOf(view)}
         onBegun={(next) => go(runPath(next))}
       />
     </>

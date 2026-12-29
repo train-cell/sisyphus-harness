@@ -21,6 +21,7 @@ export type FailureReason =
   | "cancelled"
   | "budget"
   | "run_failed"
+  | "command"
   | "record"
   | WorkerProblem;
 
@@ -35,10 +36,18 @@ const REASONS: Record<FailureReason, Record<Language, string>> = {
     el: "δεν μπόρεσε να ετοιμαστεί φάκελος εργασίας",
     en: "no working folder could be made for it",
   },
+  project: {
+    el: "ο φάκελος του έργου της δεν είναι εκεί που ήταν",
+    en: "the folder of its project is not there any more",
+  },
   blueprint: { el: "η περιγραφή της δεν διαβάζεται", en: "its description cannot be read" },
   cancelled: { el: "ακυρώθηκε", en: "it was cancelled" },
   budget: { el: "τελείωσε το όριο δαπάνης της", en: "it used up its budget" },
   run_failed: { el: "δεν πέρασαν οι έλεγχοί της", en: "its checks did not pass" },
+  command: {
+    el: "η εντολή της δεν τελείωσε σωστά",
+    en: "its command ended with an error",
+  },
   record: {
     el: "τελείωσε, και ο πυρήνας δεν δέχτηκε να γράψει το αποτέλεσμά της",
     en: "it ended, and the kernel refused to write its result down",
@@ -89,6 +98,8 @@ export function resultText(note: ResultNote, language: Language): string {
         ? `Η εργασία «${note.name}» δεν ολοκληρώθηκε${why}.`
         : `The job "${note.name}" did not finish${why}.`,
     );
+    // The first line of it is how it ended, and the rest is what it printed.
+    if (note.reason === "command" && note.answer !== undefined) lines.push(note.answer);
   }
   if (note.files !== undefined && note.files > 0) {
     lines.push(
@@ -205,9 +216,15 @@ export const statusText = (status: ContractTypes["CronStatus"], language: Langua
   STATUS[status][language];
 
 /** Whether a job runs, as a list shows it. */
-export function stateText(isEnabled: boolean, isReadable: boolean, language: Language): string {
+export function stateText(
+  isEnabled: boolean,
+  isReadable: boolean,
+  language: Language,
+  isOver = false,
+): string {
   const isGreek = language === "el";
   const paused = isGreek ? "σε παύση" : "paused";
+  if (isEnabled && isOver) return isGreek ? "τελείωσε" : "over";
   if (isReadable && isEnabled) return isGreek ? "ενεργή" : "active";
   if (isReadable) return paused;
   const unreadable = isGreek ? "δεν διαβάζεται" : "unreadable";
@@ -231,6 +248,12 @@ const PAUSED_BY: Record<Pause["by"], Record<Language, string>> = {
 /** Who paused a job, for whoever wonders why it does not run. `at` is a time on the clock of the job. */
 export const pausedByText = ({ by }: Pause, at: string, language: Language): string =>
   `${PAUSED_BY[by][language]}, ${at}.`;
+
+/** Of a one-time job that is over. How its run ended stands in its history. */
+export const overText = (language: Language): string =>
+  language === "el"
+    ? "Η μία της στιγμή πέρασε. Τίποτα δεν την ξεκινά πια από μόνο του."
+    : "Its one moment has passed. Nothing starts it by itself any more.";
 
 /** What a live blueprint of the store is: an offer, which is not a job until the owner registers it. */
 export const offerText = (language: Language): string =>

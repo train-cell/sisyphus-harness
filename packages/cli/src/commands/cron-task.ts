@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import {
   BLUEPRINT_FORMAT,
   CronError,
+  momentsText,
   type Proposal,
   rightsText,
   type TaskBlueprint,
@@ -14,18 +15,25 @@ import {
 import { numberOf, textOf } from "../arguments.ts";
 import { askYes } from "../ask.ts";
 import type { Command, Invocation } from "../command.ts";
-import { UsageError } from "../errors.ts";
+import { cronWordsOf } from "../cron/words.ts";
+import { Interrupted, PersonNeeded, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { calendarOf } from "../gateway/calendar.ts";
 import { type Language, languageOf } from "../history/language.ts";
+import { hasPerson } from "../io.ts";
 import { readModels } from "../models/settings.ts";
+import { hung } from "../show/look.ts";
+import { sittingIn } from "../work/attend.ts";
 import { BUDGET_HELP, BUDGET_OPTIONS, capsOf } from "../work/budget.ts";
-import { checksFor, testCommandOf } from "../work/checks.ts";
+import { checksFor, forGoal } from "../work/checks.ts";
 import { chooseProject } from "../work/choose.ts";
 import { classesFor, goalIn, kindsOf, TOOLS_HELP } from "../work/contract.ts";
+import { askFolder, testsFor } from "../work/folder-gate.ts";
+import { folderWordsOf } from "../work/folder-words.ts";
 import { profileOf } from "../work/job-model.ts";
 import { type TaskWords, taskWordsOf } from "../work/job-words.ts";
 import { chooseModel, type KnownModel, meet, mustBeUsable } from "../work/provider.ts";
+import { type ReadyJob, readyJob } from "../work/ready-jobs.ts";
 
 /** Long enough for a question that waits an hour for its answer. */
 const DEADLINE_MINUTES = 120;
@@ -35,7 +43,7 @@ const NAME_LETTERS = 60;
 
 export const cronTask: Command = {
   name: "cron task",
-  places: ["WHEN", "GOAL"],
+  places: ["WHEN?", "GOAL?"],
   options: {
     project: { type: "string", short: "C" },
     mode: { type: "string" },
@@ -45,6 +53,7 @@ export const cronTask: Command = {
     tools: { type: "string" },
     deadline: { type: "string" },
     name: { type: "string" },
+    ready: { type: "string" },
     tz: { type: "string" },
     channel: { type: "string" },
     yes: { type: "boolean" },
@@ -53,6 +62,8 @@ export const cronTask: Command = {
   summary: 'make a job that works on a project, such as "every day at 8", after a yes',
   help: `WHEN is the schedule in words, in Greek or in English, and GOAL is what you want, in your own words.
   cron task "κάθε μέρα στις 8" "Πες μου τι άλλαξε χθες"
+  --ready NAME        a job that comes with the program and only reads: what-changed, left-open or old-texts. It brings its
+                      WHEN and its GOAL. With a WHEN of yours, that one counts
   -C, --project DIR   the project (the folder you are in)
   --mode MODE         plan      it reads the project and answers (this is what you get without --mode)
                       worktree  it works in a copy of the last commit, and its changes wait for you as a patch
@@ -74,8 +85,7 @@ async function make(invocation: Invocation): Promise<ExitCode> {
   const { given, io, output, kernel } = invocation;
   const language = languageOf(io.env);
   const words = taskWordsOf(language);
-  const [when = "", typed = ""] = given.places;
-  const goal = goalIn(typed);
+  const { when, goal, name } = await wishIn(invocation, language);
   const file = await readModels(kernel.appHome);
   const model = await meet(chooseModel(file, textOf(given, "model")), io.interrupted);
   mustBeUsable(model);
@@ -83,7 +93,7 @@ async function make(invocation: Invocation): Promise<ExitCode> {
   const calendar = await calendarOf(await kernel.system(), kernel.appHome);
   const proposal = proposed(() =>
     calendar.propose({
-      name: textOf(given, "name") ?? nameFor(goal),
+      name: textOf(given, "name") ?? name,
       text: when,
       timezone: textOf(given, "tz") ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
       does,
@@ -92,6 +102,7 @@ async function make(invocation: Invocation): Promise<ExitCode> {
   );
   if (given.options.yes !== true) {
     io.stderr.write(`${proposalText(proposal, does, model, language)}\n`);
+    if (!hasPerson(io)) throw new PersonNeeded(cronWordsOf(language).nobody);
     if (!(await askYes(io, words.question, words.unchanged))) {
       output.result({ saved: false, job: null }, () => words.unchanged);
       return EXIT.success;
@@ -100,9 +111,28 @@ async function make(invocation: Invocation): Promise<ExitCode> {
   const job = await calendar.save(proposal, `cron-task-${randomUUID()}`);
   output.result(
     job,
-    () => `${words.saved(job.name)}, ${words.next}: ${proposal.next[0] ?? words.noNext}`,
+    () =>
+      `${words.saved(job.name)}, ${words.next}: ${momentsText(proposal.job.trigger, proposal.next.slice(0, 1), language)}`,
   );
   return EXIT.success;
+}
+
+/** The words of the person, or those of a ready job. */
+async function wishIn({ given }: Invocation, language: Language): Promise<ReadyJob> {
+  const [when, typed] = given.places;
+  const wanted = textOf(given, "ready");
+  if (wanted === undefined) {
+    if (when === undefined || typed === undefined)
+      throw new UsageError(
+        `cron task needs ${when === undefined ? "WHEN" : "GOAL"}. See: cron task --help`,
+      );
+    const goal = goalIn(typed);
+    return { when, goal, name: nameFor(goal) };
+  }
+  if (typed !== undefined)
+    throw new UsageError("--ready brings a GOAL of its own. Leave out the one or the other");
+  const ready = await readyJob(wanted, language);
+  return { ...ready, when: when ?? ready.when };
 }
 
 async function blueprintFor(
@@ -123,7 +153,26 @@ async function blueprintFor(
   const deadline = numberOf(given, "deadline") ?? DEADLINE_MINUTES;
   if (deadline < 1 || deadline > MOST_MINUTES)
     throw new UsageError(`--deadline is 1 to ${MOST_MINUTES} minutes`);
-  const checks = checksFor(mode, wordsOf(given.options.check), await testCommandOf(found.ref.root));
+  const { appHome } = invocation.kernel;
+  const { root } = found.ref;
+  const checksNow = async () =>
+    forGoal(
+      checksFor(mode, wordsOf(given.options.check), await testsFor(appHome, root)),
+      mode,
+      goal,
+    );
+  const { io, look, output } = invocation;
+  const asked = await askFolder({
+    ...{ appHome, root, mode, checks: await checksNow() },
+    ...{
+      sitting:
+        given.options.yes === true ? null : sittingIn(invocation, { endText: () => undefined }),
+    },
+    ...{ language: look.language, signal: io.interrupted },
+    note: (text) => output.note(look.warn(hung(`! ${text}`, look.width))),
+  });
+  if (asked === "left") throw new Interrupted(folderWordsOf(look.language).nothingBegun);
+  const checks = await checksNow();
   return {
     format: BLUEPRINT_FORMAT,
     kind: "task",
@@ -148,7 +197,7 @@ const wordsOf = (value: string | boolean | readonly string[] | undefined): reado
 
 const letters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
-function nameFor(goal: string): string {
+export function nameFor(goal: string): string {
   const [first = ""] = goal.split("\n");
   let name = "";
   for (const { segment } of letters.segment(first.trim())) {
@@ -159,7 +208,7 @@ function nameFor(goal: string): string {
 }
 
 /** The calendar refuses a wish that cannot be kept with a reason of its own: that reason is what a person needs. */
-function proposed(make: () => Proposal): Proposal {
+export function proposed(make: () => Proposal): Proposal {
   try {
     return make();
   } catch (error) {
@@ -190,7 +239,7 @@ function proposalText(
     `${words.limits}: ${most.join(", ")}`,
     `${words.schedule}: ${schedule}`,
     `${words.zone}: ${job.timezone}`,
-    `${words.next}: ${next.join(" · ")}`,
+    `${words.next}: ${momentsText(job.trigger, next, language)}`,
     `${words.channel}: ${job.delivery_channel ?? words.noChannel}`,
     ...(model.isLocal ? [] : [words.leaves]),
     ...notes,

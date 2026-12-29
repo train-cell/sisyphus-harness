@@ -22,7 +22,10 @@ const run = (words: string[]) => cli(words, { env });
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 const stateOf = (): {
-  channels?: { whatsapp?: { pid: number | null; attempts: number; pause_ms: number } };
+  channels?: {
+    whatsapp?: { running: boolean; pid: number | null; attempts: number; pause_ms: number };
+  };
+  last_look_at?: string;
 } => {
   try {
     return JSON.parse(readFileSync(join(at.home, "daemon", "state.json"), "utf8"));
@@ -122,7 +125,16 @@ describe("the WhatsApp channel of the lasting program", () => {
       expect(seen.slice(0, 3)).toEqual([200, 400, 800]);
 
       expect((await run(["flags", "set", "gateway.whatsapp", "off"])).exit).toBe(0);
-      await sleep(600);
+      // The first look after that ends the program. On a busy computer it comes later than the switch says.
+      const off = new Date().toISOString();
+      await until(
+        () => {
+          const { channels, last_look_at } = stateOf();
+          return (last_look_at ?? "") > off && channels?.whatsapp?.running === false;
+        },
+        "a look has seen that the switch is off",
+        60_000,
+      );
       const before = stateOf().channels?.whatsapp?.attempts ?? 0;
       await sleep(1500);
       expect(stateOf().channels?.whatsapp?.attempts ?? 0).toBe(before);

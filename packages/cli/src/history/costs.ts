@@ -2,7 +2,7 @@
 import type { AnyChange } from "@harness/bff/wire";
 import type { EvolutionAccounts, MonthResult, Spent } from "@harness/protocol";
 import { cells, facts, fit, hung, type Look, localTime, table, wrapped } from "../show/look.ts";
-import { idOf, shortChange, whatOf } from "./changes.ts";
+import { idOf, shortChange, whatOf } from "./about.ts";
 import type { Language } from "./language.ts";
 import { type Words, wordsIn } from "./words.ts";
 

@@ -52,7 +52,7 @@ OPEN = (
 )
 POINTERS = (
     ("docs/EXPERIMENTS.md", "E1 to E5 in full: the settings, the arms, each task and each verdict"),
-    ("docs/PILOT.md", "Suite A and E6 in full: each story with every check of the judge"),
+    ("docs/PILOT.md", "Suite A, G1 and E6 in full: each story with every check of the judge"),
     ("docs/BENCHMARKS.md", "the Arena record: the scripted arms, the noise band and the limits"),
     (
         "docs/guides/ARENA.md",
@@ -177,7 +177,7 @@ def _status(inputs: Inputs) -> str:
 
 
 def _label(name: str) -> str:
-    return "Suite A" if name == pilots.SUITE else name.upper()
+    return {pilots.SUITE: "Suite A", pilots.CORE: "Suite B"}.get(name, name.upper())
 
 
 def _sources(inputs: Inputs) -> str:

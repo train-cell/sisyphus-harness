@@ -21,14 +21,20 @@ export class ReplyLimit {
 
   /** Takes one reply for the channel. False means that the message has to wait. */
   take(channel: string): boolean {
+    return this.#takeBelow(channel, this.#most);
+  }
+
+  /** Takes one for a word that nobody has to have, and only while three quarters of the minute are free: an answer never waits for such a word. */
+  takeSpare(channel: string): boolean {
+    return this.#takeBelow(channel, this.#most / 4);
+  }
+
+  #takeBelow(channel: string, most: number): boolean {
     const now = this.#clock.monotonicMs();
     const recent = (this.#sent.get(channel) ?? []).filter((at) => now - at < WINDOW_MS);
-    if (recent.length >= this.#most) {
-      this.#sent.set(channel, recent);
-      return false;
-    }
-    recent.push(now);
     this.#sent.set(channel, recent);
+    if (recent.length >= most) return false;
+    recent.push(now);
     return true;
   }
 }

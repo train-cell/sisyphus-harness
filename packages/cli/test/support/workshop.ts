@@ -1,6 +1,13 @@
 /** A kernel of its own, a project with one commit and a model that says exactly what a test wants. */
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import type { ReplayServer, ReplayServerOptions } from "@harness/testkit";
 import {
@@ -15,6 +22,7 @@ import {
   calls,
   cassetteOf,
   isOpen,
+  noWait,
   replay,
 } from "../../../runtime/test/support/replay.ts";
 import { type Around, cli, type Said } from "./terminal.ts";
@@ -53,6 +61,8 @@ async function backgroundEnds(appHome: string): Promise<void> {
   }
 }
 
+type Sleep = NonNullable<ReplayServerOptions["sleep"]>;
+
 export class Workshop {
   readonly at: KernelHome;
   readonly env: Readonly<Record<string, string>>;
@@ -60,6 +70,7 @@ export class Workshop {
   root = "";
   #count = 0;
   #model: ReplayServer | null = null;
+  #sleep: Sleep = noWait;
 
   private constructor(at: KernelHome) {
     this.at = at;
@@ -70,13 +81,23 @@ export class Workshop {
       // The kernel of these tests is started by the test, which gives it its own quiet folder beside the home (`startKernel`),
       // so `sensors` writes there. This folder is for a kernel that a CLI process starts; it is idle, so the load of the machine
       // that runs the tests decides nothing.
+      // No test writes into the clipboard of the person at this computer.
+      HARNESS_COPY_PROGRAM: "",
+      // None opens their microphone either.
+      HARNESS_RECORD_PROGRAM: "",
+      // None opens a program with a window.
+      HARNESS_OPEN_PROGRAM: "",
+      // And none reads what lies in their clipboard.
+      HARNESS_PASTE_PROGRAM: "",
       HARNESS_SENSORS: writeSensors(join(at.home, "sensors"), false),
     };
     mkdirSync(join(at.home, "config"), { recursive: true, mode: 0o700 });
   }
 
   /** `keepsSecrets` is for a scene with a word of the gate (`Changes`): its mark needs the key of the kernel. */
-  static async open(options: { readonly keepsSecrets?: boolean } = {}): Promise<Workshop> {
+  static async open(
+    options: NonNullable<Parameters<typeof kernelHome>[0]> = {},
+  ): Promise<Workshop> {
     return new Workshop(await kernelHome(options));
   }
 
@@ -108,13 +129,17 @@ export class Workshop {
     this.git("add", ".");
     this.git("commit", "--quiet", "-m", "first");
     this.#model = null;
+    this.#sleep = noWait;
     return this.modelSays(turns, time);
   }
 
   /** What the model says from now on. It stays at its address, because a model at another one is another model. */
   async modelSays(turns: unknown[], time?: ReplayServerOptions): Promise<ReplayServer> {
+    if (time !== undefined) this.#sleep = time.sleep ?? noWait;
     if (this.#model !== null && isOpen(this.#model)) return this.#model.goOn(cassetteOf(turns));
-    const { server } = await replay("openai", turns, {}, time);
+    // The server stays, also when the test gives the model another time.
+    const sleep: Sleep = (ms, signal) => this.#sleep(ms, signal);
+    const { server } = await replay("openai", turns, {}, { ...time, sleep });
     this.#model = server;
     const model = { id: "replay-model", context_window: 128_000, max_output_tokens: 4_096 };
     const provider = {
@@ -129,6 +154,14 @@ export class Workshop {
 
   models(file: unknown): void {
     writeFileSync(join(this.at.home, "config", "models.json"), JSON.stringify(file));
+  }
+
+  /** The owner says of the model of this scene what one picture costs at most. Null: it gets none. */
+  sees(tokens: number | null): void {
+    const file = JSON.parse(readFileSync(join(this.at.home, "config", "models.json"), "utf8"));
+    const [provider] = file.providers;
+    provider.models = [{ ...provider.models[0], most_tokens_per_picture: tokens }];
+    this.models(file);
   }
 
   /** Makes the machine the kernel sees busy (little memory free, a high load) or idle again, without a new kernel. */
@@ -147,6 +180,8 @@ export class Workshop {
   }
 
   inProject(name: string): string {
+    // Without a folder the name would be one of this checkout, and a test would write over its files.
+    if (this.root === "") throw new Error("there is no project yet: a scene makes it");
     return join(this.root, name);
   }
 
@@ -163,3 +198,5 @@ export class Workshop {
 export const writes = (path: string, content: string, id = "c1") =>
   calls(call(id, "write"), args({ path, text: content }));
 export const bash = (command: string, id = "c1") => calls(call(id, "bash"), args({ command }));
+/** A command that changes nothing and that no rule allows, so the run waits for a person. */
+export const needsYes = (id = "c1") => bash("date -u", id);

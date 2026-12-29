@@ -3,11 +3,12 @@
  * the program as a process with a played transport on this computer and the real kernel, and gives it nothing else: a port that the
  * command does not connect shows here as nothing happening.
  */
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { VOICE_FLAGS } from "@harness/gateways";
 import { OPTIONAL_PORTS } from "@harness/gateways/whatsapp";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { say } from "../../gateways/src/whatsapp/words.ts";
 import { type FakeChannel, startFakeChannel } from "../../gateways/test/support/fake-channel.ts";
 import { setWhatsApp } from "../../gateways/test/whatsapp/support.ts";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
@@ -133,6 +134,64 @@ describe("the ports of the channel, all connected by the command", () => {
   });
 });
 
+describe("the models of the owner, from the gateway command", () => {
+  it("/models tells the last call of a model that has just worked, as the record of its run has it", async () => {
+    await setWhatsApp(shop.at.owner, true);
+    await shop.modelSays([says(text("Έγινε."))]);
+    expect((await shop.cli(["run", "Πες κάτι"])).exit).toBe(0);
+    const asked = await startFakeChannel();
+    try {
+      const gateway = await startGatewayProcess(shop, {
+        APP_GATEWAY_MODE: "mock",
+        APP_WHATSAPP_MOCK_URL: asked.url,
+        ...NUMBERS,
+      });
+      asked.push(ownerTextFrom("/models"));
+      // The played model answers in one piece, and such a call measures no speed.
+      await expect
+        .poll(() => asked.arrived().map((one) => one.text), { timeout: 30_000 })
+        .toContainEqual(
+          expect.stringMatching(/replay-model not measured \((?:just now|\d+ min ago)\)/u),
+        );
+      await gateway.stop();
+    } finally {
+      await asked.close();
+    }
+  });
+});
+
+describe("the models that the owner has set up, from the gateway command", () => {
+  it("/models names them as the computer does, and a wrong file is called so", async () => {
+    await setWhatsApp(shop.at.owner, true);
+    await shop.modelSays([says(text("Έγινε."))]);
+    const file = join(shop.at.home, "config", "models.json");
+    const before = readFileSync(file, "utf8");
+    const usual = (JSON.parse(before) as { default: string }).default;
+    const asked = await startFakeChannel();
+    try {
+      const gateway = await startGatewayProcess(shop, {
+        APP_GATEWAY_MODE: "mock",
+        APP_WHATSAPP_MOCK_URL: asked.url,
+        ...NUMBERS,
+      });
+      const heard = () => asked.arrived().map((one) => one.text);
+      asked.push(ownerTextFrom("/models"));
+      await expect
+        .poll(heard, { timeout: 30_000 })
+        .toContainEqual(expect.stringContaining(`${usual} (${say("model_usual", "en")})`));
+      writeFileSync(file, "{ this is no JSON");
+      asked.push(ownerTextFrom("/μοντέλα"));
+      await expect
+        .poll(heard, { timeout: 30_000 })
+        .toContainEqual(expect.stringContaining("δεν διαβάζεται"));
+      await gateway.stop();
+    } finally {
+      writeFileSync(file, before);
+      await asked.close();
+    }
+  });
+});
+
 describe("the reminders of the owner, from the gateway command", () => {
   it("a yes that comes again is answered with the same words, and does not become a task", async () => {
     await setWhatsApp(shop.at.owner, true);
@@ -187,6 +246,7 @@ describe("the sound and the text of one answer, from the gateway command", () =>
       });
     const both = await startFakeChannel();
     try {
+      await shop.scene([says(text("It is noon by the played clock."))]);
       both.media("note-both", new Uint8Array([4, 5, 6]));
       const gateway = await startGatewayProcess(shop, {
         APP_GATEWAY_MODE: "mock",
@@ -194,7 +254,11 @@ describe("the sound and the text of one answer, from the gateway command", () =>
         // stands in: the speech program that the owner installs (python/harness_voice); it hears and says the words it is given.
         APP_VOICE_PROGRAM: JSON.stringify({
           command: [process.execPath, SPEECH_STAND_IN],
-          env: { STAND_IN_MODE: "hear", STAND_IN_TEXT: "/status", STAND_IN_LANGUAGE: "en" },
+          env: {
+            STAND_IN_MODE: "hear",
+            STAND_IN_TEXT: "tell me the time",
+            STAND_IN_LANGUAGE: "en",
+          },
         }),
         ...NUMBERS,
       });
@@ -207,6 +271,10 @@ describe("the sound and the text of one answer, from the gateway command", () =>
           timeout: 90_000,
         })
         .toBeGreaterThanOrEqual(2);
+      // One of them is the answer itself. A word that the core has given up is an answer in its own way, and it would prove nothing here.
+      const texts = both.arrived().map((message) => message.text);
+      expect(texts.join("\n")).toContain("It is noon by the played clock.");
+      expect(texts.join("\n")).toContain("tell me the time");
       await expect.poll(() => both.sounds().length, { timeout: 90_000 }).toBeGreaterThan(0);
       await gateway.stop();
     } finally {
@@ -605,9 +673,9 @@ const SIX_FUNCTIONS: readonly SixCase[] = [
     words: "Connections",
   },
   {
-    name: "6 · computer status, English: /models says which models are set up, or that none is yet",
+    name: "6 · computer status, English: /models says which models are set up, by the name that a task gives",
     input: from("/models"),
-    words: "No model is set up yet.",
+    words: "Models set up: replay/replay-model (",
   },
   {
     name: "4 · alerts, Greek: /εγγραφή subscribes a destination of the owner's file",
@@ -631,9 +699,9 @@ const SIX_FUNCTIONS: readonly SixCase[] = [
     words: "Συνδέσεις",
   },
   {
-    name: "6 · computer status, Greek: /ΜΟΝΤΕΛΑ says that no model is set up yet",
+    name: "6 · computer status, Greek: /ΜΟΝΤΕΛΑ says which models are set up",
     input: from("/ΜΟΝΤΕΛΑ"),
-    words: "Δεν έχει ρυθμιστεί ακόμη μοντέλο.",
+    words: "Μοντέλα που έχεις ρυθμίσει: replay/replay-model (",
   },
 ];
 

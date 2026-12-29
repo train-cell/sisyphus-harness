@@ -52,7 +52,7 @@ export const strange = (op: string, fate: "none" | "unknown" = "none"): ToolErro
   new ToolError("ERR_MEMORY_PROGRAM", `the memory program answered ${op} in another form`, fate);
 
 /** A sign that nobody sees, by its number. The end of a line and the tabulator stay what they are. */
-const numbered = (sign: string): string =>
+export const numbered = (sign: string): string =>
   sign === "\n" || sign === "\t"
     ? sign
     : `‹U+${(sign.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}›`;

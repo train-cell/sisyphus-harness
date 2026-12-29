@@ -125,6 +125,126 @@
       "answer": {
         "result": 3
       }
+    },
+    {
+      "case_id": "p-3",
+      "input": {
+        "tool": "sum",
+        "args": {
+          "numbers": [-4, 2.5]
+        }
+      },
+      "answer": {
+        "result": -1.5
+      }
+    },
+    {
+      "case_id": "p-4",
+      "input": {
+        "tool": "count_words",
+        "args": {
+          "text": "One more word is five"
+        }
+      },
+      "answer": {
+        "result": 5
+      }
+    },
+    {
+      "case_id": "p-5",
+      "input": {
+        "tool": "sum",
+        "args": {
+          "numbers": []
+        }
+      },
+      "answer": {
+        "result": 0
+      }
+    },
+    {
+      "case_id": "p-6",
+      "input": {
+        "tool": "count_words",
+        "args": {
+          "text": ""
+        }
+      },
+      "answer": {
+        "result": 0
+      }
+    },
+    {
+      "case_id": "p-7",
+      "input": {
+        "tool": "sum",
+        "args": {
+          "numbers": [1000, -1, 0.25]
+        }
+      },
+      "answer": {
+        "result": 999.25
+      }
+    },
+    {
+      "case_id": "p-8",
+      "input": {
+        "tool": "count_words",
+        "args": {
+          "text": "  δύο\n\tλέξεις  "
+        }
+      },
+      "answer": {
+        "result": 2
+      }
+    },
+    {
+      "case_id": "p-9",
+      "input": {
+        "tool": "sum",
+        "args": {
+          "numbers": [7]
+        }
+      },
+      "answer": {
+        "result": 7
+      }
+    },
+    {
+      "case_id": "p-10",
+      "input": {
+        "tool": "count_words",
+        "args": {
+          "text": "μία-λέξη"
+        }
+      },
+      "answer": {
+        "result": 1
+      }
+    },
+    {
+      "case_id": "p-11",
+      "input": {
+        "tool": "sum",
+        "args": {
+          "numbers": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+        }
+      },
+      "answer": {
+        "result": 10
+      }
+    },
+    {
+      "case_id": "p-12",
+      "input": {
+        "tool": "count_words",
+        "args": {
+          "text": "α β γ δ ε ζ η"
+        }
+      },
+      "answer": {
+        "result": 7
+      }
     }
   ]
 }

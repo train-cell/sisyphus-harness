@@ -74,7 +74,10 @@ beforeAll(async () => {
     reached += 1;
     socket.destroy();
   });
-  await new Promise<void>((done) => listener.listen(0, "127.0.0.1", () => done()));
+  await new Promise<void>((done, fail) => {
+    listener.once("error", fail);
+    listener.listen(0, "127.0.0.1", () => done());
+  });
   const port = (listener.address() as { port: number }).port;
   TARGETS = {
     appHome: realpathSync(at.home),

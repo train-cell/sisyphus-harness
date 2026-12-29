@@ -9,6 +9,7 @@ import type { ContractTypes } from "@harness/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { says, text } from "../../runtime/test/support/replay.ts";
 import { profileOf } from "../src/work/job-model.ts";
+import { readyJob, readyNames } from "../src/work/ready-jobs.ts";
 import { Workshop } from "./support/workshop.ts";
 
 type Job = ContractTypes["CronJob"];
@@ -77,9 +78,9 @@ describe("a job that works on a project", () => {
     });
     expect(said).toMatchObject({ exit: 0 });
     expect(said.screen).toContain("nothing was saved");
-    // Nobody at the terminal says no yes either.
+    // Nobody at the terminal says no yes either, and nothing waits for them.
     const alone = await shop.cli(["cron", "task", "every day at 9", "Say what is new"]);
-    expect(alone.err).toContain("Save this job?");
+    expect([alone.exit, alone.err]).toEqual([3, expect.stringContaining("add --yes")]);
     expect(await kept()).toEqual(before);
   });
 
@@ -93,6 +94,59 @@ describe("a job that works on a project", () => {
       acceptance_checks: [{ kind: "command", target: "true", required: true }],
       ...{ caps: { max_tokens: 5000 }, deadline_minutes: 30 },
     });
+  });
+
+  it("comes ready with the program: its words are taken in the language of the person, and nothing is saved before their yes", async () => {
+    const before = await kept();
+    const around = { env: { ...shop.env, ...greek }, isTerminal: true };
+    const no = await shop.cli(["cron", "task", "--ready", "what-changed"], {
+      ...around,
+      replies: [["Να αποθηκευτεί η δουλειά;", "όχι"]],
+    });
+    expect(no.screen).toContain("Διάβασε τα commits αυτού του έργου");
+    expect(await kept()).toEqual(before);
+    const yes = await shop.cli(
+      ["cron", "task", "--ready", "what-changed", "--yes", "--json"],
+      around,
+    );
+    expect(yes, yes.err).toMatchObject({ exit: 0 });
+    expect(yes.json()).toMatchObject({ name: "Τι άλλαξε", timezone: expect.any(String) });
+    expect(await doesOf(yes.json() as Job)).toMatchObject({
+      ...{ kind: "task", mode: "plan", editable_scope: [], project: { root: shop.root } },
+      goal: expect.stringContaining("Μην αλλάξεις τίποτα"),
+    });
+    // The time of the person counts before the one that the job brings.
+    const words = ["cron", "task", "every sunday at 7", "--ready", "left-open", "--yes", "--json"];
+    const own = await shop.cli(words);
+    expect(own.json()).toMatchObject({
+      name: "What was left open",
+      trigger: { expression: "0 7 * * 0" },
+    });
+  });
+
+  it("every ready job is named in the help, and its words are understood in both languages", async () => {
+    const names = await readyNames();
+    expect(names).toEqual(["left-open", "old-texts", "what-changed"]);
+    const { out } = await shop.cli(["cron", "task", "--help"]);
+    for (const name of names) {
+      expect(out).toContain(name);
+      for (const language of ["en", "el"] as const) {
+        const { when, goal, name: title } = await readyJob(name, language);
+        const words = ["cron", "task", when, goal, "--name", `${title} ${language}`, "--yes"];
+        const said = await shop.cli(words);
+        expect(said, `${name} ${language}: ${said.err}`).toMatchObject({ exit: 0 });
+      }
+    }
+  });
+
+  it.each([
+    [["--ready", "../router/rules"], 'there is no ready job "../router/rules"'],
+    [["every day at 9", "Say", "--ready", "left-open"], "a GOAL of its own"],
+    [["every day at 9"], "cron task needs GOAL"],
+    [[], "cron task needs WHEN"],
+  ])("refuses %j", async (words, why) => {
+    const said = await shop.cli(["cron", "task", ...words, "--yes"]);
+    expect([said.exit, said.err]).toEqual([2, expect.stringContaining(why)]);
   });
 
   it.each([

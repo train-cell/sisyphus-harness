@@ -17,7 +17,7 @@ import type {
 import { RunControl } from "./control.ts";
 import { Journal, type Observer } from "./journal.ts";
 import type { CheckResult, CheckRunner, TaskContract } from "./ports.ts";
-import { receiptOf } from "./receipt.ts";
+import { receiptOf, type Undone } from "./receipt.ts";
 import type { RunResult } from "./run-task.ts";
 import { DEFAULT_SETTINGS } from "./settings.ts";
 import { endOfTime, NO_USE, timeForChecks, type Usage } from "./spend.ts";
@@ -67,6 +67,7 @@ export interface LeadDeps {
   readonly checks: CheckRunner;
   /** What the runs below have used. It is asked once, before the receipt. */
   readonly usage: () => Promise<Usage>;
+  readonly undone?: Undone;
   /**
    * The project of the run is a copy that this program has made, and that is cleaned before each check. All that such a run begins itself are
    * checks, so it does not matter there how far one came whose worker was lost: it runs again from its beginning.
@@ -88,7 +89,7 @@ export async function leadTask(
   given: TaskContract,
   deps: LeadDeps,
   lead: Lead,
-): Promise<Omit<RunResult, "flagsFired">> {
+): Promise<Omit<RunResult, "flagsFired" | "nearLimits">> {
   const contract = decode("TaskContract", given);
   const { store, clock = systemClock, graceMs = DEFAULT_SETTINGS.graceMs } = deps;
   const { run, events } = await store.open();
@@ -189,6 +190,8 @@ export async function leadTask(
       receiptOf(contract, {
         ...{ stop, results: results ?? [], answer: handles },
         ...(await store.account()),
+        canRewind: await store.canRewind(),
+        undone: stop === null ? ((await deps.undone?.(results ?? [])) ?? null) : null,
         ...{ usage: await deps.usage(), startedUtc: run.created_at, nowMs: clock.now() },
       }),
     );

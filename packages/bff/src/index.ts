@@ -1,6 +1,6 @@
 /** Public surface of @harness/bff. */
 
-export type { RunCosts } from "./costs.ts";
+export type { CacheMiss, RunCosts } from "./costs.ts";
 export type { ForkPlace, Forks } from "./fork.ts";
 export {
   chooseHomeAddress,
@@ -8,14 +8,26 @@ export {
   HomeAddressError,
   type HomeRefusal,
 } from "./home-address.ts";
-export type { ChangeCount, RecordedNumbers } from "./metrics.ts";
+export type { ChangeCount, LastCall, RecordedNumbers } from "./metrics.ts";
+export type { LoadedModel, ModelNow, ModelsNow, ProviderNow } from "./models-now.ts";
 export { PAGE_FOLDER, type Page, PageMissing, readPage } from "./page.ts";
 export type {
+  AlwaysPort,
+  AlwaysRule,
+  ChangeReview,
+  ChangeVersion,
   Ports,
   Project,
   Site,
   SiteAnswering,
+  SiteBundle,
+  SiteChangeFile,
+  SiteChangeLine,
+  SiteChangeLines,
   SiteClaim,
+  SiteCostCounted,
+  SiteCostGroup,
+  SiteCosts,
   SiteDaemon,
   SiteDaemonJob,
   SiteDoctor,
@@ -32,6 +44,7 @@ export type {
   SiteMemoryChange,
   SiteMemoryNote,
   SiteMemoryProblem,
+  SiteModelLevel,
   SiteModelPolicies,
   SiteModels,
   SiteModelsChange,
@@ -39,6 +52,18 @@ export type {
   SiteModelView,
   SiteNetwork,
   SiteNetworkRow,
+  SiteNight,
+  SiteNightStep,
+  SiteOrgan,
+  SiteOrganComing,
+  SiteOrganMoved,
+  SiteOrganNumbers,
+  SiteOrgansView,
+  SiteOrganWait,
+  SiteOrganWish,
+  SitePartEdits,
+  SitePermissions,
+  SitePictures,
   SitePolicies,
   SitePolicy,
   SiteProviderView,

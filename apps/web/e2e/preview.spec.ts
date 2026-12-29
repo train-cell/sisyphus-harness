@@ -110,6 +110,43 @@ test.describe("content that wants out", () => {
     });
 });
 
+/** One point as a picture, and behind it a page that would act if somebody took the file for one. */
+const PICTURE_AND_PAGE = (page: string) =>
+  Buffer.concat([
+    Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      "base64",
+    ),
+    Buffer.from(page),
+  ]);
+
+test("a picture with a page behind it is only a picture, and a name that is a piece of a page is only a name", async ({
+  page,
+  context,
+  complaints,
+}) => {
+  const acts = `<script>fetch("TRAP/p"); parent.postMessage("reached", "*")</script>`;
+  writeFileSync(stage.shop.inProject("two.png"), PICTURE_AND_PAGE(filled(acts)));
+  const named = `<img src=x onerror=postMessage('reached')>.txt`;
+  write(named, "words\n");
+  await listens(page);
+  await signIn(page, origin(), await web.anotherCode());
+  const frame = await opens(page, "two.png");
+  const drawn = frame.getByRole("img", { name: "two.png" });
+  await expect(drawn).toBeAttached();
+  expect(await drawn.evaluate((one: HTMLImageElement) => one.naturalWidth)).toBe(1);
+  await expect(frame.locator("body")).not.toContainText("reached");
+  await page.getByRole("link", { name: named }).click();
+  await expect(page.getByRole("region", { name: `Text of ${named}` })).toContainText("words");
+  await expect(page.getByRole("heading", { level: 2, name: named })).toBeVisible();
+  await expect(page.locator("img[src=x]")).toHaveCount(0);
+  await aWhile(page);
+  expect(trap.heard).toEqual([]);
+  expect(context.pages()).toHaveLength(1);
+  expect(await page.evaluate(() => "wasReached" in globalThis)).toBe(false);
+  expect(complaints).toEqual([]);
+});
+
 test.describe("content that keeps the frame busy", () => {
   for (const { name, file, text: content } of ENDLESS)
     test(`stops neither the page around it nor the next preview: ${name}`, async ({

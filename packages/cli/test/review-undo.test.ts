@@ -7,7 +7,7 @@ import { BRAND } from "@harness/protocol";
 import { describe, expect, it, vi } from "vitest";
 import type { InboundMessage } from "../../gateways/src/core/types.ts";
 import { say } from "../../gateways/src/whatsapp/words.ts";
-import { shortChange } from "../src/history/changes.ts";
+import { shortChange } from "../src/history/about.ts";
 import { placeOf, RULE, ruleOf, SETTING, settingOf } from "./support/changes.ts";
 import { CORE_ANSWER, OTHER_ID, OwnerPhone } from "./support/owner-phone.ts";
 

@@ -9,18 +9,17 @@ import { useChange } from "../../api/change.ts";
 import { useList, useRead } from "../../api/read.ts";
 import { useSigned } from "../../api/session.ts";
 import type { PageProps } from "../../app/page-entry.ts";
-import { Outcome } from "../../ui/consequence.tsx";
 import { Switch } from "../../ui/fields.tsx";
 import { useFormat } from "../../ui/format.ts";
 import { Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
-import { Fact, Facts, LinkButton, Notice } from "../../ui/parts.tsx";
+import { CommandLine, Fact, Facts, LinkButton, Notice } from "../../ui/parts.tsx";
 import { exposed } from "../../ui/text.ts";
+import { type AutoPromote, AutoSwitch, answerOf, SwitchSaid } from "../learn/auto-switch.tsx";
 import { FindingLine } from "./finding.tsx";
 import { useSettingsWords } from "./words.ts";
 
 type Switches = MethodResults["guards.killswitch_status"];
-type AutoPromote = Switches["autopromote"];
 type Away = MethodResults["kernel.away_mode_status"];
 type NoteWaiting = { readonly note_id: string };
 
@@ -58,6 +57,7 @@ function Switches() {
             label={words.overview.evolution.label}
             about={words.overview.evolution.about}
             isOn={kill.evolution_enabled}
+            isOld={found.isError}
             facts={words.overview.evolution}
             field="evolution_enabled"
           />
@@ -65,11 +65,12 @@ function Switches() {
             label={words.overview.growth.label}
             about={words.overview.growth.about}
             isOn={kill.growth_enabled}
+            isOld={found.isError}
             facts={words.overview.growth}
             field="growth_enabled"
           />
           <Loaded found={promote}>
-            {(auto) => <Promote isOn={auto.switched_on} facts={words.overview.promote} />}
+            {(auto) => <Promote state={auto} isOld={promote.isError} />}
           </Loaded>
         </div>
       )}
@@ -82,12 +83,15 @@ function KillSwitch({
   label,
   about,
   isOn,
+  isOld,
   facts,
   field,
 }: {
   label: string;
   about: string;
   isOn: boolean;
+  /** The page could not read it again. */
+  isOld: boolean;
   facts: { defaultText: string; cost: string; back: string };
   field: "evolution_enabled" | "growth_enabled";
 }) {
@@ -112,39 +116,32 @@ function KillSwitch({
         <Fact name={words.common.costLabel}>{facts.cost}</Fact>
         <Fact name={words.common.backLabel}>{facts.back}</Fact>
       </Facts>
-      <Outcome state={change.state} done={words.common.saved} />
+      <SwitchSaid
+        state={answerOf(change.state, (answer) => answer[field])}
+        isOn={isOn}
+        isOld={isOld}
+        done={words.common.saved}
+      />
     </div>
   );
 }
 
-function Promote({
-  isOn,
-  facts,
-}: {
-  isOn: boolean;
-  facts: { label: string; about: string; defaultText: string; cost: string; back: string };
-}) {
+/** The same switch as under "Safety and limits", with the same words to type: there is no short way around them. */
+function Promote({ state, isOld }: { state: AutoPromote; isOld: boolean }) {
   const words = useSettingsWords();
-  const change = useChange<{ enabled: boolean }, AutoPromote>({
-    method: "PUT",
-    path: "/autopromote",
-    touches: ["/autopromote", "/killswitch"],
-  });
+  const facts = words.overview.promote;
   return (
     <div className="space-y-3">
-      <Switch
-        label={facts.label}
-        about={facts.about}
-        isOn={isOn}
-        isBusy={change.state.at === "sending"}
-        onChange={(next) => void change.send({ enabled: next })}
-      />
+      <div>
+        <h3 className="font-medium">{facts.label}</h3>
+        <p className="text-secondary">{facts.about}</p>
+      </div>
+      <AutoSwitch state={state} isOld={isOld} />
       <Facts>
         <Fact name={words.common.defaultLabel}>{facts.defaultText}</Fact>
         <Fact name={words.common.costLabel}>{facts.cost}</Fact>
         <Fact name={words.common.backLabel}>{facts.back}</Fact>
       </Facts>
-      <Outcome state={change.state} done={words.common.saved} />
     </div>
   );
 }
@@ -217,6 +214,7 @@ function Waits({ projectId }: { projectId: string | null }) {
 
 function Missing() {
   const words = useSettingsWords();
+  const { command } = useSigned();
   const doctor = useRead<SiteDoctor>("/doctor");
   const capabilities = useRead<Capabilities>("/capabilities");
   return (
@@ -244,15 +242,31 @@ function Missing() {
             <p className="text-secondary">{words.overview.missingNone}</p>
           ) : (
             <ul className="space-y-2">
-              {view.unavailable.map((line) => (
-                <li
-                  key={`${line.method} ${line.path}`}
-                  className="rounded-md border border-subtle p-3"
-                >
-                  <p className="font-semibold">{words.overview.unavailable(line.path)}</p>
-                  <p lang="en">{exposed(line.reason)}</p>
-                </li>
-              ))}
+              {/* Several addresses of the server can be missing for one reason, and to a person that is one thing. */}
+              {[...new Set(view.unavailable.map(({ reason }) => reason))].map((reason) => {
+                const isPairing = view.unavailable.some(
+                  (line) => line.reason === reason && line.path.includes("/devices/pair"),
+                );
+                return (
+                  <li key={reason} className="space-y-2 rounded-md border border-subtle p-3">
+                    <p className="font-semibold">
+                      {words.overview.unavailable(
+                        isPairing ? words.overview.pairing : words.overview.other,
+                      )}
+                    </p>
+                    {isPairing ? (
+                      <>
+                        <p>{words.overview.noPairing}</p>
+                        <CommandLine>
+                          {`${command} web --home-lan ADDRESS --cert FILE --key FILE`}
+                        </CommandLine>
+                      </>
+                    ) : (
+                      <p lang="en">{exposed(reason)}</p>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )
         }

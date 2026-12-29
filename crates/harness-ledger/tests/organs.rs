@@ -105,13 +105,14 @@ fn an_account_from_before_says_that_nobody_knows_the_state_before() {
     let raw = rusqlite::Connection::open(home.ledger_path()).unwrap();
     raw.execute_batch(
         "ALTER TABLE organ_metrics DROP COLUMN state_before;
-         DELETE FROM schema_migrations WHERE version = 25;
+         ALTER TABLE budget_entries DROP COLUMN key_name;
+         DELETE FROM schema_migrations WHERE version >= 25;
          PRAGMA user_version = 24;",
     )
     .unwrap();
     drop(raw);
     let ledger = open_at(&home.ledger_path());
-    assert_eq!(ledger.schema_version().unwrap(), 25);
+    assert_eq!(ledger.schema_version().unwrap(), 26);
     let old = organs::get(&ledger, "tool.old").unwrap();
     assert_eq!((old.state, old.state_before), (OrganState::Active, None));
     let away = OrganReport {

@@ -1,6 +1,6 @@
 /**
  * One cassette must mean the same in both front ends (plan §11.3). Each case is played by the in-process
- * stream and, through the replay server, by Pi's real adapters for the two streamed APIs. Pi's adapters
+ * stream and, through the replay server, by Pi's real adapters for the three streamed APIs. Pi's adapters
  * are the reference: a harness that works with the stream must work with a real provider too.
  */
 import type {
@@ -11,12 +11,21 @@ import type {
 } from "@earendil-works/pi-ai";
 import { stream as anthropicMessages } from "@earendil-works/pi-ai/api/anthropic-messages";
 import { stream as openaiCompletions } from "@earendil-works/pi-ai/api/openai-completions";
+import { stream as openaiResponses } from "@earendil-works/pi-ai/api/openai-responses";
 import { isRetryableAssistantError } from "@earendil-works/pi-ai/utils/retry";
 import { describe, expect, it } from "vitest";
 import type { ReplayPlayer } from "../src/replay/player.ts";
 import { startReplayServer } from "../src/replay/server.ts";
 import { createReplayStream } from "../src/replay/stream.ts";
-import { anthropicModel, cassetteOf, collect, lastOf, testModel, userContext } from "./support.ts";
+import {
+  anthropicModel,
+  cassetteOf,
+  collect,
+  lastOf,
+  responsesModel,
+  testModel,
+  userContext,
+} from "./support.ts";
 
 interface Played {
   /** Event types, with a run of equal ones shown once: adapters cut the pieces in their own way. */
@@ -33,7 +42,7 @@ function playedOf(events: AssistantMessageEvent[]): Played {
   };
 }
 
-const FRONT_ENDS = ["stream", "openai", "anthropic"] as const;
+const FRONT_ENDS = ["stream", "openai", "openai-responses", "anthropic"] as const;
 type FrontEnd = (typeof FRONT_ENDS)[number];
 
 interface Session {
@@ -58,6 +67,7 @@ async function withFrontEnd<T>(
   }
   const server = await startReplayServer(cassette);
   const openai = { ...testModel, baseUrl: `${server.url}/v1` };
+  const responses = { ...responsesModel, baseUrl: `${server.url}/v1` };
   const anthropic = { ...anthropicModel, baseUrl: server.url };
   try {
     return await body({
@@ -68,7 +78,9 @@ async function withFrontEnd<T>(
           await collect(
             front === "openai"
               ? openaiCompletions(openai, context, options)
-              : anthropicMessages(anthropic, context, options),
+              : front === "openai-responses"
+                ? openaiResponses(responses, context, options)
+                : anthropicMessages(anthropic, context, options),
           ),
         );
       },
@@ -154,16 +166,19 @@ describe.each(onEach())("usage through $front", ({ front }) => {
 });
 
 describe("reasoning tokens", () => {
-  it.each(onEach(["stream", "openai"]))("are reported by $front", async ({ front }) => {
-    const usage = {
-      dialect: "openai",
-      prompt_tokens: 9,
-      completion_tokens: 12,
-      reasoning_tokens: 5,
-    };
-    const played = await play(front, { chunks: [text("ok")], finish: "stop", usage });
-    expect(played.message.usage).toMatchObject({ output: 12, reasoning: 5 });
-  });
+  it.each(onEach(["stream", "openai", "openai-responses"]))(
+    "are reported by $front",
+    async ({ front }) => {
+      const usage = {
+        dialect: "openai",
+        prompt_tokens: 9,
+        completion_tokens: 12,
+        reasoning_tokens: 5,
+      };
+      const played = await play(front, { chunks: [text("ok")], finish: "stop", usage });
+      expect(played.message.usage).toMatchObject({ output: 12, reasoning: 5 });
+    },
+  );
 });
 
 describe.each(onEach())("a cut connection through $front", ({ front }) => {
@@ -214,8 +229,10 @@ describe.each(onEach())("a complete answer through $front", ({ front }) => {
       finish: "tool_use",
     });
     expect(played.message.stopReason).toBe("toolUse");
+    // In this form a call has two IDs, and Pi keeps both of them in one.
+    const id = front === "openai-responses" ? "c1|fc_replay_1_0" : "c1";
     expect(played.message.content).toEqual([
-      { type: "toolCall", id: "c1", name: "status", arguments: {} },
+      { type: "toolCall", id, name: "status", arguments: {} },
     ]);
   });
 

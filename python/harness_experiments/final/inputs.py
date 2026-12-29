@@ -1,9 +1,10 @@
 """What the final report is built from, read once and checked (plan §11.5, §11.6).
 
 Every result that the registry names is read with the reader of its kind: E1 to E5 with the reader
-of the experiments, E6 and Suite A with the reader of the pilot, and the speed and the prompt size
-as their commands wrote them. A file that does not read, or that somebody has changed, stops the
-build. A file that is not there is `not run yet`.
+of the experiments, E6, G1 and Suite A with the reader of the pilot, and the speed and the prompt
+size as their commands wrote them. A file that does not read, or that somebody has changed, stops
+the build. A file that is not there is `not run yet`. Suite B (B1 to B4)
+is read with the reader `core`, of its own file.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ from harness_eval.report.recorded import load as load_record
 
 from harness_experiments.errors import ExperimentError
 from harness_experiments.final.errors import FinalError
-from harness_experiments.final.pilots import Pilot, read_pilot
+from harness_experiments.final.pilots import Pilot, read_core, read_pilot
 from harness_experiments.final.proofs import check_rows
 from harness_experiments.final.registry import REGISTRY, Expected, Registry, load_registry
 from harness_experiments.result import Result, load
@@ -63,6 +64,8 @@ def read_inputs(root: Path) -> Inputs:
             continue
         if item.reader == "pilot":
             pilots[item.id] = read_pilot(path, item.id)
+        elif item.reader == "core":
+            pilots[item.id] = read_core(path)
         else:
             results[item.id] = _experiment(path, item)
     speed, prompt = registry.named("local-speed"), registry.named("prompt-size")

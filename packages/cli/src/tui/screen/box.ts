@@ -90,8 +90,8 @@ export class QuestionBox implements Component {
   }
 
   #fileLines(theme: Theme): string[] {
-    const { change, text } = this.#options.shown;
-    if (change !== null) return changesLines([change], theme, () => true);
+    const { change, others = [], text } = this.#options.shown;
+    if (change !== null) return changesLines([change, ...others], theme, () => true);
     if (text === null) return [];
     return text.split("\n").flatMap((line) => broken(line, theme.width));
   }
@@ -109,7 +109,7 @@ export class QuestionBox implements Component {
     const more = hasMore ? (theme.width < 60 ? " · ↓" : " · ↓ PageDown more") : "";
     const keys = isBehind
       ? "Tab, then answer: the keys write below"
-      : `y yes · n no · l look closer${more}`;
+      : `y yes · n no · ${this.#options.shown.always === undefined ? "" : "a always · "}l look closer${more}`;
     const words = this.hint === null ? keys : `${this.hint} · ${keys}`;
     return broken(words, theme.width).map((line) =>
       this.hint === null ? theme.strong(line) : theme.warn(line),

@@ -36,7 +36,9 @@ export async function beginRun(
     signal === undefined ? io.interrupted : AbortSignal.any([io.interrupted, signal]);
   const all = [...words, ...(localOnly ? ["--local-only"] : []), ...extra];
   try {
-    return await askForRun({ env: io.env, interrupted }, root, all, goal, assigned);
+    // What the program or the messenger gets is the answer, and a question of the rules. Nobody there would see one of the model.
+    const mine: Assigned = { ...assigned, asksNobody: true };
+    return await askForRun({ env: io.env, interrupted }, root, all, goal, mine);
   } catch (error) {
     throw refusalOf(error, io.env.HOME);
   }

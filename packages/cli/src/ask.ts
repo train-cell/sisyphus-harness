@@ -4,11 +4,16 @@
  */
 import { createInterface, type Interface } from "node:readline";
 import { setImmediate as nextLook, setTimeout as pause } from "node:timers/promises";
-import { Interrupted } from "./errors.ts";
-import type { Io } from "./io.ts";
+import { Interrupted, PersonNeeded } from "./errors.ts";
+import { hasPerson, type Io } from "./io.ts";
 
 /** So long after the first look everything that was typed before has come. */
 const EARLY_MS = 60;
+const YES = /^(?:y|yes|ν|ναι)$/i;
+/** For a yes that counts from now on. */
+const ALWAYS = /^(?:a|always|α|π|πάντα|παντα)$/iu;
+/** To see every line before the answer. */
+const ALL = /^(?:l|lines|λ|όλες|ολες)$/iu;
 
 export class Person {
   readonly #io: Io;
@@ -66,7 +71,23 @@ export class Person {
   /** Only a clear word is a yes. "ν" and "ναι" are for a Greek keyboard. Null: nobody has answered. */
   async yesToThis(question: string, signal?: AbortSignal): Promise<boolean | null> {
     const typed = await this.line(`${question} [y/N] `, signal);
-    return typed === null ? null : /^(?:y|yes|ν|ναι)$/i.test(typed.trim());
+    return typed === null ? null : YES.test(typed.trim());
+  }
+
+  /** The same with a third answer, for whoever means more than this one time. "α" is the key of a on a Greek keyboard. */
+  async yesOrAlways(question: string, signal?: AbortSignal): Promise<boolean | "always" | null> {
+    const typed = await this.line(`${question} [y/N/a] `, signal);
+    if (typed === null) return null;
+    const said = typed.trim().normalize("NFC");
+    return ALWAYS.test(said) ? "always" : YES.test(said);
+  }
+
+  /** The same, for a question of which only a part is on the screen. "λ" is the key of l on a Greek keyboard. */
+  async yesOrAll(question: string, signal?: AbortSignal): Promise<boolean | "all" | null> {
+    const typed = await this.line(`${question} [y/N/l] `, signal);
+    if (typed === null) return null;
+    const said = typed.trim().normalize("NFC");
+    return ALL.test(said) ? "all" : YES.test(said);
   }
 
   async #forgetEarlier(): Promise<void> {
@@ -94,8 +115,12 @@ export class Person {
   };
 }
 
-/** One question about something that is on the screen. Ctrl-C ends the command, and `unchanged` says what that means here. */
+/**
+ * One question about something that is on the screen. Ctrl-C ends the command, and `unchanged` says what that means here. Where nobody is, a
+ * command says itself what to do instead. One that forgot it ends here too: no question waits for somebody who never comes (plan H12).
+ */
 export async function askYes(io: Io, question: string, unchanged: string): Promise<boolean> {
+  if (!hasPerson(io)) throw new PersonNeeded(`nobody can be asked here: ${unchanged}`);
   const person = new Person(io);
   try {
     const yes = await person.yesToThis(question);

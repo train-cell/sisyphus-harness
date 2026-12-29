@@ -115,6 +115,12 @@ def open_names(proc: Path, pid: int) -> Iterator[tuple[str, str]]:
     return _open_in_linux(proc / str(pid)) if proc.is_dir() else _open_in_macos(pid)
 
 
+def program_file(proc: Path, pid: int) -> str:
+    """The file of the program that this process runs, or nothing when nobody is told it: it has
+    ended, or on Linux it belongs to another user."""
+    return next((name for kind, name in open_names(proc, pid) if kind == "program"), "")
+
+
 def answers_in_full(proc: Path) -> bool:
     """Whether the system answers every question of this file, in the form that we know. Of
     ourselves we know the answers. Without this a macOS with other forms, or a sandbox that forbids

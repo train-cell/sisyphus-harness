@@ -184,7 +184,7 @@ function useEntries(say: (note: string) => void): readonly Entry[] {
   const { language, theme, set } = useLayout();
   const { command } = useSigned();
   const { data: known } = useRead<Capabilities>("/capabilities");
-  const { data: list } = useRead<RunList>("/runs?limit=50");
+  const { data: list } = useRead<RunList>("/runs?limit=50&origin_id=user");
   const asking = useAsking();
 
   return useMemo(() => {
@@ -207,10 +207,14 @@ function useEntries(say: (note: string) => void): readonly Entry[] {
       (run): Entry => ({
         id: run.run_id,
         name: oneLine(run.goal, 120),
-        about: `${usual.states[stateOf(run, asking)] ?? run.state} · ${oneLine(list?.projects[run.project_id] ?? "", 60)}`,
+        about: [
+          usual.states[stateOf(run, asking)] ?? run.state,
+          ...(run.conversation === null ? [] : [oneLine(run.conversation, 60)]),
+          oneLine(list?.projects[run.project_id] ?? "", 60),
+        ].join(" · "),
         kind: words.run,
         sign: "text",
-        found: bare(`${run.goal} ${run.run_id}`),
+        found: bare(`${run.goal} ${run.conversation ?? ""} ${run.run_id}`),
         act: opens(runPath(run.run_id)),
       }),
     );

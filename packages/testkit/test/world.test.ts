@@ -1,4 +1,5 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import {
   chmodSync,
   existsSync,
@@ -51,6 +52,24 @@ describe("synthetic world", () => {
     } finally {
       await world.cleanup();
     }
+  });
+
+  it("is removed also while a program that is just ending still writes into it", async () => {
+    const world = await createSyntheticWorld();
+    // So does Node at the end of every program: it stores what it has compiled, one file after the other.
+    const writes = `
+      const { writeFileSync } = require("node:fs");
+      process.stdout.write("begins");
+      for (let at = 0; at < 50_000 && process.uptime() < 2; at++)
+        try { writeFileSync(process.argv[1] + "/" + at, "x"); } catch { break; }`;
+    const writer = spawn(process.execPath, ["-e", writes, world.home], {
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    const ended = once(writer, "exit");
+    await once(writer.stdout, "data");
+    await world.cleanup();
+    await ended;
+    expect(existsSync(world.root)).toBe(false);
   });
 
   it("gives the same commit IDs in two worlds, so that two runs start from the same revision", async () => {

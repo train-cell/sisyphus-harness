@@ -3,12 +3,13 @@ import { join } from "node:path";
 import { BRAND, type KernelClient } from "@harness/protocol";
 import {
   chooseProfile,
+  type Known,
   type ModelFacts,
   type ModelProfile,
   type ProfileSettings,
   readProfiles,
 } from "@harness/router";
-import type { ModelInfo } from "@harness/runtime";
+import { DEFAULT_SETTINGS, type ModelInfo } from "@harness/runtime";
 
 export interface RunProfile {
   readonly id: string;
@@ -28,13 +29,26 @@ export interface RunProfileOptions {
   readonly note: (text: string) => void;
 }
 
-export async function runProfile(options: RunProfileOptions): Promise<RunProfile> {
-  const { system, appHome, root, facts, allOff, note } = options;
-  const known = {
+/** Every profile that can count for a run in this project. `root` null: outside of a project. */
+export async function knownProfiles({
+  system,
+  appHome,
+  root,
+  allOff,
+}: Pick<RunProfileOptions, "system" | "appHome" | "allOff"> & {
+  readonly root: string | null;
+}): Promise<Known> {
+  const none = { profiles: [], problems: [] };
+  return {
     owner: await readProfiles("owner", appHome),
-    project: await readProfiles("project", join(root, BRAND.homeDir)),
+    project: root === null ? none : await readProfiles("project", join(root, BRAND.homeDir)),
     stored: allOff === true ? [] : await storedProfiles(system),
   };
+}
+
+export async function runProfile(options: RunProfileOptions): Promise<RunProfile> {
+  const { facts, note } = options;
+  const known = await knownProfiles(options);
   const { profile, source, notes, problems } = chooseProfile(
     facts,
     known,
@@ -47,16 +61,30 @@ export async function runProfile(options: RunProfileOptions): Promise<RunProfile
 }
 
 /**
+ * The longest answer of a model that nobody has measured. The thinking of a model counts into it, so one that takes an effort gets all that
+ * its owner says. Every other one is asked for what it was asked for before anybody spoke of an effort.
+ */
+export const longestAnswerOf = ({
+  efforts,
+  maxOutputTokens,
+}: Pick<ModelInfo, "efforts" | "maxOutputTokens">): number =>
+  efforts === undefined
+    ? Math.min(DEFAULT_SETTINGS.maxOutputTokens, maxOutputTokens)
+    : maxOutputTokens;
+
+/**
  * The same profile inside of what the server gives. A profile comes from a file, also from one of the project, and nobody has compared it with
  * the window of this model. A token holds at least one byte, so a result of so many bytes fits into the window. Most servers cut the
  * beginning of a longer request without a word.
  */
-export function fitted(profile: RunProfile, { contextWindow }: ModelInfo): RunProfile {
+export function fitted(profile: RunProfile, model: ModelInfo): RunProfile {
   const { output_limits } = profile.settings;
-  const max_tool_output_bytes = Math.min(output_limits.max_tool_output_bytes, contextWindow);
+  const max_tool_output_bytes = Math.min(output_limits.max_tool_output_bytes, model.contextWindow);
+  const max_output_tokens =
+    profile.source === "careful" ? longestAnswerOf(model) : output_limits.max_output_tokens;
   const settings = {
     ...profile.settings,
-    output_limits: { ...output_limits, max_tool_output_bytes },
+    output_limits: { max_output_tokens, max_tool_output_bytes },
   };
   return { ...profile, settings };
 }

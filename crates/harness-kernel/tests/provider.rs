@@ -14,6 +14,8 @@ use common::work::{
 use common::{Client, Home, spawn_with_env, start, wait_for_socket};
 use serde_json::{Value, json};
 use std::io::{ErrorKind, Read, Write};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
@@ -350,6 +352,33 @@ fn a_redirect_is_not_followed_and_the_key_goes_nowhere_else() {
     assert!(elsewhere.got().is_empty());
 }
 
+/// Both are instructions to whoever asks again: how long to wait to the millisecond, and whether to ask again at all. They hold nothing of
+/// the owner, and what a provider writes into them goes through the redactor as in every header.
+#[test]
+fn what_a_provider_says_about_asking_again_comes_through_and_no_other_word_beside_it() {
+    let said = format!(
+        "Retry-After-Ms: 1500\r\nX-Should-Retry: false {key}\r\nx-should-retry-too: a\r\nretry-after-msx: b\r\nset-cookie: c={key}\r\nserver: d\r\n",
+        key = key()
+    );
+    let provider = Provider::saying(answer("429 Too Many", &said, "{}"));
+    let home = home_with(&provider.address());
+    let _kernel = start(&home);
+    keep_key(&home);
+    let token = submit(&mut system(&home), RUN, |_| {});
+    let mut worker = worker(&home, &token);
+    let id = begin(&home, &mut worker, RUN, question("a"));
+    let (last, _) = read_all(&mut worker, RUN, &id);
+    assert_eq!(last["status"], json!(429));
+    assert_eq!(
+        last["headers"],
+        json!([
+            {"name": "content-type", "value": "application/json"},
+            {"name": "retry-after-ms", "value": "1500"},
+            {"name": "x-should-retry", "value": "false ***"},
+        ])
+    );
+}
+
 #[test]
 fn an_error_of_a_provider_comes_through_and_a_broken_answer_is_no_whole_one() {
     let provider = Provider::new(|got, mut stream| {
@@ -646,6 +675,76 @@ fn a_run_has_only_so_many_requests_at_once_and_a_forgotten_one_ends() {
     assert_eq!(code_of(&answer), "ERR_SCHEMA_RANGE");
 }
 
+/// The monitor of the models shows it (plan §14, §15). A server that has said its status has not begun to answer: only a word counts.
+#[test]
+fn the_owner_hears_how_many_requests_each_provider_has_and_how_many_wait_for_a_first_word() {
+    let stage = Arc::new(AtomicU8::new(0));
+    let seen = Arc::clone(&stage);
+    let provider = Provider::new(move |request, mut stream| {
+        let body: Value = serde_json::from_slice(&request.body).unwrap();
+        let is_first = body["messages"][0]["content"] == json!("πρώτη");
+        let until = |wanted: u8| {
+            while seen.load(Ordering::SeqCst) < wanted {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let head = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n";
+        stream.write_all(head.as_bytes()).unwrap();
+        until(if is_first { 1 } else { 2 });
+        stream.write_all(b"data: 1\n\n").unwrap();
+        until(if is_first { 2 } else { 3 });
+    });
+    let home = home_with(&provider.address());
+    let _kernel = start(&home);
+    keep_key(&home);
+    let mut system = system(&home);
+    let token = submit(&mut system, RUN, |_| {});
+    let mut mine = worker(&home, &token);
+    let mut owner = Client::connect(&home.socket());
+    owner.handshake(Some(&home.token("owner.token")));
+    let mut expect = |open: u64, waiting: u64| {
+        let wanted = match open {
+            0 => json!({"providers": []}),
+            _ => json!({"providers": [{"provider": "cloud", "open": open, "waiting": waiting}]}),
+        };
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let told = ok(owner.call("provider.now", json!({})));
+            if told == wanted {
+                return;
+            }
+            assert!(Instant::now() < deadline, "{told} is not {wanted}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    expect(0, 0);
+    let ids = ["πρώτη", "δεύτερη"].map(|word| begin(&home, &mut mine, RUN, question(word)));
+    // Both have their status, and nobody has said a word.
+    for id in &ids {
+        let head = read(&mut mine, RUN, id, 10_000);
+        assert_eq!(head["status"], json!(200));
+        assert_eq!(head["data_base64"], json!(""));
+    }
+    expect(2, 2);
+    stage.store(1, Ordering::SeqCst);
+    // Also while the worker has not taken the word yet, and after it.
+    expect(2, 1);
+    first_word(&mut mine, RUN, &ids[0]);
+    expect(2, 1);
+    stage.store(2, Ordering::SeqCst);
+    expect(1, 0);
+    stage.store(3, Ordering::SeqCst);
+    // An answer that has ended is no request any more, although its worker can still take it.
+    expect(0, 0);
+    let (last, text) = read_all(&mut mine, RUN, &ids[1]);
+    assert_eq!(
+        (&last["failed"], text.as_str()),
+        (&Value::Null, "data: 1\n\n")
+    );
+    let refused = mine.call("provider.now", json!({}));
+    assert_eq!(code_of(&refused), "ERR_DENIED");
+}
+
 /// Each answer that nobody takes stays in the memory of the kernel for a while.
 #[test]
 fn a_run_cannot_fill_the_kernel_with_answers_that_nobody_reads() {
@@ -700,4 +799,347 @@ fn only_the_worker_of_a_run_asks_a_provider() {
         assert_eq!(code_of(&answer), "ERR_DENIED");
     }
     assert!(provider.got().is_empty());
+}
+
+/// What `now` tells of the one provider of these tests: all requests, and those that wait for a first word.
+fn load_of(owner: &mut Client) -> (u64, u64) {
+    let told = ok(owner.call("provider.now", json!({})));
+    let found = told["providers"].as_array().unwrap().first().cloned();
+    found.map_or((0, 0), |one| {
+        let count = |name: &str| one[name].as_u64().unwrap();
+        (count("open"), count("waiting"))
+    })
+}
+
+/// A worker that is killed settles nothing, and its run stays open until somebody takes it over, perhaps for hours. What it asked is open for
+/// nobody, and the requests of a worker that lives stay.
+#[test]
+fn a_killed_worker_leaves_no_request_that_counts() {
+    let home = home_with("http://127.0.0.1:9");
+    let _kernel = start(&home);
+    keep_key(&home);
+    let mut system = system(&home);
+    let tokens = [RUN, "run-2"].map(|run_id| submit(&mut system, run_id, |_| {}));
+    let [mut mine, mut lost] = tokens.map(|token| worker(&home, &token));
+    for (one, run_id) in [(&mut mine, RUN), (&mut lost, "run-2")] {
+        let entry_id = reserve(&home, run_id, json!({"model_id": "big"}));
+        let sent = json!({"run_id": run_id, "entry_id": entry_id, "provider": "cloud", "model_id": "big",
+            "body": question("μία").to_string(), "refusal": null});
+        ok(one.call("tokenizer.weigh_request", sent));
+    }
+    assert_eq!(load_of(&mut system), (2, 2));
+    let run_of = |system: &mut Client| {
+        let run = ok(system.call("run.get", json!({"run_id": "run-2"})));
+        (run["state"].clone(), run["lease_epoch"].clone())
+    };
+    let before = run_of(&mut system);
+    drop(lost);
+    let deadline = Instant::now() + Duration::from_secs(40);
+    while load_of(&mut system) != (1, 1) {
+        assert!(Instant::now() < deadline, "{:?}", load_of(&mut system));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(run_of(&mut system), before, "nobody has taken it over");
+    ok(mine.call("run.get", json!({"run_id": RUN})));
+}
+
+/// A local server that loads its model says nothing for minutes. Whoever waited for it and was killed is gone all the same: the run can go on
+/// at once, and the server hears that nobody wants its answer any more.
+#[test]
+fn a_worker_that_is_killed_while_it_waits_for_the_first_word_is_lost_at_once() {
+    let (gone, tell) = channel();
+    let provider = Provider::new(move |_, mut stream| {
+        stream
+            .set_read_timeout(Some(Duration::from_secs(90)))
+            .unwrap();
+        if !matches!(stream.read(&mut [0; 8]), Ok(count) if count > 0) {
+            // intentionally ignored: a test that has ended listens no more
+            let _ = gone.send(Instant::now());
+        }
+    });
+    let home = home_with(&provider.address());
+    let _kernel = start(&home);
+    keep_key(&home);
+    let mut system = system(&home);
+    let token = submit(&mut system, RUN, |_| {});
+    let mut mine = worker(&home, &token);
+    let id = begin(&home, &mut mine, RUN, question("a"));
+    let wish = json!({"jsonrpc": "2.0", "id": "wait", "method": "provider.read_answer",
+        "params": {"run_id": RUN, "request_id": id, "wait_ms": 30_000}});
+    mine.send_raw(&wish.to_string());
+    std::thread::sleep(Duration::from_secs(1));
+    let killed = Instant::now();
+    drop(mine);
+    let taken = until_lost(|| {
+        system.call(
+            "run.take_over",
+            json!({"command_id": "take", "run_id": RUN}),
+        )
+    });
+    assert_eq!(ok(taken)["run"]["run_id"], json!(RUN));
+    // Five seconds are the time in which a worker may come back.
+    assert!(
+        killed.elapsed() < Duration::from_secs(9),
+        "{:?}",
+        killed.elapsed()
+    );
+    let ended = tell
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the server never hears of it");
+    assert!(ended - killed < Duration::from_secs(20));
+}
+
+/// What the run has reserved, what is uncertain, and what is settled, in tokens.
+fn paid(system: &mut Client) -> [Value; 3] {
+    let wish = json!({"run_id": RUN, "lease_epoch": lease_of(system), "attempt": 1, "provider_id": "cloud",
+        "model_id": "big", "tokens_high": 1, "cost_usd_high": 0.0});
+    let run = ok(system.call("guards.check_budget", wish))["run"].clone();
+    ["reserved_tokens", "uncertain_tokens", "settled_tokens"].map(|name| run[name].clone())
+}
+
+fn lease_of(system: &mut Client) -> Value {
+    ok(system.call("run.get", json!({"run_id": RUN})))["lease_epoch"].clone()
+}
+
+/// Perhaps nobody ever takes the run over. Its request ends all the same, long before it would count as forgotten, and what was reserved for
+/// it is closed once: it waits for whoever goes on, or for the end of the run.
+#[test]
+fn the_request_of_a_killed_worker_ends_although_nobody_takes_its_run_over() {
+    let (provider, gone) = endless();
+    let home = home_with(&provider.address());
+    let _kernel = start(&home);
+    keep_key(&home);
+    let mut system = system(&home);
+    let token = submit(&mut system, RUN, |_| {});
+    let mut mine = worker(&home, &token);
+    let wish = ask(&home, RUN, question("a"));
+    let entry_id = wish["entry_id"].clone();
+    let begun = ok(mine.call("provider.open_request", wish));
+    first_word(&mut mine, RUN, begun["request_id"].as_str().unwrap());
+    let killed = Instant::now();
+    drop(mine);
+    let ended = gone
+        .recv_timeout(Duration::from_secs(40))
+        .expect("the server never hears of it");
+    assert!(
+        ended - killed >= Duration::from_secs(4),
+        "a worker may come back"
+    );
+    while load_of(&mut system) != (0, 0) {
+        assert!(ended.elapsed() < Duration::from_secs(10), "it still counts");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(lease_of(&mut system), json!(0), "nobody has taken it over");
+
+    let whole = json!(1_000_000);
+    assert_eq!(paid(&mut system), [whole.clone(), json!(0), json!(0)]);
+    ok(system.call("run.close", json!({"command_id": "close", "run_id": RUN})));
+    assert_eq!(paid(&mut system), [json!(0), whole, json!(0)]);
+    // Somebody who hears later how much it was says so once.
+    let lease = lease_of(&mut system);
+    let settle = |command: &str| {
+        json!({"command_id": command, "run_id": RUN, "lease_epoch": lease, "entry_id": entry_id,
+            "outcome": "used", "tokens": 80, "cost_usd": 0.001})
+    };
+    ok(system.call("guards.settle", settle("first")));
+    let again = system.call("guards.settle", settle("second"));
+    assert!(again["error"].is_object(), "{again}");
+    assert_eq!(paid(&mut system), [json!(0), json!(0), json!(80)]);
+}
+
+/// A worker has several connections. The one that waits for the answer can break while the worker lives, and then nothing of the answer is lost
+/// and the request goes on, however long the server is silent.
+#[test]
+fn a_request_goes_on_when_only_the_connection_that_waited_for_it_ends() {
+    let provider = Provider::new(|_, mut stream| {
+        std::thread::sleep(Duration::from_secs(18));
+        let text = answer("200 OK", "", "{\"it\":\"goes on\"}");
+        // intentionally ignored: the test sees that nothing came
+        let _ = stream.write_all(text.as_bytes());
+    });
+    let home = home_with(&provider.address());
+    let _kernel = start(&home);
+    keep_key(&home);
+    let token = submit(&mut system(&home), RUN, |_| {});
+    let (mut mine, mut waits) = (worker(&home, &token), worker(&home, &token));
+    let id = begin(&home, &mut waits, RUN, question("a"));
+    let wish = json!({"jsonrpc": "2.0", "id": "wait", "method": "provider.read_answer",
+        "params": {"run_id": RUN, "request_id": id, "wait_ms": 30_000}});
+    waits.send_raw(&wish.to_string());
+    std::thread::sleep(Duration::from_secs(1));
+    drop(waits);
+    let (end, text) = read_all(&mut mine, RUN, &id);
+    assert_eq!(
+        (&end["status"], &end["failed"]),
+        (&json!(200), &Value::Null)
+    );
+    assert_eq!(text, "{\"it\":\"goes on\"}");
+}
+
+/// A run that says of a request that it sends it itself, and lets the kernel send it then, has asked once.
+#[test]
+fn a_request_that_the_kernel_sends_does_not_count_as_one_of_the_run_too() {
+    let home = home_with("http://127.0.0.1:9");
+    let _kernel = start(&home);
+    keep_key(&home);
+    let mut system = system(&home);
+    let token = submit(&mut system, RUN, |_| {});
+    let mut mine = worker(&home, &token);
+    let mut asked = ask(&home, RUN, question("μία"));
+    let sent = json!({"run_id": RUN, "entry_id": asked["entry_id"], "provider": "cloud", "model_id": "big",
+        "body": asked["body"].to_string(), "refusal": null});
+    ok(mine.call("tokenizer.weigh_request", sent));
+    asked["path"] = json!("chat/completions");
+    let id = ok(mine.call("provider.open_request", asked))["request_id"].clone();
+    // Nobody listens there, so it has ended at once.
+    let (last, _) = read_all(&mut mine, RUN, id.as_str().unwrap());
+    assert_ne!(last["failed"], Value::Null);
+    assert_eq!(load_of(&mut system), (0, 0));
+}
+
+/// A run asks a server on this computer that wants no key by itself. It tells the kernel of the request and of its first word, and the
+/// settlement ends it. So the owner hears of these requests too.
+#[test]
+fn a_request_that_did_not_go_through_the_kernel_counts_too_until_it_is_settled() {
+    let home = home_with("http://127.0.0.1:9");
+    let mut kernel = start(&home);
+    keep_key(&home);
+    let mut system = system(&home);
+    let tokens = [RUN, "run-2"].map(|run_id| submit(&mut system, run_id, |_| {}));
+    let [mut mine, mut other] = tokens.map(|token| worker(&home, &token));
+    let mut owner = Client::connect(&home.socket());
+    owner.handshake(Some(&home.token("owner.token")));
+    let mut now = || {
+        let told = ok(owner.call("provider.now", json!({})));
+        let found = told["providers"].as_array().unwrap().first().cloned();
+        found.map_or((0, 0), |one| {
+            assert_eq!(one["provider"], json!("cloud"));
+            (
+                one["open"].as_u64().unwrap(),
+                one["waiting"].as_u64().unwrap(),
+            )
+        })
+    };
+    let sent = |entry_id: &str, refusal: Value| {
+        json!({"run_id": RUN, "entry_id": entry_id, "provider": "cloud", "model_id": "big",
+            "body": question("μία").to_string(), "refusal": refusal})
+    };
+    let first = |run_id: &str, entry_id: &str| json!({"run_id": run_id, "entry_id": entry_id});
+    let epoch = ok(system.call("run.get", json!({"run_id": RUN})))["lease_epoch"].clone();
+    let settle = |entry_id: &str| {
+        json!({"command_id": format!("settle-{entry_id}"), "run_id": RUN, "lease_epoch": epoch,
+            "entry_id": entry_id, "outcome": "used", "tokens": 5})
+    };
+    let entries = [(); 3].map(|()| reserve(&home, RUN, json!({"model_id": "big"})));
+    let [one, two, three] = &entries;
+
+    // Nobody can count a request without a reservation of its own run.
+    let mut stranger = sent(one, Value::Null);
+    stranger["run_id"] = json!("run-2");
+    ok(other.call("tokenizer.weigh_request", stranger));
+    ok(mine.call("tokenizer.weigh_request", sent("entry-nobody", Value::Null)));
+    assert_eq!(now(), (0, 0));
+
+    ok(mine.call("tokenizer.weigh_request", sent(one, Value::Null)));
+    ok(mine.call("tokenizer.weigh_request", sent(two, Value::Null)));
+    assert_eq!(now(), (2, 2));
+    // Another run says nothing about it, and a request that nobody knows is no mistake: it may be settled already.
+    assert_eq!(
+        ok(other.call("provider.has_begun", first("run-2", one))),
+        json!({"is_known": false})
+    );
+    assert_eq!(now(), (2, 2));
+    for _ in 0..2 {
+        assert_eq!(
+            ok(mine.call("provider.has_begun", first(RUN, one))),
+            json!({"is_known": true})
+        );
+    }
+    assert_eq!(now(), (2, 1));
+    ok(system.call("guards.settle", settle(one)));
+    assert_eq!(now(), (1, 1));
+    assert_eq!(
+        ok(mine.call("provider.has_begun", first(RUN, one))),
+        json!({"is_known": false})
+    );
+    // A refusal is an answer, although no word of the model is in it.
+    ok(mine.call("tokenizer.weigh_request", sent(two, json!("unknown model"))));
+    assert_eq!(now(), (1, 0));
+    // The program of the run is lost: what it asked is open for nobody.
+    ok(mine.call("tokenizer.weigh_request", sent(three, Value::Null)));
+    assert_eq!(now(), (2, 1));
+    let refused = system.call("provider.has_begun", first(RUN, three));
+    assert_eq!(code_of(&refused), "ERR_DENIED");
+    ok(system.call(
+        "run.cancel",
+        json!({"command_id": "cancel-1", "run_id": RUN}),
+    ));
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while now() != (0, 0) {
+        assert!(Instant::now() < deadline, "{:?} are still open", now());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    drop((mine, other));
+    kernel.child.kill().unwrap();
+    wait_death(&mut kernel);
+}
+
+/// A run whose program was killed has no end yet: somebody takes it over or closes it, perhaps the next day. Its server hears nobody any more.
+#[test]
+fn a_request_of_a_run_whose_program_is_lost_is_not_open_any_more() {
+    let home = home_with("http://127.0.0.1:9");
+    let mut kernel = start(&home);
+    keep_key(&home);
+    let mut system = system(&home);
+    let token = submit(&mut system, RUN, |_| {});
+    let mut mine = worker(&home, &token);
+    let entry = reserve(&home, RUN, json!({"model_id": "big"}));
+    ok(mine.call(
+        "tokenizer.weigh_request",
+        json!({"run_id": RUN, "entry_id": entry, "provider": "cloud", "model_id": "big", "body": "{}"}),
+    ));
+    let mut now = || ok(system.call("provider.now", json!({})))["providers"].clone();
+    let one = json!([{"provider": "cloud", "open": 1, "waiting": 1}]);
+    // Longer than a worker may be without a connection, and longer than one look at the requests.
+    std::thread::sleep(Duration::from_secs(12));
+    assert_eq!(now(), one, "its program is there and waits");
+    drop(mine);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while now() != json!([]) {
+        assert!(Instant::now() < deadline, "{} is still open", now());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let run = ok(system.call("run.get", json!({"run_id": RUN})));
+    assert_ne!(run["state"], json!("failed"), "nobody has closed it");
+    kernel.child.kill().unwrap();
+    wait_death(&mut kernel);
+}
+
+/// The answer of a small model can be over before the kernel has read what was asked: both are said on connections of their own.
+#[test]
+fn a_request_that_is_settled_while_it_is_told_stays_open_for_nobody() {
+    let home = home_with("http://127.0.0.1:9");
+    let mut kernel = start(&home);
+    keep_key(&home);
+    let mut system = system(&home);
+    let token = submit(&mut system, RUN, |_| {});
+    let mut mine = worker(&home, &token);
+    let epoch = ok(system.call("run.get", json!({"run_id": RUN})))["lease_epoch"].clone();
+    for round in 0..400_u64 {
+        let entry = reserve(&home, RUN, json!({"model_id": "big"}));
+        let told = json!({"run_id": RUN, "entry_id": entry, "provider": "cloud", "model_id": "big", "body": "{}"});
+        let settled = json!({"command_id": format!("settle-{round}"), "run_id": RUN, "lease_epoch": epoch,
+            "entry_id": entry, "outcome": "used", "tokens": 5});
+        std::thread::scope(|threads| {
+            threads.spawn(|| {
+                std::thread::sleep(Duration::from_micros(round * 37 % 3_000));
+                ok(mine.call("tokenizer.weigh_request", told));
+            });
+            ok(system.call("guards.settle", settled));
+        });
+        let now = ok(system.call("provider.now", json!({})));
+        assert_eq!(now, json!({"providers": []}), "round {round}");
+    }
+    kernel.child.kill().unwrap();
+    wait_death(&mut kernel);
 }

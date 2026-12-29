@@ -27,7 +27,9 @@ describe("questions", () => {
     const { text } = await call("code_search", { text: "μ", limit: 1 });
     expect(both[0]?.startsWith(text) && !text.includes("\n")).toBe(true);
     expect((await call("code_search", { text: "x", limit: 0 })).ok).toBe(false);
-    expect((await call("code_search", { text: "x" })).text).toBe("no symbol has this name");
+    expect((await call("code_search", { text: "x" })).text).toMatch(
+      /^no symbol in a file that the index reads has this name\. It reads py, .*\bts\b.*\brs\b/,
+    );
   });
 
   it("say who uses something, how sure that is, and what is not known", async () => {

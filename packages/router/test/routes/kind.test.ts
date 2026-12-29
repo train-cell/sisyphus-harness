@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { kindOf, languageOf, riskOf, type TASK_CLASSES } from "../../src/routes/kind.ts";
+import {
+  kindOf,
+  languageOf,
+  ordersChange,
+  riskOf,
+  type TASK_CLASSES,
+} from "../../src/routes/kind.ts";
 
 const GOALS: readonly (readonly [string, (typeof TASK_CLASSES)[number]])[] = [
   ["Why does the server start twice?", "question"],
@@ -28,12 +34,43 @@ const GOALS: readonly (readonly [string, (typeof TASK_CLASSES)[number]])[] = [
   ["Rename the review page", "refactor"],
   ["Add a fixture for the parser", "feature"],
   ["Fixes needed in the parser", "bug_fix"],
+  // Whoever says that nothing may change asks for no repair, whatever is wrong.
+  ["Look around and tell me what is wrong here. Do not change anything.", "research"],
+  ["Tell me why the login fails, without changing any file", "research"],
+  ["Κοίτα το έργο και πες μου τι είναι λάθος. Μην αλλάξεις τίποτα.", "research"],
+  ["Βρες το λάθος χωρίς να αλλάξεις κανένα αρχείο", "research"],
+  ["Fix the crash. Do not change the tests", "bug_fix"],
+  ["Διόρθωσε το σφάλμα και μην αλλάξεις τα τεστ", "bug_fix"],
+  // Whoever leaves everything else as it is wants this one change.
+  ["Fix the typo in the README, don't change anything else", "bug_fix"],
+  ["In the README fix the title and do not touch anything else", "bug_fix"],
+  ["Fix the login. Do not change any files outside src", "bug_fix"],
+  ["Διόρθωσε το σφάλμα και μην αλλάξεις τίποτα άλλο", "bug_fix"],
+  ["Στο a.ts διόρθωσε το λάθος χωρίς να αλλάξεις κανένα αρχείο εκτός από αυτό", "bug_fix"],
+  ["Rename getUser to findUser without touching anything else", "refactor"],
+  ["Add a dark theme without changing any files in lib", "feature"],
+  ["Write down what is wrong here, without changing any file", "research"],
+  // Whoever begins with something new says in it what may go wrong. A repair is named as one.
+  [
+    "Write a small to-do program: wrong use says in one line what is wrong and ends with exit code 2",
+    "feature",
+  ],
+  ["Add a message for when the login fails", "feature"],
+  ["Πρόσθεσε μήνυμα όταν ο αριθμός είναι λάθος", "feature"],
+  ["Please write what happens when the drive is broken", "feature"],
+  ["Γράψε μια αξιολόγηση για ό,τι είναι λάθος", "review"],
+  ["Write a fix for the login that fails", "bug_fix"],
+  ["Γράψε μια διόρθωση για το λάθος στην αναζήτηση", "bug_fix"],
+  ["The program that you should write fails", "bug_fix"],
   ["Compare the two parsers", "research"],
   ["Σύγκρινε τις δύο βιβλιοθήκες", "research"],
   ["Can you fix the crash?", "bug_fix"],
   ["Μπορείς να προσθέσεις σκούρο θέμα;", "feature"],
   ["Θα μπορούσες να μου εξηγήσεις την αναζήτηση;", "question"],
   ["Can I use this offline?", "question"],
+  // The page and the terminal write the mark of each picture behind the words.
+  ["Και αυτό σωστό είναι; [picture 1: 40 × 30 · 0123456789ab]", "question"],
+  ["And this one? [picture 1: 40 × 30] [picture 2: 40 × 30]", "question"],
   ["Set x = 1;", "small_edit"],
   ["notes", "feature"],
   ["", "feature"],
@@ -55,6 +92,67 @@ describe("the kind of a goal", () => {
     expect(kindOf("Prefix the names", true)).toBe("feature");
     expect(riskOf("Tokenize the text", [])).toBe("low");
     expect(riskOf("Describe the author", [])).toBe("low");
+  });
+});
+
+describe("an order in a goal that begins as a question", () => {
+  it.each([
+    "Why does the test fail? Fix it.",
+    "Why does the test fail?\nfix it",
+    "Γιατί αποτυγχάνει το test; Διόρθωσέ το.",
+    "Γιατί αποτυγχάνει το test; Διορθώστε το",
+    "Τι φταίει; Βρες το και φτιάξ' το",
+    "Explain why it fails and repair it",
+    "Εξήγησε γιατί πέφτει και μετά λύσε το",
+    "What would it take to add a flag --json? Do it.",
+    "Is there a way to speed up the build? If so, apply it",
+    "Υπάρχει τρόπος να πάει πιο γρήγορα; Αν ναι, κάν' το",
+    "Ψάξε το πρόβλημα και λύσε το",
+    "summarize the file and save it in SUMMARY.md",
+    "Πρόσθεσε ένα πεδίο;",
+    "Why not rename foo to bar?",
+    "How about removing the old file?",
+    "Γιατί δεν αλλάζουμε το όνομα σε bar;",
+    "What is wrong here?\n1. Find it\n2. Correct the parser",
+  ])("is heard: %s", (goal) => {
+    expect(ordersChange(goal)).toBe(true);
+    expect(ordersChange(goal.normalize("NFD"))).toBe(true);
+  });
+
+  it.each([
+    "What does this do?",
+    "Τι κάνει αυτό;",
+    "Τι κάνει το a.ts; Ευχαριστώ!",
+    "What does create_user do? Is it used?",
+    "How do I add a user?",
+    "Πώς προσθέτω έναν χρήστη;",
+    "Προσθέτει κάτι το κουμπί;",
+    "Αλλάζει κάτι αν το τρέξω;",
+    "What is the difference between copy and move?",
+    "Where is the code that writes and removes files?",
+    "Why does it fail? Do not fix it.",
+    "Γιατί αποτυγχάνει; Μην το διορθώσεις.",
+    "What does make test do? Do the tests pass?",
+    "What about the login?",
+    "Why is it not fixed yet?",
+    "",
+  ])("is not made up: %s", (goal) => {
+    expect(ordersChange(goal)).toBe(false);
+  });
+
+  it("is heard behind a long text too", () => {
+    for (const lines of [300, 3_000]) {
+      const log = "at run (loop.ts:12)\n".repeat(lines);
+      expect(ordersChange(`Why does this fail?\n${log}Fix it.`)).toBe(true);
+      expect(ordersChange(`Why does this fail?\n${log}Any idea?`)).toBe(false);
+    }
+  });
+
+  it("takes no time in a long goal", () => {
+    const began = performance.now();
+    expect(ordersChange(`what ${"and then ".repeat(100_000)}`)).toBe(false);
+    expect(ordersChange(`what${" ".repeat(400_000)}`)).toBe(false);
+    expect(performance.now() - began).toBeLessThan(500);
   });
 });
 

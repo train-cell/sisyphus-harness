@@ -6,10 +6,12 @@ import {
   createMcpToolName,
   type Tool as ListedTool,
   normalizeMcpInputSchema,
+  type ProgressNotification,
 } from "@earendil-works/pi-mcp";
 import {
   type Outcome,
   oneLine,
+  type Progress,
   type Schema,
   schemaProblem,
   type Tool,
@@ -23,6 +25,14 @@ import { requestFor } from "./settings.ts";
 /** The kind of the effect of a call that may change something. */
 export const MCP_CALL = "mcp_call";
 const MAX_DESCRIPTION = 4_000;
+/** Far more than anybody is shown, so that no credential is cut in two before it is taken out. */
+const MAX_PROGRESS = 10_000;
+/**
+ * Values that are longer or deeper are not shown to the kernel: it reads 64 levels of a whole message, and one that it cannot read ends the connection
+ * of the run. Then no rule of the person allows the call, and one that refuses or asks is a question.
+ */
+const MOST_VALUES = 64 << 10;
+const MOST_LEVELS = 32;
 /** The start of a server that has to be started again, and its end after a cancel. */
 const AROUND_MS = 60_000;
 
@@ -101,14 +111,26 @@ function toolOf(
       .join(""),
     parameters,
     limits: { timeoutMs: limits.callMs + AROUND_MS, maxOutputBytes: limits.outputBytes },
-    asks: async () => [requestFor(settings)],
+    // The rules of the person can be about one value of a call, and only the kernel knows them.
+    asks: async (values) => {
+      const isShort = Buffer.byteLength(JSON.stringify(values)) <= MOST_VALUES;
+      const call = {
+        ...{ server: settings.name, name: item.name },
+        ...(settings.isOwn === true ? { is_own: true } : {}),
+        ...(isShort && isWithin(values, MOST_LEVELS) ? { values } : {}),
+      };
+      return [{ ...requestFor(settings), tool: call }];
+    },
     prepare: async (values) => ({
       summary: `${settings.name}: ${item.name} ${JSON.stringify(values)}`,
       effects: changes
         ? [{ kind: MCP_CALL, target: `${settings.name}/${oneLine(item.name, 200)}` }]
         : [],
-      async run({ signal }) {
-        const end = await connection.call(item.name, values, signal);
+      async run({ signal, far }) {
+        const end = await connection.call(item.name, values, signal, (said) => {
+          const now = progressOf(said);
+          if (now !== null) far?.(now);
+        });
         if (end.kind === "result")
           return outcomeOf(end.result, item.outputSchema as Schema | undefined);
         return failed(end, connection, changes);
@@ -117,8 +139,25 @@ function toolOf(
   };
 }
 
+/** Whether lists and members stand in each other at most so many times. */
+function isWithin(value: unknown, levels: number): boolean {
+  if (typeof value !== "object" || value === null) return true;
+  return levels > 0 && Object.values(value).every((item) => isWithin(item, levels - 1));
+}
+
+/** A server can say anything here. What is no number says nothing. */
+function progressOf({ progress, total, message }: ProgressNotification): Progress | null {
+  if (!Number.isFinite(progress) || progress < 0) return null;
+  const isKnown = Number.isFinite(total) && Number(total) > 0;
+  return {
+    done: progress,
+    ...(isKnown ? { of: Number(total) } : {}),
+    ...(typeof message === "string" ? { text: message.slice(0, MAX_PROGRESS) } : {}),
+  };
+}
+
 /** What is known after a call without a result. A change that may still happen, or did half, is unknown. */
-function failed(
+export function failed(
   { failure, program, notSent }: Extract<CallEnd, { kind: "failed" }>,
   connection: McpConnection,
   changes: boolean,

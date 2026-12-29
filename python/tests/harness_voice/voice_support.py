@@ -69,6 +69,28 @@ def m4a(seconds: float, *, kind: bytes = b"soun", is_long: bool = False) -> byte
     )
 
 
+def mp3(seconds: float, *, title: bytes = b"") -> bytes:
+    """Frames of 128 kbit and 44,100 samples a second, with nothing in them."""
+    frame = b"\xff\xfb\x90\x00" + bytes(413)
+    count = round(seconds * 44_100 / 1152)
+    size = len(title)
+    sizes = bytes((size >> 21 & 127, size >> 14 & 127, size >> 7 & 127, size & 127))
+    return (b"ID3\x04\x00\x00" + sizes + title if title else b"") + frame * count
+
+
+def mp3_with_sound(seconds: float, *words: str) -> bytes:
+    """A real MP3 file with a hum, made with ffmpeg."""
+    with tempfile.TemporaryDirectory(prefix="voice-test-") as folder:
+        place = Path(folder, "hum.mp3")
+        subprocess.run(
+            [str(ffmpeg()), "-loglevel", "error", "-f", "lavfi", "-i", f"sine=440:d={seconds}",
+             *words, "-c:a", "libmp3lame", "-b:a", "48k", "-metadata", "title=Μια κουβέντα",
+             str(place)],
+            check=True, stdin=subprocess.DEVNULL,
+        )  # fmt: skip
+        return place.read_bytes()
+
+
 def m4a_with_sound(seconds: float) -> bytes:
     """A real M4A file with a hum, made with ffmpeg."""
     with tempfile.TemporaryDirectory(prefix="voice-test-") as folder:

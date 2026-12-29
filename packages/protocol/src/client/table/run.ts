@@ -44,6 +44,8 @@ export interface RunSummary {
   readonly state_reason: string | null;
   readonly created_at: string;
   readonly updated_at: string;
+  /** Its program should be at work and is gone: it has ended without a word, or was killed. Another one can take the run over. */
+  readonly is_lost: boolean;
 }
 
 const runSummary = object<RunSummary>({
@@ -58,6 +60,7 @@ const runSummary = object<RunSummary>({
   state_reason: nullable(str),
   created_at: str,
   updated_at: str,
+  is_lost: bool,
 });
 
 /** A worker asks for a new token of its run. `lease_epoch` is the lease it holds. */
@@ -103,7 +106,7 @@ export interface RunMethods {
   };
   "run.review": {
     params: { run_id: string };
-    result: { run: Run; effects: EffectRecord[]; approvals: WaitingApprovals };
+    result: { run: Run; is_lost: boolean; effects: EffectRecord[]; approvals: WaitingApprovals };
   };
   "run.list": {
     params: {
@@ -218,6 +221,7 @@ export const runSpecs: Specs<RunMethods> = {
     params: object<RunMethods["run.review"]["params"]>({ run_id: contract("Id") }),
     result: object<RunMethods["run.review"]["result"]>({
       run: contract("Run"),
+      is_lost: bool,
       effects: list(effectRecord),
       approvals: waitingApprovals,
     }),

@@ -78,6 +78,10 @@ export const useSettingsWords = wordsOf(
       notReady: "The harness is not ready. Each line below says what is missing and what to do.",
       missingNone: "This server has every part of the page.",
       unavailable: (what: string) => `${what} is not on the server yet.`,
+      pairing: "Pairing a phone",
+      noPairing:
+        "A phone comes in over the home network, and this server has no address there. Stop it and start it like this, with the address of this computer and a certificate for it:",
+      other: "A part of this page",
       details: "Every check of the doctor",
     },
     models: {
@@ -90,6 +94,10 @@ export const useSettingsWords = wordsOf(
       provider: "Provider",
       context: "Context window",
       maxOut: "Most output",
+      picture: "One picture (tokens)",
+      noPictures: "Gets none",
+      efforts: "Levels of effort",
+      noEffort: "Is told none",
       priced: "Priced",
       profile: "Profile",
       evidence: "Proof",
@@ -97,6 +105,12 @@ export const useSettingsWords = wordsOf(
       no: "No",
       profileNote:
         "A profile says how the harness works best with a model, and it comes from measuring the model. A measurement sends real requests, so with a paid model it costs money. Type this in the terminal to measure one:",
+      alsoCalled: (names: string) => `Also called ${names}`,
+      nameWaits: (name: string, model: string) =>
+        `The name ${name} waits for ${model}, which is not here any more`,
+      namesBroken: "The second names cannot be read",
+      namesAbout:
+        "A model can have a second name that is shorter to type. You give it one in the terminal:",
       defaultChoose: "Default model",
       defaultAbout: "The default is used when a run does not name a model.",
       defaultNow: (model: string) => `Now: ${model}`,
@@ -116,11 +130,16 @@ export const useSettingsWords = wordsOf(
       keyRemove: "Remove the key",
       keyRemoveAbout:
         "The key is removed from this computer. The provider cannot be used until you write a new one.",
+      keyRemoveOne:
+        "The key is removed from this computer. The runs go on with the other keys of this provider.",
+      severalKeys: (provider: string, count: number) =>
+        `${provider} has ${count} keys. The first one that is stored and at no limit is used, in this order. The list is changed in config/models.json.`,
       keyRemoved: "The key is removed",
       keyWritten: "The key is saved",
       noProviders: "No provider is set up yet.",
       noProvidersAbout:
         "Models are added to the models file at this computer. Until one is there, no run can call a model.",
+      search: "Look for models",
     },
     logs: {
       title: "Logs",
@@ -202,10 +221,12 @@ export const useSettingsWords = wordsOf(
         reach: {
           provider: "The address of a model provider",
           tool_server: "The address of the tool server",
+          collector: "The collector that you have set",
           anywhere: "Wherever that program wants",
           feeds: "Public lists of releases",
           allowed_hosts: "Only the hosts that you allow in a run",
           stored_computers: "Only the computers that you have stored as a place",
+          repository: "Only the address of the repository that you name",
           home_network: "Phones in your home network come to it",
           this_computer: "This computer only",
         },
@@ -215,6 +236,12 @@ export const useSettingsWords = wordsOf(
           by_setting: "Off, until you set it up",
           by_command: "Only while its command runs",
           tests_only: "Only in tests",
+        },
+        collector: {
+          isSet: "Address set",
+          none: "None",
+          broken: "The file is there, but it has no address that counts. Nothing can go.",
+          eachTime: "Only when you say yes to one run in the terminal",
         },
         cannotBeOff: "Nothing to switch off: nothing turns it on.",
         rows: {
@@ -230,11 +257,23 @@ export const useSettingsWords = wordsOf(
               "What a run gives to a tool of that server. The run asks you before the first use.",
             off: "Take the server out on the page of the tool servers.",
           },
+          tool_server_sign_in: {
+            title: "Sign-in at a tool server",
+            sends:
+              "The name of this program and the rights that you want there, after your yes. You sign in on a page of your browser, and its answer comes back to this computer. The kernel renews the token later.",
+            off: "Do not run the command. What it has kept goes with `mcp signout`.",
+          },
           tool_programs: {
             title: "Tool servers that are a program",
             sends:
               "The harness sends nothing out here. But such a program is made by somebody else and works like any program of yours: the harness does not hold it back.",
             off: "Take the server out on the page of the tool servers.",
+          },
+          plugin_address: {
+            title: "Plugins from an address",
+            sends:
+              "The address that you name, to its own server, after your yes. Git on this computer asks for it without your settings and passwords. With an address of ssh your agent answers for you. `plugin updates` and `plugin update` ask there again, and only when you call them.",
+            off: "Do not run the command. What has come stays until you take the plugin out.",
           },
           model_facts: {
             title: "Questions about a local model",
@@ -258,6 +297,12 @@ export const useSettingsWords = wordsOf(
               "The recording of your voice, to a server on this computer. An address of another computer is refused.",
             off: "Take the server out of the voice file.",
           },
+          trace_export: {
+            title: "Steps of a run for your own collector (OTLP)",
+            sends:
+              "Only numbers, times and hashes of one run, and only after your yes to that run in the terminal. No text of yours and no name of a file. A key goes along only when you have named one for this collector.",
+            off: "Take the address out of the telemetry file.",
+          },
           whatsapp: {
             title: "WhatsApp",
             sends:
@@ -273,6 +318,12 @@ export const useSettingsWords = wordsOf(
             title: "Browser of a run",
             sends:
               "What a page asks for, to the hosts that you have allowed in that run and to nobody else. It has no cookies and no sign-in of yours, but an address that a model writes can have words of the run in it.",
+            off: "Turn the switch off.",
+          },
+          web_pages: {
+            title: "Web pages as text, and search",
+            sends:
+              "The address of a page, to the hosts that you have allowed in that run and to nobody else. It has no cookies and no sign-in of yours, but an address that a model writes can have words of the run in it. The words of a search go only to the service that you have written down yourself.",
             off: "Turn the switch off.",
           },
           other_computers: {
@@ -332,7 +383,7 @@ export const useSettingsWords = wordsOf(
             name: "Another model when the first one does not answer: only the ones you have listed for it",
             state: "built",
           },
-          { name: "Messages through a messenger", state: "notBuilt" },
+          { name: "Messages through a messenger (WhatsApp)", state: "built" },
           { name: "Work in the background: the switches of evolution and growth", state: "built" },
           { name: "Automatic promotion", state: "built" },
           { name: "Uploads to a public registry", state: "notBuilt" },
@@ -526,6 +577,27 @@ export const useSettingsWords = wordsOf(
       measureAbout: "You cannot ask for a new measurement from here yet.",
       tokens: (count: string) => `${count} tokens`,
     },
+    permissions: {
+      title: "Rules and folders",
+      about:
+        "What you have allowed or refused for good. It counts from one task to the next until you take it back. Here you can answer for this folder, and the rest is only shown. What a rule allows still runs in the sandbox.",
+      rules: "Your permission rules",
+      noRules:
+        "You have none, so the rules of the program count. At a question about a command you can say yes to all commands like it, and then its rule stands here.",
+      decisions: { allow: "Allowed", ask: "You are asked", deny: "Refused" } as Readonly<
+        Record<string, string>
+      >,
+      saidOn: (day: string) => `You said yes to it at a question, on ${day}.`,
+      byHand: "You have written this rule yourself, in config/rules.toml. Change it there.",
+      takeBack: "This line in a terminal takes it back:",
+      folders: "What your project folders may start",
+      noFolders:
+        "You were not asked about any folder yet. It happens before the first task that would start the tests of a folder without a question.",
+      answers: { yes: "Yes, as it was then", no: "No: tasks work without them" },
+      tests: "Tests",
+      server: (name: string) => `Server ${name}`,
+      changed: "It is another one since. You are asked again",
+    },
     hooks: {
       title: "Hooks",
       about:
@@ -590,7 +662,12 @@ export const useSettingsWords = wordsOf(
       nothingAsked: "Nothing",
       onlyByName: "Only when you name it",
       used: "Use",
-      notMeasured: "Not measured yet",
+      notCounted: "Not counted",
+      neverUsed: "Never used",
+      lastUsed: (at: string, times: number) =>
+        `Last ${at}, ${times === 1 ? "once" : `${times} times`} in all`,
+      countsAbout:
+        "Whether a skill is used is not counted now, because the harness does not look at tasks that have ended. To count from now on:",
       sources: {
         installed: "Installed by you",
         "built-in": "Built in",
@@ -662,6 +739,8 @@ export const useSettingsWords = wordsOf(
         measured: "Room for work",
         switches: "Learning",
         own_parts: "Its own parts",
+        servers: "Tool servers",
+        network: "Network",
         tokens: "Count of tokens",
         models: "Models",
         ability: "Its changes here",
@@ -685,7 +764,12 @@ export const useSettingsWords = wordsOf(
         "Background runs are a different thing: each run has its own page, and the last run of a job links to it.",
       none: "No scheduled job yet.",
       listTitle: "Jobs",
-      states: { active: "Active", paused: "Paused", unreadable: "This job cannot be read" },
+      states: {
+        active: "Active",
+        paused: "Paused",
+        over: "Over",
+        unreadable: "This job cannot be read",
+      },
       clock: (zone: string) => `on the clock of ${zone}`,
       more: "Show more jobs",
       due: (since: string) => `Due since ${since}, and not started yet.`,
@@ -710,8 +794,8 @@ export const useSettingsWords = wordsOf(
       failures: (count: number) => `${count} failed in a row`,
       rights: "What it may do",
       rightsNone: "It has no rights of its own.",
-      rightsKept: "These rights are kept with the job. They do not limit it yet.",
-      pausedBy: "It starts nothing until you resume it. Who paused it, and why, is not kept.",
+      rightsHeld: "Its runs can do nothing else.",
+      pausedBy: "It starts nothing until you resume it.",
       rightNames: {
         fs_read: (scopes: string) => `Read files in ${scopes}`,
         fs_write: (scopes: string) => `Change files in ${scopes}`,
@@ -754,14 +838,18 @@ export const useSettingsWords = wordsOf(
         "First the schedule, then the yes. Nothing is saved until you say yes to what you see.",
       name: "Name",
       nameHint: "One line, up to 64 characters.",
+      noName: "Write a name.",
       when: "When",
+      noWhen: "Write when.",
       whenHint:
-        "In words, in Greek or English. For example: every Monday at 9, on weekdays at 8:30, in 20 minutes.",
+        "In words, in Greek or English. For example: every Monday at 9, on weekdays at 8:30, in 20 minutes. Or the name of an event: when calendar_changed happens.",
       what: "What the job says",
+      noWhat: "Write what it says.",
       whatHint: "The job says exactly this. It asks no model.",
       zone: "Time zone",
       zoneHint:
         "Every moment is on the clock of this zone. The zone of this browser is filled in first.",
+      zoneWrong: "This is no time zone. One is, for example, Europe/Athens.",
       look: "Look at the next moments",
       before: "Before you say yes",
       schedule: "Schedule",
@@ -772,15 +860,43 @@ export const useSettingsWords = wordsOf(
       saveYes: "Yes, save this job",
       saved: "Saved. The job is in the list.",
     },
+    devices: {
+      title: "Devices",
+      about:
+        "The phones that are paired with this computer. A phone sees and answers only what its pairing allows, and you can withdraw a pairing here.",
+      listTitle: "Paired devices",
+      none: "No device is paired with this computer.",
+      acts: "It can answer for you",
+      reads: "It only reads",
+      paired: (time: string) => `Paired ${time}`,
+      withdraw: "Withdraw",
+      withdrawTitle: (name: string) => `Withdraw "${name}"?`,
+      withdrawAbout:
+        "The device sees nothing more and answers nothing from now on, within seconds. It can be paired again with a new code.",
+      withdrawYes: "Yes, withdraw it",
+      withdrawn: (name: string) => `${name} is withdrawn.`,
+      pairTitle: "Pair a phone",
+      pairAbout:
+        "The page makes a picture for the camera of the phone, and four words for whoever types them. They count once, and for two minutes.",
+      acting: "Let it answer for me",
+      actingAbout: "Off: the phone only reads. It cannot answer questions unless you turn this on.",
+      make: "Make the words",
+      scan: "Point the camera of the phone at this picture and open the address that it finds.",
+      picture: "Picture for the camera of the phone, with the address and the four words",
+      orOpen: "Or open this address in the phone:",
+      wordsOnce: "Type these words in the phone. They are shown once.",
+      wordsOver: "The time of these words is over. Make new ones.",
+      until: (time: string) => `They count until ${time}.`,
+      pairedNow: "A phone has paired. Its words are gone, and the list shows it.",
+      noHome:
+        "To pair a phone, this server needs an address on your home network. Start it with the home-network option: web --home-lan ADDR --cert FILE --key FILE. ADDR is one private address of this computer.",
+      refresh: "Look again",
+    },
     channels: {
       title: "Channels and webhooks",
       about:
         "How messages reach this computer: from the phones that you connect, and from other programs, through webhooks.",
       whatsapp: "WhatsApp",
-      whatsappState: "Not connected",
-      whatsappAbout: "WhatsApp is not part of this version yet, so you cannot connect it here.",
-      whatsappRisk:
-        "The harness would use a program that is not from WhatsApp. WhatsApp may restrict an account that uses one.",
       phones: "Phones",
       phonesNone: "No phone is connected to this computer.",
       phonesAbout:
@@ -796,14 +912,8 @@ export const useSettingsWords = wordsOf(
       taken: (name: string) => `${name} is disconnected.`,
       pair: "Connect a phone",
       pairAbout:
-        "The page makes a few words, and you type them in the phone. They count for two minutes. A phone gets no right to a project or to publishing from this.",
-      pairNoHome: "To connect a phone, the page needs an address in your home network.",
-      makeWords: "Make the words",
-      wordsOnce: "Type these words in the phone. They are shown once.",
-      wordsOver: "The time of these words is over. Make new ones.",
-      until: (time: string) => `They count until ${time}.`,
-      acting: "Let it answer for me",
-      actingAbout: "Off: the phone only reads.",
+        "The words that pair a phone are made on the Devices page, which also lists the phones that are paired.",
+      pairLink: "Open Devices to connect a phone",
       again: "Look at the phones again",
       webhooks: "Webhooks",
       webhooksNone: "There is no webhook yet.",
@@ -811,6 +921,9 @@ export const useSettingsWords = wordsOf(
         "A webhook is an address where another program leaves a message. A message without the right secret is refused.",
       address: "Address",
       event: "Event",
+      starts: "Starts",
+      startsNone: (event: string) =>
+        `No job yet. On the page “Scheduled jobs”, write as its time: when ${event} happens`,
       secret: "Secret",
       secretSet: "Set",
       secretNotSet: "Not set, so every message is refused",
@@ -839,10 +952,86 @@ export const useSettingsWords = wordsOf(
       webhookYes: "Yes, take it away",
       webhookTaken: (name: string) => `The webhook ${name} is taken away.`,
     },
+    background: {
+      title: "Commands in the background",
+      about:
+        "A run can leave a command at work and go on. It ends with the harness, and its end is told to the conversation that began it.",
+      none: "No command has run in the background.",
+      states: { running: "Running", lost: "Lost: the harness stopped while it ran" },
+      ends: {
+        exited: "Ended",
+        signal: "Ended by another program",
+        deadline: "Stopped: its time was over",
+        output_limit: "Stopped: it printed too much",
+        stopped: "Stopped",
+      } as Readonly<Record<string, string>>,
+      code: (code: string) => `exit code ${code}`,
+      began: (time: string) => `Began ${time}`,
+      printed: (size: string) => `Printed ${size}`,
+      run: "Open the run that began it",
+      read: "To read what it printed, or to stop it, use the terminal:",
+    },
+    whatsapp: {
+      risk: "This uses a program that is not from WhatsApp. WhatsApp may restrict an account that uses one.",
+      turnOn: "Use WhatsApp",
+      turnOnAbout:
+        "You write to yourself, and the harness answers in that chat. Nobody else can speak to it. Off, nothing connects.",
+      states: {
+        off: "Switched off",
+        notPaired: "On, and not paired with your phone yet",
+        waiting: "Paired, and not connected now. The lasting program makes the connection",
+        connected: "Connected",
+      },
+      numbers: "Phone numbers",
+      given: "Given",
+      notGiven: "Not given yet",
+      numbersWrong: "The file with the numbers is not right:",
+      library: "The program for WhatsApp",
+      libraries: {
+        installed: "Installed",
+        not_installed: "Not installed",
+        not_safe: "In a place that is not safe, so it is not used",
+        not_checked: "Nobody has looked, because WhatsApp is switched off",
+      },
+      approvals: "Questions of the harness",
+      answers: "You can answer them in WhatsApp",
+      answersNot: "You answer them at this computer",
+      waits: "Messages that wait to be sent",
+      first: {
+        on: "To pair your phone, turn WhatsApp on first.",
+        library: "To pair your phone, install the program first. Type this in the terminal:",
+      },
+      pair: "Pair my phone",
+      pairTitle: "Pair your phone with this computer?",
+      pairAbout:
+        "This computer becomes one more device of your WhatsApp account, like WhatsApp Web. It can read your messages from then on, and the harness uses only the chat with yourself.",
+      pairYes: "Pair it",
+      codeComes: "The code is on its way.",
+      scan: "On the phone, open WhatsApp, Linked devices, Link a device, and point the camera here.",
+      picture: "The code that your phone reads",
+      until: (time: string) => `The pairing ends at ${time} when no phone has read the code.`,
+      stop: "Stop the pairing",
+      ends: {
+        paired: "Your phone is paired.",
+        refused: "WhatsApp has refused the pairing. Nothing is left of it.",
+        timeout: "No phone has read the code in time. Nothing is left of it.",
+        stopped: "The pairing was stopped. Nothing is left of it.",
+        busy: "Another pairing is under way on this computer, in a terminal or from another page. Stop it there, or wait: it ends by itself after some minutes.",
+        failed: "The pairing could not begin. Try it in the terminal, which says why.",
+      },
+      removeAbout: "To take this computer out of your account again, type this in the terminal:",
+    },
     voice: {
       title: "Voice",
       about:
-        "You can send voice notes and hear the answers. All of it stays on this computer, with programs and models that you installed yourself. This page only shows it.",
+        "You can send voice notes and hear the answers. All of it stays on this computer, with programs and models that you installed yourself.",
+      switches: "Switches",
+      hear: "Understand voice notes",
+      hearAbout:
+        "A voice note of your phone or of WhatsApp becomes words, and so does a sound file that a task reads. Off, you are asked to write.",
+      speak: "Read answers aloud",
+      speakAbout:
+        "An answer becomes sound when you press for it, and in WhatsApp when you have sent a voice note.",
       hearing: "Understanding",
       hearingAbout:
         "A voice note becomes a request. The first program in the list that is there is used.",
@@ -874,7 +1063,9 @@ export const useSettingsWords = wordsOf(
       speedNone: "There is no setting for the speed of the speech yet.",
       test: "Test sentence",
       testAbout: "Opening this page opens no microphone and plays no sound.",
-      testNone: "You cannot hear a test sentence from here yet:",
+      testSentence: "Good morning. This is the voice that reads the answers to you.",
+      testHear: "Hear it",
+      testNone: "You cannot hear a test sentence from here:",
     },
     persona: {
       title: "Persona",
@@ -911,6 +1102,9 @@ export const useSettingsWords = wordsOf(
         "The text in force now is kept as the version before, so you can change your mind.",
       backYes: "Yes, go back",
       none: "You have not written a persona. The harness speaks as always.",
+      ready: "Begin with a ready text",
+      readyAbout:
+        "It goes into the field and nowhere else. Change it as you like: nothing is saved before you say so.",
     },
     tools: {
       title: "Tool servers",
@@ -937,6 +1131,10 @@ export const useSettingsWords = wordsOf(
       noneAbout: "Add one below. Until then, runs have only the tools that come with the harness.",
       add: "Add a tool server",
       addName: "Name of the server",
+      nameWrong:
+        "Latin letters, digits, - and a single _, up to 32. It begins and ends with a letter or a digit.",
+      noCommand: "Write which program.",
+      urlWrong: "Write the whole address. It begins with https:// or http://.",
       addKind: "Kind",
       addCommand: "Program to run",
       addArgs: "Arguments, one line each",
@@ -1035,7 +1233,11 @@ export const useSettingsWords = wordsOf(
       notReady:
         "Το harness δεν είναι έτοιμο. Κάθε γραμμή από κάτω λέει τι λείπει και τι να κάνεις.",
       missingNone: "Αυτός ο διακομιστής έχει όλα τα μέρη της σελίδας.",
-      unavailable: (what: string) => `Το ${what} δεν υπάρχει ακόμη στον διακομιστή.`,
+      unavailable: (what: string) => `Δεν υπάρχει ακόμη στον διακομιστή: ${what}.`,
+      pairing: "Σύνδεση τηλεφώνου",
+      noPairing:
+        "Ένα τηλέφωνο έρχεται από το οικιακό δίκτυο, και αυτός ο διακομιστής δεν έχει διεύθυνση εκεί. Σταμάτησέ τον και ξεκίνα τον έτσι, με τη διεύθυνση αυτού του υπολογιστή και ένα πιστοποιητικό για αυτή:",
+      other: "Ένα μέρος αυτής της σελίδας",
       details: "Όλοι οι έλεγχοι της διάγνωσης",
     },
     models: {
@@ -1048,6 +1250,10 @@ export const useSettingsWords = wordsOf(
       provider: "Πάροχος",
       context: "Χωράει (tokens)",
       maxOut: "Μεγαλύτερη απάντηση (tokens)",
+      picture: "Μια εικόνα (tokens)",
+      noPictures: "Δεν παίρνει",
+      efforts: "Επίπεδα προσπάθειας",
+      noEffort: "Δεν του λέγεται",
       priced: "Έχει τιμή",
       profile: "Προφίλ",
       evidence: "Απόδειξη",
@@ -1055,6 +1261,11 @@ export const useSettingsWords = wordsOf(
       no: "Όχι",
       profileNote:
         "Το προφίλ λέει πώς δουλεύει καλύτερα το harness με ένα μοντέλο, και βγαίνει από μια μέτρηση. Η μέτρηση στέλνει πραγματικά αιτήματα, οπότε με ένα μοντέλο επί πληρωμή κοστίζει χρήματα. Για να μετρήσεις ένα, γράψε αυτό στο τερματικό:",
+      alsoCalled: (names) => `Λέγεται και ${names}`,
+      nameWaits: (name, model) => `Το όνομα ${name} περιμένει το ${model}, που δεν είναι πια εδώ`,
+      namesBroken: "Τα δεύτερα ονόματα δεν διαβάζονται",
+      namesAbout:
+        "Ένα μοντέλο μπορεί να έχει και δεύτερο όνομα, πιο σύντομο για το πληκτρολόγιο. Του το δίνεις στο τερματικό:",
       defaultChoose: "Προεπιλεγμένο μοντέλο",
       defaultAbout: "Χρησιμοποιείται όταν μια εκτέλεση δεν λέει ποιο μοντέλο θέλει.",
       defaultNow: (model) => `Τώρα: ${model}`,
@@ -1075,11 +1286,16 @@ export const useSettingsWords = wordsOf(
       keyRemove: "Σβήσε το κλειδί",
       keyRemoveAbout:
         "Το κλειδί σβήνεται από αυτόν τον υπολογιστή. Ο πάροχος δεν μπορεί να χρησιμοποιηθεί ώσπου να γράψεις νέο.",
+      keyRemoveOne:
+        "Το κλειδί σβήνεται από αυτόν τον υπολογιστή. Οι εκτελέσεις συνεχίζουν με τα άλλα κλειδιά αυτού του παρόχου.",
+      severalKeys: (provider, count) =>
+        `Ο πάροχος ${provider} έχει ${count} κλειδιά. Χρησιμοποιείται το πρώτο που είναι αποθηκευμένο και δεν έφτασε σε όριο, με αυτή τη σειρά. Η λίστα αλλάζει στο config/models.json.`,
       keyRemoved: "Το κλειδί σβήστηκε",
       keyWritten: "Το κλειδί αποθηκεύτηκε",
       noProviders: "Δεν έχει ρυθμιστεί κανένας πάροχος ακόμη.",
       noProvidersAbout:
         "Τα μοντέλα μπαίνουν στο αρχείο των μοντέλων, σε αυτόν τον υπολογιστή. Ώσπου να υπάρξει ένα, καμία εκτέλεση δεν μπορεί να ρωτήσει μοντέλο.",
+      search: "Ψάξε για μοντέλα",
     },
     logs: {
       title: "Καταγραφές",
@@ -1163,10 +1379,12 @@ export const useSettingsWords = wordsOf(
         reach: {
           provider: "Τη διεύθυνση ενός παρόχου μοντέλων",
           tool_server: "Τη διεύθυνση του διακομιστή εργαλείων",
+          collector: "Τον συλλέκτη που όρισες",
           anywhere: "Όπου θέλει εκείνο το πρόγραμμα",
           feeds: "Δημόσιες λίστες με νέες εκδόσεις",
           allowed_hosts: "Μόνο τους διακομιστές που επιτρέπεις σε μια εκτέλεση",
           stored_computers: "Μόνο τους υπολογιστές που έχεις αποθηκεύσει ως θέση",
+          repository: "Μόνο τη διεύθυνση του αποθετηρίου που ονομάζεις",
           home_network: "Τηλέφωνα στο δίκτυο του σπιτιού σου, που έρχονται σε αυτό",
           this_computer: "Μόνο αυτόν τον υπολογιστή",
         },
@@ -1176,6 +1394,13 @@ export const useSettingsWords = wordsOf(
           by_setting: "Κλειστό, ώσπου να το ρυθμίσεις",
           by_command: "Μόνο όσο τρέχει η εντολή του",
           tests_only: "Μόνο στις δοκιμές",
+        },
+        collector: {
+          isSet: "Διεύθυνση που ορίστηκε",
+          none: "Καμία",
+          broken:
+            "Το αρχείο υπάρχει, αλλά δεν έχει διεύθυνση που να μετράει. Τίποτα δεν μπορεί να φύγει.",
+          eachTime: "Μόνο όταν πεις ναι για μία εκτέλεση στο τερματικό",
         },
         cannotBeOff: "Δεν υπάρχει κάτι να κλείσεις: τίποτα δεν το ανοίγει.",
         rows: {
@@ -1190,11 +1415,23 @@ export const useSettingsWords = wordsOf(
             sends: "Όσα δίνει μια εκτέλεση σε ένα εργαλείο του. Πριν από την πρώτη χρήση σε ρωτά.",
             off: "Βγάλε τον διακομιστή από τη σελίδα των διακομιστών εργαλείων.",
           },
+          tool_server_sign_in: {
+            title: "Σύνδεση σε διακομιστή εργαλείων",
+            sends:
+              "Το όνομα αυτού του προγράμματος και τα δικαιώματα που θέλεις εκεί, αφού πεις ναι. Συνδέεσαι σε μια σελίδα του browser σου, και η απάντησή της γυρίζει σε αυτόν τον υπολογιστή. Αργότερα ο πυρήνας ανανεώνει το διακριτικό.",
+            off: "Μην τρέξεις την εντολή. Ό,τι έχει κρατηθεί σβήνει με `mcp signout`.",
+          },
           tool_programs: {
             title: "Διακομιστές εργαλείων που είναι πρόγραμμα",
             sends:
               "Εδώ το harness δεν στέλνει τίποτα έξω. Όμως ένα τέτοιο πρόγραμμα το έφτιαξε κάποιος άλλος και δουλεύει όπως κάθε πρόγραμμά σου: το harness δεν το περιορίζει.",
             off: "Βγάλε τον διακομιστή από τη σελίδα των διακομιστών εργαλείων.",
+          },
+          plugin_address: {
+            title: "Πρόσθετα από μια διεύθυνση",
+            sends:
+              "Τη διεύθυνση που ονομάζεις, στον δικό της διακομιστή, αφού πεις ναι. Τη ζητά το git αυτού του υπολογιστή, χωρίς τις ρυθμίσεις και τους κωδικούς σου. Σε διεύθυνση ssh απαντά για σένα ο agent των κλειδιών σου. Οι εντολές `plugin updates` και `plugin update` ρωτούν ξανά εκεί, και μόνο όταν τις τρέξεις.",
+            off: "Μην τρέξεις την εντολή. Ό,τι έχει έρθει μένει, ώσπου να βγάλεις το πρόσθετο.",
           },
           model_facts: {
             title: "Ερωτήσεις για ένα τοπικό μοντέλο",
@@ -1219,6 +1456,12 @@ export const useSettingsWords = wordsOf(
               "Την ηχογράφηση της φωνής σου, σε έναν διακομιστή αυτού του υπολογιστή. Διεύθυνση άλλου υπολογιστή δεν γίνεται δεκτή.",
             off: "Βγάλε τον διακομιστή από το αρχείο της φωνής.",
           },
+          trace_export: {
+            title: "Βήματα μιας εκτέλεσης για τον δικό σου συλλέκτη (OTLP)",
+            sends:
+              "Μόνο αριθμούς, χρόνους και αποτυπώματα μίας εκτέλεσης, και μόνο αφού πεις ναι στο τερματικό για εκείνη την εκτέλεση. Κανένα κείμενό σου και κανένα όνομα αρχείου. Κλειδί πάει μαζί μόνο αν έχεις ορίσει ένα για αυτόν τον συλλέκτη.",
+            off: "Βγάλε τη διεύθυνση από το αρχείο telemetry.",
+          },
           whatsapp: {
             title: "WhatsApp",
             sends:
@@ -1234,6 +1477,12 @@ export const useSettingsWords = wordsOf(
             title: "Φυλλομετρητής μιας εκτέλεσης",
             sends:
               "Όσα ζητά μια σελίδα, μόνο προς τους διακομιστές που έχεις επιτρέψει σε εκείνη την εκτέλεση. Δεν έχει cookies ούτε συνδέσεις δικές σου, όμως μια διεύθυνση που γράφει το μοντέλο μπορεί να έχει μέσα λόγια της εκτέλεσης.",
+            off: "Κλείσε τον διακόπτη.",
+          },
+          web_pages: {
+            title: "Σελίδες του διαδικτύου ως κείμενο, και αναζήτηση",
+            sends:
+              "Τη διεύθυνση μιας σελίδας, μόνο προς τους διακομιστές που έχεις επιτρέψει σε εκείνη την εκτέλεση. Δεν έχει cookies ούτε συνδέσεις δικές σου, όμως μια διεύθυνση που γράφει το μοντέλο μπορεί να έχει μέσα λόγια της εκτέλεσης. Τα λόγια μιας αναζήτησης πάνε μόνο στην υπηρεσία που έχεις γράψει εσύ.",
             off: "Κλείσε τον διακόπτη.",
           },
           other_computers: {
@@ -1294,7 +1543,7 @@ export const useSettingsWords = wordsOf(
             name: "Άλλο μοντέλο όταν το πρώτο δεν απαντά: μόνο όσα έχεις βάλει εσύ στη λίστα γι' αυτό",
             state: "built",
           },
-          { name: "Μηνύματα μέσα από εφαρμογή μηνυμάτων", state: "notBuilt" },
+          { name: "Μηνύματα μέσα από εφαρμογή μηνυμάτων (WhatsApp)", state: "built" },
           {
             name: "Δουλειά στο παρασκήνιο: οι διακόπτες της εξέλιξης και της ανάπτυξης",
             state: "built",
@@ -1492,6 +1741,27 @@ export const useSettingsWords = wordsOf(
       measureAbout: "Από εδώ δεν μπορείς ακόμη να ζητήσεις νέα μέτρηση.",
       tokens: (count: string) => `${count} tokens`,
     },
+    permissions: {
+      title: "Κανόνες και φάκελοι",
+      about:
+        "Ό,τι έχεις επιτρέψει ή αρνηθεί για πάντα. Ισχύει από εργασία σε εργασία μέχρι να το πάρεις πίσω. Εδώ απαντάς για αυτόν τον φάκελο, και τα υπόλοιπα μόνο φαίνονται. Ό,τι επιτρέπει ένας κανόνας τρέχει πάντα στο sandbox.",
+      rules: "Οι κανόνες σου",
+      noRules:
+        "Δεν έχεις κανέναν, άρα ισχύουν οι κανόνες του προγράμματος. Σε μια ερώτηση για εντολή μπορείς να πεις ναι σε κάθε τέτοια εντολή, και τότε ο κανόνας της φαίνεται εδώ.",
+      decisions: { allow: "Επιτρέπεται", ask: "Σε ρωτά", deny: "Απαγορεύεται" } as Readonly<
+        Record<string, string>
+      >,
+      saidOn: (day: string) => `Είπες ναι σε αυτό σε μια ερώτηση, στις ${day}.`,
+      byHand: "Αυτόν τον κανόνα τον έγραψες εσύ, στο config/rules.toml. Άλλαξέ τον εκεί.",
+      takeBack: "Αυτή η γραμμή σε τερματικό το παίρνει πίσω:",
+      folders: "Τι μπορούν να ξεκινούν οι φάκελοι των project σου",
+      noFolders:
+        "Δεν ρωτήθηκες ακόμα για κανέναν φάκελο. Γίνεται πριν από την πρώτη εργασία που θα ξεκινούσε τα τεστ ενός φακέλου χωρίς ερώτηση.",
+      answers: { yes: "Ναι, όπως ήταν τότε", no: "Όχι: οι εργασίες γίνονται χωρίς αυτά" },
+      tests: "Τεστ",
+      server: (name: string) => `Server ${name}`,
+      changed: "Άλλαξε από τότε. Σε ξαναρωτά",
+    },
     hooks: {
       title: "Έλεγχοι (hooks)",
       about:
@@ -1556,7 +1826,12 @@ export const useSettingsWords = wordsOf(
       nothingAsked: "Τίποτα",
       onlyByName: "Μόνο όταν τη λες με το όνομά της",
       used: "Πόσο χρησιμοποιείται",
-      notMeasured: "Δεν έχει μετρηθεί ακόμη",
+      notCounted: "Δεν μετριέται",
+      neverUsed: "Καμία φορά",
+      lastUsed: (at, times) =>
+        `Τελευταία ${at}, ${times === 1 ? "μία φορά" : `${times} φορές`} συνολικά`,
+      countsAbout:
+        "Η χρήση των δεξιοτήτων δεν μετριέται τώρα, γιατί το harness δεν κοιτάζει τις εργασίες που τελείωσαν. Για να μετριέται από εδώ και πέρα:",
       sources: {
         installed: "Την έβαλες εσύ",
         "built-in": "Ήρθε με το harness",
@@ -1629,6 +1904,8 @@ export const useSettingsWords = wordsOf(
         measured: "Τι αντέχει ο υπολογιστής",
         switches: "Μάθηση",
         own_parts: "Τα δικά του κομμάτια",
+        servers: "Διακομιστές εργαλείων",
+        network: "Δίκτυο",
         tokens: "Μέτρηση των tokens",
         models: "Μοντέλα",
         ability: "Αλλαγές που μπορεί να προτείνει",
@@ -1672,6 +1949,11 @@ export const useSettingsWords = wordsOf(
         "home.not_folder.next": "Πήγαινε εκείνο το αρχείο αλλού.",
         "home.open_to_others": "Μπορούν να τον δουν κι άλλοι χρήστες αυτού του υπολογιστή.",
         "home.open_to_others.next": "Κλείσε τον για τους άλλους με αυτή την εντολή.",
+        "home.closed":
+          "Ένα κομμάτι του είναι κλειστό για το πρόγραμμα, οπότε δεν κρατά τίποτα νέο.",
+        "home.closed.next": "Άνοιξέ το με αυτή την εντολή.",
+        "home.only_reads": "Ο δίσκος του μόνο διαβάζεται, οπότε δεν κρατά τίποτα νέο.",
+        "home.only_reads.next": "Κάνε τον δίσκο να γράφεται ξανά.",
         "home.private": "Είναι μόνο για σένα.",
         "space.ok": "Φτάνει.",
         "space.low": "Είναι λίγος.",
@@ -1699,6 +1981,26 @@ export const useSettingsWords = wordsOf(
         "own_parts.in_order": "Είναι σε τάξη.",
         "own_parts.trouble": "Κάποιο κομμάτι έχει πρόβλημα.",
         "own_parts.trouble.next": "Δες τις αλλαγές με αυτές τις εντολές.",
+        "servers.npx":
+          "Το npx κοιτά πρώτα μέσα στο έργο, άρα αρχεία ενός έργου μπορούν να ορίσουν ποιο πρόγραμμα ξεκινά.",
+        "servers.npx.next":
+          "Γράψε --prefix=/ αμέσως μετά το npx ή το npm στο config/mcp.json, εκτός αν ο διακομιστής χρειάζεται πακέτο ή αποθετήριο πακέτων του έργου.",
+        "network.wrong":
+          "Οι ρυθμίσεις για το δίκτυο έχουν λάθος. Ως τότε δεν ρωτιέται κανένας πάροχος αλλού, καμία σελίδα, καμία αναζήτηση και κανένας διακομιστής εργαλείων αλλού.",
+        "network.wrong.next":
+          "Διόρθωσε το config/network.json στον φάκελο της εφαρμογής, ή βγάλ' το.",
+        "network.proxy":
+          "Πάροχοι, σελίδες, αναζητήσεις, το ραντάρ και οι διακομιστές εργαλείων με διεύθυνση περνούν από τον διαμεσολαβητή (proxy) σου.",
+        "network.password":
+          "Οι ερωτήσεις προς παρόχους περνούν από τον διαμεσολαβητή (proxy) σου με τον κωδικό του. Σελίδες, αναζητήσεις, το ραντάρ και οι διακομιστές εργαλείων χωρίς σύνδεση όχι, γιατί τον κωδικό τον έχει μόνο ο πυρήνας.",
+        "network.key":
+          "Ο διαμεσολαβητής (proxy) σου θέλει κωδικό, και το κλειδί που ονομάζει το password_key δεν είναι αποθηκευμένο. Ως τότε κανένας πάροχος αλλού δεν ρωτιέται.",
+        "network.key.next": "Αποθήκευσε το κλειδί με αυτή την εντολή, με το ίδιο όνομα.",
+        "network.environment":
+          "Το περιβάλλον ορίζει έναν διαμεσολαβητή (proxy), και δεν χρησιμοποιείται.",
+        "network.environment.next":
+          'Αν τον χρειάζεσαι, γράψε {"proxy": "http://HOST:PORT"} στο config/network.json του φακέλου της εφαρμογής.',
+        "network.certificates": "Τα πιστοποιητικά της εταιρείας σου μετράνε μαζί με τα άλλα.",
         "models.chosen": "Έχεις διαλέξει μοντέλο.",
         "models.none_chosen": "Υπάρχουν μοντέλα, αλλά δεν έχεις διαλέξει ποιο θα δουλεύει.",
         "models.none_chosen.next": "Διάλεξε ένα με αυτή την εντολή.",
@@ -1743,7 +2045,12 @@ export const useSettingsWords = wordsOf(
         "Οι εκτελέσεις στο παρασκήνιο είναι κάτι άλλο: κάθε εκτέλεση έχει τη δική της σελίδα, και από εδώ ανοίγεις την τελευταία κάθε δουλειάς.",
       none: "Δεν υπάρχει ακόμη προγραμματισμένη δουλειά.",
       listTitle: "Δουλειές",
-      states: { active: "Ενεργή", paused: "Σε παύση", unreadable: "Αυτή η δουλειά δεν διαβάζεται" },
+      states: {
+        active: "Ενεργή",
+        paused: "Σε παύση",
+        over: "Τελείωσε",
+        unreadable: "Αυτή η δουλειά δεν διαβάζεται",
+      },
       clock: (zone) => `με την ώρα ${zone}`,
       more: "Δείξε κι άλλες δουλειές",
       due: (since) => `Έπρεπε να ξεκινήσει ${since}, και δεν ξεκίνησε ακόμη.`,
@@ -1770,9 +2077,8 @@ export const useSettingsWords = wordsOf(
         count === 1 ? "Απέτυχε την τελευταία φορά" : `Απέτυχε ${count} φορές στη σειρά`,
       rights: "Τι επιτρέπεται να κάνει",
       rightsNone: "Δεν έχει δικά της δικαιώματα.",
-      rightsKept: "Είναι γραμμένα στη δουλειά, αλλά δεν την περιορίζουν ακόμη.",
-      pausedBy:
-        "Δεν ξεκινά τίποτα ώσπου να τη συνεχίσεις. Ποιος την έβαλε σε παύση, και γιατί, δεν γράφεται πουθενά.",
+      rightsHeld: "Οι εκτελέσεις της δεν μπορούν τίποτα άλλο.",
+      pausedBy: "Δεν ξεκινά τίποτα ώσπου να τη συνεχίσεις.",
       rightNames: {
         fs_read: (scopes: string) => `Ανάγνωση αρχείων στο ${scopes}`,
         fs_write: (scopes: string) => `Αλλαγή αρχείων στο ${scopes}`,
@@ -1814,14 +2120,18 @@ export const useSettingsWords = wordsOf(
         "Πρώτα βλέπεις πότε θα τρέχει, και μετά λες ναι. Πριν από το ναι δεν αποθηκεύεται τίποτα.",
       name: "Όνομα",
       nameHint: "Μία γραμμή, το πολύ 64 χαρακτήρες.",
+      noName: "Γράψε ένα όνομα.",
       when: "Πότε",
+      noWhen: "Γράψε πότε.",
       whenHint:
-        "Με λόγια, στα ελληνικά ή στα αγγλικά. Για παράδειγμα: κάθε Δευτέρα στις 9, τις καθημερινές στις 8 και μισή, σε 20 λεπτά.",
+        "Με λόγια, στα ελληνικά ή στα αγγλικά. Για παράδειγμα: κάθε Δευτέρα στις 9, τις καθημερινές στις 8 και μισή, σε 20 λεπτά. Ή το όνομα ενός συμβάντος: όταν συμβεί calendar_changed.",
       what: "Τι λέει η δουλειά",
+      noWhat: "Γράψε τι θα λέει.",
       whatHint: "Λέει ακριβώς αυτό. Δεν ρωτά κανένα μοντέλο.",
       zone: "Ζώνη ώρας",
       zoneHint:
         "Όλες οι ώρες είναι με το ρολόι αυτής της ζώνης. Στην αρχή έχει τη ζώνη του browser σου.",
+      zoneWrong: "Αυτή δεν είναι ζώνη ώρας. Μια ζώνη είναι, για παράδειγμα, η Europe/Athens.",
       look: "Δες τις επόμενες φορές",
       before: "Πριν πεις ναι",
       schedule: "Πρόγραμμα",
@@ -1832,16 +2142,44 @@ export const useSettingsWords = wordsOf(
       saveYes: "Ναι, αποθήκευσε τη δουλειά",
       saved: "Αποθηκεύτηκε. Η δουλειά είναι στη λίστα.",
     },
+    devices: {
+      title: "Συσκευές",
+      about:
+        "Τα τηλέφωνα που είναι συνδεδεμένα με αυτόν τον υπολογιστή. Ένα τηλέφωνο βλέπει και απαντά μόνο όσα επιτρέπει η σύνδεσή του, και εδώ μπορείς να την ανακαλέσεις.",
+      listTitle: "Συνδεδεμένες συσκευές",
+      none: "Δεν είναι συνδεδεμένη συσκευή με αυτόν τον υπολογιστή.",
+      acts: "Μπορεί να απαντά για σένα",
+      reads: "Μόνο διαβάζει",
+      paired: (time: string) => `Συνδέθηκε ${time}`,
+      withdraw: "Ανάκληση",
+      withdrawTitle: (name: string) => `Ανάκληση της «${name}»;`,
+      withdrawAbout:
+        "Η συσκευή δεν βλέπει τίποτα άλλο και δεν απαντά τίποτα από εδώ και πέρα, μέσα σε λίγα δευτερόλεπτα. Μπορεί να συνδεθεί ξανά με νέο κωδικό.",
+      withdrawYes: "Ναι, ανάκληση",
+      withdrawn: (name: string) => `Η «${name}» ανακλήθηκε.`,
+      pairTitle: "Σύνδεση τηλεφώνου",
+      pairAbout:
+        "Η σελίδα φτιάχνει μια εικόνα για την κάμερα του τηλεφώνου, και τέσσερις λέξεις για όποιον τις γράφει. Ισχύουν μία φορά, και για δύο λεπτά.",
+      acting: "Να απαντά για μένα",
+      actingAbout:
+        "Ανενεργό: το τηλέφωνο μόνο διαβάζει. Δεν απαντά σε ερωτήσεις αν δεν το ενεργοποιήσεις.",
+      make: "Φτιάξε τις λέξεις",
+      scan: "Στρέψε την κάμερα του τηλεφώνου σε αυτή την εικόνα και άνοιξε τη διεύθυνση που βρίσκει.",
+      picture: "Εικόνα για την κάμερα του τηλεφώνου, με τη διεύθυνση και τις τέσσερις λέξεις",
+      orOpen: "Ή άνοιξε αυτή τη διεύθυνση στο τηλέφωνο:",
+      wordsOnce: "Γράψε αυτές τις λέξεις στο τηλέφωνο. Εμφανίζονται μία φορά.",
+      wordsOver: "Ο χρόνος αυτών των λέξεων τελείωσε. Φτιάξε νέες.",
+      until: (time: string) => `Ισχύουν μέχρι ${time}.`,
+      pairedNow: "Ένα τηλέφωνο συνδέθηκε. Οι λέξεις του έφυγαν, και η λίστα το δείχνει.",
+      noHome:
+        "Για να συνδέσεις τηλέφωνο, ο διακομιστής χρειάζεται διεύθυνση στο σπιτικό σου δίκτυο. Ξεκίνα τον με την επιλογή του σπιτικού δικτύου: web --home-lan ADDR --cert FILE --key FILE. Το ADDR είναι μία ιδιωτική διεύθυνση αυτού του υπολογιστή.",
+      refresh: "Κοίταξε ξανά",
+    },
     channels: {
       title: "Κανάλια και webhooks",
       about:
         "Από πού φτάνουν μηνύματα σε αυτόν τον υπολογιστή: από τα τηλέφωνα που συνδέεις, και από άλλα προγράμματα μέσα από webhooks.",
       whatsapp: "WhatsApp",
-      whatsappState: "Δεν είναι συνδεδεμένο",
-      whatsappAbout:
-        "Το WhatsApp δεν υπάρχει ακόμη σε αυτή την έκδοση, οπότε δεν μπορείς να το συνδέσεις από εδώ.",
-      whatsappRisk:
-        "Το harness θα χρησιμοποιούσε πρόγραμμα που δεν είναι της WhatsApp. Η WhatsApp μπορεί να περιορίσει τον λογαριασμό όποιου το κάνει.",
       phones: "Τηλέφωνα",
       phonesNone: "Κανένα τηλέφωνο δεν είναι συνδεδεμένο με αυτόν τον υπολογιστή.",
       phonesAbout:
@@ -1857,15 +2195,8 @@ export const useSettingsWords = wordsOf(
       taken: (name: string) => `Το ${name} αποσυνδέθηκε.`,
       pair: "Σύνδεση τηλεφώνου",
       pairAbout:
-        "Η σελίδα φτιάχνει μερικές λέξεις, και εσύ τις γράφεις στο τηλέφωνο. Ισχύουν για δύο λεπτά. Το τηλέφωνο δεν παίρνει έτσι κανένα δικαίωμα σε έργο ή σε δημοσίευση.",
-      pairNoHome:
-        "Για να συνδέσεις τηλέφωνο, η σελίδα χρειάζεται διεύθυνση στο δίκτυο του σπιτιού σου.",
-      makeWords: "Φτιάξε τις λέξεις",
-      wordsOnce: "Γράψε αυτές τις λέξεις στο τηλέφωνο. Φαίνονται μόνο μία φορά.",
-      wordsOver: "Ο χρόνος για αυτές τις λέξεις πέρασε. Φτιάξε καινούριες.",
-      until: (time: string) => `Ισχύουν έως ${time}.`,
-      acting: "Να απαντά για μένα",
-      actingAbout: "Κλειστό: το τηλέφωνο μόνο διαβάζει.",
+        "Τις λέξεις που συνδέουν ένα τηλέφωνο τις φτιάχνεις στη σελίδα Συσκευές, που δείχνει και τα τηλέφωνα που είναι ήδη συνδεδεμένα.",
+      pairLink: "Άνοιξε τις Συσκευές για να συνδέσεις τηλέφωνο",
       again: "Έλεγξε ξανά τα τηλέφωνα",
       webhooks: "Webhooks",
       webhooksNone: "Δεν υπάρχει webhook ακόμη.",
@@ -1873,6 +2204,9 @@ export const useSettingsWords = wordsOf(
         "Ένα webhook είναι μια διεύθυνση όπου ένα άλλο πρόγραμμα αφήνει ένα μήνυμα. Όποιο μήνυμα δεν έχει τον σωστό κωδικό δεν γίνεται δεκτό.",
       address: "Διεύθυνση",
       event: "Συμβάν",
+      starts: "Ξεκινά",
+      startsNone: (event: string) =>
+        `Καμία δουλειά ακόμη. Στη σελίδα «Προγραμματισμένες δουλειές» γράψε ως ώρα: όταν συμβεί ${event}`,
       secret: "Κωδικός",
       secretSet: "Υπάρχει",
       secretNotSet: "Δεν υπάρχει, οπότε κανένα μήνυμα δεν γίνεται δεκτό",
@@ -1902,10 +2236,91 @@ export const useSettingsWords = wordsOf(
       webhookYes: "Ναι, σβήσε το",
       webhookTaken: (name: string) => `Το webhook ${name} σβήστηκε.`,
     },
+    background: {
+      title: "Εντολές στο παρασκήνιο",
+      about:
+        "Μια εκτέλεση μπορεί να αφήσει μια εντολή να δουλεύει και να συνεχίσει. Η εντολή σταματά μαζί με το harness, και το τέλος της το μαθαίνει η συνομιλία που την ξεκίνησε.",
+      none: "Καμία εντολή δεν έτρεξε στο παρασκήνιο.",
+      states: { running: "Τρέχει", lost: "Χάθηκε: το harness σταμάτησε όσο έτρεχε" },
+      ends: {
+        exited: "Τελείωσε",
+        signal: "Την τερμάτισε άλλο πρόγραμμα",
+        deadline: "Σταμάτησε: τελείωσε ο χρόνος της",
+        output_limit: "Σταμάτησε: τύπωσε πάρα πολλά",
+        stopped: "Σταμάτησε",
+      },
+      code: (code) => `κωδικός εξόδου ${code}`,
+      began: (time) => `Ξεκίνησε ${time}`,
+      printed: (size) => `Τύπωσε ${size}`,
+      run: "Άνοιξε την εκτέλεση που την ξεκίνησε",
+      read: "Για να διαβάσεις τι τύπωσε, ή για να τη σταματήσεις, χρησιμοποίησε το τερματικό:",
+    },
+    whatsapp: {
+      risk: "Χρησιμοποιεί πρόγραμμα που δεν είναι της WhatsApp. Η WhatsApp μπορεί να περιορίσει τον λογαριασμό όποιου το κάνει.",
+      turnOn: "Χρήση του WhatsApp",
+      turnOnAbout:
+        "Γράφεις στον εαυτό σου, και το harness απαντά σε εκείνη τη συνομιλία. Κανείς άλλος δεν μπορεί να του μιλήσει. Όσο είναι κλειστό, τίποτα δεν συνδέεται.",
+      states: {
+        off: "Κλειστό",
+        notPaired: "Ανοιχτό, και δεν έχει συνδεθεί ακόμη με το τηλέφωνό σου",
+        waiting:
+          "Έχει συνδεθεί με το τηλέφωνό σου, αλλά τώρα δεν έχει γραμμή. Τη γραμμή την ανοίγει το μόνιμο πρόγραμμα",
+        connected: "Συνδεδεμένο",
+      },
+      numbers: "Αριθμοί τηλεφώνου",
+      given: "Έχουν δοθεί",
+      notGiven: "Δεν έχουν δοθεί ακόμη",
+      numbersWrong: "Το αρχείο με τους αριθμούς δεν είναι σωστό:",
+      library: "Το πρόγραμμα για το WhatsApp",
+      libraries: {
+        installed: "Εγκατεστημένο",
+        not_installed: "Δεν είναι εγκατεστημένο",
+        not_safe: "Βρίσκεται σε μέρος που δεν είναι ασφαλές, οπότε δεν χρησιμοποιείται",
+        not_checked: "Δεν το κοίταξε κανείς, γιατί το WhatsApp είναι κλειστό",
+      },
+      approvals: "Ερωτήσεις του harness",
+      answers: "Μπορείς να τις απαντάς στο WhatsApp",
+      answersNot: "Τις απαντάς σε αυτόν τον υπολογιστή",
+      waits: "Μηνύματα που περιμένουν να σταλούν",
+      first: {
+        on: "Για να συνδέσεις το τηλέφωνό σου, άνοιξε πρώτα το WhatsApp.",
+        library:
+          "Για να συνδέσεις το τηλέφωνό σου, εγκατάστησε πρώτα το πρόγραμμα. Γράψε αυτό στο τερματικό:",
+      },
+      pair: "Σύνδεσε το τηλέφωνό μου",
+      pairTitle: "Να συνδεθεί το τηλέφωνό σου με αυτόν τον υπολογιστή;",
+      pairAbout:
+        "Ο υπολογιστής γίνεται μία ακόμη συσκευή του λογαριασμού σου στο WhatsApp, όπως το WhatsApp Web. Από τότε μπορεί να διαβάζει τα μηνύματά σου, και το harness χρησιμοποιεί μόνο τη συνομιλία με τον εαυτό σου.",
+      pairYes: "Σύνδεσέ το",
+      codeComes: "Ο κωδικός έρχεται.",
+      scan: "Στο τηλέφωνο άνοιξε το WhatsApp, Συνδεδεμένες συσκευές, Σύνδεση συσκευής, και στρέψε την κάμερα εδώ.",
+      picture: "Ο κωδικός που διαβάζει το τηλέφωνό σου",
+      until: (time: string) =>
+        `Η σύνδεση σταματά στις ${time}, αν ως τότε δεν έχει διαβάσει κανένα τηλέφωνο τον κωδικό.`,
+      stop: "Σταμάτα τη σύνδεση",
+      ends: {
+        paired: "Το τηλέφωνό σου συνδέθηκε.",
+        refused: "Η WhatsApp δεν δέχτηκε τη σύνδεση. Δεν έμεινε τίποτα από αυτήν.",
+        timeout:
+          "Κανένα τηλέφωνο δεν διάβασε έγκαιρα τον κωδικό. Δεν έμεινε τίποτα από τη σύνδεση.",
+        stopped: "Η σύνδεση σταμάτησε. Δεν έμεινε τίποτα από αυτήν.",
+        busy: "Μια άλλη σύνδεση είναι σε εξέλιξη σε αυτόν τον υπολογιστή, σε ένα τερματικό ή από άλλη σελίδα. Σταμάτησέ την εκεί, ή περίμενε: τελειώνει μόνη της σε λίγα λεπτά.",
+        failed: "Η σύνδεση δεν μπόρεσε να αρχίσει. Δοκίμασέ την στο τερματικό, που λέει γιατί.",
+      },
+      removeAbout:
+        "Για να βγει πάλι αυτός ο υπολογιστής από τον λογαριασμό σου, γράψε στο τερματικό:",
+    },
     voice: {
       title: "Φωνή",
       about:
-        "Μπορείς να στέλνεις φωνητικά μηνύματα και να ακούς τις απαντήσεις. Όλα μένουν σε αυτόν τον υπολογιστή, με προγράμματα και μοντέλα που έβαλες εσύ. Αυτή η σελίδα μόνο δείχνει.",
+        "Μπορείς να στέλνεις φωνητικά μηνύματα και να ακούς τις απαντήσεις. Όλα μένουν σε αυτόν τον υπολογιστή, με προγράμματα και μοντέλα που έβαλες εσύ.",
+      switches: "Διακόπτες",
+      hear: "Να καταλαβαίνει ηχητικά μηνύματα",
+      hearAbout:
+        "Ένα ηχητικό μήνυμα από το τηλέφωνο ή από το WhatsApp γίνεται λέξεις, και το ίδιο ένα αρχείο ήχου που διαβάζει μια εργασία. Όσο είναι κλειστό, σου ζητά να γράψεις.",
+      speak: "Να διαβάζει δυνατά τις απαντήσεις",
+      speakAbout:
+        "Μια απάντηση γίνεται ήχος όταν το πατήσεις, και στο WhatsApp όταν έχεις στείλει ηχητικό μήνυμα.",
       hearing: "Ακούει",
       hearingAbout:
         "Κάνει κείμενο ό,τι λες. Χρησιμοποιείται το πρώτο πρόγραμμα της λίστας που υπάρχει εδώ.",
@@ -1937,7 +2352,9 @@ export const useSettingsWords = wordsOf(
       speedNone: "Δεν υπάρχει ακόμη ρύθμιση για την ταχύτητα της ομιλίας.",
       test: "Δοκιμή της φωνής",
       testAbout: "Αυτή η σελίδα δεν ανοίγει το μικρόφωνο και δεν παίζει ήχο.",
-      testNone: "Δεν μπορείς ακόμη να ακούσεις μια δοκιμή από εδώ:",
+      testSentence: "Καλημέρα. Αυτή είναι η φωνή που σου διαβάζει τις απαντήσεις.",
+      testHear: "Άκουσέ το",
+      testNone: "Δεν μπορείς να ακούσεις μια δοκιμή από εδώ:",
     },
     persona: {
       title: "Περσόνα",
@@ -1975,6 +2392,9 @@ export const useSettingsWords = wordsOf(
         "Το κείμενο που ισχύει τώρα κρατιέται ως προηγούμενη έκδοση, για να μπορείς να αλλάξεις γνώμη.",
       backYes: "Ναι, φέρε την πίσω",
       none: "Δεν έχεις γράψει περσόνα. Το harness μιλά όπως πάντα.",
+      ready: "Ξεκίνα από ένα έτοιμο κείμενο",
+      readyAbout:
+        "Μπαίνει μόνο στο πεδίο. Άλλαξέ το όπως θέλεις: δεν αποθηκεύεται τίποτα πριν το πεις εσύ.",
     },
     tools: {
       title: "Διακομιστές εργαλείων",
@@ -2001,6 +2421,10 @@ export const useSettingsWords = wordsOf(
       noneAbout: "Πρόσθεσε έναν πιο κάτω. Ως τότε, υπάρχουν μόνο τα εργαλεία του harness.",
       add: "Νέος διακομιστής",
       addName: "Όνομα",
+      nameWrong:
+        "Λατινικά γράμματα, ψηφία, - και ένα μόνο _ τη φορά, έως 32. Αρχίζει και τελειώνει με γράμμα ή ψηφίο.",
+      noCommand: "Γράψε ποιο πρόγραμμα.",
+      urlWrong: "Γράψε όλη τη διεύθυνση. Αρχίζει με https:// ή http://.",
       addKind: "Είδος",
       addCommand: "Πρόγραμμα",
       addArgs: "Ορίσματα, ένα σε κάθε γραμμή",

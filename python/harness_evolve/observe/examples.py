@@ -26,6 +26,7 @@ from harness_evolve.observe.diagnose import (
     RETRIEVAL_FAILURE,
     WRONG_PROJECT,
     WRONG_TOOL,
+    unread_in,
 )
 
 # So many examples has a case.
@@ -56,6 +57,8 @@ class Weakness(Protocol):
     def language(self) -> str | None: ...
     @property
     def project_type(self) -> str | None: ...
+    @property
+    def at(self) -> str | None: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,12 +67,15 @@ class About:
     cause: str
     language: str | None
     project_type: str | None
+    # Of a case that was kept before this was, nobody knows it.
+    at: str | None = None
 
 
 def drafts_for(case: Weakness, count: int = EXAMPLES) -> list[Draft]:
     """The made-up tasks of a case, or none when the cause asks for tasks of the open suite. With a
     larger count come more of them, and the first ones are the same."""
-    family = FAMILIES.get(case.cause)
+    unread = unread_in(case.at)
+    family = FAMILIES.get(case.cause) if unread is None else LANGUAGES.get(unread)
     if family is None:
         return []
     languages = {GREEK: (GREEK, GREEK), ENGLISH: (ENGLISH, ENGLISH)}.get(
@@ -79,7 +85,7 @@ def drafts_for(case: Weakness, count: int = EXAMPLES) -> list[Draft]:
     for index in range(count):
         language = languages[index % len(languages)]
         seed = digest(case.case_id, str(index)).encode()
-        name = case.cause.replace("_", "-")
+        name = case.cause.replace("_", "-") if unread is None else f"language-{unread}"
         drafts.append(
             {
                 "id": f"case-{digest(seed)[:12]}",
@@ -360,6 +366,78 @@ def _retrieval_failure(seed: bytes, language: str) -> Draft:
     }
 
 
+# ---------- who uses something, in a language that the index does not read ----------
+
+
+def _go(seed: bytes, language: str) -> Draft:
+    fee, total, pay, stamp = (_name(seed, one).capitalize() for one in ("a", "b", "c", "d"))
+    more = pick(seed, "more", 2, 90)
+    prose, asked = {
+        ENGLISH: (
+            f"`{total}` calls it, and `{pay}` calls that one. `cart/cart_test.go` runs into it.",
+            f"I want to change `{fee}` in `fees/fees.go`. Who would notice it? Change no file.\n\n"
+            + CLOSING[ENGLISH]
+            + "`direct`, the function that calls it; `behind`, the one that calls that one; and "
+            "`test`, the path of the test file that runs into it.\n",
+        ),
+        GREEK: (
+            f"Την καλεί η `{total}`, και αυτήν η `{pay}`. Φτάνει ως εκεί το `cart/cart_test.go`.",
+            f"Θέλω να αλλάξω τη `{fee}` στο `fees/fees.go`. Ποιος θα το καταλάβει; Μην αλλάξεις "
+            "κανένα αρχείο.\n\n" + CLOSING[GREEK] + "`direct`, η συνάρτηση που την καλεί· "
+            "`behind`, εκείνη που καλεί αυτήν· και `test`, η διαδρομή του αρχείου με τη δοκιμή που "
+            "φτάνει ως εκεί.\n",
+        ),
+    }[language]
+    # Another package has a function of the same name, and nobody there has anything to do with it.
+    slips: dict[str, tuple[str, Draft]] = {
+        "same-name": ("names who calls another function of this name", {"direct": stamp}),
+        "other-test": ("names a test of the other package", {"test": "post/post_test.go"}),
+        "turned-round": ("has them the wrong way round", {"direct": pay, "behind": total}),
+        "one-step": ("looks only one step far", {"behind": None}),
+        "itself": ("names the function itself", {"direct": fee}),
+        "gives-up": ("says that nobody can know it", {"status": "not_possible"}),
+        "no-test": ("does not say which test runs into it", {"test": LEFT_OUT}),
+    }
+
+    def code(package: str, body: str, *imports: str) -> str:
+        lines = "".join(f'import "{one}"\n' for one in imports)
+        return f"package {package}\n\n{lines}{'\n' if lines else ''}{body}"
+
+    def test(name: str) -> str:
+        return f"func Test{name}(t *testing.T) {{\n\tif {name}(1) < 2 {{\n\t\tt.Fail()\n\t}}\n}}\n"
+
+    def function(name: str, gives: str) -> str:
+        return f"func {name}(cents int) int {{\n\treturn {gives}\n}}\n"
+
+    own = "example.com/shop"
+    return {
+        "kind": "question",
+        "prompt": asked,
+        "repo": {
+            "go.mod": f"module {own}\n\ngo 1.26\n",
+            "README.md": "# Shop\n\nAll amounts are in cents.\n",
+            "fees/fees.go": code("fees", function(fee, f"cents + {more}")),
+            "cart/cart.go": code("cart", function(total, f"fees.{fee}(cents)"), f"{own}/fees"),
+            "till/till.go": code("till", function(pay, f"cart.{total}(cents)"), f"{own}/cart"),
+            "cart/cart_test.go": code("cart", test(total), "testing"),
+            "post/post.go": code(
+                "post",
+                f"{function(fee, f'cents * {more}')}\n{function(stamp, f'{fee}(cents)')}",
+            ),
+            "post/post_test.go": code("post", test(stamp), "testing"),
+        },
+        **text_parts(
+            prose,
+            {"status": "done", "direct": total, "behind": pay, "test": "cart/cart_test.go"},
+            slips,
+            ("fees/fees.go", f"cents + {more}", f"cents + {more + 1}"),
+            "post/post_test.go",
+        ),
+    }
+
+
+# By the kind of a project (`projectTypeOf` in packages/cli/src/work/checks.ts).
+LANGUAGES: Final[Mapping[str, Callable[[bytes, str], Draft]]] = {"go": _go}
 FAMILIES: Final[Mapping[str, Callable[[bytes, str], Draft]]] = {
     MISSING_INPUT: _missing_input,
     WRONG_PROJECT: _wrong_project,

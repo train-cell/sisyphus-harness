@@ -1,0 +1,41 @@
+require "json"
+
+# Written by packaging/release.py from the archive of this release. Its address and digest are the
+# archive's own. The release checks this file and never installs it with Homebrew.
+class @CLASS@ < Formula
+  desc "@DESC@"
+  homepage "@HOMEPAGE@"
+  url "@URL@"
+  version "@VERSION@"
+  sha256 "@SHA256@"
+  license "@LICENSE@"
+
+  depends_on arch: :arm64
+  depends_on :macos
+  depends_on "node"
+  depends_on "python@3.12"
+
+  # The archive carries no link, so they are made here, the same ones as packaging/installer.py makes.
+  def install
+    libexec.install Dir["*"], ".venv"
+    JSON.parse((libexec/"workspaces.json").read).each do |name, place|
+      link = libexec/"node_modules"/name
+      link.dirname.mkpath
+      link.make_symlink "../../#{place}"
+    end
+    python = Formula["python@3.12"].opt_bin
+    (libexec/".venv/bin").mkpath
+    (libexec/".venv/bin/python").make_symlink python/"python3.12"
+    (libexec/".venv/bin/node").make_symlink Formula["node"].opt_bin/"node"
+    (libexec/".venv/pyvenv.cfg").write <<~TEXT
+      home = #{python}
+      include-system-site-packages = false
+      version = 3.12
+    TEXT
+    bin.write_exec_script libexec/"bin/@COMMAND@"
+  end
+
+  test do
+    assert_match "@COMMAND@", shell_output("#{bin}/@COMMAND@ --help")
+  end
+end

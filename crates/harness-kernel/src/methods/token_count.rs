@@ -194,8 +194,21 @@ pub fn weigh_request(context: &Context<'_>, params: &Value) -> Result<Value, Ker
         lease_epoch: lease.lease_epoch,
         provider_id: &ask.provider,
         model_id: Some(&ask.model_id),
+        // Which key it takes has no part in whether it is still unsent.
+        key: None,
     };
+    let whose = (lease.run_id.as_str(), lease.lease_epoch);
+    let flights = &context.app.flights;
+    let is_open = || Ok(is_unsent(&context.app.ledger, &sending)?);
+    if !flights.sent_by_run(whose, &ask.entry_id, &ask.provider, is_open)? {
+        return Ok(json!({ "is_weighed": false }));
+    }
+    if ask.refusal.is_some() {
+        flights.begun_by_run(whose, &ask.entry_id);
+    }
+    // A settlement that came after the first question has found nothing to take out.
     if !is_unsent(&context.app.ledger, &sending)? {
+        flights.settled(&ask.entry_id);
         return Ok(json!({ "is_weighed": false }));
     }
     let call = Call {

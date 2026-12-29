@@ -22,12 +22,32 @@ export const TOOL_FLAGS = {
     flag_id: "tools.shortlist",
     what: "With `tools.deferral`: shows the few tools whose words fit the task at once, so that the model need not search for them",
   },
+  long_commands: {
+    flag_id: "tools.long_commands",
+    what: "Lets a command that takes longer than its call waits go on in the background as a job, instead of ending it. What it prints and its errors stand together then",
+  },
 } as const;
 
 export type ToolFlag = keyof typeof TOOL_FLAGS;
 
+/**
+ * What in the profile of a model has to say yes before a switch counts for it. A switch that is not here works whatever a profile says.
+ * `toolSettings` goes by this list, and so does whoever tells the person which models a switch leaves out.
+ */
+export const ASKS_PROFILE: ReadonlyMap<string, "code_mode"> = new Map([
+  [TOOL_FLAGS.code_mode.flag_id, "code_mode"],
+]);
+
 /** The tools of the harness itself beyond the six (plan §7.2 "Deferred tools"). Each one is there only when its flag is on. */
 export const OWN_TOOL_FLAGS = {
+  ask: {
+    flag_id: "tools.ask",
+    what: "Gives the model the tool `ask`: it asks you a question with choices and waits for your answer, at most three times in a run. Only a run that you can answer has it",
+  },
+  steps: {
+    flag_id: "tools.steps",
+    what: "Gives the model the tool `steps`: it keeps the list of the steps of a longer task, at most 20, and you see how far each one is",
+  },
   recall: {
     flag_id: "tools.recall",
     what: "Gives the model the tool `recall`: it searches the notes of the project, and never a private one or one that waits for your yes",
@@ -48,6 +68,10 @@ export const OWN_TOOL_FLAGS = {
     flag_id: "browser.enabled",
     what: "Gives the model the tool `browser` while you sit at the terminal: it opens web pages without a window, reads them and keeps pictures. You are asked about each host. A plan, a helper and a run in the background never have it",
   },
+  web: {
+    flag_id: "tools.web",
+    what: "Gives the model the tool `web` while you sit at the terminal: it reads a web page as text, and searches with the service that you have written into `config/search.json`. You are asked about each host. A plan, a helper and a run in the background never have it",
+  },
   helper: {
     flag_id: "tools.helper",
     what: "Gives the model the tool `helper`: another agent reads the project and answers one question. It changes nothing, and the run that asks pays for it, at most a quarter of what it has left",
@@ -61,6 +85,8 @@ export interface ToolSettings {
   readonly deferral: boolean;
   /** The search of `tool_search` is asked once with the goal, and its first few are given before the first request. */
   readonly shortlist: boolean;
+  /** A command that takes longer than the call waits goes on as a job. */
+  readonly longCommands: boolean;
   /** Tools beside the six that the model gets at once. */
   readonly direct: readonly string[];
   /** Tools of the six that this model gets only when it asks for them. */
@@ -74,6 +100,7 @@ export const ALL_OFF: ToolSettings = {
   codeMode: false,
   deferral: false,
   shortlist: false,
+  longCommands: false,
   direct: [],
   deferred: [],
   outputBytes: 16_384,
@@ -94,12 +121,14 @@ export function toolSettings(
     if (row.value.kind !== "switch") {
       throw new ToolError("ERR_FLAG_VALUE", `the flag ${flag_id} must be on or off`, "none");
     }
-    return row.value.value;
+    const asked = ASKS_PROFILE.get(flag_id);
+    return row.value.value && (asked === undefined || (profile?.[asked] ?? true));
   };
   return {
-    codeMode: isOn("code_mode") && (profile?.code_mode ?? true),
+    codeMode: isOn("code_mode"),
     deferral: isOn("deferral"),
     shortlist: isOn("shortlist"),
+    longCommands: isOn("long_commands"),
     direct: profile?.direct_tools ?? [],
     deferred: (profile?.deferred_tools ?? []).filter(
       (name) => name !== TOOL_SEARCH && name !== CODE,

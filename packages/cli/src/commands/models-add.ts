@@ -3,6 +3,7 @@
  * the owner says into `config/models.json`. It asks nobody, sends nothing, and chooses no model.
  */
 import { BRAND } from "@harness/protocol";
+import { effortsIn } from "@harness/runtime";
 import { type Given, numberOf, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
@@ -14,7 +15,11 @@ import {
   isLoopback,
   isProviderId,
   isSecretName,
+  keysOf,
+  knowsNone,
+  levelsOf,
   looksLikeKey,
+  MODELS_FILE,
   type ModelSettings,
   type ModelsFile,
   type PriceSettings,
@@ -22,6 +27,7 @@ import {
 } from "../models/settings.ts";
 import { changeModels } from "../models/write.ts";
 import { count } from "../show/look.ts";
+import { howToSet, missingKeys } from "../work/provider.ts";
 
 const run = BRAND.command;
 const NAMES = KNOWN_PROVIDERS.map(({ id }) => id).join(", ");
@@ -33,6 +39,8 @@ export const modelsAdd: Command = {
     price: { type: "string" },
     window: { type: "string" },
     answer: { type: "string" },
+    picture: { type: "string" },
+    efforts: { type: "string" },
     address: { type: "string" },
     form: { type: "string" },
     key: { type: "string" },
@@ -46,9 +54,15 @@ export const modelsAdd: Command = {
                          it, because no limit of money could hold without it. When there is no cheaper price for the cache, write IN twice
   --window TOKENS        how much it can read at once. Without it: 32768
   --answer TOKENS        the longest answer. Without it: 4096
+  --picture TOKENS       the most that one picture costs with it, as its provider says. Without it the model gets no pictures
+  --efforts LEVELS       the levels of effort that it takes, as its provider names them: low,medium,high or more of xhigh and max. Then
+                         run --effort LEVEL works with it. In the forms of openai and responses also none, which some of its models need
+                         for tools
   --address URL          of a server that has no name here: all that stands before /chat/completions, so mostly up to /v1. In the form of
                          anthropic all that stands before /v1/messages
-  --form FORM            openai or anthropic: the form in which that server speaks. Without it: openai
+  --form FORM            openai, responses or anthropic: the form in which that server speaks. Without it: openai. responses is the
+                         second form of OpenAI, /v1/responses: some of its models, such as GPT-6 Astra, take tools only there, so write it when a
+                         model of OpenAI does not answer tools. It is a provider of its own: set up under openai, it takes another name
   --key NAME             the name of its key, which you store with: ${run} key set NAME. Never the key itself
 
 Nothing may cost money until you allow it in config/limits.json of the app folder, for example {"day":{"max_cost_usd":5}}.
@@ -63,11 +77,12 @@ async function add({ given, output, kernel }: Invocation): Promise<ExitCode> {
   const provider = settings.providers.find((one) => one.id === id);
   const model = provider?.models.find((one) => one.id === modelId);
   if (provider === undefined || model === undefined) throw new TypeError(`${name} was not written`);
-  const { secret } = provider;
+  const keys = keysOf(provider);
   const isHere = isLoopback(new URL(provider.base_url));
   const system = await kernel.system();
-  const hasKey =
-    secret === null || (await system.call("trust.secret_status", { name: secret })).is_set;
+  const missing = await missingKeys(provider, system);
+  // One key is enough for a run.
+  const hasKey = missing.length === 0 || missing.length < keys.length;
   const { refusal } = await system.call("guards.owner_budget", {
     provider_id: id,
     tokens_high: 0,
@@ -82,7 +97,11 @@ async function add({ given, output, kernel }: Invocation): Promise<ExitCode> {
         : [
             `  It is not on this computer: what a run with it reads is sent to ${new URL(provider.base_url).host}`,
           ]),
-      ...(hasKey ? [] : [`  Its key is not stored yet: ${run} key set ${secret}`]),
+      ...(missing.length === 0
+        ? []
+        : [
+            `  ${keys.length === 1 ? "Its key is" : `Of its ${keys.length} keys ${missing.length} ${missing.length === 1 ? "is" : "are"}`} not stored yet: ${howToSet(missing)}`,
+          ]),
       ...(limit === null
         ? []
         : [
@@ -110,6 +129,16 @@ const priceOf = (price: PriceSettings | null): string =>
     ? "no price"
     : `$${price.input_per_mtok} in, $${price.cached_input_per_mtok} cached, $${price.output_per_mtok} out for a million tokens`;
 
+function effortsGiven(given: Given, { dialect }: ProviderSettings): ModelSettings["efforts"] {
+  const typed = textOf(given, "efforts");
+  if (typed === undefined) return null;
+  const found = effortsIn(typed.split(","), knowsNone(dialect));
+  if (found !== null) return found;
+  throw new UsageError(
+    `--efforts is a list of ${levelsOf(dialect)}, each once and with commas between, like low,medium,high`,
+  );
+}
+
 function withModel(before: ModelsFile, id: string, modelId: string, given: Given): ModelsFile {
   const there = before.providers.find((one) => one.id === id);
   const known = KNOWN_PROVIDERS.find((one) => one.id === id);
@@ -119,6 +148,8 @@ function withModel(before: ModelsFile, id: string, modelId: string, given: Given
     id: modelId,
     context_window: tokensIn(given, "window") ?? old?.context_window ?? null,
     max_output_tokens: tokensIn(given, "answer") ?? old?.max_output_tokens ?? null,
+    most_tokens_per_picture: tokensIn(given, "picture") ?? old?.most_tokens_per_picture ?? null,
+    efforts: effortsGiven(given, provider) ?? old?.efforts ?? null,
     price: priceIn(given) ?? old?.price ?? null,
   };
   if (model.price === null && !isLoopback(new URL(provider.base_url)))
@@ -163,10 +194,21 @@ function providerFrom(
       throw new UsageError(
         `${id} is ${place.base_url}. A server at another address needs another name`,
       );
-    if (form !== undefined && form !== place.dialect)
-      throw new UsageError(`${id} speaks the form of ${place.dialect}`);
     const { base_url, dialect, secret } = place;
-    return { id, dialect, base_url, secret: key ?? secret, models: there?.models ?? [] };
+    const asked = form === undefined ? dialect : formIn(form);
+    // The second form of OpenAI is offered for a name that is not set up yet. Under a name that speaks another form it would be
+    // one provider with two addresses, so it is refused.
+    const mayTake =
+      there === undefined && known?.responses === true && asked === "openai-responses";
+    if (asked !== dialect && !mayTake) throw formClash(id, place, asked, known);
+    const kept = { id, dialect: asked, base_url, models: there?.models ?? [] };
+    if (there?.keys === undefined) return { ...kept, secret: key ?? secret };
+    // One name in the place of a list would throw the others away, and nobody has said that.
+    if (key !== undefined)
+      throw new UsageError(
+        `${id} has several keys (${there.keys.join(", ")}). Change the list "keys" in ${MODELS_FILE} by hand`,
+      );
+    return { ...kept, secret, keys: there.keys };
   }
   if (address === undefined)
     throw new UsageError(`"${id}" is none of ${NAMES}, so say where it is: --address URL`);
@@ -179,9 +221,33 @@ function providerFrom(
   };
 }
 
+/** What `--form` names. `responses` is the second form of OpenAI. */
+const FORMS: ReadonlyMap<string, Dialect> = new Map([
+  ["openai", "openai"],
+  ["responses", "openai-responses"],
+  ["anthropic", "anthropic"],
+]);
+
 function formIn(form = "openai"): Dialect {
-  if (form === "openai" || form === "anthropic") return form;
-  throw new UsageError(`--form is openai or anthropic, not "${form}"`);
+  const dialect = FORMS.get(form);
+  if (dialect !== undefined) return dialect;
+  throw new UsageError(`--form is openai, responses or anthropic, not "${form}"`);
+}
+
+/** The refusal of a form that a name does not speak. OpenAI's second form is named with a name of its own, which is said here. */
+function formClash(
+  id: string,
+  place: Pick<ProviderSettings, "dialect" | "secret">,
+  asked: Dialect,
+  known: KnownProvider | undefined,
+): UsageError {
+  const why = `${id} speaks the form of ${place.dialect}`;
+  if (known?.responses !== true || asked === "anthropic") return new UsageError(why);
+  const [name, form] =
+    asked === "openai-responses" ? [`${id}-responses`, "responses"] : [`${id}-chat`, "openai"];
+  return new UsageError(
+    `${why}. Its other form is a provider of its own, so it takes another name: models add ${name} MODEL --address ${known.base_url} --form ${form} --key ${place.secret ?? known.secret}`,
+  );
 }
 
 function tokensIn(given: Given, name: string): number | undefined {

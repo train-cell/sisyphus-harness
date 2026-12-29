@@ -1,6 +1,10 @@
 /** The kit that says whether a server speaks the form (plan H8, §16.4), against each kind of server that the plan names and against broken ones. */
 import { afterEach, describe, expect, it } from "vitest";
-import { anthropicCompatible, openAiCompatible } from "../../src/providers/adapter.ts";
+import {
+  anthropicCompatible,
+  openAiCompatible,
+  openAiResponses,
+} from "../../src/providers/adapter.ts";
 import {
   CONFORMANCE_CHECKS,
   type ConformanceFinding,
@@ -96,6 +100,18 @@ describe("a server that does it wrong", () => {
     const endless = await played(ollama, { end: "never" });
     expect(bad(await findings(adapterTo(ollama, endless)))).toEqual([["pieces", "fault"]]);
     expect(endless.bodies).toHaveLength(1);
+  });
+
+  it("is believed about how much this model reads, and not about another one or a size that cannot be", async () => {
+    const windowIn = async (faults: Faults) => {
+      const found = await findings(adapterTo(ollama, await played(ollama, faults)));
+      return found.find(({ check }) => check === "list")?.contextWindow;
+    };
+    expect(await windowIn({ window: 8192, windowOfOther: 262_144 })).toBe(8192);
+    expect(await windowIn({ windowOfOther: 262_144 })).toBeUndefined();
+    expect(await windowIn({ window: 100_000_000 })).toBe(100_000_000);
+    for (const window of [100_000_001, 0, -1, 1.5])
+      expect([window, await windowIn({ window })]).toEqual([window, undefined]);
   });
 
   it("shows nothing while it writes when an answer comes at once", async () => {
@@ -249,6 +265,19 @@ it("asks a slow computer for no more than it needs", async () => {
   expect(most.filter((limit) => limit > 16)).toHaveLength(5);
 });
 
+it("asks a model that takes levels with the least of them, as a run asks", async () => {
+  const server = await played(ollama);
+  const leveled = { ...model, efforts: ["low", "high", "max"] as const };
+  const found: string[] = [];
+  const signal = new AbortController().signal;
+  for await (const one of conformanceOf(adapterTo(ollama, server), leveled, signal))
+    found.push(one.check);
+  expect(found.length).toBeGreaterThan(0);
+  const sent = server.bodies.map(({ reasoning_effort }) => reasoning_effort);
+  expect(sent.length).toBeGreaterThan(0);
+  expect(new Set(sent)).toEqual(new Set(["low"]));
+});
+
 it("asks a server with the form of Anthropic the same", async () => {
   const cache = { cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
   const usage = { input_tokens: 9, output_tokens: 1, ...cache };
@@ -276,4 +305,31 @@ it("ends when the person stops it", async () => {
   await asking.next();
   stop.abort(new Error("enough"));
   await expect(asking.next()).rejects.toThrow("enough");
+});
+
+// A server that knows only the chat form does not know `/responses` either, and answers it with one of these. The check says the way out:
+// the form of chat completions, which the person sets up with a flag of the command line.
+it.each([404, 405, 501])(
+  "says the way out when the address of the second form answers %s",
+  async (status) => {
+    const refusal = { error: { message: "no such route" } };
+    const headers = { "content-type": "application/json" };
+    const server = await rawServer({ status, headers, body: JSON.stringify(refusal) });
+    const found = await findings(
+      openAiResponses({ id: "near", baseUrl: `${server.url}/v1`, models }),
+    );
+    const pieces = found.find(({ check }) => check === "pieces");
+    expect(pieces?.outcome).toBe("fault");
+    expect(pieces?.detail).toContain("--form openai");
+    expect(server.seen.map(({ url }) => url)).toContain("/v1/responses");
+  },
+);
+
+it("does not say the way out to a server of the chat form, which has no /responses to refuse", async () => {
+  const headers = { "content-type": "application/json" };
+  const server = await rawServer({ status: 404, headers, body: "{}" });
+  const found = await findings(
+    openAiCompatible({ id: "near", baseUrl: `${server.url}/v1`, models }),
+  );
+  expect(JSON.stringify(found)).not.toContain("--form openai");
 });

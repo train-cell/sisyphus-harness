@@ -89,7 +89,10 @@ describe("the guide of the gateways", () => {
     );
     expect(lines.length).toBeGreaterThan(5);
     for (const line of lines) {
-      const [, ...words] = line.split(" ");
+      // As a shell does it: what stands between quotes is one word.
+      const [, ...words] = [...line.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map(
+        ([, double, single, bare]) => double ?? single ?? bare ?? "",
+      );
       const known = commandIn(words, COMMANDS);
       if (known === null) throw new Error(`no such command: ${line}`);
       expect(() => readArguments(known.command, known.rest), line).not.toThrow();

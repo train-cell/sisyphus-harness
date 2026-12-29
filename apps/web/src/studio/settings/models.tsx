@@ -4,7 +4,7 @@
  * and its age; a model without one says "not measured yet", and the page names the command that measures it.
  */
 
-import type { ModelsView, ProviderView } from "@harness/bff/wire";
+import type { KeyView, ModelsView, ProviderView } from "@harness/bff/wire";
 import type { ContractTypes } from "@harness/protocol";
 import { useEffect, useState } from "react";
 import { type Sent, useChange } from "../../api/change.ts";
@@ -17,9 +17,9 @@ import { Choice, TextField } from "../../ui/fields.tsx";
 import { useFormat } from "../../ui/format.ts";
 import { Empty, Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
-import { Button, CommandLine, Notice } from "../../ui/parts.tsx";
+import { Button, CommandLine, LinkButton, Notice } from "../../ui/parts.tsx";
 import { Table } from "../../ui/table.tsx";
-import { exposedName } from "../../ui/text.ts";
+import { exposedName, plain } from "../../ui/text.ts";
 import { useEveryPage } from "./every-page.ts";
 import { useSettingsWords } from "./words.ts";
 
@@ -28,7 +28,7 @@ interface Written {
   readonly default: string;
   readonly providers: readonly {
     readonly id: string;
-    readonly dialect: "openai" | "anthropic";
+    readonly dialect: "openai" | "openai-responses" | "anthropic";
     readonly base_url: string;
     readonly secret: string | null;
     readonly models: readonly {
@@ -53,6 +53,7 @@ export default function ModelsAndKeys(_: PageProps) {
           view.providers.length === 0 ? (
             <Empty sign="dot" title={words.models.noProviders}>
               <p>{words.models.noProvidersAbout}</p>
+              <LinkButton to="/learn/first">{words.models.search}</LinkButton>
             </Empty>
           ) : (
             <div className="space-y-6">
@@ -65,7 +66,7 @@ export default function ModelsAndKeys(_: PageProps) {
               <Part title={words.models.keys}>
                 <div className="space-y-6">
                   {view.providers.map((provider) => (
-                    <KeyOf key={provider.id} provider={provider} />
+                    <KeysOf key={provider.id} provider={provider} />
                   ))}
                 </div>
               </Part>
@@ -120,7 +121,12 @@ function Models({ view }: { view: ModelsView }) {
         columns={[
           {
             name: words.models.model,
-            show: (row) => <code className="break-all">{exposedName(row.model.id)}</code>,
+            show: (row) => (
+              <div className="min-w-40">
+                <code className="break-all">{exposedName(row.model.id)}</code>
+                <SecondNames names={namesOf(view, `${row.provider.id}/${row.model.id}`)} />
+              </div>
+            ),
           },
           { name: words.models.provider, show: (row) => exposedName(row.provider.id) },
           {
@@ -138,6 +144,19 @@ function Models({ view }: { view: ModelsView }) {
               row.model.max_output_tokens === null
                 ? words.common.notSet
                 : format.number(row.model.max_output_tokens),
+          },
+          {
+            name: words.models.picture,
+            isNumber: true,
+            show: (row) =>
+              row.model.most_tokens_per_picture === null
+                ? words.models.noPictures
+                : format.number(row.model.most_tokens_per_picture),
+          },
+          {
+            name: words.models.efforts,
+            // The words are those of the command line and of the provider.
+            show: (row) => row.model.efforts?.join(", ") ?? words.models.noEffort,
           },
           {
             name: words.models.priced,
@@ -159,8 +178,38 @@ function Models({ view }: { view: ModelsView }) {
         ]}
       />
       <Notice tone="quiet" sign="dot" title={words.models.profileNote} />
-      <CommandLine>{`${command} bench model <model>`}</CommandLine>
+      <CommandLine>{`${command} bench model ${view.default ?? "PROVIDER/MODEL"}`}</CommandLine>
+      {view.aliases_problem !== null && (
+        <Notice tone="warn" sign="warn" title={words.models.namesBroken}>
+          <p>{plain(view.aliases_problem)}</p>
+        </Notice>
+      )}
+      {view.aliases
+        .filter(({ is_gone }) => is_gone)
+        .map(({ name, model }) => (
+          <Notice
+            key={name}
+            tone="warn"
+            sign="ask"
+            title={words.models.nameWaits(exposedName(name), exposedName(model))}
+          />
+        ))}
+      <p>{words.models.namesAbout}</p>
+      <CommandLine>{`${command} models alias <name> <provider/model>`}</CommandLine>
     </div>
+  );
+}
+
+const namesOf = ({ aliases }: ModelsView, model: string): readonly string[] =>
+  aliases.filter((one) => one.model === model).map(({ name }) => name);
+
+function SecondNames({ names }: { names: readonly string[] }) {
+  const words = useSettingsWords();
+  if (names.length === 0) return null;
+  return (
+    <span className="block text-sm text-secondary">
+      {words.models.alsoCalled(names.map(exposedName).join(", "))}
+    </span>
   );
 }
 
@@ -227,9 +276,43 @@ function DefaultChoice({ view }: { view: ModelsView }) {
   );
 }
 
-/** One key of a provider. The value is written and cleared at once; the page keeps no copy of it. */
-function KeyOf({ provider }: { provider: ProviderView }) {
+/** The keys of a provider in the order in which they are used. */
+function KeysOf({ provider }: { provider: ProviderView }) {
   const words = useSettingsWords();
+  if (provider.key === null) {
+    return (
+      <p className="text-secondary">
+        {exposedName(provider.id)}: {words.models.noKeyName}
+      </p>
+    );
+  }
+  const isOne = provider.more_keys.length === 0;
+  return (
+    <div className="space-y-6">
+      {!isOne && (
+        <p className="text-secondary">
+          {words.models.severalKeys(exposedName(provider.id), provider.more_keys.length + 1)}
+        </p>
+      )}
+      {[provider.key, ...provider.more_keys].map((one) => (
+        <KeyOf key={one.name} providerId={provider.id} stored={one} isOne={isOne} />
+      ))}
+    </div>
+  );
+}
+
+/** One key. The value is written and cleared at once; the page keeps no copy of it. */
+function KeyOf({
+  providerId,
+  stored,
+  isOne,
+}: {
+  providerId: string;
+  stored: KeyView;
+  isOne: boolean;
+}) {
+  const words = useSettingsWords();
+  const { name } = stored;
   const [value, setValue] = useState("");
   const write = useChange<{ name: string; value: string }, unknown>({
     method: "POST",
@@ -239,22 +322,15 @@ function KeyOf({ provider }: { provider: ProviderView }) {
   });
   const drop = useChange<Record<string, never>, unknown>({
     method: "DELETE",
-    path: `/secrets/${encodeURIComponent(provider.key?.name ?? "")}`,
+    path: `/secrets/${encodeURIComponent(name)}`,
     touches: ["/providers"],
   });
-  if (provider.key === null) {
-    return (
-      <p className="text-secondary">
-        {exposedName(provider.id)}: {words.models.noKeyName}
-      </p>
-    );
-  }
-  const name = provider.key.name;
+  const label = `${exposedName(providerId)} · ${exposedName(name)}`;
   return (
-    <div className="space-y-3">
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset brings a frame and a legend of its own
+    <div role="group" aria-label={label} className="space-y-3">
       <p className="font-semibold">
-        {exposedName(provider.id)} · {exposedName(name)}:{" "}
-        {provider.key.is_set ? words.models.keySet : words.models.keyUnset}
+        {label}: {stored.is_set ? words.models.keySet : words.models.keyUnset}
       </p>
       <TextField
         label={words.models.keyValue}
@@ -271,12 +347,12 @@ function KeyOf({ provider }: { provider: ProviderView }) {
         {words.models.keyWrite}
       </Button>
       <Outcome state={write.state} done={words.models.keyWritten} />
-      {provider.key.is_set && (
+      {stored.is_set && (
         <ConsequenceButton
           change={drop}
           body={{}}
           title={words.models.keyRemove}
-          about={words.models.keyRemoveAbout}
+          about={isOne ? words.models.keyRemoveAbout : words.models.keyRemoveOne}
           yes={words.models.keyRemove}
         >
           {words.models.keyRemove}

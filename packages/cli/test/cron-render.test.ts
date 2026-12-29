@@ -19,6 +19,7 @@ const job = (job_id: string, name: string, extra: Partial<JobLine> = {}): JobLin
   schedule: "every day at 09:00",
   state: "active",
   next: "2026-12-27 09:00",
+  is_over: false,
   notes: [],
   problem: null,
   ...extra,
@@ -34,6 +35,22 @@ describe("the line of a job, from a name that somebody else wrote", () => {
     const name = (head ?? "").split("  ").at(-1) ?? "";
     expect([...name].length).toBeLessThanOrEqual(80);
     expect(name.endsWith("…")).toBe(true);
+  });
+});
+
+describe("a moment that nobody began", () => {
+  const waiting = (minutes: number) =>
+    job("job-1", "Νερό", {
+      job: {
+        next_run_utc: new Date(Date.now() - minutes * 60_000).toISOString(),
+      } as JobLine["job"],
+    });
+
+  it("is told as over in both languages, and one that is still to come is not", () => {
+    expect(jobLineText(waiting(20), en)).toContain("This moment is over");
+    expect(jobLineText(waiting(20), el)).toContain("Αυτή η στιγμή πέρασε");
+    expect(jobLineText(waiting(0), en)).not.toContain("This moment is over");
+    expect(jobLineText(waiting(-20), en)).not.toContain("This moment is over");
   });
 });
 

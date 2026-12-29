@@ -1,18 +1,33 @@
 //! Secrets go in and never come out (Appendix B, "Secrets"). A caller can store one, delete it and ask whether it is there.
-//! Only the broker uses it, for a request that it has checked, and `webhook` to say whether a signature fits.
+//! Only the broker uses it, for a request that it has checked, `proxy` for the way through the network of a company, `sandbox::outside` for a
+//! program to which the owner gives it, and `webhook` to say whether a signature fits.
 
 pub mod broker;
 #[cfg(unix)]
+mod command;
+#[cfg(unix)]
 mod git;
+#[cfg(unix)]
+mod leads;
+#[cfg(debug_assertions)]
+mod memory;
+mod proxy;
 mod store;
 #[cfg(unix)]
 mod vault;
 mod webhook;
 
 #[cfg(unix)]
+pub use command::{Fetched, KeyCommand};
+#[cfg(unix)]
 pub use git::of_git;
+#[cfg(unix)]
+pub(crate) use leads::leads_into;
+#[cfg(debug_assertions)]
+pub use memory::MemoryStore;
+pub use proxy::proxy_password;
 pub(crate) use store::needed;
-pub use store::{Inside, MemoryStore, OsStore, SecretStatus, SecretStore, redactor, redactor_with};
+pub use store::{Inside, OsStore, SecretStatus, SecretStore, redactor, redactor_with};
 #[cfg(unix)]
 pub use vault::{Cost, VaultStore};
 pub use webhook::{SignedWebhook, verify_webhook};
@@ -53,11 +68,6 @@ impl Secret {
                 "a secret is one line of 8 characters or more, without spaces around it",
             ))
         }
-    }
-
-    /// The same secret once more, for the broker. It is cleared by itself.
-    fn again(&self) -> Self {
-        Self(self.0.clone())
     }
 
     /// The bytes, for this crate only.

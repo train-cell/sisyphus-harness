@@ -3,7 +3,16 @@
  */
 import type { Language } from "./lesson.ts";
 import * as lexicon from "./lexicon.ts";
-import { hasPhrase, is, isMark, joined, phraseAt, type Wish, wishesIn } from "./wishes.ts";
+import {
+  commentLanguageIn,
+  hasPhrase,
+  is,
+  isMark,
+  joined,
+  phraseAt,
+  type Wish,
+  wishesIn,
+} from "./wishes.ts";
 import { endsOf, isGreek, isTyped, type Sentence, sentencesOf, type Word } from "./words.ts";
 
 /** What a message says to the harness, apart from what it asks for. */
@@ -34,6 +43,7 @@ export function read(message: string): Reading {
   const signals = new Set<Signal>();
   const wishes: Wish[] = [];
   let when: string | null = null;
+  let isAboutComments = false;
   const text = endsOf(message.normalize("NFC"));
   for (const sentence of isTyped(message) ? ownIn(sentencesOf(text)) : []) {
     if (sentence.words.length > MAX_SENTENCE_WORDS || isAboutText(sentence.words)) continue;
@@ -44,7 +54,12 @@ export function read(message: string): Reading {
     if (kept.some((word) => is(word, lexicon.ELSEWHERE))) continue;
     const scoped = cutWhen(kept, text);
     when ??= asks ? null : scoped.when;
-    const found = wishesIn(scoped.words).filter((wish) => !isSubject(wish, kept));
+    // `The comments are bad. In Greek, please.` is no word about the answers.
+    const isBare = isAboutComments && !kept.some((word) => is(word, lexicon.ANSWER));
+    const found = wishesIn(scoped.words).filter(
+      (wish) => !isSubject(wish, kept) && !(wish.kind === "language" && isBare),
+    );
+    isAboutComments ||= kept.some((word) => is(word, lexicon.COMMENTS));
     if (!asks) wishes.push(...found);
     else if (kept.some((word) => is(word, lexicon.WHY)) && (found.length > 0 || isShort(kept))) {
       signals.add("why");
@@ -73,7 +88,7 @@ function ownIn(sentences: readonly Sentence[]): Sentence[] {
 
 /** `Show me how it goes with pnpm instead of npm`: a contrast of names is what the text is about. */
 function isSubject(wish: Wish, words: readonly Word[]): boolean {
-  if (wish.kind === "language" || wish.kind === "at_most") return false;
+  if (["language", "comments", "at_most"].includes(wish.kind)) return false;
   const first = words.find((word) => !isMark(word) && !is(word, lexicon.POLITE) && !is(word, NOW));
   return is(first, lexicon.SHOWS) && !words.some((word) => is(word, lexicon.AGAIN));
 }
@@ -82,7 +97,9 @@ const NOW = new lexicon.WordList("now then next τωρα μετα");
 /** `Add a note that nobody should use npm`: the wish is a part of the text, and not a word to the harness. */
 function isAboutText(words: readonly Word[]): boolean {
   const real = words.filter((word) => !isMark(word));
-  return is(real[0], lexicon.PUTS) && real.some((word) => is(word, lexicon.TEXTS));
+  if (!is(real[0], lexicon.PUTS) || !real.some((word) => is(word, lexicon.TEXTS))) return false;
+  // `Write the comments in Greek` says how, and not what.
+  return commentLanguageIn(words) === null;
 }
 
 /** `Why axios?` */

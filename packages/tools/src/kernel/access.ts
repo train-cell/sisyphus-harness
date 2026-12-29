@@ -4,11 +4,18 @@
  * runs must not keep anybody from stopping it.
  */
 import { randomUUID } from "node:crypto";
+import { isAbsolute } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
-import { KernelClient, KernelError, type MethodResults } from "@harness/protocol";
-import type { RunGrant } from "@harness/runtime";
+import {
+  KernelClient,
+  KernelError,
+  type MethodParams,
+  type MethodResults,
+} from "@harness/protocol";
+import { isCommandRun, type NamedFiles, type RunGrant } from "@harness/runtime";
 import { codeOf, messageOf, ToolError } from "../errors.ts";
 import type { PermissionAnswer } from "../run/approver.ts";
+import { digestsOf, type FilesYes } from "../run/file-asks.ts";
 import { type ActionRequest, COMMANDS } from "../tool.ts";
 
 export type CommandEnd = MethodResults["trust.run_sandboxed"];
@@ -29,23 +36,32 @@ export interface Blob {
 export interface KernelAccess {
   /** What the rules of now say. Nothing is remembered. */
   check(request: ActionRequest, signal: AbortSignal): Promise<PermissionAnswer>;
+  /** The files of the project that a command names, as far as they are there now. None for a command that only reads or that the rules refuse. */
+  named(request: ActionRequest, signal: AbortSignal): Promise<NamedFiles>;
   /**
    * Runs a command in the sandbox, or in a place of the owner when it asks for one, and waits for its end, also after the
    * signal: then the command is stopped first. An error says whether something may have happened.
    */
   command(ask: CommandAsk, signal: AbortSignal): Promise<CommandEnd>;
+  /**
+   * Uses the yes of a person to files, right before the tool acts. The kernel looks at the files again: when one of them is not what the person has
+   * seen, the yes is worth nothing, and this throws.
+   */
+  useFiles(yes: FilesYes): Promise<void>;
   /** A piece of stored content of this project. */
   blob(sha256: string, offset: number, length: number): Promise<Blob>;
   /** The run as the record has it, for the model. */
   status(): Promise<RunStatus>;
   /** Starts a command that goes on after its turn. The answer is the job as it is at its start. */
   job(ask: CommandAsk, signal: AbortSignal): Promise<JobRecord>;
-  /** The jobs of the session of this run, newest first. */
+  /** The jobs of the session of this run, newest first, without the commands that the person has run by themselves. */
   jobs(): Promise<JobRecord[]>;
   /** A part of the output of a job of this session, from `offset`, with the job as it is now. */
   jobRead(jobId: string, offset: number, limit: number): Promise<JobOutput>;
   /** Asks a job of this session to end. False when it has ended already. */
   jobStop(jobId: string): Promise<boolean>;
+  /** Whoever waited for this job knows how it has ended, so the message about it goes away unread. */
+  jobTold(jobId: string): Promise<void>;
 }
 
 export type RunStatus = {
@@ -69,8 +85,12 @@ const AFTER_WALL_MS = 60_000;
 /** The same for a place of the owner: Docker or another computer has its own time to answer, before the command and after it. */
 const AFTER_PLACE_MS = 150_000;
 const STOP_AGAIN_MS = 200;
+/** What the kernel says of a command with more names than it looks at (`crates/harness-kernel/src/named_files.rs`). */
+const TOO_MANY = /^\d+ more names were not looked at/;
 /** The most jobs that the model sees in one list. */
 const MOST_JOBS = 50;
+/** The most messages that wait for one session, as `packages/runtime/src/interaction/messages.ts` reads them. */
+const MOST_WAITING = 1_000;
 
 export class KernelTools implements KernelAccess {
   readonly #run: RunGrant["run"];
@@ -107,12 +127,31 @@ export class KernelTools implements KernelAccess {
     this.#commands.close();
   }
 
-  async check(request: ActionRequest, signal: AbortSignal): Promise<PermissionAnswer> {
+  check(request: ActionRequest, signal: AbortSignal): Promise<PermissionAnswer> {
+    return this.#check({ request }, signal);
+  }
+
+  async named(request: ActionRequest, signal: AbortSignal): Promise<NamedFiles> {
+    const { files = [], only_reads } = await this.#check({ request, files: true }, signal);
+    // It changes none of them. What becomes of them meanwhile is the work of somebody else, such as a server with its log.
+    if (only_reads === true) return { paths: [], isAll: true };
+    const names = files.map(({ name }) => name);
+    return {
+      // Under the empty name stands what the kernel could not look at. A whole path is a file in the folder for results, which is not the project.
+      paths: names.filter((name) => name !== "" && !isAbsolute(name)),
+      isAll: !files.some(({ name, content }) => name === "" && TOO_MANY.test(content)),
+    };
+  }
+
+  async #check(
+    question: Omit<MethodParams["trust.check_permission"], "run_id">,
+    signal: AbortSignal,
+  ): Promise<PermissionAnswer> {
     const { run_id } = this.#run;
     try {
       return await this.#questions.call(
         "trust.check_permission",
-        { run_id, request },
+        { run_id, ...question },
         { deadlineMs: this.#deadlineMs, signal },
       );
     } catch (error) {
@@ -155,8 +194,16 @@ export class KernelTools implements KernelAccess {
   }
 
   async jobs(): Promise<JobRecord[]> {
-    const { session_id } = this.#run;
-    return this.#questions.call("jobs.list", { session_id, limit: MOST_JOBS });
+    const { session_id, run_id } = this.#run;
+    const listed = await this.#questions.call("jobs.list", { session_id, limit: MOST_JOBS });
+    const ofPerson = new Set<string>();
+    for (const other of new Set(listed.map((job) => job.run_id))) {
+      if (other === run_id) continue;
+      const { contract } = await this.#questions.call("run.get", { run_id: other });
+      if (isCommandRun(contract)) ofPerson.add(other);
+    }
+    // What the person wants a model to know of these stands in the conversation, and `!!` is there to keep one from it.
+    return listed.filter((job) => !ofPerson.has(job.run_id));
   }
 
   async jobRead(jobId: string, offset: number, limit: number): Promise<JobOutput> {
@@ -177,6 +224,19 @@ export class KernelTools implements KernelAccess {
       );
     }
     return (await this.#questions.call("jobs.stop", { job_id: jobId })).stopped;
+  }
+
+  async jobTold(jobId: string): Promise<void> {
+    const target = `session/${this.#run.session_id}`;
+    const waiting = await this.#questions.call("ledger.outbox_pending", {
+      target,
+      limit: MOST_WAITING,
+    });
+    for (const { outbox_id, payload } of waiting) {
+      const { kind, job_id } = payload as { readonly kind?: unknown; readonly job_id?: unknown };
+      if (kind !== "job" || job_id !== jobId) continue;
+      await this.#questions.call("ledger.outbox_ack", { outbox_id });
+    }
   }
 
   #ofThisSession(job: JobRecord): void {
@@ -270,6 +330,24 @@ export class KernelTools implements KernelAccess {
     } catch {
       // intentionally ignored: not knowing is an answer here, and it counts as the worse one
       return null;
+    }
+  }
+
+  async useFiles({ request, change, approvalId }: FilesYes): Promise<void> {
+    const { run_id, lease_epoch } = this.#run;
+    try {
+      await this.#questions.call(
+        "trust.approval_use",
+        {
+          ...{ command_id: randomUUID(), run_id, lease_epoch, request, approval_id: approvalId },
+          ...(change === undefined ? {} : { change: digestsOf(change) }),
+        },
+        { deadlineMs: this.#deadlineMs },
+      );
+    } catch (error) {
+      // The tool has not begun, whatever became of the yes.
+      const text = `${messageOf(error)}. Nothing was done.`;
+      throw new ToolError(codeOf(error, "ERR_TOOL_FAILED"), text, "none");
     }
   }
 

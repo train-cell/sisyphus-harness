@@ -5,7 +5,7 @@
 import type { ContractTypes } from "@harness/protocol";
 import type { Price } from "./types.ts";
 
-export type UsageDialect = "openai" | "anthropic";
+export type UsageDialect = "openai" | "openai-responses" | "anthropic";
 type Usage = ContractTypes["Usage"];
 
 export interface Counts {
@@ -57,6 +57,18 @@ export function openaiCounts(raw: unknown): Counts | null {
     output,
     reasoning: count(fields(usage.completion_tokens_details).reasoning_tokens),
   };
+}
+
+/** At `/v1/responses` OpenAI counts the same things under other names. */
+export function responsesCounts(raw: unknown): Counts | null {
+  const usage = fields(raw);
+  return openaiCounts({
+    prompt_tokens: usage.input_tokens,
+    prompt_tokens_details: usage.input_tokens_details,
+    completion_tokens: usage.output_tokens,
+    completion_tokens_details: usage.output_tokens_details,
+    total_tokens: usage.total_tokens,
+  });
 }
 
 /** Anthropic counts cache reads and cache writes beside `input_tokens`. Later reports replace earlier numbers. */

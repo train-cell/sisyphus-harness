@@ -4,7 +4,8 @@
  */
 import { isSecretName, type ServerSettings, settingsFrom } from "@harness/mcp";
 import { hasGap, looksRandom, withoutCredentials } from "./credentials.ts";
-import type { Source } from "./source.ts";
+import type { ProjectSetup } from "./project.ts";
+import type { Note, Source } from "./source.ts";
 
 export interface FoundServer {
   readonly settings: ServerSettings;
@@ -22,10 +23,35 @@ export const SERVER_FILES: readonly (readonly [string, string])[] = [
 ];
 type Members = { readonly [name: string]: unknown };
 
+/** What a reader has to know of the files with servers alone: which one is left out, and why. No value of a credential is among it. */
+export const serverNotes = (notes: readonly Note[], files: readonly string[]): readonly Note[] =>
+  notes.filter(({ path }) => files.some((file) => path === file || path.startsWith(`${file} (`)));
+
+/**
+ * The servers of a run. One of the person hides a server of the project with the same name, also when theirs cannot be read: its rules and its yes were
+ * said about their server, and the kernel finds its name in their file. One that they have switched off hides nobody.
+ */
+export function serversTogether(
+  own: Pick<ProjectSetup, "servers" | "unread">,
+  project: Pick<ProjectSetup, "servers">,
+): readonly FoundServer[] {
+  const mine = new Set([
+    ...own.servers.map(({ settings }) => settings.name),
+    ...(own.unread ?? []),
+  ]);
+  return [...own.servers, ...project.servers.filter(({ settings }) => !mine.has(settings.name))];
+}
+
+/**
+ * `isOwn`: the file is the one of the person in the app folder. Only there a server can name one of their stored keys. `unread` gets the names of those
+ * that are left out for what stands in their entry.
+ */
 export async function serversOf(
   source: Source,
   files: readonly (readonly [string, string])[] = SERVER_FILES,
   variables: Readonly<Record<string, string>> = {},
+  isOwn = false,
+  unread: string[] = [],
 ): Promise<FoundServer[]> {
   const found = new Map<string, FoundServer>();
   for (const [path, member] of files) {
@@ -37,8 +63,13 @@ export async function serversOf(
       continue;
     }
     for (const [name, entry] of Object.entries(entries)) {
-      const server = serverFrom(source, path, name, entry, variables);
-      if (server === null) continue;
+      const told = source.notes.length;
+      const server = serverFrom(source, path, name, entry, variables, isOwn);
+      if (server === null) {
+        // One that is switched off is no trouble, and nothing is said about it.
+        if (source.notes.length > told) unread.push(name);
+        continue;
+      }
       const other = found.get(name);
       if (other === undefined) found.set(name, server);
       else if (JSON.stringify(other.settings) !== JSON.stringify(server.settings))
@@ -69,7 +100,8 @@ const members = (value: unknown): Members =>
 /** One server that a person has written down. What a file would lose without a word, such as a credential, is a refusal here. */
 export function serverOf(name: string, entry: Members): ServerSettings {
   const notes: string[] = [];
-  const found = serverFrom({ note: (_path, text) => notes.push(text) }, name, name, entry, {});
+  const source = { note: (_path: string, text: string) => notes.push(text) };
+  const found = serverFrom(source, name, name, entry, {}, true);
   if (found !== null && notes.length === 0) return found.settings;
   const why =
     found === null
@@ -86,11 +118,20 @@ function serverFrom(
   name: string,
   entry: unknown,
   variables: Readonly<Record<string, string>>,
+  isOwn: boolean,
 ): FoundServer | null {
   const without: string[] = [];
   const unknown = new Set<string>();
   const filled = fill(entry, variables, unknown);
-  const { env, headers, type, ...rest } = members(filled);
+  const { env, headers, type, key, keys, ...rest } = members(filled);
+  const where = `${path} (${name})`;
+  if ((key !== undefined || keys !== undefined) && !isOwn) {
+    source.note(
+      where,
+      "it names a key of yours, and only your own file (config/mcp.json) can do that. Without its key it means something else, so it is left out",
+    );
+    return null;
+  }
   const kept = (all: unknown): Members =>
     Object.fromEntries(
       Object.entries(members(all)).filter(([key, value]) => {
@@ -107,8 +148,9 @@ function serverFrom(
     ...(type === undefined ? {} : { type }),
     ...(env === undefined ? {} : { env: kept(env) }),
     ...(headers === undefined ? {} : { headers: kept(headers) }),
+    ...(key === undefined ? {} : { key }),
+    ...(keys === undefined ? {} : { keys }),
   };
-  const where = `${path} (${name})`;
   const open = [...unknown].filter((variable) => JSON.stringify(clean).includes(`\${${variable}}`));
   if (open.length > 0) {
     source.note(where, `it needs ${open.join(", ")}, and no value is known here`);

@@ -11,6 +11,12 @@ import type { KeyOf } from "./spelling.ts";
 export const BEGIN = "files_begin";
 export const END = "files_end";
 
+/** Whether an event tells of files, by its payload. */
+export const isOfFiles = (payload: unknown): boolean => {
+  const { phase } = payload as { readonly phase?: unknown };
+  return phase === BEGIN || phase === END;
+};
+
 /** The most entries of a change that one event holds, and the most JSON of them. The kernel takes no payload above 64 KiB. */
 const PART_ENTRIES = 200;
 const PART_BYTES = 48 * 1024;
@@ -58,7 +64,7 @@ export interface Begin extends JsonRecord {
   readonly summary: string;
   /** Null for a command, which does not say what it will change. */
   readonly files: readonly Announced[] | null;
-  /** False when the project, or a repository in it, has too many files to look at. Then nobody knows all that the command changed. */
+  /** False when the project, a repository in it or the command itself has too many files to look at. Then nobody knows all that it changed. */
   readonly covered: boolean;
   /** The command goes on as a job when its call has ended. Such a begin never gets an end. */
   readonly background?: boolean;
@@ -75,7 +81,7 @@ export interface End extends JsonRecord {
   readonly more: boolean;
 }
 
-/** A call whose changes are not known: it was cut off, the project was too large to look at, or it was a job in the background. */
+/** A call whose changes are not known: it was cut off, the project or the command had too many files to look at, or it was a job in the background. */
 export interface Unknown {
   readonly run_id: string;
   readonly call_id: string;
@@ -102,7 +108,7 @@ export class FileLog {
   }
 
   /** Adds the events of one run, or of its end. Runs are added in the order in which they worked. */
-  add(runId: string, events: readonly RunEvent[]): void {
+  add(runId: string, events: readonly Pick<RunEvent, "payload">[]): void {
     const steps: Step[] = [];
     // Each begin with the number of changes that were done before it.
     const open = new Map<string, { readonly begin: Begin; readonly at: number }>();

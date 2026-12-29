@@ -95,6 +95,10 @@ describe("a task that waited", () => {
     await shop.scene([says(text("Ένα.")), writes("b.txt", "δύο\n"), says(text("Δύο."))]);
     const at = await again();
     await at.desk.submit("Πρώτο");
+    // Git knows nothing of it, and the owner has named it for each copy.
+    mkdirSync(shop.inProject("node_modules"));
+    writeFileSync(join(shop.root, ".git", "info", "exclude"), "node_modules\n");
+    expect((await shop.cli(["copies", "node_modules"])).exit).toBe(0);
     await at.desk.submit("/mode worktree");
     await at.desk.queue("Γράψε το b.txt");
     await until(() => at.desk.task === null && at.of("receipt").length === 2);
@@ -103,6 +107,30 @@ describe("a task that waited", () => {
     const { mode, project } = await contractOf(last?.run_id);
     expect(mode).toBe("worktree");
     expect(existsSync(join(project.root, "b.txt"))).toBe(true);
+    expect(existsSync(join(project.root, "node_modules"))).toBe(true);
+  });
+
+  it("does not begin when the person stops while a large folder goes into its copy, and waits on", async () => {
+    await shop.scene([says(text("Ένα."))]);
+    const at = await again();
+    await at.desk.submit("Πρώτο");
+    for (let one = 0; one < 2_000; one += 1) {
+      const folder = shop.inProject(`node_modules/p${one % 100}`);
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, `f${one}.js`), "1\n");
+    }
+    writeFileSync(join(shop.root, ".git", "info", "exclude"), "node_modules\n");
+    expect((await shop.cli(["copies", "node_modules"])).exit).toBe(0);
+    const copies = () => shop.git("worktree", "list", "--porcelain").match(/^worktree /gmu)?.length;
+    const before = copies();
+    await at.desk.submit("/mode worktree");
+    const queued = at.desk.queue("Γράψε το b.txt").catch(String);
+    await until(() => at.lines.some((line) => line.includes("bringing node_modules")));
+    expect(at.desk.stop()).toBe("stops");
+    expect(await queued).toContain("nothing was begun");
+    expect(at.view.waiting.map(({ text }) => text)).toEqual(["Γράψε το b.txt"]);
+    expect(await runs(at.desk.sessionId)).toHaveLength(1);
+    expect(copies()).toBe(before);
   });
 });
 

@@ -9,6 +9,7 @@ without it nothing starts. The WhatsApp channel keeps the reminders and the brie
 
 ## Make a job
 
+<!-- check: reason a fragment of the package's own code, with names that come from the package; it does not run alone -->
 ```ts
 const service = new CronService({ call: client.call.bind(client), clock: new SystemClock(), onChange: () => scheduler.wake() });
 const proposal = service.propose({
@@ -27,17 +28,18 @@ await service.save(proposal);
 was guessed. `save` is the yes to exactly that: when the next moments are not the shown ones any more, it refuses with
 `ERR_CRON_PROPOSAL_OLD`, and the proposal has to be looked at again.
 
-A name is one line of 1 to 64 characters, without control characters or invisible ones, and no two jobs share one. Two ways to write the
+A name is one line of 1 to 64 characters ([source](../../packages/cron/src/service.ts)), without control characters or invisible ones, and no two jobs share one. Two ways to write the
 same accented letter are the same name. The kernel decides this for everybody who registers a job; the service only says it earlier.
 
-There are two kinds of work:
+There are three kinds of work:
 
 | Kind | What happens |
 |---|---|
 | `remind` | The text is sent as it is. No model runs |
 | `task` | A separate worker runs a task contract with a pinned model, limits for tokens and cost, and a deadline |
+| `person_command` | A separate worker runs one command of the person. No model is asked, and none can propose or offer such a job |
 
-A task runs in mode `plan` (it reads and changes nothing) or `worktree` (it works in a copy of the last commit). Its changes come back
+A task or a command runs in mode `plan` (it reads and changes nothing) or `worktree` (it works in a copy of the last commit). Its changes come back
 as a patch that waits for a person. A job never merges anything, and it never starts or changes other jobs. The host says where the copies
 lie (`new Worktrees(folder)`): outside of the app home, because the kernel refuses a run in it.
 
@@ -56,6 +58,59 @@ task, its next moments, its rights, its limits for one time and the commands tha
 rights, tokens or money than the run that proposes it, and a job never proposes a job. From your phone you can say yes to a reminder, and no to
 everything. A job that works by itself needs your yes at the computer, because the phone shows only the beginning of what it does.
 
+## When a job runs
+
+`cron add`, `cron task`, `cron command` and the page "Scheduled jobs" take the same three forms of WHEN:
+
+| Form | Example |
+|---|---|
+| words, in Greek or in English | `"κάθε Δευτέρα στις 9"`, `"every weekday at 8:30"`, `"in 20 minutes"` |
+| the five fields of cron: minute, hour, day, month, weekday | `"0 9 * * 1-5"` |
+| the name of an event | `"when calendar_changed happens"`, `"όταν συμβεί calendar_changed"` |
+
+A signed webhook brings an event ([GATEWAYS.md](GATEWAYS.md#webhooks)). Such a job has no next moment, so the proposal says "each time it happens"
+and with which command somebody may send it. A name has small Latin letters, digits and `_`. `gateway hooks` says which jobs a sender starts.
+"When monday comes", "when sunset comes" and "each time it happens" are no events, because nobody sends one with such a name: you are asked for a time. When an event of
+yours has the name of a time, write it in quotation marks: `'when "monday" happens'`.
+
+## Ready jobs
+
+Three jobs come with the program, as words to begin with. None of them is there by itself: `cron task --ready NAME` shows it with your project, your model
+and your limits, and only your yes makes it a job. All three run in mode `plan`, so they read and answer and change nothing.
+
+| Name | When | What it tells you |
+|---|---|---|
+| `what-changed` | every day at 8 | what the commits of the last 24 hours have changed, and what looks unfinished |
+| `left-open` | every Friday at 16:00 | the ten TODOs, FIXMEs and skipped tests that matter most |
+| `old-texts` | every Monday at 9 | which sentences of the README and the guides are not true any more |
+
+`cron task "every sunday at 7" --ready left-open` takes another time. The words are in `defaults/cron`, in English and in Greek, and you get those of
+your language.
+
+## A command without a model
+
+`cron command WHEN -- COMMAND` makes a job that runs one command at its times and asks no model. It costs nothing, and its end stands in the history:
+
+```console
+$ sisyphus cron command "every day at 7" -- "git log --oneline --since=yesterday | head -20"
+$ sisyphus cron history JOB
+2026-12-29 07:00  done  [exit 0, 0.1 s] 1c2f0aa Repair the clock
+```
+
+- **After `--`, one word in quotes is a whole line for the shell.** Several words are one program with its arguments, and a space inside a word
+  stays inside it.
+- **It runs as a command that you type with `!`**: in the sandbox, without the network, and under your rules ([CLI.md](CLI.md)). In mode `plan`, which
+  is the usual one, it may only read. With `--mode worktree` it works in a copy of the last commit, and what it changes waits for you as a patch.
+- **The rules are asked before your yes.** A command that they refuse makes no job. When they ask, the question comes at each time to your phone or
+  your page and waits until the time of the job is over (`--deadline`), and an hour at most. The rules of the moment at which it runs are the ones that count.
+- **You see the whole line before the yes, and only you can say it, at a terminal.** There is no `--yes`. A line with a sign that a screen does not show,
+  or a second line, is refused. The tool `schedule` knows no such job, the kernel refuses a proposal of one, and a part of the store cannot offer
+  it. To change the command, pause the job and make another one.
+- **It has failed when its end is not `exit 0`.** The history then has the end and the last part of what it printed (`cron history` shows
+  the beginning of that, and the page of the run has all of it). Five failures in a row pause it like any other job. A project whose folder is not there any more is
+  told as that. After 30 minutes it is stopped (`--deadline`; [source](../../packages/cli/src/commands/cron-command.ts)).
+- What it printed goes to nobody without `--channel`. With one it goes out as the answer of any other job, without your stored secrets.
+
 ## Say when
 
 | Greek | English | Stored |
@@ -67,8 +122,10 @@ everything. A job that works by itself needs your yes at the computer, because t
 | σε 20 λεπτά, αύριο στις 9, την Παρασκευή στις 5 το απόγευμα | in 20 minutes, tomorrow at 9, on Friday at 5 pm | one moment |
 
 No model reads these words, so the same words always give the same schedule. What cannot be kept exactly is refused with a way on: "every
-45 minutes", "every other day", "the first Monday of the month", "except Sunday", "until Friday". What was guessed is a note, for example
-"You named no time, so I took 09:00".
+45 minutes", "every other day", "the first Monday of the month", "except Sunday", "until Friday", "for two weeks", "tomorrow or Friday", "never on
+Monday", "at 9 Tokyo time". In `cron add`, `cron task` and `cron command` the text says only when, so a word that nobody understands is named and refused too:
+"every day at 9 when it rains". What was guessed is a note, for example
+"You named no time, so I took 09:00" (the text is in [`explain.ts`](../../packages/cron/src/propose/explain.ts)).
 
 The other form has five fields: minute, hour, day of the month, month, weekday. Names (`MON`, `JAN`), ranges, lists and steps are read and
 stored as numbers. When both the day of the month and the weekday are limited, one of the two is enough, as cron has always done it. A
@@ -86,7 +143,7 @@ write and not the message.
 ## When clocks change
 
 - **Fixed hours follow the clock on the wall.** A time that is left out in spring runs at the first moment after the change (03:30 becomes
-  04:00 in Athens). A time that comes twice in autumn runs the first time only.
+  04:00 in Athens). A time that comes twice in autumn runs the first time only ([test](../../packages/cron/test/schedule/moments.test.ts)).
 - **A job of every hour follows real time.** It runs whenever the clock shows its minute, so no hour is missed and none is crowded.
 - "In 12 hours" is real time. "In 1 day" is the same time on the clock on the wall.
 - A clock that is set forward has missed moments, as after sleep.
@@ -144,7 +201,10 @@ Whoever gets the results of the job also gets one message about everything that 
 - **Quiet hours** belong to a job and may go over midnight. A repeated job skips them with one line for the whole night. A timer or an
   event waits until they end. Results wait too: the outbox does not send them earlier. A run that a person asks for starts at once.
 - **No room:** under memory pressure, heat, a low battery, or while the user works, a job is held. After half an hour, or when its next
-  moment comes, the moment is skipped as `skipped_pressure`, with what it waited for. A timer waits on, because nothing would come after it.
+  moment comes, the moment is skipped as `skipped_pressure`, with what it waited for. So is a job whose model would put
+  [another one out of the memory](CLI.md#one-line-before-a-model-of-this-computer) of its server. A timer waits on, because nothing would come after it.
+  A reminder (`cron add`) starts no program and no model, so it goes out on time all the same, also beside two jobs that work. Only away mode
+  without jobs holds it.
 - **Too many at once:** two jobs run at the same time. The others keep their place in line, and that is not a missed moment.
 
 ## When a job fails
@@ -155,8 +215,14 @@ pause was not missed. A run that a person cancels does not count as a failure.
 
 The list says who paused a job and when: you, the harness on your word from another place such as the chat, or the kernel after five failures.
 A second pause changes nothing of that, and `resume` forgets it. A job that was paused before the harness kept this says nothing about it.
+`cron` names the command that lets the job go on, and after five failures first the one that shows why it stopped (`cron history JOB`). The page
+`/settings/jobs` says the same with a button. A job that its failures have paused is also among what waits for you, in `daemon status` and on
+`/settings/away`.
 
-Tokens are written as unknown (`null`), never as 0, when nobody can say how many were used.
+A job for one moment is **over** when that moment has passed and its run has ended. The list and the page say so, and it stays there with its
+history. Nothing starts it by itself any more, and it cannot be resumed; `cron run JOB` still asks for one run of it.
+
+Tokens are written as unknown (`null`), and never as none, when nobody can say how many were used.
 
 ## When a job cannot be read
 

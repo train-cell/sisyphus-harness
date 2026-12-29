@@ -29,6 +29,18 @@ pub fn waiting(ledger: &Ledger, candidate_id: &str) -> Result<Proposal> {
     ledger.read(|connection| waiting_on(connection, candidate_id))
 }
 
+/// The receipt on which the gate has accepted a version. `None` as long as it has not, and for a version that needed none.
+pub fn accepted(ledger: &Ledger, candidate_id: &str) -> Result<Option<Value>> {
+    ledger.read(|connection| {
+        let word = latest_on(connection, candidate_id)?;
+        if word.is_some_and(|word| word["decision"] == "accept") {
+            newest_on(connection, candidate_id)
+        } else {
+            Ok(None)
+        }
+    })
+}
+
 /// Writes down a receipt about the version of a candidate.
 pub fn note_in(ledger: &Ledger, tx: &Transaction<'_>, receipt: &Value) -> Result<()> {
     check_contract("ConformanceReceipt", receipt)?;

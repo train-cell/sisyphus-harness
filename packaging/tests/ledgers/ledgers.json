@@ -1,0 +1,17 @@
+{
+  "m2-build": {
+    "commit": "0428396b2e7f27d13d65675039de8d67962662fa",
+    "schema": 14,
+    "sha256": "d2fb52002ce58b56fba473c4553f27495cc64c8f2704dbb880038b0090ce3d12"
+  },
+  "m3-build": {
+    "commit": "286e68d8229ca55d45f588607a8c81d867e32f83",
+    "schema": 19,
+    "sha256": "866cd49224741280127f0ae42587deb79ae18ebcb6113967770eba0eeefff175"
+  },
+  "m4-build": {
+    "commit": "001cf7eceb67d2f06efdad0559e6f60b51430c8b",
+    "schema": 20,
+    "sha256": "ec522a7c83ff638dff136891de2e3e74888d5a0de42628a0f886fa9635514491"
+  }
+}

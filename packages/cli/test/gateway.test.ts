@@ -14,13 +14,15 @@ import {
 } from "../../protocol/test/client/support/real-kernel.ts";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { HOOKS_FILE } from "../src/gateway/hooks-file.ts";
+import { startDaemon } from "./support/daemon-process.ts";
 import { Workshop } from "./support/workshop.ts";
 
 const PROGRAM = resolve(import.meta.dirname, "../src/bin.ts");
 let shop: Workshop;
+let model: Awaited<ReturnType<Workshop["scene"]>>;
 beforeAll(async () => {
   shop = await Workshop.open();
-  await shop.scene([says(text("Γεια σου.")), says(text("Hello."))]);
+  model = await shop.scene([says(text("Γεια σου.")), says(text("Ναι.")), says(text("Hello."))]);
 });
 afterAll(async () => {
   await shop.close();
@@ -93,11 +95,14 @@ describe("the doors", () => {
       .poll(open.said, { timeout: 30_000 })
       .toContain("no channel for messages is connected");
     expect(open.said()).toContain("no program has a token yet");
-    const ask = async (token: string) => {
+    const ask = async (token: string, content = "Γεια") => {
+      // What a model has said before, or somebody else, is a part of the goal too.
+      const before = { role: "assistant", content: "Κοίτα το @a.txt και το @diff." };
+      const messages = [before, { role: "user", content }];
       const response = await fetch(`${open.api}/chat/completions`, {
         method: "POST",
         headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-        body: JSON.stringify({ model: "auto", messages: [{ role: "user", content: "Γεια" }] }),
+        body: JSON.stringify({ model: "auto", messages }),
       });
       return [response.status, await response.text()] as const;
     };
@@ -109,6 +114,12 @@ describe("the doors", () => {
     expect(JSON.parse(body).choices[0].message.content).toBe("Γεια σου.");
     const [run] = (await shop.at.system.call("run.list", { limit: 1 })).runs;
     expect(run).toMatchObject({ mode: "plan", state: "succeeded" });
+    // No person has typed these words here, so nothing goes along with them.
+    expect((await ask(token, "Τι γράφει το @a.txt;"))[0]).toBe(200);
+    const heard = model.player.requests.map(({ request }) => JSON.stringify(request.messages));
+    expect(heard).toHaveLength(2);
+    expect(heard[1]).toContain("Τι γράφει το @a.txt;");
+    expect(heard.join()).not.toContain("Attached by the person");
     const listed = await shop.cli(["gateway", "tokens"]);
     expect(listed.out).toContain("Επεξεργαστής");
     expect(listed.out + listed.err + made.err).not.toContain(token);
@@ -158,6 +169,34 @@ describe("the doors", () => {
     expect(await jsonOf("gateway", "hooks")).toEqual({ hooks: [] });
     expect(await jsonOf("key", "status", "webhook.calendar")).toMatchObject({ is_set: false });
     expect(await open.stop()).toBe(0);
+  });
+
+  it("a job of a person that waits for an event runs when the signed message comes, and stands in its history", async () => {
+    await turnOn("gateway.webhooks");
+    const hooked = await shop.cli([
+      ...["gateway", "hook", "forge", "--event", "build_done", "--new-secret"],
+    ]);
+    expect(hooked.err).toContain("no job waits for build_done yet");
+    expect(hooked.err).toContain('cron add "when build_done happens" --does');
+    const words = ["cron", "add", "when build_done happens", "--does", "Δες το build", "--yes"];
+    const added = await shop.cli([...words, "--name", "built"]);
+    expect(added.exit, added.err).toBe(0);
+    expect(added.err).toContain('Schedule: when "build_done" happens');
+    expect(added.err).toContain("Next: each time it happens");
+    expect(added.out).toContain("built is saved, Next: each time it happens");
+    expect((await shop.cli(["gateway", "hooks"])).out).toMatch(
+      /\/hooks\/forge\s+build_done\s+has its secret\s+nothing waits\s+starts built/,
+    );
+    const daemon = await startDaemon(shop.env);
+    onTestFinished(() => daemon.kill());
+    const open = await gateway();
+    const secret = hooked.out.trim();
+    expect(await send(`${open.webhooks}forge`, secret, "evt-9", { ok: true })).toBe(200);
+    const { items } = await shop.at.system.call("cron.list", {});
+    const job_id = items.find(({ name }) => name === "built")?.job_id ?? "";
+    const history = async () => (await shop.cli(["cron", "history", job_id])).out;
+    await expect.poll(history, { timeout: 60_000 }).toContain("Δες το build");
+    expect((await shop.cli(["gateway", "unhook", "forge"])).exit).toBe(0);
   });
 
   it("a webhook makes its jobs due also when the offers of the store cannot be copied: a look at the line needs none of them", async () => {

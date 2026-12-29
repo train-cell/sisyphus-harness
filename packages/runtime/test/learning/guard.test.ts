@@ -139,6 +139,30 @@ describe("the example of a test", () => {
     expect(neutral(request, redact)).toBe(request);
   });
 
+  // Seen live on 2026-12-28: `a function that writes 2026-12-27` was tried with a telephone number in the place of the date.
+  it.each([
+    "Add iso(year, month, day) that writes 2026-12-27.",
+    "Βάλε την ημερομηνία 27.12.2026 στον τίτλο.",
+    "Change 27-12-2026 into 2026-12-27 10:30.",
+    "Count the days from 2026-12-27 - 2027-01-03.",
+    "Show the years 2019-2026 in the chart.",
+    "Διάβασε το log της 2026.12.27.",
+  ])("keeps a date: %s", (request) => {
+    expect(neutral(request, redact)).toBe(request);
+  });
+
+  it.each([
+    ["Call 2026-12-27 6900000000 now.", "Call 2026-12-27 +1 555 555 0100 now."],
+    ["Call 2110-12-27-55 now.", "Call +1 555 555 0100 now."],
+    ["Call 2010-13-45 now.", "Call +1 555 555 0100 now."],
+    ["Call 2010-12-20-55 now.", "Call +1 555 555 0100 now."],
+    // Years go forward. Eight digits are a whole number in some countries.
+    ["Call 2055-2010 now.", "Call +1 555 555 0100 now."],
+    ["Call 2012-1999 now.", "Call +1 555 555 0100 now."],
+  ])("takes a telephone number away also where it looks like a date: %s", (request, clean) => {
+    expect(neutral(request, redact)).toBe(clean);
+  });
+
   it("is missing when it cannot be made clean", () => {
     expect(neutral(`Use the key ${KEY}`, redact)).toBeNull();
     expect(neutral("Γράψε στη Μαρία ότι αργώ.", redact)).toBeNull();

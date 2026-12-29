@@ -4,7 +4,7 @@ use super::target::{class_may, covers_path, host_and_port, scopes};
 use super::{Decision, Request, Ring, RunRights};
 use crate::error::{Code, Result, TrustError};
 use crate::paths::{Access, CheckedPath, PathGuard};
-use crate::rules::{Hit, Pattern, RuleSet, Verdict};
+use crate::rules::{Hit, Pattern, RuleSet, ServerCall, Verdict};
 use harness_protocol::canonical::canonical_sha256;
 use harness_protocol::contracts_generated::organ_generated::{PermissionGrant, PermissionName};
 use harness_protocol::contracts_generated::run_generated::RunMode;
@@ -17,6 +17,9 @@ pub(super) const PLAN: &str = "core:plan";
 const PLAN_WHY: &str = "this run only plans and changes nothing";
 /// The scope of every program and every target, in the row of a scheduled job.
 pub(super) const EVERY: &str = "*";
+
+/// Before a change the runtime keeps a file up to this size (`MAX_KEPT_BYTES` in `packages/runtime/src/interaction/files.ts`). No undo brings a larger one back.
+const MOST_KEPT: u64 = 16 << 20;
 
 /// Decides for one run in one project.
 #[derive(Debug, Clone)]
@@ -150,6 +153,41 @@ impl Engine {
     }
 
     fn judge(&self, request: &Request) -> Decision {
+        let way = self.judge_way(request);
+        match &request.tool {
+            Some(call) if way.verdict != Verdict::Deny => {
+                self.judge_call(call, request.is_of_owner, way)
+            }
+            _ => way,
+        }
+    }
+
+    /// A call of a tool of a server. `way` is what the rules say about the server itself.
+    fn judge_call(&self, call: &ServerCall, is_of_owner: bool, way: Decision) -> Decision {
+        let sets = self.rules.iter();
+        let Some(hit) = crate::rules::strictest(sets.filter_map(|set| set.judge_tool(call))) else {
+            return way;
+        };
+        if hit.verdict != Verdict::Allow {
+            return way.stricter(by_hit(hit));
+        }
+        // It speaks for the value of a call. It takes no question away that a rule asks about the server, or that only a person answers.
+        if !is_of_owner || way.by_owner || !way.review_may_answer() {
+            return way;
+        }
+        match self.rights.mode {
+            RunMode::AcceptEdits | RunMode::Worktree => by_hit(hit),
+            RunMode::Ask => Decision::ask(
+                "core:mode",
+                "this run asks before each call that can change something",
+            ),
+            // A plan changes nothing, and an evaluation reaches nobody.
+            RunMode::Plan | RunMode::SandboxEval => way,
+        }
+    }
+
+    /// What is asked for, without a look at the call of a tool in it.
+    fn judge_way(&self, request: &Request) -> Decision {
         let permission = request.permission;
         if !class_may(request.tool_class, permission) {
             return Decision::deny(
@@ -240,6 +278,12 @@ impl Engine {
             );
         }
         by_rule.unwrap_or_else(|| match self.rights.mode {
+            // The other modes that ask nobody work in a copy of the project.
+            RunMode::AcceptEdits if is_too_large_to_keep(&found.path) => Decision::ask_person(
+                "core:not-kept",
+                "the file is larger than 16 MiB, so no undo would bring it back",
+                None,
+            ),
             RunMode::Worktree | RunMode::AcceptEdits | RunMode::SandboxEval => {
                 Decision::allow("core:write", "the contract lets this run change this place")
             }
@@ -332,6 +376,12 @@ impl Engine {
     pub(super) fn plan_refusal() -> Decision {
         Decision::deny(PLAN, PLAN_WHY)
     }
+}
+
+fn is_too_large_to_keep(path: &Path) -> bool {
+    // One that is not there, or that nobody can look at, has nothing to lose here: the write itself says what is wrong.
+    path.metadata()
+        .is_ok_and(|found| found.is_file() && found.len() > MOST_KEPT)
 }
 
 /// Nobody can answer this one: the owner said yes to the job as its row stands, and only another job has other rights.

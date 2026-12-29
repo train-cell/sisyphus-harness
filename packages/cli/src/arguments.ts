@@ -8,6 +8,7 @@ const GLOBAL = {
   json: { type: "boolean" },
   jsonl: { type: "boolean" },
   plain: { type: "boolean" },
+  reader: { type: "boolean" },
   "no-banner": { type: "boolean" },
   help: { type: "boolean", short: "h" },
 } as const satisfies ParseArgsOptionsConfig;
@@ -18,6 +19,8 @@ export interface CommandShape {
   /** What comes after the name, for example `["RUN"]`. A `?` at the end says that it may be missing, `...` that there may be more. */
   readonly places: readonly string[];
   readonly options: ParseArgsOptionsConfig;
+  /** Options whose number may be missing, with the one that they have then. Only a word that is a number is taken for it. */
+  readonly numberOr?: Readonly<Record<string, number>>;
 }
 
 export interface Given {
@@ -26,6 +29,8 @@ export interface Given {
   readonly options: Readonly<Record<string, string | boolean | readonly string[] | undefined>>;
   readonly form: Form;
   readonly plain: boolean;
+  /** For a screen reader: plain, and with words in the place of signs. */
+  readonly reader: boolean;
   readonly noBanner: boolean;
   readonly help: boolean;
 }
@@ -47,7 +52,7 @@ export function readArguments(shape: CommandShape, words: readonly string[]): Gi
   let parsed: ReturnType<typeof parseArgs>;
   try {
     parsed = parseArgs({
-      args: [...words],
+      args: withNumbers(shape.numberOr ?? {}, words),
       options: { ...shape.options, ...GLOBAL },
       allowPositionals: true,
       strict: true,
@@ -66,10 +71,30 @@ export function readArguments(shape: CommandShape, words: readonly string[]): Gi
     places: parsed.positionals,
     options,
     form: json === true ? "json" : jsonl === true ? "jsonl" : "human",
-    plain: options.plain === true,
+    plain: options.plain === true || options.reader === true,
+    reader: options.reader === true,
     noBanner: options["no-banner"] === true,
     help,
   };
+}
+
+/** `--wait 3 goal`, `--wait=3 goal` and `--wait goal` are all read. The parser of Node.js would take the goal for the number. */
+function withNumbers(usual: Readonly<Record<string, number>>, words: readonly string[]): string[] {
+  const out: string[] = [];
+  for (let at = 0; at < words.length; at += 1) {
+    const word = words[at] ?? "";
+    if (word === "--") return [...out, ...words.slice(at)];
+    const name = word.slice(2);
+    if (!word.startsWith("--") || !Object.hasOwn(usual, name)) {
+      out.push(word);
+      continue;
+    }
+    const next = words[at + 1];
+    const isNumber = next !== undefined && /^\d+$/.test(next);
+    out.push(`${word}=${isNumber ? next : usual[name]}`);
+    if (isNumber) at += 1;
+  }
+  return out;
 }
 
 function checkPlaces(shape: CommandShape, given: readonly string[]): void {
@@ -84,6 +109,21 @@ function checkPlaces(shape: CommandShape, given: readonly string[]): void {
   }
 }
 
+/** The output options that may stand in front of the command name as well: they mean the same there (`--json run …`). */
+export const FRONT: readonly string[] = [
+  ...["--json", "--jsonl", "--plain", "--reader", "--no-banner"],
+];
+
+/** The output options at the front of the words, and the words from the command name on. Everything else stays where it is. */
+export function frontOptionsOf(words: readonly string[]): {
+  readonly front: readonly string[];
+  readonly rest: readonly string[];
+} {
+  const found = words.findIndex((word) => !FRONT.includes(word));
+  const at = found < 0 ? words.length : found;
+  return { front: words.slice(0, at), rest: words.slice(at) };
+}
+
 /** The form of the output, also when the arguments are wrong: a program that asked for JSON gets its error as JSON. */
 export function formIn(words: readonly string[]): Form {
   const end = words.indexOf("--");
@@ -96,6 +136,13 @@ export function formIn(words: readonly string[]): Form {
 export function textOf(given: Pick<Given, "options">, name: string): string | undefined {
   const value = given.options[name];
   return typeof value === "string" ? value : undefined;
+}
+
+/** All that was said for an option that may stand several times. */
+export function textsOf(given: Pick<Given, "options">, name: string): readonly string[] {
+  const value = given.options[name];
+  if (typeof value === "string") return [value];
+  return typeof value === "object" ? value : [];
 }
 
 /** A whole number that is not negative. */

@@ -71,6 +71,24 @@ describe("an offer of a live blueprint", () => {
   });
 });
 
+describe("an offer of a command", () => {
+  it("is none: a part of the store can come from a model, so its command would stand under a yes to a schedule", async () => {
+    const folder = join(lab.home, "offered-commands");
+    mkdirSync(join(folder, "nightly"), { recursive: true });
+    const does = {
+      ...{ format: "cron_blueprint/1", kind: "person_command", command: "git status" },
+      project: { project_id: "proj-alpha", root: "/work/alpha", display_name: "Άλφα" },
+      ...{ mode: "plan", editable_scope: [], deadline_minutes: 5 },
+    };
+    writeFileSync(join(folder, "nightly", OFFER_FILE), JSON.stringify(does));
+    const owner = await lab.owner();
+    const call = owner.call.bind(owner);
+    const offering = new CronService({ call, clock: lab.clock, offersFolders: [folder] });
+    const [offer] = (await offering.list()).filter(({ job_id }) => job_id === "offer:nightly");
+    expect(offer).toMatchObject({ notes: [], problem: expect.stringContaining("/kind") });
+  });
+});
+
 describe("a proposal", () => {
   it("shows the next three moments, and saves nothing", async () => {
     const proposal = service.propose(wish());
@@ -237,6 +255,13 @@ describe("a saved job", () => {
     await service.pause(job.job_id);
     lab.clock.advance(3_600_000);
     expect(await refusal(() => service.resume(job.job_id))).toBe("ERR_CRON_NEVER");
+    // So nobody is told to resume it.
+    const [line] = await service.list();
+    expect(line).toMatchObject({ state: "σε παύση", is_over: true });
+    expect(line?.notes).toEqual([
+      expect.stringContaining("σε παύση"),
+      "Η μία της στιγμή πέρασε. Τίποτα δεν την ξεκινά πια από μόνο του.",
+    ]);
     expect(await refusal(() => service.resume("job-none"))).toBe("ERR_NOT_FOUND");
   });
 });

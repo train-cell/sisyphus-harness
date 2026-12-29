@@ -116,6 +116,37 @@ fn a_change_that_the_owner_decides_waits_for_the_yes() {
     assert_eq!(world.status("cand-1"), S::Canary);
 }
 
+/// A merge is the way into use without a shadow and a canary, so no part that the store gives out can take it.
+#[test]
+fn only_a_change_of_the_core_can_come_into_use_by_a_merge() {
+    for (ring, wanted) in [
+        (TrustRing::Ring2a, S::Approved),
+        (TrustRing::Ring2b, S::Approved),
+        (TrustRing::Ring1, S::Promoted),
+    ] {
+        let world = World::new();
+        world.propose("cand-1", PART, "cand-1", |new| {
+            new.candidate.trust_ring = ring;
+        });
+        world.decide("cand-1", "accept", "owner");
+        let ledger = &world.ledger;
+        let merge = || world.write(|tx| rollout::merged_in(ledger, tx, "cand-1"));
+        assert_ne!(code(merge()), "fine", "nobody has said yes");
+        world.raw(&format!(
+            "UPDATE evolution_candidates SET conformance_receipt_sha256 = '{}'",
+            hash_of("receipt")
+        ));
+        world
+            .write(|tx| {
+                rollout::ask_owner_in(ledger, tx, "cand-1", 2)?;
+                rollout::approve_in(ledger, tx, "cand-1", "2026-12-24T10:00:00.000Z", "mark")
+            })
+            .unwrap();
+        assert_eq!(code(merge()) == "fine", wanted == S::Promoted, "{ring:?}");
+        assert_eq!(world.status("cand-1"), wanted, "{ring:?}");
+    }
+}
+
 #[test]
 fn a_yes_for_an_older_word_of_the_gate_is_worth_nothing() {
     let world = World::new();
