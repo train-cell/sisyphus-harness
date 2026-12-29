@@ -110,6 +110,9 @@ describe("the WhatsApp channel of the owner, from the command", () => {
       connected: false,
       answers_for_owner: false,
       waiting: 0,
+      // Nobody has named a project for the phone, and no picture may leave.
+      projects: [],
+      screenshots: false,
     });
   });
 

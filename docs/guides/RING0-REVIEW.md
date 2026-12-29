@@ -550,7 +550,14 @@ hand. The kernel knows only the results that stand in the receipt, so a red chec
 looked afterwards whether the two files that mark a run were still there, so in a very small window it could have ended a program of another tool.
 `b9772113f`, written by that reader, looks before each signal. The orchestrator has read it, who wrote neither of them, and both are in order together.
 
-**The Arena reads the runs of this harness again.** `ae5bf41f4` (one more name in the list of what `run --json` puts beside its receipt) and `54cb539cc` (a
-test that did not run says why) were read by the orchestrator, who has written neither. Both are in order: every unknown name is still refused, and a
-test lets the real reader read a real run, so the next new name cannot slip by. Between `1c15da13c` and `ae5bf41f4` no attempt of this harness could be read.
+**The Arena reads the runs of this harness again.** Since `1c15da13c` `run --json` names the limits that came near, and the reader of the Arena refuses
+every name that it does not know. So until `ae5bf41f4` no attempt of this harness could be read, and a trial of a change would have measured nothing.
+That commit adds this one name. It was read by the orchestrator, who has not written it, and is in order: every other unknown name is still refused. Two
+breaks by hand: without the name, `packages/cli/test/arena-reader.test.ts` (the real reader reads a real run, so the next new name cannot slip by) and
+the recordings turn red. With a reader that drops what it does not know, no test turned red; `3078cbc19` adds the one that does.
 
+**Which tests did not run, and why.** `54cb539cc` lets the end of a test run name each skipped test with its reason. It was not in order: the setting took
+the names of the failed tests away from the same list. The exit code and the results that `scripts/check.sh` counts were right all the time. It was read
+by the orchestrator, who overlooked that one letter takes the others away; found by its writer, repaired in `c136e34d7`, which names both and has a test.
+Two breaks by hand, both noticed. `2d33567cd` lets the check on a computer of GitHub build and start a kernel of a release, and no script of ours; two
+breaks by hand, both noticed. `c136e34d7`, `2d33567cd` and `3078cbc19` were read by the orchestrator, who has written none of them, and are in order.
