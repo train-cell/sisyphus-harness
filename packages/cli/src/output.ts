@@ -10,6 +10,7 @@ import { visible } from "@harness/tools/text";
 import { codeOf, messageOf } from "./cause.ts";
 import { Interrupted, PluginRefused, Refused } from "./errors.ts";
 import type { ExitCode } from "./exit.ts";
+import { tellAt } from "./open-question.ts";
 import { cells } from "./show/look.ts";
 import { spoken } from "./show/spoken.ts";
 
@@ -131,7 +132,7 @@ export class Output {
 
   /** Progress and hints, on stderr. */
   note(text: string): void {
-    if (!this.#stderr.destroyed) this.#stderr.write(`${this.#said(text)}\n`);
+    if (!this.#stderr.destroyed) tellAt(this.#stderr, this.#stderr, `${this.#said(text)}\n`);
   }
 
   readonly #said = (text: string): string => (this.speaks ? spoken(text) : text);
@@ -171,6 +172,6 @@ export class Output {
 
   #write(text: string): void {
     if (this.closed.signal.aborted || this.#stdout.destroyed) return;
-    this.#stdout.write(text);
+    tellAt(this.#stderr, this.#stdout, text);
   }
 }

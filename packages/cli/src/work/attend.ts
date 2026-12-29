@@ -367,7 +367,10 @@ export async function oneRun(
 }
 
 /** Whoever sits at this surface, or null. `lines` are what a question comes between. */
-export function sittingIn(surface: Surface, lines: Pick<Lines, "endText">): Sitting | null {
+export function sittingIn(
+  surface: Pick<Surface, "io" | "output" | "look" | "stage">,
+  lines: Pick<Lines, "endText">,
+): Sitting | null {
   return surface.stage?.sitting ?? (hasPerson(surface.io) ? sittingAt(surface, lines) : null);
 }
 
@@ -380,7 +383,10 @@ const onceOf = (count: number): string =>
   count === 1 ? "Allow this once?" : `Allow these ${count} once?`;
 
 /** One question after the other at this terminal. Between them the keyboard belongs to the terminal, so Ctrl-C stops the run. */
-function sittingAt({ io, output, look }: Surface, lines: Pick<Lines, "endText">): Sitting {
+function sittingAt(
+  { io, output, look }: Pick<Surface, "io" | "output" | "look">,
+  lines: Pick<Lines, "endText">,
+): Sitting {
   const words = alwaysWordsOf(look.language);
   return {
     async ask(text, signal, { always, files, others }) {
