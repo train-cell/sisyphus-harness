@@ -17,6 +17,7 @@ import { mustAgree, YES } from "./ask.ts";
 import { allChanges, changeOf, changeText, findChange } from "./changes.ts";
 import { accountsText } from "./costs.ts";
 import { languageOf } from "./language.ts";
+import { evolveProve } from "./prove.ts";
 import { goodText, restoredText } from "./restore.ts";
 import { statusOf, statusText, switchAll } from "./status.ts";
 import { copyOf, takeBack, undoOf, undoText } from "./undo.ts";
@@ -195,6 +196,7 @@ export const evolve: Command = {
   help: `  ${BRAND.command} evolve on | off          whether it looks for improvements at all (off)
   ${BRAND.command} evolve auto on | off     whether harmless changes that passed every test come into use without your yes (off)
   ${BRAND.command} evolve show CHANGE       what a change does and how it was tested
+  ${BRAND.command} evolve prove CHANGE      try it now, and do not wait for the night
   ${BRAND.command} evolve approve CHANGE    say yes, or no with: evolve reject CHANGE
   ${BRAND.command} evolve costs             what it has spent on that, and what it saves
   ${BRAND.command} undo CHANGE              take it back
@@ -348,6 +350,7 @@ export const EVOLVING: readonly Command[] = [
   evolveOff,
   evolveAuto,
   evolveShow,
+  evolveProve,
   evolveApprove,
   evolveReject,
   evolveKeep,

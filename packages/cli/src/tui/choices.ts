@@ -19,6 +19,8 @@ export interface Last {
   readonly scope: readonly string[];
   /** The conversation has a copy of the project already, whatever the mode of its last task was. */
   readonly hasCopy?: boolean;
+  /** Its copy had nothing of its own and is gone, so the next task that works in one gets a new one. */
+  readonly isCopyGone?: boolean;
   /** Whether it has servers, when its last task was done by a helper that has none. */
   readonly hasServers?: boolean;
 }

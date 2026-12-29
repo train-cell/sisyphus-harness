@@ -187,6 +187,11 @@ export function runContext(options: RunContextOptions): RunContext {
     return size;
   };
   const forPicture = model.mostTokensPerPicture ?? 0;
+  // What a request asks for, and not the longest answer of the model: that one can be as long as half of its window.
+  const forAnswer = Math.min(
+    options.profile.output_limits.max_output_tokens,
+    model.maxOutputTokens,
+  );
   const beside = flags.isOn("background_compaction")
     ? new BackgroundCompaction({
         writer: options.writer ?? extractSummary,
@@ -249,7 +254,7 @@ export function runContext(options: RunContextOptions): RunContext {
       working: 0,
       skills: 0,
       history,
-      output_reserve: model.maxOutputTokens,
+      output_reserve: forAnswer,
     };
     const profile = (await counter.profile())?.profile.profile_id ?? learned ?? PLAIN_PROFILE;
     if (profile === CALIBRATED_PROFILE) flags.fired("calibrated_counts");
@@ -276,7 +281,7 @@ export function runContext(options: RunContextOptions): RunContext {
       });
     }
     isFirst = false;
-    const used = systemTokens + history + model.maxOutputTokens;
+    const used = systemTokens + history + forAnswer;
     const window = model.contextWindow;
     const budgets = { ...usage, history: Math.max(history, window - used + history) };
     const room = new Room({

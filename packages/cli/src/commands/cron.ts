@@ -28,10 +28,11 @@ import {
 } from "../cron/render.ts";
 import { type CronWords, cronWordsOf } from "../cron/words.ts";
 import { HOME_LOCK, isHeld } from "../daemon/lock.ts";
-import { UsageError } from "../errors.ts";
+import { PersonNeeded, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { calendarOf } from "../gateway/calendar.ts";
 import { languageOf } from "../history/language.ts";
+import { hasPerson } from "../io.ts";
 import type { KernelDoor } from "../kernel.ts";
 
 const NAME_HELP = "  --name NAME     the name of the job, one line; it is the text when left out";
@@ -90,6 +91,7 @@ ${NAME_HELP}
     // The proposal is shown first, also with --yes: what the yes lets through is then what the person saw.
     io.stderr.write(`${proposalText(proposal, words, language)}\n`);
     if (given.options.yes !== true) {
+      if (!hasPerson(io)) throw new PersonNeeded(words.nobody);
       if (!(await askYes(io, words.question, words.unchanged))) {
         output.result({ saved: false, job: null }, () => words.unchanged);
         return EXIT.success;
@@ -134,7 +136,10 @@ export const cronPause: Command = {
     const words = cronWordsOf(languageOf(io.env));
     const service = await serviceOf(kernel);
     const job_id = await jobIdOf(service, given.places, "pause", words);
-    const job = await service.pause(job_id);
+    // Through the owner's door, because the kernel keeps who has paused a job, and here it is the person.
+    const job = await calendarOf(await kernel.owner(), kernel.appHome).then((owner) =>
+      owner.pause(job_id),
+    );
     output.result(job, () => words.paused(job?.name ?? job_id));
     return EXIT.success;
   },

@@ -9,11 +9,6 @@ export const useLearnWords = wordsOf(
   {
     /** The head that the pages share (`head.tsx`). */
     ways: "Pages about learning",
-    notBuilt: {
-      title: "This page is not built yet",
-      nowhere: "Nothing in the terminal shows this today either.",
-      inTerminal: "Until then the terminal shows it:",
-    },
 
     /** A change in one line (`change-line.tsx`). */
     line: {
@@ -434,6 +429,14 @@ export const useLearnWords = wordsOf(
       unavailable: "The plugins cannot be read on this page now.",
       none: "No plugin yet.",
       used: "In use",
+      coming: "On their way into use",
+      comingAbout:
+        "Each has to win its trial first, and then you say yes to it. The night begins a trial while the daemon runs.",
+      waits: "waits for its trial",
+      stuck: "nobody can try it",
+      beginNow: "Begin it now in the terminal:",
+      takeBack: "Take it back in the terminal:",
+      seeChange: (name: string) => `What ${name} would change`,
       unused: "Not in use",
       archived: "Archived",
       uses: (n: number) => (n === 1 ? "Used once" : `Used ${n} times`),
@@ -629,11 +632,6 @@ export const useLearnWords = wordsOf(
   },
   {
     ways: "Σελίδες για τη μάθηση",
-    notBuilt: {
-      title: "Αυτή η σελίδα δεν έχει φτιαχτεί ακόμη",
-      nowhere: "Σήμερα δεν το δείχνει ούτε το τερματικό.",
-      inTerminal: "Μέχρι τότε το δείχνει το τερματικό:",
-    },
 
     line: {
       size: (files, added, removed) =>
@@ -1053,6 +1051,14 @@ export const useLearnWords = wordsOf(
       unavailable: "Τα πρόσθετα δεν διαβάζονται σε αυτή τη σελίδα τώρα.",
       none: "Κανένα πρόσθετο ακόμη.",
       used: "Σε χρήση",
+      coming: "Στον δρόμο για χρήση",
+      comingAbout:
+        "Το καθένα πρέπει πρώτα να κερδίσει τη δοκιμή του, και μετά του λες ναι. Μια δοκιμή την ξεκινά η νύχτα, όσο δουλεύει ο daemon.",
+      waits: "περιμένει τη δοκιμή του",
+      stuck: "κανείς δεν μπορεί να το δοκιμάσει",
+      beginNow: "Ξεκίνα την τώρα στο τερματικό:",
+      takeBack: "Πάρ' το πίσω στο τερματικό:",
+      seeChange: (name: string) => `Τι θα άλλαζε το ${name}`,
       unused: "Εκτός χρήσης",
       archived: "Στο αρχείο",
       uses: (n: number) => (n === 1 ? "Χρησιμοποιήθηκε μία φορά" : `Χρησιμοποιήθηκε ${n} φορές`),

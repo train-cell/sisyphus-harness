@@ -179,7 +179,9 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   const crew = hands as KernelHands | null;
   const flagsFired = { ...crew?.flagsFired, ...firedHere() };
   const nearLimits = (nearTask as NearTask | null)?.said ?? [];
-  return { ...result, flagsFired, nearLimits, unanswered: unanswered(), refused: null };
+  // Their hands work in copies of their own, and what comes together here can be anything.
+  const more = { unanswered: unanswered(), mayHaveWritten: true, refused: null };
+  return { ...result, flagsFired, nearLimits, ...more };
 }
 
 /**

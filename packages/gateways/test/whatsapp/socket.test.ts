@@ -52,7 +52,11 @@ describe("socket", () => {
     expect(socket.sent).toEqual([
       {
         jid: OWNER_JID,
-        content: { image: Buffer.from([1, 2, 3]), caption: said, mimetype: "image/png" },
+        // With a small picture beside it the library makes none, and for that it would write this one into a file.
+        content: {
+          ...{ image: Buffer.from([1, 2, 3]), caption: said, mimetype: "image/png" },
+          jpegThumbnail: "",
+        },
         messageId: ownIdOf("pic-1"),
       },
     ]);

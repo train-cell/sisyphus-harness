@@ -19,7 +19,7 @@ import signal
 import threading
 import time
 from collections import defaultdict
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -42,7 +42,7 @@ from harness_evolve.night.book import PROPOSE as PROPOSED
 from harness_evolve.night.hands import NO_HANDS, Hand, Hands
 from harness_evolve.night.words import Said, said
 from harness_evolve.observe import Case, open_cases, reproduce
-from harness_evolve.observe.cases import CHANGE
+from harness_evolve.observe.cases import CHANGE, MEASURE
 from harness_evolve.observe.record import Json
 from harness_evolve.propose import NoProposal, Proposer, Worth, rank
 from harness_evolve.propose.part import listed, of_model
@@ -51,6 +51,7 @@ from harness_evolve.propose.runs import (
     OF_A_LESSON,
     ON_TRIAL,
     asks_for,
+    is_late,
     is_taught,
     run_of,
     works_of,
@@ -62,7 +63,15 @@ from harness_evolve.prove.arm import PLACE, Places, below_all
 from harness_evolve.prove.prover import CRITIC_STARTS, NO_CRITIC, OWNER_REVIEW
 from harness_evolve.prove.tasks import GENERATOR
 from harness_evolve.rollout import Way
-from harness_evolve.switches import PROPOSE, is_on, number_of
+from harness_evolve.switches import (
+    FILTERS,
+    GROWN_TOOLS,
+    PROPOSE,
+    TOOL_SHELF,
+    is_on,
+    is_on_for_any,
+    number_of,
+)
 
 # What an owner allows the night to spend on a model that costs money or works on another computer.
 # The kernel lets nobody else set a switch with this beginning.
@@ -87,6 +96,10 @@ ASKED: Final = "night-critic.json"
 # them: our own program ends with 6 then (`packages/cli/src/exit.ts`, plan H12).
 UNSERVED: Final = 3
 NO_ANSWER: Final = "ERR_EXIT: exit code 6"
+# As the store knows a tool pack, and what has to be on before a run has the tools of one: those of
+# packs, and the shelf on which the model finds them.
+TOOL_PACK: Final = "mcp_policy"
+TOOLS_NEED: Final = (GROWN_TOOLS, TOOL_SHELF)
 # After these answers of the engine no other case gets a trial tonight either.
 NOT_TONIGHT: Final = frozenset({"off", "rests", "queued"})
 
@@ -120,8 +133,12 @@ class Night:
         tasks: Tasks | None = None,
         generator: Path = GENERATOR,
         least_free: int = LEAST_FREE,
+        only: str | None = None,
+        progress: Callable[[int], None] | None = None,
     ) -> None:
-        """`hands`: with what to work. `tasks`: other ones than those of this program."""
+        """`hands`: with what to work. `tasks`: other ones than those of this program. `only`: a
+        person wants the trial of this candidate now, and nothing else is begun. `progress` hears
+        how many attempts of it have been made."""
         self._system = system
         self._home = app_home
         self._clock = clock
@@ -138,6 +155,8 @@ class Night:
         self._before = len(self._book.steps)
         self._allowed = 0.0
         self._has_tried = False
+        self._only = only
+        self._progress = progress
 
     # ---------- what there is to do ----------
 
@@ -206,6 +225,8 @@ class Night:
     def _go(self) -> Json:
         if (why := self._closed() or self._missing()) is not None:
             return self._ends(why)
+        # What nobody could try in its time makes room, before anything takes its turn.
+        self._proposer.tidy()
         left: list[Said] = []
         failed: EvolveFailure | None = None
         for task in self._to_do(left):
@@ -215,7 +236,7 @@ class Night:
             if hand is None:
                 left.append(self._without(task))
                 continue
-            if (why := self._too_dear(task, hand)) is not None:
+            if (why := self._too_dear(task, hand) or self._lacks_tools(task, hand)) is not None:
                 left.append(why)
                 continue
             if hand.is_away():
@@ -254,6 +275,10 @@ class Night:
         if self._brake() is not None:
             # After too many failures in a row nothing goes on until the owner has looked.
             return
+        if self._only is not None:
+            # What the owner asks for is never paused by a month that did not pay (§10.5).
+            yield from (Task(candidate=one) for one in self._open(left))
+            return
         pause = self._pause_of_the_month()
         for one in self._open(left):
             if pause is None or self._is_wished(one, pause):
@@ -271,6 +296,9 @@ class Night:
         cases = open_cases(self._system, self._clock).cases
         ranked = rank([(case, self._proposer.worth_before(case)) for case in cases])
         for case, worth in ranked.cases:
+            if case.next_step == MEASURE and is_on(self._system, FILTERS, str(case.model_id)):
+                about = {"form": case.at, "model": case.model_id, "count": len(case.occasions)}
+                left.append(said(words.FILTER_HIDES, **about))
             if not worth.goes or case.next_step != CHANGE:
                 continue
             if (way := ways.get(case.case_id)) is not None:
@@ -297,6 +325,8 @@ class Night:
         fresh: list[Json] = []
         for one in self._proposer.candidates_of():
             candidate = one["candidate"]
+            if self._only not in (None, candidate["candidate_id"]):
+                continue
             # What a person has taught waits for that person, and what does not read for nobody.
             if candidate["status"] not in ON_TRIAL or "contract" not in one or is_taught(candidate):
                 continue
@@ -308,12 +338,30 @@ class Night:
                 needed = load_policy().benefit.examples
                 left.append(said(words.NO_EXAMPLES, part=candidate["artifact_id"], needed=needed))
                 continue
+            if (why := self._cannot_begin(candidate)) is not None:
+                left.append(why)
+                continue
             if self._waits_for_somebody(name, decision):
                 left.append(said(words.WAITS, part=candidate["artifact_id"]))
                 continue
             (begun if used_by(self._home, name).attempts else fresh).append(candidate)
         # The kernel names the newest first.
         return [*reversed(begun), *reversed(fresh)]
+
+    def _cannot_begin(self, candidate: Json) -> Said | None:
+        """What a proof needs before its first attempt. Without it the prover would only end with an
+        error, each night again, and keep the others back."""
+        name, part = candidate["candidate_id"], candidate["artifact_id"]
+        asks = asks_for(self._system, name)
+        if asks is None:
+            return said(words.NOT_PAID, part=part, change=name)
+        if is_late(self._system, self._clock, asks):
+            return said(words.TOO_LATE, part=part, change=name)
+        if candidate.get("artifact_type") == TOOL_PACK:
+            for flag in TOOLS_NEED:
+                if not is_on_for_any(self._system, flag):
+                    return said(words.TOOLS_OFF, part=part, flag=flag)
+        return None
 
     def _waits_for_somebody(self, candidate_id: str, decision: Json | None) -> bool:
         """The same critic was asked already, and its yes was not enough."""
@@ -376,6 +424,10 @@ class Night:
 
     def _nothing(self, left: list[Said]) -> Said:
         """Why nothing (more) was done, the first reason that a person can use."""
+        if self._only is not None:
+            if (why := self._brake()) is not None:
+                return why
+            return left[0] if left else said(words.NOT_WAITING, change=self._only)
         if self._has_ended_one:
             return said(words.ONE_A_NIGHT)
         if (why := self._brake()) is not None:
@@ -420,6 +472,16 @@ class Night:
             return said(words.OTHER_MODEL, model=model)
         code, why = known[model]
         return said(code, model=model, why=why)
+
+    def _lacks_tools(self, task: Task, hand: Hand) -> Said | None:
+        """The attempts work with the switches that the person has on for this model. With these off
+        no run has the tools of any pack, so a trial would find that the pack does nothing."""
+        if task.candidate is None or task.candidate.get("artifact_type") != TOOL_PACK:
+            return None
+        off = (flag for flag in TOOLS_NEED if not is_on(self._system, flag, hand.model_id))
+        flag = next(off, None)
+        part = task.candidate["artifact_id"]
+        return None if flag is None else said(words.TOOLS_OFF, part=part, flag=flag)
 
     def _model_of(self, candidate: Json) -> str:
         """As the trial has it, or as the name of the part has it."""
@@ -651,6 +713,8 @@ class Night:
 
     def _pause(self, hand: Hand, candidate_id: str) -> str | None:
         """Asked before each attempt."""
+        if self._progress is not None:
+            self._progress(used_by(self._home, candidate_id).attempts)
         machine = self._system.call("kernel.resource_status", {})["machine"]
         found = sorted(STOPS_WORK.intersection(machine["background_waits_for"]))
         if found:

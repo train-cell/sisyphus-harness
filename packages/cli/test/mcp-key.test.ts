@@ -206,6 +206,19 @@ describe("servers add with a key", () => {
     },
   );
 
+  it.each([ALIKE[0], ALIKE[2]])(
+    "takes a key %s for no header either, and repeats nothing of it",
+    async (_what, key) => {
+      await wanting();
+      const where = ["--address", "https://a.example", "--key", "a"];
+      const said = await add(...where, "--header", key);
+      expect(said.exit, flat(said)).toBe(2);
+      expect(flat(said)).toContain("X-API-Key");
+      expect(said.screen).not.toContain(key);
+      expect(servers()).toBeUndefined();
+    },
+  );
+
   it("takes such a word when a key is stored under it, for whoever names keys like that", async () => {
     await wanting();
     const name = "tickets-2026-prod";

@@ -37,7 +37,25 @@ test.describe("skills", () => {
     const row = page.getByRole("listitem").filter({ hasText: "greek-text" });
     await expect(row).toContainText("Rules for Greek text");
     await expect(row).toContainText("Built in");
-    await expect(row).toContainText("Not measured yet");
+    // Nobody counts in a fresh home, and the page says how that begins.
+    await expect(row).toContainText("Not counted");
+    await expect(page.getByText(/ flags set evolve\.observe on$/).first()).toBeVisible();
+    await page.route(/\/api\/v1\/skills(\?|$)/, async (route) => {
+      const answer = await (await route.fetch()).json();
+      // Only the counts are made up: a real count of the kernel stands in `packages/cli/test/web/setup.test.ts`.
+      const [first, ...others] = answer.data.skills as { skill: string }[];
+      const at = "2026-12-28T09:00:00.000Z";
+      answer.data.counts_use = true;
+      answer.data.skills = [
+        { ...first, uses: 3, last_used_utc: at },
+        ...others.map((one) => ({ ...one, uses: 0, last_used_utc: null })),
+      ];
+      await route.fulfill({ json: answer });
+    });
+    await page.reload();
+    await expect(page.getByText(/^Last .*2026.*, 3 times in all$/)).toBeVisible();
+    await expect(page.getByText("Never used").first()).toBeVisible();
+    await expect(page.getByText(/ flags set evolve\.observe on$/)).toHaveCount(0);
     // Without a tokenizer of the model the size of the list is an estimate, and the page says so in words.
     const listing = page.getByRole("region", { name: "What the AI reads of them" });
     await expect(listing).toContainText(/\d tokens, estimated/);

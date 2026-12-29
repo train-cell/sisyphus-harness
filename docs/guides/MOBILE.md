@@ -27,7 +27,7 @@ The phone then has a session of its own. Its cookie is `HttpOnly`, `Secure` and 
 - **Listen.** Under each finished answer stands "Read it aloud". The computer makes the sound with your own voice program, and only for a phone that may answer for you. While the switch `voice.speak` is off, the phone says so.
 - **Approve or deny a question.** A press opens the question, and so does a swipe, which does nothing else. The first press of Approve asks again and names what happens. The phone then reads the question once more, and the answer carries the revision and the digest that it has shown. It is sent once. A lost answer is not sent again by itself.
 - **Allow or refuse a change of files.** The card names each file with its lines, as the page and the terminal do. A yes is possible only when this phone was given every line,
-  whole: at most 400 lines, no covered key, no file that may hold keys. Otherwise the card says why, and the yes is said at the computer. A no is always possible.
+  whole: at most 400 lines ([source](../../packages/bff/src/phone-wire.ts)), no covered key, no file that may hold keys. Otherwise the card says why, and the yes is said at the computer. A no is always possible.
 - **Decide about a change of the harness itself.** The card shows what was measured, the word of the critic and every line. A yes also needs the code that stands on the card. When not every line can be shown, because there are too many, or a secret or a hidden sign is in them, the card says why, and the yes is said at the computer.
 
 ## What a phone may not do

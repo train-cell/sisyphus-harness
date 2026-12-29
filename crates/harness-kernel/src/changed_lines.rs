@@ -72,9 +72,11 @@ impl<'a> Text<'a> {
         Self { lines, shown }
     }
 
-    fn ends_as_windows(&self) -> bool {
+    /// Nothing for a text without an end of a line: it has none of either kind.
+    fn ends_as_windows(&self) -> Option<bool> {
         let mut ended = self.lines.iter().filter(|line| line.ends_with('\n'));
-        ended.all(|line| line.ends_with("\r\n"))
+        let first = ended.next()?;
+        Some(first.ends_with("\r\n") && ended.all(|line| line.ends_with("\r\n")))
     }
 
     /// One line for a person, and whether they see only a part of it. What nobody would see is written as its number, but for a tab.
@@ -94,7 +96,10 @@ impl<'a> Text<'a> {
         }
         // Without these words the two lines of such a change would look the same.
         let raw = self.lines[at];
-        let has_twin = |twin: &&str| twin.strip_suffix('\n') == Some(raw);
+        let has_twin = |twin: &&str| {
+            let end = if is_windows { "\r\n" } else { "\n" };
+            twin.strip_suffix(end) == Some(raw)
+        };
         if !raw.ends_with('\n') && other.lines.iter().any(has_twin) {
             text.push_str(" [without the end of the line]");
         }
@@ -134,7 +139,8 @@ pub fn between(old: &Text<'_>, new: &Text<'_>, room: &mut Room) -> Shown {
             is_near[at.saturating_sub(AROUND)..to].fill(true);
         }
     }
-    let is_windows = old.ends_as_windows() && new.ends_as_windows();
+    // A file that had no such ends gets none without a word to the person.
+    let is_windows = old.ends_as_windows() == Some(true) && new.ends_as_windows().unwrap_or(true);
     let mut shown = Shown::default();
     let mut is_full = false;
     let mut last = None;
@@ -302,6 +308,13 @@ mod tests {
             [" 1 1 a", "-2 - b", "+- 2 c"]
         );
         assert_eq!(drawn("", "\tif x:\u{202e}\n"), ["+- 1 \tif x:\\u{202e}"]);
+        // Nor does the last line lose its end unseen in such a file, and a file that had no such ends gets none unseen.
+        assert_eq!(
+            drawn("a\r\n", "a"),
+            ["-1 - a", "+- 1 a [without the end of the line]"]
+        );
+        assert_eq!(drawn("", "#!/bin/sh\r\n"), ["+- 1 #!/bin/sh\\u{d}"]);
+        assert_eq!(drawn("a", "a\r\n"), ["-1 - a", "+- 1 a\\u{d}"]);
     }
 
     #[test]

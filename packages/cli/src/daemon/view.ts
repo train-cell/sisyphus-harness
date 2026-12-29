@@ -10,6 +10,7 @@ import {
   type Call,
   CronError,
   type Language as CronLanguage,
+  isOver,
   reasonsFor,
   reasonsToWait,
   statusText,
@@ -54,14 +55,16 @@ export async function daemonViewOf(
   language: Language,
   now: Date = new Date(),
 ): Promise<SiteDaemon> {
-  const [holder, isWhatsAppOn, night, { next, ...jobs }, reasons, waiting] = await Promise.all([
-    holderOf(system, HOME_LOCK),
-    isOn(system, WHATSAPP),
-    nightStatus(system, now),
-    jobsOf(owner.call.bind(owner), now.getTime(), language),
-    reasonsToWait(system.call.bind(system)),
-    waitingOf(owner, system),
-  ]);
+  const [holder, isWhatsAppOn, night, { next, stuck, ...jobs }, reasons, waits] = await Promise.all(
+    [
+      holderOf(system, HOME_LOCK),
+      isOn(system, WHATSAPP),
+      nightStatus(system, now),
+      jobsOf(owner.call.bind(owner), now.getTime(), language),
+      reasonsToWait(system.call.bind(system)),
+      waitingOf(owner, system),
+    ],
+  );
   const running = holder !== null;
   const state = readState(appHome);
   const channel = state?.channels?.whatsapp ?? null;
@@ -109,7 +112,7 @@ export async function daemonViewOf(
       minutes: night.minutes,
       nights: readNights(appHome, NIGHTS_SHOWN),
     },
-    waiting,
+    waiting: { ...waits, count: waits.count + stuck.length, jobs: stuck },
     woken: wokenOf(state, language),
   };
 }
@@ -118,7 +121,7 @@ export async function daemonViewOf(
 export interface Lasting {
   readonly isRunning: boolean;
   readonly jobs: number;
-  /** The jobs that are not paused. */
+  /** The jobs that still begin by themselves: neither paused, nor a one-time job whose moment has passed. */
   readonly on: number;
   readonly next: { readonly name: string; readonly at: string } | null;
   readonly channel: {
@@ -140,11 +143,14 @@ export async function lastingOf(
     everyJob(owner.call.bind(owner)),
   ]);
   const isRunning = holder !== null;
+  const call = owner.call.bind(owner);
   const next = nextAmong(items, now.getTime());
+  let on = 0;
+  for (const job of items) if (job.enabled && !(await isOver(call, job, now.getTime()))) on += 1;
   return {
     isRunning,
     jobs: items.length,
-    on: items.filter(({ enabled }) => enabled).length,
+    on,
     next:
       next === null
         ? null
@@ -192,11 +198,13 @@ interface Next {
   readonly moment: number;
 }
 
-async function jobsOf(
-  call: Call,
-  now: number,
-  language: CronLanguage,
-): Promise<Omit<SiteDaemon["scheduler"], "on" | "next"> & { readonly next: Next | null }> {
+interface Jobs extends Omit<SiteDaemon["scheduler"], "on" | "next"> {
+  readonly next: Next | null;
+  /** Paused by their failures, and nobody but the person lets them run again. */
+  readonly stuck: SiteDaemon["waiting"]["jobs"];
+}
+
+async function jobsOf(call: Call, now: number, language: CronLanguage): Promise<Jobs> {
   const { items, unreadable } = await everyJob(call);
   const at_work: SiteDaemonJob[] = [];
   let last: { readonly job: Job; readonly execution: Execution } | null = null;
@@ -215,9 +223,14 @@ async function jobsOf(
       last = { job, execution: ended };
   }
   const next = nextAmong(items, now);
+  const stuck: Jobs["stuck"][number][] = [];
+  for (const job of items)
+    if (job.paused?.by === "failures" && !(await isOver(call, job, now)))
+      stuck.push({ job_id: job.job_id, name: job.name });
   return {
     jobs: items.length,
     unreadable,
+    stuck,
     at_work,
     last: last === null ? null : await lastJob(call, last.job, last.execution, language),
     next:
@@ -288,7 +301,7 @@ function momentAfter(job: Job, now: number): number | null {
 async function waitingOf(
   owner: KernelClient,
   system: KernelClient,
-): Promise<SiteDaemon["waiting"]> {
+): Promise<Omit<SiteDaemon["waiting"], "jobs">> {
   const [{ questions }, unsure] = await Promise.all([
     owner.call("trust.approval_list", {}),
     openQuestions(system),

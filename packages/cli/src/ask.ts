@@ -4,8 +4,8 @@
  */
 import { createInterface, type Interface } from "node:readline";
 import { setImmediate as nextLook, setTimeout as pause } from "node:timers/promises";
-import { Interrupted } from "./errors.ts";
-import type { Io } from "./io.ts";
+import { Interrupted, PersonNeeded } from "./errors.ts";
+import { hasPerson, type Io } from "./io.ts";
 
 /** So long after the first look everything that was typed before has come. */
 const EARLY_MS = 60;
@@ -115,8 +115,12 @@ export class Person {
   };
 }
 
-/** One question about something that is on the screen. Ctrl-C ends the command, and `unchanged` says what that means here. */
+/**
+ * One question about something that is on the screen. Ctrl-C ends the command, and `unchanged` says what that means here. Where nobody is, a
+ * command says itself what to do instead. One that forgot it ends here too: no question waits for somebody who never comes (plan H12).
+ */
 export async function askYes(io: Io, question: string, unchanged: string): Promise<boolean> {
+  if (!hasPerson(io)) throw new PersonNeeded(`nobody can be asked here: ${unchanged}`);
   const person = new Person(io);
   try {
     const yes = await person.yesToThis(question);

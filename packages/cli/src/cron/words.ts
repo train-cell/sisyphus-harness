@@ -8,6 +8,7 @@ export interface CronWords {
   readonly none: string;
   readonly question: string;
   readonly unchanged: string;
+  readonly nobody: string;
   readonly schedule: string;
   readonly zone: string;
   readonly next: string;
@@ -23,6 +24,10 @@ export interface CronWords {
   readonly saved: (name: string) => string;
   readonly paused: (name: string) => string;
   readonly resumed: (name: string) => string;
+  /** What to type so that a job which a person has paused goes on. */
+  readonly goesOn: (id: string) => string;
+  /** The same for one that its failures have paused: first the cause. */
+  readonly goesOnRepaired: (id: string) => string;
   readonly asked: (name: string) => string;
   /** Said after `asked` while no lasting program runs: then nothing starts the run yet. */
   readonly waitsForDaemon: string;
@@ -35,6 +40,7 @@ const ENGLISH: CronWords = {
   none: "no jobs",
   question: "Save this job?",
   unchanged: "nothing was saved",
+  nobody: "nobody can be asked here. Look at the job above and add --yes",
   schedule: "Schedule",
   zone: "Zone",
   next: "Next",
@@ -51,6 +57,8 @@ const ENGLISH: CronWords = {
   saved: (name) => `✓ ${name} is saved`,
   paused: (name) => `✓ ${name} is paused: no moment runs until it is resumed`,
   resumed: (name) => `✓ ${name} runs again from now on`,
+  goesOn: (id) => `It goes on with: cron resume ${id}`,
+  goesOnRepaired: (id) => `Why: cron history ${id}. When that is repaired: cron resume ${id}`,
   asked: (name) => `✓ ${name} is asked to run once, when it is free`,
   waitsForDaemon:
     "  nothing starts it yet: the lasting program is not running. Start it with: daemon start",
@@ -64,6 +72,7 @@ const GREEK: CronWords = {
   none: "καμία δουλειά",
   question: "Να αποθηκευτεί η δουλειά;",
   unchanged: "δεν αποθηκεύτηκε τίποτα",
+  nobody: "εδώ δεν μπορεί να ρωτηθεί κανείς. Κοίτα τη δουλειά πιο πάνω και βάλε --yes",
   schedule: "Πρόγραμμα",
   zone: "Ζώνη",
   next: "Επόμενα",
@@ -80,6 +89,8 @@ const GREEK: CronWords = {
   saved: (name) => `✓ Η δουλειά «${name}» αποθηκεύτηκε`,
   paused: (name) => `✓ Η δουλειά «${name}» είναι σε παύση: καμία στιγμή δεν τρέχει ως τη συνέχιση`,
   resumed: (name) => `✓ Η δουλειά «${name}» ξανατρέχει από τώρα`,
+  goesOn: (id) => `Συνεχίζει με: cron resume ${id}`,
+  goesOnRepaired: (id) => `Γιατί: cron history ${id}. Όταν διορθωθεί: cron resume ${id}`,
   asked: (name) => `✓ Ζητήθηκε μία εκτέλεση της «${name}», όταν είναι ελεύθερη`,
   waitsForDaemon:
     "  τίποτα δεν την ξεκινά ακόμη: το συνεχές πρόγραμμα δεν τρέχει. Ξεκίνα το με: daemon start",

@@ -7,7 +7,7 @@ import { CONTEXT_FLAGS } from "@harness/context";
 import { type ContractTypes, parseStrict } from "@harness/protocol";
 import { RECIPES_FLAG } from "@harness/router";
 import { type Files, RUNTIME_FLAGS } from "@harness/runtime";
-import { TOOL_FLAGS } from "@harness/tools";
+import { OWN_TOOL_FLAGS, TOOL_FLAGS } from "@harness/tools";
 import { codeOf } from "../cause.ts";
 import type { PartShelf, UsedPart } from "./in-use.ts";
 import { shortName } from "./rules.ts";
@@ -28,6 +28,8 @@ export const MEASURED_FLAGS: ReadonlySet<string> = new Set(
     RUNTIME_FLAGS.input_check,
     ...Object.values(CONTEXT_FLAGS).filter((flag) => flag !== CONTEXT_FLAGS.calibrated_counts),
     ...Object.values(TOOL_FLAGS),
+    // The one tool of its own that asks nobody and opens nothing of the person: a list in the record of the run.
+    OWN_TOOL_FLAGS.steps,
     RECIPES_FLAG,
     SKILLS_FLAG,
   ].map(({ flag_id }) => flag_id),

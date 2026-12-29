@@ -109,7 +109,9 @@ describe("the command for a new copy", () => {
     expect(copies()).toEqual([]);
     const asked = await answered("y");
     expect(asked.exit, flat(asked)).toBeLessThan(2);
-    expect(copies()).toHaveLength(1);
+    // The task began in its copy. It has changed nothing there, so the copy is gone again.
+    expect(flat(asked)).toContain("nothing was changed, so its copy is gone again");
+    expect(copies()).toEqual([]);
   });
 
   it("leaves no run and no copy behind when Ctrl-C comes while it asks", async () => {

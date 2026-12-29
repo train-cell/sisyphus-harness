@@ -130,6 +130,8 @@ export const en = {
     time_limit: "the time is over",
     deadline: "the time is over",
     checks_failed: "a check has failed",
+    check_failed: "a check has failed",
+    check_missing: "a check did not run",
   } as Readonly<Record<string, string>>,
 
   /** The line in which a person speaks to a run. */
@@ -433,6 +435,14 @@ export const en = {
     tamperedNext: "Look for the reason in the terminal:",
     fault: "The questions cannot be read now",
   },
+  folder: {
+    yes: "Let it start these",
+    no: "Keep them off",
+    said: {
+      yes: "You have said yes to exactly these. From the next task on its tests run by themselves.",
+      no: "You have said no to them. Tasks work without them.",
+    },
+  },
   statuses: {
     pending: "waiting",
     approved: "allowed",
@@ -520,6 +530,9 @@ export const en = {
       n === 1 ? "1 answer of yours was used" : `${n} answers of yours were used`,
     corrections: "What you said while it worked",
     wayBack: "To take back what it changed, in the terminal:",
+    folder: (command: string) =>
+      `Your yes to what this folder starts is missing, or it starts something else since then. You say it below, or with ${command} in a terminal.`,
+    folderNo: "You have said no to what this folder starts.",
     exit: (code: string) => `exit code ${code}`,
     ends: {
       signal: "ended by a signal",

@@ -134,6 +134,10 @@ export interface SiteJob {
   readonly job_id: string;
   readonly name: string;
   readonly enabled: boolean;
+  /** One sentence: who has paused it, and when. Null for a job that is not paused, and for one that cannot be read. */
+  readonly paused: string | null;
+  /** One sentence of a one-time job whose moment has passed: nothing starts it by itself, and it cannot be resumed. Else null. */
+  readonly over: string | null;
   readonly schedule: string | null;
   readonly timezone: string | null;
   readonly next: readonly SiteJobMoment[];
@@ -142,6 +146,7 @@ export interface SiteJob {
   readonly asked_utc: string | null;
   readonly consecutive_failures: number;
   readonly rights: readonly { readonly permission: string; readonly scopes: readonly string[] }[];
+  /** The kernel holds every run of it to them. */
   readonly rights_applied: boolean;
   readonly last: SiteJobRun | null;
   readonly history: readonly SiteJobRun[];
@@ -308,6 +313,8 @@ export interface SiteDaemon {
     readonly changes: readonly string[];
     /** Messages of which nobody knows whether they arrived. */
     readonly deliveries: number;
+    /** Jobs that their failures have paused. They run again when the person has repaired the cause and resumes them. */
+    readonly jobs: readonly { readonly job_id: string; readonly name: string }[];
   };
   /** The last recovery after a sleep: what was skipped and which questions have expired. */
   readonly woken: {
@@ -451,6 +458,19 @@ export interface SiteFolder {
   }[];
 }
 
+/** What the folder of this project starts by itself, as it is now, for the yes or the no of the person (plan §6.1). */
+export interface SiteFolderAsk {
+  readonly root: string;
+  /** Of everything that it starts. The answer is for exactly this. */
+  readonly sha256: string;
+  /** What the person has said about all of it, as it is now. */
+  readonly answer: "yes" | "no" | null;
+  /** Its tests start without any other question, so without an answer they do not run. */
+  readonly waits: boolean;
+  readonly title: Both<string>;
+  readonly rows: Both<readonly (readonly [name: string, text: string])[]>;
+}
+
 /** Every yes and no of the person that counts from one task to the next. */
 export interface SitePermissions {
   readonly rules: readonly SiteRule[];
@@ -502,6 +522,9 @@ export interface SiteSkill {
   readonly asks_for: readonly string[];
   readonly state: "new" | "active" | "stale" | "archived" | string;
   readonly is_pinned: boolean;
+  /** Tasks that got its text. Null when nobody can know. */
+  readonly uses: number | null;
+  readonly last_used_utc: string | null;
 }
 
 /** The skills of the person: the part of the prompt about them, each skill, the ones put away, and the folders that are no skill. */
@@ -515,6 +538,8 @@ export interface SiteSkills {
     readonly counted_with: string;
   };
   readonly skills: readonly SiteSkill[];
+  /** Whether the use of the skills is counted now. */
+  readonly counts_use: boolean;
   /** The IDs of the skills that are put away: a person can bring them back. */
   readonly away: readonly string[];
   readonly problems: readonly {
@@ -679,6 +704,17 @@ export interface SiteOrgan {
   readonly came_back_utc?: string;
 }
 
+/** A plugin, or a newer version of one, that is not in use yet: it has to win its trial first, and then the person says yes to it. */
+export interface SiteOrganComing {
+  readonly organ_id: string;
+  readonly candidate_id: string;
+  /** What is set aside for its trial, or that nobody can try it, in the words of the terminal. */
+  readonly text: string;
+  /** What begins the trial in the terminal, or takes the change back when nobody can try it. */
+  readonly command: string;
+  readonly can_be_tried: boolean;
+}
+
 /** A change of a plugin that waits for the person, as the terminal lists it under "waits". */
 export interface SiteOrganWait {
   readonly organ_id: string;
@@ -699,6 +735,8 @@ export type SiteOrgansView =
       readonly kinds: readonly { readonly kind: string; readonly text: string }[];
       readonly metrics: readonly string[];
       readonly organs: readonly SiteOrgan[];
+      /** What is on its way into use. Absent: this server does not say it. */
+      readonly coming?: readonly SiteOrganComing[];
       readonly waits: readonly SiteOrganWait[];
       readonly problems: readonly { readonly code: string; readonly text: string }[];
     }
@@ -813,6 +851,10 @@ export interface Site {
   readonly hooks?: () => Promise<SiteHooks>;
   /** Reading only: whoever takes something back does it in the terminal. */
   readonly permissions?: () => Promise<SitePermissions>;
+  /** Null: the server stands in no project, or its folder starts nothing. */
+  readonly folder?: () => Promise<SiteFolderAsk | null>;
+  /** Null when the folder starts something else than what has this digest, and then nothing is written. */
+  readonly answerFolder?: (sha256: string, answer: "yes" | "no") => Promise<SiteFolderAsk | null>;
   /** What the `doctor` command finds. It changes nothing, sends no key and starts no model. */
   readonly doctor?: () => Promise<SiteDoctor>;
   /** The skills with their descriptions, as the curator lists them. */

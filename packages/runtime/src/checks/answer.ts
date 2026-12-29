@@ -2,6 +2,7 @@
  * The strict check of a whole response, before any tool runs (plan 7.1 step 3, H4). One defect refuses all calls of the
  * response: the calls of one answer belong together, and half of a plan can do more harm than none.
  */
+import { NOT_SIGNED } from "../providers/habits.ts";
 import type { WireCall, WireReport } from "../providers/types.ts";
 import { type Defect, misfit, readArguments, type ToolShape, type Values } from "./arguments.ts";
 import { REFUSALS, type RefusalCode } from "./codes.ts";
@@ -51,14 +52,15 @@ export function checkAnswer(
   const whole = wholeOf(wire, hasText, limits);
   const calls = wire.calls.map((call): CheckedCall => {
     const read = readArguments(call.args, limits.maxArgumentBytes);
+    const taken = read.defect === null ? takenBy(call.name, read.values, tools) : null;
+    const { name, values } = taken ?? { name: call.name, values: read.values };
     const defect =
-      whole ??
-      shapeOf(call, times.get(call.id) ?? 0) ??
-      read.defect ??
-      fitOf(call, read.values, tools);
-    const { id, name, args: raw, signature } = call;
-    const checked = { id, name, raw, values: read.values, defect };
-    return signature === undefined ? checked : { ...checked, signature };
+      whole ?? shapeOf(call, times.get(call.id) ?? 0) ?? read.defect ?? fitOf(name, values, tools);
+    const { id, args: raw, signature } = call;
+    const checked = { id, name, raw, values, defect };
+    if (signature === undefined) return checked;
+    // A signature is for the call as the model has sent it.
+    return { ...checked, signature: taken === null ? signature : NOT_SIGNED };
   });
   return { defect: whole ?? firstOf(calls), calls };
 }
@@ -86,12 +88,22 @@ function shapeOf(call: WireCall, times: number): Defect | null {
   return null;
 }
 
-function fitOf(
-  call: WireCall,
+/** The same call through the tool that makes it (`takes`). Null when the model has a tool of this name, or when nobody calls one. */
+function takenBy(
+  name: string,
   values: Values,
   tools: ReadonlyMap<string, ToolShape>,
-): Defect | null {
-  const tool = tools.get(call.name);
+): Pick<CheckedCall, "name" | "values"> | null {
+  if (tools.has(name)) return null;
+  for (const tool of tools.values()) {
+    const taken = tool.takes?.(name, values) ?? null;
+    if (taken !== null) return { name: tool.name, values: taken };
+  }
+  return null;
+}
+
+function fitOf(name: string, values: Values, tools: ReadonlyMap<string, ToolShape>): Defect | null {
+  const tool = tools.get(name);
   return tool === undefined ? { code: "ERR_TOOL_UNKNOWN", detail: "" } : misfit(tool, values);
 }
 

@@ -108,6 +108,7 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   "/skills": () => shows("/skills"),
   "/hooks": () => shows("/hooks"),
   "/permissions": () => shows("/permissions"),
+  "/folder": () => shows("/folder"),
   "/context-policies": () => shows("/context-policies"),
   "/soul": () => shows("/soul"),
   "/tokenizer/status": () => never("numbers for a model", "/tokenizer/status"),
@@ -478,6 +479,12 @@ const CHANGES: Readonly<Record<string, () => Wish | string | Promise<Wish>>> = {
       },
       ...{ status: 200, repeats: true },
     };
+  },
+  // The project has a server of its own, and its command has the word.
+  "POST /folder": async () => {
+    const { asks } = await page.owner.read<{ asks: { sha256: string } | null }>("/folder");
+    const body = { sha256: asks?.sha256, answer: "no" };
+    return { at: "/folder", body, status: 200, repeats: true };
   },
   "POST /first-guide": () => ({ at: "/first-guide", body: {}, status: 200 }),
   "POST /secrets": () => ({

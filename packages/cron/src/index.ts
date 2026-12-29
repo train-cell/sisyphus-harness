@@ -38,6 +38,7 @@ export {
   proposalOf,
   type ServiceOptions,
 } from "./service.ts";
+export { isOver, type Rest, restOf } from "./standing.ts";
 export { HELD_BY_QUIET_HOURS, Messages } from "./tell.ts";
 export type { UnreadableJob } from "./unreadable.ts";
 export {

@@ -379,6 +379,31 @@ describe("a text that is no time", () => {
     },
   );
 
+  // A person who writes so means a time, or nothing that anybody could send. A job of it would never run.
+  it.each([
+    ...["when monday comes", "When Friday arrives", "whenever tomorrow comes", "on event monday"],
+    ...[
+      "when noon comes",
+      "when the weekend comes",
+      "when the evening comes",
+      "when january comes",
+    ],
+    ...["each time it happens", "every time something happens", "when nothing happens"],
+    ...["after the event tomorrow", "όταν έρθει monday", "when 9 comes", "when summer comes"],
+  ])("makes no event that nobody sends: %s", (text) => {
+    expect(() => when(text)).toThrow(PhraseError);
+  });
+
+  it.each([
+    ['when "monday" happens', "monday"],
+    ['on "deploy"', "deploy"],
+    ["when deploy happens", "deploy"],
+    ["on event mail", "mail"],
+    ["when monday_report arrives", "monday_report"],
+  ])("is an event when its name says so: %s", (text, event) => {
+    expect(when(text)).toEqual({ kind: "event", event });
+  });
+
   it("leaves a day to whoever reads days", () => {
     expect(when("on Monday")).toMatchObject({ kind: "once" });
   });

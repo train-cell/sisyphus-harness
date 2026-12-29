@@ -210,6 +210,19 @@ describe("a recording about which nobody has decided", () => {
     connection.close();
   });
 
+  it("stays when a program has asked for it, because nobody has another copy of a screen", async () => {
+    left("rec-young", 1);
+    const command = ["learn", "show", "--go-on", "rec-young"];
+    const read = await shop.cli([...command, "--json"]);
+    expect(read.exit, flat(read)).toBe(3);
+    expect(read.json()).toMatchObject({
+      ...{ stored: null, review: { draft: { recording_id: "rec-young" } } },
+    });
+    const plain = await shop.cli(command);
+    expect(plain.exit, flat(plain)).toBe(3);
+    expect(kept()).toEqual(["rec-young.jsonl"]);
+  });
+
   it("can be gone on with, and stays when the person leaves again", async () => {
     left("rec-young", 1);
     const stop = new AbortController();

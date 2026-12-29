@@ -32,6 +32,9 @@ export interface DaemonWords {
   readonly moreQuestions: (count: number) => string;
   readonly changes: (count: number) => string;
   readonly deliveries: (count: number) => string;
+  /** A job that its failures have paused, and what to type. */
+  readonly stuckJob: (name: string, id: string) => string;
+  readonly moreStuck: (count: number) => string;
   readonly lastError: (at: string, words: string) => string;
   readonly lastSleep: string;
   /** One channel: on or off, running or not, when it last ended, and what comes next. */
@@ -110,6 +113,9 @@ export const ENGLISH: DaemonWords = {
     `  ${count} ${count === 1 ? "change" : "changes"} of the harness itself. Here: evolve. Or in the Studio, under Review`,
   deliveries: (count) =>
     `  ${count} ${count === 1 ? "message" : "messages"} of which nobody knows whether they arrived. Here: gateway questions`,
+  stuckJob: (name, id) =>
+    `  ${name}: paused after five failures in a row. Why: cron history ${id}. When that is repaired: cron resume ${id}`,
+  moreStuck: (count) => `  and ${count} more paused ${count === 1 ? "job" : "jobs"}: cron`,
   lastError: (at, words) => `last trouble: ${at}, ${words}`,
   lastSleep: "after the last sleep:",
   channel: (on, running, lastEnd, next) =>
@@ -157,6 +163,10 @@ export const GREEK: DaemonWords = {
     `  ${count} ${count === 1 ? "αλλαγή" : "αλλαγές"} του ίδιου του harness. Εδώ: evolve. Ή στο Studio, στον Έλεγχο`,
   deliveries: (count) =>
     `  ${count} ${count === 1 ? "μήνυμα" : "μηνύματα"} που κανείς δεν ξέρει αν έφτασαν. Εδώ: gateway questions`,
+  stuckJob: (name, id) =>
+    `  ${name}: σε παύση μετά από πέντε αποτυχίες στη σειρά. Γιατί: cron history ${id}. Όταν διορθωθεί: cron resume ${id}`,
+  moreStuck: (count) =>
+    `  και ${count === 1 ? "άλλη μία δουλειά" : `άλλες ${count} δουλειές`} σε παύση: cron`,
   lastError: (at, words) => `τελευταίο πρόβλημα: ${at}, ${words}`,
   lastSleep: "μετά τον τελευταίο ύπνο:",
   channel: (on, running, lastEnd, next) =>

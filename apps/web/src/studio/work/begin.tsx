@@ -5,6 +5,7 @@ import { useChange } from "../../api/change.ts";
 import { LONG_MS } from "../../api/client.ts";
 import { useSigned } from "../../api/session.ts";
 import { isInWindow } from "../../api/sign-in-address.ts";
+import { FolderAsk } from "../../run/folder-ask.tsx";
 import { ChoosePicture, PicturesOf, useStudioPictures } from "../../run/pictures.tsx";
 import { useIncoming } from "../../run/putting.ts";
 import { Outcome } from "../../ui/consequence.tsx";
@@ -124,6 +125,8 @@ export function Begin({ draft, onBegun, first = "ask", rows = 6 }: BeginProps) {
           })}
         </div>
       </fieldset>
+      {/* In the other modes a test asks when it starts, or none runs. */}
+      {(mode === "accept_edits" || mode === "worktree") && <FolderAsk />}
       <Button type="submit" look="main" isBusy={isBusy}>
         {isSending ? words.start.beginning : words.start.begin}
       </Button>

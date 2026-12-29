@@ -15,7 +15,7 @@ import { growSiteOf, makeFor } from "./grow.ts";
 import { hooksOf } from "./hooks.ts";
 import { learnSiteOf } from "./learn.ts";
 import { memoryChangesOf, memoryProgramOf, memorySiteOf } from "./memory.ts";
-import { permissionsOf } from "./permissions.ts";
+import { answerFolderOf, folderAskOf, permissionsOf } from "./permissions.ts";
 import { picturesOf } from "./pictures.ts";
 import { setupSiteOf } from "./setup.ts";
 import { soulSiteOf } from "./soul.ts";
@@ -188,5 +188,8 @@ export function siteOf(
     },
     hooks: () => hooksOf(appHome),
     permissions: () => permissionsOf(appHome),
+    folder: async () => (root === null ? null : folderAskOf(appHome, root)),
+    answerFolder: async (sha256, word) =>
+      root === null ? null : oneAtATime(appHome, () => answerFolderOf(appHome, root, sha256, word)),
   };
 }

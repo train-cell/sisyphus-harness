@@ -107,6 +107,9 @@ export const useAwayWords = wordsOf(
     deliveries: (count: number) =>
       `${count} ${count === 1 ? "message" : "messages"} that may not have arrived`,
     goToReview: "Go to Review",
+    stuckJobs: (count: number, names: string) =>
+      `${count === 1 ? "A job is" : `${count} jobs are`} paused after five failures in a row: ${names}`,
+    goToJobs: "Go to the jobs",
     afterSleep: "After the last sleep",
     trouble: "Last trouble",
   },
@@ -213,6 +216,9 @@ export const useAwayWords = wordsOf(
     changes: (count) => `${count} ${count === 1 ? "αλλαγή" : "αλλαγές"} του harness`,
     deliveries: (count) => `${count} ${count === 1 ? "μήνυμα" : "μηνύματα"} που ίσως δεν έφτασαν`,
     goToReview: "Πήγαινε στον Έλεγχο",
+    stuckJobs: (count, names) =>
+      `${count === 1 ? "Μία δουλειά είναι" : `${count} δουλειές είναι`} σε παύση μετά από πέντε αποτυχίες στη σειρά: ${names}`,
+    goToJobs: "Πήγαινε στις δουλειές",
     afterSleep: "Μετά τον τελευταίο ύπνο",
     trouble: "Τελευταίο πρόβλημα",
   },

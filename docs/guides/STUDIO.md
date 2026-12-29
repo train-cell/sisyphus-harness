@@ -127,10 +127,14 @@ the reason stands above: the computer, or the money of the month. It asks every 
   again after every change of the questions, so a press that was meant for the one before never counts. The no works at once.
 - Allow or refuse a change of files. In the mode "Ask first" each change that the agent wants to make with `edit` or `write` is a question: every file with how many
   lines come and go, and the lines themselves. The kernel has made them from the files, so they are what will be written, and the yes begins to work only when
-  they are there. What is not shown is said: more than 2,000 lines, a file that may hold keys, a covered key. When the file is another one by the time of your yes, nothing is
+  they are there. What is not shown is said: more than 2,000 lines
+  ([source](../../crates/harness-kernel/src/changed_lines.rs)), a file that may hold keys, a covered key. When the file is another one by the time of your yes, nothing is
   written over it and the agent asks anew. A task that you began here needs no terminal for it.
 - Allow all commands like one, from now on. Where the command has a kind that one line can say, a third button shows the rule that would be written into
   `config/rules.toml`, and only a second yes writes it ([CLI.md](CLI.md), "Always for commands like this"). A phone has no such button.
+- Say yes or no to what the folder of the project starts by itself: its tests and its servers. The list is the one of `folders allow` ([CLI.md](CLI.md)). It stands in the form of a
+  new task when the tests would not run without your yes, beside a check that did not run for want of it, and in the settings under Rules and folders. The yes is for exactly what the list
+  shows. A phone never gets it.
 - Stop a run, after a second question.
 - Give back what came too late. Words that a person sent to a run, and that the run had no time to read, stand on its page when it has ended.
   A new run in the same session can begin with them, or they are left. Nothing is lost silently, and nothing begins by itself. Words in which
@@ -142,8 +146,8 @@ What it cannot do yet:
 
 - **A question of a hook alone, about an address or about a tool of a server** is not kept by the kernel. Only the terminal in which the run was started can answer it, and for a
   run that has none the answer is no.
-- What the program itself cannot do yet answers `ERR_UNAVAILABLE` with status 501. The list is `packages/bff/src/table.ts`, and
-  [API.md](API.md) shows it with the reasons.
+- A route whose part of the program is not there answers `ERR_UNAVAILABLE` with status 501 and says what is missing
+  ([source](../../packages/bff/src/table.ts)). With the whole program there is none.
 
 ## A phone
 
@@ -282,7 +286,7 @@ that cannot be read: neither takes a model away from the page.
 - **Way back** (Πώς γυρίζει πίσω): The page only shows them. You approve them and switch them on and off in the terminal, and the page shows the command. — Η σελίδα μόνο τους δείχνει. Λες ναι, και τους ανοίγεις ή τους κλείνεις, από το τερματικό. Η σελίδα δείχνει την εντολή.
 
 ### Skills (Δεξιότητες) — `/settings/skills`
-- **What it does** (Τι κάνει): Shows the skills, which are texts of instructions for one kind of work. You keep a skill, let it go, put it away or bring it back. — Δείχνει τις δεξιότητες, δηλαδή κείμενα με οδηγίες για ένα είδος δουλειάς. Από εδώ κρατάς μια δεξιότητα, σταματάς να την κρατάς, τη βάζεις στην άκρη ή τη φέρνεις πίσω.
+- **What it does** (Τι κάνει): Shows the skills, which are texts of instructions for one kind of work. You keep a skill, let it go, put it away or bring it back. Each one says how often a task got it and when the last time was, or that nobody counts and how that begins. — Δείχνει τις δεξιότητες, δηλαδή κείμενα με οδηγίες για ένα είδος δουλειάς. Από εδώ κρατάς μια δεξιότητα, σταματάς να την κρατάς, τη βάζεις στην άκρη ή τη φέρνεις πίσω. Η καθεμιά λέει πόσες φορές την πήρε μια εργασία και πότε την τελευταία, ή ότι δεν μετριέται και πώς αρχίζει να μετριέται.
 - **Default** (Προεπιλογή): The model sees a short list of the names and reads a skill only when it needs it. — Το μοντέλο βλέπει μια μικρή λίστα με τα ονόματα, και διαβάζει μια δεξιότητα μόνο όταν τη χρειάζεται.
 - **Cost** (Κόστος): The list takes a few tokens in each prompt, and the page says how many. — Η λίστα πιάνει λίγα tokens σε κάθε αίτημα, και η σελίδα λέει πόσα.
 - **Way back** (Πώς γυρίζει πίσω): Bring the skill back here. It counts again from the next run. — Φέρε τη δεξιότητα πίσω από εδώ. Μετρά ξανά από την επόμενη εκτέλεση.

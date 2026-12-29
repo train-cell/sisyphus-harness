@@ -58,6 +58,22 @@ const EN = {
   saves: (tokens: string) => `saves about ${tokens} tokens in 30 days`,
   checked: "Tested",
   notChecked: "The test has not ended.",
+  trial: "Trial",
+  trialWaits: (tokens: string, dollars: string | null, until: string) =>
+    `set aside: at most ${tokens} tokens${dollars === null ? "" : ` and ${dollars} dollars`}, until ${until}`,
+  noTrial: "nobody can try it, because nothing is set aside for its trial",
+  waitsForTrial: "waits for its trial",
+  waitsForNothing: "waits, and nobody can try it",
+  sayProve: (id: string) => `try it now: ${run} evolve prove ${id}`,
+  noTrialHere: (state: string) => `this change waits for no trial: it is "${state}"`,
+  cannotTry: (id: string) =>
+    `nothing is set aside for the trial of this change, so nobody can try it. A plugin gets it when you add it again. Take this one back: ${run} undo ${id}`,
+  takesHours:
+    "It works with your model for hours, up to some two thousand tasks. Ctrl-C stops it, and the same command goes on where it was.",
+  askProve: "Begin the trial now?",
+  attempts: (count: number) => `${count} attempts made`,
+  trialStopped: (id: string) =>
+    `stopped. Nothing is lost: ${run} evolve prove ${id} goes on where it was, and so does the night`,
   lesson: "It comes from a correction of yours, so your yes is the test.",
   watched: "Watched",
   watchedText: (sessions: number, different: number, choices: number, errors: number) =>
@@ -234,6 +250,22 @@ const EL: Words = {
   saves: (tokens) => `γλιτώνει περίπου ${tokens} tokens σε 30 μέρες`,
   checked: "Έλεγχος",
   notChecked: "Ο έλεγχος δεν έχει τελειώσει.",
+  trial: "Δοκιμή",
+  trialWaits: (tokens, dollars, until) =>
+    `κρατήθηκαν το πολύ ${tokens} tokens${dollars === null ? "" : ` και ${dollars} δολάρια`}, ως ${until}`,
+  noTrial: "κανείς δεν μπορεί να τη δοκιμάσει, γιατί δεν έχει κρατηθεί τίποτα για τη δοκιμή της",
+  waitsForTrial: "περιμένει τη δοκιμή της",
+  waitsForNothing: "περιμένει, και κανείς δεν μπορεί να τη δοκιμάσει",
+  sayProve: (id) => `δοκίμασέ τη τώρα: ${run} evolve prove ${id}`,
+  noTrialHere: (state) => `η αλλαγή αυτή δεν περιμένει δοκιμή: είναι «${state}»`,
+  cannotTry: (id) =>
+    `δεν έχει κρατηθεί τίποτα για τη δοκιμή αυτής της αλλαγής, οπότε κανείς δεν μπορεί να τη δοκιμάσει. Για ένα πρόσθετο κρατιέται όταν το βάλεις ξανά. Πάρε πίσω αυτήν: ${run} undo ${id}`,
+  takesHours:
+    "Δουλεύει με το μοντέλο σου για ώρες, ως περίπου δύο χιλιάδες εργασίες. Με Ctrl-C σταματά, και η ίδια εντολή συνεχίζει από εκεί που έμεινε.",
+  askProve: "Να ξεκινήσει τώρα η δοκιμή;",
+  attempts: (count) => `έγιναν ${count} προσπάθειες`,
+  trialStopped: (id) =>
+    `σταμάτησε. Δεν χάθηκε τίποτα: το ${run} evolve prove ${id} συνεχίζει από εκεί που έμεινε, και το ίδιο κάνει η νύχτα`,
   lesson: "Προέρχεται από δική σου διόρθωση, οπότε ο έλεγχος είναι το ναι σου.",
   watched: "Σκιά",
   watchedText: (sessions, different, choices, errors) =>
