@@ -178,6 +178,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `memory forget NOTE` | takes a note away with its file, after one question |
 | `evolve show CHANGE` | what a change does line by line, why, how it was tested, and how it goes |
 | `evolve prove CHANGE` | begins the trial of a change now, or goes on with it, and does not wait for the night |
+| `evolve switches [MODEL]` | finds out which switches help a model, by trying them on tasks, and proposes the best set (`--only a,b`, `--tokens N`, `--minutes N`, `--max-cost USD`, `--tasks FOLDER`, `--look`) |
 | `evolve approve CHANGE` | your yes to a change that waits for you |
 | `evolve reject CHANGE` | your no, also to a change that nobody has tried yet or whose trial is at work |
 | `evolve keep` | keeps the present state as the last good one |
@@ -1082,7 +1083,8 @@ The harness shortens a conversation by itself when it is full: the next request 
 `context.compaction` it does so earlier. `/compact` does it before the next request, however full it is: a summary
 takes the place of the oldest messages, and the task, its limits and your decisions stay word for word. Of what you wrote before, the summary
 has the newest messages, each with its first 400 letters ([`summary.ts`](../../packages/context/src/compaction/summary.ts)). It holds for the task that works or comes next: the record keeps every message, and
-the task after that begins with all of them again. The page has the same button.
+the task after that begins with all of them again. With the switch `context.kept_summary` it stays short for the tasks after it too, and they hear what
+is different in their limits; another model and a fork still begin with every message. The page has the same button.
 
 `/compact` with words after it says what has to stay: `/compact keep the file names of the tests` sends those words into the summary as your
 wish, at most 1,000 letters ([`shorten.ts`](../../packages/runtime/src/interaction/shorten.ts)). Longer words are refused, and no words means the same summary as before.
@@ -1929,6 +1931,7 @@ off  orchestration.external …
 | `context.compaction` | makes room early, at the part of the window that the profile of the model names. Without it the conversation is shortened only when the window is full: when it has no room any more for the answer that a request asks for. When nothing in it can be made shorter, the run ends before the request and says so |
 | `context.evidence_lines` | shows the lines of a long output that matter, instead of its beginning and its end |
 | `context.follow_up_rules` | asks, or changes the project, when a message says so |
+| `context.kept_summary` | lets the next task go on with the conversation as it was shortened, instead of beginning with every message again. It has fewer tokens then, and the cache of the provider still has them; what the summary has lost stays lost for the model until a fork or another model begins with every message ([measured](../IMPROVEMENTS.md)) |
 | `context.model_summary` | is meant to let a model write the summary of a compaction. The program has no such writer yet, so the rules write it also when this is on |
 | `context.output_filters` | shortens test logs, builds, stack traces, diffs, JSON and logs by what they are. The whole output stays behind a handle |
 | `context.read_cache` | gives what `read` has shown of a file again while nothing has changed. A file that git ignores counts too: its size and times are looked at for each read, so a changed file is read again. A folder, a file that is not there, and a file outside the project are read again each time, and so is everything that is no file: a job, a page, a question to you |
@@ -2090,6 +2093,7 @@ Each change has an ID, here `0a1b`:
 ```bash
 sisyphus evolve show 0a1b          # the lines that would change, why, and how it was tested
 sisyphus evolve prove 0a1b         # try it now. Else the night does. Ctrl-C stops it, and nothing is lost
+sisyphus evolve switches --look    # which switches help the model that you work with? Nothing is proposed
 sisyphus evolve approve 0a1b       # yes to exactly these lines. Or: evolve reject 0a1b
 sisyphus undo 0a1b                 # back to the version before
 ```

@@ -6,7 +6,7 @@ export {
   type WhatsAppChannel,
   type WhatsAppOptions,
 } from "./channel.ts";
-export { actingDevice, allowApprovals, denyApprovals } from "./device.ts";
+export { actingDevice, allowApprovals, denyApprovals, storedId } from "./device.ts";
 export { removePluginFolder } from "./folder.ts";
 export { canonicalId } from "./identity.ts";
 export {

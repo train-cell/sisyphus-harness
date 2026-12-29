@@ -62,14 +62,15 @@ export class QuestionBox implements Component {
 
   render(width: number): string[] {
     const theme = this.#options.theme(width);
-    const effect = this.#effectLines(theme);
-    const all = [...effect, ...this.#fileLines(theme)];
+    // The record is long and written for programs, so what would change stands above it.
+    const [effect, record] = this.#rowLines(theme);
+    const all = [...effect, ...this.#fileLines(theme), ...record];
     const place = this.#options.room() - 1 - this.#footer(true, theme).length;
     this.#isHidden = place < 1;
     // On another width the same lines are more or fewer, so what was seen is counted again.
     if (this.#all > 0 && all.length !== this.#all && !this.isRead) this.#seen = 0;
     this.#all = all.length;
-    this.#effect = effect.length;
+    this.#effect = record.length === 0 ? effect.length : all.length;
     this.#place = Math.min(Math.max(1, place), all.length);
     this.#top = Math.min(this.#top, Math.max(0, all.length - this.#place));
     this.#seen = Math.max(this.#seen, this.#top + this.#place);
@@ -84,9 +85,13 @@ export class QuestionBox implements Component {
     ];
   }
 
-  #effectLines(theme: Theme): string[] {
+  /** The rows that always stand there, and those for whoever looks closer. */
+  #rowLines(theme: Theme): readonly [string[], string[]] {
     const { shown } = this.#options;
-    return rowLines(shown.rows(Date.now(), this.#isClose), theme.width, theme);
+    const now = Date.now();
+    const rows = shown.rows(now, false);
+    const more = this.#isClose ? shown.rows(now, true).slice(rows.length) : [];
+    return [rowLines(rows, theme.width, theme), rowLines(more, theme.width, theme)];
   }
 
   #fileLines(theme: Theme): string[] {

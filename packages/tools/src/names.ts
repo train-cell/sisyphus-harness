@@ -2,13 +2,13 @@
 
 const MAX_NEAR = 3;
 
-/** The known names that are most like this one, the closest first. Nothing when none is like it. */
-export function nearest(wrong: string, known: readonly string[]): string[] {
+/** The known names that are most like this one, the closest first. Nothing when none is like it: `most` of its letters may be wrong. */
+export function nearest(wrong: string, known: readonly string[], most = 0.5): string[] {
   const wanted = plain(wrong);
   if (wanted === "") return [];
   return known
     .map((name) => ({ name, far: distance(wanted, plain(name)) }))
-    .filter(({ far }) => far <= 0.5)
+    .filter(({ far }) => far <= most)
     .sort((a, b) => a.far - b.far || (a.name < b.name ? -1 : 1))
     .slice(0, MAX_NEAR)
     .map(({ name }) => name);

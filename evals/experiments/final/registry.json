@@ -98,7 +98,21 @@
       "id": "A3",
       "milestone": "M5",
       "what": "Renderer check: good pages pass, and at least ten broken, unsafe or static ones are refused",
-      "chunk": "M5.3"
+      "proof": [
+        {
+          "row": "M5.3-R62",
+          "tests": [
+            "packages/organ-sdk/test/page-check.test.ts::the check of a page > knows good pages from broken, unsafe and static ones, and says of each bad one what is wrong"
+          ]
+        },
+        {
+          "row": "M5.3-R64",
+          "tests": [
+            "packages/cli/test/parts/page-check.test.ts::the check of a page as a part that the owner has said yes to > is not there before the yes, and is found by its words after it",
+            "packages/cli/test/parts/page-check.test.ts::the check of a page as a part that the owner has said yes to > refuses a page in which the words of a stranger run, and one whose button does nothing, each with its reason"
+          ]
+        }
+      ]
     },
     {
       "id": "A4",
@@ -182,7 +196,14 @@
       "id": "A9",
       "milestone": "M7",
       "what": "Visible to the user: the Studio shows the limits, the levels, why a change was not allowed, and the way back",
-      "chunk": "M7.5"
+      "proof": [
+        {
+          "row": "M7.4-R20",
+          "tests": [
+            "apps/web/e2e/learn-a9.spec.ts::a person sees what the harness may do, why it was not let, and brings the last good state back"
+          ]
+        }
+      ]
     },
     {
       "id": "B1",
@@ -243,7 +264,26 @@
       "id": "G4",
       "milestone": "M5",
       "what": "Token estimate: its error falls from above ten percent to below two, and no window overflows",
-      "chunk": "M5.6"
+      "proof": [
+        {
+          "row": "M5.6-R1",
+          "tests": [
+            "crates/harness-tokenizer/tests/growth.rs::g4_the_error_on_unseen_texts_falls_from_above_10_to_below_2_percent"
+          ]
+        },
+        {
+          "row": "M5.6-R2",
+          "tests": [
+            "crates/harness-tokenizer/tests/growth.rs::g4_nothing_overflows_when_the_new_bound_fills_95_to_100_percent_of_a_window"
+          ]
+        },
+        {
+          "row": "M5.6-R3",
+          "tests": [
+            "python/tests/harness_memory/test_quality.py::test_the_rules_find_more_in_greek_than_a_plain_index_and_no_less_in_english_or_code"
+          ]
+        }
+      ]
     }
   ]
 }

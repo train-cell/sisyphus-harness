@@ -116,6 +116,31 @@ const EN = {
   mergeIt: (name: string) =>
     `Nothing of it is in the program yet: you merge it yourself. store/prs/${name}/REVERT.md in the folder of the harness says how.`,
   refusedNow: (what: string) => `✓ refused: ${what}`,
+  switchesOf: (model: string) => `Which switches help ${model}`,
+  switchesHow: (tasks: string, most: string) =>
+    `It does the tasks of ${tasks} with this model, first with every switch off, then with one on, then with two. That is at most ${most}, and it is set aside before the first task. Ctrl-C stops it, and the same command goes on where it was.`,
+  ownTasks: "the program",
+  mostUsed: (tokens: string, minutes: string, dollars: string | null) =>
+    `${tokens} tokens and ${minutes} minutes${dollars === null ? "" : `, and ${dollars} dollars`}`,
+  switchesLater:
+    "Nothing is switched by it. When a set is better, it becomes one proposed change: it goes through a trial, and then you say yes to it.",
+  switchesTold: "Nothing is switched by it, and nothing is proposed.",
+  askSwitches: "Begin the search now?",
+  beginsTrial: (short: string) =>
+    `Its trial begins at night while ${run} daemon runs, or now: ${run} evolve prove ${short}`,
+  searchStopped: "stopped. Nothing is lost: the same command goes on where it was",
+  engineOff: `the engine that tries changes is off: ${run} evolve on`,
+  dollarsNeeded: (model: string) =>
+    `${model} costs money or is not on this computer. Say how much the search may cost: --max-cost USD, and its price has to stand in config/models.json`,
+  noArm: {
+    no_model: `no model is set up yet: ${run} models find`,
+    not_there: `its server does not know this model: ${run} models`,
+    no_answer: `its server does not answer: ${run} models check`,
+    no_key: `its key is not stored: ${run} key set NAME`,
+    wants_key: "its server wants a key, and config/models.json names none for it",
+    no_key_there: "it wants a key, and a task of the search has an empty home without it",
+    no_arm: "this harness cannot work with it in an empty home",
+  } as Partial<Record<string, string>>,
   noChange: (typed: string) => `there is no change "${typed}". See: ${run} history --changes`,
   manyChanges: (typed: string, count: number) =>
     `"${typed}" is the beginning of ${count} changes. Type more of it`,
@@ -308,6 +333,31 @@ const EL: Words = {
   mergeIt: (name) =>
     `Τίποτα δεν έχει μπει ακόμη στο πρόγραμμα: την ενώνεις εσύ. Το store/prs/${name}/REVERT.md στον φάκελο του harness λέει πώς.`,
   refusedNow: (what) => `✓ απορρίφθηκε: ${what}`,
+  switchesOf: (model) => `Ποιοι διακόπτες βοηθούν το ${model}`,
+  switchesHow: (tasks, most) =>
+    `Κάνει τις εργασίες από ${tasks} με αυτό το μοντέλο, πρώτα με όλους τους διακόπτες κλειστούς, μετά με έναν ανοιχτό και μετά με δύο. Είναι το πολύ ${most}, που κρατιούνται πριν από την πρώτη εργασία. Με Ctrl-C σταματά, και η ίδια εντολή συνεχίζει από εκεί που έμεινε.`,
+  ownTasks: "το πρόγραμμα",
+  mostUsed: (tokens, minutes, dollars) =>
+    `${tokens} tokens και ${minutes} λεπτά${dollars === null ? "" : `, και ${dollars} δολάρια`}`,
+  switchesLater:
+    "Δεν ανοίγει και δεν κλείνει τίποτα μόνο του. Αν ένα σύνολο είναι καλύτερο, γίνεται μία πρόταση: περνά από δοκιμή, και μετά λες το ναι.",
+  switchesTold: "Δεν ανοίγει και δεν κλείνει τίποτα, και δεν προτείνει τίποτα.",
+  askSwitches: "Να ξεκινήσει τώρα η αναζήτηση;",
+  beginsTrial: (short) =>
+    `Η δοκιμή του ξεκινά τη νύχτα όσο τρέχει το ${run} daemon, ή τώρα: ${run} evolve prove ${short}`,
+  searchStopped: "σταμάτησε. Δεν χάθηκε τίποτα: η ίδια εντολή συνεχίζει από εκεί που έμεινε",
+  engineOff: `η μηχανή που δοκιμάζει αλλαγές είναι κλειστή: ${run} evolve on`,
+  dollarsNeeded: (model) =>
+    `το ${model} κοστίζει χρήματα ή δεν τρέχει σε αυτόν τον υπολογιστή. Πες πόσο μπορεί να κοστίσει η αναζήτηση: --max-cost USD, και η τιμή του πρέπει να υπάρχει στο config/models.json`,
+  noArm: {
+    no_model: `δεν έχει οριστεί ακόμα μοντέλο: ${run} models find`,
+    not_there: `ο server του δεν ξέρει αυτό το μοντέλο: ${run} models`,
+    no_answer: `ο server του δεν απαντά: ${run} models check`,
+    no_key: `το κλειδί του δεν έχει αποθηκευτεί: ${run} key set NAME`,
+    wants_key: "ο server του ζητά κλειδί, και το config/models.json δεν λέει ποιο",
+    no_key_there: "θέλει κλειδί, και κάθε εργασία της αναζήτησης έχει άδειο σπίτι χωρίς αυτό",
+    no_arm: "το harness δεν μπορεί να δουλέψει με αυτό σε άδειο σπίτι",
+  },
   noChange: (typed) => `δεν υπάρχει αλλαγή «${typed}». Δες: ${run} history --changes`,
   manyChanges: (typed, count) => `με «${typed}» αρχίζουν ${count} αλλαγές. Γράψε κι άλλο`,
   isOver: (state) => `δεν υπάρχει κάτι να αναιρεθεί: η αλλαγή αυτή είναι «${state}»`,
