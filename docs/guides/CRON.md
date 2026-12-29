@@ -99,7 +99,8 @@ your language.
 - **A blueprint of a plugin.** It has no schedule, and no command takes it: make a job of your own with `cron add` or `cron task`.
 
 In the store the first kind is a `blueprint.json` of the format `cron_offer/1`. It has no folder, no model and no checks in it: the folder is private, and the others
-belong to the moment of your yes.
+belong to the moment of your yes. The format counts only in a part that the harness has made itself. In a plugin of somebody else it is no offer: the list says so in its
+place and shows none of its words, and `plugin look` and `plugin add` refuse it (`ERR_ONLY_OURS`).
 
 ## A command without a model
 

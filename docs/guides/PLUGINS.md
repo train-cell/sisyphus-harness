@@ -150,7 +150,8 @@ gone, so the hook does not run for that call. The terminal counts the live hooks
 A live part of kind `cron_blueprint` is copied, whole, into a folder under `blueprints-live` in the home (the same way as a hook). The cron
 service lists it as an offer, beside your jobs: "offered, not registered". An offer registers no job and runs nothing. Only your own yes, given
 through the cron service's `save`, makes a job of it. An offer that the harness has made of a habit of yours brings its own schedule (`cron_offer/1`), and
-`sisyphus cron task --offer ID` makes the job after that yes ([CRON.md](CRON.md#offered-jobs)). `plugin off ID` takes the offer away from the list. `sisyphus cron` shows
+`sisyphus cron task --offer ID` makes the job after that yes ([CRON.md](CRON.md#offered-jobs)). Your plugin cannot use this format: only the harness knows
+what you ask for again and again. `plugin off ID` takes the offer away from the list. `sisyphus cron` shows
 the offers under your jobs.
 
 ## The tools of a tool pack

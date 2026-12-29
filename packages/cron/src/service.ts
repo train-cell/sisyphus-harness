@@ -15,7 +15,7 @@ import type { Clock } from "./clock.ts";
 import { CronError } from "./errors.ts";
 import { CRON_PROJECT, readBlueprint } from "./execution.ts";
 import type { Call } from "./kernel.ts";
-import { isOfferedTask, type Offer, readOffers } from "./offers.ts";
+import { type IsOwnPart, isOfferedTask, type Offer, readOffers } from "./offers.ts";
 import { noteText } from "./propose/explain.ts";
 import { readWhen } from "./propose/read.ts";
 import { scheduleText } from "./propose/schedule-text.ts";
@@ -107,6 +107,8 @@ export interface ServiceOptions {
   readonly onChange?: () => void;
   /** The version folders where the cron blueprints that the store has live are copied (offers.ts). list() offers them, and registers none. */
   readonly offersFolders?: readonly string[];
+  /** Whether this harness has made a part itself. Without it nobody knows, and no offer counts that says what its person asks for again and again. */
+  readonly isOwnPart?: IsOwnPart;
 }
 
 /** An offer is named `offer:<part>`. It is a blueprint that the store has live, and it is not a job: nothing can pause, resume or run it. */
@@ -125,6 +127,7 @@ export class CronService {
   readonly #isJob: boolean;
   readonly #onChange: () => void;
   readonly #offersFolders: readonly string[];
+  readonly #isOwnPart: IsOwnPart;
 
   constructor(options: ServiceOptions) {
     this.#call = options.call;
@@ -132,6 +135,7 @@ export class CronService {
     this.#isJob = (options.origin ?? process.env.HARNESS_ORIGIN) === JOB_ORIGIN;
     this.#onChange = options.onChange ?? (() => undefined);
     this.#offersFolders = options.offersFolders ?? [];
+    this.#isOwnPart = options.isOwnPart ?? (async () => false);
   }
 
   propose(wish: JobWish): Proposal {
@@ -225,7 +229,7 @@ export class CronService {
     });
     // An offer is named by its part, and its job_id says that it is not a job yet: it can be neither paused nor run.
     const taken = await this.#taken(jobs);
-    const offered = (await readOffers(this.#offersFolders))
+    const offered = (await this.#offers())
       .filter(({ blueprint }) => blueprint?.kind !== "task" || !taken.has(workOf(blueprint)))
       .map((offer) => lineOf(offer, spoken));
     return [...lines, ...others, ...offered].sort((a, b) => a.name.localeCompare(b.name));
@@ -241,11 +245,14 @@ export class CronService {
     return new Set(found.flatMap((does) => (does?.kind === "task" ? [workOf(does)] : [])));
   }
 
+  #offers(): Promise<Offer[]> {
+    return readOffers(this.#offersFolders, this.#isOwnPart);
+  }
+
   /** The offers that bring their own schedule, by the names of their parts. */
   async offeredTasks(): Promise<ReadonlyMap<string, OfferedTask>> {
-    const offers = await readOffers(this.#offersFolders);
     return new Map(
-      offers.flatMap(({ artifact_id, blueprint }) =>
+      (await this.#offers()).flatMap(({ artifact_id, blueprint }) =>
         blueprint !== null && isOfferedTask(blueprint) ? [[artifact_id, blueprint] as const] : [],
       ),
     );

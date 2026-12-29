@@ -10,7 +10,7 @@ import { OrganError, type OrganErrorCode } from "../errors.ts";
 import { MANIFEST_FILE, MOST_BYTES, MOST_FILES, readOwn } from "../files.ts";
 import { loadSource, type Plugin } from "../plugin.ts";
 import { refuseFindings } from "../scan.ts";
-import { unseenIn } from "../strangers.ts";
+import { refuseOurWord, unseenIn } from "../strangers.ts";
 import { type Concern, concernsOf, inText } from "./concerns.ts";
 import { type HubIndex, INDEX_FILE, type Listed, readIndex, type Withdrawn } from "./index-file.ts";
 import { withdrawalOf } from "./newer.ts";
@@ -177,6 +177,7 @@ function seen(place: Place, listed: Listed | null, known: readonly string[]): Se
     if (listed !== null) mustHaveNoLink(place.folder, listed.folder);
     plugin = loadSource(folder);
     refuseFindings(unseenIn(plugin));
+    refuseOurWord(plugin);
   } catch (error) {
     const stopped = stopAt(error);
     return { folder, listed, plugin: null, stopped, concerns: [], withdrawn: null };
@@ -216,6 +217,7 @@ const SCAN: ReadonlySet<OrganErrorCode> = new Set([
   "ERR_SECRET",
   "ERR_HIDDEN_CHARACTER",
   "ERR_PERSONAL_DATA",
+  "ERR_ONLY_OURS",
 ]);
 const READ: ReadonlySet<OrganErrorCode> = new Set([
   ...(["ERR_LINK", "ERR_NOT_A_FILE", "ERR_NOT_A_FOLDER", "ERR_EMPTY_FOLDER"] as const),

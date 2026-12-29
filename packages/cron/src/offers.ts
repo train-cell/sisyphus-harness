@@ -2,7 +2,8 @@
  * The cron blueprints that the store has live (plan §12, point 5). The CLI copies each live part of kind `cron_blueprint` into a version
  * folder, `<version>/<artifact_id>/blueprint.json` (the files of the part, as the store has them now). An offer is a blueprint that reads: it is
  * listed beside the jobs of the owner, and it never registers a job. Only the owner's own yes, through `save`, makes a job of it. One that the
- * harness has made of a habit of its owner (`cron_offer/1`) brings its schedule too, and `cron task --offer` shows it before that yes.
+ * harness has made of a habit of its owner (`cron_offer/1`) brings its schedule too, and `cron task --offer` shows it before that yes. Such words count
+ * only in a part of its own making (D359): in one of a stranger they would stand there as the words of the owner.
  */
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -13,6 +14,7 @@ import {
   parseBlueprint,
   parseOfferedTask,
 } from "./blueprint.ts";
+import { CronError } from "./errors.ts";
 import { parseExpression } from "./schedule/expression.ts";
 import { zoneOf } from "./schedule/zone.ts";
 
@@ -25,14 +27,27 @@ export interface Offer {
   readonly problem: string | null;
 }
 
+/** Whether this harness has made the live version of a part. A plugin cannot say it: whoever has the store asks there. */
+export type IsOwnPart = (artifact_id: string) => Promise<boolean>;
+
 /** Every offer in the version folders, by artifact ID. A part whose blueprint does not read is an offer with a problem, not a missing one. */
-export async function readOffers(folders: readonly string[]): Promise<Offer[]> {
+export async function readOffers(
+  folders: readonly string[],
+  isOwnPart: IsOwnPart,
+): Promise<Offer[]> {
   const offers: Offer[] = [];
   for (const folder of folders) {
     for (const artifact_id of await namesIn(folder)) {
       try {
         const text = await readFile(join(folder, artifact_id, OFFER_FILE), "utf8");
-        offers.push({ artifact_id, blueprint: parseOffer(JSON.parse(text)), problem: null });
+        const said: unknown = JSON.parse(text);
+        if (isInOurName(said) && !(await isOwnPart(artifact_id)))
+          throw new CronError(
+            "ERR_CRON_OFFER",
+            "the offer is refused: only this harness says what its person asks for again and again, and somebody else has made this part",
+            "/format",
+          );
+        offers.push({ artifact_id, blueprint: parseOffer(said), problem: null });
       } catch (error) {
         offers.push({ artifact_id, blueprint: null, problem: messageOf(error) });
       }
@@ -46,8 +61,11 @@ export async function readOffers(folders: readonly string[]): Promise<Offer[]> {
 export const isOfferedTask = (blueprint: Blueprint | OfferedTask): blueprint is OfferedTask =>
   blueprint.format === OFFER_FORMAT;
 
+const isInOurName = (value: unknown): boolean =>
+  (value as { format?: unknown } | null)?.format === OFFER_FORMAT;
+
 function parseOffer(value: unknown): Blueprint | OfferedTask {
-  if ((value as { format?: unknown } | null)?.format !== OFFER_FORMAT) return parseBlueprint(value);
+  if (!isInOurName(value)) return parseBlueprint(value);
   const offered = parseOfferedTask(value);
   // A schedule that nobody can keep is no offer.
   parseExpression(offered.when.expression);
