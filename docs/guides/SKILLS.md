@@ -44,7 +44,7 @@ each. Use the ID of the one you mean. The same file at two places counts once. A
 refused under that name too.
 
 A workflow that you [show once](CLI.md#show-it-once) becomes a skill too. It waits in the store, and no AI gets it before it has been compared with and without
-it. Nothing does that for a workflow that was shown yet.
+it. Nothing does that for a workflow that was shown yet. To use it now, copy it into the skills of your project: `learn show` prints the line that does it.
 
 ## The list for the AI
 

@@ -108,7 +108,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `mcp signin NAME` | signs you in at an MCP server that wants that, on a page of your browser. Without NAME: where you have signed in ([MCP.md](MCP.md#sign-in-at-a-server)) |
 | `mcp signout NAME` | forgets that sign-in |
 | `servers` | the MCP servers that a run of this project would start, where each one is set up, and why one of a file does not start ([MCP.md](MCP.md)). It starts nothing, shows an address by its origin only, and says of one with `npx` when files of the project decide which program it is |
-| `learn` | says whether learning from your words is on, and what it may write |
+| `learn` | says whether learning from your words is on, and what it may write. Below that stand the lessons that wait for your yes, each with its command, and those that are not proposed yet, each with the reason |
 | `learn on` | turns learning on: the two learning flags, and the two switches of the kernel, which count for `evolve` too. A lesson may then change a rule or a skill that is in use, and make a new one. Everything is off at the beginning |
 | `learn off` | switches the two learning flags off and nothing else. What you have said yes to stays, and undo takes it back |
 | `learn FOCUS...` | keeps a lesson from the last correction of the conversation, or from the words of FOCUS. It is only proposed. A rule that nothing in the conversation went against cannot be tried: the answer says so, with exit code 1, and what you can do instead |
@@ -209,7 +209,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `rules` | your own permission rules in `config/rules.toml`, and whether the kernel takes the file |
 | `rules allow COMMAND` | allows commands like this one from now on, after you have seen the rule. Only at a terminal |
 | `rules withdraw ID` | takes such a yes back. A rule that you have written yourself stays |
-| `rules check [FILE]` | whether a draft of such a file is right, and with `--command TEXT` which rule a command would meet. The kernel judges, no command is run and nothing is written. 0 when the file is right, 1 when it is not |
+| `rules check [FILE]` | whether a draft of such a file is right, and which rule a command (`--command TEXT`) or a call of a server's tool (`--call 'SERVER/TOOL {"NAME": "TEXT"}'`) would meet. The kernel judges, no command is run, no server is asked and nothing is written. 0 when the file is right, 1 when it is not |
 | `config [WORDS]` | every setting: the switches, the model, the limits, the interface and the files, or only the ones with these words. Each with its value, where that is written, and what changes it. A file that can have an address or the name of a key in it is only named |
 | `config set KEY VALUE` | changes a switch or the model of the next runs, as `flags set` and `models use` do. For any other setting it says in which file it stands and writes nothing |
 | `config export FILE` | your settings, instructions, skills, commands and notes as one file. See [To another computer](#to-another-computer) |
@@ -392,13 +392,41 @@ Only what you type after a question answers it. What was typed before is thrown 
 
 An approval is for exactly one action: this command, these files, these settings. When anything of it changes, it is asked again.
 
-When the model wants several things in one answer that a yes would say the same about, they are one question: `Allow these 3 once?` with each command, or each change of a file, whole. That is so only for the same program in the same folder, with the same rights, the same time and the same hosts, or for files of one folder, and only when nothing else changes something between them. Everything else is asked by itself. The kernel still keeps an approval for each, so a yes is for exactly these, once each, and one no is for all of them. When a step of the group changes what a later one is about, that one is asked again. `approve` and `deny` answer one at a time and say which ones the run still waits for. With hooks of your own each step is asked at its turn, because a hook looks at it right before it.
+When the model wants several things in one answer that a yes would say the same about, they are one question ([decision D291](../DECISIONS.md)): `Allow these 3 once?` with each command, or each change of a file, whole. That is so only for the same program in the same folder, with the same rights, the same time and the same hosts, or for files of one folder, and only when nothing else changes something between them. Everything else is asked by itself. The kernel still keeps an approval for each, so a yes is for exactly these, once each, and one no is for all of them. When a step of the group changes what a later one is about, that one is asked again. `approve` and `deny` answer one at a time and say which ones the run still waits for. With hooks of your own each step is asked at its turn, because a hook looks at it right before it.
 
 **Your own rules.** `config/rules.toml` has the form of [the rules of the program](../../defaults/permissions/default.toml): each rule names a
 command or files, says `allow`, `ask` or `deny`, and brings examples, which run each time the file is read. While the file is wrong every
 command is refused, so look at a draft first: `rules check draft.toml --command "make docs"` says whether it is right, which rule the command
 would meet and what it says. The kernel judges it in a folder that goes away: nothing is run and nothing counts yet. In the mode `ask`
 everything that changes something is asked about, whatever a rule allows, and then the answer shows both.
+
+**One value of a tool.** A rule can also be about one value that a tool of a [server](MCP.md) gets, for example issues in one repository alone:
+
+<!-- check: reason it is a file of yours; the test packages/cli/test/rules-check.test.ts has one like it judged -->
+```toml
+[[tool]]
+id = "issues-of-mine"
+decision = "allow"
+server = "github"
+tool = "create_issue"
+when = { repo = ["me/mine", "me/other"] }
+reason = "Issues in my own repositories."
+match = [{ repo = "me/mine" }]
+not_match = [{ repo = "you/yours" }]
+```
+
+`tool` is the name that the server gives it, and `when` names members of the call with one text or a list of texts. Every member has to fit. There are
+no patterns, and a number is no text. What the rule does depends on what it says:
+
+- `allow` holds only for exactly this text, at the top of the call. Another spelling, a missing member, a list, or the same name once more inside of the
+  call: then you are asked as before. It holds only for a server in your own `config/mcp.json`, and never for one of a project with the same name. In the
+  modes `accept-edits` and `worktree` the call then goes without a question; in the mode `ask` you are asked all the same.
+- `deny` and `ask` hold for every server of this name. When the text is only like the one you wrote, stands deeper, is no text, or the call is
+  longer than 64 KiB ([`tools.ts`](../../packages/mcp/src/tools.ts)) or nested deeper than 32 levels, you are asked. A call without the member does not meet the
+  rule.
+
+A text that itself holds JSON or an address is not taken apart, and a server can understand another member as the same thing. So an `allow` for what you know
+is safer than a `deny` for what you fear. `rules check draft.toml --call 'github/create_issue {"repo": "me/mine"}'` shows what such a call would meet.
 
 **Always for commands like this.** At a question about a command there can be a third answer: `a` (`always`, or `πάντα`). It gives no yes yet. It shows
 the rule that it would write into `config/rules.toml`, line by line, and asks once more. After that the task goes on, and such a command asks no
@@ -505,8 +533,10 @@ folder is better made anew in the copy, with the command in `config/worktrees.js
 
 **When a copy goes.** A copy in which a task has changed nothing is gone at the end of the task, with its branch, and the task says so. In `tui` it goes when
 you leave the conversation. You can go on with the conversation: whatever works in a copy gets a new one from the project as it is then. Every other copy stays
-until you take it away: one with a changed file, with a commit of its own, or with a file that git ignores and the task may have made. `copies` names them,
-with what is in each one and the words of git that take it away. This program never does that for you.
+until you take it away: one with a changed file, with a commit of its own, with a file that git ignores and that somebody has written since the copy was
+ready, or with one that git was told not to look at. It also stays while another conversation works in it. Only what a tool keeps for itself in its folder,
+such as `node_modules/.cache`, does not count. `copies` names them, with what is in each one and the words of git that take it away. This program never
+does that for you.
 
 ### Several tasks from a file: `run --batch`
 
@@ -1589,6 +1619,8 @@ credentials and at most 400 letters long ([source](../../packages/runtime/src/re
 `sisyphus costs` adds up the tasks of this month for each kind of task: how many were tried and finished, what was read and written, the
 money, and what one finished task has cost with all its failed tries. It also says how much came from the cache of the provider and what
 each server, each skill and the words of the project add to every request. What nobody knows is called unknown and is never zero.
+Work of a model on this computer has "no price", here, in `stats`, in the table of `run --batch` and on the page: it takes power and time, nobody bills
+that, and it is not free. The sum of the money is of the priced tasks alone, and beside it stands how many have no price.
 
 `sisyphus costs --run RUN` looks at one task, with everybody who worked for it: useful work, planning, retries, checks by a model and
 learning, the context that a server read again from its cache, the time to the first word, and which model was chosen and why. The page of
@@ -1943,8 +1975,11 @@ A proposal prints its own command: `sisyphus learn yes ARTIFACT DIGEST`. In the 
   What it used is in `costs` of the month and in no task. When the program is killed, the next task takes away what the try has left.
 - **Nothing counts before your yes.** `learn yes` shows the lines that will count, letter by letter, and asks. They count from the next conversation on, and
   `undo` takes them back. Another digest than the one that you have read is refused. While learning is off nothing is proposed
-  to you, and `learn yes` says how to switch it on. On a busy computer (another run, short memory, a hot or loaded processor, a low battery) the
-  yes waits up to two minutes and says for what. After that the lesson still waits, and you say the same again later.
+  to you, and `learn yes` says how to switch it on. A rule was tried when it was learned, so its yes waits for nothing. A skill is compared on other tasks:
+  on a busy computer (another run, short memory, a hot or loaded processor, a low battery) the yes to it waits up to two minutes and says for what. After
+  that the lesson still waits, and you say the same again later.
+- **A lesson is not lost with the window.** `learn` lists the ones that wait, and `evolve`, `history --changes` and the page show them too. When you correct the
+  same thing again before your yes, the newer text comes first.
 - **What is there comes first.** What you have written has the word: `AGENTS.md` and the like, the skills of the project and those in `skills/` of the app
   home. When a line there says the opposite, nothing is tried and you read which line it is. When one only speaks of the same thing, it stands beside the
   proposal. These files are never changed. A rule of the harness that you have changed by hand is yours too, and stays as you wrote it. A lesson that says the
@@ -1980,7 +2015,8 @@ sisyphus learn show --from events.jsonl     # from a file with events: no screen
 - **The events go with your decision**, and after 24 hours at the latest: with the next command that you use, or while `daemon` runs. When you leave before you
   have decided, `sisyphus learn show --go-on ID` goes on in that time.
 - **The skill then waits, and is in no use.** Nothing compares a workflow that was shown with and without its skill yet, so no assistant reads it. The command
-  says where its text lies.
+  says where its text lies, and gives the line that takes it into a project as a skill of your own (`.agents/skills/NAME/`): you have read every line of it, and
+  from then on every task there has it in its list ([SKILLS.md](SKILLS.md)).
 - Without a person at the terminal you get the list, exit code 3, and nothing is kept. A recording that you go on with stays there for its 24 hours.
 
 ## What the harness changes in itself

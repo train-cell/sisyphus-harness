@@ -725,7 +725,7 @@ provider: `mcp.open_request` and `mcp.read_answer` (the worker of the run alone)
   `server_id`, and `codeidx.talk_server` carries the bytes. The file is read again for each of them, and an entry that has changed ends the program.
   It starts in `run/servers/NAME` and not in the project, with `PATH`, `HOME`, `TMPDIR`, `LANG`, its own variables and the keys, and with nothing of
   the kernel. A program, a word or a variable that leads into the folder of a run is refused, because a model can write there. Each piece of a word
-  counts: a folder in a list with `:`, what stands behind a `=` or a space, and the path in `-I/a/path`. The way is gone step by step from the folder
+  counts: a folder in a list with `:`, `,` or `;`, what stands behind a `=` or a space, and the path in `-I/a/path`. The way is gone step by step from the folder
   in which the program starts, so a link inside of the project counts, and a place that nobody has made yet. `PATH` in `env` has only whole paths
   (`ERR_SETTINGS_INVALID`). The words of a program that prints a key (`trust.secret_command`) are looked at in the same way. What it says has no
   stored secret in it. It is the second process of a group whose first one is the kernel's own binary (`program-keeper`): the group ends with the
@@ -880,6 +880,17 @@ person. A plain commit is no such command: after the yes the harness makes it it
 The price: after a formatter has changed a file, git does not have the new state, and the next command that changes the same file asks a person until
 somebody adds or commits it. The results of a build that `.gitignore` does not name are new files like others, so the second build cannot write over
 them. A script that nobody can see through fails there with "Operation not permitted".
+
+**A rule about one value of a call.** A request of the kind `mcp` can have a `tool`: the `server`, the `name` of its tool and the `values` of the call. The
+rules of the owner of the kind `[[tool]]` are then asked too, after everything that holds for the server itself. A refusal and a question count for every
+server of this name. An allowance counts only when both sides say that the server is the owner's. The run says with `is_own` that it took the server from
+their file, and without that word it did not. And `config/mcp.json` of the owner has a server of this name, switched on, with exactly the command and the
+words, or the host and the port, of the request: the kernel reads the file itself. Neither is enough alone. The file cannot show that a project has a server
+of the same name and command with another environment, or another place at the same host (D301), and the word of a run opens nothing that does not stand in
+the file. An allowance never takes away a
+refusal, a question of the owner about the server, or one of a ring, and in the mode `ask` everything is asked as before. A text allows only when it stands
+word for word at the top of the values and no other member there has this name in any spelling or depth. A refusal and a question are read the other way
+round: whatever looks like the value, stands deeper, has another type or was too long to be sent (`values` is absent) is a question.
 
 **What a yes is bound to.** `trust.check_permission` with `files` gives every file that the command names or starts, with the SHA-256 of its content;
 `runs` says that the command starts it, and `only_reads` beside the list says that the command changes nothing: then the sandbox gives it no place to

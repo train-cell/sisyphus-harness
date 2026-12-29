@@ -11,7 +11,7 @@ import { Button } from "../../ui/parts.tsx";
 import { oneLine, plain } from "../../ui/text.ts";
 import { useWords } from "../../words/index.ts";
 import { Begin } from "./begin.tsx";
-import { ENDED, isOwn, type Listed, RunState } from "./listed.tsx";
+import { ENDED, isOwn, type Listed, OWN_RUNS, RunState } from "./listed.tsx";
 import { PaneFrame, RunPane } from "./pane.tsx";
 import { MOST_PANES, type PaneAt, useWorkspaceSplitStore } from "./split-store.ts";
 import { useWorkWords } from "./words.ts";
@@ -24,7 +24,7 @@ export default function Split() {
   const { split } = useWorkWords();
   const isWide = useWide();
   const { panes, add } = useWorkspaceSplitStore();
-  const { data } = useRead<RunList>("/runs?limit=100", { every: LOOK_AGAIN_MS });
+  const { data } = useRead<RunList>(OWN_RUNS, { every: LOOK_AGAIN_MS });
   /** The pane that somebody has just asked for. */
   const [fresh, setFresh] = useState<number | null>(null);
   const [chosen, setChosen] = useState<number | null>(null);

@@ -120,8 +120,9 @@ export function useMoney() {
       value == null ? words.notMeasured : format.number(value),
     plain: (usd: number | null | undefined) =>
       usd == null ? words.notMeasured : format.money(usd),
-    spent: ({ cost_usd, is_cost_known }: Account["cost"]) => {
-      if (is_cost_known) return format.money(cost_usd);
+    // Tokens that nobody has billed are work of a model on this computer, and that is not free (plan §11.3).
+    spent: ({ tokens, cost_usd, is_cost_known }: Account["cost"]) => {
+      if (is_cost_known && (cost_usd > 0 || tokens === 0)) return format.money(cost_usd);
       return cost_usd === 0 ? noPrice : atLeast(format.money(cost_usd));
     },
   };

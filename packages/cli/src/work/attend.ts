@@ -119,11 +119,8 @@ export async function attend(
       // The task has its result and its exit code now, and nothing that follows changes them.
       if (!io.interrupted.aborted && first.allOff !== true) await learnFrom(surface, first, model);
       // On a screen the conversation goes on in its copy.
-      if (stage === undefined) {
-        const mayHaveWritten = job !== first || result.mayHaveWritten;
-        if (await leaveOwnCopy(surface, first.grant.run, mayHaveWritten))
-          output.note(look.quiet("· nothing was changed, so its copy is gone again"));
-      }
+      if (stage === undefined && (await leaveOwnCopy(surface, first.grant.run)))
+        output.note(look.quiet("· nothing was changed, so its copy is gone again"));
       return exit;
     }
     // The receipt of a run that is not the last one is no result of the command, and its record keeps it.
@@ -143,12 +140,11 @@ export async function attend(
 async function leaveOwnCopy(
   { kernel, io }: Surface,
   { run_id, session_id, contract }: Job["grant"]["run"],
-  mayHaveWritten: boolean,
 ): Promise<boolean> {
   const { root: folder } = contract.project;
-  // An earlier task of the conversation can have made something there that git ignores, and only its own words say so.
+  // A copy that an earlier task of the conversation has left has something in it.
   if (basename(folder) !== shortId({ run_id })) return false;
-  const around = { appHome: kernel.appHome, env: io.env, mayHaveWritten };
+  const around = { appHome: kernel.appHome, env: io.env };
   return leaveCopyOf(await kernel.system(), { session_id, folder }, around);
 }
 

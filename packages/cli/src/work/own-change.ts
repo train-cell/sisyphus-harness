@@ -39,11 +39,6 @@ export class OwnChange {
     this.#isTakenOver = isTakenOver;
   }
 
-  /** Something that can change files has run, so a file that git ignores can be the work of this run. */
-  get mayHaveWritten(): boolean {
-    return this.#isTakenOver || this.#before !== null;
-  }
-
   /** From here on the run can change something. The first time counts. */
   async begins(): Promise<void> {
     if (this.#isTakenOver) return;

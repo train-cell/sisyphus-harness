@@ -102,6 +102,7 @@ test("a number nobody measured is 'not measured', never 0", async ({ page }) => 
     inputCached: unknown,
     output: unknown,
     usd: unknown,
+    unpriced: 0,
     usdPerVerified: null,
   };
   // stands in: a costs group with unknown prices, which the terminal writes only after a model call whose price is not in its table; such a call is not made in a test, so the group is answered here.
@@ -128,4 +129,21 @@ test("a number nobody measured is 'not measured', never 0", async ({ page }) => 
   const costs = kinds.getByRole("row").nth(1).getByRole("cell");
   for (const index of [2, 3, 4, 5])
     await expect(costs.nth(index)).toHaveText(/^(?:not measured|δεν μετρήθηκε)$/);
+});
+
+test("work of a model on this computer has no price, and the page says so and not 0", async ({
+  page,
+}) => {
+  expect((await stage.shop.cli(["run", "Τι είναι αυτό;"])).exit).toBe(0);
+  await signIn(page, analyticsUrl(), await web.anotherCode());
+  const main = page.getByRole("main");
+  await expect(main.getByText(/^(?:no price|χωρίς τιμή)$/).first()).toBeVisible();
+  await expect(
+    main.getByText(/a model on this computer did it|την έκανε μοντέλο αυτού του υπολογιστή/),
+  ).toBeVisible();
+  // Of the table only: that nothing belongs to no single task is a true zero.
+  const kinds = page.getByRole("region", {
+    name: /Cost by kind of task|Κόστος ανά είδος εργασίας/,
+  });
+  await expect(kinds.getByRole("cell", { name: /\$/ })).toHaveCount(0);
 });
