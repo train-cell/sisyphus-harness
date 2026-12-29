@@ -38,6 +38,7 @@ import { RunControl } from "./control.ts";
 import { mustBeWhole, saidByProgram } from "./conversation.ts";
 import { allKnown, fateLines, lookAtOpenEffects } from "./effects.ts";
 import { Journal, type Observer, saidIn } from "./journal.ts";
+import { answerWithoutKeys } from "./keyless.ts";
 import { type Attempted, type LimitWait, streamAnswer } from "./model-call.ts";
 import { NEAR_LIMIT, type NearLimit, NearLimits } from "./near-limits.ts";
 import { type Fewer, fewerPictures, kept, sentOf, withPictures } from "./pictures.ts";
@@ -670,6 +671,7 @@ class TaskRun {
         if (fewer !== undefined) await this.#goesOnWith(fewer, given, turn);
       },
       mayWait: (failure, untilMs) => this.#mayWait(failure, untilMs),
+      withoutKeys: (message) => answerWithoutKeys(this.#deps.store, message),
       onAnswer: (message, checked) => {
         this.#checked = checked;
         this.#runner().begin(turn, message, checked);

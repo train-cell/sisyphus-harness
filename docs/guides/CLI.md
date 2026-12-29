@@ -1541,6 +1541,10 @@ says how to set up a server on this computer, OpenAI, Anthropic, Gemini, OpenRou
 - `secret` is the name under which `sisyphus key set cloud-key` keeps the key. The key itself never stands in this file. Only the kernel
   reads it, and it sends the request itself, to the address in this file and to no other. A key for a server on this computer needs the
   address `127.0.0.1`, because the name `localhost` can lead elsewhere. Other spellings of this computer, such as `127.1`, are refused.
+- A key that is stored does not come out in the words of a model. When a model writes one, the screen, the record and the next request have
+  stars in its place, also when the key comes in two pieces ([source](../../packages/runtime/src/loop/keyless.ts)). A call does what the model has
+  written: a command with a stored key is refused, but a file that it writes has the key, and so do the copies of that file for `rewind`. What
+  you type yourself stays as you have typed it, so do not write a key into a task.
 - `keys` in the place of `secret` names several keys for this provider, at most eight, in the order in which they are used:
   `"keys": ["work", "own"]`. See [Several keys for one provider](#several-keys-for-one-provider).
 - Without `context_window` a model gets 32,768 tokens, because many local servers cut a longer request without a word.

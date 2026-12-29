@@ -12,6 +12,7 @@ import type { RunControl } from "./control.ts";
 import { allKnown, closeUndone, fateLines, type Looker, lookAtOpenEffects } from "./effects.ts";
 import { NOT_STOPPED, withGrace } from "./grace.ts";
 import type { ToolResultNote } from "./journal.ts";
+import { withoutKeys } from "./keyless.ts";
 import { CallOrder } from "./order.ts";
 import { shorten } from "./output.ts";
 import { kept } from "./pictures.ts";
@@ -254,7 +255,7 @@ export class ToolRunner {
         call_id: call.callId,
         tool: call.tool.name,
         tool_class: call.tool.toolClass,
-        summary: [...call.plan.summary].slice(0, 2_000).join(""),
+        summary: [...(await withoutKeys(store, call.plan.summary))].slice(0, 2_000).join(""),
       },
       ...(call.plan.effects.length === 0 ? {} : { effects: call.plan.effects }),
     });
@@ -307,7 +308,7 @@ export class ToolRunner {
   ): Promise<AgentToolResult> {
     const { counts, journal, maxOutputBytes, repeats, store } = this.#options;
     // A lone half of a surrogate pair is no text, and no provider takes it.
-    const whole = outcome.text.toWellFormed();
+    const whole = await withoutKeys(store, outcome.text.toWellFormed());
     const long = Buffer.byteLength(whole) > maxOutputBytes;
     const output = long ? await store.keep(whole) : undefined;
     let text = shorten(whole, maxOutputBytes, output ?? []).text;

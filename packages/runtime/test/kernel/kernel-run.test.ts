@@ -208,10 +208,13 @@ describe("the writes of a turn", () => {
     expect(methods).toEqual([
       "guards.reserve",
       "guards.settle",
+      "trust.redact_many", // Whether a stored key is in the answer. It writes nothing, as the two below it.
       "run.append_event", // the answer
+      "trust.redact_many", // in the line about the call
       "run.append_event", // tool_start, which prepares the effect
       "run.dispatch_effect",
       "run.settle_effect",
+      "trust.redact_many", // in what it gave back
       "run.append_event", // the result
       "run.append_event", // the next request
     ]);
