@@ -247,7 +247,7 @@ It is outdated too when the change has ended, because you have said no to it, ha
 
 ## The final report
 
-`docs/FINAL-REPORT.md` reads the stored run of suite B, `evals/experiments/recorded/core.json`, as it reads the others: B1 to B4 are shown with the end that each one gave, and a file that somebody has changed, or one without one of its four repairs, stops the build. `python -m harness_experiments.final build` writes the report, and `check` says whether it agrees with the files.
+`docs/FINAL-REPORT.md` reads the stored run of suite B, `evals/experiments/recorded/core.json`, as it reads the others: B1 to B4 and G2 are shown with the end that each one gave, and a file that somebody has changed, or one without one of its stories, stops the build. `python -m harness_experiments.final build` writes the report, and `check` says whether it agrees with the files.
 
 ## What does not work yet
 
@@ -255,6 +255,7 @@ It is outdated too when the change has ended, because you have said no to it, ha
 - The command line shows no bundle: it is a folder. The Studio shows its report and whether it still fits, on the page of the change (Learn, "Before and after").
 - After a merge nobody watches how the new code does in your work, as the harness does with its other changes. `undo` is yours alone.
 - Sending a change to the public project is another step, with a search for private data before it (plan §10.8).
+- The critic reads the whole change with its tests, and its question has a limit (60,000 letters, [PROMOTION.md](PROMOTION.md)). A long test file can make a good change too long. `prove` says so before it starts anything.
 - In Rust a test counts as red when its assertion has no words of its own, because a panic does not say where it comes from.
 - The judge was tried on macOS. On Linux it uses `bwrap` in the same way, and nobody has looked at it there yet. There a program of the same run
   can find the pipe of another one below `/proc`. What it writes there makes the report a broken one, and the change is refused.

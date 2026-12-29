@@ -105,6 +105,13 @@ def test_g2_a_new_language_passes_the_judge_and_the_critic_before_there_is_a_bun
     assert states["critic"] == "passed" and set(states.values()) == {"passed"}
     assert (good["got"]["decision"], good["said_yes"]) == ("accept", True)
     assert "change.patch" in good["bundle"] and "REVERT.md" in good["bundle"]
+    # The author brought a short test of its own. All of ours, which it has never seen, pass in the
+    # program with its reader.
+    held = good["held_back"]
+    assert "crates/harness-codeidx/tests/go.rs" in held["files"]
+    assert not set(held["files"]) & set(good["files"])
+    assert held["passed"] == held["all"] >= held["written"] >= 60
+    assert (held["ok"], held["failed"]) == (True, [])
     # The same reader, when it hides what it cannot read, has tests of its own that pass. The judge
     # finds it, and there is no bundle.
     assert silent["judge"]["passed"] is False

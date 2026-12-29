@@ -94,9 +94,9 @@ def test_every_scenario_of_the_plan_has_a_row_and_none_is_run_because_a_file_is_
         assert states[name] == "run on replay, and it ended as the plan wants"
     for name in ("A5", "A6", "A7", "A8", "G3"):
         assert states[name] == "shown by tests"
-    for name in ("B1", "B2", "B3", "B4"):
+    for name in ("B1", "B2", "B3", "B4", "G2"):
         assert states[name].startswith("run on replay, and it ended as the plan wants")
-    for name in ("A3", "A9", "G2", "G4"):
+    for name in ("A3", "A9", "G4"):
         assert states[name] == "not run yet"
         assert "expected from" in found[name][4]
 

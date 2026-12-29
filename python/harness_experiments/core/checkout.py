@@ -43,7 +43,7 @@ def make_checkout(place: Path, case: Case) -> str:
     mistake = edited(case.mistake, place)
     for path, text in mistake.items():
         (place / path).write_text(text, encoding="utf-8")
-    for path in case.gone:
+    for path in (*case.gone, *case.held):
         (place / path).unlink()
     if is_compiled(mistake):
         build(place)
@@ -57,13 +57,16 @@ def is_compiled(paths: Iterable[str]) -> bool:
 def build(place: Path) -> None:
     """The programs of this checkout, from its own sources. A few minutes, the first time."""
     words = ["cargo", "build", "--offline", "--locked", "--workspace", "--quiet"]
-    cache = {"CARGO_HOME": str(place / ".cache/cargo"), "CARGO_TARGET_DIR": str(place / TARGET)}
-    done = subprocess.run(
-        words, cwd=place, env={**os.environ, **cache}, capture_output=True, text=True, check=False
-    )
+    env = {**os.environ, **caches(place)}
+    done = subprocess.run(words, cwd=place, env=env, capture_output=True, text=True, check=False)
     if done.returncode != 0:
         why = done.stderr.strip()[-600:]
         raise ExperimentError("ERR_CORE_BUILD", f"the copy cannot be built: {why}")
+
+
+def caches(place: Path) -> dict[str, str]:
+    """Where Rust finds its libraries for this checkout, and where it builds."""
+    return {"CARGO_HOME": str(place / ".cache/cargo"), "CARGO_TARGET_DIR": str(place / TARGET)}
 
 
 def commit(place: Path, words: str) -> str:

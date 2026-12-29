@@ -4,16 +4,31 @@
 from __future__ import annotations
 
 import json
+import shutil
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from harness_eval.core.objects import Git
+from harness_eval.core.room import NAMED
 from harness_experiments.core.__main__ import main
-from harness_experiments.core.cases import load_cases
-from harness_experiments.core.page import NAMES, RESULTS, Shelf, check_page, store, write_page
+from harness_experiments.core.cases import FOLDER, as_played, load_cases
+from harness_experiments.core.checkout import commit
+from harness_experiments.core.page import (
+    FORMAT,
+    NAMES,
+    RESULTS,
+    Shelf,
+    check_page,
+    store,
+    write_page,
+)
 from harness_experiments.core.summary import BUNDLE, of_refusals, of_repair
 from harness_experiments.errors import ExperimentError
+from harness_experiments.kernel import ROOT
 from harness_experiments.pilot.person import Json
 from harness_experiments.pilot.summary import WHOLE
+from harness_experiments.sealed import save
 
 CASES = load_cases()
 SEEN: Json = {"questions": 40, "hit_at_5": 0.95, "mrr": 0.9, "leaks": 0}
@@ -27,6 +42,8 @@ SILENT: Json = JUDGED | {
     "passed": False, "failed": [{"check_id": "nothing_lost", "code": "ERR", "detail": "go"}],
 }  # fmt: skip
 PATCH = "--- a/α.ts\n+++ b/α.ts\n"
+HELD: Json = {"files": ["α.rs"], "written": 68, "all": 68, "passed": 68, "failed": [], "why": "",
+              "ok": True}  # fmt: skip
 
 
 def a_folder(place: Path, name: str, **steps: Json | None) -> Path:
@@ -47,7 +64,8 @@ def a_folder(place: Path, name: str, **steps: Json | None) -> Path:
         "smaller": {"rejected": []}, "proposed": {"candidate_id": "cand-1", "kept": kept},
         "too-early": {"code": "ERR_NOT_ACCEPTED", "is_there": False},
         "word": {"kit": SILENT if name == "g2-silent" else JUDGED} if name.startswith("g2") else {},
-        **({"judged": JUDGED} | quality if name == "b2" else {}), **talks, **steps,
+        **({"judged": JUDGED} | quality if name == "b2" else {}),
+        **({"held-back": HELD} if name == "g2" else {}), **talks, **steps,
     }  # fmt: skip
     folder = place / name
     (folder / "steps").mkdir(parents=True)
@@ -131,14 +149,14 @@ def played(folder: Path, **change: Json) -> Path:
     }
     (folder / RESULTS).mkdir(parents=True)
     for name, one in found.items():
-        about = {"day": "2026-12-25", "seconds": 9, "quick": False, "settings": CASES.sha256}
+        about = {"day": "2026-12-25", "seconds": 9, "quick": False, "settings": CASES.sha256[name]}
         text = json.dumps({**about, **one, **change.get(name, {})}, ensure_ascii=False)
         (folder / RESULTS / f"{name}.json").write_text(text, encoding="utf-8")
     return folder
 
 
 def test_a_right_end_is_right_and_each_other_one_is_not(tmp_path: Path) -> None:
-    def is_right(name: str, end: Json | None = None, **steps: Json) -> bool:
+    def is_right(name: str, end: Json | None = None, **steps: Json | None) -> bool:
         place = tmp_path / str(len(list(tmp_path.iterdir())))
         case = CASES.named(name)
         told = of_repair(case, {**an_end(name), **(end or {})}, a_folder(place, name, **steps))
@@ -183,6 +201,9 @@ def test_a_right_end_is_right_and_each_other_one_is_not(tmp_path: Path) -> None:
     usual["after"][1] |= {"state": "failed"}
     assert not is_right("g2", usual)
     assert not is_right("g2", {"after": []})
+    # One of the tests that the author has never seen fails after the merge, or nobody asked them.
+    assert not is_right("g2", **{"held-back": HELD | {"passed": 67, "ok": False}})
+    assert not is_right("g2", **{"held-back": None})
     # The work did not fail before, or it still fails afterwards.
     good = {"work": "weak", "state": "succeeded", "is_told": False}
     bad = {"work": "weak", "state": "failed", "is_told": True}
@@ -202,12 +223,29 @@ def test_a_right_end_is_right_and_each_other_one_is_not(tmp_path: Path) -> None:
         assert not is_right("b2", **steps), steps
 
 
+def test_a_no_of_the_judge_ends_the_story_of_the_search_and_is_shown_as_what_it_is(
+    tmp_path: Path,
+) -> None:
+    """Then nobody takes the files, so nobody measures a third time. The story still has an end, and
+    its page says so. A whole run had broken off there, after hours."""
+    no = JUDGED | {"passed": False, "failed": SILENT["failed"]}
+    folder = a_folder(tmp_path, "b2", **{"judged": no, "quality-repaired": None})
+    told = of_repair(CASES.named("b2"), an_end("b2"), folder)
+    assert (told["ok"], told["got"]["judge"]) == (False, "refused")
+    assert list(told["quality"]) == ["first", "broken"]
+    shelf = Shelf.below(tmp_path / "docs")
+    store(shelf, played(tmp_path / "run", b2=told))
+    text = write_page(shelf).read_text(encoding="utf-8")
+    assert "| with it | 0.40 | 0.95 | 9 |" in text and "| after the repair |" not in text
+    assert "**no**" in text
+
+
 def test_a_quick_look_ends_with_the_judge_and_is_as_right_as_its_word(tmp_path: Path) -> None:
     """Nothing is compared and nothing is merged then, so nobody knows how the change would end."""
 
     def told(name: str, judged: Json, end: Json | None = None) -> Json:
         place = tmp_path / str(len(list(tmp_path.iterdir())))
-        looks: Json = {"word": None, "judged": judged, "talk-003": None}
+        looks: Json = {"word": None, "judged": judged, "talk-003": None, "held-back": None}
         stands = an_end(name)
         stands["story"] |= {"status": "staged", "reason": None}
         stands["shown"]["decision"] = None
@@ -271,6 +309,7 @@ def test_the_page_says_what_came_and_what_it_cannot_say(tmp_path: Path) -> None:
         "| after the repair | 0.95 | 0.95 | 0 |",
         "`REJECT_REGRESSION`",
         "1 of 1 done after the repair",
+        "which the author has never seen: 68 of 68 passed in the program with the repair",
         "the judge: 14 of 14 checks. 13 of 13 tests of a refusal",
         # After a no nobody can ask the kernel for it.
         "the judge: its receipt is not kept with a no.",
@@ -289,7 +328,7 @@ def test_the_word_of_the_judge_comes_out_of_the_folder_when_the_story_has_left_i
     """A story runs out of its own copy of the program, and that can be an older one."""
     for name, judged in (("as it is", {}), ("left out", {"b1": {"judge": None}})):
         shelf = Shelf.below(tmp_path / name / "docs")
-        store(played(tmp_path / name / "run", **judged), shelf)
+        store(shelf, played(tmp_path / name / "run", **judged))
         assert (shelf.parts()["b1"]["judge"], shelf.parts()["b4"]["judge"]) == (JUDGED, None)
     # A program of now keeps it, also when the gate has said no.
     folder = a_folder(tmp_path / "now", "b4", **{"word": {"kit": JUDGED}})
@@ -301,7 +340,7 @@ def test_a_page_or_a_number_that_somebody_changed_is_found(
 ) -> None:
     shelf = Shelf.below(tmp_path / "docs")
     words = ["report", "--check", "--into", str(shelf.page.parent)]
-    store(played(tmp_path / "run"), shelf)
+    store(shelf, played(tmp_path / "run"))
     assert check_page(shelf) == "there is no page"
     write_page(shelf)
     shelf.page.write_text(shelf.page.read_text("utf-8").replace("0.40", "0.99"), encoding="utf-8")
@@ -318,12 +357,95 @@ def test_only_a_whole_run_of_these_cases_is_reported(tmp_path: Path) -> None:
         ("other", {"b4": {"settings": "ab" * 32}}, "run it again"),
     ):
         with pytest.raises(ExperimentError, match=why):
-            store(played(tmp_path / name, **change), shelf)
+            store(shelf, played(tmp_path / name, **change))
     half = played(tmp_path / "half")
     (half / RESULTS / "b3.json").unlink()
-    with pytest.raises(ExperimentError, match="has no b3"):
-        store(half, shelf)
+    with pytest.raises(ExperimentError, match="no folder has b3"):
+        store(shelf, half)
     assert not shelf.recorded.exists()
+
+
+def a_copy(place: Path, change: Callable[[str], str]) -> str:
+    """The copy of the program that an older story ran out of, with other cases in its first commit.
+    The answer is what its result has said of them: one digest of all stories."""
+    git = Git(place, **NAMED)
+    below = place / FOLDER.relative_to(ROOT)
+    shutil.copytree(FOLDER, below)
+    git.ask("init", "-q", "-b", "main")
+    told = below / "cases.toml"
+    told.write_text(change(told.read_text(encoding="utf-8")), encoding="utf-8")
+    commit(place, "The program as it was")
+    # What a story does to its copy later says nothing about the cases that it was played with.
+    told.write_text("", encoding="utf-8")
+    commit(place, "The mistake")
+    return as_played(place)[0]
+
+
+def test_a_story_that_has_not_changed_need_not_be_played_again(tmp_path: Path) -> None:
+    """An older program has said one digest of all stories in each result. The first commit of the
+    copy that the story ran out of holds what was asked then."""
+    shelf = Shelf.below(tmp_path / "docs")
+
+    def older(find: str, said: str | None = None) -> None:
+        run = tmp_path / str(len(list(tmp_path.iterdir())))
+        at_once = a_copy(run / "b1" / "program", lambda text: _with_a_change(text, find))
+        store(shelf, played(run, b1={"settings": said or at_once}))
+
+    # Another story has changed since then, and this one is as it was.
+    older("Greek accents and notes")
+    assert shelf.parts()["b1"]["settings"] == CASES.sha256["b1"]
+    # Its own case, its mistake, or what all of them share.
+    for find in ("Six learned lines have", "The room for learned lines", "Άφησε όπως είναι"):
+        with pytest.raises(ExperimentError, match="the cases of b1 are others since then"):
+            older(find)
+    # The copy is not the one of this result, or there is none any more.
+    with pytest.raises(ExperimentError, match="the cases of b1 are others since then"):
+        older("Greek accents and notes", said="ab" * 32)
+    with pytest.raises(ExperimentError, match="the cases of b1 are others since then"):
+        store(shelf, played(tmp_path / "alone", b1={"settings": "ab" * 32}))
+
+
+def _with_a_change(text: str, find: str) -> str:
+    assert text.count(find) == 1, find
+    return text.replace(find, f"{find} X")
+
+
+def test_each_story_has_a_digest_of_its_own(tmp_path: Path) -> None:
+    def changed(find: str, file: str = "cases.toml") -> set[str]:
+        folder = tmp_path / str(len(list(tmp_path.iterdir())))
+        shutil.copytree(FOLDER, folder)
+        told = folder / file
+        told.write_text(_with_a_change(told.read_text("utf-8"), find), encoding="utf-8")
+        now = load_cases(folder).sha256
+        return {name for name in NAMES if now[name] != CASES.sha256[name]}
+
+    assert set(CASES.sha256) == set(NAMES) and len(set(CASES.sha256.values())) == len(NAMES)
+    # Its case with its mistake and its test. B3 has the good repair of the first one.
+    assert changed("Six learned lines have") == {"b1", "b3"}
+    assert changed("The room for learned lines") == {"b1", "b3", "b4"}
+    assert changed("a rule of the gate") == {"b3"}
+    assert changed("tests/go_broken.rs") == {"g2", "g2-silent"}
+    assert changed("const MODULE", "g2.test.rs.txt") == {"g2", "g2-silent"}
+    # What every one of them has, and what is only a word to the reader of the file.
+    assert changed("Άφησε όπως είναι") == changed("retry-limit") == set(NAMES)
+    assert changed("# Our own tests of this language.") == set()
+
+
+def test_the_results_can_lie_in_more_than_one_folder(tmp_path: Path) -> None:
+    shelf = Shelf.below(tmp_path / "docs")
+    first, second = played(tmp_path / "first"), played(tmp_path / "second")
+    with pytest.raises(ExperimentError, match="more than one folder has b1, b2, b3, b4, g2"):
+        store(shelf, first, second)
+    for name in NAMES:
+        folder = first if name.startswith("g2") else second
+        (folder / RESULTS / f"{name}.json").unlink()
+    into = ("--into", str(shelf.page.parent))
+    assert main(["report", "--from", str(first), "--from", str(second), *into]) == 0
+    assert set(shelf.parts()) == set(NAMES)
+    # A stored file says which story is the one that has to be played again.
+    save(shelf.recorded, FORMAT, {**CASES.sha256, "g2": "ab" * 32}, shelf.parts())
+    with pytest.raises(ExperimentError, match=r"others since core\.json was written: run g2 again"):
+        shelf.parts()
 
 
 def test_the_stored_run_ended_as_the_plan_wants_it() -> None:

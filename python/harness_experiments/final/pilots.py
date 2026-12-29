@@ -16,10 +16,9 @@ from typing import Any
 
 from harness_eval.report import markdown as md
 
-from harness_experiments.core.cases import load_cases
+from harness_experiments.core.cases import B3, load_cases
 from harness_experiments.core.page import FORMAT as CORE_FORMAT
 from harness_experiments.core.page import NAMES as CORE_NAMES
-from harness_experiments.core.summary import B3
 from harness_experiments.errors import ExperimentError
 from harness_experiments.final.errors import FinalError
 from harness_experiments.pilot.page import load_stored
@@ -99,7 +98,7 @@ def read_pilot(path: Path, name: str) -> Pilot:
 
 
 def read_core(path: Path) -> Pilot:
-    """Suite B, read as its page reads it: the four repairs, each with the end that it came to."""
+    """Suite B, read as its page reads it: its stories, each with the end that it came to."""
     try:
         stored = load_sealed(path, CORE_FORMAT, load_cases().sha256)
     except ExperimentError as error:
