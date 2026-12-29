@@ -187,8 +187,8 @@ write in [WhatsApp](docs/guides/WHATSAPP.md) goes through WhatsApp, with a progr
   your yes, the local door for other programs, the look at public lists of releases, and everything that learns. Sending something to a public
   list of plugins does not exist.
 - **Your keys** go to the kernel, which keeps them in the keychain of the system and gives them back to nobody. A subscription, such as one for ChatGPT or
-  Claude, is not used as a model here. The program of its own provider can be given a part of a task after `sisyphus external on NAME`, but today the real one does not get far: the
-  sandbox gives it [no network and no sign-in](docs/guides/CLI.md#a-part-for-a-program-of-somebody-else).
+  Claude, is not used as a model here. It counts only through the program of its own provider: that one can be given a part of a task after `sisyphus external on NAME`, but today the
+  real one does not get far, because the sandbox gives it [no network and no sign-in](docs/guides/CLI.md#a-part-for-a-program-of-somebody-else).
 - **Your data** is in `~/.sisyphus` on your computer, and nothing of it is in this folder.
 
 Each connection that the program can make, what it sends and how to close it: [NETWORK](docs/NETWORK.md).
