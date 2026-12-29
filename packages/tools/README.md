@@ -97,6 +97,7 @@ which languages there is no server and why, and whether there was one that ended
 
 They are events of the run (`inside_call` with the effects before a change, `inside_result` after every call). Reads run side
 by side, each change alone. A script that goes on calling after its last allowed call is ended. When nobody knows what became of a change, the script ends there and the runtime looks.
+A change that its tool certainly did not begin (`effect: "none"`) is an error like any other, and the script goes on.
 
 ## Limits of this build
 

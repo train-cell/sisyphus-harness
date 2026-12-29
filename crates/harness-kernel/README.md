@@ -257,7 +257,7 @@ An event may bring the message that it names: `"message":{"content":"…","entry
 Both texts, the entry and the event are kept in one transaction, and the answer has `message` (the handle) and `entry_id`.
 
 Then `run.dispatch_effect` with the effect ID, then the act itself, then `run.settle_effect` with the outcome
-`confirmed` or `unknown`. `run.finish` ends the run with its `ResultReceipt`. The decision is in
+`confirmed`, `unknown`, or `not_applied` when the act was certainly never begun: then the run goes on at once. `run.finish` ends the run with its `ResultReceipt`. The decision is in
 `docs/decisions/0002-kernel.md` ("What a worker writes").
 
 ## Questions, commands and limits

@@ -89,7 +89,6 @@ export class RunTools implements ToolHost, ToolGate {
   readonly #callers: ReadonlyMap<string, Tool>;
   /** By the arguments of the call, which the runtime passes on as the same object. */
   readonly #waiting = new WeakMap<object, Prepared>();
-  readonly #undone = new Set<string>();
   readonly #settings: ToolSettings;
   #scripts = 0;
   #wentOn = 0;
@@ -185,7 +184,6 @@ export class RunTools implements ToolHost, ToolGate {
       limits: this.#limits,
       find: (name) =>
         name === FORMATTED && edit != null ? this.#formatted : this.shelf.find(name),
-      undone: this.#undone,
       parent: { turn: call.turn, callId: call.callId },
       signal,
     });
@@ -221,7 +219,6 @@ export class RunTools implements ToolHost, ToolGate {
   }
 
   async probe(effect: EffectRef, signal: AbortSignal): Promise<Seen> {
-    if (this.#undone.has(effect.effect_id)) return "not_applied";
     // A script ends with the program that ran it, and each change that it made is an effect of its own.
     const callers = [SCRIPT_EFFECT.target, TOOL_SEARCH];
     if (effect.kind === SCRIPT_EFFECT.kind && callers.includes(effect.target)) return "applied";

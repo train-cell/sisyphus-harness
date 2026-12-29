@@ -40,37 +40,28 @@ export async function lookAtOpenEffects(
     if (seen !== "unknown") await looker.store.reconcile(effect.effect_id);
   }
   if (fates.length > 0 && allKnown(fates)) {
-    await reconciled(
-      looker,
-      fates.map(({ effect, seen }) => ({ effect_id: effect.effect_id, seen })),
-    );
+    const effects = fates.map(({ effect, seen }) => ({ effect_id: effect.effect_id, seen }));
+    await looker.journal.event({
+      type: "status",
+      payload: { phase: "reconciled", effects },
+      nextState: "running",
+    });
   }
   return fates;
 }
 
 /**
- * Closes effects that are known not to have happened: the tool was never called, or it says itself that it did nothing.
- * There is no state for that in the record, so they take the way of every effect that turned out in another way.
+ * Closes effects that are known not to have happened: the tool was never called, or it says itself that it did nothing. The run stays at
+ * work, because there is nothing to look at.
  */
-export async function closeUndone(looker: Looker, effectIds: readonly string[]): Promise<void> {
-  if (effectIds.length === 0) return;
-  for (const id of effectIds) await looker.store.settle(id, "unknown");
-  for (const id of effectIds) await looker.store.reconcile(id);
-  await reconciled(
-    looker,
-    effectIds.map((effect_id) => ({ effect_id, seen: "not_applied" })),
-  );
-}
-
-async function reconciled(
-  { journal }: Looker,
-  effects: readonly { readonly effect_id: string; readonly seen: Fate["seen"] }[],
+export async function closeUndone(
+  { journal, store }: Looker,
+  effectIds: readonly string[],
 ): Promise<void> {
-  await journal.event({
-    type: "status",
-    payload: { phase: "reconciled", effects },
-    nextState: "running",
-  });
+  if (effectIds.length === 0) return;
+  for (const id of effectIds) await store.settle(id, "not_applied");
+  const effects = effectIds.map((effect_id) => ({ effect_id, seen: "not_applied" }));
+  await journal.event({ type: "status", payload: { phase: "reconciled", effects } });
 }
 
 export const allKnown = (fates: readonly Fate[]): boolean =>

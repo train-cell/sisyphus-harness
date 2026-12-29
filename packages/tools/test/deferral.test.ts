@@ -15,6 +15,7 @@ import {
 } from "../../runtime/test/support/replay.ts";
 import { systemPrompt } from "../src/prompt/system.ts";
 import { ALL_OFF } from "../src/settings.ts";
+import type { Outcome } from "../src/tool.ts";
 import { kernelWorld } from "./support/kernel-world.ts";
 import { read, removeFolders, toolOf, world } from "./support/world.ts";
 
@@ -278,6 +279,76 @@ describe("a model that calls a tool of the shelf by its own name", () => {
       asked("b", "agent_start", {}),
     ]);
     expect(results.map(({ code }) => code)).toEqual(["ERR_TOOL_UNKNOWN", "ERR_TOOL_UNKNOWN"]);
+  });
+});
+
+describe("what becomes of a call that tool_search makes", () => {
+  /** One call of a tool that can change something and does this. What the model reads, how the run stood, and what the record has of the changes. */
+  async function through(end: () => Promise<Outcome>, values: object) {
+    const place = toolOf("place", {
+      changes: true,
+      prepare: async () => ({ summary: "place", effects: [], run: end }),
+    });
+    const at = await kernelWorld({}, {}, { more: [place] });
+    const turns = [
+      calls(callPart("l", "tool_search"), args({ load: ["place"] })),
+      calls(callPart("c", "tool_search"), args({ call: "place", arguments: values })),
+      says(text("Έτοιμο.")),
+    ];
+    const { adapter, bodies } = await replay("openai", turns);
+    const { contract, store } = at;
+    const { receipt } = await runTask(contract, {
+      ...{ provider: adapter, modelId: "replay-model", systemPrompt: "Είσαι βοηθός." },
+      ...{ host: at.tools, gate: at.tools, store },
+    });
+    const states = (await eventsOf(at.system, contract.run_id))
+      .map(({ payload }) => (payload as { state?: string }).state)
+      .filter((state) => state !== undefined);
+    const { messages } = JSON.parse(bodies.at(-1) ?? "") as { messages: { content: string }[] };
+    const effects = (await at.effects()).map(({ target, state }) => `${target} ${state}`).sort();
+    return { read: messages.at(-1)?.content ?? "", states, effects, why: receipt.state_reason };
+  }
+  const refusing = async (): Promise<Outcome> => ({
+    ...{ ok: false, code: "ERR_SANDBOX_UNAVAILABLE", effect: "none" },
+    text: "Docker is not running. Start Docker.",
+  });
+
+  it.each([
+    [
+      "one with arguments that do not fit",
+      { text: 7 },
+      "ERR_TOOL_ARGUMENTS: place: ",
+      ["tool_search confirmed", "tool_search reconciled"],
+    ],
+    [
+      "one that its tool did not begin",
+      { text: "x" },
+      "ERR_SANDBOX_UNAVAILABLE: Docker",
+      ["place reconciled", "tool_search confirmed", "tool_search reconciled"],
+    ],
+  ])(
+    "%s has changed nothing, and nobody says that something is not known",
+    async (_name, values, begins, effects) => {
+      const done = await through(refusing, values);
+      expect(done.read.startsWith(begins)).toBe(true);
+      expect(done.read).not.toContain("happen");
+      expect(done.states).not.toContain("reconciling");
+      expect(done.effects).toEqual(effects);
+      expect(done.why).not.toBe("effect_unknown");
+    },
+  );
+
+  it("one that broke off may have changed something, and stays unknown until somebody has looked", async () => {
+    const done = await through(
+      async () => {
+        throw new Error("the line is cut");
+      },
+      { text: "x" },
+    );
+    expect(done.states).toContain("reconciling");
+    // Nobody can look at this one, so the run ends there, and the receipt says why.
+    expect(done.why).toBe("effect_unknown");
+    expect(done.effects).toContain("place unknown");
   });
 });
 
