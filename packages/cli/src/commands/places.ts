@@ -2,7 +2,8 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { DOCKER_FLAG, type Place, SSH_FLAG } from "@harness/backends";
-import { BRAND } from "@harness/protocol";
+import { BRAND, type KernelClient, KernelError } from "@harness/protocol";
+import { oneLine } from "@harness/tools/text";
 import { type Given, textOf } from "../arguments.ts";
 import type { Command } from "../command.ts";
 import { UsageError } from "../errors.ts";
@@ -62,7 +63,11 @@ Another computer, over ssh. There a command can do what its user can do, also ou
     // Read once and sent to the kernel, which keeps it. It is not shown, and this file is not needed again.
     const key = file === undefined ? {} : { key: await textIn(resolve(io.cwd, file)) };
     const owner = await kernel.owner();
-    const stored = await owner.call("trust.place_add", { place, ...key });
+    const stored = await owner
+      .call("trust.place_add", { place, ...key })
+      .catch(async (error: unknown) => {
+        throw await withHelp(error, place, owner);
+      });
     output.result(stored, () => stored.public_key ?? look.good(`✓ ${place.name} is stored`));
     if (stored.public_key !== null) {
       output.note(
@@ -127,6 +132,26 @@ async function textIn(path: string): Promise<string> {
   } catch (error) {
     throw new UsageError(`the key cannot be read: ${(error as Error).message}`);
   }
+}
+
+/** As in the contract of a place. The kernel decides; this only finds the words for a person. */
+const BY_DIGEST = /@sha256:[0-9a-f]{64}$/u;
+
+/** The two refusals of the kernel that a person meets first, with what to type instead. Any other error stays as it is. */
+async function withHelp(error: unknown, place: Place, owner: KernelClient): Promise<unknown> {
+  // The client refuses what does not fit the contract before it is sent, and that is a refusal like the one of the kernel.
+  if (!(error instanceof KernelError) || error.outcome === "unknown_outcome") return error;
+  if (place.kind === "container" && !BY_DIGEST.test(place.image)) {
+    const image = oneLine(place.image.split("@")[0] ?? "", 200);
+    return new UsageError(
+      `--image takes an image by its digest: NAME@sha256: and 64 signs. "${oneLine(place.image, 200)}" is none, and a tag can be another program tomorrow. The digest of an image that was pulled: docker image inspect --format '{{index .RepoDigests 0}}' ${image}`,
+    );
+  }
+  const { places } = await owner.call("trust.place_list", {});
+  if (!places.some((one) => one.place.name === place.name)) return error;
+  return new UsageError(
+    `a place called ${oneLine(place.name, 64)} is stored already. Take it away first: ${BRAND.command} places remove ${oneLine(place.name, 64)}`,
+  );
 }
 
 /** What is wrong with a value is said by the kernel. Here is only decided which kind of place this is. */

@@ -15,6 +15,9 @@ export function pictured(sign: string): string {
   return code === DELETE ? "␡" : named(sign);
 }
 
+/** For names and texts: every such sign but the ones that pictures and some languages need. */
+export const asSigns = (text: string): string => writtenInText(text, pictured);
+
 /** For a question about an action: every such sign, whatever it is good for in a text. */
 export const everySign = (text: string): string => written(text, pictured);
 

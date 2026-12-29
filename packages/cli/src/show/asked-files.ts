@@ -4,8 +4,8 @@
  */
 import type { FileAsked } from "@harness/tools";
 import type { Language } from "../history/language.ts";
-import { diffLines } from "../tui/blocks.ts";
 import type { FileChange } from "../tui/changes.ts";
+import { diffLines } from "./diff-lines.ts";
 import type { Look } from "./look.ts";
 import { everySignInALine } from "./signs.ts";
 import { exact } from "./spoken.ts";

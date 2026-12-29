@@ -1873,7 +1873,7 @@ off  orchestration.external …
 | `orchestration.planned` | a strong model plans and reviews, and another one does the work |
 | `orchestration.scripted` | a script of yours leads the agents |
 | `router.recipes` | finds the first failure in the output of pytest, vitest, node, or cargo, instead of showing its last lines |
-| `runtime.check_repair` | how many times a failed check goes back to the model (0 to 10) |
+| `runtime.check_repair` | how many times a failed check goes back to the model (0 to 10), and 0 when nothing is set: then the run ends as failed, and its receipt names this switch and `run --continue` |
 | `runtime.input_check` | tells the model before its first request which files of the task are not there, and which names mean several files. What is not certain is not said, and a file that the model may not read is not named |
 | `runtime.prompt_cache` | asks the provider to keep the beginning of the conversation in its cache |
 | `skills.fitting` | picks the skill that fits a task by its words, and sends its text along with the goal |
