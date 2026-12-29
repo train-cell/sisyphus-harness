@@ -51,6 +51,8 @@ _TOKEN_ATTEMPTS: Final = 5
 # The pauses of a client that finds no place at the kernel: the first one, and the longest one.
 _FIRST_PAUSE_S: Final = 0.02
 _LONGEST_PAUSE_S: Final = 0.25
+# So often in a row the system may refuse one client before the kernel counts as gone.
+_MOST_REFUSED: Final = 5
 
 
 class KernelClient:
@@ -79,18 +81,23 @@ class KernelClient:
         socket_path = str(Path(app_home) / "run" / "kernel.sock")
         assert_socket_path(socket_path)
 
-        def opener(deadline: int) -> KernelClient:
+        def opener(deadline: int, most_refused: int = 0) -> KernelClient:
             if principal == "anonymous":
-                return cls._open(socket_path, None, deadline)
-            return cls._open_with_file(app_home, principal, socket_path, deadline)
+                return cls._open(socket_path, None, deadline, most_refused)
+            return cls._open_with_file(app_home, principal, socket_path, deadline, most_refused)
 
-        client = opener(deadline_ms)
+        client = opener(deadline_ms, _MOST_REFUSED)
         client._opener = opener
         return client
 
     @classmethod
     def _open_with_file(
-        cls, app_home: str | os.PathLike[str], principal: str, socket_path: str, deadline_ms: int
+        cls,
+        app_home: str | os.PathLike[str],
+        principal: str,
+        socket_path: str,
+        deadline_ms: int,
+        most_refused: int,
     ) -> KernelClient:
         """A kernel makes new tokens at every start, so one that started after the file was read
         refuses the old token. Then the file has another one, and the client connects with that.
@@ -100,7 +107,7 @@ class KernelClient:
         token = read_token(app_home, name)
         for _ in range(_TOKEN_ATTEMPTS - 1):
             try:
-                return cls._open(socket_path, token, max(1, _ms_until(until)))
+                return cls._open(socket_path, token, max(1, _ms_until(until)), most_refused)
             except KernelError as refusal:
                 if refusal.code != "ERR_UNAUTHENTICATED":
                     raise
@@ -108,7 +115,7 @@ class KernelClient:
                 if now.reveal() == token.reveal():
                     raise
                 token = now
-        return cls._open(socket_path, token, max(1, _ms_until(until)))
+        return cls._open(socket_path, token, max(1, _ms_until(until)), most_refused)
 
     @classmethod
     def connect_with(
@@ -120,22 +127,31 @@ class KernelClient:
     ) -> KernelClient:
         """Connects with a token that the caller holds."""
 
-        def opener(deadline: int) -> KernelClient:
-            return cls._open(str(socket_path), token, deadline)
+        def opener(deadline: int, most_refused: int = 0) -> KernelClient:
+            return cls._open(str(socket_path), token, deadline, most_refused)
 
-        client = opener(deadline_ms)
+        client = opener(deadline_ms, _MOST_REFUSED)
         client._opener = opener
         return client
 
     @classmethod
-    def _open(cls, socket_path: str, token: Token | None, deadline_ms: int) -> KernelClient:
+    def _open(
+        cls, socket_path: str, token: Token | None, deadline_ms: int, most_refused: int
+    ) -> KernelClient:
         """A kernel with as many clients as it takes refuses one more before it reads a word of it.
         A run holds nine as long as it works, so a few dozen runs are enough for that. So the
         client asks again until its time for connecting is over. The pauses grow and are never the
-        same for two clients, so not all come back at once."""
+        same for two clients, so not all come back at once.
+
+        When many come in one moment the system refuses the ones for whom its queue has no place,
+        with the same word as for a socket that a killed kernel has left behind. So the first
+        connection of a client tries `most_refused` times more after such a refusal. A socket that
+        is not there is told at once, and so is a refusal after a lost connection: then the kernel
+        has most likely died, and a call has only its own time."""
         until = time.monotonic() + deadline_ms / 1000
         longest = _FIRST_PAUSE_S
         refusal: KernelError | None = None
+        refused = 0
         while True:
             try:
                 return cls._open_once(socket_path, token, max(1, _ms_until(until)))
@@ -145,9 +161,14 @@ class KernelClient:
                 if failure.code == "ERR_DEADLINE" and refusal is not None:
                     raise refusal from None
                 pause = longest * random.uniform(0.5, 1)
-                if failure.code != "ERR_TOO_MANY_CLIENTS" or time.monotonic() + pause >= until:
+                is_full = failure.code == "ERR_TOO_MANY_CLIENTS"
+                is_refused = failure.details.get("errno") == "ECONNREFUSED"
+                # Any other answer comes from a kernel that lives.
+                refused = refused + 1 if is_refused else 0
+                may_go_on = is_full or (is_refused and refused <= most_refused)
+                if not may_go_on or time.monotonic() + pause >= until:
                     raise
-                refusal = failure
+                refusal = failure if is_full else refusal
             time.sleep(pause)
             longest = min(2 * longest, _LONGEST_PAUSE_S)
 
@@ -158,13 +179,15 @@ class KernelClient:
         sock.settimeout(deadline_ms / 1000)
         try:
             sock.connect(socket_path)
-        except (FileNotFoundError, ConnectionRefusedError):
+        except (FileNotFoundError, ConnectionRefusedError) as failure:
             sock.close()
+            is_refused = isinstance(failure, ConnectionRefusedError)
             raise KernelError(
                 "ERR_KERNEL_NOT_RUNNING",
                 "no kernel listens on this socket",
                 outcome="not_sent",
                 retry="safe",
+                details={"errno": "ECONNREFUSED" if is_refused else "ENOENT"},
             ) from None
         except TimeoutError:
             sock.close()

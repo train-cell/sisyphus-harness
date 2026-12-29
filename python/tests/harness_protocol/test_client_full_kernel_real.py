@@ -6,6 +6,7 @@ import socket
 import threading
 import time
 from collections.abc import Iterator
+from contextlib import suppress
 from pathlib import Path
 
 import pytest
@@ -89,3 +90,60 @@ def test_a_refusal_is_not_told_as_a_lost_connection(
     finally:
         client.close()
     assert caught.value.code == "ERR_TOO_MANY_CLIENTS"
+
+
+def test_a_full_queue_of_the_system_is_not_told_as_no_kernel() -> None:
+    """The system refuses who comes when 128 wait to be accepted, with the same word as for a
+    socket that nobody has. Here the queue has one place, and it is free again a moment later."""
+    home = make_home()
+    prepare_tokens(home)
+    (home / "run").mkdir(mode=0o700, exist_ok=True)
+    place = home / "run" / "kernel.sock"
+    before: list[socket.socket] = []
+    # stands in: a kernel that does not come to accepting for a moment, because it is luck when
+    # the real one is that far behind.
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as busy:
+        busy.bind(str(place))
+        busy.listen(1)
+        busy.settimeout(5)
+        with pytest.raises(ConnectionRefusedError):
+            while True:
+                before.append(socket.socket(socket.AF_UNIX, socket.SOCK_STREAM))
+                before[-1].connect(str(place))
+        waited: list[socket.socket] = []
+
+        def goes_on() -> None:
+            time.sleep(0.05)
+            with suppress(TimeoutError):
+                while len(waited) < len(before):
+                    waited.append(busy.accept()[0])
+
+        works = threading.Thread(target=goes_on)
+        works.start()
+        try:
+            # It is in, and hears nothing more from this one.
+            with pytest.raises(KernelError) as caught:
+                KernelClient.connect(home, "system", deadline_ms=1_500)
+        finally:
+            works.join()
+            for one in (*before, *waited):
+                one.close()
+            remove_homes()
+    assert caught.value.code != "ERR_KERNEL_NOT_RUNNING"
+
+
+def test_a_socket_that_nobody_has_any_more_is_told_long_before_the_time_is_over() -> None:
+    home = make_home()
+    prepare_tokens(home)
+    (home / "run").mkdir(mode=0o700, exist_ok=True)
+    # A killed kernel leaves its socket behind like this.
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as gone:
+        gone.bind(str(home / "run" / "kernel.sock"))
+    began = time.monotonic()
+    try:
+        with pytest.raises(KernelError) as caught:
+            KernelClient.connect(home, "system", deadline_ms=30_000)
+    finally:
+        remove_homes()
+    assert caught.value.code == "ERR_KERNEL_NOT_RUNNING"
+    assert time.monotonic() - began < 5

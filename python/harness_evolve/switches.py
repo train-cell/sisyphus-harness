@@ -16,6 +16,8 @@ PROPOSE: Final = "evolve.propose"
 CORRECTIONS: Final = "learning.corrections"
 # Whether the skill that fits a task is looked for by its words (`packages/cli/src/parts/skill.ts`).
 FITTING: Final = "skills.fitting"
+# Whether long outputs are shortened by what they are (`packages/context/src/flags.ts`).
+FILTERS: Final = "context.output_filters"
 EVERY_MODEL: Final = "*"
 
 

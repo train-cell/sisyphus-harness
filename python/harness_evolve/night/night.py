@@ -42,7 +42,7 @@ from harness_evolve.night.book import PROPOSE as PROPOSED
 from harness_evolve.night.hands import NO_HANDS, Hand, Hands
 from harness_evolve.night.words import Said, said
 from harness_evolve.observe import Case, open_cases, reproduce
-from harness_evolve.observe.cases import CHANGE
+from harness_evolve.observe.cases import CHANGE, MEASURE
 from harness_evolve.observe.record import Json
 from harness_evolve.propose import NoProposal, Proposer, Worth, rank
 from harness_evolve.propose.part import listed, of_model
@@ -62,7 +62,7 @@ from harness_evolve.prove.arm import PLACE, Places, below_all
 from harness_evolve.prove.prover import CRITIC_STARTS, NO_CRITIC, OWNER_REVIEW
 from harness_evolve.prove.tasks import GENERATOR
 from harness_evolve.rollout import Way
-from harness_evolve.switches import PROPOSE, is_on, number_of
+from harness_evolve.switches import FILTERS, PROPOSE, is_on, number_of
 
 # What an owner allows the night to spend on a model that costs money or works on another computer.
 # The kernel lets nobody else set a switch with this beginning.
@@ -271,6 +271,9 @@ class Night:
         cases = open_cases(self._system, self._clock).cases
         ranked = rank([(case, self._proposer.worth_before(case)) for case in cases])
         for case, worth in ranked.cases:
+            if case.next_step == MEASURE and is_on(self._system, FILTERS, str(case.model_id)):
+                about = {"form": case.at, "model": case.model_id, "count": len(case.occasions)}
+                left.append(said(words.FILTER_HIDES, **about))
             if not worth.goes or case.next_step != CHANGE:
                 continue
             if (way := ways.get(case.case_id)) is not None:

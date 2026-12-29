@@ -251,6 +251,8 @@ def _outcome(run: Run) -> Json:
         "slowest": [{"tool": tool, "ms": ms} for tool, ms in slowest_in(run).items()],
         # What was in the way, by cause. A task that succeeded was slowed by it.
         "troubles": sorted({cause for step in run.steps if (cause := cause_of(step, run))}),
+        # Short forms of an output after which the model has read the whole one again and again.
+        "asked_filters": [{"filter": one.code, "times": one.times} for one in run.asked_filters],
     }
     if run.used is not None:
         parts = [{"part_id": part.part_id, "tokens": part.tokens} for part in run.used.parts]
