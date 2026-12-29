@@ -65,7 +65,7 @@ test("the pause of a month that has cost more than it saved ends with the word o
   await settled(page);
   const experiments = page.getByRole("region", { name: "Automatic experiments" });
   await expect(experiments).toContainText("No new trial begins by itself");
-  await expect(experiments).toContainText("300 tokens · $0.00");
+  await expect(experiments).toContainText("300 tokens · price not known");
   await expect(experiments).toContainText("300 tokens more spent than saved");
   await expect(experiments).toContainText("Until then no experiment begins by itself.");
   await expect(experiments).not.toContainText("No automatic experiment waits.");

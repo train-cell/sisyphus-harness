@@ -177,7 +177,8 @@ test("the account of a trial of the harness is no work that lost its program: th
   const goal = "Try one change";
   await openAccount(stage.shop.at.system, "evolve-one-0", goal);
   const { origin } = new URL(web.url);
-  await signIn(page, `${origin}/history`, await web.anotherCode());
+  // The list begins with what the person has asked for, and this is the harness's own.
+  await signIn(page, `${origin}/history#whose=all`, await web.anotherCode());
   const line = page.getByRole("main").getByRole("link", { name: new RegExp(goal) });
   await expect(line).toContainText("Accepted");
   await expect(line).not.toContainText(GONE);

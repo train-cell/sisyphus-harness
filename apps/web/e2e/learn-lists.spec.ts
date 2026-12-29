@@ -132,7 +132,8 @@ test("the money page says what learning has spent and saved in 30 days, also whi
   expect([pause, month.spent.tokens, month.saved.tokens]).toEqual([null, 300, 0]);
   await opens(page, "/learn/money");
   const days = page.getByRole("region", { name: "The last 30 days" });
-  await expect(days).toContainText("300 tokens · $0.00");
+  // Nobody has billed them, and that is not the same as free (plan §11.3).
+  await expect(days).toContainText("300 tokens · price not known");
   await expect(days).toContainText("0 tokens · $0.00");
   await expect(days).toContainText("300 tokens more spent than saved");
 });
