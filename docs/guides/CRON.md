@@ -198,6 +198,12 @@ pause was not missed. A run that a person cancels does not count as a failure.
 
 The list says who paused a job and when: you, the harness on your word from another place such as the chat, or the kernel after five failures.
 A second pause changes nothing of that, and `resume` forgets it. A job that was paused before the harness kept this says nothing about it.
+`cron` names the command that lets the job go on, and after five failures first the one that shows why it stopped (`cron history JOB`). The page
+`/settings/jobs` says the same with a button. A job that its failures have paused is also among what waits for you, in `daemon status` and on
+`/settings/away`.
+
+A job for one moment is **over** when that moment has passed and its run has ended. The list and the page say so, and it stays there with its
+history. Nothing starts it by itself any more, and it cannot be resumed; `cron run JOB` still asks for one run of it.
 
 Tokens are written as unknown (`null`), and never as none, when nobody can say how many were used.
 

@@ -19,6 +19,7 @@ const job = (job_id: string, name: string, extra: Partial<JobLine> = {}): JobLin
   schedule: "every day at 09:00",
   state: "active",
   next: "2026-12-27 09:00",
+  is_over: false,
   notes: [],
   problem: null,
   ...extra,

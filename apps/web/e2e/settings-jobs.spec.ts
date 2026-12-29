@@ -1,7 +1,7 @@
 /** Scheduled jobs (plan §13, H9, §14) through the real server and the real cron package. The page makes a job only after the person has seen
- * its next moments and said yes; it starts a job only when asked, once per press; and it pauses and resumes a job. A fresh home has no run,
- * no missed moment and no right of a job, so those states are answered by the route in the tests that show them, and say so. No job is
- * started here: the scheduler does not run in a test, and every job lives in the temporary home of its stage. */
+ * its next moments and said yes; it starts a job only when asked, once per press; and it pauses and resumes a job. A fresh home has no run and
+ * no missed moment, so those states are answered by the route in the tests that show them, and say so. No job is started here: the
+ * scheduler does not run in a test, and every job lives in the temporary home of its stage. */
 import type { Locator, Page } from "@playwright/test";
 import { args, call, calls, says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
@@ -45,6 +45,8 @@ const job = (over: Record<string, unknown> = {}) => ({
   job_id: "job-pills",
   name: NAME,
   enabled: true,
+  paused: null,
+  over: null,
   schedule: "every Monday at 09:00",
   timezone: ZONE,
   next: [
@@ -55,7 +57,7 @@ const job = (over: Record<string, unknown> = {}) => ({
   asked_utc: null,
   consecutive_failures: 0,
   rights: [],
-  rights_applied: false,
+  rights_applied: true,
   last: null,
   history: [],
   missed: 0,
@@ -213,7 +215,7 @@ test.describe("scheduled jobs, in a fresh home", () => {
     await expect(listed.getByText(/A run is asked for since /)).toHaveCount(1);
   });
 
-  test("a paused job says who and why as far as its record knows, and cannot be started until resumed", async ({
+  test("a paused job says who paused it, and cannot be started until resumed", async ({
     page,
     context,
   }) => {
@@ -224,7 +226,9 @@ test.describe("scheduled jobs, in a fresh home", () => {
     await listed.getByRole("button", { name: "Pause" }).click();
     await page.getByRole("button", { name: "Yes, pause it" }).click();
     await expect(listed).toContainText("Paused");
-    await expect(listed).toContainText("Who paused it, and why, is not kept.");
+    await expect(listed).toContainText(
+      /You paused it, \d{4}-\d\d-\d\d \d\d:\d\d\. It starts nothing/,
+    );
     await expect(listed.getByRole("button", { name: "Start now" })).toHaveCount(0);
     await expect(listed).toContainText("Resume it first to start it now.");
 
@@ -373,28 +377,77 @@ test.describe("scheduled jobs, with the states that a fresh home does not have",
     await expect(listed).toContainText("1 missed");
   });
 
-  test("the rights of a job are in plain words, and the page says they do not limit it yet", async ({
+  /** A job that this page does not make itself: the kernel gets it as the terminal would give it. */
+  const register = (name: string, more: object = {}) =>
+    stage.shop.at.owner.call("cron.register", {
+      ...{ job_id: `job-${name.replaceAll(" ", "-")}`, name, timezone: ZONE, origin_kind: "human" },
+      trigger: { kind: "cron_expression", expression: "0 3 * * *" },
+      ...{ blueprint_sha256: "ab".repeat(32), missed_run_policy: "skip", permissions: [] },
+      next_run_utc: new Date(Date.now() + 3_600_000).toISOString(),
+      ...more,
+    });
+
+  test("the rights of a job are in plain words, and the page says that its runs are held to them", async ({
     page,
     context,
   }) => {
+    await register("night look", {
+      permissions: [{ permission: "fs_read", scopes: ["/work/notes"] }],
+    });
     await prefers(context, { language: "en" });
-    await page.route(/\/api\/v1\/cron\/view(\?|$)/, (route) =>
-      route.fulfill({
-        json: view([
-          job({
-            rights: [{ permission: "fs_read", scopes: ["/work/notes"] }],
-            rights_applied: false,
-          }),
-        ]),
-      }),
-    );
     await open(page);
     await settled(page);
-    const listed = page.getByRole("listitem").filter({ hasText: NAME });
+    const listed = page.getByRole("listitem").filter({ hasText: "night look" });
     await expect(listed).toContainText("Read files in /work/notes");
-    await expect(listed).toContainText(
-      "These rights are kept with the job. They do not limit it yet.",
+    await expect(listed).toContainText("Its runs can do nothing else.");
+    await expect(page.locator("main")).not.toContainText("do not limit it");
+  });
+
+  test("a job that its failures have paused says so here and among what waits for the person", async ({
+    page,
+    context,
+  }) => {
+    const { system } = stage.shop.at;
+    const { job_id } = await register("night build");
+    // As the lasting program writes it, which does not run here.
+    for (let time = 0; time < 5; time++) {
+      const { asked_utc = null } = await system.call("cron.trigger_now", { job_id });
+      const now = new Date().toISOString();
+      const about = { job_id, scheduled_utc: now, at_utc: now, summary: {} };
+      const { lease_epoch } = await system.call("cron.record_execution", {
+        ...{ ...about, status: "running", answers_utc: asked_utc ?? now },
+      });
+      await system.call("cron.record_execution", { ...about, status: "failed", lease_epoch });
+    }
+    await prefers(context, { language: "el" });
+    await open(page);
+    await settled(page);
+    const listed = page.getByRole("listitem").filter({ hasText: "night build" });
+    await expect(listed).toContainText("μετά από πέντε αποτυχίες στη σειρά");
+    await expect(listed.getByRole("button", { name: "Συνέχιση" })).toBeVisible();
+    await page.goto(`${new URL(web.url).origin}/settings/away`);
+    await expect(page.locator("main")).toContainText(
+      "Μία δουλειά είναι σε παύση μετά από πέντε αποτυχίες στη σειρά: night build",
     );
+    await page.getByRole("link", { name: "Πήγαινε στις δουλειές" }).click();
+    await expect(page).toHaveURL(/\/settings\/jobs$/);
+  });
+
+  test("a one-time job whose moment has passed is over, and only a run now is left to ask for", async ({
+    page,
+    context,
+  }) => {
+    const at_utc = new Date(Date.now() - 3_600_000).toISOString();
+    await register("one reminder", { trigger: { kind: "once", at_utc }, next_run_utc: null });
+    await prefers(context, { language: "en" });
+    await open(page);
+    await settled(page);
+    const listed = page.getByRole("listitem").filter({ hasText: "one reminder" });
+    await expect(listed).toContainText("Over");
+    await expect(listed).toContainText("Its one moment has passed.");
+    await expect(listed).not.toContainText("Next moments");
+    await expect(listed.getByRole("button", { name: "Pause" })).toHaveCount(0);
+    await expect(listed.getByRole("button", { name: "Start now" })).toBeVisible();
   });
 
   test("a job that cannot be read is listed with its problem and no moments", async ({

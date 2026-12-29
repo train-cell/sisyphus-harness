@@ -255,6 +255,13 @@ describe("a saved job", () => {
     await service.pause(job.job_id);
     lab.clock.advance(3_600_000);
     expect(await refusal(() => service.resume(job.job_id))).toBe("ERR_CRON_NEVER");
+    // So nobody is told to resume it.
+    const [line] = await service.list();
+    expect(line).toMatchObject({ state: "σε παύση", is_over: true });
+    expect(line?.notes).toEqual([
+      expect.stringContaining("σε παύση"),
+      "Η μία της στιγμή πέρασε. Τίποτα δεν την ξεκινά πια από μόνο του.",
+    ]);
     expect(await refusal(() => service.resume("job-none"))).toBe("ERR_NOT_FOUND");
   });
 });

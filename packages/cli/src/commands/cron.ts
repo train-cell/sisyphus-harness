@@ -134,7 +134,10 @@ export const cronPause: Command = {
     const words = cronWordsOf(languageOf(io.env));
     const service = await serviceOf(kernel);
     const job_id = await jobIdOf(service, given.places, "pause", words);
-    const job = await service.pause(job_id);
+    // Through the owner's door, because the kernel keeps who has paused a job, and here it is the person.
+    const job = await calendarOf(await kernel.owner(), kernel.appHome).then((owner) =>
+      owner.pause(job_id),
+    );
     output.result(job, () => words.paused(job?.name ?? job_id));
     return EXIT.success;
   },

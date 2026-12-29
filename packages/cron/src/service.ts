@@ -14,19 +14,12 @@ import { noteText } from "./propose/explain.ts";
 import { readWhen } from "./propose/read.ts";
 import { scheduleText } from "./propose/schedule-text.ts";
 import { rightsOf } from "./rights.ts";
-import {
-  type Language,
-  languageOf,
-  offerNotes,
-  offerText,
-  pausedByText,
-  stateText,
-  statusText,
-} from "./say.ts";
+import { type Language, languageOf, offerNotes, offerText, stateText, statusText } from "./say.ts";
 import { parseExpression } from "./schedule/expression.ts";
 import { momentsAfter, nextMoment, type Trigger } from "./schedule/moments.ts";
 import { checkQuietHours, type QuietHours, quietUntil } from "./schedule/quiet.ts";
 import { localText, type Zone, zoneOf } from "./schedule/zone.ts";
+import { isOver, restOf } from "./standing.ts";
 import { readJobs } from "./unreadable.ts";
 
 type Job = ContractTypes["CronJob"];
@@ -85,6 +78,8 @@ export interface JobLine {
   readonly schedule: string | null;
   readonly state: string;
   readonly next: string | null;
+  /** A one-time job whose moment has passed, with no run at work: nothing starts it by itself, and it cannot be resumed. */
+  readonly is_over: boolean;
   /** What a person should know about it, for example what an offer is. */
   readonly notes: readonly string[];
   readonly problem: string | null;
@@ -189,24 +184,30 @@ export class CronService {
   /** Every job, by name. One that cannot be read is in the list too. */
   async list(): Promise<JobLine[]> {
     const { jobs, unreadable } = await readJobs(this.#call);
-    const lines = jobs.map((job): JobLine => {
+    const now = this.#clock.now().getTime();
+    const lines: JobLine[] = [];
+    for (const job of jobs) {
       const zone = zoneOf(job.timezone);
       const language = languageOf(job.name);
       const isPlanned = job.enabled && job.next_run_utc !== null;
-      return {
+      const is_over = await isOver(this.#call, job, now);
+      const { paused, over } = restOf(job, is_over, zone, language);
+      lines.push({
         job_id: job.job_id,
         name: job.name,
         job,
         schedule: scheduleText(job.trigger, zone, language),
-        state: stateText(job.enabled, true, language),
+        state: stateText(job.enabled, true, language, is_over),
         next: isPlanned ? localText(Date.parse(job.next_run_utc ?? ""), zone) : null,
-        notes: pauseNotes(job, zone, language),
+        is_over,
+        notes: [paused, over].filter((note) => note !== null),
         problem: null,
-      };
-    });
+      });
+    }
     const others = unreadable.map(({ job_id, name, enabled, problem }): JobLine => {
       const state = stateText(enabled, false, languageOf(name));
-      return { job_id, name, job: null, schedule: null, state, next: null, notes: [], problem };
+      const none = { job: null, schedule: null, next: null, is_over: false, notes: [] };
+      return { job_id, name, state, ...none, problem };
     });
     // An offer is named by its part, and its job_id says that it is not a job yet: it can be neither paused nor run.
     const offered = (await readOffers(this.#offersFolders)).map((offer): JobLine => {
@@ -220,6 +221,7 @@ export class CronService {
         schedule: null,
         state: offerText(language),
         next: null,
+        is_over: false,
         notes: blueprint === null ? [] : offerNotes(blueprint, language),
         problem: offer.problem,
       };
@@ -387,11 +389,6 @@ export function proposalOf(wish: JobWish, now: number): Proposal {
     next_utc: moments.map((moment) => new Date(moment).toISOString()),
     notes,
   };
-}
-
-function pauseNotes({ paused }: Job, zone: Zone, language: Language): string[] {
-  if (paused === undefined) return [];
-  return [pausedByText(paused, localText(Date.parse(paused.at_utc), zone), language)];
 }
 
 /** Control characters, and those that end a line, turn it around or show nothing. The two that join others are none of them. */
