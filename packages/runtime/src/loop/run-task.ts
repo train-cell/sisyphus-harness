@@ -360,6 +360,8 @@ class TaskRun {
       control: this.#control,
       repeats: this.#repeats,
       counts: (code, turn) => {
+        // The rules of the person are wrong, so the kernel judges nothing any more. No other call would be allowed either.
+        if (code?.startsWith("ERR_RULES_")) this.#control.end("failed", "rules_invalid");
         if (this.#refusedCalls.count(code, turn)) this.#control.end("failed", "calls_refused");
       },
       maxOutputBytes: this.#settings.maxToolOutputBytes,

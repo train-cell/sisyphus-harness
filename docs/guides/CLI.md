@@ -401,7 +401,9 @@ When the model wants several things in one answer that a yes would say the same 
 command or files, says `allow`, `ask` or `deny`, and brings examples, which run each time the file is read. While the file is wrong every
 command is refused, so look at a draft first: `rules check draft.toml --command "make docs"` says whether it is right, which rule the command
 would meet and what it says. The kernel judges it in a folder that goes away: nothing is run and nothing counts yet. In the mode `ask`
-everything that changes something is asked about, whatever a rule allows, and then the answer shows both.
+everything that changes something is asked about, whatever a rule allows, and then the answer shows both. While the file is wrong no task begins: you
+read which file it is, what is wrong and what to do, nothing goes to a model, and the exit code is 2. A task in which the file breaks ends as
+failed, with `rules_invalid` in its receipt ([source](../../packages/cli/src/work/own-rules.ts)).
 
 **One value of a tool.** A rule can also be about one value that a tool of a [server](MCP.md) gets, for example issues in one repository alone:
 

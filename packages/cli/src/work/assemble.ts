@@ -128,6 +128,7 @@ import type { LimitWaits } from "./limit-wait.ts";
 import { withLook } from "./look.ts";
 import { isCall } from "./named.ts";
 import { OwnChange, undoneBy } from "./own-change.ts";
+import { rulesMustCount } from "./own-rules.ts";
 import { OwnTools } from "./own-tools.ts";
 import { readPasted, sweepPasted } from "./pasted.ts";
 import type { PersonaFile } from "./persona.ts";
@@ -309,6 +310,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const provider = options.around?.(plain) ?? plain;
   const close = (thing: { close(): unknown }) => thing.close();
   const system = opened.add(await KernelClient.connect({ appHome, as: "system" }), close);
+  const { language } = options.asking.look;
+  await rulesMustCount(system, { appHome, run_id: run.run_id, language });
   const counter = new KernelCounter(system, model.info.id);
   // Read once, when the run starts: every request of the run carries the same persona, and a change counts from the next run.
   const { persona, style = null } = options;
