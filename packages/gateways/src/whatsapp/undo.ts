@@ -178,19 +178,19 @@ type OfOne = Exclude<UndoView, { readonly kind: "none" | "many" }>;
 
 const lineOf = ({ short, what }: NamedChange): string => `- [${short}] ${what}`;
 
-/** Asks about one change, and writes the question down before it goes out. `again` comes before it when a yes was not counted. */
+/** Asks about one change, and writes the question down before it goes out. `before` says why it is asked once more, when an answer was not counted. */
 function ask(
   { book, clock }: Pick<UndoDesk, "book" | "clock">,
   message: InboundMessage,
   view: OfOne,
   language: Language,
-  again = false,
+  before?: "undo_again" | "word_not_typed",
 ): string | BoundReply {
   const { candidate_id, short, what } = view.change;
   const values = { id: short, command: undoCommand(short) };
   if (view.kind !== "goes_back") return say(`undo_${view.kind}`, language, values);
   const inWords = (one: Exclude<Language, "both">): string[] => [
-    ...(again ? [say("undo_again", one)] : []),
+    ...(before === undefined ? [] : [say(before, one)]),
     say("undo_ask", one, {
       ...partOf({ ring: view.ring, kind: view.part_kind }, one),
       ...{ part: view.part, id: short, what },
@@ -222,6 +222,13 @@ const isFor = (offer: UndoOffer, message: InboundMessage): boolean =>
     ? phoneTime(message.received_at) >= phoneTime(offer.asked_at)
     : offer.taken_by === messageKey(message);
 
+/** Whether these words come too long after the question. A clock that was set back does not make the time longer. */
+function isLate(offer: UndoOffer, message: InboundMessage, clock: Clock): boolean {
+  const sinceAsked = phoneTime(message.received_at) - phoneTime(offer.asked_at);
+  const sinceOffered = clock.now().getTime() - offer.offered_ms;
+  return Math.max(sinceAsked, Math.abs(sinceOffered)) > UNDO_WINDOW_MS;
+}
+
 /** Whether a question of this file waits for a yes or a no in the chat of the message. */
 export function waitsForWord(book: UndoBook, message: InboundMessage): boolean {
   const offer = book.of(message.chat_id);
@@ -251,12 +258,9 @@ export async function undoAnswer(
   // This very yes was counted before a stop, and the kernel may have heard it.
   const wasCounted = offer.taken_by !== undefined;
   if (!wasCounted) {
-    const sinceAsked = phoneTime(message.received_at) - phoneTime(offer.asked_at);
-    // A clock that was set back does not make the time longer.
-    const sinceOffered = clock.now().getTime() - offer.offered_ms;
-    const isLate = Math.max(sinceAsked, Math.abs(sinceOffered)) > UNDO_WINDOW_MS;
-    if (isLate || !isYes) {
-      if (offer.interrupted !== true) return end(isLate ? "undo_late" : "undo_dropped");
+    const isTooLate = isLate(offer, message, clock);
+    if (isTooLate || !isYes) {
+      if (offer.interrupted !== true) return end(isTooLate ? "undo_late" : "undo_dropped");
       book.drop(message.chat_id);
       return undefined;
     }
@@ -269,9 +273,28 @@ export async function undoAnswer(
   const isOneToThis =
     wasCounted || (isAfter(message, keptMs, offer.arrived_ms) && offer.interrupted !== true);
   const isNamed = view.later.every(({ candidate_id }) => offer.later.includes(candidate_id));
-  if (!isOneToThis || !isNamed) return ask(desk, message, view, language, true);
+  if (!isOneToThis || !isNamed) return ask(desk, message, view, language, "undo_again");
   book.take(message.chat_id, name);
   return takeBack(desk, offer, name, language);
+}
+
+/**
+ * The answer to a spoken yes or no, which never counts for a question of this file. The question is asked once more, because the words that were
+ * heard have gone to the chat behind it, and a typed yes would not stand on it any more. Undefined: no question waits.
+ */
+export async function undoSpoken(
+  desk: Omit<UndoDesk, "canAct">,
+  message: InboundMessage,
+  language: Language,
+): Promise<string | BoundReply | undefined> {
+  const { book, clock, port } = desk;
+  const offer = book.of(message.chat_id);
+  const isOpen = offer !== undefined && offer.taken_by === undefined && isFor(offer, message);
+  if (!isOpen || port === undefined || isLate(offer, message, clock)) return undefined;
+  const view = await port.undoable(offer.candidate_id);
+  return view.kind === "goes_back"
+    ? ask(desk, message, view, language, "word_not_typed")
+    : say("undo_over", language, { id: offer.short });
 }
 
 /** The kernel takes it back, or says why not. */

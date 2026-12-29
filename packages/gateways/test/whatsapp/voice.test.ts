@@ -47,8 +47,10 @@ let running: WhatsAppChannel | undefined;
 let seq = 0;
 let fetched = 0;
 let mark = "";
+let clock: SimClock;
 
 beforeEach(async () => {
+  clock = new SimClock("2026-12-25T07:00:00Z");
   home = await openHome();
   channel = await startFakeChannel();
   await setWhatsApp(home.owner, true);
@@ -89,7 +91,7 @@ async function start(
     kernel: home.system,
     appHome: home.home,
     env: { APP_GATEWAY_MODE: "mock" },
-    clock: new SimClock("2026-12-25T07:00:00Z"),
+    clock,
     url: channel.url,
     transport: playedTransport(channel.url),
     account: ASSISTANT,
@@ -204,6 +206,33 @@ describe("voice", () => {
     await expect.poll(() => texts().at(-1) ?? "").toContain(`${say("card_bare", "el")}\n[SIS-1]`);
     channel.push(from("μια δουλειά"));
     await expect.poll(() => begun).toEqual(["μια δουλειά"]);
+  });
+
+  it("a spoken yes while a reminder waits for one keeps nothing and begins no task: the owner hears to type it, and the typed one counts", async () => {
+    const begun: string[] = [];
+    await start({ STAND_IN_TEXT: "Ναι.", STAND_IN_LANGUAGE: "el" }, ["hear"], async ({ text }) => {
+      begun.push(text);
+      return `answer to ${text}`;
+    });
+    channel.push(from("θύμισέ μου αύριο στις 9 να πάρω ψωμί"));
+    await expect.poll(() => texts().at(-1) ?? "").toContain("Απάντησε ναι για να μείνει.");
+    channel.push(voiceFrom());
+    await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}${say("word_not_typed", "el")}`);
+    channel.push(from("ναι"));
+    await expect.poll(() => texts().at(-1) ?? "").toContain("Κρατήθηκε. Πρώτη φορά:");
+    expect(begun).toEqual([]);
+    // Nothing waits any more, so the same word goes on with the talk.
+    channel.push(voiceFrom());
+    await expect.poll(() => begun).toEqual(["Ναι."]);
+  });
+
+  it("a spoken yes goes on with the talk when the reminder has waited for longer than a yes counts", async () => {
+    await start({ STAND_IN_TEXT: "Ναι.", STAND_IN_LANGUAGE: "el" });
+    channel.push(from("θύμισέ μου αύριο στις 9 να πάρω ψωμί"));
+    await expect.poll(() => texts().at(-1) ?? "").toContain("Απάντησε ναι για να μείνει.");
+    clock.advance(61 * 60_000);
+    channel.push(voiceFrom());
+    await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}answer to Ναι.`);
   });
 
   it("a spoken task that comes while another one works hears that it waits its turn", async () => {
