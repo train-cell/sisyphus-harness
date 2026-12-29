@@ -15326,6 +15326,61 @@
                 "t": "bool"
               }
             },
+            "change": {
+              "t": "optional",
+              "of": {
+                "t": "object",
+                "fields": {
+                  "tool": {
+                    "t": "str"
+                  },
+                  "files": {
+                    "t": "list",
+                    "of": {
+                      "t": "object",
+                      "fields": {
+                        "before_sha256": {
+                          "t": "nullable",
+                          "of": {
+                            "t": "str"
+                          }
+                        },
+                        "after_sha256": {
+                          "t": "str"
+                        },
+                        "edit": {
+                          "t": "optional",
+                          "of": {
+                            "t": "object",
+                            "fields": {
+                              "at": {
+                                "t": "int"
+                              },
+                              "gone": {
+                                "t": "int"
+                              },
+                              "text": {
+                                "t": "str"
+                              }
+                            }
+                          }
+                        },
+                        "why": {
+                          "t": "optional",
+                          "of": {
+                            "t": "enum",
+                            "v": [
+                              "too_large",
+                              "private"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
             "life_ms": {
               "t": "optional",
               "of": {
@@ -15464,6 +15519,157 @@
                 "t": "str"
               }
             }
+          }
+        }
+      }
+    },
+    "trust.approval_use": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "ApprovalUse",
+        "result": "ApprovalUsed"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "run_id": {
+              "t": "contract",
+              "name": "Id"
+            },
+            "lease_epoch": {
+              "t": "int"
+            },
+            "request": {
+              "t": "object",
+              "fields": {
+                "permission": {
+                  "t": "contract",
+                  "name": "PermissionName"
+                },
+                "tool_class": {
+                  "t": "contract",
+                  "name": "ToolClass"
+                },
+                "paths": {
+                  "t": "optional",
+                  "of": {
+                    "t": "list",
+                    "of": {
+                      "t": "str"
+                    }
+                  }
+                },
+                "command": {
+                  "t": "optional",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "argv": {
+                        "t": "optional",
+                        "of": {
+                          "t": "list",
+                          "of": {
+                            "t": "str"
+                          }
+                        }
+                      },
+                      "shell": {
+                        "t": "optional",
+                        "of": {
+                          "t": "str"
+                        }
+                      }
+                    }
+                  }
+                },
+                "folder": {
+                  "t": "optional",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "target": {
+                  "t": "optional",
+                  "of": {
+                    "t": "str"
+                  }
+                }
+              }
+            },
+            "change": {
+              "t": "optional",
+              "of": {
+                "t": "object",
+                "fields": {
+                  "tool": {
+                    "t": "str"
+                  },
+                  "files": {
+                    "t": "list",
+                    "of": {
+                      "t": "object",
+                      "fields": {
+                        "before_sha256": {
+                          "t": "nullable",
+                          "of": {
+                            "t": "str"
+                          }
+                        },
+                        "after_sha256": {
+                          "t": "str"
+                        },
+                        "edit": {
+                          "t": "optional",
+                          "of": {
+                            "t": "object",
+                            "fields": {
+                              "at": {
+                                "t": "int"
+                              },
+                              "gone": {
+                                "t": "int"
+                              },
+                              "text": {
+                                "t": "str"
+                              }
+                            }
+                          }
+                        },
+                        "why": {
+                          "t": "optional",
+                          "of": {
+                            "t": "enum",
+                            "v": [
+                              "too_large",
+                              "private"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "approval_id": {
+              "t": "contract",
+              "name": "Id"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "approval_id": {
+            "t": "str"
           }
         }
       }
