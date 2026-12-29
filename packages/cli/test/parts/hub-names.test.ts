@@ -83,7 +83,7 @@ describe("a skill of a place", () => {
       // The same for a skill that comes with the harness, in another spelling too.
       const ours = await take("skill.Review_Diff");
       expect([ours.exit, ours.screen.includes(COPY)]).toEqual([2, false]);
-      expect(inOne(ours.out)).toContain("comes with the harness");
+      expect(inOne(ours.err)).toContain("comes with the harness");
       expect((await look(place, "skill.Review_Diff")).exit).toBe(1);
       expect(readdirSync(join(shop.at.home, "skills"))).toEqual(["my-notes"]);
     },
