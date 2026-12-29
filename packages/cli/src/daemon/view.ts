@@ -10,6 +10,7 @@ import {
   type Call,
   CronError,
   type Language as CronLanguage,
+  reasonsFor,
   reasonsToWait,
   statusText,
   type Zone,
@@ -34,6 +35,9 @@ type Execution = ContractTypes["CronExecution"];
 
 /** The rows of one job that are looked at for its last run. When none of them had a run, the kernel is asked for the last one that had. */
 const ROWS = 10;
+/** So long the words of a reminder without a channel are shown, and so many of them. */
+const SAID_MS = 86_400_000;
+const SAID_SHOWN = 5;
 /** So many nights are shown with their steps. */
 const NIGHTS_SHOWN = 7;
 /** So many questions are named by their code. The count has them all. */
@@ -76,7 +80,13 @@ export async function daemonViewOf(
       next:
         next === null
           ? null
-          : { ...next.job, waits_for: running && next.moment <= now.getTime() ? reasons : [] },
+          : {
+              ...next.job,
+              waits_for:
+                running && next.moment <= now.getTime()
+                  ? await reasonsFor(owner.call.bind(owner), next.whole, reasons)
+                  : [],
+            },
     },
     channels: [
       {
@@ -134,6 +144,7 @@ function zoneOfJob(job: Job): Zone {
 
 interface Next {
   readonly job: SiteDaemonJob;
+  readonly whole: Job;
   readonly moment: number;
 }
 
@@ -146,8 +157,10 @@ async function jobsOf(
   const at_work: SiteDaemonJob[] = [];
   let last: { readonly job: Job; readonly execution: Execution } | null = null;
   let next: { readonly job: Job; readonly moment: number } | null = null;
+  const said: SiteDaemon["scheduler"]["said"][number][] = [];
   for (const job of items) {
     const rows = await call("cron.history", { job_id: job.job_id, limit: ROWS });
+    if ((job.delivery_channel ?? null) === null) said.push(...(await saidOf(call, job, rows, now)));
     const working = rows.find(({ status }) => status === "running");
     if (working !== undefined) at_work.push(about(job, Date.parse(working.started_utc)));
     const ended = await lastOf(
@@ -166,8 +179,24 @@ async function jobsOf(
     unreadable,
     at_work,
     last: last === null ? null : await lastJob(call, last.job, last.execution, language),
-    next: next === null ? null : { job: about(next.job, next.moment), moment: next.moment },
+    next:
+      next === null
+        ? null
+        : { job: about(next.job, next.moment), whole: next.job, moment: next.moment },
+    said: said.sort((a, b) => b.at.utc.localeCompare(a.at.utc)).slice(0, SAID_SHOWN),
   };
+}
+
+/** The words of the reminders of the last day. What a run has answered stands on the page of the run. */
+async function saidOf(call: Call, job: Job, rows: readonly Execution[], now: number) {
+  const said: SiteDaemon["scheduler"]["said"][number][] = [];
+  for (const row of rows) {
+    const { text } = row.summary as { text?: unknown };
+    const ended = Date.parse(endOf(row));
+    if (row.status !== "succeeded" || typeof text !== "string" || now - ended > SAID_MS) continue;
+    if ((await runPathOf(call, row)) === null) said.push({ ...about(job, ended), text });
+  }
+  return said;
 }
 
 const endOf = ({ finished_utc, started_utc }: Execution): string => finished_utc ?? started_utc;

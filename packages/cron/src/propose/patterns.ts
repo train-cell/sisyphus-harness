@@ -10,18 +10,51 @@ const TIME_TAIL = `(?: ?(?<ampm>${AMPM})(?![\\p{L}\\p{N}]))?(?: (?<part>${IN_PAR
 export const TIME_BODY =
   `(?:(?<phrase>half past|quarter past|quarter to) )?(?<hour>${HOUR})(?::(?<minute>[0-9]{2}))?(?: o'clock)?` +
   `(?: (?<add>και|παρα) (?<more>μιση|τεταρτο|[0-5]?[05])(?![\\p{L}\\p{N}:]))?${TIME_TAIL}`;
-export const AT = "στισ|στη|στην|στο|τισ|at|κατα τισ|by";
+export const AT = "στισ|στη|στην|στο|τισ|at|at about|at around|κατα τισ|by";
 
 /** The names of groups may stand only once in a pattern. */
 export const unnamed = (source: string): string => source.replace(/\(\?<[a-z]+>/g, "(?:");
 
 export const pattern = (source: string): RegExp => new RegExp(source, "u");
+/** Read words are blanked with this sign, which no text uses, so that no pattern reaches over them. */
+export const READ = "\uE000";
 export const LIST = " ?, ?(?:και |and )?| και | and | & ";
 const DAY_WORDS = `(?:(?:${BEFORE_DAY}) ){0,4}(?:${WEEKDAY})`;
 const MONTH_WORD = "(?:του|καθε|of|every|each)(?: the| each| every)? (?:μηνα|month)";
 const ANY_DAY_WORD = `${WEEKDAY}|weekdays?|weekends?|σαββατοκυριακ\\p{L}*|καθημερινεσ|[0-9]{1,2}(?:${ORDINAL})? (?:${MONTH})`;
 
+const ONE_DAY = `${WEEKDAY}|σημερα|αποψε|αυριο|μεθαυριο|today|tonight|tomorrow|(?:the )?day after tomorrow|[0-9]{1,2}(?:${ORDINAL})? (?:${MONTH})`;
+const A_TIME = `(?:${AT}) ${unnamed(TIME_BODY)}`;
+const OR = " (?:η|ειτε|or) ";
+/** Right behind what was read, so that it belongs to the schedule and not to the task. */
+const behind = (source: string): string => `${READ}[ ,]{0,2}(?<what>${word(source)})`;
+
 export const PATTERNS = {
+  /** One of two. "Η" without its accent looks like "or", so a day or a time has to stand on both sides. */
+  either: pattern(
+    word(
+      `(?:${ONE_DAY})(?: ${A_TIME})?${OR}(?:(?:${BEFORE_DAY}) ){0,4}(?:${ONE_DAY})|${A_TIME}${OR}(?:(?:${AT}) )?${unnamed(TIME_BODY)}`,
+    ),
+  ),
+  negated: pattern(
+    word(
+      `(?:οχι|ποτε|never|not) (?:(?:${BEFORE_DAY}) ){0,4}(?:${ONE_DAY}|${PART}|μερα|ημερα|days?|weekdays?|weekends?|καθημερινεσ|σαββατοκυριακ\\p{L}*|(?<=(?:${AT}) )${unnamed(TIME_BODY)})|(?:οχι|ποτε|never|not) ${A_TIME}`,
+    ),
+  ),
+  /** A day that is over. It counts when the sentence names no other day. */
+  gone: pattern(word("χθεσ|εχθεσ|προχθεσ|(?:the day before )?yesterday|last night")),
+  /** The hours of another place: "Tokyo time", "ώρα Τόκιο", "UTC". Whether it is a place is looked at after that. */
+  zone: pattern(
+    behind(
+      "(?:η )?ωρα (?<named>\\p{L}{3,})|(?<place>\\p{L}+(?: \\p{L}+){0,2}?) time|(?<short>utc|gmt|cet|cest|eet|eest|est|edt|cst|cdt|mst|mdt|pst|pdt|bst|ist|jst|kst|aest)",
+    ),
+  ),
+  /** "For two weeks", "until I am back". */
+  lasting: pattern(
+    behind(
+      `(?:για|for)(?: (?:τισ|the))?(?: (?:επομενεσ|next))? (?:${NUMBER}) (?:μερεσ|ημερεσ|εβδομαδεσ|μηνεσ|χρονια|days|weeks|months|years)|(?:μεχρι|εωσ|ωσ|until|till)(?: [\\p{L}\\p{N}]+){1,3}`,
+    ),
+  ),
   everyOther: pattern(
     word(
       `(?:every|each) (?:other|second) (?:day|week|month|year|${WEEKDAY})|(?:${EVERY}) (?:${NUMBER}) (?:days|weeks|months|years|μερεσ|ημερεσ|εβδομαδεσ|μηνεσ|χρονια)|καθε δευτερ[ηο] (?:μερα|ημερα|εβδομαδα|μηνα|${WEEKDAY})|(?:ημερα|μερα) παρα (?:ημερα|μερα)|biweekly|fortnightly|καθε δεκαπενθημερο`,
@@ -44,7 +77,7 @@ export const PATTERNS = {
   ),
   until: pattern(
     word(
-      `(?:μεχρι|εωσ|until|till)(?: (?:την|τη|τισ|το|τον|on|the))* (?:${ANY_DAY_WORD}|(?:${MONTH}) [0-9]{1,2}|[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2}/[0-9]{1,2})`,
+      `(?:μεχρι|εωσ|ωσ|until|till)(?: (?:την|τη|τισ|το|τον|on|the))* (?:${ANY_DAY_WORD}|(?:${MONTH}) [0-9]{1,2}|[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2}/[0-9]{1,2})`,
     ),
   ),
   shortStep: pattern(

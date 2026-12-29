@@ -23,6 +23,8 @@ export interface DaemonWords {
   readonly noNextJob: string;
   /** Why the next job has not begun although its time has come. */
   readonly nextWaits: (reasons: readonly string[]) => string;
+  /** What a reminder without a channel has said. */
+  readonly said: (text: string, at: string) => string;
   /** How many questions wait for the person, and where each of them is answered. */
   readonly waiting: (count: number) => string;
   readonly noneWait: string;
@@ -98,6 +100,7 @@ export const ENGLISH: DaemonWords = {
   nextJob: (name, at) => `  next: "${name}", ${at}`,
   noNextJob: "  next: none",
   nextWaits: (reasons) => `    it waits: ${inWords(reasons, REASONS)}`,
+  said: (text, at) => `  reminder: "${text}", ${at}`,
   waiting: (count) => `waits for you: ${count}`,
   noneWait: "waits for you: nothing",
   question: (code, summary, until) =>
@@ -144,6 +147,7 @@ export const GREEK: DaemonWords = {
   nextJob: (name, at) => `  επόμενη: «${name}», ${at}`,
   noNextJob: "  επόμενη: καμία",
   nextWaits: (reasons) => `    περιμένει: ${inWords(reasons, GREEK_REASONS)}`,
+  said: (text, at) => `  υπενθύμιση: «${text}», ${at}`,
   waiting: (count) => `σε περιμένουν: ${count}`,
   noneWait: "σε περιμένει: τίποτα",
   question: (code, summary, until) =>

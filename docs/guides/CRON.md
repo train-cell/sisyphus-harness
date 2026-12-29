@@ -92,7 +92,9 @@ $ sisyphus cron history JOB
 | σε 20 λεπτά, αύριο στις 9, την Παρασκευή στις 5 το απόγευμα | in 20 minutes, tomorrow at 9, on Friday at 5 pm | one moment |
 
 No model reads these words, so the same words always give the same schedule. What cannot be kept exactly is refused with a way on: "every
-45 minutes", "every other day", "the first Monday of the month", "except Sunday", "until Friday". What was guessed is a note, for example
+45 minutes", "every other day", "the first Monday of the month", "except Sunday", "until Friday", "for two weeks", "tomorrow or Friday", "never on
+Monday", "at 9 Tokyo time". In `cron add`, `cron task` and `cron command` the text says only when, so a word that nobody understands is named and refused too:
+"every day at 9 when it rains". What was guessed is a note, for example
 "You named no time, so I took 09:00" (the text is in [`explain.ts`](../../packages/cron/src/propose/explain.ts)).
 
 The other form has five fields: minute, hour, day of the month, month, weekday. Names (`MON`, `JAN`), ranges, lists and steps are read and
@@ -170,6 +172,8 @@ Whoever gets the results of the job also gets one message about everything that 
   event waits until they end. Results wait too: the outbox does not send them earlier. A run that a person asks for starts at once.
 - **No room:** under memory pressure, heat, a low battery, or while the user works, a job is held. After half an hour, or when its next
   moment comes, the moment is skipped as `skipped_pressure`, with what it waited for. A timer waits on, because nothing would come after it.
+  A reminder (`cron add`) starts no program and no model, so it goes out on time all the same, also beside two jobs that work. Only away mode
+  without jobs holds it.
 - **Too many at once:** two jobs run at the same time. The others keep their place in line, and that is not a missed moment.
 
 ## When a job fails

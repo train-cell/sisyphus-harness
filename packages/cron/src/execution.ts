@@ -48,6 +48,31 @@ export interface Tools {
   readonly answerOf?: (run: Run) => Promise<string | null>;
 }
 
+/** The person is away and has allowed no jobs for that time (`reasonsToWait`). */
+const WHILE_AWAY = "away";
+
+type OfABlueprint = Pick<Job, "blueprint_sha256">;
+
+/** A text that is only sent: it starts no program and no model. */
+export async function isReminder(call: Call, job: OfABlueprint): Promise<boolean> {
+  try {
+    return (await readBlueprint(call, job.blueprint_sha256)).kind === "remind";
+  } catch {
+    // intentionally ignored: it waits like every other job, and its run says what is wrong with it
+    return false;
+  }
+}
+
+/** Which of the reasons hold this job back. A computer without room holds no reminder. */
+export async function reasonsFor(
+  call: Call,
+  job: OfABlueprint,
+  reasons: readonly string[],
+): Promise<readonly string[]> {
+  if (reasons.length === 0 || !(await isReminder(call, job))) return reasons;
+  return reasons.filter((why) => why === WHILE_AWAY);
+}
+
 export async function readBlueprint(call: Call, sha256: string): Promise<JobBlueprint> {
   const parts: Buffer[] = [];
   for (let offset = 0, total = 1; offset < total; ) {

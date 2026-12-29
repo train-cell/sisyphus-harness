@@ -147,6 +147,8 @@ export interface ObservedRun {
   }[];
   readonly retries: CountedCode[];
   readonly refused_answers: CountedCode[];
+  /** How often the model has read a whole output after its short form, by the name of the form. */
+  readonly asked_filters: CountedCode[];
   readonly steps: ObservedStep[];
   /** Null when the worker did not say it. That is not the same as nothing. */
   readonly used: UsedParts | null;
@@ -480,6 +482,7 @@ const observedRun = record<ObservedRun>({
   ),
   retries: list(counted),
   refused_answers: list(counted),
+  asked_filters: list(counted),
   steps: list(
     record<ObservedStep>({
       tool: str,

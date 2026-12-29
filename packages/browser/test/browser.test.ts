@@ -10,8 +10,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import * as browser from "../src/index.ts";
-import { BrowserRun, computerUse, MISSING, type OpenOptions, SIZES } from "../src/index.ts";
+import { BrowserRun, MISSING, type OpenOptions, SIZES } from "../src/index.ts";
 import { endPrograms } from "../src/programs.ts";
 import { surroundingsIn } from "../src/run.ts";
 import { html, type Page, programsOf, type World, worldWith } from "./support/world.ts";
@@ -498,14 +497,5 @@ describe("the program that has the browser", () => {
     expect(readdirSync(none)).toEqual([]);
     expect(readdirSync(folder)).toHaveLength(1);
     expect(readdirSync(shared)).toEqual([]);
-  });
-});
-
-describe("computer use", () => {
-  it("is refused for a run, and nothing in the package switches it on", () => {
-    expect(computerUse()).toMatchObject({ allowed: false });
-    expect(computerUse().reason).toContain("a person switches it on");
-    const names = Object.keys(browser);
-    expect(names.filter((name) => /enable|switch|allow.*computer/i.test(name))).toEqual([]);
   });
 });

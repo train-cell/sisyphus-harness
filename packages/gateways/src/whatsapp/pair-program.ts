@@ -4,8 +4,9 @@
  * Ctrl-C, a timeout, or a refused phone leaves no half session: every file of the session is removed. Nothing here runs unless the owner
  * started it at a terminal (see `runPairing`); a test gives its own library module to `pairSession`.
  */
-import { mkdirSync, readdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { closeSync, mkdirSync, openSync, readdirSync, rmSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { GatewayError } from "../core/errors.ts";
 import {
@@ -26,6 +27,8 @@ export type PairingOutcome =
   | "refused"
   | "timeout"
   | "interrupted"
+  /** Another program pairs a phone at this moment. Nothing of its session is touched. */
+  | "busy"
   /** The code could not be shown: the terminal is narrower than the code, and nothing is paired. */
   | "narrow";
 
@@ -57,6 +60,7 @@ export const PAIRING_EXIT = {
   interrupted: 130,
   missing: 2,
   narrow: 5,
+  busy: 6,
 } as const;
 
 /**
@@ -71,6 +75,27 @@ function removeSession(folder: string): void {
     rmSync(join(folder, name), { force: true, recursive: true });
 }
 
+/** What SQLite says when another connection has the lock (`SQLITE_BUSY`). */
+const IS_BUSY = 5;
+
+/**
+ * The right to write into the session folder: one pairing at a time, from a terminal or from a page. It is a lock of the system on a file beside
+ * the folder, so it goes with the program that has it, however that one ends. What it gives back lets it go. Null: another one has it.
+ */
+function holdFolder(folder: string): (() => void) | null {
+  const place = join(dirname(folder), "pairing.lock");
+  closeSync(openSync(place, "a", 0o600));
+  const lock = new DatabaseSync(place);
+  try {
+    lock.exec("BEGIN EXCLUSIVE");
+  } catch (error) {
+    lock.close();
+    if ((error as { errcode?: unknown }).errcode === IS_BUSY) return null;
+    throw error;
+  }
+  return () => lock.close();
+}
+
 /**
  * Pairs one phone with a code. The library makes the device only here, when the owner has asked for it: a session that is there already is
  * never paired again.
@@ -80,12 +105,27 @@ export async function pairSession(
   options: PairingOptions,
 ): Promise<PairingOutcome> {
   checkSessionFolder(options.folder);
+  mkdirSync(options.folder, { recursive: true, mode: 0o700 });
+  // Before the look at the session: another pairing can come to its end in between.
+  const letGo = holdFolder(options.folder);
+  if (letGo === null) {
+    options.out(say("pair_busy", "both", { most: String(WAIT.max / 60) }));
+    return "busy";
+  }
+  try {
+    return await pairAlone(library, options);
+  } finally {
+    letGo();
+  }
+}
+
+/** The same, for the one program that may write into the folder. */
+async function pairAlone(library: LibraryModule, options: PairingOptions): Promise<PairingOutcome> {
   if (hasSessionAt(options.folder))
     throw new GatewayError(
       "ERR_SESSION_EXISTS",
       "a session is there already, so nothing is paired again",
     );
-  mkdirSync(options.folder, { recursive: true, mode: 0o700 });
   // What a pairing left that was killed in the middle is no session, and a new one must not begin with it.
   removeSession(options.folder);
   setSessionRights(options.folder);

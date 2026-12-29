@@ -269,6 +269,8 @@ export interface SiteDaemon {
       | null;
     /** Jobs that nobody can read, so they never begin. */
     readonly unreadable: number;
+    /** What the reminders without a channel have said since yesterday, the newest first. No message has brought their words to anybody. */
+    readonly said: readonly (SiteDaemonJob & { readonly text: string })[];
   };
   readonly channels: readonly {
     readonly name: string;

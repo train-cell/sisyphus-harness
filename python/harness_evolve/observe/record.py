@@ -86,6 +86,8 @@ class Run:
     checks: tuple[Check, ...]
     retries: tuple[Counted, ...]
     refused_answers: tuple[Counted, ...]
+    # How often a whole output was read after its short form, by the name of the form.
+    asked_filters: tuple[Counted, ...]
     steps: tuple[Step, ...]
     # None: nobody has said it. That is not the same as nothing.
     used: Used | None
@@ -113,6 +115,7 @@ def run_of(told: Json) -> Run:
         "checks": tuple(Check(**check) for check in told["checks"]),
         "retries": tuple(Counted(**retry) for retry in told["retries"]),
         "refused_answers": tuple(Counted(**answer) for answer in told["refused_answers"]),
+        "asked_filters": tuple(Counted(**asked) for asked in told["asked_filters"]),
         "steps": tuple(Step(**step) for step in told["steps"]),
         "used": None if told["used"] is None else _used(told["used"]),
     }

@@ -75,12 +75,9 @@ The run gets one sentence with the command that installs it. The harness downloa
 
 An answer that the browser did not give to a page (another host, a second window, a dialog, a download) stands in the result as `not_given`.
 
-## Using the computer itself
-
-`computerUse()` of the package says no to everybody. Nothing in a run can switch it on, and there is no flag for it.
-
 ## What is not there
 
+- No run sees your screen or uses your mouse and keyboard. The plan has it as an optional plugin, and it is not built.
 - A terminal and an editor name the picture and do not draw it. The Studio does.
 - The address that a model opens can have words of the run in it. That is why you see the whole address before you say yes, and why a yes to a host is a
   yes to everything that the run sends there.
