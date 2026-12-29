@@ -111,6 +111,42 @@ test.describe("what the harness changed", () => {
     await isAccessible(page);
   });
 
+  test("says what a change has saved in tokens and in money, and says at least when a request had no price", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    let isCostKnown = true;
+    // stands in: the count of the kernel after so many conversations that the difference is no luck. Everything else of the answer is its own.
+    await page.route(/\/api\/v1\/evolve\/economics/, async (route) => {
+      const answer = await route.fetch();
+      const said = await answer.json();
+      const mine = said.data.accounts.filter(({ candidate_id }: { candidate_id: string | null }) =>
+        candidate_id?.includes("ch-setting"),
+      );
+      expect(mine).toHaveLength(1);
+      mine[0].saving = {
+        each: { tokens: 1_500, cost_usd: 0.05, sessions_old: 40, sessions_new: 40 },
+        tasks: 30,
+        saved: { tokens: 45_000, cost_usd: 1.5, is_cost_known: isCostKnown },
+      };
+      await route.fulfill({ response: answer, json: said });
+    });
+    await opens(page);
+    const saved = () =>
+      entry(page, "ch-setting")
+        .getByRole("row")
+        .filter({ has: page.getByRole("rowheader", { name: "Saved so far" }) })
+        .getByRole("cell");
+    await expect(saved()).toHaveText(["45,000", "$1.50", "Not measured"], { useInnerText: true });
+    isCostKnown = false;
+    await page.reload();
+    await settled(page);
+    await expect(saved()).toHaveText(["45,000", "at least $1.50", "Not measured"], {
+      useInnerText: true,
+    });
+  });
+
   test("an address that the browser opens again shows the same, and Greek has all of its words", async ({
     page,
     context,

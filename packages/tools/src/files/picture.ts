@@ -3,7 +3,9 @@ import { extname } from "node:path";
 import { Worker } from "node:worker_threads";
 import type { ShownPicture } from "@harness/runtime";
 import { ToolError } from "../errors.ts";
+import type { Pixels } from "./picture/pixels.ts";
 import type { Prepared } from "./picture/prepare.ts";
+import type { Made, Wanted } from "./picture/worker.ts";
 
 export type { Prepared } from "./picture/prepare.ts";
 export type PictureMaker = (bytes: Uint8Array, signal: AbortSignal) => Promise<Prepared>;
@@ -54,24 +56,41 @@ export const unseen = () =>
   );
 
 export const preparePicture: PictureMaker = async (bytes, signal) => {
+  const said = await inThread({ bytes, side: null }, signal);
+  if (!("done" in said)) throw refused("why" in said ? said.why : "it is damaged");
+  // A thread gives plain bytes.
+  return { ...said.done, bytes: Buffer.from(said.done.bytes) };
+};
+
+/** The points of a picture as a person sees it, with its longer side at most `side`. */
+export async function pointsOf(
+  bytes: Uint8Array,
+  side: number,
+  signal: AbortSignal,
+): Promise<Pixels> {
+  const said = await inThread({ bytes, side }, signal);
+  if (!("points" in said)) throw refused("why" in said ? said.why : "it is damaged");
+  return said.points;
+}
+
+async function inThread(wanted: Wanted, signal: AbortSignal): Promise<Made> {
   signal.throwIfAborted();
-  const worker = new Worker(new URL("./picture/worker.ts", import.meta.url), { workerData: bytes });
+  const worker = new Worker(new URL("./picture/worker.ts", import.meta.url), {
+    workerData: wanted,
+  });
   let stop: (() => void) | undefined;
   let timer: NodeJS.Timeout | undefined;
   try {
-    const said = await new Promise<{ done?: Prepared; why?: string }>((resolve, reject) => {
+    return await new Promise<Made>((resolve, reject) => {
       stop = () => reject(signal.reason);
       signal.addEventListener("abort", stop, { once: true });
       timer = setTimeout(() => resolve({ why: "it takes too long" }), LONGEST_MS);
       worker.once("message", resolve);
       worker.once("error", () => resolve({ why: "it needs too much memory, or it is damaged" }));
     });
-    if (said.done === undefined) throw refused(said.why ?? "it is damaged");
-    // A thread gives plain bytes.
-    return { ...said.done, bytes: Buffer.from(said.done.bytes) };
   } finally {
     clearTimeout(timer);
     if (stop !== undefined) signal.removeEventListener("abort", stop);
     await worker.terminate();
   }
-};
+}

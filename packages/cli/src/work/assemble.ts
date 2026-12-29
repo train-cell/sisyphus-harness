@@ -138,6 +138,7 @@ import { ruleWatch } from "./rules.ts";
 import { SCRATCH, sweepScratch } from "./scratch.ts";
 import type { SetOnce } from "./set-once.ts";
 import { programsOfRun, wayOfRun } from "./signed-in.ts";
+import { soundsOf } from "./sounds.ts";
 import { stepsDesk } from "./steps.ts";
 import { AT_HOME, type Setup, setupOfRun } from "./story.ts";
 import { mannerOf, type Style } from "./style.ts";
@@ -158,6 +159,8 @@ export interface WorkOptions {
   readonly servers?: TaskServers;
   readonly grant: RunGrant;
   readonly model: KnownModel;
+  /** The environment of the program, which can name the voice program that hears a sound file. Absent: no run hears one. */
+  readonly env?: Readonly<Record<string, string | undefined>>;
   /** What the project says to an agent. */
   readonly setup: ProjectSetup;
   /** What the person keeps for every project. */
@@ -499,6 +502,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     ...{ git, known: setup.instructions, note },
   });
   const reader = documents();
+  const sounds = options.env === undefined ? null : soundsOf(appHome, options.env, rows);
+  if (sounds !== null) opened.add(sounds, close);
   const formatters = await formattersIn(appHome);
   // The words of the run wait in its session, and the lines that a job of the run has with its words come to it from the same place.
   const watches = messages.watchesOf(run.run_id);
@@ -515,6 +520,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     onFiles: (paths) => folderRules.saw(paths),
     ...(formatters === null ? {} : { formatters }),
     ...(reader === undefined ? {} : { documents: reader }),
+    ...(sounds === null ? {} : { sounds: sounds.read }),
     ...(sees ? { pictures: preparePicture } : {}),
     // In a trial nobody says yes. In a plan the kernel refuses a commit as every other change.
     ...(isTrial ? {} : { commits: new GitCommits(root) }),

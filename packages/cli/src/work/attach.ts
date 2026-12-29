@@ -26,6 +26,7 @@ import { messageOf } from "../cause.ts";
 import { lookAt } from "../look-at.ts";
 import { ownChanges, type Since, sinceIn, whatOf, wordOf } from "./own-changes.ts";
 import { type NamedPicture, pastedIn } from "./pasted.ts";
+import { withoutMark } from "./reply.ts";
 
 /** So many at once. The rest is left out, and the person is told so. */
 export const MOST_ATTACHED = 8;
@@ -177,7 +178,8 @@ export function withSteering(first: Steering | undefined, second: Steering): Ste
 }
 
 /** Whether a message names anything that goes along with it: a file with `@`, a resource of a server, or what it starts there. */
-export function namesAnything(words: string, servers?: McpServers): boolean {
+export function namesAnything(message: string, servers?: McpServers): boolean {
+  const words = withoutMark(message);
   if (mentionsIn(words).length > 0 || pastedIn(words).length > 0) return true;
   if (servers === undefined) return false;
   const { resources, start } = namesIn(words, serverNames(servers));
@@ -191,10 +193,11 @@ const isServerWord = (name: string, names: readonly string[]): boolean =>
   names.some((server) => name.startsWith(`${server}:`));
 
 export async function attachmentsOf(
-  words: string,
+  message: string,
   options: AttachOptions,
   brought: readonly Brought[] = [],
 ): Promise<Attached> {
+  const words = withoutMark(message);
   const names = options.servers === undefined ? [] : serverNames(options.servers);
   const looks: ((room: number) => Promise<Found | null>)[] = [
     ...serverLooks(words, options),
@@ -422,7 +425,7 @@ async function asInWindow(one: Brought, room: number, options: AttachOptions): P
 
 /** These say what the file is. The model may hear it, because it may read the file. */
 const NO_TEXT =
-  /^(?:ERR_FILE_BINARY|ERR_FILE_TOO_LARGE|ERR_PATH_KIND|ERR_PICTURE|ERR_PICTURE_UNSEEN|ERR_DOCUMENT_[A-Z_]+)$/;
+  /^(?:ERR_FILE_BINARY|ERR_FILE_TOO_LARGE|ERR_PATH_KIND|ERR_PICTURE|ERR_PICTURE_UNSEEN|ERR_DOCUMENT_[A-Z_]+|ERR_VOICE_[A-Z_]+)$/;
 /** These say to the person what is in the way, and it is no rule. */
 const NO_RULE = ["ERR_LINE_MISSING", "ERR_TOOL_UNAVAILABLE"];
 

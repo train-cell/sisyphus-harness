@@ -124,6 +124,41 @@ test("the replay shows what the run said and did, and sends nothing that changes
   await picture(page, "replay-1440-dark-en", true);
 });
 
+test("a step in time leads to its tokens and its error of counting, and from a tool to what it was asked and what came back", async ({
+  page,
+}) => {
+  await signIn(
+    page,
+    `${new URL(web.url).origin}/history/trace/${written}`,
+    await web.anotherCode(),
+  );
+  const table = page.getByRole("main").getByRole("region", { name: "Table of the spans" });
+  /** The details of the second step with this name: the one of turn 2. */
+  const opened = async (name: string) => {
+    const step = table.getByRole("rowheader", { name }).nth(1).locator("details");
+    await step.locator("summary").click();
+    await expect(step.locator("pre")).toContainText('"turn_index": 2');
+    return step;
+  };
+  await expect((await opened("harness.llm.call")).locator("pre")).toContainText(
+    /"prompt_tokens": /,
+  );
+  const counted = await opened("harness.tokenizer.count");
+  await expect(counted.locator("pre")).toContainText(/"predicted_tokens": \d+/);
+  await counted.getByRole("link", { name: "What the model had in turn 2" }).click();
+  await expect(page).toHaveURL(new RegExp(`/history/run/${written}#turn=2$`));
+  for (const name of ["Tokens by part", "Hooks", "Shortening"])
+    await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
+
+  await page.goBack();
+  const tool = await opened("harness.tool.exec");
+  // The step itself has no word of the person and none of a file.
+  await expect(tool.locator("pre")).not.toContainText("τρία");
+  await tool.getByRole("link", { name: "What was asked and what came back" }).click();
+  await expect(page).toHaveURL(new RegExp(`/runs/${written}$`));
+  await expect(page.getByRole("main").getByText("γ.txt").first()).toBeVisible();
+});
+
 test("a run of another project is not run again in this one", async ({ page }) => {
   await open(page, elsewhere, 1);
   const main = page.getByRole("main");

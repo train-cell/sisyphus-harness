@@ -112,6 +112,8 @@ export interface TerminalSettings {
   readonly theme: string;
   /** The keys of vim in the line for words: `/vim` sets it and remembers it here. */
   readonly vim: boolean;
+  /** Pictures of a run are drawn, where the terminal says that it can. */
+  readonly pictures: boolean;
   /** One request more after each task: what the person may want to say next. `/guess` sets it and remembers it here. */
   readonly guess: boolean;
 }
@@ -132,6 +134,7 @@ export const DEFAULTS: TerminalSettings = {
   reader: "auto",
   theme: "dark",
   vim: false,
+  pictures: true,
   guess: false,
 };
 

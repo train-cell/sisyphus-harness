@@ -6,7 +6,7 @@
 import { type KeyboardEvent, useCallback, useEffect, useId, useMemo, useState } from "react";
 import { useRead } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
-import { isRunId } from "../../ui/address.ts";
+import { isRunId, linkTo } from "../../ui/address.ts";
 import { type Format, useFormat } from "../../ui/format.ts";
 import { Empty, Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
@@ -63,7 +63,7 @@ export default function Waterfall({ rest }: PageProps) {
         </Empty>
       ) : (
         <Loaded found={trace}>
-          {({ items }) => <Shape spans={items} isRunning={isRunningNow} />}
+          {({ items }) => <Shape runId={id} spans={items} isRunning={isRunningNow} />}
         </Loaded>
       )}
     </Page>
@@ -96,7 +96,15 @@ const timeOf = (nanoseconds: number, format: Format): string =>
 /** Of a longer run the first steps are drawn: with more of them the page would not answer the keys at once any more. */
 const MOST_DRAWN = 5_000;
 
-function Shape({ spans: all, isRunning }: { spans: readonly Span[]; isRunning: boolean }) {
+function Shape({
+  runId,
+  spans: all,
+  isRunning,
+}: {
+  runId: string;
+  spans: readonly Span[];
+  isRunning: boolean;
+}) {
   const words = useWaterfallWords();
   const format = useFormat();
   const spans = useMemo(() => all.slice(0, MOST_DRAWN), [all]);
@@ -245,6 +253,7 @@ function Shape({ spans: all, isRunning }: { spans: readonly Span[]; isRunning: b
                   key={row.span.span_id}
                   id={`${rowId}${row.span.span_id}`}
                   row={row}
+                  runId={runId}
                   isOpen={row.span.span_id === open}
                   onOpen={setOpen}
                   parentName={names.get(row.span.parent_span_id ?? "")}
@@ -304,14 +313,37 @@ function Bar({
   );
 }
 
+/** A step keeps numbers and no words (plan §15). What a tool was asked and answered, and what a turn had in it, stand on the pages of the run. */
+function Further({ runId, span: { name, attributes } }: { runId: string; span: Span }) {
+  const { further } = useWaterfallWords();
+  const { turn_index: turn } = (attributes ?? {}) as Partial<Record<string, unknown>>;
+  const link = "inline-block min-h-6 underline";
+  return (
+    <p className="mt-1 flex flex-wrap gap-x-4">
+      {name === "harness.tool.exec" && (
+        <a {...linkTo(`/runs/${runId}`)} className={link}>
+          {further.call}
+        </a>
+      )}
+      {typeof turn === "number" && turn > 0 && (
+        <a {...linkTo(`/history/run/${runId}#turn=${turn}`)} className={link}>
+          {further.turn(turn)}
+        </a>
+      )}
+    </p>
+  );
+}
+
 function TableRow({
   id,
+  runId,
   row,
   parentName,
   isOpen,
   onOpen,
 }: {
   id: string;
+  runId: string;
   row: Row;
   parentName: string | undefined;
   isOpen: boolean;
@@ -333,9 +365,12 @@ function TableRow({
         >
           <summary className="cursor-pointer text-secondary">{words.attributes}</summary>
           {isOpen && (
-            <pre className="mt-1 max-w-prose overflow-x-auto whitespace-pre-wrap text-xs wrap-anywhere">
-              {plain(JSON.stringify(row.span.attributes, null, 2))}
-            </pre>
+            <>
+              <pre className="mt-1 max-w-prose overflow-x-auto whitespace-pre-wrap text-xs wrap-anywhere">
+                {plain(JSON.stringify(row.span.attributes, null, 2))}
+              </pre>
+              <Further runId={runId} span={row.span} />
+            </>
           )}
         </details>
       </th>

@@ -81,6 +81,27 @@ test.describe
       await expect(page.getByRole("region", { name: "What should stand here?" })).toHaveCount(0);
     });
 
+    test("are four at most: then there is no button for more, and one more run takes no place", async ({
+      page,
+    }) => {
+      await signIn(page, `${origin()}/work/split#run=${done}`, await web.anotherCode());
+      await expect(paneOf(page, DONE)).toBeVisible();
+      const more = page.getByRole("button", { name: "Add a pane" });
+      const empty = page.getByRole("region", { name: "What should stand here?" });
+      // The first empty one stands there already, or is asked for.
+      while ((await more.count()) > 0) await more.click();
+      await expect(page.getByText("Four panes are the most.")).toBeVisible();
+      await expect(empty).toHaveCount(3);
+      await empty.first().getByRole("button", { name: ASKS }).click();
+      await expect(empty).toHaveCount(2);
+      for (const pane of [DONE, ASKS])
+        await expect(paneOf(page, pane).getByRole("meter", { name: "Context" })).toHaveCount(1);
+      await page.reload();
+      await expect(paneOf(page, ASKS)).toBeVisible();
+      await expect(empty).toHaveCount(2);
+      await expect(more).toHaveCount(0);
+    });
+
     test("let the person speak to the one that works, and answer it", async ({ page }) => {
       await signIn(page, `${origin()}/work/split#run=${asks}`, await web.anotherCode());
       const pane = paneOf(page, ASKS);

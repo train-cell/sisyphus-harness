@@ -26,7 +26,7 @@ from harness_voice.folder import SoundFolder
 from harness_voice.models import Model
 from harness_voice.sound import look
 from harness_voice.worker import VoiceWorker, main
-from tests.harness_voice.voice_support import Desk, as_text, ask, m4a, ogg, tone
+from tests.harness_voice.voice_support import Desk, as_text, ask, m4a, mp3_with_sound, ogg, tone
 
 MARK = b"\x11\x22\x33\x44\x55\x66"
 
@@ -373,4 +373,18 @@ def test_the_forms_of_messengers_are_read_and_written_with_ffmpeg(desk: Desk) ->
     for empty in (ogg(5), m4a(5)):
         error = ask(worker, "hear", data=as_text(empty))["error"]
         assert error["code"] == "ERR_VOICE_FILE"
+    assert desk.files() == []
+
+
+@pytest.mark.skipif(ffmpeg() is None, reason="ffmpeg is not on this machine")
+def test_an_mp3_is_heard_with_its_title_and_with_a_picture_in_it(desk: Desk) -> None:
+    cover = ("-f", "lavfi", "-i", "color=red:s=16x16:r=1:d=1", "-map", "0:a", "-map", "1:v",
+             "-c:v", "png", "-disposition:v", "attached_pic")  # fmt: skip
+    for words in ((), cover):
+        data = mp3_with_sound(3.0, *words)
+        assert (look(data, 60).form, b"APIC" in data) == ("mp3", words != ())
+        heard = ask(desk.with_ear(), "hear", data=as_text(data))["ok"]
+        assert heard["text"] == "Φτιάξε το bug"
+        assert heard["seconds"] == pytest.approx(3.0, abs=0.2)
+        assert desk.called["sound"][:2] == [1, 16_000]
     assert desk.files() == []

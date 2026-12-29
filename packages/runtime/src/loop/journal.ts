@@ -10,6 +10,7 @@ import type { Defect } from "../checks/arguments.ts";
 import type { Follows, NewEvent, RunStore, WrittenEvent } from "../kernel/run-store.ts";
 import type { AttemptFailure } from "../retry/policy.ts";
 import { withWholeLetters } from "../text.ts";
+import { picturesOf } from "./pictures.ts";
 import type { AttemptUse } from "./spend.ts";
 
 /** Hears of each thing after it is in the record. */
@@ -113,7 +114,7 @@ export class Journal {
       const entry = by === "system" ? {} : { entry: { role: by, turn, text } };
       await this.event({
         type: "status",
-        payload: { phase: "input", turn, role },
+        payload: { phase: "input", turn, role, ...shows(message) },
         message: {
           content: JSON.stringify(message),
           ...entry,
@@ -235,6 +236,7 @@ export class Journal {
           ok: note.ok,
           ...(note.code === undefined ? {} : { code: note.code }),
           ...(note.output === undefined ? {} : { output: note.output }),
+          ...shows(message),
           call_key: note.callKey,
           ...(note.failureKey === undefined ? {} : { failure_key: note.failureKey }),
         },
@@ -273,6 +275,12 @@ export class Journal {
     }
   }
 }
+
+/** So a surface knows without reading each message which one has a picture to show. The message names it. */
+const shows = (message: Message): { readonly pictures?: number } => {
+  const { length } = picturesOf(message);
+  return length === 0 ? {} : { pictures: length };
+};
 
 /** Ends with the first half of a surrogate pair. */
 const HALF_LETTER = /[\ud800-\udbff]$/;

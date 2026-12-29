@@ -198,6 +198,27 @@ fn a_kernel_that_dies_is_started_again_by_the_server_once_and_the_menu_bar_goes_
 }
 
 #[test]
+fn a_home_without_a_kernel_gets_one_and_the_next_window_attaches_to_it() {
+    let mut desk = desk();
+    desk.kill_kernel();
+    assert!(!desk.has_kernel());
+    let started = Started(desk.person().join("starts"));
+    let mut launch = desk.launch();
+    launch
+        .env
+        .push(("HARNESS_KERNEL_BIN".into(), desk.counted_kernel(&started.0)));
+    for _ in 0..2 {
+        let mut shell = Supervisor::start(&launch, WAIT).expect("the real web answers");
+        assert_ne!(shell.look().state, State::UNKNOWN);
+        shell.quit();
+        assert!(desk.has_kernel(), "the kernel goes on without the window");
+        assert_eq!(started.numbers().len(), 1, "one kernel for one home");
+    }
+    drop(started);
+    assert!(until(|| !desk.has_kernel()));
+}
+
+#[test]
 fn quitting_ends_the_page_and_leaves_the_kernel() {
     let desk = desk();
     let shell = supervisor(&desk);
