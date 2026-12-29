@@ -8,6 +8,7 @@ import type { ContextMessage } from "../messages.ts";
 import { isOfProgram, textOf } from "../messages.ts";
 import type { ContextLanguage, PinnedState } from "../state.ts";
 import { callsIn, type OpenFailure } from "./facts.ts";
+import { isNewTaskNote } from "./new-task.ts";
 import { readStateMessage } from "./state-message.ts";
 
 export interface SummaryInput {
@@ -60,7 +61,9 @@ export const extractSummary: SummaryWriter = async (input) => {
   const before = messages
     .map((message) => readStateMessage(message))
     .findLast((state) => state !== null);
-  const own = messages.filter((message) => readStateMessage(message) === null);
+  const own = messages.filter(
+    (message) => readStateMessage(message) === null && !isNewTaskNote(message),
+  );
   const [notes, users] = [true, false].map((isNote) =>
     own
       .filter((message) => message.role === "user" && isOfProgram(message) === isNote)

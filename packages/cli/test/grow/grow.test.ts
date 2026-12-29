@@ -27,6 +27,7 @@ const INSIDE = new Set([
   "context.compaction",
   "context.evidence_lines",
   "context.follow_up_rules",
+  "context.kept_summary",
   "context.model_summary",
   "context.read_cache",
   "context.triggered_rules",

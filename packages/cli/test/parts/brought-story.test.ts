@@ -9,7 +9,7 @@
  * `python/tests/harness_evolve/grow/test_brought_trial.py` has a small one from its beginning to its end.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { BRAND } from "@harness/protocol";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
@@ -23,6 +23,7 @@ import {
 } from "../../../runtime/test/support/replay.ts";
 import { growing } from "../grow/played.ts";
 import { Changes } from "../support/changes.ts";
+import { namesBelow } from "../support/names-below.ts";
 import { candidatesOf, GREEK, Strangers, TEMPLATE } from "../support/strangers.ts";
 import { type Student, student } from "../support/student.ts";
 import { Workshop } from "../support/workshop.ts";
@@ -129,7 +130,7 @@ const changeOf = async (): Promise<string> =>
 function ended(): number {
   const trials = join(shop.at.home, "evals", "trials");
   if (!existsSync(trials)) return 0;
-  return readdirSync(trials, { recursive: true, encoding: "utf8" })
+  return namesBelow(trials)
     .filter((name) => name.endsWith("attempts.jsonl"))
     .flatMap((name) => readFileSync(join(trials, name), "utf8").split("\n"))
     .filter((line) => /"event": ?"end"/.test(line)).length;

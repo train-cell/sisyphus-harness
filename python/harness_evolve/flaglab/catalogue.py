@@ -46,6 +46,10 @@ LEFT_OUT: Final[Mapping[str, Say]] = {
         "each task of the lab begins in an empty home, so there is nothing to learn from",
         "κάθε δοκιμή αρχίζει από άδειο φάκελο, οπότε δεν υπάρχει τίποτα από το οποίο να μάθει",
     ),
+    "context.kept_summary": (
+        "each task of the lab is a conversation of its own, so none goes on with a shortened one",
+        "κάθε δοκιμή είναι δική της συνομιλία, οπότε καμία δεν συνεχίζει μια συντομευμένη",
+    ),
     "tools.grown": (
         "it lets the model use parts that you have added, and the tasks of the lab have none",
         "αφήνει το μοντέλο να χρησιμοποιεί μέρη που πρόσθεσες, και το εργαστήριο δεν έχει κανένα",

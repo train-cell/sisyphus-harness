@@ -230,18 +230,25 @@ What you have typed goes to the model and is written down nowhere: the contract 
 
 ## Which switches help a model
 
-What helps one model can hurt another one, so switches belong to a model. `flags` finds out which ones help, by trying:
+What helps one model can hurt another one, so switches belong to a model. `evolve switches` finds out which ones help, by trying:
 
-<!-- check: reason a pattern with placeholders and a file name; the real arguments are in the help of the module -->
 ```bash
-.venv/bin/python -m harness_evolve flags --app-home <folder> --arm FILE --text --report-only
+sisyphus evolve switches --look                      # the model that you work with, and only the answer
+sisyphus evolve switches ollama/qwen3:8b             # another one, and the best set is proposed
+sisyphus evolve switches --only tools.deferral       # one switch: the shortest search
 ```
 
-The arm is a program that does one task with `--parts {part}`, as for `prove` (`docs/guides/PROMOTION.md`). Its `model_id` is the exact
-name of the model. The tasks are the open ones of `evals/dev`, or those of `--suite`; at least five kinds of them are needed.
+It shows the model and the most that the search may use, and begins after your yes. It can take a night and a day. Ctrl-C stops it, and the same
+command goes on where it was. Only the attempt that was cut off is made again, and it counts with the most that it could have used. The arm is this program itself, with your model and your settings, in an empty home for each task, made
+in the same way as for the trials of the night ([source](../../packages/cli/src/history/switches.ts)). The night begins no search like this one by itself, because it would use all of your
+computer for a question that nobody has asked. `evolve.propose` has to be on (`evolve on`).
+
+The tasks are the open ones of `evals/dev`, or those of `--tasks FOLDER`; at least five kinds of them are needed. For an arm of your own,
+from a checkout: `.venv/bin/python -m harness_evolve flags --app-home <folder> --arm FILE`. It is a program that does one task with
+`--parts {part}`, as for `prove` (`docs/guides/PROMOTION.md`), and its `model_id` is the exact name of the model.
 
 1. Every switch is off, and each task is done three times. That shows what a task usually needs.
-2. Each switch is tried alone, in an order that nobody chooses (`--seed` gives another one). One that does nothing without another
+2. Each switch is tried alone, in an order that nobody chooses (`--seed` of the engine gives another one). One that does nothing without another
    one is tried together with it.
 3. Then two at a time, but none that did harm alone and none that is known to have changed nothing.
 4. Those that helped are taken away one after the other. One stays only when it is worse without it.
@@ -262,8 +269,8 @@ change, and the gate tries it on hundreds of tasks that nobody has seen, like ev
 | no room in the budget | it was not tried |
 | you have decided | there is a row of yours for exactly this model. Nobody tries another setting, and nobody tries a switch that needs one which you have switched off |
 
-**The budget** is `--tokens` (10 million), `--minutes` (480), and `--dollars`, which a model that costs money needs ([source](../../python/harness_evolve/__main__.py)). It is set aside in the kernel before the first
-run, together with the comparison that the gate will need; with `--report-only` nothing is proposed, and only the search is set
+**The budget** is `--tokens` (10 million), `--minutes` (480), and `--max-cost`, which a model that costs money or is not on this computer needs ([source](../../packages/cli/src/history/switches.ts)). Its price has to stand in `config/models.json`. It is set aside in the kernel before the first
+run, together with the comparison that the gate will need; with `--look` nothing is proposed, and only the search is set
 aside. A comparison begins only when all of it fits, and there has to be room for the ones that must come after it: for one switch that is nine times
 all tasks, three times each, after the first measurement. Before each attempt the lab asks again: none begins that could go over the tokens or the money.
 Only the time can end a little later, because an attempt that has begun is not cut off. An attempt that was killed counts as the largest that a
@@ -276,7 +283,8 @@ goes before your word for all models. `flags` in the command line shows it as "m
 
 **What is not tried:** switches that only you decide about (`trust.*`, `record.*`, `voice.*`, `learning.*`, `evolve.*`, `gateway.*`, hooks), those that bring other agents or models
 into a task (`orchestration.*`), the cache of the provider, which changes the price of a token and not their number, settings that are a number,
-and `tokenizer.calibrated`, because each task of the lab begins in an empty home, so there is nothing to learn from.
+`tokenizer.calibrated`, because each task of the lab begins in an empty home, so there is nothing to learn from,
+and `context.kept_summary`, because no task of the lab goes on with the conversation of another one.
 
 How sure is it? Searches with six switches against a truth that was made up, 60 of each kind, with 14 tasks. "Noise" is how much two attempts of the same task differ:
 

@@ -2,8 +2,8 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { type SessionTree, SessionTrees } from "../../src/interaction/tree.ts";
-import type { History } from "../../src/loop/ports.ts";
+import { SessionTree, SessionTrees } from "../../src/interaction/tree.ts";
+import type { ContextDoor, History } from "../../src/loop/ports.ts";
 import { contractOf } from "../support/contract.ts";
 import type { KernelHome } from "../support/kernel-run.ts";
 import { args, call, calls, closeReplays, replay, says, text } from "../support/replay.ts";
@@ -41,13 +41,17 @@ async function task(
   goal: string,
   turns: unknown[],
   history?: History,
+  context?: ContextDoor,
 ): Promise<string[]> {
   const project = { project_id: "demo", root, display_name: "Δοκιμή" };
   const contract = contractOf({ run_id, session_id, goal, project });
   const grant = await at.system.call("run.submit", { contract });
   const { adapter, server } = await replay("openai", turns);
   const place = await Place.hold(at, grant);
-  const { receipt } = await place.run(adapter, history === undefined ? {} : { history });
+  const { receipt } = await place.run(adapter, {
+    ...(history === undefined ? {} : { history }),
+    ...(context === undefined ? {} : { context }),
+  });
   await place.close();
   expect(receipt.terminal_state).toBe("succeeded");
   const asked = server.player.requests[0]?.request.messages ?? [];
@@ -152,6 +156,79 @@ describe("a session", () => {
     const { messages } = await trees.goTo(tree, idOf(tree, "run-m1", "assistant"));
     expect(messages.map(({ role }) => role)).toEqual(["user", "assistant", "toolResult"]);
     expect(messages[2]).toMatchObject({ isError: true });
+  });
+});
+
+describe("a conversation in the form that its model had", () => {
+  const wordsOf = (history: History | null) =>
+    history?.messages.flatMap(({ role, content }) =>
+      role === "system" ? [] : [typeof content === "string" ? content : JSON.stringify(content)],
+    );
+  // stands in: the compaction, which the runtime does not know. Before its second request the run gets a short word for everything before it.
+  const shorter: ContextDoor = async ({ turn, messages }) =>
+    turn < 2 ? null : [...messages.slice(0, 1), { role: "user", content: "ΣΥΝΤΟΜΑ", timestamp: 1 }];
+  const reads = () => [calls(call("r1", "read"), args({ path: "note.md" })), says_("Τη διάβασα.")];
+
+  it("has the short word and what came after it, also words that no run has written, and the entries have everything", async () => {
+    const trees = new SessionTrees(at.system);
+    const session = await newSession();
+    await task(session, "run-k1", "Διάβασε", reads(), undefined, shorter);
+    const tree = await trees.read(session);
+    const end = tree.last?.entry.entry_id ?? "";
+    const kept = await trees.asSent(tree, end);
+    expect(wordsOf(kept)?.[0]).toBe("ΣΥΝΤΟΜΑ");
+    expect(wordsOf(kept)).toHaveLength(2);
+    expect(wordsOf(kept)?.[1]).toContain("Τη διάβασα.");
+    expect(kept).toMatchObject({ entry: end, turn: (await trees.goTo(tree, end)).turn });
+    expect(wordsOf(await trees.goTo(tree, end))?.[0]).toBe("Διάβασε");
+
+    await at.system.call("ledger.append_entry", {
+      ...{ session_id: session, parent_entry_id: end, turn_index: 2, project_id: "demo" },
+      ...{ role: "program", body: "Ο χρήστης έτρεξε ls." },
+    });
+    const longer = await trees.read(session);
+    const since = await trees.asSent(longer, longer.last?.entry.entry_id ?? "");
+    expect(wordsOf(since)?.at(-1)).toBe("Ο χρήστης έτρεξε ls.");
+    expect(wordsOf(since)?.[0]).toBe("ΣΥΝΤΟΜΑ");
+
+    // The next run begins with it, and says so for the one after it.
+    await task(session, "run-k2", "Συνέχισε", [says_("ναι")], since ?? undefined);
+    const next = await trees.read(session);
+    const words = wordsOf(await trees.asSent(next, next.last?.entry.entry_id ?? ""));
+    expect(words?.slice(0, 1)).toEqual(["ΣΥΝΤΟΜΑ"]);
+    expect(words?.at(-2)).toBe("Συνέχισε");
+  });
+
+  it("is not said for a place in the middle of a run, nor when the record of the run is of another way", async () => {
+    const trees = new SessionTrees(at.system);
+    const session = await newSession();
+    await task(session, "run-l1", "Διάβασε", reads(), undefined, shorter);
+    const tree = await trees.read(session);
+    expect(await trees.asSent(tree, idOf(tree, "run-l1", "tool"))).toBeNull();
+    // A run that has given its conversation no other form.
+    const plain = await newSession();
+    await task(plain, "run-l2", "Διάβασε", reads());
+    const other = await trees.read(plain);
+    expect(await trees.asSent(other, other.last?.entry.entry_id ?? "")).toBeNull();
+    expect(await trees.asSent(other, idOf(other, "run-l2", "user"))).toBeNull();
+  });
+
+  it("is not said when another run has written between the words of this one", async () => {
+    const trees = new SessionTrees(at.system);
+    const session = await newSession();
+    await task(session, "run-n1", "Διάβασε", reads(), undefined, shorter);
+    const tree = await trees.read(session);
+    const [first, ...rest] = tree.nodes;
+    if (first === undefined) throw new Error("the run has written nothing");
+    // stands in: the entries of a team whose agents write in one conversation, which a test of one run cannot make.
+    const mixed = new SessionTree(
+      session,
+      [first, { ...(rest[0] ?? first), run_id: "run-other" }, ...rest.slice(1)],
+      [],
+    );
+    expect(await trees.asSent(mixed, tree.last?.entry.entry_id ?? "")).toBeNull();
+    const cut = new SessionTree(session, [{ ...first, run_id: "run-other" }, ...rest], []);
+    expect(await trees.asSent(cut, tree.last?.entry.entry_id ?? "")).toBeNull();
   });
 });
 
