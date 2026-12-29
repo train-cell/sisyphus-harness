@@ -115,6 +115,22 @@ describe("a command that commits", () => {
     expect(plan(command)).toMatchObject({ why: expect.stringContaining("git add FILE") });
   }, 60_000);
 
+  it("is no plain one when its long words stand between single quotes, and no sign of the reader gets into the message", () => {
+    for (const command of [
+      `git add a && git commit -m 'see "$(cat <<"E"\nx\nE\n)"'`,
+      `git add a && git commit -m 'see "$(cat <<'E'\nx\nE\n)"'`,
+      `git add 'a"$(cat <<"E"\nx\nE\n)"' && git commit -m x`,
+    ])
+      expect([command, plan(command)]).toMatchObject([
+        command,
+        { why: expect.stringContaining("git add FILE") },
+      ]);
+    // The same words without the quotes around them are read as before.
+    expect(plan(`git add a && git commit -m "$(cat <<"E"\nx 'y'\nE\n)"`)).toMatchObject({
+      message: "x 'y'",
+    });
+  });
+
   it("is read to its end whatever stands in it", () => {
     const texts = mixedTexts(4_000, ODD).map((text) => `git commit -m ${text}`);
     expect(firstUnread("core/git-commit.ts", "read.plainCommit", texts)).toBeNull();
