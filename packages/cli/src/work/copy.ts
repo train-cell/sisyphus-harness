@@ -1,7 +1,7 @@
 /** A copy of the project for one run: a git worktree with a branch of its own, beside the project (plan §1.4, H12 `--mode worktree`). */
 import { existsSync } from "node:fs";
-import { rmdir } from "node:fs/promises";
-import { dirname } from "node:path";
+import { lstat, rmdir, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { gitIn, NO_HOOKS } from "@harness/context";
 import { BRAND } from "@harness/protocol";
 import { messageOf } from "../cause.ts";
@@ -62,6 +62,29 @@ export async function copyFor(
     branch,
     folder,
   };
+}
+
+const READY_MARK = `${BRAND.command}-ready`;
+const markOf = async (folder: string): Promise<string> => {
+  const said = await gitIn(folder, { timeout: GIT_LIMIT_MS })(["rev-parse", "--absolute-git-dir"]);
+  return join(said.replace(/\n$/u, ""), READY_MARK);
+};
+
+/**
+ * From here on somebody works in the copy: whatever is in it now was brought, and whatever is newer is work. The time stands in a file beside
+ * the index of the copy, where no run writes, and git takes it away with the copy.
+ */
+export async function noteReady(folder: string): Promise<void> {
+  // intentionally ignored: without the mark nobody knows what was brought, and then more counts as work
+  await markOf(folder)
+    .then((mark) => writeFile(mark, ""))
+    .catch(() => undefined);
+}
+
+/** When the copy was ready, or null: it was made by an older program, or as a fork with files of its own. */
+export async function readyAt(folder: string): Promise<number | null> {
+  const seen = await lstat(await markOf(folder)).catch(() => null); // intentionally ignored: null says that nobody knows
+  return seen?.ctimeMs ?? null;
 }
 
 /**

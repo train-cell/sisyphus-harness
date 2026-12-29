@@ -15,7 +15,7 @@ import { projectAt } from "../work/project.ts";
 /** The copies that tasks have left, because something is in them. Their removal is a word of the person to git, and never ours. */
 function thereText(root: string, there: readonly Kept[]): string[] {
   if (there.length === 0) return [];
-  const lines = there.map(({ folder, changed, commits }) => {
+  const lines = there.map(({ folder, changed, commits, unseen }) => {
     const parts = [
       ...(changed === 0
         ? []
@@ -23,6 +23,7 @@ function thereText(root: string, there: readonly Kept[]): string[] {
       ...(commits === 0
         ? []
         : [count(commits, "commit that nothing else has", "commits that nothing else has")]),
+      ...(unseen ? ["files that git status does not show"] : []),
     ];
     return `  ${basename(folder)}: ${parts.length === 0 ? "nothing of its own" : parts.join(", ")}`;
   });
@@ -71,7 +72,7 @@ Files with the names of keys, such as .env, never go into a copy. It is kept in 
     };
     const names = named.length === 0 ? await kept() : await inTurn(kernel, COPIES_FILE, change);
     const missing = await missingIn(root, names);
-    const there = await copiesThere(root);
+    const there = await copiesThere(root, { appHome: kernel.appHome, env: io.env });
     output.result({ project: root, names, missing, there }, () =>
       [
         names.length === 0

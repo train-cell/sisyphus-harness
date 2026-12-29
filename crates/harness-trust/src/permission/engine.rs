@@ -4,7 +4,7 @@ use super::target::{class_may, covers_path, host_and_port, scopes};
 use super::{Decision, Request, Ring, RunRights};
 use crate::error::{Code, Result, TrustError};
 use crate::paths::{Access, CheckedPath, PathGuard};
-use crate::rules::{Hit, Pattern, RuleSet, Verdict};
+use crate::rules::{Hit, Pattern, RuleSet, ServerCall, Verdict};
 use harness_protocol::canonical::canonical_sha256;
 use harness_protocol::contracts_generated::organ_generated::{PermissionGrant, PermissionName};
 use harness_protocol::contracts_generated::run_generated::RunMode;
@@ -153,6 +153,41 @@ impl Engine {
     }
 
     fn judge(&self, request: &Request) -> Decision {
+        let way = self.judge_way(request);
+        match &request.tool {
+            Some(call) if way.verdict != Verdict::Deny => {
+                self.judge_call(call, request.is_of_owner, way)
+            }
+            _ => way,
+        }
+    }
+
+    /// A call of a tool of a server. `way` is what the rules say about the server itself.
+    fn judge_call(&self, call: &ServerCall, is_of_owner: bool, way: Decision) -> Decision {
+        let sets = self.rules.iter();
+        let Some(hit) = crate::rules::strictest(sets.filter_map(|set| set.judge_tool(call))) else {
+            return way;
+        };
+        if hit.verdict != Verdict::Allow {
+            return way.stricter(by_hit(hit));
+        }
+        // It speaks for the value of a call. It takes no question away that a rule asks about the server, or that only a person answers.
+        if !is_of_owner || way.by_owner || !way.review_may_answer() {
+            return way;
+        }
+        match self.rights.mode {
+            RunMode::AcceptEdits | RunMode::Worktree => by_hit(hit),
+            RunMode::Ask => Decision::ask(
+                "core:mode",
+                "this run asks before each call that can change something",
+            ),
+            // A plan changes nothing, and an evaluation reaches nobody.
+            RunMode::Plan | RunMode::SandboxEval => way,
+        }
+    }
+
+    /// What is asked for, without a look at the call of a tool in it.
+    fn judge_way(&self, request: &Request) -> Decision {
         let permission = request.permission;
         if !class_may(request.tool_class, permission) {
             return Decision::deny(

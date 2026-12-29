@@ -153,7 +153,7 @@ it("so many in one moment that the queue of the system is full all get a place, 
     const client = await KernelClient.connectWith({ socketPath, token, deadlineMs: 60_000 });
     client.close();
   };
-  await Promise.all(Array.from({ length: 150 }, come));
+  await Promise.all(Array.from({ length: 300 }, come));
 }, 90_000);
 
 it("a socket that a killed kernel has left behind is tried a few times and then told, long before the time is over", async () => {

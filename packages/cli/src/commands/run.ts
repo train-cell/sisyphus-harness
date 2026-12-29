@@ -69,7 +69,7 @@ import {
 import { checksFor, forGoal } from "../work/checks.ts";
 import { chooseProject } from "../work/choose.ts";
 import { goalIn, kindsOf, MODE_HELP, type Mode, modeOf, TOOLS_HELP } from "../work/contract.ts";
-import { dropCopy, dropFilled, leftOut } from "../work/copy.ts";
+import { dropCopy, dropFilled, leftOut, noteReady } from "../work/copy.ts";
 import { aroundIn, getReady } from "../work/copy-command.ts";
 import { WORKER } from "../work/detach.ts";
 import { effortIn, effortNote } from "../work/effort.ts";
@@ -496,6 +496,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   // Its files are in no commit, so they stay out of the way when the copy has to go again.
   const isReady =
     copy !== null && (await getReady(copy, { home, from: kept.ref.root }, aroundIn(invocation)));
+  if (copy !== null) await noteReady(copy.folder);
   const outside = outsideTools((flag) => isOn(flag, model.info.id, rows));
   // Nobody sits at a trial, and what a test does is no work of a person.
   const wantsBrowser = origin === undefined && mode !== "plan" && outside.length > 0;

@@ -190,6 +190,55 @@ fn sixty_four_clients_take_no_more_than_two_open_files_each() {
     }
 }
 
+/// A hundred and twenty connect at once, which the queue of the system holds (128 on a Mac), and nobody waits longer than the kernel needs to
+/// answer. One after the other with a pause of five milliseconds behind each, the last one waited 0.6 seconds at the least. On a busy computer a
+/// round can take longer for other reasons, so the best of eight counts.
+#[test]
+fn many_that_come_at_once_do_not_wait_one_after_the_other() {
+    common::more_files_for_this_test();
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut best = Duration::MAX;
+    for _ in 0..8 {
+        let began = Instant::now();
+        let mut come: Vec<Client> = (0..120).map(|_| Client::connect(&home.socket())).collect();
+        for client in &mut come {
+            client.handshake(None);
+        }
+        best = best.min(began.elapsed());
+        drop(come);
+        // The places are free again when the kernel has seen that these have gone.
+        std::thread::sleep(Duration::from_millis(400));
+    }
+    assert!(
+        best < Duration::from_millis(450),
+        "120 clients were in after {best:?}"
+    );
+}
+
+/// Whoever connects without a word takes a place and no time: a hundred of them come first, and the next one is answered.
+#[test]
+fn a_hundred_that_say_nothing_do_not_hold_up_the_next_one() {
+    common::more_files_for_this_test();
+    let home = Home::new();
+    let _kernel = start(&home);
+    let silent: Vec<UnixStream> = (0..100)
+        .map(|_| UnixStream::connect(home.socket()).expect("the queue holds them"))
+        .collect();
+    let began = Instant::now();
+    let mut next = Client::connect(&home.socket());
+    next.handshake(None);
+    assert_eq!(
+        next.call("kernel.ping", json!({}))["result"]["pong"],
+        json!(true)
+    );
+    assert!(
+        began.elapsed() < Duration::from_secs(5),
+        "it waits for none of the silent ones, who have ten seconds for their first word"
+    );
+    drop(silent);
+}
+
 #[test]
 fn a_client_that_sends_nothing_or_half_a_line_does_not_block_the_others() {
     let home = Home::new();

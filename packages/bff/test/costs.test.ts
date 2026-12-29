@@ -23,6 +23,7 @@ const group = (taskClass: string, tries: number) => ({
   inputCached: counted,
   output: counted,
   usd: counted,
+  unpriced: 0,
   wallMs: counted,
   cacheShare: null,
   usdPerVerified: null,

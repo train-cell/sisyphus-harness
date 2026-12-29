@@ -11,7 +11,7 @@ import type { Command, Invocation } from "../command.ts";
 import { roomIn } from "../daemon/words.ts";
 import { NotAvailable, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
-import { afterYes, shortChange, whatOf } from "../history/about.ts";
+import { afterYes, ENDED, shortChange, whatOf } from "../history/about.ts";
 import { readable, sayYes } from "../history/approval.ts";
 import { mustAgree } from "../history/ask.ts";
 import { allChanges, changeText } from "../history/changes.ts";
@@ -23,8 +23,14 @@ import { type Words, wordsIn } from "../history/words.ts";
 import { SKILLS_FLAG } from "../parts/skill.ts";
 import { findRun } from "../runs.ts";
 import { fit, wrapped } from "../show/look.ts";
-import { askPython, refusalIn } from "../trials/python.ts";
 import { EVERY_MODEL, isOn, LEARNING_FLAGS, storedFlags } from "../work/flags.ts";
+import {
+  type HandedOver,
+  handOver,
+  handOverFirst,
+  NoEngine,
+  tryHandOver,
+} from "../work/hand-over.ts";
 import { type LearnPlace, runsOf, withLearner } from "../work/learn.ts";
 import { learnedLines, NOT_TRIED, quietly } from "../work/learn-lines.ts";
 import type { Trial } from "../work/room.ts";
@@ -35,14 +41,17 @@ export const learn: Command = {
   places: ["FOCUS..."],
   options: {},
   summary: "say whether learning is on, or keep a lesson from your last correction",
-  help: `Without FOCUS it says whether learning is on: ${BRAND.command} learn on, or off with ${BRAND.command} learn off.
+  help: `Without FOCUS it says whether learning is on, and shows the lessons that wait for your yes: ${BRAND.command} learn on, or off with ${BRAND.command} learn off.
 With FOCUS, the lesson is taken from the last correction of the conversation. FOCUS is the lesson itself
 ("use pnpm, not npm"), or the words that say what the lesson is about ("installs"). Each lesson is tried on what went wrong, so a rule
 that nothing in the conversation went against is not taken. Write that one into AGENTS.md yourself.
 A lesson is only proposed. It counts from the next run on once you say yes: ${BRAND.command} learn yes ARTIFACT DIGEST`,
   async run(invocation) {
-    if (invocation.given.places.length === 0)
-      return tellStatus(invocation, await invocation.kernel.system());
+    if (invocation.given.places.length === 0) {
+      const system = await invocation.kernel.system();
+      const { io, kernel } = invocation;
+      return tellStatus(invocation, system, () => [], await tryHandOver(kernel.appHome, io));
+    }
     return learnCommand(invocation);
   },
 };
@@ -119,13 +128,30 @@ async function tellStatus(
   { io, output, look }: Invocation,
   system: KernelClient,
   more: (words: LearnWords, status: Status) => readonly string[] = () => [],
+  asked: readonly HandedOver[] = [],
 ): Promise<ExitCode> {
   const status = await statusOf(system);
-  const { learn: words, on, off } = wordsIn(languageOf(io.env));
+  const all = wordsIn(languageOf(io.env));
+  const { learn: words, on, off } = all;
+  const waiting = await waitingLessons(system);
+  // `code` stands only where there is no proposal. An older text of a lesson that is there already is no news.
+  const held = asked.filter(
+    ({ artifact_id, code }) =>
+      code !== undefined && !waiting.some(({ candidate }) => candidate.artifact_id === artifact_id),
+  );
+  const told = {
+    ...status,
+    waiting: waiting.map(({ candidate, contract }) => ({
+      artifact_id: candidate.artifact_id,
+      digest: candidate.candidate_sha256,
+      change: contract.change,
+    })),
+    not_proposed: held,
+  };
   const width = Math.max(on.length, off.length) + 2;
   const line = (isOn: boolean, what: string) => `  ${(isOn ? on : off).padEnd(width)}${what}`;
   const [corrections, experience] = status.flags;
-  output.result(status, () =>
+  output.result(told, () =>
     [
       status.on ? look.good(words.on) : words.off,
       line(corrections?.on === true, `${words.corrections} (${corrections?.flag_id})`),
@@ -138,10 +164,38 @@ async function tellStatus(
       ...(status.on && !status.skills
         ? [words.forSkills, `  ${BRAND.command} flags set ${SKILLS_FLAG.flag_id} on`]
         : []),
+      ...waitingLines(waiting, held, all, look),
     ].join("\n"),
   );
   return EXIT.success;
 }
+
+/** The lessons that wait for the yes of the person, the newest first. */
+async function waitingLessons(system: KernelClient): Promise<Proposal[]> {
+  const found: Proposal[] = [];
+  for await (const one of allChanges(system))
+    if (!isDamaged(one) && isLesson(one) && standingOf(one) === "awaiting_approval")
+      found.push(one);
+  return found;
+}
+
+/** Each lesson with the command that decides about it, and why the engine has made no change of another one. */
+const waitingLines = (
+  waiting: readonly Proposal[],
+  held: readonly HandedOver[],
+  words: Words,
+  look: Invocation["look"],
+): string[] => [
+  ...(waiting.length > 0 ? ["", words.learn.waiting(waiting.length)] : []),
+  ...waiting.flatMap((one) => [
+    fit(`  ${whatOf(one, words)}`, look.width),
+    `    ${BRAND.command} learn yes ${one.candidate.artifact_id} ${one.candidate.candidate_sha256}`,
+  ]),
+  ...(held.length > 0 ? ["", words.learn.notProposed] : []),
+  ...held.map((one) =>
+    wrapped(`  ${one.artifact_id}: ${whyNot(one, words.learn) ?? one.code}`, look.width),
+  ),
+];
 
 async function learnCommand({ given, output, kernel, io, look }: Invocation): Promise<ExitCode> {
   if (!kernel.hasHome) throw new UsageError("there is no conversation yet");
@@ -156,6 +210,7 @@ async function learnCommand({ given, output, kernel, io, look }: Invocation): Pr
       io.interrupted,
     ),
   );
+  await handOverFirst(system, kernel.appHome, learned, io);
   // Whoever asks for a lesson gets it without the flag, and would hear only at the yes that this one needs it.
   const isOff = !isOn("learning.corrections", place.model.model_id, await storedFlags(system));
   const words = wordsIn(learned.language).learn;
@@ -208,19 +263,12 @@ export const handedOver = ({ candidate }: Proposal, words: LearnWords): string[]
   `  ${BRAND.command} evolve show ${candidate.candidate_id}`,
 ];
 
-/** What `python -m harness_evolve learned` says about each part with a lesson that waits: why there is no proposal of it. */
-interface Answer {
-  readonly artifact_id: string;
-  readonly code?: string;
-  readonly reason?: string;
-}
-
 /** So long another window that says yes to the same lesson has to end its own question to the engine. */
 const BUSY_MS = 15_000;
 const LOOK_MS = 500;
 /**
- * So long a yes waits for a quieter computer. The kernel lets nothing new begin while it is busy, hot or low on power, and a person who has
- * just worked with a model on it would hear a no for that alone.
+ * So long a yes to a skill waits for a quieter computer. The kernel lets no comparison begin while it is busy, hot or low on power, and a
+ * person who has just worked with a model on it would hear a no for that alone. A rule waits for nothing but the yes.
  */
 const ROOM_MS = 120_000;
 const ROOM_LOOK_MS = 1_000;
@@ -244,17 +292,21 @@ export async function proposalOf(
   let roomEnd: number | undefined;
   let isAskedInQuiet = false;
   for (; ; await pause(LOOK_MS, null, { signal: io.interrupted })) {
-    const found = (await changesOf(owner, artifact_id)).find(isAsked);
-    if (found !== undefined) {
-      await mustBeOpen(owner, artifact_id, words.learn);
-      return found;
-    }
-    const why = (await askEngine(io, kernel.appHome, words)).find(
-      (one) => one.artifact_id === artifact_id,
-    );
+    // The engine looks first, also when there is a change of it: what the person has said after that takes its place.
+    const isThere = (await changesOf(owner, artifact_id)).some(isAsked);
+    const answers = isThere
+      ? await tryHandOver(kernel.appHome, io)
+      : await asked(kernel.appHome, io, words);
+    const why = answers.find((one) => one.artifact_id === artifact_id);
     const after = await changesOf(owner, artifact_id);
+    const waiting = after.find((one) => isLesson(one) && standingOf(one) === "awaiting_approval");
     const made = after.find(isAsked);
-    if (made !== undefined) return made;
+    if (made !== undefined && (waiting === undefined || !ENDED.includes(standingOf(made)))) {
+      if (isLesson(made) && !isOn("learning.corrections", EVERY_MODEL, await storedFlags(owner)))
+        throw new UsageError(`${words.learn.offNow} ${BRAND.command} learn on`);
+      await mustBeOpen(owner, artifact_id, words.learn);
+      return made;
+    }
     if (why?.code === "busy" && performance.now() < busyEnd) continue;
     if (why?.code === "rests") {
       const reasons = await reasonsToWait(owner);
@@ -278,25 +330,25 @@ export async function proposalOf(
       }
     }
     if (why?.code === "off") await mustBeOpen(owner, artifact_id, words.learn);
-    const other = after.find((one) => isLesson(one) && standingOf(one) === "awaiting_approval");
     throw new UsageError(
-      other === undefined
+      waiting === undefined
         ? (whyNot(why, words.learn) ?? words.noChange(`${artifact_id} ${digest}`))
-        : `${words.learn.first} ${BRAND.command} learn yes ${artifact_id} ${other.candidate.candidate_sha256}`,
+        : `${words.learn.first} ${BRAND.command} learn yes ${artifact_id} ${waiting.candidate.candidate_sha256}`,
     );
   }
 }
 
 /**
- * The kernel takes a new part only while one switch is on, and a change of a part in use while the other one is. Whoever has closed it hears
- * that before they read a text and say yes to it for nothing.
+ * The kernel takes a new part only while one switch is on, and a change of a part in use while the other one is. It overwrites no text that
+ * somebody has changed by hand. The person hears that before they read a text and say yes to it for nothing.
  */
 async function mustBeOpen(
   system: KernelClient,
   artifact_id: string,
   words: LearnWords,
 ): Promise<void> {
-  const { promoted } = await system.call("store.check_drift", { artifact_id });
+  const { promoted, drifted } = await system.call("store.check_drift", { artifact_id });
+  if (drifted) throw new UsageError(words.byHand);
   const switches = await system.call("guards.killswitch_status", {});
   if (promoted === null ? switches.growth_enabled : switches.evolution_enabled) return;
   throw new UsageError(`${words.kernelOff} ${BRAND.command} learn on`);
@@ -306,17 +358,17 @@ async function mustBeOpen(
 const reasonsToWait = async (system: KernelClient): Promise<readonly string[]> =>
   (await system.call("kernel.resource_status", {})).machine.background_waits_for;
 
-/** The engine looks at every lesson that waits, and proposes those that it may. */
-async function askEngine(io: Invocation["io"], appHome: string, words: Words): Promise<Answer[]> {
-  const args = ["-m", "harness_evolve", "learned", "--app-home", appHome];
-  const { code, out, err } = await askPython({ args, io });
-  if (code === 0) return JSON.parse(out) as Answer[];
-  const refusal = refusalIn("evolve", err)?.code ?? "ERR_EVOLVE";
-  throw new UsageError(`${words.learn.noProposal} ${words.learn.forReport(refusal)}`);
+async function asked(appHome: string, io: Invocation["io"], words: Words): Promise<HandedOver[]> {
+  try {
+    return await handOver(appHome, io);
+  } catch (error) {
+    if (!(error instanceof NoEngine)) throw error;
+    throw new UsageError(`${words.learn.noProposal} ${words.learn.forReport(error.code)}`);
+  }
 }
 
 /** Why the engine has proposed nothing: by its code where a command helps, and else in its own sentence. */
-function whyNot(why: Answer | undefined, words: LearnWords): string | null {
+function whyNot(why: HandedOver | undefined, words: LearnWords): string | null {
   if (why?.code === "learning_off") return `${words.offNow} ${BRAND.command} learn on`;
   if (why?.code === "held") return words.byHand;
   if (why?.code === "level") return `${words.notShown} ${BRAND.command} bench model PROVIDER/MODEL`;

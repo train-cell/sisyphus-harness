@@ -42,7 +42,7 @@ export const pluginsReview: Command = {
   help: `It needs the flag evolve.homeostasis. A tool pack that nobody uses leaves the prompt and can still be found; every other plugin is
 only marked. After 30 more days without use one that is only text goes into the archive when you have switched on
 ${BRAND.command} evolve auto. In every other case you decide.
-Nothing does this by itself yet: the plugins are looked at when you call it.`,
+While the lasting program runs, the night does the same (${BRAND.command} daemon start). Without it the plugins are looked at when you call this.`,
   async run(invocation) {
     const { output, look } = invocation;
     const words = wordsFor(invocation);

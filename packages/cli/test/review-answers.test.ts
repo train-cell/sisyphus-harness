@@ -143,6 +143,20 @@ describe("an answer without a person", () => {
     expect(asked[0]).toContain("The automatic review leaves it to you");
   });
 
+  it("is for one command: a like one behind it is reviewed at its turn, and not shown with it", async () => {
+    const two = calls(
+      ...[call("c1", "bash"), args({ command: "cp a.txt ένα.ts" })],
+      ...[call("c2", "bash"), args({ command: "cp a.txt δύο.ts" })],
+    );
+    const answers = [decides("ask", "Δεν ξέρω τι κάνει"), allows];
+    const { large } = await scene([two, done], answers);
+    const ran = await run("y");
+    expect([ran.exit, reads(large), questions(ran)], flat(ran)).toEqual([0, 2, 1]);
+    expect([isMade("ένα.ts"), isMade("δύο.ts")]).toEqual([true, true]);
+    const { byReview, byPerson } = await record();
+    expect([byReview.length, byPerson.length]).toEqual([1, 1]);
+  });
+
   it("is left to the person when a file of the command cannot be read", async () => {
     // The rules know what the command does. A model would have to judge a text that it does not get whole.
     const { large } = await scene([bash("cp long.ts νέο.ts"), done], UNASKED);

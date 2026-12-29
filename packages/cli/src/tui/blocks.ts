@@ -3,10 +3,11 @@
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { broken } from "../art/card.ts";
-import { cells, count, duration, fit, type Look, lettersOf } from "../show/look.ts";
+import { diffLines, piecesOf } from "../show/diff-lines.ts";
+import { cells, count, duration, fit } from "../show/look.ts";
 import { UNDONE, usageText } from "../show/receipt.ts";
 import { isUndone } from "../undone.ts";
-import type { DiffLine, FileChange } from "./changes.ts";
+import type { FileChange } from "./changes.ts";
 import type { Drawing } from "./picture/drawing.ts";
 import type { Details } from "./settings.ts";
 import { asSigns } from "./signs.ts";
@@ -220,38 +221,4 @@ function fileLines(file: FileChange, theme: Theme, isOpen: boolean, root: string
           ...broken(end, theme.width - 4).map((line) => `    ${theme.quiet(line)}`),
         ];
   return isOpen ? [...head, ...diffLines(lines, theme, 4)] : head;
-}
-
-/** Lines of a file with their numbers. A long one goes on below itself: a cut one could hide what matters. */
-export function diffLines(lines: readonly DiffLine[], theme: Look, before: number): string[] {
-  const numbers = lines.map(({ now, old }) => now ?? old ?? 0);
-  const digits = String(Math.max(1, ...numbers)).length;
-  const room = Math.max(6, theme.width - before - digits - 3);
-  const margin = " ".repeat(before);
-  return lines.flatMap(({ sign, text }, at) => {
-    if (sign === "~") return [`${margin}${theme.quiet("⋯")}`];
-    const paint = sign === "+" ? theme.good : sign === "-" ? theme.bad : (same: string) => same;
-    // A tab is a space here, not a hidden sign: files of many languages are full of them.
-    return piecesOf(asSigns(text.replaceAll("\t", "  ")), room).map((piece, part) => {
-      const number = part === 0 ? String(numbers[at]).padStart(digits) : " ".repeat(digits);
-      return `${margin}${theme.quiet(number)} ${paint(`${part === 0 ? sign : " "} ${piece}`)}`.trimEnd();
-    });
-  });
-}
-
-/** Cuts at the edge, not between words: in a file each space counts. */
-function piecesOf(text: string, width: number): string[] {
-  const pieces: string[] = [];
-  let open = "";
-  let used = 0;
-  for (const segment of lettersOf(text, width)) {
-    const size = cells(segment);
-    if (used + size > width) {
-      pieces.push(open);
-      [open, used] = ["", 0];
-    }
-    open += segment;
-    used += size;
-  }
-  return [...pieces, open];
 }

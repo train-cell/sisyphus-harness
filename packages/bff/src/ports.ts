@@ -436,7 +436,7 @@ export interface SiteHooks {
 export interface SiteRule {
   readonly id: string;
   readonly decision: string;
-  readonly about: "command" | "path";
+  readonly about: "command" | "path" | "tool";
   readonly reason: string;
   /** It came from a yes to all commands of one kind, so `rules withdraw` takes it back. The others are in the hand of the person alone. */
   readonly is_always: boolean;
@@ -775,6 +775,8 @@ export interface SiteCostGroup {
   readonly inputCached: SiteCostCounted;
   readonly output: SiteCostCounted;
   readonly usd: SiteCostCounted;
+  /** So many tries have no price, because a model on this computer did them. */
+  readonly unpriced: number;
   readonly wallMs: SiteCostCounted;
   readonly cacheShare: number | null;
   readonly usdPerVerified: number | null;

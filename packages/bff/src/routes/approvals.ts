@@ -3,7 +3,7 @@
  * the question. The kernel has the last word. It looks at the record itself and takes one answer only, whichever page or terminal is first.
  */
 import { type ApprovalQuestion, askedChange, askedFiles, isWorkingJob } from "@harness/protocol";
-import { filesAsked, isWhole } from "@harness/tools";
+import { filesAsked, isWhole, togetherIn } from "@harness/tools";
 import { textIn } from "../body.ts";
 import { ApiError, notFound } from "../errors.ts";
 import { change, read, runFor } from "../kernel.ts";
@@ -355,6 +355,7 @@ function shown(approval: ApprovalQuestion["approval"], short_code: string): Ques
   const files = askedFiles(approval)?.files.map(({ path }) => path);
   return {
     ...{ ...rest, short_code, change_id: askedChange(approval) },
+    together: togetherIn(approval),
     ...(files === undefined ? {} : { files }),
   };
 }

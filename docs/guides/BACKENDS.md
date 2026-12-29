@@ -89,6 +89,8 @@ was still making its container can leave one that never starts, when Docker need
 | Docker does not answer | the daemon has not answered within five seconds; look at Docker |
 | the command has not begun in a container | the program of Docker was there a moment before and does not start any more; nothing was run |
 | the image is not on this computer | the message has the `docker pull` for it |
+| `--image` takes an image by its digest | a tag can be another program tomorrow; the message has the command of Docker that shows the digest of an image that was pulled |
+| a place of this name is stored already | nothing was changed; `sisyphus places remove NAME` takes the old one away |
 | nobody knows whether the container has ended | Docker did not say that it is gone. The kernel goes on trying for ten minutes and again at its next start, and `docker ps` shows it by its name |
 | a command that can change this project still runs | wait for its end or stop it, also a job in the background |
 | others can change the program of Docker | look at the rights of the program and of every folder on the way to it |

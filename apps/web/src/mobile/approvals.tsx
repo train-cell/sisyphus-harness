@@ -63,6 +63,9 @@ export function Approvals({ children }: { readonly children: ReactNode }) {
   const questions = data?.questions ?? [];
   const phone = data?.phone ?? null;
   const current = questions.find((one) => one.approval_id === open) ?? null;
+  /** How many wait that one answer of the model has brought. Here each is answered by itself, because each has to be read whole (D291). */
+  const besideOf = ({ together }: Question): number =>
+    together === null ? 1 : questions.filter((one) => one.together === together).length;
   // Nothing is answered without a line, and nothing is kept to be sent later.
   const hasLine = failure === undefined && link === "online";
 
@@ -195,7 +198,12 @@ export function Approvals({ children }: { readonly children: ReactNode }) {
         {current === null ? (
           <>
             {questions.map((one) => (
-              <Card key={one.approval_id} question={one} onOpen={() => show(one.approval_id)} />
+              <Card
+                key={one.approval_id}
+                question={one}
+                beside={besideOf(one)}
+                onOpen={() => show(one.approval_id)}
+              />
             ))}
             {phone?.acts === true && phone.at_computer > 0 ? (
               <p className="note">{words.moreAtComputer(phone.at_computer)}</p>
@@ -205,6 +213,7 @@ export function Approvals({ children }: { readonly children: ReactNode }) {
           <Detail
             key={current.approval_id}
             question={current}
+            beside={besideOf(current)}
             hasSecret={phone?.hidden.includes(current.approval_id) !== false}
             isJob={phone?.jobs.includes(current.approval_id) !== false}
             hasLine={hasLine}
@@ -233,7 +242,15 @@ export function Approvals({ children }: { readonly children: ReactNode }) {
 }
 
 /** One question in the list. A swipe to the side opens it, as its button does; neither of them answers anything. */
-function Card({ question, onOpen }: { readonly question: Question; readonly onOpen: () => void }) {
+function Card({
+  question,
+  beside,
+  onOpen,
+}: {
+  readonly question: Question;
+  readonly beside: number;
+  readonly onOpen: () => void;
+}) {
   const { words } = useLive();
   const start = useRef<{ readonly x: number; readonly y: number } | null>(null);
   const id = useId();
@@ -259,6 +276,7 @@ function Card({ question, onOpen }: { readonly question: Question; readonly onOp
     >
       <p id={id}>{titleOf(question, words)}</p>
       <p className="help">{kindOf(question, words)}</p>
+      {beside > 1 ? <p className="note">{words.cameTogether(beside)}</p> : null}
       <button type="button" onClick={onOpen} aria-describedby={id}>
         {words.openDetails}
         <Icon sign="open" />
@@ -294,6 +312,7 @@ const kindOf = ({ kind, change_id, files, scopes }: Question, words: Words): str
 
 function Detail({
   question,
+  beside,
   hasSecret,
   isJob,
   hasLine,
@@ -305,6 +324,7 @@ function Detail({
   onSure,
 }: {
   readonly question: Question;
+  readonly beside: number;
   readonly hasSecret: boolean;
   /** A job that works: the phone may refuse it, and the yes is given at the computer. */
   readonly isJob: boolean;
@@ -397,6 +417,7 @@ function Detail({
         <dt>{words.codeLabel}</dt>
         <dd className="code">{question.short_code}</dd>
       </dl>
+      {beside > 1 ? <p className="note">{words.cameTogether(beside)}</p> : null}
       {why !== null ? (
         <State sign="warn">{why}</State>
       ) : (

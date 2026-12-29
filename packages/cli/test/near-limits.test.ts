@@ -66,9 +66,9 @@ describe("a limit that comes near for several agents together", () => {
 
 describe("a limit that comes near", () => {
   it("is said while the run works, once for each step, and again in the receipt", async () => {
-    await shop.scene([reads(141_000), reads(30_000), done(100)]);
+    await shop.scene([reads(70_000), reads(71_000), reads(30_000), done(100)]);
     const ran = await shop.cli(["run", "Διάβασε.", ...MOST]);
-    expect(ran.exit).toBe(0);
+    expect(ran.exit, `${ran.out}${ran.err}`).toBe(0);
     const all = `${ran.out}${ran.err}`;
     const of70 = "70% of the tokens of this run are used: 141,000 of 200,000";
     const of85 = "85% of the tokens of this run are used: 171,000 of 200,000";

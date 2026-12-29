@@ -1235,6 +1235,16 @@ pub const SHAPES: &[Shape] = &[
             ("command", "?CommandText"),
             ("folder", "?string"),
             ("target", "?string"),
+            ("tool", "?ServerCall"),
+        ],
+    },
+    Shape {
+        name: "ServerCall",
+        fields: &[
+            ("server", "string"),
+            ("name", "string"),
+            ("is_own", "?boolean"),
+            ("values", "?any"),
         ],
     },
     Shape {

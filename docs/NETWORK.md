@@ -65,7 +65,7 @@ Each part of the harness that can connect to an address or lets somebody in: wha
 - **In a new profile:** Off
 - **How to switch it off:** Turn the switch off, and stop the lasting program.
 - **Setting:** `gateway.whatsapp`
-- **Code:** `packages/gateways/src/whatsapp/loader.ts`, `packages/cli/src/gateway/voice.ts`
+- **Code:** `packages/gateways/src/whatsapp/loader.ts`, `packages/cli/src/gateway/voice.ts`, `packages/cli/src/gateway/screen.ts`
 
 ## Radar of releases
 
