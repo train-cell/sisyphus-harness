@@ -181,14 +181,17 @@ export class CronService {
     return this.#call("cron.propose", { run_id, lease_epoch, job });
   }
 
-  /** Every job, by name. One that cannot be read is in the list too. */
-  async list(): Promise<JobLine[]> {
+  /**
+   * Every job, by name. One that cannot be read is in the list too. `spoken` is the language of whoever reads it. Without it each job speaks
+   * the language of its own name.
+   */
+  async list(spoken?: Language): Promise<JobLine[]> {
     const { jobs, unreadable } = await readJobs(this.#call);
     const now = this.#clock.now().getTime();
     const lines: JobLine[] = [];
     for (const job of jobs) {
       const zone = zoneOf(job.timezone);
-      const language = languageOf(job.name);
+      const language = spoken ?? languageOf(job.name);
       const isPlanned = job.enabled && job.next_run_utc !== null;
       const is_over = await isOver(this.#call, job, now);
       const { paused, over } = restOf(job, is_over, zone, language);
@@ -205,7 +208,7 @@ export class CronService {
       });
     }
     const others = unreadable.map(({ job_id, name, enabled, problem }): JobLine => {
-      const state = stateText(enabled, false, languageOf(name));
+      const state = stateText(enabled, false, spoken ?? languageOf(name));
       const none = { job: null, schedule: null, next: null, is_over: false, notes: [] };
       return { job_id, name, state, ...none, problem };
     });
@@ -213,7 +216,7 @@ export class CronService {
     const offered = (await readOffers(this.#offersFolders)).map((offer): JobLine => {
       const { blueprint } = offer;
       const says = blueprint?.kind === "remind" ? blueprint.text : (blueprint?.goal ?? "");
-      const language = languageOf(says === "" ? offer.artifact_id : says);
+      const language = spoken ?? languageOf(says === "" ? offer.artifact_id : says);
       return {
         job_id: `offer:${offer.artifact_id}`,
         name: offer.artifact_id,

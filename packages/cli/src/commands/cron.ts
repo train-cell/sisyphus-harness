@@ -49,7 +49,10 @@ that the store has live: they are no job until you make one with: cron add.
   cron history JOB                                      the runs of a job, newest first`,
   async run({ io, output, kernel }: Invocation): Promise<ExitCode> {
     const words = cronWordsOf(languageOf(io.env));
-    const lines = await serviceOf(kernel).then((service) => service.list());
+    // One list for a person speaks one language. For a program each job goes on to speak its own.
+    const lines = await serviceOf(kernel).then((service) =>
+      service.list(output.form === "human" ? languageOf(io.env) : undefined),
+    );
     output.result(lines, () => listText(lines, words));
     return EXIT.success;
   },
