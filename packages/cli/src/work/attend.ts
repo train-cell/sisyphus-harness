@@ -2,7 +2,6 @@
 import { stripVTControlCharacters } from "node:util";
 import type { Brought } from "@harness/acp";
 import { readOwn, readProject } from "@harness/importers";
-import { kindOf } from "@harness/router";
 import { Cancelled } from "@harness/runtime";
 import { Person } from "../ask.ts";
 import type { Invocation } from "../command.ts";
@@ -29,6 +28,7 @@ import { writeAnswer } from "./answer-file.ts";
 import { PersonsWord, type Sitting } from "./approver.ts";
 import { type WorkOptions, type WorkResult, work } from "./assemble.ts";
 import type { AnswerFile, Job } from "./begin.ts";
+import { wantsChange } from "./checks.ts";
 import { askFolder, type FolderWord, folderWord, homeOf } from "./folder-gate.ts";
 import { folderWordsOf } from "./folder-words.ts";
 import { hookFoldersLive } from "./hook-places.ts";
@@ -383,11 +383,6 @@ function sittingAt({ io, output, look }: Surface, lines: Pick<Lines, "endText">)
   };
 }
 
-/** The kinds of tasks that are there to change files. */
-const CHANGES: ReadonlySet<string> = new Set([
-  ...["small_edit", "bug_fix", "feature", "refactor", "bulk"],
-]);
-
 async function tell(
   { output, kernel, look, io, more }: Surface,
   run_id: string,
@@ -426,7 +421,7 @@ async function tell(
     // The task was to change something, and without a yes nothing was changed. Whatever the model says, a program must not read "done" (H12).
     const { goal, mode } = run.contract;
     const isProven = receipt.checks.some(({ outcome }) => outcome === "passed");
-    const isLeftUndone = didNothing && !isProven && CHANGES.has(kindOf(goal, mode !== "plan"));
+    const isLeftUndone = didNothing && !isProven && mode !== "plan" && wantsChange(goal);
     if (exit !== EXIT.success || isLeftUndone) return EXIT.personNeeded;
   }
   // A program would read a file that is not the answer, or none.
