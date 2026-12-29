@@ -3,10 +3,11 @@
  * model can write an edit, in `run` and in `tui`, and another terminal can answer. The real program, kernel and files; the replay server stands in
  * for the model.
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { BRAND } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { cutOff } from "./support/cut-off.ts";
 import { hookAt } from "./support/guards.ts";
 import { measured } from "./support/profile.ts";
 import { Workshop, writes } from "./support/workshop.ts";
@@ -38,7 +39,8 @@ afterEach(async () => {
 });
 afterAll(() => shop.close());
 
-const file = (name = "c.txt") => readFileSync(shop.inProject(name), "utf8");
+const at = (name: string) => shop.inProject(name);
+const file = (name = "c.txt") => readFileSync(at(name), "utf8");
 const many = (count: number) =>
   Array.from({ length: count }, (_, at) => `γραμμή ${at + 1}\n`).join("");
 const typed = (...answers: string[]) => ({
@@ -49,7 +51,7 @@ const typed = (...answers: string[]) => ({
 /** The model with this form of `edit`, and what it does. */
 async function sceneOf(format: (typeof FORMS)[number][0], turn: unknown) {
   await shop.scene([says(text("Γεια.")), turn, says(text("Έγινε."))]);
-  writeFileSync(shop.inProject("c.txt"), TEXT);
+  writeFileSync(at("c.txt"), TEXT);
   // Nobody has a profile before the model has a name.
   expect((await shop.cli(["run", "Γεια"])).exit).toBe(0);
   await measured(shop, { edit_format: format });
@@ -95,7 +97,7 @@ it("a long change shows its first lines, how many more there are, and all of the
   expect(first).toContain("… and 20 more lines");
   expect(first).toContain("l shows every line");
   expect(second).toContain("γραμμή 60\n");
-  expect(existsSync(shop.inProject("long.txt"))).toBe(false);
+  expect(existsSync(at("long.txt"))).toBe(false);
 });
 
 it("another terminal reads every line and allows it, and the run that waited goes on", async () => {
@@ -114,14 +116,68 @@ it("another terminal reads every line and allows it, and the run that waited goe
 
 it("a yes is worth nothing when the person has changed the file meanwhile", async () => {
   await shop.scene([edits({ edits: [{ old: "δύο", text: "2" }] }), says(text("Άλλαξε."))]);
-  writeFileSync(shop.inProject("c.txt"), TEXT);
+  writeFileSync(at("c.txt"), TEXT);
   const going = shop.cli(["run", "Κάνε το δύο αριθμό", "--wait-minutes", "5"]);
   const code = await shop.questionCode();
-  writeFileSync(shop.inProject("c.txt"), "του ανθρώπου\n");
+  writeFileSync(at("c.txt"), "του ανθρώπου\n");
   const said = await shop.cli(["approve", code, "--yes"]);
   await going;
   expect(file()).toBe("του ανθρώπου\n");
   expect(said.screen).toContain("c.txt");
+});
+
+const change = (to: string) => edits({ edits: [{ old: "δύο", text: to }] });
+
+it.each([
+  ["a link to another file with the same words", () => symlinkSync("other.txt", at("c.txt"))],
+  ["nothing at all", () => undefined],
+])("a yes writes nothing when the file has become %s", async (_what, instead) => {
+  await shop.scene([change("2"), says(text("Εντάξει."))]);
+  for (const name of ["c.txt", "other.txt"]) writeFileSync(at(name), TEXT);
+  const going = shop.cli(["run", "Κάνε το δύο αριθμό", "--wait-minutes", "5"]);
+  const code = await shop.questionCode();
+  rmSync(at("c.txt"));
+  instead();
+  const isThere = existsSync(at("c.txt"));
+  expect((await shop.cli(["approve", code, "--yes"])).exit).toBe(0);
+  expect((await going).screen).toContain("ERR_APPROVAL_DRIFT");
+  expect([file("other.txt"), existsSync(at("c.txt"))]).toEqual([TEXT, isThere]);
+});
+
+it("of two yeses to one file the second writes nothing over the first change", async () => {
+  await shop.scene([change("πρώτο"), change("δεύτερο"), ...[says(text("α")), says(text("β"))]]);
+  writeFileSync(at("c.txt"), TEXT);
+  const run = (goal: string) => shop.cli(["run", goal, "--wait-minutes", "5"]);
+  const one = run("Κάνε το δύο πρώτο");
+  const first = await shop.questionCode();
+  const other = run("Κάνε το δύο δεύτερο");
+  const second = async () => {
+    const { questions } = await shop.at.owner.call("trust.approval_list", {});
+    return questions.find(({ short_code }) => short_code !== first)?.short_code;
+  };
+  await expect.poll(second, { timeout: 60_000 }).toBeDefined();
+  const code = (await second()) ?? "";
+  expect((await shop.cli(["approve", first, "--yes"])).exit).toBe(0);
+  await one;
+  expect((await shop.cli(["approve", code, "--yes"])).exit).toBe(0);
+  expect((await other).screen).toContain("ERR_APPROVAL_DRIFT");
+  expect(file()).toBe("ένα\nπρώτο\nτρία\n");
+});
+
+it("a yes to a run whose program was killed counts when it goes on, for this change and once", async () => {
+  await shop.scene([change("2"), change("2"), says(text("Έγινε."))]);
+  writeFileSync(at("c.txt"), TEXT);
+  let code = "";
+  const id = await cutOff(shop, "Κάνε το δύο αριθμό", async () => {
+    code = await shop.questionCode();
+  });
+  expect((await shop.cli(["approve", code, "--yes"])).exit).toBe(0);
+  expect(file()).toBe(TEXT);
+  const gone = await shop.cli(["resume", id]);
+  expect(gone.exit, gone.screen).toBe(0);
+  expect(gone.screen).toContain("1 approval used");
+  expect(file()).toBe(AFTER);
+  expect((await shop.cli(["approve", code, "--yes"])).exit).toBe(2);
 });
 
 it("is said in Greek to whoever reads Greek", async () => {
@@ -149,7 +205,7 @@ it("a hook that asks shows the lines, too, where the mode of the run would ask n
   expect((await shop.cli(["flags", "set", "hooks.enabled", "on"])).exit).toBe(0);
   try {
     await shop.scene([edits({ edits: [{ old: "δύο", text: "2" }] }), says(text("Εντάξει."))]);
-    writeFileSync(shop.inProject("c.txt"), TEXT);
+    writeFileSync(at("c.txt"), TEXT);
     const ran = await shop.cli(["run", "Κάνε το", "--mode", "accept-edits"], typed("n"));
     expect(ran.screen).toContain("I read each one");
     expect(ran.screen).toMatch(/^ *2 - δύο$/m);
