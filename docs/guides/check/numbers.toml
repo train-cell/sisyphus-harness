@@ -236,3 +236,35 @@ numbers = ["13"]
 kind = "measured"
 how = "Counted by the second reader of 98ca7bbec and f119dd72e, who took the rules out by hand, one after the other. Only the one that no test had missed left something in the repository: a test."
 stored = "no stored file"
+
+[[entry]]
+guide = "RING0-REVIEW.md"
+heading = "7. The changes since main, and what their first reader says"
+numbers = ["1,861", "860", "534"]
+kind = "measured"
+how = "The reader of e5334be83 put all pairs of texts with up to five signs out of a small alphabet through changed_lines and counted them (1,861,860), and the pairs with a gone and a new line of equal words (534). The one kind of pair that was wrong is a test now, in changed_lines.rs (360988f5b)."
+stored = "no stored file"
+
+[[entry]]
+guide = "RING0-REVIEW.md"
+heading = "7. The changes since main, and what their first reader says"
+numbers = ["0.6", "14", "0.1"]
+kind = "measured"
+how = "The reader of 8b3b3745c opened about 90,000 connections to a debug kernel in twelve seconds, out of eight threads, with 65 honest clients beside them. Each of these was timed, those that heard that no kernel is there were counted, and so was the time from the word to stop to the end of the kernel."
+stored = "no stored file"
+
+[[entry]]
+guide = "RING0-REVIEW.md"
+heading = "7. The changes since main, and what their first reader says"
+numbers = ["41", "20", "21"]
+kind = "measured"
+how = "Counted by the third reader, who took the rules out by hand, one after the other, in two lists. The five that no test had missed left something in the repository: a test each (99d5f7e65, eaf03938d)."
+stored = "no stored file"
+
+[[entry]]
+guide = "RING0-REVIEW.md"
+heading = "7. The changes since main, and what their first reader says"
+numbers = ["16"]
+kind = "measured"
+how = "Counted by a program: the joins of main..build/orch-next and main..build/o-mcp-keys in which a protected file has another text than git alone makes of the two sides (git show --remerge-diff)."
+stored = "no stored file"

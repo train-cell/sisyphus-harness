@@ -14,12 +14,14 @@ import {
   openAiCompatible,
   openAiResponses,
   type ProviderAdapter,
+  ProviderKeys,
   type RunGrant,
 } from "@harness/runtime";
 import { Interrupted, NoModel, NotAvailable, UsageError } from "../errors.ts";
 import {
   findModel,
   isLoopback,
+  keysOf,
   MODELS_FILE,
   type ModelSettings,
   type ModelsFile,
@@ -137,15 +139,43 @@ function infoOf(model: ModelSettings, contextWindow: number): ModelInfo {
   };
 }
 
-/** What is said before a run whose key nobody has stored. The kernel refuses its first request, and cannot say to the run why. */
-export async function keyMissing(
-  { name, provider: { secret } }: ChosenModel,
-  system: Pick<KernelClient, "call">,
-): Promise<string | null> {
-  if (secret === null || (await system.call("trust.secret_status", { name: secret })).is_set)
-    return null;
-  return `the key of ${name} is not stored yet, so nobody will answer: ${BRAND.command} key set ${secret}`;
+type Asked = Pick<KernelClient, "call">;
+
+/** What is said before a run of whose keys nobody has stored one, so that every request is refused. */
+export async function keyMissing(model: ChosenModel, system: Asked): Promise<string | null> {
+  const { provider, name } = model;
+  const missing = await missingKeys(provider, system);
+  if (missing.length === 0 || missing.length < keysOf(provider).length) return null;
+  const none =
+    missing.length === 1
+      ? `the key of ${name} is not stored yet`
+      : `none of the ${missing.length} keys of ${name} is stored yet`;
+  return `${none}, so nobody will answer: ${howToSet(missing)}`;
 }
+
+/** What is said before a run of its keys. Without some of several ones it works, and passes these over. */
+export async function keysNote(model: ChosenModel, system: Asked): Promise<string | null> {
+  const none = await keyMissing(model, system);
+  if (none !== null) return none;
+  const missing = await missingKeys(model.provider, system);
+  if (missing.length === 0) return null;
+  const are = missing.length === 1 ? "is not stored yet and is" : "are not stored yet and are";
+  return `${count(missing.length, "key")} of ${model.provider.id} ${are} passed over: ${howToSet(missing)}`;
+}
+
+/** The names of its keys that nobody has stored. */
+export async function missingKeys(
+  provider: ProviderSettings,
+  system: Asked,
+): Promise<readonly string[]> {
+  const missing: string[] = [];
+  for (const name of keysOf(provider))
+    if (!(await system.call("trust.secret_status", { name })).is_set) missing.push(name);
+  return missing;
+}
+
+export const howToSet = (names: readonly string[]): string =>
+  names.map((name) => `${BRAND.command} key set ${name}`).join(", ");
 
 /** Refuses a model that cannot be asked, before a run begins with it. */
 export function mustBeUsable({ name, provider, info }: ChosenModel): void {
@@ -166,12 +196,16 @@ export function adapterOf(
 ): ProviderAdapter {
   const isDirect = provider.secret === null && isLoopback(new URL(provider.base_url));
   const way = { ...run, providerId: provider.id };
+  const { keys } = provider;
   return adapterFor(
     provider,
     info,
     isDirect
       ? { onSent: kernelScale({ ...way, modelId: info.id }), onBegun: kernelBegun(way) }
-      : { carrier: kernelCarrier(way) },
+      : {
+          carrier: kernelCarrier(way),
+          ...(keys === undefined ? {} : { keys: new ProviderKeys(keys) }),
+        },
   );
 }
 
@@ -185,7 +219,7 @@ export function directAdapterOf(provider: ProviderSettings, info: ModelInfo): Pr
 function adapterFor(
   { id, base_url: baseUrl, dialect }: ProviderSettings,
   info: ModelInfo,
-  way: Pick<AdapterOptions, "carrier" | "onSent" | "onBegun">,
+  way: Pick<AdapterOptions, "carrier" | "keys" | "onSent" | "onBegun">,
 ): ProviderAdapter {
   const options = {
     ...{ id, baseUrl, models: [info] },

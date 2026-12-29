@@ -2,6 +2,7 @@
  * The answers to `/status`, `/models` and the commands that are not connected yet (plan H15, function 6). The figures are read from the real
  * kernel in each test, and the answer is compared with a line built from those figures: nothing is replaced.
  */
+import { BRAND } from "@harness/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { answerCommand, modelsText, statusText } from "../../src/whatsapp/answer.ts";
 import { type Language, say } from "../../src/whatsapp/words.ts";
@@ -72,6 +73,24 @@ describe("answers", () => {
             models: items.map((item) => `${item.model_id} (${item.status})`).join(", "),
           });
     expect(await modelsText(home.system, "en")).toBe(expected);
+  });
+
+  it("/models names the models that the owner has set up and the one that works when a task names none, and /status counts them", async () => {
+    const own = async () => [
+      { model_id: "ollama/small", isUsual: true },
+      { model_id: "ollama/large", isUsual: false },
+    ];
+    const usual = say("model_usual", "en");
+    expect(await modelsText(home.system, "en", undefined, own)).toBe(
+      say("models_line", "en", { models: `ollama/small (${usual}), ollama/large` }),
+    );
+    expect(await statusText(home.system, "en", own)).toContain("models set up 2");
+    // A file that cannot be read is no file without models.
+    const broken = async () => null;
+    expect(await modelsText(home.system, "en", undefined, broken)).toContain(
+      `${BRAND.command} models`,
+    );
+    expect(await statusText(home.system, "en", broken)).toContain("models set up not measured");
   });
 
   it("the commands that are not connected say so, in the language of the message, and do nothing", async () => {

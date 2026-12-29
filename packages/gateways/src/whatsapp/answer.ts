@@ -2,9 +2,9 @@
  * The answers to the commands of H15 that the kernel can give today (plan H15, function 6). Each answer is built from what the kernel says
  * at the time it is asked. A command that is not connected yet says so, in the language of the message, and does nothing.
  */
-import type { KernelClient } from "@harness/protocol";
+import { BRAND, type KernelClient } from "@harness/protocol";
 import { GatewayError } from "../core/errors.ts";
-import { COMMAND_NAMES, type Command } from "./commands.ts";
+import { COMMAND_NAMES, type Command, slashRowOf } from "./commands.ts";
 import type { MemoryPort } from "./memory.ts";
 import { type Language, say } from "./words.ts";
 
@@ -14,14 +14,41 @@ async function waitingApprovals(kernel: KernelClient): Promise<number> {
   return questions.length;
 }
 
-/** The names of the models that the owner has set up (`config/models.json`). Without it only the measured ones are known. */
-export type ModelNames = () => Promise<readonly string[]>;
+/** One model that the owner has set up, by its name `provider/model`. */
+export interface OwnModel {
+  readonly model_id: string;
+  /** The model of a task that names none. */
+  readonly isUsual: boolean;
+}
+
+/** The models that the owner has set up on the computer. Null: their file cannot be read. */
+export type ModelsPort = () => Promise<readonly OwnModel[] | null>;
+
+/** The names of the models for a reader: those of the owner's file, then the profiles of the kernel for other models. Null: the file cannot be read. */
+async function modelNames(
+  kernel: KernelClient,
+  language: Language,
+  port: ModelsPort | undefined,
+): Promise<readonly string[] | null> {
+  const own = port === undefined ? [] : await port();
+  if (own === null) return null;
+  const { items } = await kernel.call("profiles.list", {});
+  const names = new Set(own.map(({ model_id }) => model_id));
+  return [
+    ...own.map(({ model_id, isUsual }) =>
+      isUsual ? `${model_id} (${say("model_usual", language)})` : model_id,
+    ),
+    ...items
+      .filter(({ model_id }) => !names.has(model_id))
+      .map(({ model_id, status }) => `${model_id} (${status})`),
+  ];
+}
 
 /** `/status`: the connections, the memory and the load of the machine, the disk, the sessions, the models and the questions that wait. */
 export async function statusText(
   kernel: KernelClient,
   language: Language,
-  names?: ModelNames,
+  port?: ModelsPort,
 ): Promise<string> {
   const resources = await kernel.call("kernel.resource_status", {});
   const { machine } = resources;
@@ -37,9 +64,9 @@ export async function statusText(
     machine.load_per_core === null
       ? say("disk_unknown", language)
       : machine.load_per_core.toFixed(2);
-  // The kernel's own list, up to 500.
+  // The sessions are the kernel's own list, up to 500.
   const { sessions } = await kernel.call("ledger.session_list", { limit: 500 });
-  const models = (await namesOf(kernel, names)).length;
+  const models = await modelNames(kernel, language, port);
   return say("status_line", language, {
     clients: String(resources.clients),
     max: String(resources.max_clients),
@@ -47,7 +74,7 @@ export async function statusText(
     load,
     disk,
     sessions: String(sessions.length),
-    models: String(models),
+    models: models === null ? say("disk_unknown", language) : String(models.length),
     approvals: String(await waitingApprovals(kernel)),
   });
 }
@@ -67,31 +94,20 @@ export interface CallsPort {
   readonly nowMs: number;
 }
 
-/** The models that are set up, each with the status of its profile when it was measured. */
-async function namesOf(kernel: KernelClient, names?: ModelNames): Promise<readonly string[]> {
-  const { items } = await kernel.call("profiles.list", {});
-  if (names === undefined) return items.map((item) => `${item.model_id} (${item.status})`);
-  // `PROVIDER/MODEL`, and the ID of a model can have a slash of its own.
-  const statusOf = (name: string) =>
-    items.find(({ model_id }) => model_id === name.slice(name.indexOf("/") + 1))?.status;
-  return (await names()).map((name) => {
-    const status = statusOf(name);
-    return status === undefined ? name : `${name} (${status})`;
-  });
-}
-
-/** `/models`: the models that are set up, and how fast each one was that has worked lately (plan §13, function 6). */
+/** `/models`: the models that are set up, which one works when a task names none, and how fast each was that has worked lately (plan §13, function 6). */
 export async function modelsText(
   kernel: KernelClient,
   language: Language,
   port?: CallsPort,
-  names?: ModelNames,
+  own?: ModelsPort,
 ): Promise<string> {
-  const models = await namesOf(kernel, names);
+  const names = await modelNames(kernel, language, own);
   const line =
-    models.length === 0
-      ? say("no_models", language)
-      : say("models_line", language, { models: models.join(", ") });
+    names === null
+      ? say("models_unreadable", language, { command: `${BRAND.command} models` })
+      : names.length === 0
+        ? say("no_models", language)
+        : say("models_line", language, { models: names.join(", ") });
   if (port === undefined) return line;
   const calls = await port.calls();
   if (calls === null) return `${line}\n${say("models_speed_later", language)}`;
@@ -186,6 +202,16 @@ export function helpText(language: Language): string {
   return [say("help_title", language), ...rows, say("help_other", language)].join("\n");
 }
 
+/** The answer to a slash that is no command. When only what stands behind the name is wrong, it says how the command is written and what it does. */
+export function unknownText(text: string, language: Language): string {
+  const row = slashRowOf(text);
+  const unknown = say("unknown_command", language);
+  if (row === undefined) return unknown;
+  const how = language === "en" ? row.english : row.greek;
+  const what = say(`help_${row.command}` as const, language);
+  return `${unknown}\n${say("command_use", language, { how, what })}`;
+}
+
 /**
  * The answer to one command. The memory commands need the memory program and the project of the chat; without them they say that the
  * command is not connected. The commands that need a run or a voice are not connected yet, and they say so.
@@ -201,7 +227,7 @@ export async function answerCommand(
     readonly names: readonly string[];
   },
   calls?: CallsPort,
-  models?: ModelNames,
+  models?: ModelsPort,
 ): Promise<string> {
   switch (command.kind) {
     case "status":

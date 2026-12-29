@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import socket
 import subprocess
 import sys
@@ -10,6 +11,7 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
+import pypdf
 import pytest
 from harness_documents import wall
 from harness_documents.errors import DocumentFailure
@@ -124,6 +126,67 @@ def test_nothing_of_the_computer_is_within_its_reach(tmp_path: Path) -> None:
 def test_the_whole_program_works_behind_it() -> None:
     answer = asked(docx(paragraph(run("Γεια σου κόσμε"))))
     assert answer == {"ok": True, "text": "Γεια σου κόσμε\n", "notes": []}
+
+
+def _linked(tmp_path: Path) -> tuple[Path, Path]:
+    """An environment whose Python is a link to a link, each in a folder of its own, as the
+    installed program has one: its Python is `/opt/homebrew/bin/python3.12`, and that is a link."""
+    folder = tmp_path.resolve() / 'με "κενό"'
+    (folder / "εργαλεία").mkdir(parents=True)
+    real = Path(sys.executable).resolve()
+    (folder / "τα εργαλεία").symlink_to("εργαλεία")
+    (folder / "εργαλεία" / "python3.12").symlink_to(real)
+    (folder / "εργαλεία" / "secret").write_text("s", encoding="utf-8")
+    packages = folder / "env" / "lib" / "python3.12" / "site-packages"
+    packages.mkdir(parents=True)
+    (packages / "own.pth").write_text(f"{Path(wall.__file__).parents[1]}\n", encoding="utf-8")
+    # The one library of others that it needs. The wall opens only what lies in its own environment.
+    shutil.copytree(Path(pypdf.__file__).parent, packages / "pypdf")
+    (folder / "env" / "pyvenv.cfg").write_text(f"home = {real.parent}\n", encoding="utf-8")
+    (folder / "env" / "bin").mkdir()
+    python = folder / "env" / "bin" / "python"
+    python.symlink_to("../../τα εργαλεία/python3.12")
+    return python, folder / "εργαλεία"
+
+
+def test_it_works_by_whatever_links_its_python_is_reached(tmp_path: Path) -> None:
+    python, _ = _linked(tmp_path)
+    done = subprocess.run(
+        [python, "-I", "-B", "-m", "harness_documents"],
+        input=docx(paragraph(run("Γεια σου κόσμε"))),
+        env={}, cwd="/", capture_output=True, timeout=60, check=False,
+    )  # fmt: skip
+    assert done.stdout, done.stderr
+    assert json.loads(done.stdout) == {"ok": True, "text": "Γεια σου κόσμε\n", "notes": []}
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="the wall of a Mac")
+def test_beside_such_a_link_all_stays_closed(tmp_path: Path) -> None:
+    python, tools = _linked(tmp_path)
+    links = wall.links_to(python)
+    assert links == (python, tools.with_name("τα εργαλεία"), tools / "python3.12")
+    looks = """
+import os, sys
+for ask in (os.listdir, lambda at: open(at + "/secret").read(), lambda at: os.stat(at + "/secret")):
+    try:
+        print(ask(sys.argv[1]))
+    except PermissionError:
+        print("closed")
+"""
+    behind = wall.of_a_mac(wall.SANDBOX_EXEC, wall.own_places(), links)
+    for before, said in ((behind, ["closed"] * 3), ((), None)):
+        done = subprocess.run(
+            [*before, sys.executable, "-I", "-B", "-c", looks, str(tools)],
+            capture_output=True, text=True, timeout=60, check=False,
+        )  # fmt: skip
+        assert done.returncode == 0, done.stderr
+        assert (done.stdout.splitlines() == said) if said else "closed" not in done.stdout
+
+
+def test_links_that_go_in_a_circle_end(tmp_path: Path) -> None:
+    (tmp_path / "a").symlink_to("b")
+    (tmp_path / "b").symlink_to("a")
+    assert len(wall.links_to(tmp_path / "a")) == wall.MOST_LINKS
 
 
 def test_the_system_keeps_it_to_its_limits() -> None:

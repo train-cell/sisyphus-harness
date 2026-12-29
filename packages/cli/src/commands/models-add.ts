@@ -15,9 +15,11 @@ import {
   isLoopback,
   isProviderId,
   isSecretName,
+  keysOf,
   knowsNone,
   levelsOf,
   looksLikeKey,
+  MODELS_FILE,
   type ModelSettings,
   type ModelsFile,
   type PriceSettings,
@@ -25,6 +27,7 @@ import {
 } from "../models/settings.ts";
 import { changeModels } from "../models/write.ts";
 import { count } from "../show/look.ts";
+import { howToSet, missingKeys } from "../work/provider.ts";
 
 const run = BRAND.command;
 const NAMES = KNOWN_PROVIDERS.map(({ id }) => id).join(", ");
@@ -74,11 +77,12 @@ async function add({ given, output, kernel }: Invocation): Promise<ExitCode> {
   const provider = settings.providers.find((one) => one.id === id);
   const model = provider?.models.find((one) => one.id === modelId);
   if (provider === undefined || model === undefined) throw new TypeError(`${name} was not written`);
-  const { secret } = provider;
+  const keys = keysOf(provider);
   const isHere = isLoopback(new URL(provider.base_url));
   const system = await kernel.system();
-  const hasKey =
-    secret === null || (await system.call("trust.secret_status", { name: secret })).is_set;
+  const missing = await missingKeys(provider, system);
+  // One key is enough for a run.
+  const hasKey = missing.length === 0 || missing.length < keys.length;
   const { refusal } = await system.call("guards.owner_budget", {
     provider_id: id,
     tokens_high: 0,
@@ -93,7 +97,11 @@ async function add({ given, output, kernel }: Invocation): Promise<ExitCode> {
         : [
             `  It is not on this computer: what a run with it reads is sent to ${new URL(provider.base_url).host}`,
           ]),
-      ...(hasKey ? [] : [`  Its key is not stored yet: ${run} key set ${secret}`]),
+      ...(missing.length === 0
+        ? []
+        : [
+            `  ${keys.length === 1 ? "Its key is" : `Of its ${keys.length} keys ${missing.length} ${missing.length === 1 ? "is" : "are"}`} not stored yet: ${howToSet(missing)}`,
+          ]),
       ...(limit === null
         ? []
         : [
@@ -193,7 +201,14 @@ function providerFrom(
     const mayTake =
       there === undefined && known?.responses === true && asked === "openai-responses";
     if (asked !== dialect && !mayTake) throw formClash(id, place, asked, known);
-    return { id, dialect: asked, base_url, secret: key ?? secret, models: there?.models ?? [] };
+    const kept = { id, dialect: asked, base_url, models: there?.models ?? [] };
+    if (there?.keys === undefined) return { ...kept, secret: key ?? secret };
+    // One name in the place of a list would throw the others away, and nobody has said that.
+    if (key !== undefined)
+      throw new UsageError(
+        `${id} has several keys (${there.keys.join(", ")}). Change the list "keys" in ${MODELS_FILE} by hand`,
+      );
+    return { ...kept, secret, keys: there.keys };
   }
   if (address === undefined)
     throw new UsageError(`"${id}" is none of ${NAMES}, so say where it is: --address URL`);

@@ -211,6 +211,7 @@ export {
   ShowOnce,
   type ShowOnceDeps,
 } from "./record/show-once.ts";
+export { ProviderKeys } from "./retry/keys.ts";
 export { FAILURE_CLASSES, type FailureClass, failureIn } from "./retry/policy.ts";
 export { languageMix } from "./trace/attributes.ts";
 export {

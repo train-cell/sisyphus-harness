@@ -47,8 +47,10 @@ export interface ProviderSettings {
   readonly id: string;
   readonly dialect: Dialect;
   readonly base_url: string;
-  /** The name of a secret in the kernel, never its value. */
+  /** The name of a secret in the kernel, never its value. Of several keys it is the first one. */
   readonly secret: string | null;
+  /** Several keys, in the order in which they are used (D243). Absent: `secret` is all that there is. In the file it stands in the place of `secret`. */
+  readonly keys?: readonly string[];
   readonly models: readonly ModelSettings[];
 }
 
@@ -96,12 +98,20 @@ const ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const SECRET_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 /** Twenty signs without a break, and digits among them: nobody calls a key so, and many keys look so. */
 const LIKE_A_KEY = /(?=[a-z]*\d)[a-z0-9]{20,}/;
+/** As the kernel takes them. */
+const MOST_KEYS = 8;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 export const isProviderId = (text: string): boolean => ID.test(text) && !looksLikeKey(text);
 export const isSecretName = (text: string): boolean => SECRET_NAME.test(text);
 /** Whether somebody has typed a key where its name belongs. It is never repeated: the answer to that is seen by more than the person. */
 export const looksLikeKey = (text: string): boolean => LIKE_A_KEY.test(text.toLowerCase());
+/** The names of all keys of a provider. Empty: it wants none. */
+export const keysOf = ({
+  secret,
+  keys,
+}: Pick<ProviderSettings, "secret" | "keys">): readonly string[] =>
+  keys ?? (secret === null ? [] : [secret]);
 /** A name that somebody has typed, for the words that say what is wrong with it. */
 export const quoted = (text: string): string =>
   looksLikeKey(text) ? "something that looks like a key" : `"${text}"`;
@@ -278,19 +288,16 @@ export function findModel(
 }
 
 function providerIn(value: unknown): ProviderSettings {
-  const given = members(value, "a provider", ["id", "dialect", "base_url", "secret", "models"]);
-  const { id, dialect, base_url, secret = null } = given;
+  const known = ["id", "dialect", "base_url", "secret", "keys", "models"];
+  const given = members(value, "a provider", known);
+  const { id, dialect, base_url } = given;
   if (typeof id !== "string" || !isProviderId(id))
     throw wrong(
       `a provider has no good id${typeof id === "string" && looksLikeKey(id) ? ": it looks like a key" : ""}`,
     );
   if (dialect !== "openai" && dialect !== "openai-responses" && dialect !== "anthropic")
     throw wrong(`${id}: dialect is "openai", "openai-responses" or "anthropic"`);
-  if (
-    secret !== null &&
-    (typeof secret !== "string" || !isSecretName(secret) || looksLikeKey(secret))
-  )
-    throw wrong(`${id}: secret is the name of a secret, never the key itself`);
+  const keys = keysIn(given, id);
   const models = list(given.models ?? [], `${id}: models`).map((model) =>
     modelIn(model, id, dialect),
   );
@@ -298,7 +305,23 @@ function providerIn(value: unknown): ProviderSettings {
     throw wrong(`${id}: two models have the same id`);
   const address = addressIn(base_url, `${MODELS_FILE}: ${id}: base_url`);
   mustReadTheSame(String(base_url), new URL(address).hostname, id);
-  return { id, dialect, base_url: address, secret, models };
+  return { id, dialect, base_url: address, ...keys, models };
+}
+
+function keysIn(given: Values, id: string): Pick<ProviderSettings, "secret" | "keys"> {
+  const nameIn = (name: unknown, member: string): string => {
+    if (typeof name === "string" && isSecretName(name) && !looksLikeKey(name)) return name;
+    throw wrong(`${id}: ${member} is the name of a secret, never the key itself`);
+  };
+  const { secret = null, keys = null } = given;
+  if (keys === null) return { secret: secret === null ? null : nameIn(secret, "secret") };
+  if (secret !== null) throw wrong(`${id}: it has secret or keys, and not both`);
+  const names = list(keys, `${id}: keys`).map((name) => nameIn(name, "each of the keys"));
+  const [first] = names;
+  if (first === undefined || names.length > MOST_KEYS)
+    throw wrong(`${id}: keys are one to eight names`);
+  if (new Set(names).size !== names.length) throw wrong(`${id}: keys has a name twice`);
+  return { secret: first, keys: names };
 }
 
 /**

@@ -4,7 +4,7 @@
  * and its age; a model without one says "not measured yet", and the page names the command that measures it.
  */
 
-import type { ModelsView, ProviderView } from "@harness/bff/wire";
+import type { KeyView, ModelsView, ProviderView } from "@harness/bff/wire";
 import type { ContractTypes } from "@harness/protocol";
 import { useEffect, useState } from "react";
 import { type Sent, useChange } from "../../api/change.ts";
@@ -66,7 +66,7 @@ export default function ModelsAndKeys(_: PageProps) {
               <Part title={words.models.keys}>
                 <div className="space-y-6">
                   {view.providers.map((provider) => (
-                    <KeyOf key={provider.id} provider={provider} />
+                    <KeysOf key={provider.id} provider={provider} />
                   ))}
                 </div>
               </Part>
@@ -276,9 +276,43 @@ function DefaultChoice({ view }: { view: ModelsView }) {
   );
 }
 
-/** One key of a provider. The value is written and cleared at once; the page keeps no copy of it. */
-function KeyOf({ provider }: { provider: ProviderView }) {
+/** The keys of a provider in the order in which they are used. */
+function KeysOf({ provider }: { provider: ProviderView }) {
   const words = useSettingsWords();
+  if (provider.key === null) {
+    return (
+      <p className="text-secondary">
+        {exposedName(provider.id)}: {words.models.noKeyName}
+      </p>
+    );
+  }
+  const isOne = provider.more_keys.length === 0;
+  return (
+    <div className="space-y-6">
+      {!isOne && (
+        <p className="text-secondary">
+          {words.models.severalKeys(exposedName(provider.id), provider.more_keys.length + 1)}
+        </p>
+      )}
+      {[provider.key, ...provider.more_keys].map((one) => (
+        <KeyOf key={one.name} providerId={provider.id} stored={one} isOne={isOne} />
+      ))}
+    </div>
+  );
+}
+
+/** One key. The value is written and cleared at once; the page keeps no copy of it. */
+function KeyOf({
+  providerId,
+  stored,
+  isOne,
+}: {
+  providerId: string;
+  stored: KeyView;
+  isOne: boolean;
+}) {
+  const words = useSettingsWords();
+  const { name } = stored;
   const [value, setValue] = useState("");
   const write = useChange<{ name: string; value: string }, unknown>({
     method: "POST",
@@ -288,22 +322,15 @@ function KeyOf({ provider }: { provider: ProviderView }) {
   });
   const drop = useChange<Record<string, never>, unknown>({
     method: "DELETE",
-    path: `/secrets/${encodeURIComponent(provider.key?.name ?? "")}`,
+    path: `/secrets/${encodeURIComponent(name)}`,
     touches: ["/providers"],
   });
-  if (provider.key === null) {
-    return (
-      <p className="text-secondary">
-        {exposedName(provider.id)}: {words.models.noKeyName}
-      </p>
-    );
-  }
-  const name = provider.key.name;
+  const label = `${exposedName(providerId)} · ${exposedName(name)}`;
   return (
-    <div className="space-y-3">
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset brings a frame and a legend of its own
+    <div role="group" aria-label={label} className="space-y-3">
       <p className="font-semibold">
-        {exposedName(provider.id)} · {exposedName(name)}:{" "}
-        {provider.key.is_set ? words.models.keySet : words.models.keyUnset}
+        {label}: {stored.is_set ? words.models.keySet : words.models.keyUnset}
       </p>
       <TextField
         label={words.models.keyValue}
@@ -320,12 +347,12 @@ function KeyOf({ provider }: { provider: ProviderView }) {
         {words.models.keyWrite}
       </Button>
       <Outcome state={write.state} done={words.models.keyWritten} />
-      {provider.key.is_set && (
+      {stored.is_set && (
         <ConsequenceButton
           change={drop}
           body={{}}
           title={words.models.keyRemove}
-          about={words.models.keyRemoveAbout}
+          about={isOne ? words.models.keyRemoveAbout : words.models.keyRemoveOne}
           yes={words.models.keyRemove}
         >
           {words.models.keyRemove}

@@ -40,9 +40,9 @@ import { BRAND, type KernelClient } from "@harness/protocol";
 import type { MemoryProgram } from "@harness/runtime";
 import { oneLine } from "@harness/tools/text";
 import { messageOf } from "../cause.ts";
-import { NotAvailable } from "../errors.ts";
+import { NotAvailable, UsageError } from "../errors.ts";
 import type { Io } from "../io.ts";
-import { namesOf, readModels } from "../models/settings.ts";
+import { readModels } from "../models/settings.ts";
 import { recordNumbers } from "../web/numbers.ts";
 import { projectsOfPhone } from "./phone-projects.ts";
 import { phoneTasks } from "./phone-task.ts";
@@ -91,6 +91,22 @@ async function libraryTransport(
     }),
   );
   return transport;
+}
+
+/** The models of the owner's file, read when the owner asks. Null: the file is wrong, which `models` at the computer explains. */
+async function modelsOf(appHome: string) {
+  try {
+    const { providers, default: usual } = await readModels(appHome);
+    return providers.flatMap(({ id, models }) =>
+      models.map((model) => {
+        const model_id = `${id}/${model.id}`;
+        return { model_id, isUsual: model_id === usual };
+      }),
+    );
+  } catch (error) {
+    if (error instanceof UsageError) return null;
+    throw error;
+  }
 }
 
 /** Where the owner's free text runs, and the options of `run` that the owner chose for it. */
@@ -185,8 +201,7 @@ export async function connectWhatsapp(
     (await numbers.read())?.last_calls.map(({ model_id, ended_ms, decode_tps }) => ({
       ...{ model_id, ended_ms, tokens_per_second: decode_tps },
     })) ?? null;
-  // Read anew each time: the owner can set up a model while the channel is open.
-  ports.models = async () => (await readModels(appHome)).providers.flatMap(namesOf);
+  ports.models = () => modelsOf(appHome);
   if (task.memory !== null) ports.memory = memoryPortOf(task.memory);
   const channel = await startWhatsapp({
     kernel: system,

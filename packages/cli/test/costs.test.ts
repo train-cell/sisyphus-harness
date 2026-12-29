@@ -139,7 +139,7 @@ describe("a clock that once stood in the future", () => {
   const row = { taskClass: "question", isVerified: true, inputFresh: 1, inputCached: 0, output: 1 };
   const told = (later_day: string | null) => ({
     ...{ since: "2026-12-01", isWhole: true, at_most_tokens: 0, limits: [], adds: null },
-    ...{ report: costReport([{ ...row, wallMs: 1, usd: 0 }], null), later_day },
+    ...{ keys: [], report: costReport([{ ...row, wallMs: 1, usd: 0 }], null), later_day },
     shared: { tokens: null, usd: null },
   });
 

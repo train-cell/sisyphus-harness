@@ -41,6 +41,8 @@ export type Remark =
   | "waits"
   | "queues"
   | "pictures_left"
+  | "other_key"
+  | "no_key"
   | "attached"
   | "not_attached"
   | "near_run"
@@ -394,15 +396,22 @@ class Draft {
       this.#say(id, state);
   }
 
-  /** The request goes out once more: later, when a limit is over, with fewer pictures, or as it was. */
-  #again(id: string, { until, pictures_left, reason }: Payload): void {
+  /** The request goes out once more: later, when a limit is over, with fewer pictures, with another key of the provider, or as it was. */
+  #again(id: string, { until, pictures_left, reason, key, instead_of }: Payload): void {
+    const isOther = typeof key === "string" && typeof instead_of === "string";
+    if (isOther)
+      this.#say(
+        `${id}:key`,
+        reason === "provider_not_allowed" ? "no_key" : "other_key",
+        `${instead_of} → ${key}`,
+      );
     if (typeof until === "string" && !Number.isNaN(Date.parse(until))) {
       this.#closeText();
       this.#items.push({ kind: "remark", id, remark: "waits", detail: "", until });
       this.#to.doing = { what: "waits" };
     } else if (typeof pictures_left === "number" && pictures_left > 0)
       this.#say(id, "pictures_left", `${pictures_left}`);
-    else this.#say(id, "retry", textOf(reason).replaceAll("_", " "));
+    else if (!isOther) this.#say(id, "retry", textOf(reason).replaceAll("_", " "));
   }
 
   /** Another task asks the model of this computer. The run says it once, however often it waits, and an agent of it says it in its own row. */

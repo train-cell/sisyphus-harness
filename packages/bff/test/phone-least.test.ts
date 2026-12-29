@@ -229,6 +229,8 @@ describe("the events that a phone follows", () => {
     await status({ phase: "asks", question: "Which one?", choices: ["red"], by: "HIDDEN-by" });
     await status({ phase: "asks_over", answer: "HIDDEN-answer" });
     await status({ phase: "retry", reason: "rate_limit", drop_text: true, rule: "HIDDEN-rule" });
+    // The names of the keys of the person stay at the computer.
+    await status({ phase: "retry", reason: "limit", key: "HIDDEN-key", instead_of: "HIDDEN-old" });
     const until = "2026-12-28T14:30:00.000Z";
     await status({ phase: "retry", reason: "quota", until, pictures_left: 3, said: "HIDDEN-said" });
     const attached = { went: ["went.png"], stayed: ["stayed.txt: closed"], root: "HIDDEN-root" };

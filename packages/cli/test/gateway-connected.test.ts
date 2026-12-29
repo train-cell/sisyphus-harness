@@ -3,11 +3,12 @@
  * the program as a process with a played transport on this computer and the real kernel, and gives it nothing else: a port that the
  * command does not connect shows here as nothing happening.
  */
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { VOICE_FLAGS } from "@harness/gateways";
 import { OPTIONAL_PORTS } from "@harness/gateways/whatsapp";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { say } from "../../gateways/src/whatsapp/words.ts";
 import { type FakeChannel, startFakeChannel } from "../../gateways/test/support/fake-channel.ts";
 import { setWhatsApp } from "../../gateways/test/whatsapp/support.ts";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
@@ -152,16 +153,40 @@ describe("the models of the owner, from the gateway command", () => {
         .toContainEqual(
           expect.stringMatching(/replay-model not measured \((?:just now|\d+ min ago)\)/u),
         );
-      // The model that has just worked was never measured, and it is set up all the same.
-      expect(asked.arrived().map((one) => one.text)).toContainEqual(
-        expect.stringContaining("Models set up: replay/replay-model."),
-      );
-      asked.push(ownerTextFrom("/status"));
-      await expect
-        .poll(() => asked.arrived().map((one) => one.text), { timeout: 30_000 })
-        .toContainEqual(expect.stringContaining("models set up 1,"));
       await gateway.stop();
     } finally {
+      await asked.close();
+    }
+  });
+});
+
+describe("the models that the owner has set up, from the gateway command", () => {
+  it("/models names them as the computer does, and a wrong file is called so", async () => {
+    await setWhatsApp(shop.at.owner, true);
+    await shop.modelSays([says(text("Έγινε."))]);
+    const file = join(shop.at.home, "config", "models.json");
+    const before = readFileSync(file, "utf8");
+    const usual = (JSON.parse(before) as { default: string }).default;
+    const asked = await startFakeChannel();
+    try {
+      const gateway = await startGatewayProcess(shop, {
+        APP_GATEWAY_MODE: "mock",
+        APP_WHATSAPP_MOCK_URL: asked.url,
+        ...NUMBERS,
+      });
+      const heard = () => asked.arrived().map((one) => one.text);
+      asked.push(ownerTextFrom("/models"));
+      await expect
+        .poll(heard, { timeout: 30_000 })
+        .toContainEqual(expect.stringContaining(`${usual} (${say("model_usual", "en")})`));
+      writeFileSync(file, "{ this is no JSON");
+      asked.push(ownerTextFrom("/μοντέλα"));
+      await expect
+        .poll(heard, { timeout: 30_000 })
+        .toContainEqual(expect.stringContaining("δεν διαβάζεται"));
+      await gateway.stop();
+    } finally {
+      writeFileSync(file, before);
       await asked.close();
     }
   });
@@ -648,10 +673,9 @@ const SIX_FUNCTIONS: readonly SixCase[] = [
     words: "Connections",
   },
   {
-    name: "6 · computer status, English: /models says which models are set up, or that none is yet",
-    prepare: noModel,
+    name: "6 · computer status, English: /models says which models are set up, by the name that a task gives",
     input: from("/models"),
-    words: "No model is set up yet.",
+    words: "Models set up: replay/replay-model (",
   },
   {
     name: "4 · alerts, Greek: /εγγραφή subscribes a destination of the owner's file",
@@ -675,10 +699,9 @@ const SIX_FUNCTIONS: readonly SixCase[] = [
     words: "Συνδέσεις",
   },
   {
-    name: "6 · computer status, Greek: /ΜΟΝΤΕΛΑ says that no model is set up yet",
-    prepare: noModel,
+    name: "6 · computer status, Greek: /ΜΟΝΤΕΛΑ says which models are set up",
     input: from("/ΜΟΝΤΕΛΑ"),
-    words: "Δεν έχει ρυθμιστεί ακόμη μοντέλο.",
+    words: "Μοντέλα που έχεις ρυθμίσει: replay/replay-model (",
   },
 ];
 
@@ -732,11 +755,6 @@ async function voiceCase(phone: FakeChannel): Promise<void> {
     default_value: { kind: "switch", value: false },
     proven_benefit: false,
   });
-}
-
-/** A home in which the owner has set up no model yet. */
-async function noModel(): Promise<void> {
-  rmSync(join(shop.at.home, "config/models.json"), { force: true });
 }
 
 /** The owner's file with the destinations that alerts may go to, for at most two days. */

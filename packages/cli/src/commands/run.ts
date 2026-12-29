@@ -84,7 +84,7 @@ import { LimitWaits, limitWaitIn, withLimitWait } from "../work/limit-wait.ts";
 import { spelledOut } from "../work/named.ts";
 import { attendAlone } from "../work/not-begun.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
-import { chooseModel, keyMissing, meet, mustBeUsable } from "../work/provider.ts";
+import { chooseModel, keysNote, meet, mustBeUsable } from "../work/provider.ts";
 import { announced, bytesOf, chooseForRun, routedOf } from "../work/route.ts";
 import { sameModel } from "../work/same-model.ts";
 import { SET_HELP, setIn } from "../work/set-once.ts";
@@ -509,7 +509,7 @@ async function start(invocation: Piped): Promise<ExitCode> {
   // At a terminal the limits stand in the next line, with the rest of what the run may do.
   const atTerminal = io.stderr.isTTY === true;
   output.note(look.quiet(`· ${announced(chosen, atTerminal ? null : caps)}`));
-  const noKey = await keyMissing(chosen.model, system);
+  const noKey = await keysNote(chosen.model, system);
   if (noKey !== null) output.note(look.warn(`· ${noKey}`));
   if (way.plan !== null) note(wayText(way.choice, planner, model.name));
   if (allOff.allOff === true)

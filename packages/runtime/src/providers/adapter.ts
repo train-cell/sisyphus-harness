@@ -14,6 +14,7 @@ import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completio
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { parseStrict } from "@harness/protocol";
 import { RuntimeError } from "../errors.ts";
+import type { ProviderKeys } from "../retry/keys.ts";
 import { ERR_REQUEST_TOO_LARGE } from "../retry/policy.ts";
 import { retryAfterMs, saysFinal } from "../retry/retry-after.ts";
 import { type Tied, withBoundThinking } from "./bound.ts";
@@ -64,6 +65,8 @@ export interface AdapterOptions {
   readonly broker?: CredentialBroker;
   /** Sends the requests itself, with the key. In this product the kernel does (`kernelCarrier`). */
   readonly carrier?: Carrier;
+  /** The names of its keys, when it has several. The carrier adds the one that a request names. */
+  readonly keys?: ProviderKeys;
   /** Hears of each request that this process sends itself (`kernelScale`). */
   readonly onSent?: (sent: SentRequest) => Promise<void>;
   /** Hears once for each request that the first piece of its answer is there. Nobody waits for it, and it never fails (`kernelBegun`). */
@@ -314,7 +317,7 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
         if (paid === null)
           throw new RuntimeError("ERR_NOT_RESERVED", "no budget was taken for this request");
         waiting = paid.chargeId;
-        const response = await send(input, init, paid.chargeId);
+        const response = await send(input, init, paid.chargeId, request.key);
         return bounded(response, maxBytes, () => {
           tooLarge = true;
         });
@@ -398,6 +401,7 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
     local: isLoopback(base.hostname),
     toolCallSignal: parts.toolCallSignal,
     usageDialect: parts.usageDialect,
+    ...(options.keys === undefined ? {} : { keys: options.keys }),
     model: (id) => options.models.find((model) => model.id === id) ?? null,
     listModels,
     stream,

@@ -130,6 +130,10 @@ export const useSettingsWords = wordsOf(
       keyRemove: "Remove the key",
       keyRemoveAbout:
         "The key is removed from this computer. The provider cannot be used until you write a new one.",
+      keyRemoveOne:
+        "The key is removed from this computer. The runs go on with the other keys of this provider.",
+      severalKeys: (provider: string, count: number) =>
+        `${provider} has ${count} keys. The first one that is stored and at no limit is used, in this order. The list is changed in config/models.json.`,
       keyRemoved: "The key is removed",
       keyWritten: "The key is saved",
       noProviders: "No provider is set up yet.",
@@ -1282,6 +1286,10 @@ export const useSettingsWords = wordsOf(
       keyRemove: "Σβήσε το κλειδί",
       keyRemoveAbout:
         "Το κλειδί σβήνεται από αυτόν τον υπολογιστή. Ο πάροχος δεν μπορεί να χρησιμοποιηθεί ώσπου να γράψεις νέο.",
+      keyRemoveOne:
+        "Το κλειδί σβήνεται από αυτόν τον υπολογιστή. Οι εκτελέσεις συνεχίζουν με τα άλλα κλειδιά αυτού του παρόχου.",
+      severalKeys: (provider, count) =>
+        `Ο πάροχος ${provider} έχει ${count} κλειδιά. Χρησιμοποιείται το πρώτο που είναι αποθηκευμένο και δεν έφτασε σε όριο, με αυτή τη σειρά. Η λίστα αλλάζει στο config/models.json.`,
       keyRemoved: "Το κλειδί σβήστηκε",
       keyWritten: "Το κλειδί αποθηκεύτηκε",
       noProviders: "Δεν έχει ρυθμιστεί κανένας πάροχος ακόμη.",

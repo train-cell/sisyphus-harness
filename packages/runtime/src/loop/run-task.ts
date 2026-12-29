@@ -664,8 +664,9 @@ class TaskRun {
         const end = endOf(done, this.#use, spend.costOf(this.#use));
         if (before !== null) await this.#deps.store.settleCharge(before.chargeId, end);
       },
-      onRetry: async (failure, _made, waitMs, untilMs, fewer) => {
-        await this.#journal.retry(turn, failure, waitMs, this.#use, untilMs, fewer?.left);
+      onRetry: async (failure, _made, waitMs, untilMs, fewer, takeover) => {
+        const about = { untilMs, picturesLeft: fewer?.left, takeover };
+        await this.#journal.retry(turn, failure, waitMs, this.#use, about);
         if (fewer !== undefined) await this.#goesOnWith(fewer, given, turn);
       },
       mayWait: (failure, untilMs) => this.#mayWait(failure, untilMs),
@@ -673,8 +674,8 @@ class TaskRun {
         this.#checked = checked;
         this.#runner().begin(turn, message, checked);
       },
-      onFailure: async (failure) => {
-        await this.#journal.refused(turn, failure, this.#wordsOf(failure));
+      onFailure: async (failure, key) => {
+        await this.#journal.refused(turn, failure, this.#wordsOf(failure), key);
         this.#control.end("failed", failure.reason);
       },
       onBroken: (error) => this.#control.broken(error),
