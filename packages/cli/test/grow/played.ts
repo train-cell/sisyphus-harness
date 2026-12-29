@@ -57,11 +57,44 @@ export function writerIn(shop: Workshop, kind: keyof typeof WRITERS, place: stri
   return file;
 }
 
+/** The person asks for the same on the last three mornings, each time in a conversation of its own. A run of today says what a run here may. */
+const MORNINGS = `${HERE}from types import SimpleNamespace
+from harness_protocol.client import KernelClient
+from tests.harness_evolve.grow.grow_support import mornings
+from tests.harness_evolve.observe.evolve_support import Call, Task, Work
+home, told = Path(sys.argv[1]), json.loads(sys.argv[2])
+with KernelClient.connect(home, "system") as system:
+    work = Work(SimpleNamespace(system=system, home=home))
+    for number, ended in enumerate(mornings(zone=told["zone"])):
+        session = told["session"] | {"session_id": f"sess-morning-{number}"}
+        system.call("ledger.session_create", session)
+        task = Task([Call("read")], ended_utc=ended, provider="replay", model="replay-model")
+        work.run(told["goal"], task, talk=session["session_id"], contract=told["contract"])
+`;
+
+export async function mornings(shop: Workshop, goal: string, zone: string): Promise<void> {
+  await shop.modelSays([says(text("Τίποτα σπουδαίο."))]);
+  const today = await shop.cli(["run", goal, "-m", "ask", "--json"]);
+  expect(today.exit, today.err).toBe(0);
+  const { run_id } = today.json() as { run_id: string };
+  const { contract } = await shop.at.system.call("run.get", { run_id });
+  const { project, base_revision, editable_scope, tool_classes, caps, privacy } = contract;
+  const session = {
+    ...{ surface: "tui", mode: "ask", model_profile: "default" },
+    ...{ project_id: project.project_id, repo_root: project.root },
+  };
+  const rights = { project, base_revision, editable_scope, tool_classes, caps, privacy };
+  await python(MORNINGS, [shop.at.home, JSON.stringify({ goal, zone, session, contract: rights })]);
+}
+
 const SMALL = { provider_id: "local", model_id: "small", version: "rev-1" };
 
 export async function measured(shop: Workshop, model: object = SMALL): Promise<void> {
-  const words = ["-c", MEASURE, shop.at.home, JSON.stringify(model)];
-  const program = spawn(PYTHON, words, { cwd: REPO, stdio: "pipe" });
+  await python(MEASURE, [shop.at.home, JSON.stringify(model)]);
+}
+
+async function python(source: string, words: readonly string[]): Promise<void> {
+  const program = spawn(PYTHON, ["-c", source, ...words], { cwd: REPO, stdio: "pipe" });
   let err = "";
   program.stderr.setEncoding("utf8").on("data", (piece: string) => {
     err += piece;
