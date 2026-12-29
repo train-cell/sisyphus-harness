@@ -1,0 +1,9 @@
+{
+  "format": "ready_job/1",
+  "name": { "en": "What changed", "el": "Τι άλλαξε" },
+  "when": { "en": "every day at 8", "el": "κάθε μέρα στις 8" },
+  "goal": {
+    "en": "Read the commits of this project from the last 24 hours with git log and git show. Say in at most ten lines what has changed and why, and name what looks unfinished, with its file. When there is no commit, say only that. Change nothing.",
+    "el": "Διάβασε τα commits αυτού του έργου από τις τελευταίες 24 ώρες με git log και git show. Πες σε το πολύ δέκα γραμμές τι άλλαξε και γιατί, και τι μοιάζει μισό, με το αρχείο του. Αν δεν υπάρχει commit, πες μόνο αυτό. Μην αλλάξεις τίποτα."
+  }
+}

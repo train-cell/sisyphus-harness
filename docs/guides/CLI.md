@@ -149,7 +149,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `jobs stop JOB` | ends a running job. A job that has ended is left as it is |
 | `cron` | the jobs that start by themselves, each with its state and its next moment, and what the harness offers as a job ([CRON.md](CRON.md)) |
 | `cron add WHEN` | makes a job that tells you something at the times that WHEN says, such as "every Monday at 9", or after an event: "when calendar_changed happens" ([CRON.md](CRON.md#when-a-job-runs)), after your yes. With `--channel whatsapp` the words come as a message. Without a channel no message is sent: they stand in `cron history`, in `daemon status` and on the first page of the Studio for a day |
-| `cron task WHEN GOAL` | makes a job that works on a project at the times that WHEN says, such as "every day at 8", after your yes ([CRON.md](CRON.md)) |
+| `cron task WHEN GOAL` | makes a job that works on a project at the times that WHEN says, such as "every day at 8", after your yes ([CRON.md](CRON.md)). `--ready NAME` takes the words of a job that comes with the program ([CRON.md](CRON.md#ready-jobs)) |
 | `cron command WHEN -- COMMAND` | makes a job that runs one command at the times that WHEN says and asks no model, after your yes to the whole line ([CRON.md](CRON.md)) |
 | `cron run JOB` | asks for one run of a job now, when it is free |
 | `cron pause JOB` | stops a job until you resume it |
@@ -392,7 +392,7 @@ Only what you type after a question answers it. What was typed before is thrown 
 
 An approval is for exactly one action: this command, these files, these settings. When anything of it changes, it is asked again.
 
-When the model wants several things in one answer that a yes would say the same about, they are one question (D291): `Allow these 3 once?` with each command, or each change of a file, whole. That is so only for the same program in the same folder, with the same rights, the same time and the same hosts, or for files of one folder, and only when nothing else changes something between them. Everything else is asked by itself. The kernel still keeps an approval for each, so a yes is for exactly these, once each, and one no is for all of them. When a step of the group changes what a later one is about, that one is asked again. `approve` and `deny` answer one at a time and say which ones the run still waits for. With hooks of your own each step is asked at its turn, because a hook looks at it right before it.
+When the model wants several things in one answer that a yes would say the same about, they are one question: `Allow these 3 once?` with each command, or each change of a file, whole. That is so only for the same program in the same folder, with the same rights, the same time and the same hosts, or for files of one folder, and only when nothing else changes something between them. Everything else is asked by itself. The kernel still keeps an approval for each, so a yes is for exactly these, once each, and one no is for all of them. When a step of the group changes what a later one is about, that one is asked again. `approve` and `deny` answer one at a time and say which ones the run still waits for. With hooks of your own each step is asked at its turn, because a hook looks at it right before it.
 
 **Your own rules.** `config/rules.toml` has the form of [the rules of the program](../../defaults/permissions/default.toml): each rule names a
 command or files, says `allow`, `ask` or `deny`, and brings examples, which run each time the file is read. While the file is wrong every

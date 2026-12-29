@@ -1089,6 +1089,9 @@ export const useSettingsWords = wordsOf(
         "The text in force now is kept as the version before, so you can change your mind.",
       backYes: "Yes, go back",
       none: "You have not written a persona. The harness speaks as always.",
+      ready: "Begin with a ready text",
+      readyAbout:
+        "It goes into the field and nowhere else. Change it as you like: nothing is saved before you say so.",
     },
     tools: {
       title: "Tool servers",
@@ -2359,6 +2362,9 @@ export const useSettingsWords = wordsOf(
         "Το κείμενο που ισχύει τώρα κρατιέται ως προηγούμενη έκδοση, για να μπορείς να αλλάξεις γνώμη.",
       backYes: "Ναι, φέρε την πίσω",
       none: "Δεν έχεις γράψει περσόνα. Το harness μιλά όπως πάντα.",
+      ready: "Ξεκίνα από ένα έτοιμο κείμενο",
+      readyAbout:
+        "Μπαίνει μόνο στο πεδίο. Άλλαξέ το όπως θέλεις: δεν αποθηκεύεται τίποτα πριν το πεις εσύ.",
     },
     tools: {
       title: "Διακομιστές εργαλείων",
