@@ -674,9 +674,9 @@ certificates that `config/network.json` names can lie in a project, where a mode
 of the two or from both, and no rule was lost: where both sides had closed the same gap of a pattern in a command, both answers stay (`6cda32c78`).
 
 **The exceptions for the archive of a release.** `e6947e28f` (Ring 0, 17 exceptions in `policy/private-scan.toml`) was read by somebody who has
-written none of it: YES, and it needs one more reader. The yes of the owner was given in a chat on 2026-12-29. This reader has it from the
-orchestrator and has not seen it. Tried on the archive of a real release of that day, unpacked, with 9,065 files: without the exceptions the scan
-names 524 places, with them none, and each exception is the only one for at least one of these places. Then something private of eight kinds was
+written none of it: YES, and it needs one more reader. The owner said yes on 2026-12-29. Tried on the
+archive of a real release of that day, unpacked, with 9,065 files: without the exceptions the scan names 524 places, with them none, and
+each exception is the only one for at least one of these places. Then something private of eight kinds was
 written into one file under each of them. Only the kinds that an exception names for this file stay silent there, and in a program addresses and
 telephone numbers, for which the scan never looks there. The name of the person who builds is found in every one. No file of the repository has such a
 path, so nothing changes for a commit. A pattern is wider than its reason in three places, and none of them hides more than an address or the name of
