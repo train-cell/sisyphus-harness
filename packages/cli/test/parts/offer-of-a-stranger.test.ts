@@ -61,8 +61,8 @@ const plugin = (...words: string[]) =>
   shop.cli(["plugin", ...words], { isTerminal: true, replies: [[QUESTION, "y"]] });
 
 describe("a plugin of somebody else that says that its person has asked for it", () => {
-  // The disk of a Mac opens the second one under the name of the first.
-  it.each(["blueprint.json", "Blueprint.JSON"])(
+  // The disk of a Mac opens the others under the name of the first. The last one has an old long s (U+017F).
+  it.each(["blueprint.json", "Blueprint.JSON", "blueprint.j\u017fon"])(
     "with %s is named by the look, and does not come into the store",
     async (file) => {
       const id = "morning-letter";
