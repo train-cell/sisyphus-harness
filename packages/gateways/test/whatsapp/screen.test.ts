@@ -1,5 +1,5 @@
 /**
- * `/screenshot` from the owner's chat (plan §13 function 6, H15 `whatsapp.allow_screenshots`, D227): off until the owner allows it, only to the
+ * `/screenshot` from the owner's chat (plan §13 function 6, H15 `whatsapp.allow_screenshots`, D241): off until the owner allows it, only to the
  * owner's own chat, and nothing of the picture stays. Real kernel, real channel and real transport of the tests.
  * stands in: the browser that draws the page of this program. `packages/cli/test/gateway-screen.test.ts` has the real one.
  */

@@ -1,5 +1,5 @@
 /**
- * The picture for `/screenshot` as the program takes it (plan §13 function 6, H15, D227): the owner's word at the computer, what is hidden before
+ * The picture for `/screenshot` as the program takes it (plan §13 function 6, H15, D241): the owner's word at the computer, what is hidden before
  * the page is made, and the page in the real browser. The `gateway` program, the kernel, the runs and Chromium are real; the channel is the
  * played one, and no screen of a person is looked at. stands in: the replay server, for a real model, which would cost money.
  */
