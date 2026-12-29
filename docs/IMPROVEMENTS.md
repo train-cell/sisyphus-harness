@@ -87,3 +87,20 @@ Beside that, a task in "asked" reads 10.0 texts from the kernel before its first
 **Verdict: kept, as a switch that is off** (`context.kept_summary`, D350). Everything that was to fall has fallen by more than the noise band, as much as was expected or a little more. The price is small and was foreseen: in a full window the requests are 1.5 % longer. It is a switch because two tests and the guide promise that the task after the shortened one begins with every message, and a round does not change what judges it. Without the switch the counts are those of the baseline. Whether it is to be on from the beginning is for the owner to say.
 
 **Not measured:** whether a model answers better or worse from a summary that has been summarized again. In a session of five tasks the words of all tasks were still there. In a much longer one the oldest words go sooner than before, because an old summary gets a fifth of the room of the new one.
+
+## Round 2: a message is written into the store once
+
+**What is weak.** Before each request the harness keeps the context of that turn, so that a person can go back to it. It names every message by its place in the store. A run knows only the places of its own messages. So before the first request of each task every older message of the conversation is written into the store again, one after the other, although it lies there already. The longer the conversation, the more: in "asked" 1, 11, 13, 31 and 41 texts before the first request of the five tasks.
+
+**The change.** Whoever reads the conversation for the next task hands on the places of its messages. Only a message that has none is written.
+
+**Prediction** (written before the change was built, against edd2e8caa with every switch off).
+
+| | Before | Expected |
+|---|---|---|
+| Asked: texts written before the first request, tasks 1 to 5 | 1, 11, 13, 31, 41 | 1, 2, 3, 2, 2 |
+| Asked: texts written, mean of a task | 19.4 | 2.0 (−90 %) |
+| Asked: all questions to the kernel before the first request, mean | 162.8 | 145 (−11 %) |
+| Tokens and new tokens of all sessions | as in the baseline | no difference |
+
+**Kept if** the texts written fall by at least three quarters, no longer grow with the conversation, no token changes, and the context of the first turn can still be read whole from the store. **Risk:** a place that is not there, or that belongs to another project: then nobody could go back to that turn. **Way back:** `git revert` of the one commit; the record has the same form as before.
