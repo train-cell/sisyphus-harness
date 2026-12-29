@@ -110,6 +110,33 @@ describe("the command of the owner", () => {
     expect(() => readFileSync(ownerFile())).toThrow("ENOENT");
   });
 
+  it("brings nothing back that another terminal has taken away while the question was open", async () => {
+    const place = ownerFile();
+    mkdirSync(dirname(place), { recursive: true, mode: 0o700 });
+    const write = (rules: object) => writeFileSync(place, JSON.stringify(rules), { mode: 0o600 });
+    const meanwhile = (question: string, left: object) => ({
+      ...at,
+      replies: [
+        [
+          question,
+          () => {
+            write(left);
+            return "y";
+          },
+        ] as const,
+      ],
+    });
+    write({ allow_screenshots: true, projects: [shop] });
+    const first = meanwhile("May your phone give work in", { timezone: "Europe/Athens" });
+    expect((await command("add-project", garden, first)).exit).toBe(0);
+    const now = () => JSON.parse(readFileSync(place, "utf8")) as object;
+    expect(now()).toEqual({ timezone: "Europe/Athens", projects: [garden] });
+    const second = meanwhile("Send such pictures when your phone asks", { projects: [shop] });
+    const allowed = await phone.shop.cli(["gateway", "whatsapp", "allow-screenshots"], second);
+    expect(allowed.exit, allowed.screen).toBe(0);
+    expect(now()).toEqual({ projects: [shop], allow_screenshots: true });
+  });
+
   it("keeps the other lines of the owner's file, and shows the projects in the status", async () => {
     mkdirSync(dirname(ownerFile()), { recursive: true, mode: 0o700 });
     writeFileSync(ownerFile(), JSON.stringify({ timezone: "Europe/Athens" }), { mode: 0o600 });
