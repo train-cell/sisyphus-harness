@@ -6,6 +6,7 @@ import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { ALL_OFF } from "../src/settings.ts";
 import { closeKernelWorlds, kernelWorld } from "./support/kernel-world.ts";
 import { read } from "./support/world.ts";
 
@@ -51,6 +52,42 @@ function shown(text: string): { digest: string; at: (words: string) => string } 
     at: (words) => lines.find(([, ...rest]) => rest.join("|").includes(words))?.[0] ?? "",
   };
 }
+
+describe("the index of the code", () => {
+  it(
+    "is made in the call that asks for it, and other work of the person does not wait for it",
+    PATIENCE,
+    async () => {
+      const lines = (file: number) =>
+        Array.from(
+          { length: 120 },
+          (_, at) => `export const f${file}_${at} = (n: number) => n + ${at};`,
+        );
+      const files = Object.fromEntries(
+        Array.from({ length: 2_500 }, (_, at) => [`src/m${at}.ts`, `${lines(at).join("\n")}\n`]),
+      );
+      const { call, begin } = await kernelWorld(
+        files,
+        {},
+        { settings: ALL_OFF, code: { format: "anchored" } },
+      );
+      await begin();
+      const ended: string[] = [];
+      const first = async (name: string, done: ReturnType<typeof call>) => {
+        const outcome = await done;
+        ended.push(name);
+        return outcome;
+      };
+      const [found, said] = await Promise.all([
+        first("index", call("code_search", { text: "f2499_119" })),
+        first("command", call("bash", { command: "echo ναι" })),
+      ]);
+      expect(found.text).toContain("src/m2499.ts");
+      expect(said.text).toContain("ναι");
+      expect(ended).toEqual(["command", "index"]);
+    },
+  );
+});
 
 describe("edits by anchors", () => {
   it(
