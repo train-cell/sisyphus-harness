@@ -225,5 +225,7 @@ The comparison had 888 attempts with the old and the new program, and used 4,986
 - whether a real model would find the cause and write such a repair. The played one knows it
 - in B2 nothing was compared on tasks, because no task of the suites asks for a note. The judge
   said yes, the search was measured, and the person took the files by hand
+- which tasks went wrong in B4: a loss over all open tasks together is proven, and the names of the
+  tasks are not kept
 - what a trial costs with a real model: the tokens are counted, and the prices are made up
 - anything about Linux: all of this ran on macOS
