@@ -280,7 +280,7 @@ The command says it before the question, because a yes is for the rights and pro
 | Kind | How it comes into use |
 | --- | --- |
 | Tool pack | It wins a trial, and then you say yes once more (`evolve approve`). See below |
-| Hook | No trial can show what a hook is worth. It works like one of your own: read it, copy its folder below `hooks` in the app home, and say yes to exactly its text with `hooks approve` ([HOOKS.md](HOOKS.md)) |
+| Hook | No trial can show what a hook is worth. It works like one of your own: read it, copy its folder below `hooks` in the app home, and say yes to exactly its text with `hooks approve` ([hooks](CLI.md#hooks)) |
 | Automation | No trial either. Make a job of your own with the same times (`cron add`) |
 | Gateway, backend, surface, tokenizer, search | A person merges it into the program. The gate only keeps the version |
 

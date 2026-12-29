@@ -3,7 +3,7 @@
 A hub is a folder, and a file in it, `hub.json`, says which plugins it holds. It lies on your computer, or in a git repository at the address that
 somebody has given you. There is no account and no server of ours, and an address is asked only when you say so.
 
-<!-- check: reason ADDRESS, FOLDER and NAME are yours, and the first two lines need the net -->
+<!-- check: help ADDRESS, FOLDER and NAME are yours, and the first two lines need the net -->
 ```sh
 sisyphus plugin get ADDRESS       # asks you, fetches the repository, and shows every plugin of it
 sisyphus plugin get ADDRESS NAME  # the same, and then the question for this one
@@ -105,7 +105,7 @@ yours.
 
 Nothing is ever renewed by itself, and nobody looks for something new by itself: there is no look in the background and none in the night.
 
-<!-- check: reason NAME is yours, and both lines need the net -->
+<!-- check: help NAME is yours, and both lines need the net -->
 ```sh
 sisyphus plugin updates       # asks the address of each plugin in use that came from one
 sisyphus plugin update NAME   # shows what is different, and asks
