@@ -2,12 +2,14 @@
  * What a person reads later about a command that nobody could allow (plan §6.2): once, whole, and with what would have helped. The command
  * line, the kernel and the run are the real ones. stands in: the replay server, for a real model, which would cost money.
  */
+import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { Output } from "../src/output.ts";
 import { EventLines } from "../src/show/events.ts";
 import { plainLook } from "./support/terminal.ts";
-import { bash, Workshop } from "./support/workshop.ts";
+import { bash, Workshop, writes } from "./support/workshop.ts";
 import { told } from "./tui/support/events.ts";
 
 let shop: Workshop;
@@ -35,6 +37,43 @@ it("a command that nobody could allow is told once and whole, and the end says w
   // The line that tells it has the command and the reason. A second one with a code says nothing more, and one mark is enough.
   expect(all).not.toContain("ERR_APPROVAL_DENIED");
   expect(all).not.toContain("· ?");
+});
+
+const RULES = "config/rules.toml";
+const MODE = "--mode accept-edits";
+const WAIT = "--wait-minutes N";
+
+it.each([
+  ["a command in the mode ask", [], bash("touch m1.txt"), [RULES, MODE, WAIT]],
+  ["a file in the mode ask", [], writes("m2.txt", "x\n"), [MODE, WAIT]],
+  ["a push in the mode ask", [], bash("git push origin main"), [WAIT]],
+  ["a command", ["--mode", "accept-edits"], bash("touch m3.txt"), [RULES, WAIT]],
+  ["a push", ["--mode", "accept-edits"], bash("git push origin main"), [WAIT]],
+])("the end names only what would have helped: %s", async (_what, mode, asked, helps) => {
+  await shop.scene([asked, says(text("Έτοιμο."))]);
+  const ran = await shop.cli(["run", "Κάνε το", ...mode, ...NONE]);
+  const end = ran.err.replace(/\s+/gu, " ");
+  expect(end).toContain("one question of this run had no answer");
+  expect([RULES, MODE, WAIT].filter((help) => end.includes(help))).toEqual(helps);
+});
+
+it("what the end says holds: with that mode and such a rule the command needs nobody", async () => {
+  writeFileSync(
+    join(shop.at.home, RULES),
+    'version = 1\npolicy_version = "1.0.0"\n\n[[command]]\nid = "mine"\ndecision = "allow"\nprefix = ["touch", "allowed.txt"]\nreason = "x"\nmatch = ["touch allowed.txt"]\nnot_match = ["touch b"]\n',
+  );
+  const ends: string[] = [];
+  for (const mode of [[], ["--mode", "accept-edits"]]) {
+    await shop.scene([bash("touch allowed.txt"), says(text("Έτοιμο."))]);
+    const ran = await shop.cli(["run", "Φτιάξε το αρχείο", ...mode, ...NONE]);
+    ends.push(`${ran.out}\n${ran.err}`);
+  }
+  rmSync(join(shop.at.home, RULES));
+  expect(
+    ends.map((end) => end.includes("had no answer")),
+    ends.join("\n"),
+  ).toEqual([true, false]);
+  expect(existsSync(shop.inProject("allowed.txt"))).toBe(true);
 });
 
 it("another failure of the same tool keeps its line, also right behind it", async () => {
