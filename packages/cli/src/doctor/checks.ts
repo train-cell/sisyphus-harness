@@ -17,6 +17,7 @@ import { levelsOf } from "../models/levels.ts";
 import { findModel, keysOf, type ModelsFile, readModels } from "../models/settings.ts";
 import { tokensOf } from "../models/tokens.ts";
 import { folderShown } from "../output.ts";
+import { copyKept, missingIs, missingParts, missingWay } from "../parts/missing.ts";
 import { count } from "../show/look.ts";
 import { CODE_FILE, codeFileProblem } from "../work/code-file.ts";
 import { NETWORK_FILE, proxyVariables, readCompany } from "../work/company.ts";
@@ -330,9 +331,21 @@ const CHECKS: readonly Check[] = [
   {
     id: "own_parts",
     name: "Its own parts",
-    look: async ({ kernel }) => {
+    look: async ({ kernel, isReport }) => {
       if (!kernel.hasHome) return ok("own_parts.none", "nothing has changed yet");
-      const { troubles } = await (await kernel.system()).call("kernel.health", {});
+      const system = await kernel.system();
+      const { troubles } = await system.call("kernel.health", {});
+      const missing = await missingParts(system, kernel.appHome);
+      const [gone] = missing;
+      if (gone !== undefined) {
+        const others = missing.length - 1 + troubles.length;
+        const says = `${missingIs(gone, "en")}${others === 0 ? "" : ` (and ${others} more)`}`;
+        const copy = copyKept(gone);
+        if (copy === null) return limited("own_parts.missing", says, missingWay(gone, "en"));
+        return isReport
+          ? limited("own_parts.kept", says, "copy the version that its folder has kept to live")
+          : { ...limited("own_parts.kept", says, copy), isCommand: true };
+      }
       const [first] = troubles;
       if (first === undefined) return ok("own_parts.in_order", "in order");
       const { code, artifact_id, candidate_id, detail } = first;

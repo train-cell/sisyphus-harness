@@ -87,6 +87,7 @@ import {
 import { NotAvailable } from "../errors.ts";
 import { isLoopback } from "../models/settings.ts";
 import type { UsedPart } from "../parts/in-use.ts";
+import { missingInTask, missingParts } from "../parts/missing.ts";
 import { RunParts } from "../parts/run-parts.ts";
 import { SKILLS_FLAG } from "../parts/skill.ts";
 import { grownTools, TOOLPACKS_FLAG } from "../parts/toolpacks.ts";
@@ -330,6 +331,12 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     }),
     close,
   );
+  const hasLearned = options.parts === undefined && options.allOff !== true;
+  if (run.parent_run_id === undefined && hasLearned) {
+    // intentionally ignored: the task does not wait for this, and `doctor` says what cannot be asked
+    const missing = await missingParts(system, appHome).catch(() => []);
+    if (missing.length > 0) note(missingInTask(missing, language ?? "en"));
+  }
   const rows = parts.flags;
   const contextFlags = new ContextFlags(model.info.id, rows);
   const store = opened.add(await KernelRunStore.connect({ appHome, grant }), close);
