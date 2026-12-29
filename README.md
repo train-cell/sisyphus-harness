@@ -241,8 +241,9 @@ These are reached through the command `sisyphus`. Many are off until you switch 
 | Self-improvement | your yes, your no, the history, the way back, what it costs, and a new tool with `grow`. The night begins proposals and trials when you have switched them on, and `.venv/bin/python -m harness_evolve` begins a single one by hand | [EVOLVE](docs/guides/EVOLVE.md), [PROMOTION](docs/guides/PROMOTION.md) |
 | Benchmarks | what this computer can do at once, and what a model can do here | [CLI](docs/guides/CLI.md#what-a-model-may-change-here) |
 
-**Built and tested, and not a part of the command `sisyphus`:** [speech in Greek and English](docs/guides/VOICE.md), which the WhatsApp channel, the phone page and the Studio use through `python -m harness_voice`,
-and [the teaching of a small model by a strong one](docs/guides/DISTILLATION.md). Their guides show how to start them.
+**Speech in Greek and English** ([VOICE](docs/guides/VOICE.md)) is off until you switch it on. Then the terminal hears you with Ctrl-T and reads answers aloud with `/speak`, a task can read a sound file,
+and the WhatsApp channel, the phone page and the Studio use it too.
+**Built and tested, and not a part of the command `sisyphus`:** [the teaching of a small model by a strong one](docs/guides/DISTILLATION.md). Its guide shows how to start it.
 [The desktop app](docs/guides/DESKTOP.md) for macOS puts the Studio in a window of its own. You build it yourself, it is not signed, and no person has
 looked at it on a screen yet.
 

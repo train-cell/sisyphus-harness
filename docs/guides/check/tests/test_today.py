@@ -412,6 +412,9 @@ OLD = {
     rf"`?{BRAND['command']} flags`? does not\s+know them": "flags",
     r"No review\s+begins by itself yet": "daemon start",
     r"no command calls (?:it|the service's list)\b": "cron",
+    # The terminal speaks and hears, and reads a sound file for a task.
+    r"not a part of the command `[^`]+`:\*\* \[speech": "tui",
+    r"όχι μέρος της εντολής `[^`]+`:\*\* η \[φωνή": "tui",
 }
 
 
