@@ -1,6 +1,9 @@
 /** `rollback`: an earlier version of what the harness has learned, over the real kernel and its store (plan H12). */
+import { createHash } from "node:crypto";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
+import { canonicalSha256 } from "@harness/protocol";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { ruleId } from "../src/parts/rules.ts";
 import { Changes, RULE, ruleOf } from "./support/changes.ts";
 import type { Around } from "./support/terminal.ts";
 import { Workshop } from "./support/workshop.ts";
@@ -53,6 +56,38 @@ it("asks first, and goes back to the version before or to a named one", async ()
   expect([first.exit, live()], first.err).toEqual([0, ONE]);
   const end = await run([RULE, "--yes"]);
   expect([end.exit, end.err]).toEqual([2, expect.stringContaining("no version before 1.0.1")]);
+});
+
+/** Two rules whose digests begin with the same six signs, which are enough to name a version. */
+function alike(): readonly [string, string, string] {
+  const seen = new Map<string, string>();
+  for (let at = 0; ; at += 1) {
+    const word = `κανόνας ${at}`;
+    const text = ruleOf(word)["RULE.md"] ?? "";
+    const sha256 = createHash("sha256").update(text).digest("hex");
+    const file = { path: "RULE.md", sha256, bytes: Buffer.byteLength(text), executable: false };
+    const begins = canonicalSha256([file]).slice(0, 6);
+    const other = seen.get(begins);
+    if (other !== undefined) return [other, word, begins];
+    seen.set(begins, word);
+  }
+}
+
+it("takes no version when the beginning of a digest fits two of them, and the whole digest leads to each", async () => {
+  // A part of its own, so that the tests before it change nothing here.
+  const OTHER = ruleId("other-model");
+  const liveOf = () => readFileSync(changes.liveFile(OTHER, "RULE.md"), "utf8");
+  const [one, other, begins] = alike();
+  const older = await changes.taught("lesson-alike-1", OTHER, ruleOf(one));
+  const newer = await changes.taught("lesson-alike-2", OTHER, ruleOf(other));
+  await changes.taught("lesson-alike-3", OTHER, ruleOf("ο τελευταίος"));
+  expect([older.slice(0, 6), newer.slice(0, 6)]).toEqual([begins, begins]);
+  const before = liveOf();
+  const both = await run([OTHER, "--yes", "--to", begins]);
+  expect([both.exit, liveOf()]).toEqual([2, before]);
+  expect(both.err).toContain("Type more of it");
+  const back = await run([OTHER, "--yes", "--to", older]);
+  expect([back.exit, liveOf()], back.err).toEqual([0, ruleOf(one)["RULE.md"]]);
 });
 
 it("refuses what is not there", async () => {

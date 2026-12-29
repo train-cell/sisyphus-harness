@@ -62,8 +62,10 @@ sisyphus memory refuse note-api-port --why "wrong port"
 sisyphus memory forget note-api-port
 ```
 
-`memory` begins with the three switches and says how to turn one on. The notes that wait for your yes come first. A note is named by its ID or by
-the beginning of it. `confirm`, `refuse` and `forget` show the whole note and ask once. Your yes counts for the text that you were shown: when the
+`memory` begins with the three switches and says how to turn one on. The notes that wait for your yes come first. `show` takes the ID of a note
+or the beginning of it. `confirm`, `refuse` and `forget` show the whole note with its whole ID and ask once, so there the beginning is enough, too. With
+`--yes`, or where nobody sits, only the whole ID counts: `forget port` never takes `port-2` away because `port` is gone already. A forgotten note does not
+come back, not even with `rewind`: only a copy of its file that you have made yourself still has it. Your yes counts for the text that you were shown: when the
 file changes while the question stands there, nothing happens and the command ends with 7
 ([source](../../packages/cli/src/exit.ts)). Where nobody sits, nothing happens without `--yes`. In
 the interface the same words begin with `/memory`, and the question stands on the screen. Correcting a note is done on the page, or in its file.

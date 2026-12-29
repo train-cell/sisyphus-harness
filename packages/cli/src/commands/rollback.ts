@@ -88,12 +88,21 @@ async function versionOf(
     throw new UsageError(`--to takes at least ${SHORTEST} signs of a digest (0-9, a-f)`);
   const { artifact_id } = live;
   let at = live;
+  let found: Manifest | undefined;
   for (let step = 0; step < MOST_STEPS; step += 1) {
     const { previous_sha256: sha256 } = at;
     if (sha256 === undefined || sha256 === null) break;
     at = await owner.call("store.get_manifest", { artifact_id, sha256 });
-    if (wanted === undefined || at.sha256.startsWith(wanted)) return at;
+    if (wanted === undefined || at.sha256 === wanted) return at;
+    if (!at.sha256.startsWith(wanted)) continue;
+    // The same version can stand in the chain twice. Another one that begins alike is a second meaning.
+    if (found !== undefined && found.sha256 !== at.sha256)
+      throw new UsageError(
+        `"${wanted}" is the beginning of two versions of ${artifact_id}. Type more of it`,
+      );
+    found = at;
   }
+  if (found !== undefined) return found;
   throw new UsageError(
     wanted === undefined
       ? `${artifact_id} has no version before ${nameOf(live)}`

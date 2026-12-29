@@ -147,6 +147,40 @@ describe("memory", () => {
     expect(await standingOf("note-gone")).toBeUndefined();
   });
 
+  it("takes no other note away when the same command comes once more: without a question only a whole name counts", async () => {
+    note("10_episodic/never.md", "note-never", "Ποτέ", "Ποτέ push την Παρασκευή.");
+    note("10_episodic/never2.md", "note-never2", "Δευτέρα", "Η έκδοση βγαίνει τη Δευτέρα.");
+    const first = await memory("forget", "note-never", "--yes");
+    expect(first.exit, first.err).toBe(0);
+    expect(first.out).toContain("does not come back");
+    for (const around of [{}, { isTerminal: true }]) {
+      const again = await shop.cli(["memory", "forget", "note-never", "--yes"], around);
+      expect(again.exit).toBe(2);
+      expect(`${again.err}${again.screen}`).toContain("note-never2");
+      expect(existsSync(placeOf("10_episodic/never2.md"))).toBe(true);
+    }
+    const script = await memory("forget", "note-never");
+    expect(script.exit).toBe(2);
+    expect(await standingOf("note-never2")).toBe("counts");
+  });
+
+  it("takes the beginning of a name for no yes and no no without a question, and shows the whole one before it asks", async () => {
+    note("20_semantic/long.md", "note-longer", "Μακρύ όνομα", "Το όνομα είναι μακρύ.");
+    for (const verb of ["confirm", "refuse"]) {
+      const bare = await memory(verb, "note-long", "--yes");
+      expect(bare.exit).toBe(2);
+      expect(bare.err).toContain("note-longer");
+      expect(await standingOf("note-longer")).toBe("waits");
+    }
+    const asked = await shop.cli(["memory", "forget", "note-long"], {
+      isTerminal: true,
+      replies: [["Forget it", "y"]],
+    });
+    expect(asked.exit, asked.err).toBe(0);
+    expect(asked.screen.slice(0, asked.screen.indexOf("Forget it"))).toContain("note-longer");
+    expect(existsSync(placeOf("20_semantic/long.md"))).toBe(false);
+  });
+
   it("counts a yes for the text that was shown, and not for one that came into the file meanwhile", async () => {
     for (const [verb, question] of [
       ["confirm", "count from now on"],
@@ -206,8 +240,8 @@ describe("/memory in the terminal", () => {
     await again;
     expect(await standingOf("note-desk")).toBe("counts");
 
-    const forgetting = one.desk.submit("/memory forget note-desk");
-    await one.asks();
+    const forgetting = one.desk.submit("/memory forget note-des");
+    expect(await one.asks()).toContain("note-desk");
     one.answers(true);
     await forgetting;
     expect(existsSync(placeOf("20_semantic/desk.md"))).toBe(false);

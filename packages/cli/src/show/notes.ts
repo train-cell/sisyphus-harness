@@ -35,6 +35,7 @@ const EN = {
   unread: (n: number) => `! ${count(n, "file")} could not be read:`,
   nothing: (words: string) => `No note that a run may find has the words "${words}".`,
   names: {
+    id: "name",
     file: "file",
     kind: "kind",
     standing: "stands",
@@ -51,7 +52,7 @@ const EN = {
   done: {
     confirm: (title: string) => `${title}: it counts now`,
     refuse: (title: string) => `${title}: refused. The file stays, and no answer uses it`,
-    forget: (title: string) => `${title}: forgotten`,
+    forget: (title: string) => `${title}: forgotten. It does not come back`,
   },
   unchanged: "nothing was changed",
   addYes: "nobody is here to answer, so nothing was changed. --yes says yes to what stands above",
@@ -85,6 +86,7 @@ const EL: typeof EN = {
   nothing: (words) =>
     `Καμία σημείωση που μπορεί να βρει μια εργασία δεν έχει τις λέξεις «${words}».`,
   names: {
+    id: "όνομα",
     file: "αρχείο",
     kind: "είδος",
     standing: "κατάσταση",
@@ -102,7 +104,7 @@ const EL: typeof EN = {
     confirm: (title) => `${title}: ισχύει τώρα`,
     refuse: (title) =>
       `${title}: δεν έγινε δεκτή. Το αρχείο μένει, και καμία απάντηση δεν τη χρησιμοποιεί`,
-    forget: (title) => `${title}: ξεχάστηκε`,
+    forget: (title) => `${title}: ξεχάστηκε, και δεν γυρίζει πίσω`,
   },
   unchanged: "δεν άλλαξε τίποτα",
   addYes:
@@ -177,6 +179,7 @@ export function notesText(
 
 /** What is known of a note beside its text. */
 export const noteFacts = (note: SeenNote, words: NoteWords): (readonly [string, string])[] => [
+  [words.names.id, oneLine(note.note_id, 200)],
   [words.names.file, oneLine(note.rel_path, 1_000)],
   [words.names.kind, words.layers[note.layer] ?? note.layer],
   [words.names.standing, words.standing[note.standing].replace(/^[?\- ] /, "")],

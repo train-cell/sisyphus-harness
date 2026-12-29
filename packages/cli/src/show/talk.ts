@@ -7,7 +7,7 @@ import type { ContractTypes, KernelClient, RunSummary } from "@harness/protocol"
 import { ASIDE, SessionTrees } from "@harness/runtime";
 import { UsageError } from "../errors.ts";
 import type { Language } from "../history/language.ts";
-import { findRun, isNoTask } from "../runs.ts";
+import { findRun, isNoTask, meantBy } from "../runs.ts";
 import { fit, type Look, localTime } from "./look.ts";
 import { receiptText } from "./receipt.ts";
 import { oddSignInLines } from "./signs.ts";
@@ -57,10 +57,10 @@ export async function sessionNamed(system: KernelClient, typed: string): Promise
   }
   const all = await system.call("ledger.session_list", { limit: MOST_LISTED });
   const sessions = all.sessions.filter(({ session_id }) => !session_id.startsWith(ASIDE));
-  const like = sessions.filter(({ session_id }) => session_id.startsWith(typed));
+  const like = meantBy(sessions, typed);
   const [only, second] = like;
   if (only === undefined) throw new UsageError(`there is no conversation "${typed}"`);
-  if (second !== undefined && only.session_id !== typed)
+  if (second !== undefined)
     throw new UsageError(
       `"${typed}" is the beginning of ${like.length} conversations. Type more of it`,
     );
