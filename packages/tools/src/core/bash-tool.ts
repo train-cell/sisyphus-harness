@@ -11,6 +11,7 @@ import {
   type KernelAccess,
   wholeBlob,
 } from "../kernel/access.ts";
+import { lacksNetwork, NO_NETWORK } from "../run/network.ts";
 import { readable } from "../run/printed.ts";
 import { firstBytes, lastBytes, wholePiece } from "../text.ts";
 import type { ActionRequest, Outcome, Tool } from "../tool.ts";
@@ -187,7 +188,7 @@ async function throughJob(
     outputBytes: total,
     ...(handle === null ? {} : { handle: `evidence://${handle}` }),
   };
-  return { ...verdict(ended), text: withPrinted(headline(ended), printed), facts };
+  return { ...answered(ended, printed), facts };
 }
 
 /** The kernel runs only so many jobs at once, for all projects together. */
@@ -196,6 +197,21 @@ const isFull = (error: unknown): boolean =>
 
 const withPrinted = (head: string, printed: string): string =>
   printed === "" ? head : `${head}\n${printed}`;
+
+/** For the model, which cannot open a terminal. The person reads `NO_NETWORK`. */
+const TO_MODEL =
+  "[a command has no network here, also after a yes. What needs one is for the user, in their own terminal]";
+
+/** How the command ended and what it printed. When it failed because it had no network, both the model and the person hear that no yes gives it one. */
+function answered(
+  end: Parameters<typeof headline>[0],
+  printed: string,
+): Pick<Outcome, "ok" | "code" | "effect" | "text" | "tellsPerson"> {
+  const how = verdict(end);
+  const isLost = !how.ok && lacksNetwork(printed);
+  const text = withPrinted(headline(end), isLost ? `${printed}\n${TO_MODEL}` : printed);
+  return { ...how, text, ...(isLost ? { tellsPerson: NO_NETWORK } : {}) };
+}
 
 /** What a job has printed, whole or its beginning and its end. A short output is one piece in the store, as that of a command is. */
 async function printedBy(
@@ -291,10 +307,9 @@ async function forModel(
   const forOut = Math.floor(room - forErrors);
   const out = await shown(stdout, forOut);
   const errors = await shown(stderr, Math.floor(forErrors));
-  const parts = [headline(end), ...(out === "" ? [] : [out])];
-  if (errors !== "") parts.push("[stderr]", errors);
+  const parts = [...(out === "" ? [] : [out]), ...(errors === "" ? [] : ["[stderr]", errors])];
   const isCut = stdout.bytes > forOut || stderr.bytes > forErrors;
-  return { ...verdict(end), text: parts.join("\n"), facts: factsOf(end, isCut) };
+  return { ...answered(end, parts.join("\n")), facts: factsOf(end, isCut) };
 }
 
 async function forScript(kernel: KernelAccess, end: CommandEnd): Promise<Outcome> {

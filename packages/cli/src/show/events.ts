@@ -11,6 +11,7 @@ import { formText } from "./form.ts";
 import { jobLine } from "./job.ts";
 import { duration, fit, hung, type Look } from "./look.ts";
 import { nearIn, nearText } from "./near.ts";
+import { whyIn } from "./network.ts";
 import { checkLine } from "./receipt.ts";
 import { reviewLine } from "./reviewed.ts";
 import { exact } from "./spoken.ts";
@@ -91,7 +92,7 @@ export class EventLines {
         }
         const [tool, code] = [textOf(payload.tool), textOf(payload.code) || "failed"];
         // Only when the person is the one who can change it, so it is read to its end.
-        const why = oneLine(textOf(payload.why), 500);
+        const why = oneLine(whyIn(textOf(payload.why), this.#look.language), 500);
         if (why !== "") return bad(hung(`✗ ${tool}: ${why} (${code})`, width));
         return bad(fit(`✗ ${tool}: ${code}`, width));
       }

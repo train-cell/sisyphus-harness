@@ -20,6 +20,8 @@ Finished parts, each with its proof in [docs/EVIDENCE-LEDGER.md](docs/EVIDENCE-L
 - **Changing itself:** observer, proposed changes, the gate that judges them, use in steps with an automatic way
   back, rights of a model by its measured ability, and a brake; a search for better switches, a radar for news,
   an account of what a change costs and saves, a pilot that plays the whole way, and an archive for plugins that nobody uses.
+- **No network, and it says so:** a question about a command that lives from the network, such as `npm install` or `git push`, says before the answer that
+  it has none, also after a yes. A command that failed for it is followed by one line with the reason.
 - **Plugins:** a kit with eight templates and a check that runs a plugin behind two walls.
 - **Studio:** the whole local API with a stream that goes on after a cut, panes for runs, files, a terminal and a preview, the history of
   every run with its turns, its steps in time and what it used, and pages for notes, models, limits, privacy, logs and the other settings.

@@ -48,7 +48,7 @@ long the others have had it.
   type](https://antigravity.google/docs/ide/tab/). Here an editor has to speak the [Agent Client Protocol](guides/ACP.md).
 - **Their commands can reach the network.** In [Codex](https://learn.chatgpt.com/docs/agent-approvals-security.md) you can switch it on, and [Claude
   Code](https://code.claude.com/docs/en/sandboxing.md) can ask you for each place. Here a command of a run has none on this computer, also after your yes. So
-  `npm install`, `git pull` and `git push` are for a terminal of your own. That is on purpose, but neither the question nor the failure says so yet.
+  `npm install`, `git pull` and `git push` are for a terminal of your own. That is on purpose, and both the question and the failed command say so.
 - **They use a browser and a screen.** Claude Code works in [your own Chrome](https://code.claude.com/docs/en/chrome.md), where you are signed in, and [on the
   screen of a Mac](https://code.claude.com/docs/en/computer-use.md). Hermes [clicks and types](https://hermesagent.com/docs/user-guide/features/browser) in a
   browser. In the app of Antigravity you [watch it click](https://antigravity.google/docs/browser/), and take over where you have to sign in. The browser here
@@ -192,6 +192,8 @@ Nothing in this list is against a rule of this project. It is not built.
 
 - **Bedrock, Vertex and Foundry**, acting on a page in the browser, and the newest revision of MCP: all of them stand above.
 - **One more try after the automatic review has said no.** Codex has [`/approve`](https://learn.chatgpt.com/docs/developer-commands.md) for that.
+- **A stop from the phone.** Its page reads, answers, writes and speaks, and has no way to end a run. That is for the terminal and for the page of this
+  computer.
 - **An image for Docker** with the program in it. Hermes [has one](https://hermesagent.com/docs/user-guide/docker).
 - **Video as something to read.** OpenCode [reads it](https://github.com/anomalyco/opencode/releases/tag/v2.4.6) with the models of Google.
 - **Small things that Antigravity has:** [changing a command](https://antigravity.google/docs/cli/reference/) before you say yes to it, input for a [command

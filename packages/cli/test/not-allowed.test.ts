@@ -6,6 +6,7 @@ import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { NO_NETWORK } from "../../tools/src/index.ts";
 import { Output } from "../src/output.ts";
 import { EventLines } from "../src/show/events.ts";
 import { plainLook } from "./support/terminal.ts";
@@ -97,6 +98,21 @@ it("only the call that was told goes without a line of its own: one beside it th
   expect(result("bash", "ERR_APPROVAL_DENIED")).toBeNull();
   // Nobody has told this one: here a person has said no.
   expect(result("bash", "ERR_APPROVAL_DENIED")).toBe("✗ bash: ERR_APPROVAL_DENIED");
+});
+
+it("a command that failed without a network says so in one line, in the language of the person", () => {
+  const { stdout, stderr } = process;
+  const event = told();
+  const failed = { tool: "bash", ok: false, code: "ERR_EXIT_CODE", why: NO_NETWORK };
+  const inWords = (language: "en" | "el") =>
+    new EventLines(new Output("human", stdout, stderr), {
+      ...plainLook(),
+      ...{ width: 200, language },
+    }).lineOf(event("tool_result", failed));
+  expect(inWords("en")).toBe(`✗ bash: ${NO_NETWORK} (ERR_EXIT_CODE)`);
+  expect(inWords("el")).toBe(
+    "✗ bash: εδώ μια εντολή δεν έχει δίκτυο, ούτε μετά από ναι. Γράψε την στο δικό σου τερματικό (ERR_EXIT_CODE)",
+  );
 });
 
 it("whoever follows the run from another terminal reads it there", async () => {

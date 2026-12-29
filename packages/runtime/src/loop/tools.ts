@@ -323,7 +323,9 @@ export class ToolRunner {
       index: job.index,
       ok: outcome.ok,
       ...(outcome.ok ? {} : { code }),
-      ...(outcome.ok || outcome.tellsPerson !== true ? {} : { why: inOneLine(whole) }),
+      ...(outcome.ok || outcome.tellsPerson === undefined
+        ? {}
+        : { why: inOneLine(outcome.tellsPerson === true ? whole : outcome.tellsPerson) }),
       ...(output === undefined ? {} : { output }),
       callKey: outcome === HELD ? "" : key,
       ...(failed === null ? {} : { failureKey: failed }),

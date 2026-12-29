@@ -11,13 +11,14 @@ import { phoneIn, TRUSTING } from "./support/phone.ts";
 import { Stage, type Web } from "./support/stage.ts";
 
 const IN_ENGLISH = /Change in "|Run in "/;
+const NO_NETWORK = "ούτε μετά από ναι";
 let stage: Stage;
 let web: Web;
 test.beforeAll(async () => {
   stage = await Stage.open();
   await stage.shop.scene([
     writes("νέο.txt", "ένα\nδύο\n"),
-    bash("date -u", "c2"),
+    bash("npm install", "c2"),
     says(text("Έγινε.")),
   ]);
   web = await stage.web();
@@ -47,8 +48,10 @@ test("a change of a file and a command are asked about in Greek on every page, a
   await expect(main).toContainText(/Απομένουν.*tokens · χωρίς τιμή · /);
   await expect(main).toContainText('Αλλαγή στο "έργο 1" με write: "νέο.txt" (νέο, +2)');
   expect(await answers()).toBe(0);
-  await expect(main).toContainText('Εκτέλεση στο "έργο 1": shell: date -u');
-  expect(await answers()).toBe(0);
+  await expect(main).toContainText('Εκτέλεση στο "έργο 1": shell: npm install');
+  // Whoever reads it before the yes does not look for the mistake in the project afterwards.
+  await expect(main).toContainText(NO_NETWORK);
+  expect((await stage.shop.cli(["deny", await stage.shop.questionCode()])).exit).toBe(0);
   await expect(main).toContainText("Έγινε.");
   await expect(main).toContainText('Αλλαγή στο "έργο 1" με write: "νέο.txt" (νέο, +2)');
   await expect(main).not.toContainText(IN_ENGLISH);
@@ -61,7 +64,7 @@ test.describe("on a phone", () => {
   test("the same command is asked about in Greek, on its card and when it is looked at", async ({
     context,
   }) => {
-    await stage.shop.modelSays([bash("date -u", "c3"), says(text("Έγινε."))]);
+    await stage.shop.modelSays([bash("npm ci", "c3"), says(text("Έγινε."))]);
     const inside = await pageInside(stage.shop, { page: await readPage(PAGE_FOLDER) });
     try {
       const phone = await phoneIn(context, inside.server, "Κινητό", true);
@@ -69,12 +72,13 @@ test.describe("on a phone", () => {
       // A phone answers what is asked after it was allowed to, so it is there first.
       await stage.begins("Πες την ώρα", "--wait-minutes", "10");
       await phone.getByRole("button", { name: "Εγκρίσεις" }).click();
-      const card = phone.locator(".card").filter({ hasText: "date -u" });
-      await expect(card).toContainText('Εκτέλεση στο "έργο 1": shell: date -u');
+      const card = phone.locator(".card").filter({ hasText: "npm ci" });
+      await expect(card).toContainText('Εκτέλεση στο "έργο 1": shell: npm ci');
       await card.getByRole("button").first().click();
       await expect(phone.locator("#detail-title")).toHaveText(
-        'Εκτέλεση στο "έργο 1": shell: date -u',
+        'Εκτέλεση στο "έργο 1": shell: npm ci',
       );
+      await expect(phone.locator("dl")).toContainText(NO_NETWORK);
       await expect(phone.locator("body")).not.toContainText(IN_ENGLISH);
     } finally {
       await inside.close();

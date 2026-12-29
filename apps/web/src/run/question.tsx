@@ -106,6 +106,7 @@ function Asked(props: AskedProps) {
     isTooOld || group.some(({ step: { at } }) => at === "sending" || at === "uncertain");
   const isForFiles = question.files !== undefined;
   const isRead = question.scopes[0] === "fs_read";
+  const network = questions.find((one) => one.network !== undefined)?.network;
   // Nobody says yes to lines that have not come yet. A no needs none of them.
   const [read, setRead] = useState<ReadonlySet<string>>(new Set());
   const onRead = useCallback((one: string) => setRead((before) => new Set(before).add(one)), []);
@@ -144,6 +145,9 @@ function Asked(props: AskedProps) {
         <Fact name={words.question.may}>
           {question.scopes.map((one) => words.scopes[one] ?? exposedName(one)).join(", ")}
         </Fact>
+        {network !== undefined && (
+          <Fact name={words.question.network}>{words.question.noNetwork[network]}</Fact>
+        )}
         {openedOf(question).length > 0 && (
           <Fact name={words.question.with}>
             <span className="font-mono text-sm">

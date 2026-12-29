@@ -83,8 +83,11 @@ export interface ToolOutcome {
   readonly effect?: "done" | "none" | "unknown";
   /** The command has not ended: it goes on as a job, and nobody has seen what it changes from here on. */
   readonly goesOn?: boolean;
-  /** Of a failure: only the person can change what stands in its way, so its text is for them too, and not for the model alone. */
-  readonly tellsPerson?: true;
+  /**
+   * Of a failure: only the person can change what stands in its way, so its text is for them too, and not for the model alone. Words of its own are
+   * for them in the place of the text.
+   */
+  readonly tellsPerson?: true | string;
   readonly facts?: WorkFacts;
   /** What the model sees beside the text, when it is a model that sees. The loop keeps them. */
   readonly pictures?: readonly ShownPicture[];

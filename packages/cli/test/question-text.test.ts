@@ -75,6 +75,22 @@ describe("the text of a question", () => {
     },
   );
 
+  it("says before the answer that a command which lives from the network has none, and says nothing of it to any other", async () => {
+    const install = { command: { shell: "cd web && npm install" } };
+    expect(await line(install, "network")).toBe(
+      "none, also after a yes. Type the command in your own terminal",
+    );
+    // Whether `origin` is a folder of this computer stands in no command.
+    const push = { command: { shell: "git push origin main" } };
+    expect(await line(push, "network")).toBe(
+      "none, also after a yes: a server on the internet cannot be reached. For one, type the command in your own terminal",
+    );
+    const inGreek = questionText(await question(install), { ...look, language: "el" });
+    expect(inGreek).toMatch(/^δίκτυο +κανένα, ούτε μετά από ναι\. Γράψε την εντολή στο δικό σου τερματικό$/mu);
+    for (const shell of ["rm -f *.txt", "npm test", "git push ../bare.git main"])
+      expect(await line({ command: { shell } }, "network"), shell).toBeUndefined();
+  });
+
   it("writes out what nobody would see, in the command and in the folder", async () => {
     const request = {
       command: { shell: "git push ma\u200din\u3164\u00a0--force" },
