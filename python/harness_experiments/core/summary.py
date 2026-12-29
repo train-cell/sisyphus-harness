@@ -8,13 +8,12 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Final
 
-from harness_experiments.core.cases import Case, Cases
+from harness_experiments.core.cases import B3, Case, Cases
 from harness_experiments.core.quality import LANGUAGES
 from harness_experiments.pilot.person import Json
 from harness_experiments.pilot.stories import Story
 from harness_experiments.pilot.summary import AFTER, SAID_YES, STAGED, of_story
 
-B3: Final = "b3"
 # The files of a whole bundle (docs/guides/CORE-CHANGES.md).
 BUNDLE: Final = ("REPORT.md", "REVERT.md", "bundle.json", "change.patch", "evidence")
 
@@ -47,6 +46,7 @@ def of_repair(case: Case, end: Json, folder: Path) -> Json:
         "bundle": bundle,
         "patch": _text(_for_the_person(folder) / "change.patch"),
         "merged": _step(steps, "merge"),
+        "held_back": _step(steps, "held-back"),
         "early": early["code"],
     }
     # Before anybody has judged and tried a change there is no folder of it.
@@ -77,6 +77,8 @@ def of_repair(case: Case, end: Json, folder: Path) -> Json:
         is_right &= bundle == list(BUNDLE) if is_accepted else bundle is None
         is_right &= found[SAID_YES] is (True if is_accepted else None)
         is_right &= not is_accepted or _is_heard(end.get(AFTER) or [], case)
+        # What the mistake took away with it, the program can do as before, by our own tests.
+        is_right &= not (is_accepted and case.held) or bool((found["held_back"] or {}).get("ok"))
         found["ok"] = is_right and _works_again(found["talks"], is_accepted)
     return found
 
