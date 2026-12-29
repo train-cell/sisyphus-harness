@@ -203,6 +203,7 @@ export function runContext(options: RunContextOptions): RunContext {
     : null;
 
   const door: ContextDoor = async ({ turn, messages: given, signal }) => {
+    counter.nextRequest();
     // The prompt stands in front of the conversation and is no part of it: nothing shortens or changes it.
     const prompt = given.filter(({ role }) => role === "system");
     const messages = given.filter(({ role }) => role !== "system") as readonly ContextMessage[];

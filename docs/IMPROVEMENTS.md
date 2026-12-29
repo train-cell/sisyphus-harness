@@ -149,3 +149,19 @@ The one text that is left is the new task. In a full window it is 1 or 2 texts, 
 | Tokens and new tokens of all sessions | as in the baseline | no difference |
 
 **Kept if** all questions before the first request fall by at least 15 %, no token changes, and a tokenizer that is found during a run still counts from the next request on. **Risk:** a counter that remembers "none" for too long, so that a model is counted by the estimate although its tokenizer is there. Whoever counts outside of a request asks each time, as before. **Way back:** `git revert` of the one commit.
+
+**Result** (mean of two counts of the finished change, every switch off).
+
+| | Before | Expected | Measured |
+|---|---|---|---|
+| Asked: "is a tokenizer there?" before the first request, mean of a task | 32.8 | 1 (−97 %) | 1.0 (**−97 %**) |
+| The same in a further turn | 4 | 1 (−75 %) | 1.0 (**−75 %**) |
+| Asked: all questions to the kernel before the first request, mean | 145.2 | 113.4 (−22 %) | 113.2 (**−22 %**) |
+| All questions to the kernel in a further turn | 36.1 | 33.2 (−8 %) | 33.0 (**−9 %**) |
+| Tokens: asked, full English, full Greek | 229,555, 136,512, 95,923 | no difference | 229,565, 136,472, 95,911 (at most 0.1 %) |
+
+**The risk, looked at.** A test finds a tokenizer between two texts of one request: the rest of that request is still counted in the old way, and the next request with the new tokenizer. Another one counts the questions of a real run and wants exactly one for each request, so it also turns red when somebody asks less often. Whoever counts outside of a request, such as the persona and the files that a person attaches, asks each time as before.
+
+**Verdict: kept** (D352). Together with round 2 a task in "asked" begins after 113.2 questions to the kernel instead of 162.8, which is 30 % fewer.
+
+**Not measured:** how much time that saves, and a model whose tokenizer is on this computer. There the question was already asked only once in a run.

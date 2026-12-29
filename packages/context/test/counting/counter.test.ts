@@ -124,6 +124,42 @@ describe("a count", () => {
     expect(await id()).toMatch(/^tok-/);
   });
 
+  it("asks once for all texts of a request whether a tokenizer is there, and finds a new one for the next request", async () => {
+    const asked: string[] = [];
+    // watches: what is asked of the real kernel, which answers every question itself.
+    const listening: Pick<KernelClient, "call"> = {
+      call(method, params, options) {
+        asked.push(method);
+        return system.call(method, params, options);
+      },
+    };
+    const looks = () => asked.splice(0).filter((method) => method === "tokenizer.list_profiles");
+    const counter = new KernelCounter(listening, "meanwhile");
+    const id = async () => {
+      const counted = await counter.count("meanwhile");
+      return counted.available ? counted.count.profile_id : counted.reason;
+    };
+    counter.nextRequest();
+    const first = [await id(), await id(), await id(), await counter.profile()];
+    expect(looks()).toHaveLength(1);
+    writeTokenizer(models, "meanwhile", ["meanwhile"]);
+    await system.call("tokenizer.discover_local", { root: models });
+    // All texts of one request are counted in one way.
+    expect([...first, await id()]).toEqual([
+      ...["estimate-without-tokenizer", "estimate-without-tokenizer", "estimate-without-tokenizer"],
+      ...[null, "estimate-without-tokenizer"],
+    ]);
+    expect(looks()).toHaveLength(0);
+    counter.nextRequest();
+    expect(await id()).toMatch(/^tok-/);
+    expect(await id()).toMatch(/^tok-/);
+    expect(looks()).toHaveLength(1);
+    // A tokenizer that was found is not looked for again.
+    counter.nextRequest();
+    await id();
+    expect(looks()).toHaveLength(0);
+  });
+
   it("is openly not available when nobody can count", async () => {
     // Another kernel, which ends as in a crash.
     const own = await makeHome();
