@@ -1,0 +1,86 @@
+/**
+ * Words of the person that are not UTF-8, such as an older Greek text or one of Windows (H12). They came through as question marks, and a task began with words
+ * that nobody has written. Each way in refuses them now and says how to make them readable. The program is the real one.
+ */
+import { spawnSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { lettersIn } from "../src/io.ts";
+import { Workshop } from "./support/workshop.ts";
+
+/** «καλημέρα» as a Greek computer has written it before UTF-8. */
+const OLDER = Buffer.from([0xea, 0xe1, 0xeb, 0xe7, 0xec, 0xdd, 0xf1, 0xe1]);
+let shop: Workshop;
+beforeAll(async () => {
+  shop = await Workshop.open();
+});
+afterEach(closeReplays);
+afterAll(() => shop.close());
+
+const inOne = (all: string) => all.replace(/\s+/g, " ");
+
+describe("words that are not UTF-8", () => {
+  it("are no goal and no message through a pipe: the reason and the way are said, and nothing is begun", async () => {
+    const model = await shop.scene([says(text("Ναι."))]);
+    for (const words of [
+      ["run", "-"],
+      ["run", "Διόρθωσε αυτό", "-"],
+      ["tell", "last", "-"],
+    ]) {
+      const said = await shop.cli(words, { input: OLDER });
+      expect(said.exit, said.err).toBe(2);
+      expect(inOne(said.err)).toContain("what came through the pipe is not written in UTF-8");
+      expect(inOne(said.err)).toContain("iconv -f ISO-8859-7 -t UTF-8");
+    }
+    expect(model.player.requests).toEqual([]);
+    expect((await shop.at.system.call("run.list", { limit: 5 })).runs).toEqual([]);
+  });
+
+  it("are no list of tasks and no form of an answer", async () => {
+    const model = await shop.scene([says(text("Ναι."))]);
+    writeFileSync(shop.inProject("tasks.txt"), OLDER);
+    writeFileSync(
+      shop.inProject("form.json"),
+      Buffer.concat([Buffer.from('{"type":"object","title":"'), OLDER, Buffer.from('"}')]),
+    );
+    const batch = await shop.cli(["run", "--batch", "tasks.txt"]);
+    expect([batch.exit, inOne(batch.err)]).toEqual([
+      2,
+      expect.stringContaining("the file of --batch is not written in UTF-8"),
+    ]);
+    const form = await shop.cli(["run", "--schema", "form.json", "Πες κάτι"]);
+    expect([form.exit, inOne(form.err)]).toEqual([
+      2,
+      expect.stringContaining("the file of --schema, form.json, is not written in UTF-8"),
+    ]);
+    expect(model.player.requests).toEqual([]);
+  });
+
+  it("in a file that a task names are told to the person and to the model with the way out", async () => {
+    const model = await shop.scene([says(text("Ναι."))]);
+    writeFileSync(shop.inProject("old.txt"), OLDER);
+    const said = await shop.cli(["run", "Δες το @old.txt"]);
+    expect(said.exit, said.err).toBe(0);
+    expect(inOne(said.err)).toContain("this file is no text in UTF-8");
+    expect(inOne(said.err)).toContain("iconv -f ISO-8859-7 -t UTF-8");
+    expect(JSON.stringify(model.player.requests)).toContain("this file is no text in UTF-8");
+  });
+
+  it("can be read after the command that is named, also those of Windows with a mark", () => {
+    const why = (bytes: Buffer): string => {
+      try {
+        return lettersIn(bytes, "it");
+      } catch (error) {
+        return (error as Error).message;
+      }
+    };
+    const wide = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("καλημέρα", "utf16le")]);
+    for (const bytes of [OLDER, wide]) {
+      const [, from = ""] = /iconv -f (\S+) -t UTF-8/u.exec(why(bytes)) ?? [];
+      const { stdout } = spawnSync("iconv", ["-f", from, "-t", "UTF-8"], { input: bytes });
+      expect(why(stdout).replace("\ufeff", "")).toBe("καλημέρα");
+    }
+    expect(why(Buffer.from("καλημέρα 🦉"))).toBe("καλημέρα 🦉");
+  });
+});

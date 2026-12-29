@@ -1,8 +1,9 @@
 /** What a command has from the system around it. Tests give their own. */
+import { isUtf8 } from "node:buffer";
 import { fstatSync } from "node:fs";
 import type { Readable, Writable } from "node:stream";
 import type { Parent } from "./daemon/wake-message.ts";
-import { Interrupted } from "./errors.ts";
+import { Interrupted, UsageError } from "./errors.ts";
 
 export interface Io {
   readonly stdin: Readable & { readonly isTTY?: boolean };
@@ -35,6 +36,19 @@ export async function readAll(io: Io, limitBytes: number): Promise<Buffer | null
   } finally {
     io.interrupted.removeEventListener("abort", leave);
   }
+}
+
+/**
+ * The words in a pipe or a file of the person. Signs of another alphabet table would all become question marks, and a task would begin with words
+ * that nobody has written. `what` names where they came from.
+ */
+export function lettersIn(bytes: Buffer, what: string): string {
+  if (isUtf8(bytes)) return bytes.toString("utf8");
+  const mark = bytes.subarray(0, 2).toString("hex");
+  const from = mark === "fffe" || mark === "feff" ? "UTF-16" : "ISO-8859-7";
+  throw new UsageError(
+    `${what} is not written in UTF-8, so its letters cannot be read, and nothing was begun. Make it UTF-8 first, for example an older Greek text or one of Windows: iconv -f ${from} -t UTF-8 OLD > NEW`,
+  );
 }
 
 /**

@@ -117,14 +117,17 @@ async function readBytes(
   }
 }
 
+/** An older text, such as a Greek one of Windows, has letters that only its own table knows. A guess would show other words than it has. */
+const OTHER_LETTERS =
+  "this file is no text in UTF-8. When it is an older text, make a copy that can be read, for a Greek one: iconv -f ISO-8859-7 -t UTF-8 OLD > NEW";
+
 function textIn(bytes: Buffer): string {
-  const binary = new ToolError("ERR_FILE_BINARY", "this file is no text", "none");
-  if (bytes.includes(0)) throw binary;
+  if (bytes.includes(0)) throw new ToolError("ERR_FILE_BINARY", "this file is no text", "none");
   try {
     return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
     // intentionally ignored: bytes that are no UTF-8 are the finding itself
-    throw binary;
+    throw new ToolError("ERR_FILE_BINARY", OTHER_LETTERS, "none");
   }
 }
 

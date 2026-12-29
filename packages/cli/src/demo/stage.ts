@@ -36,7 +36,7 @@ export interface Around {
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly cwd?: string;
   /** What comes through the pipe. With `isTerminal` a person types it. */
-  readonly input?: string;
+  readonly input?: string | Uint8Array;
   readonly isTerminal?: boolean;
   readonly columns?: number;
   /** Ctrl-C from outside. One that the person types in `replies` counts, too. */
