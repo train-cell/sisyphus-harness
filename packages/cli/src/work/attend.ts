@@ -28,6 +28,7 @@ import { inTurn } from "../team/sitting.ts";
 import { historyOf, pause } from "./again.ts";
 import { draftRule, keepDraft } from "./always.ts";
 import { alwaysWordsOf } from "./always-words.ts";
+import { readsAnew } from "./anew.ts";
 import { writeAnswer } from "./answer-file.ts";
 import { PersonsWord, type Sitting } from "./approver.ts";
 import { type WorkOptions, type WorkResult, work } from "./assemble.ts";
@@ -303,6 +304,7 @@ export async function oneRun(
   const staysShort = isOn(CONTEXT_FLAGS.kept_summary.flag_id, model.info.id, switches);
   const shortFor = staysShort ? { shortFor: job.model } : {};
   const history = await historyOf(system, job.grant.run, { ...job, ...shortFor });
+  for (const text of await readsAnew(system, job, language)) note(text);
 
   const stop = new AbortController();
   const cancel = () => stop.abort(new Cancelled("user_cancelled"));

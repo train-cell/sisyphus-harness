@@ -327,7 +327,9 @@ each agent of the harness knows the goal, and only the one that answers you ends
 goal, and so does a helper that a model has asked something. A copy of the conversation (`fork`, `/retry`) begins with the goal as it stands at
 that moment, and from then on each of the two has its own.
 
-**The next message.** `--continue` goes on in the same conversation, with its project, its checks and its scope. Short words such as
+**The next message.** `--continue` goes on in the same conversation, with its project, its checks and its scope. With `--model` another model goes on
+with it: it has read nothing of the conversation yet, so one line before the first request says that it reads all of it anew, and about how many tokens
+that is. `resume --model` says it too. Short words such as
 "go on" or "συνέχισε" change none of that. With `sisyphus flags set context.follow_up_rules on` the words count too: "switch to shop"
 or "πήγαινε στο project shop" begins a new conversation there, words that only mention another project are asked about before anything
 begins, and "only look, change nothing" takes the right to change files away. Words never give a right. When you stand in a folder above several projects and your task

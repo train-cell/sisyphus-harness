@@ -9,6 +9,7 @@ import { Interrupted, NotBegun, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { shortId } from "../runs.ts";
 import { planText } from "../show/plan.ts";
+import { readsAnew } from "./anew.ts";
 import type { Job } from "./begin.ts";
 import { giveAway } from "./detach.ts";
 import { LIMIT_WAIT_HELP, USUAL_WAIT_HOURS } from "./limit-wait.ts";
@@ -73,6 +74,9 @@ export async function goOn(
   };
   let started: Awaited<ReturnType<typeof giveAway>> | null = null;
   try {
+    // What the other program says of it goes into its log, and nobody reads that before it costs.
+    for (const text of await readsAnew(await kernel.system(), job, look.language))
+      output.note(look.quiet(`· ${text}`));
     if (!interrupted.aborted) started = await giveAway(job, kernel.appHome, { ...io.env });
   } catch (error) {
     // Nobody works on it, for example because the disk is full. Without this it would wait for ever.
