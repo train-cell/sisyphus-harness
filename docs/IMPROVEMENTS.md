@@ -166,6 +166,8 @@ The one text that is left is the new task. In a full window it is 1 or 2 texts, 
 
 **Not measured:** how much time that saves, and a model whose tokenizer is on this computer. There the question was already asked only once in a run.
 
+**The critic:** accepted, without a switch, because a tokenizer that is found meanwhile counts from the next request on, and outside of a request nothing changes.
+
 ## Round 4: a task that goes on reads its project once
 
 **What is weak.** A person who goes on with a conversation waits until the first request goes out. Before that a new task starts 6 programs `git`: one pair reads the state of the project, one pair counts its files, and one pair looks for news. A task that goes on starts 8. It reads the state of the project twice, one time for the folder where the person stands and one time for the folder of the conversation. Almost always that is the same folder. One of the two programs is a whole `git status`, which takes the longer the more files a project has.
@@ -203,6 +205,8 @@ The program of the counts gives only the mean. That every task that goes on asks
 
 **Seen and left alone.** Each question to git starts a second program, which reads the filters that a project names, so that none of them is started. That is half of all programs `git`. To ask it less often would mean that a filter which is set meanwhile is started. That is a guard, and a round does not weaken one.
 
+**The critic:** accepted, without a switch, because the state is taken over only where the task works in the very folder that was just read, a copy still has its own look, and after a question to the person the project is read anew.
+
 ## Round 5: old news of the date and of git stays out of a summary
 
 **What is weak.** At the beginning of each task the harness tells the model the date and the state of git. When the conversation is shortened, every one of these notes goes into the summary, and all of them are old. The state of the session, which stands right above the summary, has the branch, the commit and the changed files as they are now. In a full window these notes are 1.65 % of all letters of the English session and 3.0 % of the Greek one, counted from the requests of round 4. They also take the room of other notes of the program, which stand nowhere else.
@@ -220,3 +224,34 @@ The program of the counts gives only the mean. That every task that goes on asks
 | The last task knows the four before it | 4 of 4 | 4 of 4 in all three |
 
 **Kept if** the tokens fall by at least 1 % in English and 2 % in Greek, nothing is shortened more often, and the last task still knows all four. **Risk:** a note that looks like one of these two and is none, or a model that does not know the date any more. **Way back:** `git revert` of the one commit; summaries that are already written stay as they are.
+
+**Result** (mean of two counts of the finished change, every switch off).
+
+| | Before | Expected | Measured |
+|---|---|---|---|
+| Full, English: tokens | 136,545 | 134,300 (−1.6 %) | 137,391 (+0.6 %, no difference) |
+| Full, Greek: tokens | 96,074 | 93,200 (−3.0 %) | 91,698 (**−4.6 %**) |
+| Full: shortened, English and Greek | 4 and 8 | 4 and 8, or less | 3 and 8 |
+| Full: new tokens, English and Greek | 35,702 and 36,115 | nothing was said | 31,948 (−10.5 %) and 33,858 (−6.2 %) |
+| Asked: tokens | 229,565 | no difference | 229,337 (−0.1 %) |
+| The last task knows the four before it | 4 of 4 | 4 of 4 in all three | 4 of 4 in all three |
+
+**Verdict: not kept.** The tokens had to fall by at least 1 % in English, and they did not. The change is not in the code. The prediction forgot that a shorter summary also fills the window later: the English session was shortened only three times, so its requests were longer in between, and that took back what the shorter summary had saved.
+
+Fewer shortenings and fewer new tokens are worth something, and by those two numbers the change looks good. But they were not what this round was to be judged by, and a rule that is chosen after the numbers are known proves nothing. Whoever tries it again should say before what counts, new tokens and shortenings, and should count it in sessions that were not looked at here.
+
+## All rounds
+
+| Round | What was counted | Before | After | Kept? |
+|---|---|---|---|---|
+| 1. A shortened conversation stays short | Asked: tokens | 229,480 | 204,607 (−10.8 %) | as a switch that is off, D350 |
+| | Asked: new tokens | 39,761 | 27,626 (−30.5 %) | |
+| 2. A message is stored once | Asked: texts written before the first request | 19.4 | 1.2 (−94 %) | yes, D351 |
+| 3. A tokenizer is asked for once in each request | Asked: that question before the first request | 32.8 | 1.0 (−97 %) | yes, D352 |
+| 4. A task that goes on reads its project once | Asked: programs `git` before the first request | 7.6 | 6.0 (−21 %) | yes, D353 |
+| 5. Old news stays out of a summary | Full, English: tokens | 136,545 | 137,391 (+0.6 %) | no |
+| | Full, Greek: tokens | 96,074 | 91,698 (−4.6 %) | |
+
+All numbers of a task are the mean of the five tasks of a session. With every switch off, a task in "asked" now begins after 111.5 questions to the kernel and programs instead of 161.4, which is 31 % fewer. The requests themselves have as many tokens as in the baseline: what a model reads became less only with the switch of round 1.
+
+No round has shown that a model answers better, and none has measured time.
