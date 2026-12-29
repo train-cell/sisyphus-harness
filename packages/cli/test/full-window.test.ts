@@ -19,9 +19,9 @@ beforeAll(async () => {
 afterEach(closeReplays);
 afterAll(() => shop.close());
 
-async function smallModel(turns: unknown[]) {
+async function smallModel(turns: unknown[], context_window = 16_384, max_output_tokens = ANSWER) {
   const server = await shop.scene(turns);
-  const model = { id: "replay-model", context_window: 16_384, max_output_tokens: ANSWER };
+  const model = { id: "replay-model", context_window, max_output_tokens };
   const provider = { id: "replay", dialect: "openai", base_url: `${server.url}/v1` };
   shop.models({ default: "replay/replay-model", providers: [{ ...provider, models: [model] }] });
   return server.player;
@@ -30,16 +30,22 @@ async function smallModel(turns: unknown[]) {
 const answerOf = ({ request }: { request: { options: Record<string, unknown> } }): unknown =>
   request.options.maxTokens;
 
-it("is shortened by the rules at the full window, so that every request has room for its answer", async () => {
-  const names = Array.from({ length: 8 }, (_, at) => `αρχείο${at}.txt`);
-  const player = await smallModel([
-    ...names.map((path, at) => calls(call(`c${at}`, "read"), args({ path }))),
-    says(text("Όλα έχουν γραμμές.")),
-  ]);
+/** Eight files that the model reads one after the other, and then says a word. */
+const names = Array.from({ length: 8 }, (_, at) => `αρχείο${at}.txt`);
+const reads = [
+  ...names.map((path, at) => calls(call(`c${at}`, "read"), args({ path }))),
+  says(text("Όλα έχουν γραμμές.")),
+];
+function writeFiles(): void {
   for (const name of names) {
     const lines = Array.from({ length: 150 }, (_, at) => `γραμμή ${at} του αρχείου ${name}`);
     writeFileSync(shop.inProject(name), `${lines.join("\n")}\n`);
   }
+}
+
+it("is shortened by the rules at the full window, so that every request has room for its answer", async () => {
+  const player = await smallModel(reads);
+  writeFiles();
   const done = await shop.cli(["run", GOAL]);
   expect(done.exit, flat(done)).toBe(0);
   expect(flat(done)).toContain("the conversation was shortened");
@@ -47,6 +53,20 @@ it("is shortened by the rules at the full window, so that every request has room
   expect(player.requests.map(answerOf)).toEqual(player.requests.map(() => ANSWER));
   // The goal is still there, word for word.
   expect(JSON.stringify(player.requests.at(-1))).toContain(GOAL);
+});
+
+it("is not full before that: only the answer that is asked for is kept free, and not the longest one of the model", async () => {
+  // Such a model says that its answer can be as long as its window. A request asks it for 8,192 tokens.
+  const player = await smallModel(reads, 65_536, 65_536);
+  writeFiles();
+  const done = await shop.cli(["run", GOAL]);
+  expect(done.exit, flat(done)).toBe(0);
+  expect(player.requests.map(answerOf)).toEqual(player.requests.map(() => 8_192));
+  expect(flat(done)).not.toContain("the conversation was shortened");
+  const now = (await shop.cli(["context", "--json"])).json() as { answer: number; free: number };
+  // It has more in it than fits beside half of the window.
+  expect(now.answer).toBe(8_192);
+  expect(now.free).toBeLessThan(65_536 / 2 - now.answer);
 });
 
 it("ends the run before the request when nothing can be made shorter, and says what to do", async () => {
