@@ -287,6 +287,7 @@ function KeysOf({ provider }: { provider: ProviderView }) {
     );
   }
   const isOne = provider.more_keys.length === 0;
+  const all = [provider.key, ...provider.more_keys];
   return (
     <div className="space-y-6">
       {!isOne && (
@@ -294,8 +295,13 @@ function KeysOf({ provider }: { provider: ProviderView }) {
           {words.models.severalKeys(exposedName(provider.id), provider.more_keys.length + 1)}
         </p>
       )}
-      {[provider.key, ...provider.more_keys].map((one) => (
-        <KeyOf key={one.name} providerId={provider.id} stored={one} isOne={isOne} />
+      {all.map((one) => (
+        <KeyOf
+          key={one.name}
+          providerId={provider.id}
+          stored={one}
+          hasOther={all.some((other) => other !== one && other.is_set)}
+        />
       ))}
     </div>
   );
@@ -305,11 +311,12 @@ function KeysOf({ provider }: { provider: ProviderView }) {
 function KeyOf({
   providerId,
   stored,
-  isOne,
+  hasOther,
 }: {
   providerId: string;
   stored: KeyView;
-  isOne: boolean;
+  /** Another key of this provider is stored, so its runs go on without this one. */
+  hasOther: boolean;
 }) {
   const words = useSettingsWords();
   const { name } = stored;
@@ -352,7 +359,7 @@ function KeyOf({
           change={drop}
           body={{}}
           title={words.models.keyRemove}
-          about={isOne ? words.models.keyRemoveAbout : words.models.keyRemoveOne}
+          about={hasOther ? words.models.keyRemoveOne : words.models.keyRemoveAbout}
           yes={words.models.keyRemove}
         >
           {words.models.keyRemove}

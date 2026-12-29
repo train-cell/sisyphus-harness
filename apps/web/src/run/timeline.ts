@@ -138,6 +138,8 @@ export interface Model {
   /** `provider/model`. */
   readonly name: string | null;
   readonly isLocal: boolean;
+  /** False for a model of this computer for which nobody has written a price down. Then no money can run out. */
+  readonly hasPrice: boolean;
   /** So many tokens it reads at once. */
   readonly window: number | null;
   /** So many were in its last request and the answer to it. */
@@ -177,7 +179,7 @@ export const NOTHING: Timeline = {
   cursor: 0,
   doing: { what: "nothing" },
   spent: { turns: 0, tokens: 0, cost: 0, isCounted: true, isCostKnown: true },
-  model: { name: null, isLocal: false, window: null, used: null, isCounted: true },
+  model: { name: null, isLocal: false, hasPrice: true, window: null, used: null, isCounted: true },
   checks: [],
   steps: [],
   end: null,
@@ -284,6 +286,8 @@ class Draft {
         this.#to.model = {
           name: plain(textOf(payload.model)) || null,
           isLocal: payload.is_local === true,
+          // The record of an older program does not say it.
+          hasPrice: payload.is_local !== true || payload.has_price === true,
           window: typeof payload.context_window === "number" ? payload.context_window : null,
           used: this.#to.model.used,
           isCounted: this.#to.model.isCounted,

@@ -10,6 +10,7 @@ import { numberOf, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT } from "../exit.ts";
+import { type MissingPart, missingParts, missingText } from "../parts/missing.ts";
 import { fit, wrapped } from "../show/look.ts";
 import { aboutOf, afterYes, idOf, shortChange, whatOf } from "./about.ts";
 import { readable, sayNo, sayYes, waiting } from "./approval.ts";
@@ -90,18 +91,27 @@ It needs no model and works with every switch off. Files that you have edited ar
     const owner = await kernel.owner();
     const found = await owner.call("store.last_good", {});
     const { state, back } = found;
-    const shown = goodText(found, words, look);
+    const missing = await missingParts(owner, kernel.appHome);
+    const shown = goodText(found, words, look, missing.map(sayMissing(invocation)));
     if (state === null || back === null || back.parts.length === 0) {
-      output.result({ ...found, restored: null }, () => shown);
-      return (back?.left.length ?? 0) > 0 ? EXIT.reconcile : EXIT.success;
+      output.result({ ...found, restored: null, missing }, () => shown);
+      return (back?.left.length ?? 0) + missing.length > 0 ? EXIT.reconcile : EXIT.success;
     }
     await mustAgree(invocation, shown, words.askRestore, words);
     const { state_id } = state;
     const done = await owner.call("store.restore_good", { command_id: randomUUID(), state_id });
-    output.result(done, () => restoredText(done, words, look));
-    return done.left.length > 0 ? EXIT.reconcile : EXIT.success;
+    const still = await missingParts(owner, kernel.appHome);
+    output.result({ ...done, missing: still }, () =>
+      restoredText(done, words, look, still.map(sayMissing(invocation))),
+    );
+    return done.left.length + still.length > 0 ? EXIT.reconcile : EXIT.success;
   },
 };
+
+const sayMissing =
+  ({ io }: Invocation) =>
+  (one: MissingPart): string =>
+    missingText(one, languageOf(io.env));
 
 export const evolveKeep: Command = {
   name: "evolve keep",

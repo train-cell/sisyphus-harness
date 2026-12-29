@@ -69,12 +69,18 @@ export class ReviewingApprover implements Approver {
   /** What was left to the person and got no yes, also when nobody was there. No review is asked about it afterwards. */
   readonly #refused = new Set<string>();
   #withoutYes = 0;
+  #denied = 0;
   /** One question after the other. A model on this computer answers them one after the other anyway. */
   #last: Promise<unknown> = Promise.resolve();
 
   constructor(person: PersonApprover, desk: ReviewDesk) {
     this.#person = person;
     this.#desk = desk;
+  }
+
+  /** So many times it has said no itself. No person was asked then. */
+  get denied(): number {
+    return this.#denied;
   }
 
   ask(question: Question, signal: AbortSignal): Promise<Answer> {
@@ -124,6 +130,7 @@ export class ReviewingApprover implements Approver {
     { model, reason }: Pick<Known, "model" | "reason">,
   ): Promise<Answer> {
     this.#withoutYes += 1;
+    this.#denied += 1;
     await this.#desk.tell({ decision: "deny", reason, model, summary });
     return { yes: false, reason: `the automatic review said no: ${reason}` };
   }

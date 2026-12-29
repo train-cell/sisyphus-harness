@@ -10,7 +10,7 @@ import { aboutOf, CAN_GO, expectedOf, idOf, shortChange, stateText, whatOf } fro
 import type { Language } from "./language.ts";
 import { fileLines, filesOfChange } from "./lines.ts";
 import { codeText, reasonText } from "./reasons.ts";
-import { type SetAside, setAsideFor, trialText, waitsForTrial } from "./trial.ts";
+import { type SetAside, setAsideFor, trialText, trialWords, waitsForTrial } from "./trial.ts";
 import { type Words, wordsIn } from "./words.ts";
 
 type System = Pick<KernelClient, "call">;
@@ -113,7 +113,7 @@ export function changesText(
   const words = wordsIn(language);
   const standing = (one: AnyChange) => {
     if (aside === undefined || !waitsForTrial(one)) return stateText(standingOf(one), words);
-    return `· ${aside.has(idOf(one)) ? words.waitsForTrial : words.waitsForNothing}`;
+    return `· ${trialWords(one, aside, words)}`;
   };
   const rows = changes.map(
     (one) =>

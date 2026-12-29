@@ -13,6 +13,7 @@ import type { Job } from "./begin.ts";
 import { giveAway } from "./detach.ts";
 import { LIMIT_WAIT_HELP, USUAL_WAIT_HOURS } from "./limit-wait.ts";
 import { attendHere } from "./not-begun.ts";
+import { rulesMustCount } from "./own-rules.ts";
 import { type PlanFacts, planFacts } from "./plan.ts";
 
 const MINUTE = 60_000;
@@ -73,6 +74,9 @@ export async function goOn(
   };
   let started: Awaited<ReturnType<typeof giveAway>> | null = null;
   try {
+    // In the background nobody would read it.
+    const { appHome } = kernel;
+    await rulesMustCount(await kernel.system(), { appHome, run_id, language: look.language });
     if (!interrupted.aborted) started = await giveAway(job, kernel.appHome, { ...io.env });
   } catch (error) {
     // Nobody works on it, for example because the disk is full. Without this it would wait for ever.

@@ -103,6 +103,7 @@ export class KernelHands implements Hands {
   readonly #receipts = new Map<string, Receipt>();
   readonly #fired = new Map<string, number>();
   #unanswered = 0;
+  #denied = 0;
 
   constructor(options: HandsOptions) {
     this.#options = options;
@@ -114,6 +115,11 @@ export class KernelHands implements Hands {
   /** Questions of agents that nobody has answered. */
   get unanswered(): number {
     return this.#unanswered;
+  }
+
+  /** Questions of agents to which the automatic review has said no. */
+  get denied(): number {
+    return this.#denied;
   }
 
   /** How often each flag has changed what an agent did. */
@@ -298,6 +304,7 @@ export class KernelHands implements Hands {
       const { run_id } = job.grant.run;
       this.#receipts.set(run_id, receipt);
       this.#unanswered += result.unanswered;
+      this.#denied += result.denied;
       for (const [flag, times] of Object.entries(result.flagsFired))
         this.#fired.set(flag, (this.#fired.get(flag) ?? 0) + times);
       const next = signal.aborted ? null : await takeoverAfter(system, job, receipt, signal);

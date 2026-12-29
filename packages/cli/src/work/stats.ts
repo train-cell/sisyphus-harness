@@ -20,7 +20,7 @@ const RUNS_AT_ONCE = 500;
 const SESSIONS_AT_ONCE = 500;
 const ENDED = ["succeeded", "failed", "cancelled", "budget_exhausted"] as const;
 
-/** `undone`: nothing has failed, and nothing was done, because a question had no answer. It is not counted as succeeded. */
+/** `undone`: nothing has failed, and nothing was done, because a question had no yes. It is not counted as succeeded. */
 export type EndKey = (typeof ENDED)[number] | "undone" | "open";
 export type Ends = Readonly<Record<EndKey, number>>;
 

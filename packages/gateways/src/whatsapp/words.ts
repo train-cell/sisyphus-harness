@@ -196,7 +196,7 @@ export const WORDS = {
     task_stopped: "The task did not finish: {why}. Your project is not changed.",
     task_why_failed: "it failed",
     task_why_cancelled: "it was stopped",
-    task_why_undone: "a question had no answer",
+    task_why_undone: "a question had no yes",
     task_why_budget: "it has used all that it was given",
     task_why_other: "look at it on the computer",
     question_step: "a step of a task",
@@ -224,7 +224,8 @@ export const WORDS = {
     help_title: "Commands. Each one has an English and a Greek name, and both work:",
     help_help: "this list",
     help_status: "the computer: connections, memory, disk and waiting questions",
-    help_models: "the model profiles that are set up, and how fast each one was at its last call",
+    help_models:
+      "the models that are set up, with the status of those that were measured, and how fast each one was at its last call",
     help_away: "keeps the computer awake for ten hours while you are away, or ends that",
     help_screenshot:
       "a picture of this program's own page, when you have allowed it at the computer",
@@ -433,7 +434,7 @@ export const WORDS = {
     task_stopped: "Η εργασία δεν τελείωσε: {why}. Το έργο σου δεν άλλαξε.",
     task_why_failed: "απέτυχε",
     task_why_cancelled: "τη σταμάτησαν",
-    task_why_undone: "μια ερώτηση έμεινε χωρίς απάντηση",
+    task_why_undone: "μια ερώτηση έμεινε χωρίς «ναι»",
     task_why_budget: "χρησιμοποίησε όλο το όριό της",
     task_why_other: "δες την στον υπολογιστή",
     question_step: "ένα βήμα μιας εργασίας",
@@ -463,7 +464,7 @@ export const WORDS = {
     help_help: "αυτή η λίστα",
     help_status: "ο υπολογιστής: συνδέσεις, μνήμη, δίσκος και εκκρεμείς ερωτήσεις",
     help_models:
-      "τα μοντέλα που έχουν ρυθμιστεί, και πόσο γρήγορο ήταν το καθένα στην τελευταία κλήση του",
+      "τα μοντέλα που έχουν ρυθμιστεί, με την κατάσταση όσων μετρήθηκαν, και πόσο γρήγορο ήταν το καθένα στην τελευταία κλήση του",
     help_away: "κρατά τον υπολογιστή ξύπνιο για δέκα ώρες όσο λείπεις, ή το σταματά",
     help_screenshot: "εικόνα της σελίδας του προγράμματος, αν την επέτρεψες στον υπολογιστή",
     help_subscribe:

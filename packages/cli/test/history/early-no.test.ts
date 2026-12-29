@@ -32,6 +32,10 @@ it.each([
   expect(await status(id)).toBe("evaluating");
   const yes = await shop.cli(["evolve", "approve", id, "--yes"]);
   expect([yes.exit, yes.err]).toEqual([2, expect.stringContaining("does not wait for you")]);
+  // The list has the same words for how it stands. Nothing is set aside for its trial here.
+  const listed = "waits, and nobody can try it";
+  expect(yes.err).toContain(`it is "${listed}"`);
+  expect((await shop.cli(["evolve"])).out).toContain(listed);
   const no = await shop.cli(["evolve", "reject", id, "--yes"]);
   expect(no.exit, no.err).toBe(0);
   expect(await status(id)).toBe("rejected");

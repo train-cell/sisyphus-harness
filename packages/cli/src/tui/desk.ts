@@ -16,6 +16,7 @@ import { languageOf } from "../history/language.ts";
 import { inTurn } from "../in-turn.ts";
 import type { Io } from "../io.ts";
 import type { KernelDoor } from "../kernel.ts";
+import { nextStepOf } from "../kernel-start.ts";
 import { giveName, idIn, readNames, takeName } from "../names.ts";
 import { type Form, withoutHome } from "../output.ts";
 import { findRun, hasEnded, isCommandOfPerson, shortId } from "../runs.ts";
@@ -1012,6 +1013,8 @@ export class Desk {
     if (error instanceof Interrupted) this.view.note(`stopped: ${why}`);
     else if (error instanceof UsageError || error instanceof PersonNeeded) this.say(asTyped(why));
     else this.view.note(`${why} (${codeOf(error)})`, "bad");
+    const next = nextStepOf(error, this.#io.env);
+    if (next !== null) this.say(next);
   }
 }
 

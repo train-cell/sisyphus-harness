@@ -135,6 +135,8 @@ export interface ModelCall {
   ) => Promise<void>;
   /** When no repeat of its own is left and the limit of the provider has a known end: whether the run waits until then. */
   readonly mayWait?: (failure: AttemptFailure, untilMs: number) => Promise<boolean>;
+  /** A whole answer as it may be kept and shown, without the keys that the kernel keeps. */
+  readonly withoutKeys: (message: AssistantMessage) => Promise<AssistantMessage>;
   readonly onAnswer: (message: AssistantMessage, checked: CheckedAnswer) => void;
   /**
    * When the attempts are over and none has gone through. What it writes stands in the record before the end of the run. `key`: the one of several
@@ -341,13 +343,15 @@ function pieceOf(event: AssistantMessageEvent): StreamPiece | null {
 }
 
 /** Checks a whole answer and passes it on in the form in which it stays in the conversation. */
-function finish(
+async function finish(
   call: ModelCall,
   out: AssistantMessageEventStream,
   given: AssistantMessage,
   attempt: ModelAttempt,
-): void {
-  const { message: written, checked } = readAnswer(given, attempt, call.tools, call.turn);
+): Promise<void> {
+  const { message, checked } = readAnswer(given, attempt, call.tools, call.turn);
+  // The calls are carried out as they were checked, and only what is kept of them has no key.
+  const written = await call.withoutKeys(message);
   call.onAnswer(written, checked);
   const reason =
     written.stopReason === "toolUse" || written.stopReason === "length"

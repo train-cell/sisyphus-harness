@@ -43,9 +43,15 @@ changes stand in `evals/experiments/core/cases.toml`, and
 
 About the runs of 2026-12-28 and 2026-12-29: the computer had other work at the same time. A folder
 stood in for its sensors and said that it was quiet, so no story waited for its turn, and how long
-one took says nothing. B1 to B4 had the judge of their day. Afterwards its later draws have become
-stricter (f119dd72e) and it asks a second time with more patience (c00aada6d). G2 had that newer
-judge."""
+one took says nothing.
+
+B1, B2 and B4 had the judge of their day, and B3 is refused before it. Since then a test of a
+refusal that noticed none of its mistakes is asked about others (98ca7bbec, f119dd72e), and an old
+test that failed gets more time when it is asked again (c00aada6d). In those three runs each such
+test had noticed a mistake and no old test was lost, so by its rules neither changes an end. After
+B1 and B4 it also learned to refuse files in more places (467327daf, f727271da), and these two
+changed none there. The judge draws its mistakes anew each time, so a second run need not try the
+same ones. G2 had that newer judge."""
 
 
 @dataclass(frozen=True)
@@ -269,5 +275,7 @@ CANNOT: Final = """## What this page cannot say
 - whether a real model would find the cause and write such a repair. The played one knows it
 - in B2 nothing was compared on tasks, because no task of the suites asks for a note. The judge
   said yes, the search was measured, and the person took the files by hand
+- which tasks went wrong in B4: a loss over all open tasks together is proven, and the names of the
+  tasks are not kept
 - what a trial costs with a real model: the tokens are counted, and the prices are made up
 - anything about Linux: all of this ran on macOS"""

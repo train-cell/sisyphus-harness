@@ -1,5 +1,8 @@
 /** Text of tools and servers on its way to the model. */
 
+/** What stands where the kernel has hidden a key that it keeps (`trust.redact_many`). */
+export const STARS = "***";
+
 const HEAD_SHARE = 0.4;
 
 /** Up to so many bytes, without half a letter. */
@@ -47,6 +50,45 @@ const sizeOfLetter = (lead: number): number =>
 /** A byte that continues a letter of UTF-8. */
 const isInside = (byte: number | undefined): boolean =>
   byte !== undefined && (byte & 0xc0) === 0x80;
+
+/** With one of these a text in UTF-16 begins. */
+export const hasWideMark = (bytes: Buffer): boolean =>
+  /^(?:fffe|feff)$/.test(bytes.toString("hex", 0, 2));
+
+/** What stands for a letter that cannot be read. A text can have this sign itself, and then these are its bytes, seen as Latin ones. */
+const BROKEN = "\ufffd";
+const WRITTEN = "\xef\xbf\xbd";
+/** Ά in the Greek table of Windows and in the one of ISO. Their other small letters stand in the same places. */
+const [ALPHA_OF_WINDOWS, ALPHA_OF_ISO] = [0xa2, 0xb6];
+
+/**
+ * How a text that is no UTF-8 can be made readable. A command that takes it for something else would pass and give other words: a log that was cut
+ * inside a letter is UTF-8 with one broken place, and the two Greek tables have Ά in two places.
+ */
+export function wayToRead(bytes: Buffer): string {
+  const older = (table: string) =>
+    `When it is an older text, make a copy that can be read, for a Greek one: iconv -f ${table} -t UTF-8 OLD > NEW`;
+  if (hasWideMark(bytes)) return older("UTF-16");
+  const text = bytes.toString("utf8");
+  const pieces = text.split(BROKEN);
+  const broken = pieces.length - bytes.toString("latin1").split(WRITTEN).length;
+  const whole = text.match(/[^\p{ASCII}\ufffd]/gu)?.length ?? 0;
+  if (whole > broken) {
+    let at = 0;
+    for (const piece of pieces) {
+      at += Buffer.byteLength(piece);
+      if (bytes.toString("latin1", at, at + 3) !== WRITTEN) break;
+      at += 3;
+    }
+    return `Its other letters are UTF-8, and the first broken one is at byte ${at + 1}, as in a text that was cut. A copy without what is broken: iconv -c -f UTF-8 -t UTF-8 OLD > NEW`;
+  }
+  const isOfIso =
+    bytes.includes(ALPHA_OF_ISO) &&
+    !bytes.includes(ALPHA_OF_WINDOWS) &&
+    // ISO has no letters there.
+    !bytes.some((byte) => byte >= 0x80 && byte < 0xa0);
+  return older(isOfIso ? "ISO-8859-7" : "WINDOWS-1253");
+}
 
 /** Beginning and end of a long text. The end says how something went, so it gets more. `where` says where the rest is. */
 export function shortened(text: string, limit: number, where: string): string {

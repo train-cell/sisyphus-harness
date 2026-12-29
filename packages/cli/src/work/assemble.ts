@@ -62,6 +62,7 @@ import {
   type TaskContract,
   type ToolHost,
   type Values,
+  withoutKeys,
   withSnapshots,
 } from "@harness/runtime";
 import {
@@ -106,6 +107,7 @@ import {
   ATTACHED_SHARE,
   attachedSteering,
   hasAttached,
+  lettersMustBeRead,
   namesAnything,
   withSteering,
 } from "./attach.ts";
@@ -121,6 +123,7 @@ import { EVERY_MODEL, flagsFor, isOn, WHATSAPP } from "./flags.ts";
 import type { FolderWord } from "./folder-gate.ts";
 import { FolderRules } from "./folder-rules.ts";
 import { formattersIn } from "./formatters.ts";
+import { tellOfHome } from "./home-notes.ts";
 import { RunHosts } from "./hosts.ts";
 import { inputCheck } from "./input-check.ts";
 import { scheduleDesk } from "./job-wish.ts";
@@ -128,6 +131,7 @@ import type { LimitWaits } from "./limit-wait.ts";
 import { withLook } from "./look.ts";
 import { isCall } from "./named.ts";
 import { OwnChange, undoneBy } from "./own-change.ts";
+import { rulesMustCount } from "./own-rules.ts";
 import { OwnTools } from "./own-tools.ts";
 import { readPasted, sweepPasted } from "./pasted.ts";
 import type { PersonaFile } from "./persona.ts";
@@ -255,6 +259,8 @@ interface RunHelpers extends HelperDesk, Beside {
 export interface WorkResult extends RunResult {
   /** Questions that nobody has answered, so the result may be another one than with a person. */
   readonly unanswered: number;
+  /** Questions to which the automatic review has said no. No person has heard them. */
+  readonly denied: number;
   /** Why a hook has refused the goal, or null. */
   readonly refused: string | null;
 }
@@ -309,6 +315,12 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const provider = options.around?.(plain) ?? plain;
   const close = (thing: { close(): unknown }) => thing.close();
   const system = opened.add(await KernelClient.connect({ appHome, as: "system" }), close);
+  const { language } = options.asking.look;
+  await rulesMustCount(system, { appHome, run_id: run.run_id, language });
+  const hasOwnParts = options.parts !== undefined || options.allOff === true;
+  // Once for a task: whoever leads the agents of a shared one has said it.
+  if (run.parent_run_id === undefined)
+    await tellOfHome(system, { appHome, hasOwnParts, language, note });
   const counter = new KernelCounter(system, model.info.id);
   // Read once, when the run starts: every request of the run carries the same persona, and a change counts from the next run.
   const { persona, style = null } = options;
@@ -377,7 +389,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     },
     person,
   );
-  const approver = browser === null && web === null ? reviewed : oncePerHost(reviewed, hosts);
+  const approver =
+    browser === null && web === null ? reviewed.approver : oncePerHost(reviewed.approver, hosts);
 
   const registry = new ToolRegistry();
   const code = opened.add(await CodeIntel.connect({ appHome, run, kernel }), close);
@@ -552,6 +565,12 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     options.attachments !== false &&
     (brought.length > 0 || namesAnything(words, servers ?? undefined)) &&
     (isNew || !(await hasAttached(system, run)));
+  if (isAsked && isNew)
+    await lettersMustBeRead(words, {
+      root,
+      signal,
+      shows: (values, stop) => tools.shows(values, stop),
+    });
   const isWanted =
     isNew &&
     options.seesOnlyItsGoal !== true &&
@@ -737,6 +756,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
                 mayShow: (path) => tools.mayShow(path, signal),
                 mayRead,
                 count: (text) => sizeOf(counter, text),
+                asShown: (text) => withoutKeys(store, text),
                 mostTokens: Math.floor(model.info.contextWindow * ATTACHED_SHARE),
                 mostBytes: settings.outputBytes,
                 ...(sees ? { pictureTokens } : {}),
@@ -749,7 +769,9 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     ),
     inbox: messages.inboxOf(run.run_id, watches),
     // An agent of a larger task answers to whoever leads it, and that run says it for all of them.
-    ...(isAlone ? { undone: undoneBy(contract, () => person.unanswered, changed) } : {}),
+    ...(isAlone
+      ? { undone: undoneBy(contract, () => person.unanswered + reviewed.denied(), changed) }
+      : {}),
     context: context.door,
     ...(watch === null ? {} : { watch }),
     signal,
@@ -828,7 +850,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
           },
         });
   const flagsFired = Object.fromEntries(Object.entries(fired()).filter(([, times]) => times > 0));
-  return { ...result, flagsFired, unanswered: person.unanswered };
+  const without = { unanswered: person.unanswered, denied: reviewed.denied() };
+  return { ...result, flagsFired, ...without };
 }
 
 /** The question about a wait goes to the person who sits here, and to no reviewer: it is their time. */
@@ -882,6 +905,7 @@ function setupOf(
     model_quantization: model.facts.quantization,
     profile: { id: profile.id, source: profile.source, status: profile.status },
     is_local: model.isLocal,
+    has_price: model.info.price !== null,
     context_window: model.info.contextWindow,
     ...(thinks === undefined ? {} : { effort: thinks }),
     ...(reviewer === undefined ? {} : { reviewer }),

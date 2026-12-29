@@ -107,7 +107,7 @@ export const en = {
     reconciling: "Not known what became of a change",
     gone: "Its program has ended without a word",
     succeeded: "Done",
-    undone: "Not done: a question had no answer",
+    undone: "Not done: a question had no yes",
     failed: "Failed",
     cancelled: "Stopped",
     budget_exhausted: "A limit was reached",

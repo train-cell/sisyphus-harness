@@ -33,7 +33,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | Command | What it does |
 |---|---|
 | `tui` | the interface in this terminal. `sisyphus` without a command opens it too |
-| `run GOAL...` | does a task. With `-` the goal comes from standard input. With `-` behind your words what comes through the pipe goes along with them, as a text of somebody else and no order. Without the dash the pipe is not read, and one line says so |
+| `run GOAL...` | does a task. With `-` the goal comes from standard input. With `-` behind your words what comes through the pipe goes along with them, as a text of somebody else and no order. Without the dash the pipe is not read, and one line says so. Words that are not UTF-8, such as an older Greek text, are refused with the command that makes them readable (`iconv`), also in the files of `--batch` and `--schema`, in `tell SESSION -` and in a file that you name with `@`. A text that is UTF-8 and has one broken letter, such as a log that was cut, gets another command, because the one for an older text would change its other letters. A task about the file itself names it without the `@`. A text of Windows with its mark at the beginning is read right in a pipe |
 | `watch RUN` | follows a run live, or reads again what it did. Ctrl-C leaves the run alone |
 | `watch-files` | begins a task when you save a comment that ends in `AI!` in your own editor. Ctrl-C ends it |
 | `web [RUN]` | the page in the browser: follow, review and approve a run, on this computer only |
@@ -77,7 +77,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `sessions archive SESSION` | takes a conversation out of `sessions`, here and in the terminal, and out of the lists of the page, a phone and an editor. Nothing is deleted: it stays in `history`, and `--session` still goes on with it. `--back` puts it into the lists again, and so does a task that begins in it later. A conversation that waits for your answer stays in the list until you have answered |
 | `sessions find WORDS` | looks for words in the names, goals and messages of all conversations of this computer, newest first, one line each, accents and capitals aside. An `/aside` is in no list, so it is not found. `--limit N` |
 | `sessions stats [--days N]` | runs, time, tokens, money and how they ended in the last N days (30 by default, 366 at most), by day, by project and by model, all from the ledger. The screen has the newest 14 days with a run ([source](../../packages/cli/src/show/stats.ts)), and `--json` has all of them (`by_day`). What nobody reported stays unknown and is never counted as 0. A model on this computer bills nothing, so its money is 0 for that reason. `--json` gives the numbers |
-| `sessions tree SESSION` | the places where a conversation forked or went back, one line each: the turn, how many ways go on from it, and the command that goes on from there (`fork RUN --turn N`). A way that was left has a summary behind it, and the line says so. A conversation that goes one way says so |
+| `sessions tree SESSION` | the places where a conversation forked or went back, one line each: the turn, how many ways go on from it, and the command that goes on from there (`fork RUN --turn N`). A way that was left has a summary behind it, and the line says so. A conversation that goes one way says so. A fork is a conversation of its own: the forks stand above that as a tree, each below the one from which it began, with the turn, and the same tree is shown from each of them ([source](../../packages/cli/src/show/family.ts)) |
 | `init` | shows an `AGENTS.md` out of what the files of the project say, and writes it after a yes. No model is asked |
 | `instructions` | what `AGENTS.md`, `CLAUDE.md` and the list of the skills cost in every request, in tokens by an estimate, and what in them helps little: said twice, against each other, named and not there, or too much for the model to see. By rules and without a model, and nothing is changed. `--project DIR` looks at another project. In the interface: `/instructions` |
 | `import [FOLDER]` | shows what a project has for agents. Nothing is written or started |
@@ -97,7 +97,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `plugin updates` | asks the address of each plugin in use whether there is something new. Only this command and the next one look, and only when you call them |
 | `plugin update NAME` | shows what a new version changes (files, rights, tools, words for the model), asks, and stores it as a candidate. It gives no new right |
 | `plugin bundle [NAME...] --to FOLDER` | your plugins, skills and profiles of models as a folder for somebody else, when nothing private is in it. It sends nothing |
-| `plugin off ID` | turns a plugin off: no run is given it |
+| `plugin off ID` | turns a plugin off: no new task is given it. In a task that is at work its tools stop at once, and the words that it was given stay until it ends |
 | `plugin on ID` | turns a plugin on again |
 | `external` | programs of others that may do a part of a task, and which of them are on |
 | `external on NAME` | shows what it means that such a program works for you, asks, and switches it on |
@@ -216,7 +216,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `config set KEY VALUE` | changes a switch or the model of the next runs, as `flags set` and `models use` do. For any other setting it says in which file it stands and writes nothing |
 | `config export FILE` | your settings, instructions, skills, commands and notes as one file. See [To another computer](#to-another-computer) |
 | `config import FILE` | brings in what `config export` has written on another computer, after you have seen it |
-| `doctor` | checks the setup and changes nothing |
+| `doctor` | checks the setup and changes nothing. It also says when the app folder cannot be made, when an older kernel still works for your home, and when your `config/code.json` does not count |
 | `report [RUN]` | one file for a report of a problem: the versions, the system, what `doctor` says, the codes of the last errors and the shape of a run, without a word of yours and without a name of a file or a model. You see all of it first. It is written below `reports/` of the app folder, or to `--to FILE`, and sent nowhere |
 | `demo` | the offline demo. With `--studio`: six tasks and a page, for [a trial with a person](TRIAL.md) |
 | `changelog` | the newest part of the changelog that comes with this program, and nothing older. `--json` gives its title and its text. `/changelog` in the interface shows the same |
@@ -401,7 +401,9 @@ When the model wants several things in one answer that a yes would say the same 
 command or files, says `allow`, `ask` or `deny`, and brings examples, which run each time the file is read. While the file is wrong every
 command is refused, so look at a draft first: `rules check draft.toml --command "make docs"` says whether it is right, which rule the command
 would meet and what it says. The kernel judges it in a folder that goes away: nothing is run and nothing counts yet. In the mode `ask`
-everything that changes something is asked about, whatever a rule allows, and then the answer shows both.
+everything that changes something is asked about, whatever a rule allows, and then the answer shows both. While the file is wrong no task begins: you
+read which file it is, what is wrong and what to do, nothing goes to a model, and the exit code is 2. A task in which the file breaks ends as
+failed, with `rules_invalid` in its receipt ([source](../../packages/cli/src/work/own-rules.ts)).
 
 **One value of a tool.** A rule can also be about one value that a tool of a [server](MCP.md) gets, for example issues in one repository alone:
 
@@ -475,6 +477,7 @@ sisyphus flags set trust.auto_review on
 It reads the command, the scripts that the command starts, and your goal, and nothing that a file or a tool says to it. For an agent of a
 team, and after another model has taken the task over, it still reads your own words as the goal, and not what an agent made of them. It says
 yes, no, or leaves the question to you, and you read each answer with its reason. A no stays one for the same command with the same files.
+A task that was there to change something and changed nothing after such a no is not done, and its exit code is 3: no person has said no to it.
 `review` shows them later. The rules decide first, and most of what
 the model could answer is ordinary work: tests, linters, formatters, builds of `package.json`, a new file or folder.
 
@@ -745,7 +748,7 @@ with git as usual. A copy has nothing that git does not know, so also no `node_m
 **When something goes wrong.** An agent can write only in the places of its part, and the kernel holds it to that. A part whose test
 fails, or that does not fit to the others, goes to a second agent with the reason. When that does not help either, one agent does the
 rest by itself, and nothing that was accepted is lost. The checks of the task decide at the end, as always. When that last agent has
-failed too, the task has failed, also when no check sees it. Work that was not taken stays on a branch, and you read its name. A task
+failed too, the task has failed, also when no check sees it. Work that was not taken stays on a branch, and you read its name; a branch with nothing on it goes. A task
 that was cut off goes on with `resume`: what an agent has finished is not done again, and what it has begun is there for the next one.
 
 Files that git ignores are in no commit, so they do not come into the branch. You read which ones a part has made. When they lie in the
@@ -1401,7 +1404,7 @@ in time. The rule for these versions is in [version.ts](../../packages/cli/src/v
 
 A command that has to ask and finds nobody at the terminal ends with 3 at once: it waits for no answer, and says what to add, such as `--yes`.
 A number never gets another meaning. 7 means that nobody knows whether an action has happened. Look with `review RUN` and at the place itself. A run that has ended is not resumed: `run --session SESSION "…"` goes on in its conversation. The meanings are in [`exit.ts`](../../packages/cli/src/exit.ts).
-On a full disk the command ends with 6 and says the words of the kernel with its code, `ERR_LOW_DISK`; nothing new begins. A ledger, or another part of the app folder, that the system does not let it write ends with 6 as well: `ERR_FILE_CLOSED`, or `ERR_KERNEL_START` when the kernel cannot start for it. The words name the part, and `doctor` gives the command that opens it. Reading goes on over a ledger that is only closed for writing.
+On a full disk the command ends with 6 and says the words of the kernel with its code, `ERR_LOW_DISK`; nothing new begins. A setting that cannot be written then says the same with its file, which stays as it was ([source](../../packages/cli/src/in-turn.ts)). A ledger, or another part of the app folder, that the system does not let it write ends with 6 as well: `ERR_FILE_CLOSED`, or `ERR_KERNEL_START` when the kernel cannot start for it. The words name the part, and `doctor` gives the command that opens it. Reading goes on over a ledger that is only closed for writing.
 
 ## Files
 
@@ -1542,6 +1545,13 @@ says how to set up a server on this computer, OpenAI, Anthropic, Gemini, OpenRou
 - `secret` is the name under which `sisyphus key set cloud-key` keeps the key. The key itself never stands in this file. Only the kernel
   reads it, and it sends the request itself, to the address in this file and to no other. A key for a server on this computer needs the
   address `127.0.0.1`, because the name `localhost` can lead elsewhere. Other spellings of this computer, such as `127.1`, are refused.
+- A key that is stored does not come out in the words of a model. When a model writes one, the screen, the record and the next request have
+  stars in its place, also when the key comes in two pieces ([source](../../packages/runtime/src/loop/keyless.ts)). A call does what the model has
+  written: a command with a stored key is refused, but a file that it writes has the key, and so do the copies of that file for `rewind`. What
+  you type yourself stays as you have typed it, so do not write a key into a task.
+  A file of yours that has a stored key keeps it: the model reads `***` there, also when you name the file with `@`, and a `write` or an `edit`
+  that would put the stars in the place of the key is refused. When a model writes what it has read into another file, the stars are there and the
+  key is not: the answer to its call says so. A program in the shell that writes stars over the file is not looked at.
 - `keys` in the place of `secret` names several keys for this provider, at most eight, in the order in which they are used:
   `"keys": ["work", "own"]`. See [Several keys for one provider](#several-keys-for-one-provider).
 - Without `context_window` a model gets 32,768 tokens, because many local servers cut a longer request without a word.
@@ -1687,7 +1697,8 @@ the run in the History shows the same numbers. `docs/guides/TRACES.md` says what
 }
 ```
 
-A model of which nobody knows the price is refused as long as one of these limits is about money. Write its price into
+A model on another computer of which nobody knows the price is refused, also when your limits speak of tokens only: without a limit of
+money nothing may cost any. Write its price into
 `config/models.json` ([source](../../packages/cli/src/models/settings.ts)), also when it is 0.
 
 Before each request the kernel holds back what it can cost at most, and gives back afterwards what was not used. Nobody can say before
@@ -2122,6 +2133,9 @@ you have said yes, unless you have switched on `evolve auto on` for the harmless
   you decide between these two.
 - **A damaged change** stands in `history` with its part. It gets no yes and goes no further, and `undo` takes it back like every other one.
   `doctor` names what the harness found damaged in its own parts ("Its own parts").
+- **A part whose files are gone**, because somebody took its folder out of the store or a disk lost it, is told by `doctor`, `plugins` and
+  `restore --last-good`, which then ends with 7, and once by each task, which goes on without it. They name what brings it back: a command that
+  copies the version that the store has kept, or, when nothing is kept, a copy of yours or `undo`.
 - **After three bad changes** in a row a model may change nothing more, and after five nobody may, until you let them go on
   (`evolve release`). Changes that you have refused count too. What you teach is held by none of this.
 - **After a month that did not pay** the harness begins no trial by itself. `evolve` says so, `evolve costs` shows the numbers, and `evolve

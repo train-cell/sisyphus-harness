@@ -4,14 +4,15 @@
  */
 import type { Readable } from "node:stream";
 import type { AskedWords } from "@harness/tools";
+import type { Row } from "../art/card.ts";
 import type { Language } from "../history/language.ts";
 import { choiceOf } from "../show/asked.ts";
 import { spoken } from "../show/spoken.ts";
 import { blockLines, changesLines, cutText, noteLines, ownLine } from "./blocks.ts";
 import type { Front, SeenDesk } from "./desk.ts";
-import { answersOf, vitalsOf } from "./first.ts";
+import { answersOf, hasPriceIn, vitalsOf } from "./first.ts";
 import { LinesIn } from "./lines-in.ts";
-import type { Said, Shown } from "./question.ts";
+import { recordIn, type Said, type Shown } from "./question.ts";
 import { asSigns, onlyColors } from "./signs.ts";
 import { budgetLine, headLine } from "./strip.ts";
 import { plainOf, type Theme, themeOf } from "./theme.ts";
@@ -178,8 +179,9 @@ export class Plain implements Front {
     this.#line("");
     this.#line(`Question: ${title ?? "may this happen once?"}`);
     // Letter by letter, also for the ear: it is what a yes allows.
-    for (const row of rows(Date.now(), isClose))
-      this.#line(`${row.name}: ${row.text.replaceAll("\n", "\n  ")}`);
+    const now = Date.now();
+    const say = (row: Row) => this.#line(`${row.name}: ${row.text.replaceAll("\n", "\n  ")}`);
+    rows(now, false).forEach(say);
     const lines =
       change !== null
         ? changesLines([change, ...others], this.#theme, () => true).map((line) =>
@@ -187,6 +189,8 @@ export class Plain implements Front {
           )
         : (text?.split("\n") ?? []);
     for (const line of lines) this.#line(line);
+    // The record is long and written for programs, so what would change is heard before it.
+    if (isClose) recordIn(rows, now).forEach(say);
     const answers = always === undefined ? "yes, no or closer" : "yes, no, always or closer";
     this.#line(`Type ${answers}, and Enter. Other words go to the task.`);
   }
@@ -344,9 +348,9 @@ export class Plain implements Front {
     const works = activity || (desk.task?.known === null ? "begins" : "finishes its record");
     this.#line(`now: ${desk.task === null ? "nothing works" : works}${waits}`);
     if (view.runId === null) return;
-    const isLocal = desk.place?.isLocal ?? false;
+    const hasPrice = hasPriceIn(desk);
     const elapsedMs = view.elapsedMs(Date.now());
-    this.#own(budgetLine({ spent, caps: desk.caps, elapsedMs, isLocal, context }, this.#theme));
+    this.#own(budgetLine({ spent, caps: desk.caps, elapsedMs, hasPrice, context }, this.#theme));
   }
 
   /** Says what is new. */
