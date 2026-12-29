@@ -123,6 +123,18 @@ function repeatedText(source: string, language: Language): string {
   return `${days.text}${at} ${list(times, language)}`;
 }
 
+/** The moments of a proposal in one line. An event has none that anybody knows before. */
+export function momentsText(
+  trigger: Trigger,
+  moments: readonly string[],
+  language: Language,
+): string {
+  if (trigger.kind === "event")
+    return language === "el" ? "κάθε φορά που συμβαίνει" : "each time it happens";
+  if (moments.length > 0) return moments.join(" · ");
+  return language === "el" ? "δεν μένει καμία στιγμή" : "no moment is left";
+}
+
 export function scheduleText(trigger: Trigger, zone: Zone, language: Language): string {
   const isGreek = language === "el";
   if (trigger.kind === "event") {

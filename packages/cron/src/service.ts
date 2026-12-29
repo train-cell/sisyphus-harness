@@ -3,7 +3,7 @@
  * the jobs and decides who may change them; the scheduler starts them.
  */
 import { createHash } from "node:crypto";
-import type { ApprovalQuestion, ContractTypes } from "@harness/protocol";
+import { type ApprovalQuestion, BRAND, type ContractTypes } from "@harness/protocol";
 import { blueprintText, type JobBlueprint, parseJobBlueprint } from "./blueprint.ts";
 import type { Clock } from "./clock.ts";
 import { CronError } from "./errors.ts";
@@ -11,7 +11,7 @@ import { CRON_PROJECT } from "./execution.ts";
 import type { Call } from "./kernel.ts";
 import { readOffers } from "./offers.ts";
 import { noteText } from "./propose/explain.ts";
-import { readSchedule } from "./propose/read.ts";
+import { readWhen } from "./propose/read.ts";
 import { scheduleText } from "./propose/schedule-text.ts";
 import { rightsOf } from "./rights.ts";
 import {
@@ -284,16 +284,21 @@ export class CronService {
         "the name of an event has small letters, digits and _, such as project_opened",
       );
     }
-    const { jobs } = await readJobs(this.#call);
-    const waiting = jobs.filter(
-      ({ enabled, trigger }) => enabled && trigger.kind === "event" && trigger.event === event,
-    );
+    const waiting = await this.startedBy(event);
     for (const { job_id } of waiting) {
       const once = key === undefined ? {} : { command_id: `event-${digest(`${key} ${job_id}`)}` };
       await this.#call("cron.trigger_now", { job_id, event, ...once });
     }
     if (waiting.length > 0) this.#onChange();
     return waiting.map((job) => job.job_id);
+  }
+
+  /** The active jobs that wait for this event. */
+  async startedBy(event: string): Promise<Job[]> {
+    const { jobs } = await readJobs(this.#call);
+    return jobs.filter(
+      ({ enabled, trigger }) => enabled && trigger.kind === "event" && trigger.event === event,
+    );
   }
 
   /** Newest first. The times of a job that cannot be read are in UTC. */
@@ -425,7 +430,7 @@ function readTrigger(
     );
   }
   if (trigger === undefined) {
-    const read = readSchedule(text ?? "", { now, zone });
+    const read = readWhen(text ?? "", { now, zone });
     return { trigger: read.trigger, notes: read.notes.map((note) => noteText(note, language)) };
   }
   if (trigger.kind !== "cron_expression") return { trigger, notes: [] };
@@ -442,7 +447,15 @@ function shownMoments(
   language: Language,
 ): { moments: number[]; note: string | null } {
   const isGreek = language === "el";
-  if (trigger.kind === "event") return { moments: [], note: null };
+  if (trigger.kind === "event") {
+    const command = `${BRAND.command} gateway hook NAME --event ${trigger.event}`;
+    return {
+      moments: [],
+      note: isGreek
+        ? `Το συμβάν το φέρνει ένα webhook. Αν δεν το στέλνει κανείς ακόμη: ${command}`
+        : `A webhook brings this event. When nobody sends it yet: ${command}`,
+    };
+  }
   if (trigger.kind === "once") {
     const at = nextMoment(trigger, zone, now);
     if (at === null) {

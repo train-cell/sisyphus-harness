@@ -53,7 +53,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `gateway unhook NAME` | takes no webhooks of a sender any more |
 | `gateway questions` | messages to you of which nobody knows whether they arrived |
 | `gateway answer ID ANSWER` | says whether such a message arrived, or what to do with it |
-| `gateway whatsapp ACTION` | the WhatsApp channel: `status`, `setup`, `remove`, and `allow-approvals` or `deny-approvals` for your account ([WHATSAPP.md](WHATSAPP.md)) |
+| `gateway whatsapp ACTION` | the WhatsApp channel: `status`, `setup`, `remove`, `allow-approvals` or `deny-approvals` for your account, `add-project` or `remove-project` with a FOLDER for the projects of your phone, and `allow-screenshots` or `deny-screenshots` for `/screenshot` ([WHATSAPP.md](WHATSAPP.md)) |
 | `review RUN` | what a run may do, what it has changed, and what waits for you |
 | `check-changes [BASE]` | lets a model that has not seen the work read what you have changed, before others do. It changes nothing |
 | `commit-words [BASE]` | proposes the words of a commit from what is staged, or with BASE those of a pull request. It commits nothing |
@@ -148,7 +148,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `jobs read JOB` | what a job has printed so far. `--offset N` and `--bytes N` choose the part |
 | `jobs stop JOB` | ends a running job. A job that has ended is left as it is |
 | `cron` | the jobs that start by themselves, each with its state and its next moment, and what the harness offers as a job ([CRON.md](CRON.md)) |
-| `cron add WHEN` | makes a job that tells you something at the times that WHEN says, such as "every Monday at 9", after your yes |
+| `cron add WHEN` | makes a job that tells you something at the times that WHEN says, such as "every Monday at 9", or after an event: "when calendar_changed happens" ([CRON.md](CRON.md#when-a-job-runs)), after your yes. With `--channel whatsapp` the words come as a message. Without a channel no message is sent: they stand in `cron history`, in `daemon status` and on the first page of the Studio for a day |
 | `cron task WHEN GOAL` | makes a job that works on a project at the times that WHEN says, such as "every day at 8", after your yes ([CRON.md](CRON.md)) |
 | `cron command WHEN -- COMMAND` | makes a job that runs one command at the times that WHEN says and asks no model, after your yes to the whole line ([CRON.md](CRON.md)) |
 | `cron run JOB` | asks for one run of a job now, when it is free |
@@ -273,10 +273,12 @@ names and that are not there, a way to test the project, a commit. With `--json`
 
 **Checks.** `--check` is a command that has to pass at the end, and can be given more than once. Without it the harness looks for the
 tests of the project (`package.json`, `Cargo.toml`, `go.mod`, `pytest.ini` and others). A run that has changed something has failed when
-its check is red, or could not run because it got no yes, whatever its mode: exit code 1, or 3 when nobody was there for the question. In the mode `ask` the tests
-of the project are left out when the run has changed nothing, and the receipt says so. What you had changed yourself before does not count as
+its check is red, or could not run because it got no yes, whatever its mode: exit code 1, or 3 when nobody was there for the question. In the mode `ask`,
+and in every mode when you only ask something ("what does this do?"), the tests of the project are left out when the run has changed nothing, and the
+receipt says so. A check that you have named is never left out. What you had changed yourself before does not count as
 its work. Without any check the receipt says that only you can judge the answer: `succeeded` then means that the run came to its end, and not
-that somebody has measured it. A task that was there to change something, got no yes and changed nothing ends with 3 too.
+that somebody has measured it. A task that was there to change something, got no yes and changed nothing ends with 3 too
+([source](../../packages/cli/src/exit.ts)).
 
 **The answer in a file.** `--answer FILE` writes the last answer of the model into the file when the run ends, with a line break at the end, and says
 where it went. A file that is there stays as it is unless you add `--force`, and that is looked at before anything begins. The file comes to its place
@@ -292,7 +294,7 @@ sisyphus run --mode accept-edits --until "τα τεστ περνάνε, και �
 ```
 
 Before anything begins you read how the words were understood. A file that has to exist is looked at, a command in backquotes and the
-tests of the project are run. Commands that are no sentence need no backquotes: `python3 -m unittest passes`, `npm run lint is clean`. What is left is judged by a model that has not done the work and may change nothing. It is asked only
+tests of the project are run. Commands that are no sentence need no backquotes: `python3 -m unittest passes`, `npm run lint is clean`, `cargo test must still pass`. With more of a sentence around it, as in `pytest for the parser passes`, a model reads it. What is left is judged by a model that has not done the work and may change nothing. It is asked only
 when everything else has passed, it cannot make up for a failed check, and the receipt calls its answer an opinion. What is missing goes
 back to the model that works, at most three times. The tests that were there when the task began have to stay as they were: a test that
 was changed, deleted or switched off counts as failed, also when it passes. New tests are welcome. When a test itself is wrong, open its
@@ -1043,7 +1045,8 @@ and minute before each message that you write (the first one and each steer). `/
 ### Where you are: `/status`, `/name`, `/session`
 
 `/status` says on one page what the first screen says, as it is now: the project and its branch, the conversation, what the next task may do, what
-waits for you, how the last task ended, what the task on the screen has used of its limits, the model, the parts and the version.
+waits for you, how the last task ended, what the task on the screen has used of its limits, the model, the parts, the plugins in use, the jobs with the next one, whether the lasting
+program and the channel work, and the version.
 
 `/name Holiday plan` gives the conversation a name of at most 60 letters ([source](../../packages/cli/src/names.ts)). It stands at the beginning of the first line and in `sessions`, and a
 conversation is found by it also in other case and without accents. No model reads it. `/name --remove` takes it away. A name belongs to one conversation, and it is
@@ -1166,7 +1169,8 @@ A flowchart or a sequence diagram that the model writes in a `mermaid` block is 
 - A flowchart that has no room to the right goes down, and the other way round. Lines that cross do not touch: `─│─`. A box with `<` and `>` at its sides
   is a question.
 - **What cannot be drawn clearly stays as the model has written it**: another kind of diagram, a `subgraph`, a node that leads to itself, a form that the
-  program does not know, more than 60 boxes, and one that is wider than your screen. Colors and the bars that show who is at work are not drawn.
+  program does not know, more than 60 boxes or 120 edges, a line of more than 2,000 letters, and one that is wider than your screen
+  ([boxes and edges](../../packages/cli/src/tui/diagram/flow-read.ts), [lines](../../packages/cli/src/tui/diagram/diagram.ts)). Colors and the bars that show who is at work are not drawn.
 - `/details more` shows the words of the model again, and `/copy` and `/export` always give these words. `--plain` and `--reader` draw nothing. A diagram in
   a list or in a quotation stays as it is written ([source](../../packages/cli/src/tui/diagram/diagram.ts)).
 

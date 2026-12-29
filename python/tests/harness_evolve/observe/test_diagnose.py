@@ -112,6 +112,7 @@ FAILED = Run(
     checks=(),
     retries=(),
     refused_answers=(),
+    asked_filters=(),
     used=None,
     steps=(),
     same_request_as=None,

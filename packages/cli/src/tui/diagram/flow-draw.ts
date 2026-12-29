@@ -138,7 +138,7 @@ class Drawing {
       const deep = Math.max(...row.map((one) => one.main));
       for (const one of row) pen.piece(one, main, main + deep);
       main += deep;
-      if (nth < this.#rows.length - 1) main += pen.between(row, main);
+      if (nth < this.#rows.length - 1) main += pen.between(row, main, deep);
     }
     return canvas.lines();
   }
@@ -295,7 +295,7 @@ class Pen {
       this.#line(main, cross, this.#back | this.#on, trunk);
   }
 
-  /** A piece, and its lines up to the end of its row. */
+  /** A piece, and its lines up to the end of its row. What stands at the beginning of a line stands right behind its box, also in a deeper row. */
   piece(one: Piece, main: number, end: number): void {
     if (one.kind === "box") this.#box(one, main);
     else if (one.kind === "words") {
@@ -305,7 +305,12 @@ class Pen {
       else this.#canvas.write(main, one.at, ` ${line} `);
     }
     const from = one.kind === "bend" ? main : main + one.main;
-    for (const trunk of one.out) this.#straight(from, end, one.at + trunk.offset, trunk);
+    for (const trunk of one.out) {
+      const cross = one.at + trunk.offset;
+      const hasTail = trunk.tail !== "" && from < end;
+      if (hasTail) this.#sign(from, cross, this.#head(trunk.tail, true));
+      this.#straight(hasTail ? from + 1 : from, end, cross, trunk);
+    }
   }
 
   #box(one: Piece, main: number): void {
@@ -326,8 +331,8 @@ class Pen {
     this.#canvas.write(x, y + high - 1, `${c}${"─".repeat(wide - 2)}${d}`);
   }
 
-  /** The lines between a row and the next one. Gives how much room they have taken. */
-  between(row: readonly Piece[], main: number): number {
+  /** The lines between a row, which is so deep, and the next one. Gives how much room they have taken. */
+  between(row: readonly Piece[], main: number, deep: number): number {
     const trunks = row.flatMap((one) => one.out);
     const start = (trunk: Trunk) => trunk.from.at + trunk.offset;
     const ends = (trunk: Trunk) => trunk.to.map((one) => ({ one, at: one.piece.at + one.offset }));
@@ -335,7 +340,9 @@ class Pen {
     const tracks = tracksOf(
       bent.map((trunk) => ({ trunk, start: start(trunk), ends: ends(trunk).map(({ at }) => at) })),
     );
-    const hasTail = trunks.some(({ tail }) => tail !== "");
+    // The one of a smaller box stands beside the larger ones already.
+    const hasTailHere = ({ tail, from }: Trunk) => tail !== "" && from.main === deep;
+    const hasTail = trunks.some(hasTailHere);
     const hasHead = trunks.some(({ to }) => to.some(({ head }) => head !== ""));
     const count = Math.max(0, ...[...tracks.values()].map((nth) => nth + 1));
     // To the right a line needs a piece of its own to be seen as one.
@@ -348,9 +355,10 @@ class Pen {
     const room = Math.max(first + count + last, isVague ? 2 : 1);
     for (const trunk of trunks) {
       const from = start(trunk);
-      if (trunk.tail !== "") this.#sign(main, from, this.#head(trunk.tail, true));
+      const isHere = hasTailHere(trunk);
+      if (isHere) this.#sign(main, from, this.#head(trunk.tail, true));
       const nth = tracks.get(trunk);
-      let begin = main + (trunk.tail === "" ? 0 : 1);
+      let begin = main + (isHere ? 1 : 0);
       if (nth !== undefined) {
         const turn = main + first + nth;
         this.#straight(begin, turn, from, trunk);

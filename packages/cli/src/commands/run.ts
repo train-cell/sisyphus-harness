@@ -66,7 +66,7 @@ import {
   timeoutIn,
   withTimeLimit,
 } from "../work/budget.ts";
-import { checksFor } from "../work/checks.ts";
+import { checksFor, forGoal } from "../work/checks.ts";
 import { chooseProject } from "../work/choose.ts";
 import { goalIn, kindsOf, MODE_HELP, type Mode, modeOf, TOOLS_HELP } from "../work/contract.ts";
 import { dropCopy, dropFilled, leftOut } from "../work/copy.ts";
@@ -340,7 +340,9 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const wider = EFFORTS[preference].widerChecks;
   // The person speaks about the folder that they know, also when the task works in a copy of it.
   const home = before?.home ?? found.ref.root;
-  const checksIn = async (root: string): Promise<AcceptanceCheck[]> => {
+  const checksIn = async (root: string): Promise<AcceptanceCheck[]> =>
+    forGoal(await checksOf(root), mode, goal);
+  const checksOf = async (root: string): Promise<AcceptanceCheck[]> => {
     if (isUnchecked) return checksFor(mode, [], null);
     const tests = await testsFor(kernel.appHome, home, root);
     const isRefused = tests === null && (await isOff(kernel.appHome, home));

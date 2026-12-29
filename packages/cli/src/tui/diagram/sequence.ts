@@ -94,7 +94,11 @@ export function readSequence(source: string): Sequence | null {
       const [, word = "", words = ""] = frame;
       if (BEGINS.has(word)) open.push(word);
       else if (open.length === 0) return null;
-      if (word !== "rect") steps.push({ kind: "frame", words: `${word} ${wordsOf(words)}`.trim() });
+      if (word !== "rect")
+        steps.push({
+          kind: "frame",
+          words: `${word} ${wordsOf(words)}`.replaceAll("\n", " ").trim(),
+        });
       continue;
     }
     const note = NOTE.exec(line);
@@ -124,16 +128,29 @@ export function readSequence(source: string): Sequence | null {
 const NAMES = [18, 12, 8];
 const WORDS = [44, 32, 24, 18, 13];
 const LEAST_APART = 6;
+/** What stands around the words of a frame. */
+const AROUND = 6;
 
 /** Null: it does not fit into this width. */
 export function drawSequence(sequence: Sequence, width: number): string[] | null {
   for (const words of WORDS)
     for (const names of NAMES) {
       const plan = planOf(sequence, names, words);
-      if (plan.width <= width) return drawn(sequence, plan);
+      if (plan.width <= width)
+        return drawn(sequence, { ...plan, width: roomOf(sequence, plan.width, width) });
     }
   return null;
 }
+
+/** People who stand close together leave little room, and the words of a frame can have what is free beside them. */
+const roomOf = ({ steps }: Sequence, least: number, most: number): number =>
+  Math.min(
+    most,
+    Math.max(
+      least,
+      ...steps.flatMap((step) => (step.kind === "frame" ? [cells(step.words) + AROUND] : [])),
+    ),
+  );
 
 interface Plan {
   readonly heads: readonly (readonly string[])[];
@@ -221,8 +238,9 @@ function drawn({ title, steps }: Sequence, { heads, at, width, words }: Plan): s
   };
   for (const step of steps) {
     if (step.kind === "frame") {
-      const text = fitted(step.words, width - 6);
-      lines.push(alive().text, `── ${text} ${"─".repeat(Math.max(0, width - cells(text) - 4))}`);
+      const [first = "", ...more] = broken(step.words, Math.max(2, width - AROUND));
+      const rest = "─".repeat(Math.max(0, width - cells(first) - 4));
+      lines.push(alive().text, `── ${first} ${rest}`, ...more.map((line) => `   ${line}`));
       continue;
     }
     lines.push(alive().text);
@@ -271,10 +289,6 @@ const centered = (text: string, width: number): string => {
   const free = Math.max(0, width - cells(text));
   const before = Math.floor(free / 2);
   return `${" ".repeat(before)}${text}${" ".repeat(free - before)}`;
-};
-const fitted = (text: string, width: number): string => {
-  const [line = ""] = broken(text.replaceAll("\n", " "), Math.max(1, width));
-  return line === text ? text : `${line}…`;
 };
 
 /** One line. What is written later stands over what was there. */

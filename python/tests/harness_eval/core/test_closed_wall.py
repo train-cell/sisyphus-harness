@@ -20,7 +20,7 @@ from types import FrameType
 import pytest
 from harness_eval.arena.cleanup import remove_tree
 from harness_eval.core.errors import CoreError
-from harness_eval.core.left import Marks, Member, identity_of
+from harness_eval.core.left import Marks, Member, identity_of, now
 from harness_eval.core.talk import Heard, Program, Talk
 from harness_eval.core.wall import Tools, Wall, build
 from tests.harness_eval.core.core_support import shared_cache
@@ -593,6 +593,8 @@ def test_a_run_knows_only_its_own_programs(wall: Wall) -> None:
             assert [one.pid for one in own.left()] == [mine.pid]
             assert [one.pid for one in other.left()] == [beside.pid]
             assert own.left(apart=mine.pid) == []
+            # Whoever was there before a run is none of it, whatever the system says about files.
+            assert Marks.of(wall.folder / "one", now()).left() == []
             own.canary.unlink()
             with pytest.raises(CoreError) as caught:
                 own.left()
@@ -601,3 +603,23 @@ def test_a_run_knows_only_its_own_programs(wall: Wall) -> None:
             for one in (mine, beside, free):
                 one.terminate()
     assert other.left() == []
+
+
+@only_on_macos
+def test_nobody_belongs_to_a_run_once_a_file_that_tells_them_apart_is_gone(wall: Wall) -> None:
+    """Whoever takes the folder of a killed judge away can come in the middle of the look. About a
+    file that is not there the system says "no" to every program in a sandbox, so then one of
+    another tool, which may write everywhere else, would look like one of the run. Nobody gets a
+    signal here: with the mistake in it this test would end the programs of the person."""
+    own = Marks.beside(wall.folder / "one")
+    another = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)"]
+    waits = ["/bin/sh", "-c", "echo; exec /bin/sleep 60"]
+    with Popen([*another, *waits], stdout=PIPE) as stranger:
+        try:
+            assert stranger.stdout is not None
+            assert stranger.stdout.readline() == b"\n"
+            assert own._of_the_run(stranger.pid) is None
+            own.canary.unlink()
+            assert own._of_the_run(stranger.pid) is None
+        finally:
+            stranger.terminate()

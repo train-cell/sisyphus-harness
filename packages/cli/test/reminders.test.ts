@@ -409,9 +409,9 @@ describe("a reminder asked in the owner's chat", () => {
       next_retry_utc: clock.now().toISOString(),
     });
     await expect.poll(() => mentions("cannot be read"), { timeout: 8_000 }).toBe(1);
-    // A yes in that time is kept, and says that no reminder comes for now.
+    // A yes in that time is kept: a reminder comes to the chat that has asked for it, and needs no subscription.
     await say("remind me tomorrow at 9 to call mum", "I understood");
-    await say("yes", "Reminders reach this chat only while it is subscribed");
+    await say("yes", "Kept. First:");
     await new Promise((done) => setTimeout(done, 2_500));
     expect(mentions("cannot be read")).toBe(1);
     expect(mentions("an alert that waits")).toBe(0);
@@ -465,17 +465,18 @@ describe("a reminder asked in the owner's chat", () => {
   it("asks which of two times is meant, and keeps nothing", async () => {
     await start();
     await say("θύμισέ μου αύριο στις 9 και στις 10 να πάρω τηλέφωνο", "Δεν κατάλαβα την ώρα");
+    await say("θύμισέ μου αύριο ή μεθαύριο στις 9 να πάρω τηλέφωνο", "ποιο από τα δύο;");
+    expect(reply()).toContain("Δεν κατάλαβα την ώρα");
     expect(await jobs()).toEqual([]);
   });
 
-  it("a reminder for a day after the end of the subscription says that it will not come without a new one", async () => {
+  it("a reminder needs no subscription, and whoever asks for one hears where the numbers for alerts stand", async () => {
     await start();
-    await say("/subscribe 15555550100 7", "Alerts go to");
     await say("remind me on 10 July at 9 to call mum", "I understood");
-    await say("yes", "Reminders reach this chat only while it is subscribed");
-    await say("remind me tomorrow at 9 to call dad", "I understood");
     await say("yes", "Kept. First:");
-    expect(mentions("Reminders reach this chat only while it is subscribed")).toBe(1);
+    expect(reply()).not.toContain("/subscribe");
+    await say("/subscribe 15555550199 1", "gateways/whatsapp/owner.json");
+    expect(reply()).toContain("Your own reminders and your briefing need none of it");
   });
 
   it("keeps the summer time of the zone of the owner", async () => {
@@ -501,11 +502,9 @@ describe("a reminder asked in the owner's chat", () => {
 
   it("fires once, after a restart of the channel and after sleep", async () => {
     await start();
-    // The owner subscribes the chat to the alerts (R44), for a week: a reminder reaches the chat only through that subscription.
-    await say("/subscribe 15555550100 7", "Alerts go to");
+    // As in a new home: nobody has subscribed to anything.
     await say("θύμισέ μου αύριο στις 9 να πάρω τηλέφωνο", "Απάντησε ναι");
     await say("ναι", "Κρατήθηκε");
-    expect(reply()).not.toContain("subscribed to alerts");
     await stop();
     await start();
     clock.sleep(24 * 3_600_000);

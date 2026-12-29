@@ -269,6 +269,8 @@ export interface SiteDaemon {
       | null;
     /** Jobs that nobody can read, so they never begin. */
     readonly unreadable: number;
+    /** What the reminders without a channel have said since yesterday, the newest first. No message has brought their words to anybody. */
+    readonly said: readonly (SiteDaemonJob & { readonly text: string })[];
   };
   readonly channels: readonly {
     readonly name: string;
@@ -530,6 +532,8 @@ export interface SiteSender {
   readonly has_secret: boolean;
   /** Messages of it that no job has taken yet. */
   readonly waiting: number;
+  /** The active jobs that a message of it starts, by their names. */
+  readonly starts: readonly string[];
 }
 
 /** A server of MCP tools. Its variables and headers are named, and their values stay in the file. */

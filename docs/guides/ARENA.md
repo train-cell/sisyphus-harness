@@ -321,7 +321,9 @@ A `generic` arm runs any command; `{prompt}` in it is replaced by the prompt. Wi
 A trial compares two versions of one part, and the two adapters below have no place for them. For that `evals/arena/ours.ts` is the command of a `generic`
 arm: `node evals/arena/ours.ts work --model ID --local --settings DIR --parts {part}`, with `"stdin": "prompt"` and `"usage_dialect": "openai_responses"`. What the
 harness has learned is then read from the second folder and from no store. The first one has the same three files as below. It prints one line with
-the counts for each answer of the model. The arena does not ask such an arm which program it is, so its `version` has to say it. A part that cannot be read stops the arm before its first attempt, and a skill folder without its `SKILL.md`, or with an `organ.json` that is not JSON, does the same: the arm names the part, and no task is done without it. A look for a skill that the program refuses (its note "no skill was looked for") ends the arm too, so no answer is given without the version that is judged.
+the counts for each answer of the model. The arena does not ask such an arm which program it is, so its `version` has to say it. A part that cannot be read stops the arm before its first attempt, and a skill folder without its `SKILL.md`, or with an `organ.json` that is not JSON, does the same: the arm names the part, and no task is done without it. A tool pack in that folder
+goes into the store of the attempt first, as a candidate that nobody proposes, because the kernel starts the program of a part only out of its own store. The run says that it is
+measured (`eval_run`), and it has the tools of the pack when `tools.grown` and `tools.deferral` are on in the settings. A look for a skill that the program refuses (its note "no skill was looked for") ends the arm too, so no answer is given without the version that is judged.
 
 ### This harness as an arm
 

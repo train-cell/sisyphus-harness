@@ -34,7 +34,7 @@ function portOf(shop: Workshop, closing: AbortSignal, beginWait?: number): TaskP
   return phoneTasks({
     io: { env: shop.env, interrupted: new AbortController().signal },
     system: shop.at.system,
-    projects: [{ project_id: projectId(shop.root), root: shop.root }],
+    projects: async () => [{ project_id: projectId(shop.root), root: shop.root }],
     words: [],
     localOnly: false,
     closing,

@@ -17,6 +17,8 @@ const AT_ONCE = 32;
 
 export class OwnChange {
   readonly #root: string;
+  /** The commit that the project was at when the run was asked for. */
+  readonly #base: string | null;
   readonly #git: GitRunner;
   /** Somebody was at work on this run before, and nobody knows what the project was then. */
   readonly #isTakenOver: boolean;
@@ -24,11 +26,12 @@ export class OwnChange {
   #before: Promise<State | null> | null = null;
 
   constructor(
-    { project }: Pick<TaskContract, "project">,
+    { project, base_revision }: Pick<TaskContract, "project" | "base_revision">,
     git: GitRunner,
     { isTakenOver }: { readonly isTakenOver: boolean },
   ) {
     this.#root = project.root;
+    this.#base = base_revision;
     this.#git = git;
     this.#isTakenOver = isTakenOver;
   }
@@ -63,7 +66,9 @@ export class OwnChange {
     const [before, now] = [await this.#before, await stateOf(this.#root, this.#git)];
     // Without git nobody can say it, so the checks of the run count.
     if (now === null) return true;
-    if (before === null) return now.files.size > 0;
+    // What is in a commit since the run began stands in no list of changed files.
+    if (before === null)
+      return now.files.size > 0 || (this.#base !== null && now.head !== this.#base);
     if (now.head !== before.head || now.files.size !== before.files.size) return true;
     return [...now.files].some(([path, mark]) => before.files.get(path) !== mark);
   }

@@ -7,12 +7,24 @@ import { type Language, languageOf } from "../say.ts";
 import type { Trigger } from "../schedule/moments.ts";
 import type { Zone } from "../schedule/zone.ts";
 import { PhraseError, type PhraseReason } from "./errors.ts";
+import { readOther } from "./event.ts";
 import { explain, explainUneven, type Note } from "./explain.ts";
-import { AT, LIST, PATTERNS, type PatternName, pattern, TIME_BODY, unnamed } from "./patterns.ts";
+import {
+  AT,
+  LIST,
+  PATTERNS,
+  type PatternName,
+  pattern,
+  READ,
+  TIME_BODY,
+  unnamed,
+} from "./patterns.ts";
 import {
   type DayPart,
   EVERY,
+  FILLERS,
   fold,
+  isPlace,
   monthOf,
   numberOf,
   PLURAL_DAY,
@@ -33,8 +45,8 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 const LONGEST_TEXT = 20_000;
-/** Read words are blanked with this sign, which no text uses, so that no pattern reaches over them. */
-const READ = "\uE000";
+/** So many letters of what was not understood are said back. */
+const MOST_SAID = 100;
 
 const PART_TIME: Record<DayPart, string> = {
   morning: "09:00",
@@ -123,6 +135,7 @@ class Reader {
 
   #refuseWhatCannotBe(): void {
     const never = [
+      ["either", "either"],
       ["everyOther", "every_other"],
       ["nthWeekday", "nth_weekday"],
       ["lastDay", "last_day"],
@@ -131,6 +144,29 @@ class Reader {
     for (const [name, reason] of never) {
       if (this.#find(name) !== undefined) this.#refuse(reason);
     }
+    // "Πότε" asks for a time, and only its accent tells it from "never".
+    if (this.#find("negated") !== undefined && !/^πότε/iu.test(this.#said)) this.#refuse("negated");
+  }
+
+  /** What stands right behind the schedule and changes it, in the words of the person. */
+  #behind(name: "zone" | "lasting"): Found | undefined {
+    const match = this.#find(name);
+    if (match === undefined) return undefined;
+    const { what = "" } = match.groups ?? {};
+    const end = match.index + match[0].length;
+    this.#said = this.#source.slice(end - what.length, end);
+    return match.groups;
+  }
+
+  #refuseWhatFollows(): void {
+    const zone = this.#behind("zone");
+    if (zone !== undefined) {
+      // A name begins with a large letter: "ώρα Τόκιο", and not "ώρα για ύπνο". In "UTC" all of them are large.
+      const isNamed = zone.named !== undefined && /\s\p{Lu}\S+$/u.test(this.#said);
+      const isShort = zone.short !== undefined && this.#said === this.#said.toUpperCase();
+      if (isNamed || isShort || isPlace(zone.place ?? "")) this.#refuse("zone");
+    }
+    if (this.#behind("lasting") !== undefined) this.#refuse("until");
   }
 
   /** "In 20 minutes" is a moment; "in 3 days" is a day, and its time may follow. */
@@ -205,7 +241,7 @@ class Reader {
     const before = this.#open.slice(0, first.index);
     const found = this.#take(first.name);
     if (found === undefined) return undefined;
-    if (/(?:μεχρι|εωσ|until|till) $/.test(before)) this.#refuse("until");
+    if (/(?:^|[^\p{L}])(?:μεχρι|εωσ|ωσ|until|till) $/u.test(before)) this.#refuse("until");
     return first.read(found);
   }
 
@@ -372,6 +408,7 @@ class Reader {
   }
 
   #atTimes(days: Days | undefined): Trigger {
+    if (days === undefined && this.#find("gone") !== undefined) this.#refuse("past");
     const times = this.#times();
     if (days === undefined && times.length === 0) {
       if (this.#take("looseHourly") !== undefined) return repeated("0 * * * *");
@@ -431,6 +468,7 @@ class Reader {
 
   #done(trigger: Trigger): Reading {
     if (this.#find("until") !== undefined) this.#refuse("until");
+    this.#refuseWhatFollows();
     if (this.#find("secondSchedule") !== undefined) this.#refuse("two_schedules");
     if (this.#find("leftoverDay") !== undefined) {
       this.notes.push({ kind: "unread", text: this.#said });
@@ -480,6 +518,19 @@ function dayFields(days: Exclude<Days, { kind: "date" | "weekday" }>): string {
   return `${days.day} ${days.month ?? "*"} *`;
 }
 
+/** A text that says only when. Whatever is left over could change the schedule, so it is named and refused. */
+export function readWhen(text: string, at: { now: number; zone: Zone }): Reading {
+  const other = text.length > LONGEST_TEXT ? null : readOther(text);
+  if (other !== null) return { trigger: other, rest: "", notes: [] };
+  const reading = readSchedule(text, at);
+  const left = fold(reading.rest).match(/[\p{L}\p{N}]+/gu) ?? [];
+  if (left.every((one) => FILLERS.has(one))) return reading;
+  const said =
+    reading.rest.length > MOST_SAID ? `${reading.rest.slice(0, MOST_SAID)}…` : reading.rest;
+  throw new PhraseError("unread", explain("unread", languageOf(text), said));
+}
+
+/** A sentence with a task in it, such as "remind me tomorrow at 9 to call Maria". `rest` is the task. */
 export function readSchedule(text: string, at: { now: number; zone: Zone }): Reading {
   const source = text.normalize("NFC").replaceAll(READ, " ");
   if (source.length > LONGEST_TEXT) {

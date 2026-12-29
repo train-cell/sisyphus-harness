@@ -3141,6 +3141,7 @@ pub const SHAPES: &[Shape] = &[
             ("checks", "[DecidedChecks]"),
             ("retries", "[CountedCode]"),
             ("refused_answers", "[CountedCode]"),
+            ("asked_filters", "[CountedCode]"),
             ("steps", "[ObservedStep]"),
             ("used", "UsedParts|null"),
             ("same_request_as", "string|null"),

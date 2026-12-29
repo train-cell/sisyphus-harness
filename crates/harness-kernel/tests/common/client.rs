@@ -17,7 +17,12 @@ pub struct Client {
 impl Client {
     /// Connects to the socket. Reads and writes give up after 20 seconds, so a test never hangs.
     pub fn connect(path: &Path) -> Self {
-        let stream = UnixStream::connect(path).expect("the socket accepts a connection");
+        Self::try_connect(path).expect("the socket accepts a connection")
+    }
+
+    /// Nothing when nobody takes the connection, because the kernel is not there any more.
+    pub fn try_connect(path: &Path) -> Option<Self> {
+        let stream = UnixStream::connect(path).ok()?;
         stream
             .set_read_timeout(Some(Duration::from_secs(20)))
             .expect("a read timeout");
@@ -25,11 +30,11 @@ impl Client {
             .set_write_timeout(Some(Duration::from_secs(20)))
             .expect("a write timeout");
         let writer = stream.try_clone().expect("a second handle of the socket");
-        Self {
+        Some(Self {
             reader: BufReader::new(stream),
             writer,
             next_id: 0,
-        }
+        })
     }
 
     /// Waits up to `limit` for each line. A test that waits for a timer of the kernel raises the default of 20
@@ -43,13 +48,13 @@ impl Client {
 
     /// Sends one line as it is. The newline is added here.
     pub fn send_raw(&mut self, text: &str) {
-        self.writer
-            .write_all(text.as_bytes())
-            .expect("the line is written");
-        self.writer
-            .write_all(b"\n")
-            .expect("the newline is written");
-        self.writer.flush().expect("the line is flushed");
+        assert!(self.try_send_raw(text), "the line is written");
+    }
+
+    /// The same. False when nobody reads any more, because the kernel is not there.
+    pub fn try_send_raw(&mut self, text: &str) -> bool {
+        let line = format!("{text}\n");
+        self.writer.write_all(line.as_bytes()).is_ok() && self.writer.flush().is_ok()
     }
 
     /// Whether something has come that nobody has read yet.

@@ -46,6 +46,7 @@ import {
 } from "@harness/runtime";
 import { codeOf } from "../cause.ts";
 import { decisionsIn } from "./decisions.ts";
+import { withoutMark } from "./reply.ts";
 
 export interface RunContextOptions {
   readonly system: Pick<KernelClient, "call">;
@@ -428,8 +429,9 @@ async function shortened(
 
 type Language = ContractTypes["LanguagePreference"];
 
-/** The language of a text without a word about the language. */
-export function languageOf(text: string): Language {
+/** The language of a message without a word about the language. */
+export function languageOf(message: string): Language {
+  const text = withoutMark(message);
   const greek = text.match(/\p{Script=Greek}/gu)?.length ?? 0;
   const latin = text.match(/\p{Script=Latin}/gu)?.length ?? 0;
   // Code and names are Latin in a Greek text too, so a third is enough.

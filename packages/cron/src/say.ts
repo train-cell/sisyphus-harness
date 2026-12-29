@@ -36,6 +36,10 @@ const REASONS: Record<FailureReason, Record<Language, string>> = {
     el: "δεν μπόρεσε να ετοιμαστεί φάκελος εργασίας",
     en: "no working folder could be made for it",
   },
+  project: {
+    el: "ο φάκελος του έργου της δεν είναι εκεί που ήταν",
+    en: "the folder of its project is not there any more",
+  },
   blueprint: { el: "η περιγραφή της δεν διαβάζεται", en: "its description cannot be read" },
   cancelled: { el: "ακυρώθηκε", en: "it was cancelled" },
   budget: { el: "τελείωσε το όριο δαπάνης της", en: "it used up its budget" },
