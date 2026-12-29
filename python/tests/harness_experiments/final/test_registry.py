@@ -170,6 +170,21 @@ def test_a_missing_result_says_not_run_yet_and_who_brings_it(tree: Path) -> None
     assert _state(page, "17 scenarios") == "5 run on replay, 8 shown by tests, 4 not run yet"
 
 
+def test_a_scenario_without_a_run_and_a_test_says_who_brings_it(tree: Path) -> None:
+    """No scenario of today is open. One that is opened again is no `done` by silence."""
+
+    def open_again(value: dict[str, Any]) -> None:
+        one = _scenario(value, "G2")
+        del one["suite"]
+        one["chunk"] = "gate-M5"
+
+    assert load_registry(tree).missing(tree) == ()
+    _change(tree, open_again)
+    assert load_registry(tree).missing(tree) == ("G2 (gate-M5)",)
+    cells = by_name(section(build_text(tree, NOW), "Scenarios"))["G2"]
+    assert cells[3:5] == ["not run yet", "expected from the gate of M5"]
+
+
 @pytest.mark.parametrize("name", ["e3", "e6", "suite-a", "g1"])
 def test_a_result_that_does_not_read_stops_the_build(tree: Path, name: str) -> None:
     (tree / RECORDED / f"{name}.json").write_text("not a result\n", encoding="utf-8")

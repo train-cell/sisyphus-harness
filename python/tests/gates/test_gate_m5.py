@@ -85,6 +85,11 @@ def test_g1_a_gap_that_comes_again_gives_a_tool_that_waits_for_the_yes_of_the_ow
     assert others == {"ERR_TEXT_UNFIT", "REJECT_PROTECTED_CASE"}
 
 
+# What is asked of every language, and red with a reader that hides what it cannot read.
+LANGUAGES = "crates/harness-codeidx/tests/languages.rs"
+HIDDEN = f"{LANGUAGES}::never_complete_when_a_line_before_the_call_is_broken"
+
+
 def test_g2_a_new_language_passes_the_judge_and_the_critic_before_there_is_a_bundle() -> None:
     """A new language grammar passes conformance and review before a bundle exists."""
     parts = CoreShelf().parts()
@@ -115,8 +120,34 @@ def test_g2_a_new_language_passes_the_judge_and_the_critic_before_there_is_a_bun
     # The same reader, when it hides what it cannot read, has tests of its own that pass. The judge
     # finds it, and there is no bundle.
     assert silent["judge"]["passed"] is False
-    assert "nothing_lost" in [one["check_id"] for one in silent["judge"]["failed"]]
+    assert _has_seen_what_is_hidden(silent["judge"])
     assert (silent["bundle"], silent["got"]["status"]) == (None, "rejected")
+
+
+def _has_seen_what_is_hidden(judge: Json) -> bool:
+    """Whether the judge says no because of what the reader hides. The name of the check does not
+    say it: any old test that no longer passes ends a change with `nothing_lost`."""
+    lost = [one["detail"] for one in judge["failed"] if one["check_id"] == "nothing_lost"]
+    return any(HIDDEN in detail for detail in lost)
+
+
+def test_g2_a_no_to_another_old_test_says_nothing_about_what_the_reader_hides() -> None:
+    """In the stored run the judge has named two tests. One of them is of the kernel, cannot work
+    behind the wall of the judge, and knows nothing of a reader."""
+    of_the_kernel = (
+        "crates/harness-kernel/tests/run_part.rs::"
+        "whoever_goes_away_or_stops_the_run_ends_the_program_too: "
+        "behind the wall a test cannot ask for the list of processes"
+    )
+
+    def says(detail: str, check_id: str = "nothing_lost") -> Json:
+        return {"failed": [{"check_id": check_id, "code": "ERR", "detail": detail}]}
+
+    assert _has_seen_what_is_hidden(says(HIDDEN))
+    assert _has_seen_what_is_hidden(says(f"{HIDDEN}; {of_the_kernel}"))
+    assert not _has_seen_what_is_hidden(says(of_the_kernel))
+    assert not _has_seen_what_is_hidden(says(HIDDEN, "build_rust"))
+    assert not _has_seen_what_is_hidden({"failed": []})
 
 
 # ---------- G3: trivial generated tests ----------

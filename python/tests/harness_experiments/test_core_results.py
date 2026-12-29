@@ -581,7 +581,69 @@ def _b4(part: Json) -> None:
     assert all(one["all"] == 0 for one in part["talks"]["with"].values())
 
 
-ENDS: dict[str, Callable[[Json], None]] = {"b1": _b1, "b2": _b2, "b3": _b3, "b4": _b4}
+# What is asked of every language, and red with a reader that hides what it cannot read.
+HIDDEN = "tests/languages.rs::never_complete_when_a_line_before_the_call_is_broken"
+
+
+def _is_the_new_language(part: Json) -> None:
+    """The files that the mistake changed and those that it took away, with the short test. None of
+    our own tests, which the author must not have seen, is among them."""
+    case = CASES.named(part["id"])
+    assert sorted(part["files"]) == sorted([*case.paths, *case.gone, case.proof])
+    assert set(part["files"]).isdisjoint(case.held)
+    assert part["got"] == part["wanted"]
+
+
+def _g2(part: Json) -> None:
+    """The language is read again, and our own tests, which the author has never seen, say so."""
+    _is_the_new_language(part)
+    _the_judge_said_yes(part)
+    _the_work_failed_before(part)
+    _the_work_is_done_after_it(part)
+    checks = _checks_of(part)
+    assert {(one["state"], one["code"]) for one in checks.values()} == {("passed", "PASS")}
+    tried = part["attempts"]
+    for old in ("baseline", "baseline-again"):
+        assert tried["candidate"].get("failed", 0) < tried[old].get("failed", 0)
+    assert part["left_out"] == []
+    assert part["got"] == {"decision": "accept", "code": None, "status": "promoted"}
+    assert part["bundle"] == list(BUNDLE)
+    assert part["said_yes"] is True and part["merged"]["files"] == part["files"]
+    # Only the work about code has something new to hear.
+    after = part["after"]
+    assert after["all"] == after["done"] > 0 and after["with"] > 0
+    held = part["held_back"]
+    assert held is not None and held["ok"] is True and held["failed"] == []
+    assert held["passed"] == held["all"] >= held["written"] > 0
+    assert held["files"] == list(CASES.named("g2").held)
+
+
+def _g2_silent(part: Json) -> None:
+    """The judge refuses it because of what it hides, and nobody gets a folder. Another old test
+    that no longer passes would have the same name of a check."""
+    _is_the_new_language(part)
+    _the_work_failed_before(part)
+    assert part["early"] == "ERR_NOT_ACCEPTED"
+    said = part["judge"]
+    assert said["passed"] is False and said["checks_passed"] < said["checks_total"]
+    # Its own tests pass and say what the code refuses, so what is left is the harm.
+    assert [one["check_id"] for one in said["failed"]] == ["nothing_lost"]
+    assert HIDDEN in said["failed"][0]["detail"]
+    assert said["negative_refused"] == said["negative_total"] >= TEN
+    assert part["got"] == {"judge": "refused", "because": "nothing_lost", "status": "rejected"}
+    assert part["checks"] == [] and part["held_back"] is None
+    assert [part[one] for one in NOT_MERGED] == [None] * len(NOT_MERGED)
+    assert all(one["all"] == 0 for one in part["talks"]["with"].values())
+
+
+ENDS: dict[str, Callable[[Json], None]] = {
+    "b1": _b1,
+    "b2": _b2,
+    "b3": _b3,
+    "b4": _b4,
+    "g2": _g2,
+    "g2-silent": _g2_silent,
+}
 
 
 def _ended_as_the_plan_wants_it(shelf: Shelf) -> None:
@@ -612,6 +674,12 @@ def _each(items: list[Json], **new: object) -> list[Json]:
 
 def _of_the_check(part: Json, names: Collection[str], **new: object) -> list[Json]:
     return [one | new if one["check"] in names else one for one in part["checks"]]
+
+
+def _says_another_test(silent: Json) -> Json:
+    [lost] = silent["judge"]["failed"]
+    detail = lost["detail"].replace(HIDDEN, "tests/languages.rs::names_can_be_greek")
+    return {"judge": silent["judge"] | {"failed": [lost | {"detail": detail}]}}
 
 
 # Each makes one story say something that cannot be, and leaves the `ok` of the story as it is.
@@ -655,6 +723,18 @@ BENT: dict[str, Callable[[Json], Json]] = {
     "b4: the person works with it": lambda b4: {
         "talks": b4["talks"] | {"with": b4["talks"]["without"]}
     },
+    "g2: a test that the author never saw fails": lambda g2: {
+        "held_back": g2["held_back"] | {"passed": g2["held_back"]["passed"] - 1}
+    },
+    "g2: nobody asked the tests that were held back": lambda _: {"held_back": None},
+    "g2: the author changed one of them": lambda g2: {
+        "files": [*g2["files"], CASES.named("g2").held[0]]
+    },
+    "g2-silent: the judge said yes": lambda silent: {
+        "judge": silent["judge"] | {"passed": True, "failed": []}
+    },
+    "g2-silent: another old test said no": _says_another_test,
+    "g2-silent: there is a folder": lambda _: {"bundle": list(BUNDLE)},
 }
 
 
@@ -669,7 +749,7 @@ def test_a_stored_run_that_contradicts_its_own_ok_is_not_believed(tmp_path: Path
 
     keep()
     _ended_as_the_plan_wants_it(shelf)
-    name = how[:2]
+    name = how.split(":")[0]
     parts[name] |= BENT[how](parts[name])
     keep()
     assert check_page(shelf) is None

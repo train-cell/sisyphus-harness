@@ -51,7 +51,11 @@ test that failed gets more time when it is asked again (c00aada6d). In those thr
 test had noticed a mistake and no old test was lost, so by its rules neither changes an end. After
 B1 and B4 it also learned to refuse files in more places (467327daf, f727271da), and these two
 changed none there. The judge draws its mistakes anew each time, so a second run need not try the
-same ones. G2 had that newer judge."""
+same ones. G2 had that newer judge.
+
+Of the 2,178 attempts of G2 one ran out of time (30 seconds), while the computer was very busy. It
+was one of the old program and counts as not done. The other fourteen of the same task were done
+within eleven seconds, and no attempt of the new program ran out of time."""
 
 
 @dataclass(frozen=True)
