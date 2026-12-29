@@ -36,10 +36,10 @@ REASONS: Final[dict[str, Say]] = {
     "measure": (
         "A short form of an output hid what the model needed. Switch the short forms off for this "
         "model (flags set context.output_filters off --model MODEL), or let the search for "
-        "switches measure them (python -m harness_evolve flags).",
+        "switches measure them (evolve switches MODEL).",
         "Η σύντομη μορφή μιας εξόδου έκρυβε κάτι που χρειαζόταν το μοντέλο. Κλείσε τις σύντομες "
         "μορφές για αυτό το μοντέλο (flags set context.output_filters off --model MODEL), ή άσε "
-        "την αναζήτηση διακοπτών να τις μετρήσει (python -m harness_evolve flags).",
+        "την αναζήτηση διακοπτών να τις μετρήσει (evolve switches MODEL).",
     ),
     "not_shown": (
         "The weakness could not be shown again, so it is only watched: {more}",

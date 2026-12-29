@@ -382,8 +382,10 @@ def _flags(system: KernelClient, given: argparse.Namespace) -> object:
         only=tuple(filter(None, given.only.split(","))),
         language=given.language,
         is_only_told=given.report_only,
+        progress=_tell_attempts,
     ).search()
-    return report.text(given.language) if given.text else report.as_json()
+    text = report.text(given.language)
+    return text if given.text else {**report.as_json(), "said": text}
 
 
 def _tried(given: argparse.Namespace, form: type[Tried] = Tried) -> tuple[Tried, PriceTable | None]:

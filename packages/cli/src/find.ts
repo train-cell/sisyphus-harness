@@ -99,7 +99,7 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
   ["rewind", () => import("./commands/rewind.ts")],
   ["rollback", () => import("./commands/rollback.ts")],
   [
-    "undo, restore, evolve, evolve on, evolve off, evolve auto, evolve show, evolve prove, evolve approve, evolve reject, evolve keep, evolve release, evolve costs, evolve go-on",
+    "undo, restore, evolve, evolve on, evolve off, evolve auto, evolve show, evolve prove, evolve approve, evolve reject, evolve keep, evolve release, evolve costs, evolve go-on, evolve switches",
     () => import("./history/commands.ts"),
   ],
   [
