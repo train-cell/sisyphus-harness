@@ -36,8 +36,8 @@ export interface PhoneProject {
 export interface PhoneTaskOptions {
   readonly io: Pick<Io, "env" | "interrupted">;
   readonly system: KernelClient;
-  /** The projects the phone may name. The router of the channel decides which one a message means. */
-  readonly projects: readonly PhoneProject[];
+  /** The projects that the phone may name now. The router of the channel decides which one a message means. */
+  readonly projects: () => Promise<readonly PhoneProject[]>;
   /** Options of `run` that the owner chose for the gateway: mode, limits. */
   readonly words: readonly string[];
   readonly localOnly: boolean;
@@ -51,7 +51,8 @@ export interface PhoneTaskOptions {
 export function phoneTasks(options: PhoneTaskOptions): TaskPort {
   return {
     run: async ({ project_id, goal, key, session_id }) => {
-      const project = options.projects.find((entry) => entry.project_id === project_id);
+      // Asked again here: the owner may have taken the project away since the message was read.
+      const project = (await options.projects()).find((entry) => entry.project_id === project_id);
       if (project === undefined)
         throw new Error(`the project ${project_id} is not given to the phone`);
       // The conversation of the chat is kept by the kernel for this project's ID: the ID must be the one of its folder.

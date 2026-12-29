@@ -39,7 +39,12 @@ export {
 } from "./memory.ts";
 export { assertZeroExternalEgress } from "./mock-mode.ts";
 export { TRAITS } from "./outgoing.ts";
-export { computerZone, type OwnerRules, ownerRulesOf } from "./owner-rules.ts";
+export {
+  computerZone,
+  type OwnerRules,
+  ownerRulesOf,
+  withPhoneProjects,
+} from "./owner-rules.ts";
 export { PagePairing, type PairingShown } from "./page-pairing.ts";
 export {
   PAIRING_EXIT,

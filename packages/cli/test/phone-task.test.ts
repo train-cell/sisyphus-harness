@@ -68,7 +68,8 @@ async function start(
     phoneTasks({
       io: { env: shop.env, interrupted: new AbortController().signal },
       system: shop.at.system,
-      projects: projects.map(() => ({ project_id: projectId(shop.root), root: shop.root })),
+      projects: async () =>
+        projects.map(() => ({ project_id: projectId(shop.root), root: shop.root })),
       words,
       localOnly: false,
       closing: over.closing ?? new AbortController().signal,

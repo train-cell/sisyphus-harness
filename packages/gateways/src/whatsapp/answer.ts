@@ -123,7 +123,12 @@ export async function answerCommand(
   kernel: KernelClient,
   language: Language,
   command: Command,
-  memory?: { readonly port: MemoryPort; readonly project: string | undefined },
+  /** Without a project of the chat, `names` are the ones that the owner can write in front. */
+  memory?: {
+    readonly port: MemoryPort;
+    readonly project: string | undefined;
+    readonly names: readonly string[];
+  },
 ): Promise<string> {
   switch (command.kind) {
     case "status":
@@ -139,7 +144,11 @@ export async function answerCommand(
     case "recall":
     case "remember": {
       if (memory === undefined) return say("not_built", language);
-      if (memory.project === undefined) return say("memory_which_project", language);
+      if (memory.project === undefined) {
+        if (memory.names.length === 0) return say("memory_no_project", language);
+        const names = memory.names.map((name) => `#${name}`).join(", ");
+        return say("memory_which_project", language, { names });
+      }
       return command.kind === "recall"
         ? recallText(kernel, memory.port, memory.project, command.query, language)
         : rememberText(kernel, memory.port, memory.project, command.text, language);

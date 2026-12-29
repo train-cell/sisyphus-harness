@@ -1,7 +1,7 @@
 /**
  * What `gateway whatsapp ACTION` does. It is loaded for these actions only, with the WhatsApp plugin, whose folder can be removed (plan §13).
  */
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { isOn } from "@harness/gateways";
 import {
   allowApprovals,
@@ -9,6 +9,7 @@ import {
   hasSessionAt,
   installCommandOf,
   libraryFolderOf,
+  ownerRulesOf,
   PAIR_PROGRAM,
   PAIRING_EXIT,
   type PairingNext,
@@ -23,13 +24,19 @@ import {
   WAIT,
   WHATSAPP_FLAG,
   waitSecondsOf,
+  withPhoneProjects,
 } from "@harness/gateways/whatsapp";
 import { BRAND } from "@harness/protocol";
+import { oneLine } from "@harness/tools/text";
 import { askYes, Person } from "../ask.ts";
+import { messageOf } from "../cause.ts";
 import type { Invocation } from "../command.ts";
-import { UsageError } from "../errors.ts";
+import { PersonNeeded, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { hasPerson, type Io } from "../io.ts";
+import { writePrivate } from "../private-file.ts";
+import { projectAt } from "../work/project.ts";
+import { named } from "./phone-projects.ts";
 import { libraryPlaceOf, whatsAppFactsOf } from "./whatsapp-facts.ts";
 
 const MARK = { done: "✓", owner: "→", "pending-live": "·", stopped: "■" } as const;
@@ -90,10 +97,14 @@ export async function status(invocation: Invocation): Promise<ExitCode> {
     `connected: ${connected ? "yes, the gateway process that has the connection is running" : "no"}`,
     `approvals: ${facts.answers_for_owner ? "the account of the owner may answer them" : "only at the computer"}`,
     `waiting: ${waiting} message${waiting === 1 ? "" : "s"} not sent yet`,
+    ...(problem === null ? projectLines(projectsNow(appHome)) : []),
   ];
   const { answers_for_owner } = facts;
   output.result(
-    { on, numbers, library, version, paired, connected, answers_for_owner, waiting },
+    {
+      ...{ on, numbers, library, version, paired, connected, answers_for_owner, waiting },
+      projects: problem === null ? projectsNow(appHome) : null,
+    },
     () => lines.map((line) => look.quiet(line)).join("\n"),
   );
   return EXIT.success;
@@ -201,6 +212,70 @@ function exitOf(code: number | null): ExitCode {
   if (code === PAIRING_EXIT.refused) return EXIT.denied;
   if (code === PAIRING_EXIT.missing) return EXIT.unavailable;
   return EXIT.failedCheck;
+}
+
+/** The projects that the owner has named for the phone. A file that is not right is said as what the person has to put right. */
+function projectsNow(appHome: string): readonly string[] {
+  try {
+    return ownerRulesOf(appHome).projects;
+  } catch (error) {
+    throw new UsageError(messageOf(error));
+  }
+}
+
+const projectLines = (roots: readonly string[]): string[] =>
+  roots.length === 0
+    ? ["projects: the one in which the gateway works"]
+    : named(roots).map(
+        ({ name, root }) =>
+          `project: #${oneLine(name.replace(/\s+/gu, "-"), 80)}  ${oneLine(root, 400)}`,
+      );
+
+/** More projects for the phone are more rights for whoever holds it, so a person says yes to each one. */
+export async function addProject(invocation: Invocation): Promise<ExitCode> {
+  const { io, kernel, output, look, given } = invocation;
+  const { root } = (await projectAt(resolve(io.cwd, given.places[1] ?? "."), io.env)).ref;
+  const before = projectsNow(kernel.appHome);
+  if (!before.includes(root)) {
+    const next = [...before, root];
+    // What the file does not take is said before the question.
+    const { file, text } = withPhoneProjects(kernel.appHome, next);
+    output.note([...projectLines(next)].join("\n"));
+    if (!hasPerson(io))
+      throw new PersonNeeded("only you can give your phone a project: do it at a terminal");
+    const question = `May your phone give work in ${oneLine(root, 400)}? Whoever holds it open can then do the same.`;
+    if (!(await askYes(io, question, "nothing was changed")))
+      throw new PersonNeeded("nothing was changed");
+    await writePrivate(file, text);
+  }
+  return told(output, look, kernel.appHome, "the phone may give work there");
+}
+
+export async function removeProject(invocation: Invocation): Promise<ExitCode> {
+  const { io, kernel, output, look, given } = invocation;
+  const typed = resolve(io.cwd, given.places[1] ?? ".");
+  const before = projectsNow(kernel.appHome);
+  // The folder can be gone. Then what the person has typed is the name that the list has.
+  const root = before.includes(typed) ? typed : (await projectAt(typed, io.env)).ref.root;
+  if (!before.includes(root))
+    throw new UsageError(
+      `the phone has not got ${root} by name: ${BRAND.command} gateway whatsapp status`,
+    );
+  const left = before.filter((one) => one !== root);
+  const { file, text } = withPhoneProjects(kernel.appHome, left);
+  await writePrivate(file, text);
+  return told(output, look, kernel.appHome, "the phone has it no more");
+}
+
+function told(
+  output: Invocation["output"],
+  look: Invocation["look"],
+  appHome: string,
+  what: string,
+): ExitCode {
+  const projects = projectsNow(appHome);
+  output.result({ projects }, () => [look.good(`✓ ${what}`), ...projectLines(projects)].join("\n"));
+  return EXIT.success;
 }
 
 export async function remove(invocation: Invocation): Promise<ExitCode> {

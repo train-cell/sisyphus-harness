@@ -113,6 +113,7 @@ The owner sets the rules of the channel in one file: `$APP_HOME/gateways/whatsap
 | `aliases` | the phone number of a person who appears to the channel as `lid:NUMBER` | none: a private message under a `@lid` address is nobody's and gets no answer, also when the library names a phone number beside it. The log then says `ERR_LID_WITHOUT_ALIAS`, without the number | `lid:NUMBER` mapped to a phone number, no number twice |
 | `owner` | the owner's phone number, whose messages are the owner's | `APP_WHATSAPP_OWNER` | a phone number, its digits with the country code; `+30 …`, `0030 …` and `+44 (0)20 …` are read as that number, and a number that begins with 0 is refused, because its country code is missing |
 | `account` | the number of the account that the channel uses | the paired session's own number when a session is paired; then this file; then `APP_WHATSAPP_ACCOUNT` | a phone number |
+| `projects` | the folders of the projects in which your phone may give work. The command below writes them | none: the phone has the project in which the gateway works | at most 50 whole folders, none twice |
 
 No other key is accepted: a key that the owner cannot set stops the start, and its name is said.
 
@@ -126,6 +127,25 @@ The owner's own chat is allowed as a destination. List the owner's number among 
   "aliases": { "lid:200000000000001": "15555550101" }
 }
 ```
+
+### Your projects on the phone
+
+Until you say more, a message works in the project in which the gateway runs. To name others, at a terminal:
+
+<!-- check: help each line needs your yes and a folder of yours -->
+```bash
+sisyphus gateway whatsapp add-project ~/work/shop      # asks you, then the phone may give work there
+sisyphus gateway whatsapp add-project ~/work/garden
+sisyphus gateway whatsapp remove-project ~/work/shop   # takes it away with the next message
+sisyphus gateway whatsapp status                       # shows them, with their names
+```
+
+- As soon as you name one, the list counts and nothing else: the folder of the gateway is in it only when you name it too.
+- With more than one, begin a message with the name: `#garden water the flowers`. Without a name the channel asks which one, and nothing begins. A name in
+  front works for the memory too: `#garden /recall when did we plant`.
+- The name is the last folder of the path. When two are the same, the folder above stands before it: `#work-api` and `#home-api`.
+- The list is read at each message, so nothing has to begin anew. The other lines of the file are read at each start.
+- What you said with `folders allow` is about the tests of a folder. It gives your phone nothing ([source](../../packages/cli/src/gateway/phone-projects.ts)).
 
 ## Second deliveries
 

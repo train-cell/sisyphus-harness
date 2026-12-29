@@ -36,7 +36,7 @@ import { passAlerts } from "./alerts.ts";
 import { answerCommand } from "./answer.ts";
 import { awayText } from "./away-answer.ts";
 import { briefingLines } from "./briefing.ts";
-import { type Command, commandOf } from "./commands.ts";
+import { type Command, commandOf, memoryCommandOf } from "./commands.ts";
 import { Decisions } from "./decisions.ts";
 import { canonicalId } from "./identity.ts";
 import { isForLater, Lane } from "./lane.ts";
@@ -488,16 +488,21 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
       });
     if (command.kind !== "recall" && command.kind !== "remember")
       return answerCommand(kernel, language, command);
-    // The memory of a chat is the memory of the project that the chat is bound to, or of the only project there is.
+    // The memory of a chat is the memory of the project that the chat is bound to, of the only project there is, or of the one named in front.
     const route = routeOf(
-      { ...message, text: "" },
+      { ...message, text: memoryCommandOf(message.text ?? "")?.tag ?? "" },
       await (options.projects ?? (async () => []))(),
       options.bindings ?? [],
     );
     const memory =
       options.memory === undefined
         ? undefined
-        : { port: options.memory, project: route.kind === "route" ? route.project_id : undefined };
+        : {
+            port: options.memory,
+            ...(route.kind === "route"
+              ? { project: route.project_id, names: [] }
+              : { project: undefined, names: route.names }),
+          };
     return answerCommand(kernel, language, command, memory);
   };
 
@@ -611,7 +616,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
         return true;
       }
     }
-    const command = commandOf(text);
+    const command = memoryCommandOf(text)?.command ?? commandOf(text);
     if (command === undefined && !CODE_ALONE.test(text.toUpperCase())) return false;
     takeSlot(message);
     await cards.run();

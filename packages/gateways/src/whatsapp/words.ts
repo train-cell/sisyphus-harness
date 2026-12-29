@@ -153,7 +153,9 @@ export const WORDS = {
     memory_waiting:
       "Saved. It waits for your confirmation before anyone can find it: \u201c{title}\u201d.",
     memory_refused: "This note is not kept.",
-    memory_which_project: "Which project? Write its name first, for example #harness.",
+    memory_which_project:
+      "Which project? Send it again with one of these in front, for example #name /recall …: {names}.",
+    memory_no_project: "There is no project here yet. Open one on the computer first.",
     voice_off: "Voice notes are off, so please write your message.",
     voice_long: "This voice note is too long: send a shorter one or write it.",
     voice_failed: "I could not hear this voice note, so please write it.",
@@ -349,7 +351,9 @@ export const WORDS = {
     memory_waiting:
       "Αποθηκεύτηκε. Περιμένει την επιβεβαίωσή σου πριν μπορέσει να βρεθεί: \u201c{title}\u201d.",
     memory_refused: "Αυτή η σημείωση δεν κρατιέται.",
-    memory_which_project: "Ποιο έργο; Γράψε πρώτα το όνομά του, για παράδειγμα #harness.",
+    memory_which_project:
+      "Για ποιο έργο; Στείλε το ξανά και γράψε μπροστά ένα από αυτά, για παράδειγμα #όνομα /recall …: {names}.",
+    memory_no_project: "Δεν υπάρχει ακόμη κανένα έργο εδώ. Άνοιξε πρώτα ένα στον υπολογιστή.",
     voice_off: "Τα ηχητικά μηνύματα είναι κλειστά, γράψε το μήνυμά σου.",
     voice_long: "Αυτό το ηχητικό είναι πολύ μεγάλο: στείλε ένα μικρότερο ή γράψε το.",
     voice_failed: "Δεν μπόρεσα να ακούσω αυτό το ηχητικό, γράψε το μήνυμα.",

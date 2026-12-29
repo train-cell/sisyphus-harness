@@ -1130,7 +1130,7 @@ function realAnswer(setup: Setup, closing: AbortSignal): Options["answer"] {
     phoneTasks({
       io: { env: setup.shop.env, interrupted: new AbortController().signal },
       system: setup.shop.at.system,
-      projects: [{ project_id: projectId(setup.shop.root), root: setup.shop.root }],
+      projects: async () => [{ project_id: projectId(setup.shop.root), root: setup.shop.root }],
       words: [],
       localOnly: false,
       closing,
