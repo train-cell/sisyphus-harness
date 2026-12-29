@@ -94,12 +94,20 @@ def is_for_tests(said: str) -> bool:
     return "- memory:" in stores[0] or not stores[2].startswith("system]")
 
 
+# What lets a test move the clock, kill the kernel at a point, play its sensors and choose the seed
+# of an exam. A build of a release has none of their names in it.
+TEST_HOOKS = (b"HARNESS_CLOCK", b"HARNESS_FAULT", b"HARNESS_SENSORS", b"HARNESS_EXAM_SEED")
+
+
 def check_is_release(kernel: Path) -> None:
     done = subprocess.run([str(kernel), "--help"], capture_output=True, text=True, check=False)
     if done.returncode != 0 or "--secret-store" not in done.stdout:
         raise Refused("ERR_KERNEL", f"{kernel} does not start here: {done.stderr.strip()[-200:]}")
     if is_for_tests(done.stdout):
         raise Refused("ERR_KERNEL", f"{kernel} was built for tests: build it with parts.py")
+    data = kernel.read_bytes()
+    if left := [hook.decode() for hook in TEST_HOOKS if hook in data]:
+        raise Refused("ERR_KERNEL", f"{kernel} has a hook for tests: {', '.join(left)}")
 
 
 def other_names(root: Path, target: Path, environ: Mapping[str, str]) -> list[tuple[str, str]]:

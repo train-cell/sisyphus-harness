@@ -1,5 +1,7 @@
 /** A question of the kernel to a person: exactly what would happen after a yes (plan H12). */
-import type { ApprovalQuestion } from "@harness/protocol";
+import { type ApprovalQuestion, askedFiles } from "@harness/protocol";
+import type { FileAsked } from "@harness/tools";
+import { filesText } from "./asked-files.ts";
 import { duration, facts, type Look, localTime, wrapped } from "./look.ts";
 import { linesOfJob, proposedJob } from "./proposed-job.ts";
 import { everySign, everySignInALine } from "./signs.ts";
@@ -7,7 +9,13 @@ import { exact } from "./spoken.ts";
 
 type Values = { readonly [name: string]: unknown };
 
-export function questionText(question: ApprovalQuestion, look: Look): string {
+/** `files`: those that it would change. `most`: so many of their lines, and how many more there are. */
+export function questionText(
+  question: ApprovalQuestion,
+  look: Look,
+  files: readonly FileAsked[] | null = null,
+  most = Infinity,
+): string {
   const { approval, short_code } = question;
   const isJob = proposedJob(question) !== null;
   const lines = [...(isJob ? linesOfJob(approval, look.language ?? "en") : linesOfAct(approval))];
@@ -20,9 +28,11 @@ export function questionText(question: ApprovalQuestion, look: Look): string {
       ...rest.map((line) => `         ${line}`),
     ].join("\n");
   });
-  const kind = isJob ? "new job" : approval.kind.replaceAll("_", " ");
+  const isChange = askedFiles(approval) !== null;
+  const kind = isJob ? "new job" : isChange ? "file change" : approval.kind.replaceAll("_", " ");
   const whole = [look.strong(`${short_code}  ${kind}`), ...body].join("\n");
-  return look.speaks === true ? exact(whole) : whole;
+  const facts = look.speaks === true ? exact(whole) : whole;
+  return files === null ? facts : `${facts}\n${filesText(files, look, most)}`;
 }
 
 type Line = readonly [name: string, text: string];
@@ -42,12 +52,15 @@ export const rowsText = (rows: readonly Line[], look: Look): string =>
 function linesOfAct(approval: ApprovalQuestion["approval"]): Line[] {
   const payload = approval.payload as Values;
   const request = (payload.request ?? {}) as Values;
+  const server = payload.server as Values | undefined;
   const command = request.command as { argv?: string[]; shell?: string } | undefined;
   return [
     ["what", approval.summary],
     // The whole command, not only the beginning that the summary has.
     ...(command === undefined ? [] : [["command", commandText(command)] as const]),
-    ["where", folderOf(approval.target, request)],
+    ...(server === undefined
+      ? [["where", folderOf(approval.target, request)] as const]
+      : [["where", "a folder of its own, and not the project"] as const, ...variablesOf(server)]),
     ["may use", approval.scopes.map(textOfScope).join(", ")],
     ...openedOf(payload.sandbox as Values | undefined),
     ...(typeof payload.wall_ms === "number"
@@ -58,6 +71,13 @@ function linesOfAct(approval: ApprovalQuestion["approval"]): Line[] {
       `${approval.issuer.kind}${approval.run_id === undefined ? "" : `, run ${approval.run_id}`}`,
     ],
   ];
+}
+
+/** What a program of a server gets beside its keys, which stand in the summary. */
+function variablesOf({ env }: Values): Line[] {
+  const all = Object.entries((env ?? {}) as Values);
+  if (all.length === 0) return [];
+  return [["with", all.map(([name, value]) => `${name}=${JSON.stringify(value)}`).join(" ")]];
 }
 
 export function commandText({ argv, shell }: { argv?: string[]; shell?: string }): string {

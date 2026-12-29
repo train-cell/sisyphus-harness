@@ -64,14 +64,23 @@ const NOT_ALLOWED: ReadonlySet<string> = new Set([
 export class RefusedCalls {
   readonly #most: number | null;
   #inARow = 0;
+  /** The turn of the first one of them. */
+  #since = 0;
 
   constructor(most: number | null) {
     this.#most = most;
   }
 
-  /** The code of a result, or null when the call has worked. True: so many are enough. */
-  count(code: string | null): boolean {
-    this.#inARow = code !== null && NOT_ALLOWED.has(code) ? this.#inARow + 1 : 0;
-    return this.#most !== null && this.#inARow >= this.#most;
+  /**
+   * The code of a result, or null when the call has worked. True: so many are enough. One answer can have more calls than that, and whoever
+   * made it has not heard of any refusal yet: only calls of a later answer end the run.
+   */
+  count(code: string | null, turn: number): boolean {
+    if (code === null || !NOT_ALLOWED.has(code)) this.#inARow = 0;
+    else {
+      if (this.#inARow === 0) this.#since = turn;
+      this.#inARow += 1;
+    }
+    return this.#most !== null && this.#inARow >= this.#most && turn > this.#since;
   }
 }

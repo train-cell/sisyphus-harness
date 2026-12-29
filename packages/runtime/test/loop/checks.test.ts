@@ -57,7 +57,9 @@ async function saying(
 
 describe("a run succeeds", () => {
   it.each([
-    [{ must: "passed", nice: "failed" }, "succeeded", undefined],
+    // Nobody asked for it, and still nobody may read "succeeded" above a red test (D219).
+    [{ must: "passed", nice: "failed" }, "failed", "check_failed"],
+    [{ must: "passed", nice: "missing" }, "succeeded", undefined],
     [{ must: "failed", nice: "passed" }, "failed", "check_failed"],
     [{ must: "missing", nice: "passed" }, "failed", "check_missing"],
   ] as const)("only when every required check passed: %o", async (map, state, reason) => {
@@ -67,7 +69,7 @@ describe("a run succeeds", () => {
     expect(receipt.state_reason).toBe(reason);
     expect(receipt.checks.map((result) => result.outcome)).toEqual([map.must, map.nice]);
     const evidence = receipt.checks.flatMap((result) => result.evidence ?? []);
-    expect(evidence).toHaveLength(map.must === "missing" ? 1 : 2);
+    expect(evidence).toHaveLength(map.must === "missing" || map.nice === "missing" ? 1 : 2);
     expect(receipt.evidence).toEqual(expect.arrayContaining(evidence));
   });
 
@@ -81,6 +83,15 @@ describe("a run succeeds", () => {
       expect(receipt.checks.map((result) => result.outcome)).toEqual([map.must, map.nice]);
     },
   );
+
+  it("not when a command that is not required could not run, but when it was left out", async () => {
+    const nice = (outcome: "missing" | "skipped") => (result: CheckResult) =>
+      result.check_id === "nice" ? { ...result, outcome } : result;
+    expect(await saying(nice("missing"))).toMatchObject({
+      ...{ terminal_state: "failed", state_reason: "check_missing" },
+    });
+    expect(await saying(nice("skipped"))).toMatchObject({ terminal_state: "succeeded" });
+  });
 
   it("never by the word of the model, when nobody can decide the check", async () => {
     const { adapter } = await replay("openai", [done]);

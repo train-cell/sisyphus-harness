@@ -2,7 +2,8 @@
  * Questions to the person, and the answers (plan Appendix B and C). The page sends back what it has shown: the revision and the digest of
  * the question. The kernel has the last word. It looks at the record itself and takes one answer only, whichever page or terminal is first.
  */
-import { type ApprovalQuestion, askedChange, isWorkingJob } from "@harness/protocol";
+import { type ApprovalQuestion, askedChange, askedFiles, isWorkingJob } from "@harness/protocol";
+import { filesAsked, isWhole } from "@harness/tools";
 import { textIn } from "../body.ts";
 import { ApiError, notFound } from "../errors.ts";
 import { change, read, runFor } from "../kernel.ts";
@@ -12,6 +13,7 @@ import {
   type ChangeCard,
   type ChangeNotShown,
   type Decided,
+  type FilesCard,
   MOST_CHANGE_LETTERS,
   MOST_CHANGE_LINES,
   type OpenApprovals,
@@ -39,6 +41,9 @@ export function approvalRoutes(app: App, server: Server): void {
   });
   route(app, server, "GET", "/api/v1/approvals/:id/change", async (c, session) =>
     answer(c, await cardFor(session, idIn(c))),
+  );
+  route(app, server, "GET", "/api/v1/approvals/:id/files", async (c, session) =>
+    answer(c, await filesFor(session, idIn(c))),
   );
   route(app, server, "GET", "/api/v1/approvals/:id/always", async (c, session) => {
     const { approval, short_code, run } = await openQuestion(session, idIn(c));
@@ -114,13 +119,13 @@ export function approvalRoutes(app: App, server: Server): void {
         if (
           isYes &&
           session.device !== null &&
-          askedChange(approval) !== null &&
+          (askedChange(approval) !== null || askedFiles(approval) !== null) &&
           given.get(session)?.has(approval.payload_sha256) !== true
         )
           throw new ApiError(
             403,
             "ERR_NEEDS_TERMINAL",
-            `a phone cannot show the whole change here, so you say yes at your computer: ${server.ports.command} approve ${short_code}`,
+            `this phone was not given every line of the change, so you say yes at your computer: ${server.ports.command} approve ${short_code}`,
           );
         if (rule !== null) await withoutSecret(approval, short_code);
         // The rule goes first: when it cannot be written, the question still stands there. Whoever works on the run looks at the rules again
@@ -215,10 +220,7 @@ export function approvalRoutes(app: App, server: Server): void {
       throw new ApiError(409, "ERR_STALE_BASE", "the change is not as it was asked about");
     const why = await whyNotShown(view);
     const lines = why === null && view.kind === "lines" ? view.lines : null;
-    if (lines !== null) {
-      const known = given.get(session) ?? new Set();
-      given.set(session, known.add(approval.payload_sha256));
-    }
+    if (lines !== null) gave(session, approval.payload_sha256);
     return {
       change_id,
       part: facts.artifact_id,
@@ -230,6 +232,27 @@ export function approvalRoutes(app: App, server: Server): void {
       saving_30d_usd: facts.saving_30d_usd,
       lines,
       why,
+    };
+  }
+
+  /** The files of a question with their lines. As with a change of the harness, a phone says yes only when it was given all of them. */
+  async function filesFor(session: Session, id: string): Promise<FilesCard> {
+    const { approval } = await openQuestion(session, id);
+    const files = await read(session.kernel, (kernel) => filesAsked(kernel, approval));
+    if (files === null) throw notFound();
+    const texts = files.flatMap(({ lines }) => lines.map(({ text }) => text));
+    const letters = texts.reduce((sum, text) => sum + text.length, 0);
+    const isLong = texts.length > MOST_CHANGE_LINES || letters > MOST_CHANGE_LETTERS;
+    const is_too_long = session.device !== null && isLong;
+    // A line with a secret that is stored by now comes covered from the kernel, and is not whole.
+    const is_whole = isWhole(files) && !is_too_long;
+    if (is_whole) gave(session, approval.payload_sha256);
+    return {
+      files: files.map(({ before_sha256, path, added, removed, missing, partial, why, lines }) => ({
+        ...{ path, how: before_sha256 === null ? "new" : "changed", added, removed },
+        ...{ lines: is_too_long ? [] : lines, missing, partial, why },
+      })),
+      ...{ is_whole, is_too_long },
     };
   }
 
@@ -268,6 +291,9 @@ async function told<T>(act: () => Promise<T>): Promise<T> {
 
 /** The questions about a change, by their digest, of which a session was given every line. They go with the session. */
 const given = new WeakMap<Session, Set<string>>();
+const gave = (session: Session, digest: string): void => {
+  given.set(session, (given.get(session) ?? new Set()).add(digest));
+};
 
 /**
  * The connection that answers a question. A paired device answers over its own connection, which the kernel checks by the device's
@@ -326,5 +352,9 @@ export function openQuestions(
 
 function shown(approval: ApprovalQuestion["approval"], short_code: string): Question {
   const { nonce: _nonce, receipt_mac: _mac, ...rest } = approval;
-  return { ...rest, short_code, change_id: askedChange(approval) };
+  const files = askedFiles(approval)?.files.map(({ path }) => path);
+  return {
+    ...{ ...rest, short_code, change_id: askedChange(approval) },
+    ...(files === undefined ? {} : { files }),
+  };
 }

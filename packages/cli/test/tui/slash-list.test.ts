@@ -34,6 +34,27 @@ describe("the list of commands while the person types", () => {
     expect(rows[0]).toMatch(/^→ help /);
   });
 
+  it.each([40, 30])(
+    "says at %i columns too what each one does, and takes the name alone",
+    async (columns) => {
+      const at = await opened(columns);
+      await withTheTable(at);
+      at.terminal.type("/");
+      await settle(300);
+      const { lines } = at.terminal.screen;
+      const from = lines.findIndex((line) => line.includes("→ help"));
+      expect(lines[from]).toMatch(/→ help · .*the keys/u);
+      for (const line of lines.slice(from, from + 8))
+        expect(line).toMatch(/^ *(?:→ )?[a-z]+ · \S/u);
+      at.terminal.types("rev");
+      await settle(300);
+      at.terminal.type(KEY.tab);
+      await settle(300);
+      expect(at.terminal.screen.text).toContain("/review");
+      expect(at.terminal.screen.text).not.toContain("review ·");
+    },
+  );
+
   it("goes on with the arrow keys beyond the eight that are shown", async () => {
     const at = await opened();
     await withTheTable(at);

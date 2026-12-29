@@ -5,7 +5,7 @@
  * the account, so it goes only to a session of this computer, and it is gone with the end of the pairing.
  */
 export interface WhatsAppPairing {
-  readonly state: "waiting" | "paired" | "refused" | "timeout" | "stopped" | "failed";
+  readonly state: "waiting" | "paired" | "refused" | "timeout" | "stopped" | "busy" | "failed";
   readonly code: string | null;
   readonly until_utc: string;
 }

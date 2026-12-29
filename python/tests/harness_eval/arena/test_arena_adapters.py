@@ -54,7 +54,7 @@ def test_a_recording_is_read_as_its_expected_values_say(path: Path) -> None:
     case = _recording(path)
     header = case["header"]
     assert header["synthetic"] is True
-    assert header["read_on"] in {"2026-12-23", "2026-12-26"}
+    assert header["read_on"] in {"2026-12-23", "2026-12-26", "2026-12-29"}
     if header["adapter"] in {"codex", "claude_code", "pi", "hermes", "antigravity"}:
         assert header["source"].startswith("https://"), "a foreign recording needs its doc link"
     adapter = adapter_named(header["adapter"])
@@ -218,6 +218,8 @@ def test_an_output_of_another_kind_is_incomplete_and_never_an_exception(
         ('"turns": 3', '"turns": 3, "requests": 3'),
         ('"turns": 3', '"turns": 3, "turns": 4'),
         ('"run_id": "run-1"', '"run_id": "run-1", "run_id": "run-2"'),
+        # A name that nobody here knows may change what the others mean.
+        ('"run_id": "run-1"', '"run_id": "run-1", "is_a_rehearsal": true'),
     ],
 )
 def test_an_output_of_ours_that_makes_no_sense_is_not_read_in_part(said: str, instead: str) -> None:

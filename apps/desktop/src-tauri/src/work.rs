@@ -64,7 +64,7 @@ pub fn work(app: &AppHandle, desk: &Arc<Desk>, orders: &Receiver<Order>) {
             _ if desk.ending.has_begun() => {}
             Some(Order::Open) => worker.open(&Place::AsItIs),
             Some(Order::SignIn) => worker.open(&Place::Again),
-            Some(Order::Conversation(id)) => worker.open(&Place::At(link::path_of(&id))),
+            Some(Order::Conversation(id)) => worker.open(&Place::At(id)),
             Some(Order::Damaged) => worker.damaged(),
             Some(Order::Restart) => worker.restart(),
             Some(Order::Leave { address, shown }) => worker.leave(address, shown),
@@ -94,6 +94,14 @@ impl Worker<'_> {
             window::to_front(window);
             return;
         }
+        if has_child
+            && let Place::At(id) = wanted
+            && let Some(window) = &window
+            && window::goes_by_itself(window, &self.desk.shown, id)
+        {
+            window::to_front(window);
+            return;
+        }
         if !has_child {
             self.wait_page();
             self.let_go();
@@ -116,7 +124,7 @@ impl Worker<'_> {
                 self.desk.shown.harness(running.origin().clone());
                 self.opened += 1;
                 let path = match wanted {
-                    Place::At(path) => Some(path.clone()),
+                    Place::At(id) => Some(link::path_of(id)),
                     Place::AsItIs | Place::Again => window
                         .filter(|_| has_child)
                         .and_then(|window| window.url().ok())
@@ -267,7 +275,7 @@ enum Place {
     AsItIs,
     /// Where it is, brought in again with a new code.
     Again,
-    /// At this path of the child, brought in with a new code.
+    /// At the conversation with this ID. The page goes there by itself when it is there, and else it is brought in with a new code.
     At(String),
 }
 

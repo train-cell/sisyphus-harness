@@ -182,6 +182,7 @@ class HookedRun {
       settleCharge: (chargeId, end) => store.settleCharge(chargeId, end),
       limitsUsed: (providerId) => store.limitsUsed(providerId),
       account: () => store.account(),
+      canRewind: () => store.canRewind(),
       keep: (content) => store.keep(content),
       read: (handles) => store.read(handles),
       bytes: (handles) => store.bytes(handles),

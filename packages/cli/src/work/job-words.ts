@@ -18,7 +18,6 @@ export interface TaskWords {
   readonly turns: (count: number) => string;
   readonly channel: string;
   readonly noChannel: string;
-  readonly noNext: string;
   readonly leaves: string;
   readonly saved: (name: string) => string;
   readonly noGit: string;
@@ -44,7 +43,6 @@ const ENGLISH: TaskWords = {
   turns: (count) => `${count} answers of the model`,
   channel: "Answer to",
   noChannel: "only its history",
-  noNext: "no moment is left",
   leaves: "the words of this job leave this computer, because its model is not on it",
   saved: (name) => `✓ ${name} is saved`,
   noGit:
@@ -71,7 +69,6 @@ const GREEK: TaskWords = {
   turns: (count) => `${count} απαντήσεις του μοντέλου`,
   channel: "Απάντηση σε",
   noChannel: "μόνο στο ιστορικό της",
-  noNext: "δεν μένει καμία στιγμή",
   leaves:
     "τα λόγια αυτής της δουλειάς φεύγουν από τον υπολογιστή, γιατί το μοντέλο της δεν είναι εδώ",
   saved: (name) => `✓ Η δουλειά «${name}» αποθηκεύτηκε`,

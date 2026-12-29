@@ -198,6 +198,7 @@ describe("one person for several agents", () => {
       ...{ ring: null, inKernel: false, answeredBy: "person" },
     },
     kept: null,
+    files: null,
   });
   const never = new AbortController().signal;
 

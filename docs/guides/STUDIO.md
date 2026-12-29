@@ -14,6 +14,7 @@ sisyphus web -C DIR       # the page sees only this project
 
 The terminal shows a code. Type it into the page. A code is good for one browser and for ten minutes, and Enter in the terminal shows the
 next one. A session lasts twelve hours, or until you sign out or stop the command with Ctrl-C. Runs that work in the background go on, and the command names those that have not ended.
+What you have begun and not sent is gone when the session ends: words, pictures, comments and the answer that they are about. The next one who signs in on this page can be somebody else.
 
 Without `-C` the page sees every run of this computer and begins new ones in the project of the folder that you are in. With `-C` it sees
 only that project: another run looks the same as one that does not exist.
@@ -27,7 +28,7 @@ keyboard alone.
 
 | Page | What it is for |
 |---|---|
-| Overview (`/`) | The project and its branch, what a run may do, what works or waits, the proof of the last result, and a new task |
+| Overview (`/`) | The project and its branch, what a run may do, what your reminders without a channel have said since yesterday, what works or waits, the proof of the last result, and a new task |
 | A run (`/runs/ID`) | Its activity, changes, checks and details, the questions it asks, and a word to it while it works |
 | A link to a conversation (`/s/ID`) | Goes to its newest run. It only shows, and says so when there is no such conversation. The desktop app has `sisyphus://session/ID` for it |
 | Side by side (`/work/split`) | One to four runs in panes |
@@ -38,7 +39,7 @@ keyboard alone.
 | The steps in time (`/history/trace/ID`) | The turns, requests and tools of a run as bars in time, with a table of the same numbers |
 | What changed (`/learn`) | What the harness changed in itself, the newest first: why, what it promised, what came of it, what it saves in tokens, money and minutes, and the button that takes it back |
 | To approve (`/learn/approve`) | What waits for your yes, with everything that the yes is about: rights, lines, tests, critic, cost and how long it waits |
-| Before and after (`/learn/change/ID`) | One change: the numbers with it and without it, how sure they are, each check, its lines and its way step by step |
+| Before and after (`/learn/change/ID`) | One change: the numbers with it and without it, how sure they are, each check, its lines and its way step by step. Of a change of the program itself also the report of the engine, and whether it still fits |
 | Refused (`/learn/refused`) | The changes that were refused, and why |
 | What was missing (`/learn/gaps`) | What the harness did not have while it worked, and how often. Your model makes a tool for it when you ask, and the tool waits for its trial and your yes |
 | Ideas from outside (`/learn/ideas`) | Ideas from other projects, as quoted text |
@@ -111,7 +112,10 @@ the reason stands above: the computer, or the money of the month. It asks every 
 - Follow a run from its first event. The page keeps to the end while you are there, and stays where you read when you go up.
 - Show who works for a run: its helpers, and whoever does a part of it, plans or judges. Each one stands there with what it was asked, what it does now
   or how it ended, its time and its cost, and leads to its own page. The numbers are those of `/helpers` in the terminal. An agent hears nothing of you there.
-  While it works, the list is up to three seconds old. A cost that nobody knows is said so, and a model without a price is never shown as $0.
+  While it works, the list is up to three seconds old. When nobody knows what one costs, or its model has no price, the list says that and shows no amount.
+- Give pictures along with a task or a message: paste one into the field, drop it there, or choose it with "Add a picture". PNG and JPEG, 8 MB each
+  and eight for one message. The server looks at each one, makes it anew from its points as `/paste` in the terminal does ([CLI.md](CLI.md), "Pictures"),
+  and says before you send when the model of the conversation gets none. One press takes a picture out again.
 - Stand in many windows at once. Each one follows its run over one WebSocket, up to 16 of one browser, and says so when there are more.
 - Keep what you have typed and not sent, also in another tab, another pane or a narrower window. Closing the page forgets it.
 - Say what it does not know. When no answer comes within 30 seconds (60 for a new run and for the changes), a yes, a stop or a new run is
@@ -121,6 +125,10 @@ the reason stands above: the computer, or the money of the month. It asks every 
 - Allow or refuse a command. The page shows the whole command, the folder in which it runs, the rights, the end of the question and how
   things stand. Nothing is shown as decided before the kernel has said so. The yes begins to work one second after a question has come, and
   again after every change of the questions, so a press that was meant for the one before never counts. The no works at once.
+- Allow or refuse a change of files. In the mode "Ask first" each change that the agent wants to make with `edit` or `write` is a question: every file with how many
+  lines come and go, and the lines themselves. The kernel has made them from the files, so they are what will be written, and the yes begins to work only when
+  they are there. What is not shown is said: more than 2,000 lines, a file that may hold keys, a covered key. When the file is another one by the time of your yes, nothing is
+  written over it and the agent asks anew. A task that you began here needs no terminal for it.
 - Allow all commands like one, from now on. Where the command has a kind that one line can say, a third button shows the rule that would be written into
   `config/rules.toml`, and only a second yes writes it ([CLI.md](CLI.md), "Always for commands like this"). A phone has no such button.
 - Stop a run, after a second question.
@@ -132,8 +140,8 @@ the reason stands above: the computer, or the money of the month. It asks every 
 
 What it cannot do yet:
 
-- **A question about a file** (mode `ask`, tools `edit` and `write`) is answered only in the terminal where the run was started. Its lines
-  are not in the record of the kernel, so the page can say that it waits, and nothing more.
+- **A question of a hook alone, about an address or about a tool of a server** is not kept by the kernel. Only the terminal in which the run was started can answer it, and for a
+  run that has none the answer is no.
 - What the program itself cannot do yet answers `ERR_UNAVAILABLE` with status 501. The list is `packages/bff/src/table.ts`, and
   [API.md](API.md) shows it with the reasons.
 
@@ -352,4 +360,4 @@ their own and answer as a recorded model, so they need no network. `scripts/chec
 
 The messages between both sides are the types in `packages/bff/src/wire.ts`. The page has three places for what it knows: TanStack Query
 for what the server says, one reducer (`src/run/timeline.ts`) for the events of a run, and small stores for what only this browser knows: the look (`src/ui/layout.ts`), the panes (`src/studio/work/split-store.ts`), the comments
-that are not sent yet (`src/preview/comments.ts`) and the words that stand in a field (`src/ui/draft.ts`).
+that are not sent yet (`src/preview/comments.ts`) and the words that stand in a field (`src/ui/draft.ts`). A store of what a person has begun says in `src/ui/begun.ts` how it is emptied when the session ends.

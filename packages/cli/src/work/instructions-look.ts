@@ -123,9 +123,19 @@ const LIMIT = new Set(
     " ",
   ),
 );
+/** Of each of these kinds one thing has one: a comment is in one language, a line has one indent. */
+const ONE_OF = [
+  "english greek german french spanish italian portuguese dutch turkish russian chinese japanese αγγλικα ελληνικα γερμανικα γαλλικα ισπανικα ιταλικα τουρκικα ρωσικα κινεζικα ιαπωνικα",
+  "tabs spaces",
+].map((kind) => new Set(kind.split(" ")));
+/** The word right before a choice. "The Greek guide" is a thing that is there, and the English one can stand beside it. */
+const CHOOSES = new Set(
+  "in with use using prefer only write speak στα με μονο γραφε γραφεις μιλα".split(" "),
+);
 
 function againstIn(all: readonly Sentence[]): WordsFinding[] {
   const orders = new Map<string, { readonly one: Sentence; readonly isNo: boolean }>();
+  const choices = new Map<string, { readonly one: Sentence; readonly chosen: string }>();
   const limits = new Map<string, { readonly one: Sentence; readonly numbers: string }>();
   const found: WordsFinding[] = [];
   const add = (one: Sentence, other: Sentence) =>
@@ -138,6 +148,12 @@ function againstIn(all: readonly Sentence[]): WordsFinding[] {
       if (before === undefined) orders.set(about, { one, isNo });
       else if (before.isNo !== isNo) add(one, before.one);
     }
+    const wish = isNo ? null : choiceIn(one.words);
+    if (wish !== null) {
+      const before = choices.get(wish.about);
+      if (before === undefined) choices.set(wish.about, { one, chosen: wish.chosen });
+      else if (before.chosen !== wish.chosen) add(one, before.one);
+    }
     const numbers = one.words.filter((word) => /^\d+$/u.test(word)).join(" ");
     if (numbers === "" || !one.words.some((word) => LIMIT.has(word))) continue;
     const frame = one.words.map((word) => (/^\d+$/u.test(word) ? "#" : word)).join(" ");
@@ -146,6 +162,20 @@ function againstIn(all: readonly Sentence[]): WordsFinding[] {
     else if (before.numbers !== numbers) add(one, before.one);
   }
   return found;
+}
+
+/** The one word of a kind that an order chooses, and what the rest of it is about. A word alone is a line of a list and no order. */
+function choiceIn(
+  words: readonly string[],
+): { readonly about: string; readonly chosen: string } | null {
+  for (const [at, kind] of ONE_OF.entries()) {
+    const [chosen, ...more] = words.filter((word) => kind.has(word));
+    if (chosen === undefined || more.length > 0) continue;
+    if (!CHOOSES.has(words[words.indexOf(chosen) - 1] ?? "")) continue;
+    const rest = words.filter((word) => !kind.has(word) && !ROUND.has(word));
+    if (rest.length > 0) return { about: `${at} ${rest.join(" ")}`, chosen };
+  }
+  return null;
 }
 
 const placed = ({ path, line, text }: Sentence) => ({ path, line, text });

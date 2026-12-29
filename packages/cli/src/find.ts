@@ -66,6 +66,7 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
     () => import("./commands/memory.ts"),
   ],
   ["learn, learn yes, learn on, learn off", () => import("./commands/learn.ts")],
+  ["learn show", () => import("./commands/learn-show.ts")],
   ["sandbox, sandbox open, sandbox close", () => import("./commands/sandbox.ts")],
   ["places add, places list, places remove", () => import("./commands/places.ts")],
   [

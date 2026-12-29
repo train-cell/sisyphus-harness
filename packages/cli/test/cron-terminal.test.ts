@@ -61,6 +61,8 @@ describe("cron in the terminal", () => {
     expect(text).toContain("Πάρε τα χάπια");
     expect(text).toMatch(/Next: \d{4}-\d{2}-\d{2} 09:00/);
     expect(text).toContain("none: it only says its text");
+    // Without a channel nobody is called, and the person hears it before the yes.
+    expect(text).toContain("Answer to: only its history, daemon status and the first page");
     expect(text).toContain("nothing was saved");
     expect(shown.exit).toBe(0);
     const after = await run(["cron", "--json"]);

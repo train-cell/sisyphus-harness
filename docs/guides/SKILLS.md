@@ -43,6 +43,9 @@ is no usable skill is listed with its reason and keeps no other skill out.
 each. Use the ID of the one you mean. The same file at two places counts once. A skill whose name is the ID of another one is
 refused under that name too.
 
+A workflow that you [show once](CLI.md#show-it-once) becomes a skill too. It waits in the store, and no AI gets it before it has been compared with and without
+it. Nothing does that for a workflow that was shown yet.
+
 ## The list for the AI
 
 It has at most 1,500 tokens ([source](../../python/harness_memory/curator/catalog.py)), whatever the number of skills is: first what you pinned, then what is used most. The last line says how

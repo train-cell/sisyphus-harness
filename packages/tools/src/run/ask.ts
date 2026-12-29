@@ -2,11 +2,13 @@
  * From the word of the kernel to a yes or a no (plan §6.2): what the rules leave open goes to the approver, and some of its
  * answers count only together with an approval in the kernel.
  */
+import { KernelError } from "@harness/protocol";
 import type { TaskContract } from "@harness/runtime";
+import { codeOf, messageOf } from "../errors.ts";
 import type { KernelAccess } from "../kernel/access.ts";
 import { visible } from "../text.ts";
 import { type ActionRequest, COMMANDS } from "../tool.ts";
-import type { Approver, PermissionAnswer } from "./approver.ts";
+import type { Approver, PermissionAnswer, Question } from "./approver.ts";
 
 export type Decision =
   | {
@@ -31,6 +33,8 @@ export interface OpenQuestion {
   readonly request: ActionRequest | null;
   readonly answer: PermissionAnswer | null;
   readonly hookAsk: string | null;
+  /** About files, for the kernel. */
+  readonly files?: Question["files"] | undefined;
   readonly wallMs?: number | undefined;
   readonly background?: boolean | undefined;
 }
@@ -41,7 +45,7 @@ export interface OpenQuestion {
  */
 export async function askSomebody(
   { contract, approver }: Omit<Judges, "kernel">,
-  { tool, summary, request, answer, hookAsk, wallMs, background }: OpenQuestion,
+  { tool, summary, request, answer, hookAsk, files, wallMs, background }: OpenQuestion,
   inKernel: boolean,
   signal: AbortSignal,
   whom?: "person",
@@ -53,7 +57,7 @@ export async function askSomebody(
   const answeredBy = answer?.answered_by ?? "review";
   const ring = answer?.ring ?? null;
   const isCommand = inKernel && request !== null && COMMANDS.includes(request.permission);
-  const given = await approver.ask(
+  const asked = approver.ask(
     {
       contract,
       tool,
@@ -63,24 +67,40 @@ export async function askSomebody(
       answeredBy: whom ?? answeredBy,
       ring,
       inKernel: isCommand,
+      ...(files === undefined ? {} : { files }),
       ...(wallMs === undefined ? {} : { wallMs }),
       ...(background === true ? { background: true } : {}),
       ...(hookAsk === null ? {} : { byHook: true as const }),
     },
     signal,
   );
+  const given = await (files === undefined ? asked : asked.catch(notKept));
+  if ("allow" in given) return given;
   // Nobody was there to say yes: the record shows it, so a trial counts the command as chosen (D47).
   if (!given.yes) {
     const code = given.nobody === true ? "ERR_NOBODY_TO_ASK" : "ERR_APPROVAL_DENIED";
     return no(code, `it was not allowed: ${given.reason}`);
   }
+  const isKept = isCommand || (files !== undefined && request !== null);
+  const { approvalId } = given;
+  if (isKept && approvalId !== undefined) return { allow: true, approvalId };
   if (!isCommand && (request === null || answeredBy !== "person")) return { allow: true };
   // What only a person may allow has to be in the kernel: a yes that this process claims is no yes of a person.
-  if (given.approvalId === undefined || !isCommand) {
-    const text = `only a person can allow this, and the kernel has no approval for it: ${reason}`;
-    return no("ERR_APPROVAL_REQUIRED", text);
-  }
-  return { allow: true, approvalId: given.approvalId };
+  const text = `only a person can allow this, and the kernel has no approval for it: ${reason}`;
+  return no("ERR_APPROVAL_REQUIRED", text);
+}
+
+const ABOUT_FILES = new Set(["ERR_APPROVAL_DRIFT", "ERR_CONTRACT_RULE", "ERR_DENIED"]);
+
+/**
+ * The kernel looks at the files itself when it asks, and keeps no question about one that is another one by then. The model hears that, and the run
+ * goes on.
+ */
+function notKept(error: unknown): Refusal {
+  const code = codeOf(error, "");
+  const isAnswer = error instanceof KernelError && error.outcome === "answered";
+  if (!isAnswer || !ABOUT_FILES.has(code)) throw error;
+  return no(code, messageOf(error));
 }
 
 export type Asked = Pick<OpenQuestion, "request" | "answer">;
@@ -113,16 +133,20 @@ interface About {
   readonly request: ActionRequest;
 }
 
-/** Whether something may happen that is no call of a tool, for example a connection. */
+/**
+ * Whether something may happen that is no call of a tool, for example a connection. `whom`: only this one may answer, also when the rules would
+ * ask nobody.
+ */
 export async function mayHappen(
   judges: Judges,
   about: About,
   signal: AbortSignal,
+  whom?: "person",
 ): Promise<Decision> {
   const answer = await judges.kernel.check(about.request, signal);
   if (answer.verdict === "deny") return denied(answer);
-  if (answer.verdict === "allow") return { allow: true };
-  return askNow(judges, about, answer, signal);
+  if (answer.verdict === "allow" && whom === undefined) return { allow: true };
+  return askNow(judges, about, answer, signal, whom);
 }
 
 /**
@@ -141,15 +165,30 @@ export async function mayStartOutside(
   return askNow(judges, { ...about, summary }, answer, signal, "person");
 }
 
+/**
+ * Whether the kernel may start a program outside of its sandbox that gets stored keys. The kernel writes the question and keeps the yes, and
+ * it uses that yes when it starts the program. `summary` stands where nobody can be asked.
+ */
+export async function mayStartWithKeys(
+  judges: Judges,
+  about: About,
+  signal: AbortSignal,
+): Promise<Decision> {
+  const answer = await judges.kernel.check(about.request, signal);
+  if (answer.verdict === "deny") return denied(answer);
+  return askNow(judges, about, answer, signal, "person", true);
+}
+
 async function askNow(
   judges: Judges,
   { tool, summary, request }: About,
   answer: PermissionAnswer,
   signal: AbortSignal,
   answeredBy?: "person",
+  inKernel = false,
 ): Promise<Decision> {
   const question = { tool, summary, request, answer, hookAsk: null };
-  const decision = await askSomebody(judges, question, false, signal, answeredBy);
+  const decision = await askSomebody(judges, question, inKernel, signal, answeredBy);
   if (!decision.allow) return decision;
   return (await rulesChanged(judges.kernel, [request], [question], signal)) ?? decision;
 }

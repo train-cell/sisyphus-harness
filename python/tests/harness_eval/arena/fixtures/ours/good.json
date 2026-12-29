@@ -4,11 +4,11 @@
     "adapter": "ours",
     "case": "good",
     "source": "packages/cli/src/work/attend.ts (tell), packages/cli/src/work/task-use.ts, schemas/run.schema.json",
-    "read_on": "2026-12-26",
-    "note": "what `run - --json` prints: the receipt of the last run, and beside it the last words of the model, what the whole task has taken, and the second look"
+    "read_on": "2026-12-29",
+    "note": "what `run - --json` prints: the receipt of the last run, and beside it the last words of the model, what the whole task has taken, the limits that came near, and the second look"
   },
   "exit_code": 0,
-  "stdout": "{\"run_id\": \"run-synthetic-1\", \"terminal_state\": \"succeeded\", \"checks\": [], \"evidence\": [], \"base_revision\": null, \"approvals\": [], \"outstanding_effects\": [], \"started_utc\": \"2026-01-01T00:00:00Z\", \"finished_utc\": \"2026-01-01T00:01:00Z\", \"usage\": {\"input_uncached_tokens\": 300, \"input_cached_tokens\": 200, \"output_tokens\": 40, \"cost_usd\": null}, \"corrections\": [], \"rollback_available\": false, \"answer\": \"Το διόρθωσα.\", \"task\": {\"runs\": 2, \"turns\": 5, \"tool_errors\": 1, \"usage\": {\"input_uncached_tokens\": 800, \"input_cached_tokens\": 200, \"output_tokens\": 90, \"cost_usd\": null}}, \"second_look\": {\"run_id\": \"run-synthetic-2\", \"reasons\": [\"no test covers it\"], \"is_good\": true, \"findings\": [], \"problem\": null}}\n",
+  "stdout": "{\"run_id\": \"run-synthetic-1\", \"terminal_state\": \"succeeded\", \"checks\": [], \"evidence\": [], \"base_revision\": null, \"approvals\": [], \"outstanding_effects\": [], \"started_utc\": \"2026-01-01T00:00:00Z\", \"finished_utc\": \"2026-01-01T00:01:00Z\", \"usage\": {\"input_uncached_tokens\": 300, \"input_cached_tokens\": 200, \"output_tokens\": 40, \"cost_usd\": null}, \"corrections\": [], \"rollback_available\": false, \"near_limits\": [{\"limit\": \"run\", \"what\": \"tokens\", \"step\": 70, \"percent\": 75, \"spent\": 150000, \"most\": 200000}], \"answer\": \"Το διόρθωσα.\", \"task\": {\"runs\": 2, \"turns\": 5, \"tool_errors\": 1, \"usage\": {\"input_uncached_tokens\": 800, \"input_cached_tokens\": 200, \"output_tokens\": 90, \"cost_usd\": null}}, \"second_look\": {\"run_id\": \"run-synthetic-2\", \"reasons\": [\"no test covers it\"], \"is_good\": true, \"findings\": [], \"problem\": null}}\n",
   "stderr": "",
   "expected": {
     "complete": true,

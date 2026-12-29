@@ -368,6 +368,34 @@ describe("a question in the plain interface", () => {
     expect(at.text()).toContain("The question is over");
   });
 
+  // Both ask for the word yes, and one of them allows a command.
+  it.each(["before", "after"])(
+    "takes no yes that was meant for the words of a recording, heard %s the question",
+    async (when) => {
+      const at = opened();
+      if (when === "before") at.plain.takeWords("Τι έχει το a.txt;");
+      const answers = ask(at);
+      await settle(1_500);
+      if (when === "after") at.plain.takeWords("Τι έχει το a.txt;");
+      await settle(1_500);
+      expect(at.text().includes("Type yes and Enter to send it")).toBe(when === "before");
+      // Whatever is asked for last is what a yes would do.
+      expect(at.text().trimEnd().split("\n").at(-1)).toContain("Type yes, no or closer");
+      at.type("yes\n");
+      await settle();
+      expect([answers, at.said]).toEqual([[], []]);
+      expect(at.text()).toContain("answer once more");
+      at.type("no\n");
+      await settle();
+      expect([answers, at.said]).toEqual([[false], []]);
+      // The words were not lost meanwhile, and now the yes is for them.
+      expect(at.text().trimEnd().split("\n").at(-1)).toContain("Type yes and Enter to send it");
+      at.type("yes\n");
+      await settle();
+      expect([answers, at.said]).toEqual([[false], ["submit Τι έχει το a.txt;"]]);
+    },
+  );
+
   it("shows the lines that a file would get", async () => {
     const at = opened();
     const lines = [{ sign: "+" as const, old: null, now: 1, text: "νέα γραμμή" }];

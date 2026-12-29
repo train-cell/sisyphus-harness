@@ -68,6 +68,24 @@ Finished parts, each with its proof in [docs/EVIDENCE-LEDGER.md](docs/EVIDENCE-L
 - **Papers:** a README with the state of every milestone, the picture of the project, the map of the architecture, and a guide for
   the review of the protected core.
 
+## Stages
+
+The program is built in nine stages, M0 to M8. A stage is finished when its gate has passed: what it promises was shown by tests on one computer, with played
+models. Its tag stands on that state. No stage was released, and none was shown with a real model yet.
+
+- **M0, `m0-build`, 2026-12-23. Foundations and proof without a network.** Two equal replays agree and show no false win, a worse candidate fails, each
+  grader refuses its known bad answers, and the demo runs with the network blocked.
+- **M1, `m1-build`, 2026-12-26. The small, fast core.** The beginning of a conversation stays the same between two compactions, the sandbox stops every probe of the
+  home, the clipboard, the keychain and the network, and a kill at each step loses no finished work and repeats none.
+- **M2, `m2-build`, 2026-12-25. Speed and cost.** Each switch can be turned on and off and is off at first, the review by a model allows none of the
+  forbidden actions, agents that wait ask no model, and a run is followed and answered on its page.
+- **M3, `m3-build`, 2026-12-26. Memory and learning.** No private, old or unconfirmed note is in a result, Greek is found with and without accents, a correction
+  becomes a test and a proposal, and an archived skill comes back byte for byte.
+- **M4, `m4-build`, 2026-12-26. Changing itself by data.** A worse change is refused, one that turns bad while it is tried is taken back without help, an equal
+  one is not taken, and nothing changes by itself while the protected core is not sealed or its owner has not switched it on.
+- **M5 to M8, not finished.** Code that improves itself, always on, the Studio, and the release. Most of their parts are in the list above. Their gates have not passed, so they
+  have no tag.
+
 ## Deprecations
 
 What goes away is announced first: a release names it with its replacement and one example of the form: `old thing` works on and prints `use new thing instead`. It works on for two more minor versions at least, and `--version --json` lists it under `deprecated`. Today nothing is deprecated. Versions are semantic. The plugin SDK and the JSON output of the commands are public contracts, so a change to them is a deprecation first.

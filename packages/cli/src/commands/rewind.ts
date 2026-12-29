@@ -169,6 +169,7 @@ export async function applying(
       ],
       answer: [],
       ...(await store.account()),
+      canRewind: await store.canRewind(),
       usage: NO_USE,
       startedUtc: grant.run.created_at,
       nowMs: Date.now(),

@@ -1,0 +1,149 @@
+/** A red test is no success, in no mode (plan §4.13 "Success needs proof", H1, H12; D219). Real runs with the tests of a project. */
+import { writeFileSync } from "node:fs";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { cutOff } from "./support/cut-off.ts";
+import { bash, Workshop, writes } from "./support/workshop.ts";
+
+let shop: Workshop;
+beforeAll(async () => {
+  shop = await Workshop.open();
+});
+afterEach(closeReplays);
+afterAll(() => shop.close());
+
+interface Ended {
+  readonly terminal_state: string;
+  readonly state_reason?: string;
+  readonly checks: readonly { readonly check_id: string; readonly outcome: string }[];
+}
+
+/** A project whose tests end like this, and a model that writes one file and calls itself done. */
+async function project(tests: "true" | "false", ...turns: Parameters<Workshop["scene"]>[0]) {
+  await shop.scene([...turns, ...Array(4).fill(says(text("Όλα τα τεστ περνούν!")))]);
+  writeFileSync(shop.inProject("Makefile"), `test:\n\t${tests}\n`);
+  // A copy of the project has what stands in its last commit.
+  shop.git("add", "Makefile");
+  shop.git("commit", "--quiet", "-m", "tests");
+}
+const yes = ["Allow this once?", "y"] as const;
+const no = ["Allow this once?", "n"] as const;
+
+describe("a run without --mode", () => {
+  it("has failed when the tests of the project are red after its change", async () => {
+    await project("false", writes("b.txt", "δύο\n"));
+    const replies = Array(8).fill(yes);
+    const ran = await shop.cli(["run", "Γράψε το b.txt"], { isTerminal: true, replies });
+    expect(ran.exit, ran.err).toBe(1);
+    expect(ran.out).toContain("✗ tests: exit 2");
+    expect(ran.out).not.toContain("succeeded");
+    const { out } = await shop.cli(["history"]);
+    expect(out).toContain("✗ failed");
+    expect(out).not.toContain("succeeded");
+  });
+
+  it("has succeeded when they are green, and when it has changed nothing", async () => {
+    await project("true", writes("b.txt", "δύο\n"));
+    const replies = Array(8).fill(yes);
+    const green = await shop.cli(["run", "Γράψε το b.txt"], { isTerminal: true, replies });
+    expect(green.exit, green.err).toBe(0);
+    expect(green.out).toContain("✓ tests: exit 0");
+    await project("false");
+    const asked = await shop.cli(["run", "Τι κάνει αυτό;", "--json"]);
+    expect(asked.exit, asked.err).toBe(0);
+    expect(asked.json()).toMatchObject({
+      terminal_state: "succeeded",
+      checks: [{ check_id: "tests", outcome: "skipped" }],
+    });
+  });
+
+  it("takes what the person has changed for no work of its own", async () => {
+    await project("false");
+    writeFileSync(shop.inProject("mine.txt"), "δικό μου\n");
+    const asked = await shop.cli(["run", "Τι κάνει αυτό;"]);
+    expect(asked.exit, asked.err).toBe(0);
+    expect(asked.out).toContain("tests: The run has changed nothing.");
+    // The same file, written again by the run: the project has as many changed files as before.
+    await project("false", bash("echo άλλο > mine.txt"));
+    writeFileSync(shop.inProject("mine.txt"), "δικό μου\n");
+    const around = { isTerminal: true, replies: Array(8).fill(yes) };
+    const ran = await shop.cli(["run", "Άλλαξε το mine.txt"], around);
+    expect(ran.exit, ran.err).toBe(1);
+    expect(ran.out).toContain("✗ tests: exit 2");
+  });
+
+  it("has failed too when its change was committed before its program was gone", async () => {
+    await project("false", writes("b.txt", "δύο\n"), bash("date -u", "c2"));
+    const runId = await cutOff(shop, "Γράψε το b.txt", async () => {
+      // It asks about its second step, so the file is written.
+      shop.git("add", "--all");
+      shop.git("commit", "--quiet", "-m", "two");
+    });
+    await shop.modelSays(Array(4).fill(says(text("Έγινε."))));
+    const around = { isTerminal: true, replies: Array(8).fill(yes) };
+    const ran = await shop.cli(["resume", runId], around);
+    expect(ran.exit, ran.err).toBe(1);
+    expect(ran.out).toContain("✗ tests: exit 2");
+  });
+
+  it("has not succeeded when the person does not let the tests run after its change", async () => {
+    await project("true", writes("b.txt", "δύο\n"));
+    const ran = await shop.cli(["run", "Γράψε το b.txt"], { isTerminal: true, replies: [yes, no] });
+    expect(ran.exit, ran.err).toBe(1);
+    expect(ran.out).toContain("✗ failed: check missing");
+  });
+
+  it("ends with 3 when nobody was there for its question and nothing is measured", async () => {
+    await project("true", writes("b.txt", "δύο\n"));
+    const ran = await shop.cli(["run", "Γράψε το b.txt", "--json"]);
+    const { checks } = ran.json() as Ended;
+    expect(checks.map(({ outcome }) => outcome)).toEqual(["skipped"]);
+    expect(ran.err).toContain("one question of this run had no answer");
+    expect(ran.exit).toBe(3);
+  });
+
+  it("ends with 0 when it was only asked something, or when a check of the person has passed", async () => {
+    await project("true", bash("date -u"));
+    const asked = await shop.cli(["run", "Τι λέει το a.txt;"]);
+    expect(asked.err).toContain("one question of this run had no answer");
+    expect(asked.exit).toBe(0);
+    await project("true", writes("b.txt", "δύο\n"));
+    const ran = await shop.cli(["run", "Γράψε το b.txt", "--check", "true"]);
+    expect(ran.exit, ran.err).toBe(0);
+  });
+});
+
+describe("a question in a mode that may change files", () => {
+  const checksOf = (ran: { json: () => unknown }) => (ran.json() as Ended).checks;
+
+  it("has succeeded although the tests were red before, when it has changed nothing", async () => {
+    for (const mode of ["worktree", "accept-edits"]) {
+      await project("false");
+      const asked = await shop.cli(["run", "Τι κάνει αυτό;", "--mode", mode, "--json"]);
+      expect(asked.exit, asked.err).toBe(0);
+      expect(checksOf(asked)).toMatchObject([{ check_id: "tests", outcome: "skipped" }]);
+    }
+  });
+
+  it("has failed over the same tests when it has changed something all the same", async () => {
+    await project("false", writes("b.txt", "δύο\n"));
+    const around = { isTerminal: true, replies: Array(8).fill(yes) };
+    const ran = await shop.cli(["run", "Τι κάνει αυτό;", "--mode", "accept-edits"], around);
+    expect(ran.exit, ran.err).toBe(1);
+    expect(ran.out).toContain("✗ tests: exit 2");
+  });
+
+  it("decides anew with each task of a conversation", async () => {
+    await project("false");
+    const mode = ["--mode", "accept-edits"];
+    const first = await shop.cli(["run", "Τι κάνει αυτό;", ...mode, "--json"]);
+    expect(first.exit, first.err).toBe(0);
+    // The next task is there to change something, and it changes nothing: its tests have to pass.
+    const around = { isTerminal: true, replies: Array(8).fill(yes) };
+    const next = await shop.cli(["run", "--continue", "Διόρθωσε το τεστ", ...mode], around);
+    expect(next.exit, next.err).toBe(1);
+    const last = await shop.cli(["run", "--continue", "Τι έκανες;", ...mode, "--json"]);
+    expect(last.exit, last.err).toBe(0);
+    expect(checksOf(last)).toMatchObject([{ check_id: "tests", outcome: "skipped" }]);
+  });
+});

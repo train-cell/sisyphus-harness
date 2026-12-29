@@ -509,6 +509,12 @@ them. All three are in order. The library that speaks with the proxy prints the 
 either, and `a_proxy_that_wants_a_password_gets_the_stored_one_and_nobody_else_sees_it` holds that. The password goes to the proxy itself without
 encryption, because the address of a proxy is `http`. 15 rules were taken out by hand. Two that no test had missed have one now (`15d97d5df`).
 
+**How a call ended, for a hook, and two tests about the key of a collector.** `76f950f36` and `15d97d5df` have a reader of their own, who wrote neither.
+Both are in order. The first adds one optional member to what a hook gets, the same in the three languages, and the kernel does nothing with it. It
+gives no right: the answer of a hook after a call changes nothing. What fills it (`93344398f`, not on the list) cleans the result of credentials
+before a hook hears it. No test held that, and one does now (`863009ead`). The second is two tests and no code. Four rules were taken out by hand (the
+mark of the header, the refusal and its reason when the key cannot be read, and the look at the signs of a key), and each time one of the two turned red.
+
 **The scan of a stranger's plugin.** `b11a5f294` (it reads the names too, and the list of tools as a model gets it) and `72a056b86` (it goes to the ground
 without calls inside of calls) have a second reader, who wrote neither of them. Both are in order, with one repair. Both only make it refuse more. Tried
 with 19 values: names, `__proto__`, a sign as a number, half of a pair, 300,000 values inside of each other, texts of 8 MB. All but two end as they should.
@@ -519,4 +525,49 @@ the signs U+FE00 to U+FE0F, which choose the form of a letter and could hide a m
 The repair `8e85d2a60` was read by the orchestrator, who has not written it: the same texts are looked at in the same order, and only the way in which
 the findings are gathered is another one.
 
-**Nobody yet:** `15d97d5df`, tests alone.
+**A stored key for a server of tools.** `0fe907b35` (the kernel adds the key to the messages to a server with an address) and `1e08eef59` (the kernel
+starts the program of a server that gets a key) have a second reader, who wrote neither of them. The first is in order. The second had one gap: a list
+of folders is one word, so `PATH=/project/bin:/usr/bin` passed, and a model could have written the program that gets the key. `ca60a2227` closes it, also
+for a program that prints a key, and with it three more ways into a project: a link in the middle of a path, a folder that nobody has made yet, and a
+way that goes up. `19d70656d` adds the comma and the semicolon as signs between places. Both were read by the same second reader and are in order.
+What the reader looked for: the question names every key and is bound to the words, the variables and the keys of the program; no rule counts as a yes;
+the yes is used once, after the keys are there; what the program says loses stored and printed keys; it ends with the run, the file and the kernel.
+So the sentence above about `--file=/a/project/x` is no longer true: a path behind `=`, `:`, `,`, `;` or a space is looked at. A path right behind a quote
+in the text of `sh -c` is still not seen.
+
+**The judge asks again about a test that refuses.** `98ca7bbec` (a new test that said no to none of the drawn mistakes is asked about others) and
+`f119dd72e` have two readers, each of whom wrote only one of them. The first alone was not in order: a refusal that stands alone in its file could count
+its runs and guess which one is a mistake, and it got through in 43 of 100 trials with the real drawing. `f119dd72e` lets the mistake that shows a refusal
+come again among four right versions, so that this way gets through in about 1 of 100, looks at the time before each run and not only before each draw,
+and takes an error for no "no" there, except in Rust, where nobody can tell the two apart. Both are in order together. 13 breaks by hand, one of them
+unnoticed and with a test now. The runs of the stories B1 to B4 were judged before these two commits, G2 after them.
+
+**A red check is no success.** `2da4cf741` (`crates/harness-ledger/src/runs/finish.rs`) has a second reader, who has not written it. In order. It only refuses more: a
+check that failed refuses the end `succeeded` also when the contract does not require it, and one that was left out does not. No rule was taken out by
+hand. The kernel knows only the results that stand in the receipt, so a red check that a worker does not name is not seen here.
+
+**The end of a run of the judge.** `d2ce959fb` (the judge ends what its runs leave behind) got no yes from its second reader: it sent the signal first and
+looked afterwards whether the two files that mark a run were still there, so in a very small window it could have ended a program of another tool.
+`b9772113f`, written by that reader, looks before each signal. The orchestrator has read it, who wrote neither of them, and both are in order together.
+
+**The Arena reads the runs of this harness again.** Since `1c15da13c` `run --json` names the limits that came near, and the reader of the Arena refuses
+every name that it does not know. So until `ae5bf41f4` no attempt of this harness could be read, and a trial of a change would have measured nothing.
+That commit adds this one name. It was read by the orchestrator, who has not written it, and is in order: every other unknown name is still refused. Two
+breaks by hand: without the name, `packages/cli/test/arena-reader.test.ts` (the real reader reads a real run, so the next new name cannot slip by) and
+the recordings turn red. With a reader that drops what it does not know, no test turned red; `3078cbc19` adds the one that does.
+
+**Which tests did not run, and why.** `54cb539cc` lets the end of a test run name each skipped test with its reason. It was not in order: the setting took
+the names of the failed tests away from the same list. The exit code and the results that `scripts/check.sh` counts were right all the time. It was read
+by the orchestrator, who overlooked that one letter takes the others away; found by its writer, repaired in `c136e34d7`, which names both and has a test.
+Two breaks by hand, both noticed. `2d33567cd` lets the check on a computer of GitHub build and start a kernel of a release, and no script of ours; two
+breaks by hand, both noticed. `c136e34d7`, `2d33567cd` and `3078cbc19` were read by the orchestrator, who has written none of them, and are in order.
+
+**A yes to a change of files.** `28e19b31b` (the kernel makes the lines of a change itself, from the bytes before and after), `6d515a16d` (it keeps the
+question with each path and the digest of its bytes, and `trust.approval_use` takes a yes once and for exactly these bytes) and `b2114c6e2` (the pages of
+the kernel name the new method) were read by the orchestrator, who has written none of them, and are in order. What was looked for: a file that changes
+between the question and the yes needs a new yes; lines that had no room are counted, so nobody takes the shown ones for all; a stored secret is covered at
+its place, and what nobody would see is written as its number; a phone hears of the change, and its yes is given where the lines are shown.
+
+**What a search in earlier conversations may give to a model elsewhere.** `75db6c3cc`, `a2bfba1cb` and `b8b56c71d` (`crates/harness-ledger/src/entry_search.rs`) were read by the writer of the
+rows of gate M8, who has not written them. In order: they only keep more on this computer.
+

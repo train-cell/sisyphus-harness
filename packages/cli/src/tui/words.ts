@@ -4,7 +4,7 @@ import { oneLine } from "@harness/tools/text";
 import type { Io } from "../io.ts";
 import { type Described, fewerKinds, goalOfCalled } from "../team/described.ts";
 import type { Caps } from "../work/budget.ts";
-import { checksFor } from "../work/checks.ts";
+import { checksFor, forGoal } from "../work/checks.ts";
 import { type ContractParts, contractOf, type Mode } from "../work/contract.ts";
 import { isOff, testsFor, withoutTests } from "../work/folder-gate.ts";
 import { spelledIn } from "../work/named.ts";
@@ -87,9 +87,13 @@ export async function contractFor(
     project,
     goal,
     mode,
-    checks: await checksIn(
-      { appHome: around.appHome, home: around.home, root: project.ref.root },
-      { last, mode, isWide },
+    checks: forGoal(
+      await checksIn(
+        { appHome: around.appHome, home: around.home, root: project.ref.root },
+        { last, mode, isWide },
+      ),
+      mode,
+      goal,
     ),
     ...chosen,
     caps,

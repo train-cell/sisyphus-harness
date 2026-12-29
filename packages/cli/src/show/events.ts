@@ -200,9 +200,11 @@ export class EventLines {
       }
       case "check": {
         const [check_id, outcome] = [textOf(payload.check_id), textOf(payload.outcome)];
+        // Nobody has looked at it and the task does not need it. The receipt says that, so here it would stand twice.
+        if (outcome === "missing" && payload.required !== true) return null;
         const text = checkLine({ check_id, outcome, detail: textOf(payload.detail) }, width);
         if (outcome === "passed") return good(text);
-        return (payload.required === true ? bad : quiet)(text);
+        return (outcome === "failed" || payload.required === true ? bad : quiet)(text);
       }
       default:
         return this.#stateLine(payload);

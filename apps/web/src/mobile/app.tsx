@@ -14,7 +14,7 @@ import {
 } from "react";
 import { call, forget, isWithdrawn, tokenNow } from "./api.ts";
 import { Approvals } from "./approvals.tsx";
-import { Chat, type Talk } from "./chat.tsx";
+import { Chat, openOf, type Talk } from "./chat.tsx";
 import { Context, type Ctx, type Language, type Link, useLive, type WhyKey } from "./context.ts";
 import { useDraft } from "./draft.ts";
 import { Icon, type Sign, State } from "./icons.tsx";
@@ -230,7 +230,7 @@ function Paired({
   const talks = tab === "chat" || tab === "voice";
   const listed = usePolled<PhoneSessions>(talks ? "/sessions?limit=20" : null, SESSIONS_MS);
   const [chosen, choose] = useState<string | null>(null);
-  const draft = useDraft();
+  const draft = useDraft(openOf({ listed, chosen })?.session_id);
   const talk: Talk = { listed, chosen, choose, draft };
   const tabs = useRef<HTMLElement | null>(null);
   useTabsRoom(tabs);

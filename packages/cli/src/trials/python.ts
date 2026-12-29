@@ -35,7 +35,7 @@ export interface Answered {
   readonly err: string;
 }
 
-const PYTHON = resolve(ROOT, ".venv/bin/python");
+export const PYTHON = resolve(ROOT, ".venv/bin/python");
 /** Whether the programs of the evaluation can run in this place. */
 export const hasPython = (): boolean => existsSync(PYTHON);
 

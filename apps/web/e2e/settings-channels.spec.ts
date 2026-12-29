@@ -298,7 +298,7 @@ test.describe("channels and webhooks, with the states that a fresh home does not
     await expect(phones.getByRole("status").first()).toHaveText("Kitchen tablet is disconnected.");
   });
 
-  test("a webhook with messages that wait says how many, and its secret is set", async ({
+  test("a webhook with messages that wait says how many, that its secret is set and which jobs it starts", async ({
     page,
     context,
   }) => {
@@ -315,6 +315,15 @@ test.describe("channels and webhooks, with the states that a fresh home does not
                 secret: "webhook.orders",
                 has_secret: true,
                 waiting: 2,
+                starts: ["Look at the orders", "Tell me"],
+              },
+              {
+                name: "builds",
+                event: "build_done",
+                secret: "webhook.builds",
+                has_secret: true,
+                waiting: 0,
+                starts: [],
               },
             ],
           },
@@ -323,11 +332,15 @@ test.describe("channels and webhooks, with the states that a fresh home does not
     );
     await open(page);
     await settled(page);
-    const listed = page.getByRole("region", { name: "Webhooks" }).getByRole("listitem").filter({
-      hasText: "orders",
-    });
+    const rows = page.getByRole("region", { name: "Webhooks" }).getByRole("listitem");
+    const listed = rows.filter({ hasText: "/hooks/orders" });
     await expect(listed).toContainText("2 messages wait");
     await expect(listed).toContainText("Set");
+    await expect(listed).toContainText("Look at the orders, Tell me");
+    // Without a job the sender starts nothing, and the page says how one is made.
+    await expect(rows.filter({ hasText: "/hooks/builds" })).toContainText(
+      "No job yet. On the page “Scheduled jobs”, write as its time: when build_done happens",
+    );
   });
 });
 

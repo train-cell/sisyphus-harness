@@ -30,7 +30,7 @@ is used, and no second one is written. Every compaction needs its own `turnIndex
 
 All are off until a benefit is proven: `context.compaction`, `context.model_summary`, `context.evidence_lines`,
 `context.read_cache`, `context.follow_up_rules`. With all of them off the context grows, the runtime cuts the middle out of
-long outputs, and a full window is the error `ERR_CONTEXT_FULL`.
+long outputs, and `compactWhenFull` makes room only when the window is full, by the rules. `Room.grow` over a full window is the error `ERR_CONTEXT_FULL`.
 
 ## Tests
 

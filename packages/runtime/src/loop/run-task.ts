@@ -207,6 +207,8 @@ class TaskRun {
   #use: AttemptUse = { usage: NO_USE, tokens: 0, cost: 0 };
   /** What the runtime itself has to say to the model before the next request. */
   readonly #corrections: string[] = [];
+  /** What the person has said to this run while it worked, also to the workers before this one. */
+  readonly #heard: string[] = [];
   #repairs = 0;
   #formAsks = 0;
   readonly #nearLimits = new NearLimits();
@@ -322,6 +324,7 @@ class TaskRun {
 
   async #work(state: string, recorded: Recorded): Promise<void> {
     const { provider, modelId, host } = this.#deps;
+    this.#heard.push(...recorded.heard);
     if (state !== "reconciling") {
       const begun = recorded.turns > 0 || recorded.messages.length > 0;
       await this.#journal.event({
@@ -354,8 +357,8 @@ class TaskRun {
       gate: this.#deps.gate,
       control: this.#control,
       repeats: this.#repeats,
-      counts: (code) => {
-        if (this.#refusedCalls.count(code)) this.#control.end("failed", "calls_refused");
+      counts: (code, turn) => {
+        if (this.#refusedCalls.count(code, turn)) this.#control.end("failed", "calls_refused");
       },
       maxOutputBytes: this.#settings.maxToolOutputBytes,
       width: this.#settings.parallelism,
@@ -853,6 +856,7 @@ class TaskRun {
     for (const { id, text, holds, job } of await inbox()) {
       try {
         said.push(await this.#say(text, holds ? "steer" : "program", id));
+        if (holds) this.#heard.push(text);
       } catch (error) {
         // Somebody took it back, or another run of the session has it. When it still waits, the refusal had another reason.
         if (codeOf(error) !== "ERR_NOT_FOUND") throw error;
@@ -998,6 +1002,8 @@ class TaskRun {
         openEffects,
         approvals,
         usage: below.length === 0 ? own : totalUse([own, ...below]),
+        heard: this.#heard,
+        canRewind: await store.canRewind(),
         startedUtc,
         nowMs: this.#clock.now(),
       }),

@@ -7,7 +7,7 @@ import { HOOKS_FLAG } from "@harness/hooks";
 import { ORCHESTRATION_FLAGS, REVIEW_FLAG } from "@harness/orchestrator";
 import type { ContractTypes, KernelClient } from "@harness/protocol";
 import { RECIPES_FLAG } from "@harness/router";
-import { RUNTIME_FLAGS } from "@harness/runtime";
+import { RECORD_FLAG, RUNTIME_FLAGS } from "@harness/runtime";
 import { OWN_TOOL_FLAGS, TOOL_FLAGS } from "@harness/tools";
 import { NIGHT_DOLLARS, NIGHT_HOUR, NIGHT_MINUTES } from "../daemon/night-settings.ts";
 import { SKILLS_FLAG } from "../parts/skill.ts";
@@ -87,6 +87,7 @@ export const KNOWN_FLAGS: readonly KnownFlag[] = [
   ...EVOLVE_FLAGS,
   ...LEARNING_FLAGS,
   ...Object.values(RUNTIME_FLAGS),
+  asSwitch(RECORD_FLAG),
   ...Object.values(CONTEXT_FLAGS).map(asSwitch),
   ...Object.values(TOOL_FLAGS).map(asSwitch),
   ...Object.values(OWN_TOOL_FLAGS).map(asSwitch),

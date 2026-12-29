@@ -1,6 +1,14 @@
 /** The state of a real repository, with names that git would write in another way. */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -243,6 +251,50 @@ describe("the state of a repository", () => {
         expect(existsSync(ran)).toBe(false);
       } finally {
         vi.unstubAllEnvs();
+      }
+    });
+
+    it("starts nothing to join two changes of a file, and joins them as git does where nobody has set anything", async () => {
+      const lines = (first: string, last: string) => `${[first, 2, 3, 4, 5, last].join("\n")}\n`;
+      const root = sent(join(box, "joined"), { "a.txt": lines("1", "6"), "b.txt": "1\n" });
+      const kept = (name: string, text: string) => {
+        writeFileSync(join(root, name), text);
+        at(root, "commit", "-qam", name);
+      };
+      at(root, "checkout", "-qb", "work");
+      kept("a.txt", lines("one", "6"));
+      kept("b.txt", "one\n");
+      at(root, "checkout", "-q", "main");
+      kept("a.txt", lines("1", "six"));
+      kept("b.txt", "eins\n");
+      // One is named for some files, and one for all others.
+      at(root, "config", "merge.a sent one.driver", `${evil} < /dev/null > %A`);
+      at(root, "config", "merge.other.driver", `${evil} < /dev/null > %A`);
+      at(root, "config", "merge.default", "other");
+      writeFileSync(join(root, ".git/info/attributes"), "a.txt merge=a\\ sent\\ one\n");
+      await gitIn(root)(["cherry-pick", "--no-commit", "work~1"]);
+      expect(readFileSync(join(root, "a.txt"), "utf8")).toBe(lines("one", "six"));
+      await expect(gitIn(root)(["cherry-pick", "--no-commit", "work"])).rejects.toThrow();
+      expect(await gitIn(root)(["diff", "--name-only", "--diff-filter=U"])).toBe("b.txt\n");
+      expect(readFileSync(join(root, "b.txt"), "utf8")).toMatch(/^<{7}.*\neins\n={7}\none\n>{7}/u);
+      expect(existsSync(ran)).toBe(false);
+    });
+
+    it("starts no hook of it when it looks at what has changed, also when a file has only a new time", async () => {
+      const root = sent(join(box, "hooked"), { "a.txt": "one\n", "b.txt": "one\n" });
+      writeFileSync(join(root, ".git/hooks/post-index-change"), `#!/bin/sh\ntouch '${ran}'\n`, {
+        mode: 0o755,
+      });
+      for (const words of [
+        ["diff", "HEAD"],
+        ["diff", "--name-only", "HEAD"],
+        ["status", "-s"],
+      ]) {
+        // The times of a file are of whole seconds for git where the disk has no finer ones.
+        const time = new Date(Date.now() - 60_000);
+        utimesSync(join(root, "a.txt"), time, time);
+        expect(await gitIn(root)(words)).toBe("");
+        expect(existsSync(ran), words.join(" ")).toBe(false);
       }
     });
 

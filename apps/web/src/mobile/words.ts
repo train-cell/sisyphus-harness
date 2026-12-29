@@ -129,8 +129,26 @@ export const en = {
   chatSent: "Your message was sent. The run starts on the computer.",
   chatUnknown:
     "The message may or may not have reached the server. Look at the session before you send it again.",
-  chatRefused:
-    "The server did not take the message, and nothing was begun. While a run works in this conversation, wait until it has ended.",
+  chatSteered: "Your message was sent. The run reads it after the step that it does now.",
+  chatRefused: "The server did not take the message, and nothing was begun.",
+  pictureAdd: "Add a picture",
+  pictureGoing: "Pictures that go along",
+  pictureOne: (nth: number, width: number, height: number) =>
+    `Picture ${nth}, ${width} × ${height}`,
+  pictureOut: (nth: number) => `Take picture ${nth} out`,
+  pictureMaking: "The picture is being made ready",
+  pictureGone:
+    "A picture is not kept any more, and nothing was sent. Take it out, and put it in again.",
+  pictureFaults: {
+    kind: () => "Only a PNG or JPEG picture can go along.",
+    large: () => "This picture is larger than 8 MB.",
+    many: (most: number) => `${most} pictures go along with one message at most.`,
+    unseen: () =>
+      "The model gets no pictures, so this one was not added. The computer says how this is switched on for a model that sees.",
+    unread: () => "This picture cannot be read. It is damaged, or it has too many points.",
+    later: () => "Another picture is being made ready. Try again in a moment.",
+    failed: () => "The picture did not arrive. Try again.",
+  },
   answerRefused: "The server did not take the answer. Nothing was changed.",
   voiceTitle: "Voice",
   kinds: {
@@ -224,6 +242,30 @@ export const en = {
     consequence: "This is saved with your jobs:",
     confirmApprove: "Save this job? It runs by itself at its times.",
     confirmDeny: "Deny this job? It is not saved.",
+  },
+  files: {
+    title: "Change",
+    kind: "A change of files of the project",
+    read: "Reading something that you keep for yourself",
+    consequence: "These files are changed once, exactly as you have read:",
+    confirmApprove: "Allow this change? The run goes on with it.",
+    confirmDeny: "Deny this change? The files stay as they are.",
+    how: { new: "new", changed: "changed" },
+    loading: "Reading the lines of the change.",
+    failed: "The lines cannot be read now, so you cannot say yes here.",
+    why: {
+      too_large: "It is too large to be shown.",
+      private: "It may hold keys, so its lines are not shown.",
+    },
+    missing: (n: number) =>
+      n === 1 ? "1 more line is not shown." : `${n} more lines are not shown.`,
+    partial: (n: number) =>
+      n === 1
+        ? "1 line is not whole: a key is covered in it, or it is too long."
+        : `${n} lines are not whole: a key is covered in them, or they are too long.`,
+    tooLong: "The change is too long to read on this phone.",
+    notWhole: "Not every line can be read here.",
+    atComputer: "Say yes on the computer. You can say no here.",
   },
   change: {
     kind: "A change of the harness itself",
@@ -505,8 +547,25 @@ export const el: Words = {
   chatSent: "Το μήνυμά σου στάλθηκε. Η εκτέλεση ξεκινά στον υπολογιστή.",
   chatUnknown:
     "Το μήνυμα μπορεί να έφτασε ή να μην έφτασε. Κοίταξε τη συνεδρία πριν το στείλεις ξανά.",
-  chatRefused:
-    "Ο διακομιστής δεν πήρε το μήνυμα και δεν ξεκίνησε τίποτα. Όσο δουλεύει μια εκτέλεση σε αυτή τη συζήτηση, περίμενε να τελειώσει.",
+  chatSteered: "Το μήνυμά σου στάλθηκε. Η εκτέλεση το διαβάζει μετά το βήμα που κάνει τώρα.",
+  chatRefused: "Ο διακομιστής δεν πήρε το μήνυμα και δεν ξεκίνησε τίποτα.",
+  pictureAdd: "Βάλε εικόνα",
+  pictureGoing: "Εικόνες που πάνε μαζί",
+  pictureOne: (nth, width, height) => `Εικόνα ${nth}, ${width} × ${height}`,
+  pictureOut: (nth) => `Βγάλε την εικόνα ${nth}`,
+  pictureMaking: "Η εικόνα ετοιμάζεται",
+  pictureGone:
+    "Μια εικόνα δεν φυλάγεται πια, και δεν στάλθηκε τίποτα. Βγάλ' την και βάλ' την ξανά.",
+  pictureFaults: {
+    kind: () => "Μαζί πάει μόνο εικόνα PNG ή JPEG.",
+    large: () => "Αυτή η εικόνα είναι μεγαλύτερη από 8 MB.",
+    many: (most) => `Με ένα μήνυμα πάνε το πολύ ${most} εικόνες.`,
+    unseen: () =>
+      "Το μοντέλο δεν παίρνει εικόνες, γι' αυτό δεν μπήκε. Ο υπολογιστής λέει πώς ανοίγει για ένα μοντέλο που βλέπει.",
+    unread: () => "Αυτή η εικόνα δεν διαβάζεται. Έχει χαλάσει, ή έχει πάρα πολλά σημεία.",
+    later: () => "Ετοιμάζεται μια άλλη εικόνα. Δοκίμασε ξανά σε λίγο.",
+    failed: () => "Η εικόνα δεν έφτασε. Δοκίμασε ξανά.",
+  },
   answerRefused: "Ο διακομιστής δεν πήρε την απάντηση. Δεν άλλαξε τίποτα.",
   voiceTitle: "Φωνή",
   kinds: {
@@ -601,6 +660,30 @@ export const el: Words = {
     consequence: "Αυτό σώζεται με τις δουλειές σου:",
     confirmApprove: "Να σωθεί αυτή η δουλειά; Τρέχει μόνη της στις ώρες της.",
     confirmDeny: "Να απορριφθεί αυτή η δουλειά; Δεν σώζεται.",
+  },
+  files: {
+    title: "Αλλαγή",
+    kind: "Μια αλλαγή αρχείων του έργου",
+    read: "Διάβασμα κάποιου που κρατάς για σένα",
+    consequence: "Αυτά τα αρχεία αλλάζουν μία φορά, ακριβώς όπως τα διάβασες:",
+    confirmApprove: "Να γίνει αυτή η αλλαγή; Η εκτέλεση συνεχίζει με αυτήν.",
+    confirmDeny: "Να απορριφθεί αυτή η αλλαγή; Τα αρχεία μένουν όπως είναι.",
+    how: { new: "νέο", changed: "αλλάζει" },
+    loading: "Διαβάζονται οι γραμμές της αλλαγής.",
+    failed: "Οι γραμμές δεν διαβάζονται τώρα, γι' αυτό δεν λες ναι εδώ.",
+    why: {
+      too_large: "Είναι πολύ μεγάλο για να φανεί.",
+      private: "Μπορεί να έχει κλειδιά, γι' αυτό οι γραμμές του δεν φαίνονται.",
+    },
+    missing: (n) =>
+      n === 1 ? "1 γραμμή ακόμα δεν φαίνεται." : `${n} γραμμές ακόμα δεν φαίνονται.`,
+    partial: (n) =>
+      n === 1
+        ? "1 γραμμή δεν είναι ολόκληρη: καλύπτεται ένα κλειδί ή είναι πολύ μεγάλη."
+        : `${n} γραμμές δεν είναι ολόκληρες: καλύπτεται κλειδί ή είναι πολύ μεγάλες.`,
+    tooLong: "Η αλλαγή είναι πολύ μεγάλη για να διαβαστεί σε αυτό το τηλέφωνο.",
+    notWhole: "Δεν διαβάζεται κάθε γραμμή εδώ.",
+    atComputer: "Πες ναι στον υπολογιστή. Εδώ μπορείς να πεις όχι.",
   },
   change: {
     kind: "Μια αλλαγή του ίδιου του harness",

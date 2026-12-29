@@ -149,6 +149,41 @@ describe("instructions", () => {
     expect(found(said, "twice")).toEqual([]);
   });
 
+  it("finds two orders that want another language or another indent for the same thing", async () => {
+    put(
+      "AGENTS.md",
+      "Write comments in Greek.",
+      "Always write comments in English.",
+      "Γράφε τα σχόλια στα ελληνικά.",
+      "Να γράφεις τα μηνύματα στα αγγλικά.",
+      "Πάντα γράφε τα σχόλια στα αγγλικά.",
+      "Indent with tabs.",
+      "Indent with spaces.",
+      // None of these is against another one.
+      "Answer in Greek.",
+      "Never answer in English.",
+      "- English",
+      "- Greek",
+      "Name the files in English.",
+      "Name the folders in Greek.",
+      "Update the Greek guide.",
+      "Update the English guide.",
+      "Έλεγξε τα ελληνικά κείμενα.",
+      "Έλεγξε τα αγγλικά κείμενα.",
+      "Use tabs for the Makefile.",
+      "Use spaces for the Makefile.",
+      "Write English notes.",
+      "Write Greek notes.",
+    );
+    expect(found(await look(), "against")).toEqual([
+      ["AGENTS.md:2", "AGENTS.md:1"],
+      ["AGENTS.md:5", "AGENTS.md:3"],
+      ["AGENTS.md:7", "AGENTS.md:6"],
+      ["AGENTS.md:19", "AGENTS.md:18"],
+      ["AGENTS.md:21", "AGENTS.md:20"],
+    ]);
+  });
+
   it("finds files and scripts that are named and not there, and takes no other word for one", async () => {
     put("package.json", JSON.stringify({ scripts: { test: "true" } }));
     put("src/a.ts", "");

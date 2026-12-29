@@ -78,8 +78,10 @@ OF_A_STEP: Final[dict[str, frozenset[str]]] = {
             *("ERR_WEB_ADDRESS", "ERR_WEB_NO_SEARCH"),
             # A commit in a form that the harness does not make, or with nothing in it.
             "ERR_COMMIT_REFUSED",
-            # It has asked the person as often as one run may.
-            "ERR_ASKED_ENOUGH",
+            # It has asked the person, or a stronger model, as often as one run may.
+            *("ERR_ASKED_ENOUGH", "ERR_ADVISED_ENOUGH"),
+            # Its words do not fit what a prepared question of a server wants.
+            "ERR_MCP_WORDS",
         }
     ),
     RETRIEVAL_FAILURE: frozenset(
@@ -107,6 +109,8 @@ OF_AN_END: Final[dict[str, str]] = {
     "project_missing": MISSING_INPUT,
     "hook_denied": PERMISSION_DENIED,
     "provider_not_allowed": PERMISSION_DENIED,
+    # The rules or the person have refused one call after the other.
+    "calls_refused": PERMISSION_DENIED,
     # Nobody has said yes to the program of somebody else.
     "external_refused": PERMISSION_DENIED,
     "context_failed": CONTEXT_LOSS,
@@ -169,7 +173,9 @@ def diagnose(run: Run) -> Diagnosis:
                 is_own_fault = cause == UNKNOWN
                 return Diagnosis(cause, step.tool, step.code, is_own_fault=is_own_fault)
     if end == "check_failed":
-        failed = [check for check in run.checks if check.is_required and check.outcome == "failed"]
+        red = [check for check in run.checks if check.outcome == "failed"]
+        # One that had to pass says more than one that could have been left out.
+        failed = sorted(red, key=lambda check: not check.is_required)
         return Diagnosis(FAILED_VERIFICATION, failed[0].kind if failed else None, end)
     if run.refused_answers:
         most = max(run.refused_answers, key=lambda answer: answer.times)

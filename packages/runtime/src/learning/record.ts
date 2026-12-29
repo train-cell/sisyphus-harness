@@ -100,7 +100,10 @@ export async function roundsOf(
         ...refused,
         turn,
       });
-    } else if (payload.phase === "check" && payload.required === true) {
+    } else if (
+      payload.phase === "check" &&
+      (payload.required === true || payload.outcome === "failed")
+    ) {
       const ok = payload.outcome === "passed";
       if (ok) round.checked = true;
       else round.failures += 1;

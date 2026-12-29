@@ -206,10 +206,10 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 95 reads, 92 writes with a
-`command_id`, one same-key write and fifteen `not_safe` methods.
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 95 reads, 93 writes with a
+`command_id`, one same-key write and sixteen `not_safe` methods.
 
-- `command_id` (92 writes, every write except the sixteen below): the call takes an optional `command_id`, an ID. With it, the write
+- `command_id` (93 writes, every write except the seventeen below): the call takes an optional `command_id`, an ID. With it, the write
   runs in one transaction with its `commands` row. A repeat with the same principal, project, command ID, method and canonical
   request answers the first answer and changes nothing. Every line of the kernel is canonical JSON (ADR 0001), the form in which the
   answer is stored, so the answer to a repeat with the same request ID is the same line, byte for byte. The same ID with another method, or with other content, is
@@ -223,7 +223,7 @@ A client may send a write again, for example after a lost connection. The method
 - `same_key` (`store.put_blob`): the key is the hash of the content. A repeat with the same bytes changes nothing and answers the
   same digest. The method takes no command ID; a `command_id` sent with it is ignored.
 - `not_safe` (`kernel.shutdown`, `trust.secret_set`, `trust.device_pair`, `trust.place_add`, `trust.place_remove`, `codeidx.open_server`,
-  `codeidx.talk_server`, `provider.open_request`, `provider.read_answer`, `mcp.sign_in`, `mcp.open_request`, `mcp.read_answer`, `ability.begin_exam`, `ability.judge`, `ability.end_exam`): a repeat is not safe,
+  `codeidx.talk_server`, `provider.open_request`, `provider.read_answer`, `mcp.sign_in`, `mcp.open_request`, `mcp.open_program`, `mcp.read_answer`, `ability.begin_exam`, `ability.judge`, `ability.end_exam`): a repeat is not safe,
   and the table gives the reason. The command log keeps a digest of each request and the whole answer, so no secret value, invitation or device token may go through it.
 - Acts on something outside the ledger that belongs to no artifact (a switch, a secret, an approval, a device) record an intent like the store writes
   (see "Acts of trust and guards"). An act that stops something (`trust.kill_sandbox`, a switch that is turned off, the end of away mode) is done first
@@ -705,6 +705,27 @@ provider: `mcp.open_request` and `mcp.read_answer` (the worker of the run alone)
   does not hear it. A key that is not stored, or that a program would have to print, stops the request before anybody is asked.
 - **The places are its own.** At most 8 messages of one run at once, beside the 8 requests to a provider: the stream that a server keeps open takes
   no place from the model.
+- **A key instead of a sign-in** (D217). Many servers want a key. The owner names a stored one and its header for one server in `config/mcp.json`
+  (`"key": {"name", "header"}`), and the kernel reads that file itself, again for each message. The run says about which key its person was asked
+  (`key` of `mcp.open_request`). When the name of the server, its whole address, the key and the header are not what stands in the file now, the answer
+  is `ERR_DENIED`, and it does not say what stands there. No key with this name: `ERR_SECRET_MISSING`. Both come before anything is sent, and a server
+  of a project can name no key, because its file is not looked at. The header is any plain one that has no other meaning, and without one it is
+  `Authorization: Bearer`. Everything else is as for a token. A key that a program prints goes along too, but none starts where nobody sits.
+- **A program that gets a key** (D218). In the same file a server that is a program names the variables that get a stored key
+  (`"keys": {"VARIABLE": "NAME"}`). The program of the run never has the value, so it cannot start this server itself. It asks with
+  `trust.approval_create`, and the request names the server (`target`, for `process_exec` only with the class `mcp`). The kernel reads the entry, refuses
+  another command than the one of the file (`ERR_DENIED`), binds the command, the variables and the names of the keys, and writes the question: that the
+  program runs outside of the sandbox, and that it can give the key to anybody. A rule that allows the command is no yes here, and neither a review nor
+  a device can give one. `mcp.open_program` (the system) compares the entry again, uses the yes once and starts the program; the answer has a
+  `server_id`, and `codeidx.talk_server` carries the bytes. The file is read again for each of them, and an entry that has changed ends the program.
+  It starts in `run/servers/NAME` and not in the project, with `PATH`, `HOME`, `TMPDIR`, `LANG`, its own variables and the keys, and with nothing of
+  the kernel. A program, a word or a variable that leads into the folder of a run is refused, because a model can write there. Each piece of a word
+  counts: a folder in a list with `:`, what stands behind a `=` or a space, and the path in `-I/a/path`. The way is gone step by step from the folder
+  in which the program starts, so a link inside of the project counts, and a place that nobody has made yet. `PATH` in `env` has only whole paths
+  (`ERR_SETTINGS_INVALID`). The words of a program that prints a key (`trust.secret_command`) are looked at in the same way. What it says has no
+  stored secret in it. It is the second process of a group whose first one is the kernel's own binary (`program-keeper`): the group ends with the
+  program, with the run and with the kernel, also with a killed one. The first `stop` of `codeidx.talk_server` closes its input and the second one ends
+  it, and its end is told only when nobody of the group is there. Who leaves the group is not found.
 - `mcp.sign_ins` lists names, addresses, who gave the tokens and the rights, for the owner and the system. This list is `secrets/servers.json`, and the
   tokens are in the store of the keys. They are taken out of every text like a stored key. The store of the system is one for all homes of a person, and
   a sign-in counts only in the home whose list has it.
@@ -723,6 +744,35 @@ terminal has a short code from a message, or nothing but "the thing I did yester
 | `trust.approval_list` | Every question that waits for a person now, of all runs, as `run.review` shows it for one run. An answer still goes through `trust.approval_resolve` with the revision that the person has seen. A row that was changed is only named |
 
 A caller that says that it works for one project gets the runs of that project from `run.list`, and is refused for another one. `trust.approval_list` gives it the questions of that project.
+
+## Questions about files (D240)
+
+`edit`, `write` and the other tools that work with files run in the program that works on the run, not in the sandbox, and the kernel only judged
+them. So the question about a file could be answered in one place, the terminal of that program, and a run without a terminal could change nothing in
+the mode `ask`. Now it waits in the kernel, like the one about a command.
+
+| Method | What it does |
+|---|---|
+| `trust.approval_create` with a request of the right `fs_write` or `fs_read` | Asks a person. For `fs_write` the request comes with `change`: the tool, and for each path of the request, in the same order, the SHA-256 of before (`null` for a new file) and of after, and one edit (`at`, `gone`, `text`: so many bytes go from there on, and this text comes). `fs_read` has no `change`: it is bound to its paths, and what is read is what the file says then |
+| `trust.approval_use` | Uses the yes, right before the tool acts. The caller names the same request and the same digests, without the edits. `ERR_APPROVAL_DRIFT` says that one of them is another one, or that a file on the disk is not the one of before |
+
+- **The kernel looks itself.** It reads each file through the guard, compares the digest of before, applies the edit and compares the digest of after
+  (`ERR_CONTRACT_RULE` when the lines do not lead there). Nobody can show one change and get a yes for another one.
+- **What the person reads.** The kernel writes the first line (`Change in "PROJECT" with edit: "a.md" (+2 -1)`), and it makes the lines: three equal ones
+  around each change, with their numbers. Every stored secret is covered with `*`, sign by sign, and what nobody would see is written as its number. The
+  lines are content of the store, and `payload.file_change` has their digest (`lines`), the tool, and for each file the path, both digests, how many
+  lines come and go, and `missing`. Whoever decides reads them with `store.get_blob`, so every surface has the same ones. They are kept as long as
+  the approval.
+- **The limit.** One question shows 2,000 lines and 256 KiB, and 2,000 characters of one line. `missing` says how many lines had no room, and
+  `partial` how many of the shown ones are not whole, because they are longer or a stored secret is covered in them. The first line says both. A change that is too large for one message, or a file that usually holds keys, comes without its edit and with a word why
+  (`too_large`, `private`): then the digests are bound as always, and the question says that its lines are not shown. At most 100 files and 64 MiB.
+- **One yes.** It is for this run, this mode, these rules, this commit and these contents, and it works once. An unused yes to exactly the same is the
+  answer to the same question, for a program that goes on after another one was killed. A question that is open is asked once.
+- **Who answers.** The owner, and a device that acts for the owner, as for a command. No review does.
+- **The effect.** The use writes one effect, `approved_files`, which is done with it. Each file that is written has an effect of its own, as before, and
+  only these are looked after when a program dies in the middle.
+- **What this does not hold.** The kernel does not write the file, so a yes is no wall against the program of the run itself: that program is a part of
+  the harness and asks. It compares the digest of before once more when it puts the new file in its place.
 
 ## The yes of the automatic review
 
@@ -857,8 +907,8 @@ servers is as it was before there was a review.
   A script that a review has allowed can write over it. Where the text of the command names it, a person is asked.
 - In a folder of results that git leaves out (`dist`, `build`, `coverage` …, also `src/build` when the list says so) every file counts as made again. It
   can be written over and deleted without a person, also one that somebody has put there by hand, and also when the text of the command names it.
-- The no of a person to a change of a file lives in the program, because the kernel asks nobody about these. It counts for the whole task, but a
-  program that goes on after this one was killed does not know it. The no to a command is in the kernel and stays.
+- The no of a person to a question that is neither about a command nor about files (a target in the network, a browser) lives in the program. It counts
+  for the whole task, but a program that goes on after this one was killed does not know it. The no to a command and to files is in the kernel and stays.
 - A result that git leaves out can be started later (`dist`, `__pycache__`, the folders for results in `node_modules`), and a command that a review has allowed can write there.
   A command that starts such a file is judged by what is in it then.
 - On Linux nothing can be bound over a name that is not there. So a new `node_modules` can be made there, and a link that git does not have is a

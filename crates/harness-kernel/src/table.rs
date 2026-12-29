@@ -405,6 +405,11 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("ApprovalDecision"))
         .answers(Answer::Shape("ApprovalAnswer"))
         .repeats(Repeat::CommandId),
+    // Added to Appendix B (D240): a tool changes files outside of the sandbox, so it uses the yes to them here, right before it writes.
+    row("trust.approval_use", SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("ApprovalUse"))
+        .answers(Answer::Shape("ApprovalUsed"))
+        .repeats(Repeat::CommandId),
     row("trust.device_pair", OWNER_SYSTEM, Global, true, Registered)
         .takes(Params::Shape("DevicePairing"))
         .answers(Answer::Shape("DevicePaired"))
@@ -950,6 +955,12 @@ pub const METHODS: &[Spec] = &[
         .repeats(Repeat::NotSafe(
             "it gives the server the same message a second time, and the server can do the same thing twice",
         )),
+    row("mcp.open_program", SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("ProgramStart"))
+        .answers(Answer::Shape("ProgramStarted"))
+        .repeats(Repeat::NotSafe(
+            "it ends the program that runs and wants another yes for the next one",
+        )),
     row("mcp.read_answer", WORKER, Run, true, Registered)
         .takes(Params::Shape("ProviderRead"))
         .answers(Answer::Shape("ServerPiece"))
@@ -1277,6 +1288,7 @@ pub const SHAPES: &[Shape] = &[
             ("request", "ActionRequest"),
             ("wall_ms", "?integer"),
             ("background", "?boolean"),
+            ("change", "?FilesChange"),
             ("life_ms", "?integer"),
             ("device_id", "?string"),
         ],
@@ -1288,6 +1300,21 @@ pub const SHAPES: &[Shape] = &[
             ("short_code", "string"),
             ("owner_devices", "[string]"),
         ],
+    },
+    Shape {
+        name: "ApprovalUse",
+        fields: &[
+            ("command_id", "?string"),
+            ("run_id", "string"),
+            ("lease_epoch", "integer"),
+            ("request", "ActionRequest"),
+            ("change", "?FilesChange"),
+            ("approval_id", "string"),
+        ],
+    },
+    Shape {
+        name: "ApprovalUsed",
+        fields: &[("approval_id", "string")],
     },
     Shape {
         name: "ApprovedNote",
@@ -2295,6 +2322,23 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "FileEdit",
+        fields: &[("at", "integer"), ("gone", "integer"), ("text", "string")],
+    },
+    Shape {
+        name: "FileToChange",
+        fields: &[
+            ("before_sha256", "string|null"),
+            ("after_sha256", "string"),
+            ("edit", "?FileEdit"),
+            ("why", "?string"),
+        ],
+    },
+    Shape {
+        name: "FilesChange",
+        fields: &[("tool", "string"), ("files", "[FileToChange]")],
+    },
+    Shape {
         name: "EarlierText",
         fields: &[("path", "string"), ("text", "string")],
     },
@@ -3135,6 +3179,7 @@ pub const SHAPES: &[Shape] = &[
             ("checks", "[DecidedChecks]"),
             ("retries", "[CountedCode]"),
             ("refused_answers", "[CountedCode]"),
+            ("asked_filters", "[CountedCode]"),
             ("steps", "[ObservedStep]"),
             ("used", "UsedParts|null"),
             ("same_request_as", "string|null"),
@@ -3615,7 +3660,25 @@ pub const SHAPES: &[Shape] = &[
             ("way", "string"),
             ("headers", "?[ProviderHeader]"),
             ("body", "?string"),
+            ("key", "?NamedKey"),
         ],
+    },
+    Shape {
+        name: "NamedKey",
+        fields: &[("name", "string"), ("header", "?string")],
+    },
+    Shape {
+        name: "ProgramStart",
+        fields: &[
+            ("run_id", "string"),
+            ("lease_epoch", "integer"),
+            ("request", "ActionRequest"),
+            ("approval_id", "?string"),
+        ],
+    },
+    Shape {
+        name: "ProgramStarted",
+        fields: &[("server_id", "string")],
     },
     Shape {
         name: "ServerPiece",

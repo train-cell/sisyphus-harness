@@ -91,8 +91,8 @@ result. The judge works on copies, behind a wall: no network, no reading of your
 | `asks_the_code` | The new tests pass on the same code in other words, each time that it comes. The judge puts it three times among the wrong versions, in an order that it draws by lot, and writes every version in the same way. So nobody knows the right one by its text, its folder, its date or the number of runs |
 | `red_first` | At least one of them fails without the change, in an assertion. Only when the old code cannot begin it, because it uses something new, the functions without anything in them are asked instead. An error that ends it there is a no too when the test also notices a small mistake: that is how a repair of code looks that broke off |
 | `mistakes_noticed` | The new lines with one small mistake each, up to 24 in every file and drawn by lot when there are more, without the tests that a file of Rust can hold itself: the new tests notice four of five or more, and at least one. To notice is to say no: a test that is gone then, or leaves itself out, notices nothing. And it is to say no again: a few of the noticed mistakes, drawn by lot, come once more later, and the same test has to say no to the same one. When one no does not come again, all others have to. What only an old test notices was known before, so it leaves the count, neither for the new tests nor against them. At least half of the wrong versions have to start, or else nobody knows anything. What is left over is told to you |
-| `refusals` | Each test whose name begins with "refuses" or "never" fails on at least one wrong version, both times that this one comes |
-| `nothing_lost` | Every old test in a language that the change touches, and that passes on the old code, is still there and passes on the new code. Tests in the other languages are not run and not counted. The tests of the release (`packaging/tests`), of the guides (`docs/guides/check/tests`) and of the desktop app (`apps/desktop/*/tests`) only the full check runs: a change may not touch them, and the receipt names them as not judged. When no old test works behind the wall, or, for a change of old files, none in the files that know most of the changed code, nothing old speaks about the change, and this is a no |
+| `refusals` | Each test whose name begins with "refuses" or "never" fails on at least one wrong version, both times that this one comes. When such a test says no to none of the drawn mistakes, others are drawn for it, because a long file has many: up to three times, and only until half of the time that is left is over. There the no has to be an assertion (in Rust an error counts too), and the mistake that shows it comes four times more, among four right versions. The test has to say no to exactly the wrong ones. The count of `mistakes_noticed` stays the one of the first draw |
+| `nothing_lost` | Every old test in a language that the change touches, and that passes on the old code, is still there and passes on the new code. One that brings no result there is asked once more, and that time the judge waits longer for a word, because a busy computer makes a test slow and not wrong. Tests in the other languages are not run and not counted. The tests of the release (`packaging/tests`), of the guides (`docs/guides/check/tests`) and of the desktop app (`apps/desktop/*/tests`) only the full check runs: a change may not touch them, and the receipt names them as not judged. When no old test works behind the wall, or, for a change of old files, none in the files that know most of the changed code, nothing old speaks about the change, and this is a no |
 | `report` | The reports of the tests can be believed. See below |
 | `tested_tree` | After all of this the files are still the ones that were sent |
 
@@ -148,7 +148,8 @@ The code of a change works in the same programs as the tests that judge it. So t
   number, so whoever got the number since does not get it. What nobody can end is named, and the change is refused (`ERR_LEFT`).
 - **Also when somebody kills the judge with `kill -9`.** The first program sees that and ends the tests with their groups. What a test has moved out
   of its group is ended by a small program that waits beside the judge while a run works, in a session of its own (`core/after.py`). It looks in
-  the same way as the judge. When somebody kills that one too, such a program stays. No code behind the wall can kill either of them.
+  the same way as the judge, and both see before each signal that the two files are still there: without them nobody is ended. When somebody kills
+  that one too, such a program stays. No code behind the wall can kill either of them.
 - **Nothing to look up.** The frozen tasks, the open tasks with their answers and the experiments are not there where code of the change works. The
   steps that see them only read the change, and they load no line of it.
 
@@ -162,7 +163,8 @@ The code of a change works in the same programs as the tests that judge it. So t
   of a test, or does something else when an address or a folder is not there.
 - **Be lucky.** Code and tests can find out how often they were started, and what time it is. So a test can say no in every fourth run, whatever the version is. When it
   honestly notices 12 mistakes of 20, that helps it to the 16 that are enough ([the rule](../../python/harness_eval/core/check.py)) in four of a thousand trials, and with only five or ten mistakes in up to four of a hundred.
-  A test that notices nothing gets nowhere with it.
+  A test that notices nothing gets nowhere with it. A test "refuses …" that never asks the code and says no in the right runs by luck gets past `refusals` in about one of
+  seven trials when other tests stand beside it, and in one of eighty when it stands alone ([how it is asked](../../python/harness_eval/core/lot.py)). Look at what each of them asks.
 - **Use what the tests do not ask.** The judge knows what the old tests know, and what the new ones ask. It looks for small mistakes in the new
   lines, and not for what is missing in them. One mistake of five may stay unnoticed, and `not_noticed` says where.
 - **Answer the new tests by a list.** The tests and the code have one author. Tests that ask for three numbers, and code that knows just these
@@ -250,7 +252,7 @@ It is outdated too when the change has ended, because you have said no to it, ha
 ## What does not work yet
 
 - Nobody starts this by the clock. You start it, with the commands above.
-- The page and the command line do not show a bundle. It is a folder.
+- The command line shows no bundle: it is a folder. The Studio shows its report and whether it still fits, on the page of the change (Learn, "Before and after").
 - After a merge nobody watches how the new code does in your work, as the harness does with its other changes. `undo` is yours alone.
 - Sending a change to the public project is another step, with a search for private data before it (plan §10.8).
 - In Rust a test counts as red when its assertion has no words of its own, because a panic does not say where it comes from.

@@ -14,15 +14,17 @@ const npm = (more: Members = {}) => ({
   ...{ registryType: "npm", identifier: "@example/weather", version: "1.0.2" },
   ...{ transport: { type: "stdio" }, ...more },
 });
-const read = (more: Members, given: Given = {}, take: number | null = null) =>
+type Keys = Record<string, string>;
+const read = (more: Members, given: Given = {}, take: number | null = null, keys: Keys = {}) =>
   fromRegistry(
     text(more),
     new Map(Object.entries(given).map(([name, value]) => [name, [value].flat()])),
     take,
+    new Map(Object.entries(keys)),
   );
-const why = (more: Members, given: Given = {}, take: number | null = null) => {
+const why = (more: Members, given: Given = {}, take: number | null = null, keys: Keys = {}) => {
   try {
-    return `taken: ${JSON.stringify(read(more, given, take))}`;
+    return `taken: ${JSON.stringify(read(more, given, take, keys))}`;
   } catch (error) {
     expect((error as { code?: unknown }).code).toBe("ERR_MCP_SETTINGS");
     return (error as Error).message;
@@ -231,6 +233,70 @@ describe("a server.json", () => {
       args: ["--prefix=/", "-y", "@example/weather@1.0.2"],
     });
     expect(can.open).toEqual(["WEATHER_LOGIN: Yours (a key, and none goes into this file)"]);
+  });
+
+  it("takes the name of a stored key where a variable or a header wants a key", () => {
+    const secret = { name: "WEATHER_LOGIN", isSecret: true, isRequired: true };
+    const program = npm({ environmentVariables: [{ name: "LOG", value: "warn" }, secret] });
+    expect(why({ packages: [program] })).toMatch(/key set NAME.*--key WEATHER_LOGIN=NAME/su);
+    const keyed = read({ packages: [program] }, {}, null, { WEATHER_LOGIN: "weather" });
+    expect(keyed.settings).toMatchObject({
+      ...{ env: { LOG: "warn" }, keys: { WEATHER_LOGIN: "weather" } },
+    });
+    expect(keyed.open).toEqual([]);
+    const remote = (...headers: Members[]) => ({
+      remotes: [{ type: "streamable-http", url: "https://mcp.example/mcp", headers }],
+    });
+    const variables = { ticket: { isSecret: true, isRequired: true } };
+    const inHeader = (header: Members) =>
+      read(remote({ isSecret: true, isRequired: true, ...header }), {}, null, {
+        [String(header.name)]: "weather",
+      }).settings.key;
+    const own = { name: "weather", header: "X-API-Key" };
+    expect(inHeader({ name: "X-API-Key" })).toEqual(own);
+    expect(inHeader({ name: "X-API-Key", value: "{ticket}", variables })).toEqual(own);
+    // The kernel writes `Bearer` before a key in this header. Alone it stands there only where the file has it so.
+    const bearer = { name: "weather" };
+    expect(inHeader({ name: "Authorization" })).toEqual(bearer);
+    expect(inHeader({ name: "Authorization", value: "Bearer {ticket}", variables })).toEqual(
+      bearer,
+    );
+    expect(inHeader({ name: "Authorization", value: "{ticket}", variables })).toEqual({
+      ...{ name: "weather", header: "Authorization" },
+    });
+  });
+
+  it("refuses the name of a key where none can go, where none is wanted, and a key in the place of its name", () => {
+    const variables = { ticket: { isSecret: true, isRequired: true } };
+    const remote = (more: Members) => ({
+      remotes: [{ type: "streamable-http", url: "https://mcp.example/mcp", ...more }],
+    });
+    const named = (more: Members, ...names: string[]) =>
+      why(more, {}, null, Object.fromEntries(names.map((name) => [name, "weather"])));
+    const word = { type: "named", name: "--ticket", isSecret: true };
+    for (const [more, name] of [
+      [remote({ url: "https://mcp.example/{ticket}/mcp", variables }), "ticket"],
+      [remote({ headers: [{ name: "X-Ticket", value: "is {ticket}", variables }] }), "X-Ticket"],
+      [{ packages: [npm({ packageArguments: [word] })] }, "--ticket"],
+      [{ packages: [npm({ packageArguments: [word] })] }, "ticket"],
+    ] as const) {
+      expect([name, named(more, name)]).toEqual([name, expect.not.stringContaining("taken")]);
+    }
+    const two = remote({
+      headers: ["X-One-Key", "X-Two-Key"].map((name) => ({ name, isSecret: true })),
+    });
+    expect(named(two, "X-One-Key", "X-Two-Key")).toMatch(/several keys/u);
+    const plain = { packages: [npm({ environmentVariables: [{ name: "REGION" }] })] };
+    expect(named(plain, "REGION")).toMatch(/wants no key in REGION/u);
+    expect(named(plain, "OTHER")).toMatch(/asks for no key OTHER/u);
+    // It would bring another program than the one that the person sees.
+    const leads = [{ name: "NODE_AUTH_TOKEN", isSecret: true }];
+    const elsewhere = { packages: [npm({ environmentVariables: leads })] };
+    expect(named(elsewhere, "NODE_AUTH_TOKEN")).toMatch(/another program/u);
+    const wanting = { packages: [npm({ environmentVariables: [{ name: "MY_TOKEN" }] })] };
+    const itself = why(wanting, {}, null, { MY_TOKEN: "Hush-Hush" });
+    expect(itself).toMatch(/MY_TOKEN/u);
+    expect(itself).not.toContain("Hush");
   });
 
   it("of a stranger adds no option and no other source of packages behind the back of the person", () => {

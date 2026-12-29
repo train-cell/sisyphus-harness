@@ -9,7 +9,7 @@ from __future__ import annotations
 import difflib
 import re
 import secrets
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from functools import lru_cache
 from itertools import pairwise
 from typing import Final
@@ -159,14 +159,15 @@ def _same_lengths(code: str) -> str:
     return _LENGTHS.sub(r"\1", code)
 
 
-def mistakes(path: str, before: str, after: str) -> list[Mutant]:
+def mistakes(path: str, before: str, after: str, known: Collection[str] = ()) -> list[Mutant]:
     """Some of the small mistakes, from everywhere in the new lines. When there are too many, a lot
-    says which: otherwise somebody could write tests for just those that are asked."""
+    says which: otherwise somebody could write tests for just those that are asked. `known` are the
+    texts of the ones that came before, and none of them comes again."""
     tests, whole = lines_of_tests(path, after), _same_lengths(after)
     found = [
         one
         for one in changes_of(path, before, after)
-        if one.line not in tests and _same_lengths(one.text) != whole
+        if one.line not in tests and _same_lengths(one.text) != whole and one.text not in known
     ]
     if len(found) <= MOST_MISTAKES:
         return found

@@ -11,6 +11,7 @@ import type { Growing, GrowthWish } from "./grow-wire.ts";
 import type { RecordedNumbers } from "./metrics.ts";
 import type { ModelsNow } from "./models-now.ts";
 import type { ChangeNotShown, ChannelState, Heard, Spoken } from "./phone-wire.ts";
+import type { GivenPicture } from "./picture-wire.ts";
 import type {
   Begun,
   CommandLine,
@@ -154,6 +155,22 @@ export interface SiteJobs {
   readonly next_cursor: string | null;
 }
 
+/** The pictures that a person puts into a message field. Neither part says where one lies. */
+export interface SitePictures {
+  /**
+   * Makes it anew from its points and keeps it. `model` is the one of the conversation, and null is the chosen one. Refused: that model gets none,
+   * or it is no picture that can be read here.
+   */
+  readonly give: (
+    bytes: Uint8Array,
+    model: string | null,
+  ) => Promise<
+    GivenPicture | { readonly refused: "ERR_PICTURE_UNSEEN" | "ERR_PICTURE"; readonly why: string }
+  >;
+  /** What stands in the words of a message for each of them, in this order. Null: one of them is not kept any more. */
+  readonly marks: (ids: readonly string[]) => Promise<readonly string[] | null>;
+}
+
 /** What a person has written for a new job: when, in words, and what the job says. */
 export interface SiteJobWish {
   readonly name: string;
@@ -252,6 +269,8 @@ export interface SiteDaemon {
       | null;
     /** Jobs that nobody can read, so they never begin. */
     readonly unreadable: number;
+    /** What the reminders without a channel have said since yesterday, the newest first. No message has brought their words to anybody. */
+    readonly said: readonly (SiteDaemonJob & { readonly text: string })[];
   };
   readonly channels: readonly {
     readonly name: string;
@@ -513,6 +532,8 @@ export interface SiteSender {
   readonly has_secret: boolean;
   /** Messages of it that no job has taken yet. */
   readonly waiting: number;
+  /** The active jobs that a message of it starts, by their names. */
+  readonly starts: readonly string[];
 }
 
 /** A server of MCP tools. Its variables and headers are named, and their values stay in the file. */
@@ -815,6 +836,7 @@ export interface Site {
   readonly hear?: (sound: Uint8Array) => Promise<Heard>;
   /** The sound of an answer, from the same program, with the owner's switch for it. */
   readonly say?: (text: string, form: "ogg" | "wav") => Promise<Spoken>;
+  readonly pictures?: SitePictures;
   /** All that the owner sees of the messenger channel. It opens no connection. Null: the plugin of the channel is not in this installation. */
   readonly whatsApp?: () => Promise<WhatsAppStatus | null>;
   /**

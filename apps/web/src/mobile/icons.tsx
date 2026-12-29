@@ -33,6 +33,7 @@ const SHAPES = {
       <path d="M8 4.6V8l2.3 1.6" />
     </>
   ),
+  picture: <path d="M2.5 3.5h11v9h-11zM2.5 10.8l3-3 2.6 2.6 1.9-1.9 3.5 3.3M10.6 6.2v.1" />,
   off: <path d="M3 8h10" />,
   open: <path d="m6 4 4 4-4 4" />,
 } as const satisfies Record<string, JSX.Element>;

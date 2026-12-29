@@ -91,6 +91,10 @@ describe("a theme", () => {
     expect(wrong('{ "good": 3 }')).toMatch(/line 1: /u);
     expect(wrong("{}\nx")).toMatch(/line 2: /u);
     expect(wrong('{ "good": "\u001b[31m" }')).not.toContain("\u001b");
+    // Behind a color stands nothing, also when the file writes it as JSON does.
+    const more = wrong(String.raw`{ "good": "#aabbcc\u001b[2J" }`);
+    expect(more).toMatch(/line 1: "#aabbcc.*is no color/u);
+    expect(more).not.toContain("\u001b");
     expect(wrong('{ "background": "light", "quiet": "#AABBCC" }')).toBe("taken");
   });
 

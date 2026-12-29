@@ -2,7 +2,14 @@
  * The question about a job that a run proposes (plan H9), as the person reads it: what it does, where, when it comes and what it may do. The
  * kernel has sealed the whole job into the question, so every line is about exactly what the yes registers.
  */
-import { type Blueprint, CronError, parseBlueprint, proposalOf, rightsText } from "@harness/cron";
+import {
+  type Blueprint,
+  CronError,
+  momentsText,
+  parseBlueprint,
+  proposalOf,
+  rightsText,
+} from "@harness/cron";
 import { type ApprovalQuestion, type ContractTypes, PROPOSED_JOB } from "@harness/protocol";
 import type { Language } from "../history/language.ts";
 import { taskWordsOf } from "../work/job-words.ts";
@@ -76,7 +83,6 @@ function workLines(does: Blueprint, language: Language): Line[] {
 
 /** Counted now, and by the same calendar that will start it. A timer whose time has gone by has none. */
 function momentLines(job: Job, does: Blueprint, language: Language): Line[] {
-  const words = taskWordsOf(language);
   try {
     const { name, trigger, timezone, permissions } = job;
     const quiet_hours = job.quiet_hours ?? null;
@@ -86,7 +92,7 @@ function momentLines(job: Job, does: Blueprint, language: Language): Line[] {
     );
     return [
       ["when", shown.schedule],
-      ["next", shown.next.length === 0 ? words.noNext : shown.next.join(" · ")],
+      ["next", momentsText(trigger, shown.next, language)],
       ...shown.notes.map((note): Line => ["", note]),
     ];
   } catch (error) {

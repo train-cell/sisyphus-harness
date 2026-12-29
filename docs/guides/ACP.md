@@ -55,9 +55,9 @@ no answer, whatever it says, and the question goes on waiting for the terminal. 
 
 - **How long:** `--wait-minutes`, but never longer than the time of the run itself. That time goes on while a question waits: 45 minutes, if you have not
   said another one (`--max-minutes`). After that nothing can be allowed any more.
-- **Changes of files** in the mode `ask`, a question of a hook, and the start of an MCP server that is a program are not kept by the kernel, so no
-  other terminal could answer them. They are a no here, as with `run --detach`, and the conversation says so. To let a run change files, start the
-  server with `--mode accept-edits`.
+- **Changes of files** in the mode `ask` are shown with every line, and wait for the same yes: in a terminal, on the page or on your phone.
+- **A question of a hook**, and the start of an MCP server that is a program, are not kept by the kernel, so no other terminal could answer them. They are a no
+  here, as with `run --detach`, and the conversation says so.
 - **The browser** is not there for a run of an editor, because each of its hosts needs your yes.
 
 ## Conversations

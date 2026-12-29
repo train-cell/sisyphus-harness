@@ -78,6 +78,8 @@ pub struct ObservedRun {
     pub retries: Vec<Counted>,
     /// Answers of the model that were no use, by code.
     pub refused_answers: Vec<Counted>,
+    /// The short forms of an output that were not enough: how often the model has read the whole one after that, by the name of the form.
+    pub asked_filters: Vec<Counted>,
     pub steps: Vec<Step>,
     /// The flags and the parts of the harness that it worked with. The run that ends its task tells it of the whole task, with the runs before
     /// it and all helpers. `None` when nobody has said it: then nobody knows it.
@@ -340,6 +342,7 @@ fn read_one(
         checks: steps::checks(&row.contract, &row.receipt),
         retries: done.retries,
         refused_answers: done.refused_answers,
+        asked_filters: done.asked_filters,
         steps: done.steps,
         used,
         same_request_as: request_of.clone().filter(|first| first != run_id),

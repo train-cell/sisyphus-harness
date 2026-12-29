@@ -113,6 +113,10 @@ export const useWaterfallWords = wordsOf(
         ? "1 step has no step above it that was kept"
         : `${count} steps have no step above them that was kept`,
     attributes: "Details",
+    further: {
+      call: "What was asked and what came back",
+      turn: (n: number) => `What the model had in turn ${n}`,
+    },
     total: (ms: string) => `The run took ${ms} ms in all.`,
     asked: {
       user: "Asked for by you",
@@ -166,6 +170,10 @@ export const useWaterfallWords = wordsOf(
         ? "1 βήμα δεν έχει βήμα από πάνω του που να κρατήθηκε"
         : `${count} βήματα δεν έχουν βήμα από πάνω τους που να κρατήθηκε`,
     attributes: "Λεπτομέρειες",
+    further: {
+      call: "Τι ζητήθηκε και τι ήρθε πίσω",
+      turn: (n: number) => `Τι είχε το μοντέλο στον γύρο ${n}`,
+    },
     total: (ms: string) => `Η εκτέλεση πήρε ${ms} ms συνολικά.`,
     asked: {
       user: "Το ζήτησες εσύ",

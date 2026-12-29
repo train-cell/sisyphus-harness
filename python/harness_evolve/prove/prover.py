@@ -46,7 +46,10 @@ from harness_protocol.client import KernelClient, KernelError
 from harness_evolve.clock import Clock
 from harness_evolve.economics.used import OPEN, ROOM, Spending, folder_for
 from harness_evolve.errors import EvolveFailure
+from harness_evolve.observe.diagnose import unread_in
+from harness_evolve.observe.examples import drafts_for
 from harness_evolve.observe.record import Json
+from harness_evolve.observe.reproduce import about_in
 from harness_evolve.propose.part import built_in, version_files
 from harness_evolve.propose.rank import CORRECTNESS, SAFETY
 from harness_evolve.propose.runs import (
@@ -299,8 +302,7 @@ class Prover:
         new_manifest = self._manifest(artifact_id, candidate["candidate_sha256"])
         new_files = version_files(self._home, new_manifest)
         own = _examples_in(one, new_files) or _put_right_in(self._home, one, new_files)
-        is_repair = one["economics"].get("exempt_reason") in (SAFETY, CORRECTNESS)
-        benefit = FIX if is_repair or own else str(Metric.TOKENS)
+        benefit = good_for(self._home, candidate["cluster_id"], one["economics"], bool(own))
         attempts, caps = self._attempts(benefit), works["contract"]["caps"]
         self._spending = Spending(self._home, name, caps, attempts)
         trials = self._home / "evals" / "trials"
@@ -471,6 +473,23 @@ class Prover:
     def _run(self, work: _Work, stage: str) -> None:
         self._told.run(work.ground, work.trial, work.arms, stage)
         self._tried.check(work.places, work.old, work.new)
+
+
+def good_for(app_home: Path, case_id: str, economics: Mapping[str, object], has_own: bool) -> str:
+    """What the change has to show. What the kernel knows as wrong has to go right, and what brings
+    examples of its own has to solve them. A language that nobody could read has tasks too, as far
+    as there are examples for it: no result was wrong there, so the kernel gives no reason, and none
+    of the open tasks asks for it, so a comparison by tokens would never see the gain. Everything
+    else has to save something."""
+    if economics.get("exempt_reason") in (SAFETY, CORRECTNESS) or has_own:
+        return FIX
+    try:
+        case = about_in(app_home, case_id)
+        opens = unread_in(case.at) is not None and bool(drafts_for(case, 1))
+    except EvolveFailure:
+        # intentionally ignored: nobody has shown this case, so there are no tasks for it either
+        opens = False
+    return FIX if opens else str(Metric.TOKENS)
 
 
 def _examples_in(one: Json, files: Mapping[str, bytes]) -> list[Draft]:

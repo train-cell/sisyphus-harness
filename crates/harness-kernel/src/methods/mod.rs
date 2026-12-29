@@ -8,6 +8,7 @@ pub mod artifacts;
 pub mod code;
 pub mod cron;
 pub mod entries;
+mod file_questions;
 pub mod gate;
 pub mod goods;
 pub mod guarded;
@@ -32,6 +33,7 @@ mod sandbox_settings;
 pub mod store;
 pub mod token_count;
 pub mod tokenizer;
+mod tool_programs;
 mod tool_servers;
 pub mod trace;
 pub mod trust;
@@ -352,6 +354,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "mcp.sign_out" => Some(tool_servers::sign_out),
         "mcp.sign_ins" => Some(tool_servers::sign_ins),
         "mcp.open_request" => Some(tool_servers::open_request),
+        "mcp.open_program" => Some(tool_programs::open_program),
         "mcp.read_answer" => Some(tool_servers::read_answer),
         "trust.secret_delete" => Some(trust::secret_delete),
         "trust.webhook_verify" => Some(trust::webhook_verify),
@@ -362,6 +365,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "trust.review_allow" => Some(trust_approvals::review_allow),
         "trust.approval_list" => Some(trust_approvals::approval_list),
         "trust.approval_resolve" => Some(trust_approvals::approval_resolve),
+        "trust.approval_use" => Some(file_questions::approval_use),
         "trust.device_pair" => Some(trust_approvals::device_pair),
         "trust.device_verify" => Some(trust_approvals::device_verify),
         "trust.device_list" => Some(trust_approvals::device_list),

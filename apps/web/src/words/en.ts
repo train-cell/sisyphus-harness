@@ -77,6 +77,7 @@ export const en = {
     runHint: "The terminal shows it when a run begins.",
     open: "Open",
     noRun: "This is no ID of a run.",
+    reminders: "Reminders",
     questions: "Waiting for your answer",
     noQuestions: "Nothing waits for an answer.",
     look: "Look at it",
@@ -171,6 +172,25 @@ export const en = {
     reply: "Answer this",
     about: "Your message is about this answer:",
     notAbout: "Not about this",
+  },
+
+  pictures: {
+    add: "Add a picture",
+    hint: "PNG or JPEG, up to 8 MB. You can paste or drop one here too.",
+    going: "Pictures that go along",
+    one: (nth: number, width: number, height: number) => `Picture ${nth}, ${width} × ${height}`,
+    takeOut: (nth: number) => `Take picture ${nth} out`,
+    making: "The picture is being made ready…",
+    faults: {
+      kind: () => "Only a PNG or JPEG picture can go along.",
+      large: () => "This picture is larger than 8 MB.",
+      many: (most: number) => `${most} pictures go along with one message at most.`,
+      unseen: () =>
+        "The model gets no pictures, so this one was not added. When it can see, say once in the terminal what a picture costs there at most:",
+      unread: () => "This picture cannot be read. It is damaged, or it has too many points.",
+      later: () => "Another picture is being made ready. Try again in a moment.",
+      failed: () => "The picture did not arrive. Try again.",
+    },
   },
 
   strip: {
@@ -312,7 +332,7 @@ export const en = {
   asked: "Asks",
   askedHere: "The question stands with the evidence.",
   askedElsewhere:
-    "Only the terminal in which this run was started can answer this question. The page shows it and cannot answer it.",
+    "This question lives in the program that works on the run, so only a terminal in which it was started can answer it. Without one the answer was no.",
   gap: {
     expired: "What happened before this place is not kept any more. The result below is complete.",
     overflow: "The page was too slow here, and some entries are missing.",
@@ -330,6 +350,28 @@ export const en = {
       screenshot: "The run wants to take a picture of the screen once",
     } as Readonly<Record<string, string>>,
     otherKind: "The run asks for this once",
+    files: {
+      change: (n: number) =>
+        n === 1
+          ? "The run wants to change this file once"
+          : `The run wants to change these ${n} files once`,
+      read: "The run wants to read this once",
+      name: "Files",
+      linesOf: (name: string) => `Lines of ${name}`,
+      loading: "Reading the lines of the change…",
+      failed: "The lines cannot be read now, so nobody can say yes here",
+      why: {
+        too_large:
+          "It is too large to be shown here. The yes is for exactly this content all the same.",
+        private: "It may hold keys, so its lines are not shown.",
+      } as Readonly<Record<"too_large" | "private", string>>,
+      missing: (n: number) =>
+        n === 1 ? "1 more line is not shown here" : `${n} more lines are not shown here`,
+      partial: (n: number) =>
+        n === 1
+          ? "1 line is not whole: a key is covered in it, or it is too long"
+          : `${n} lines are not whole: a key is covered in them, or they are too long`,
+    },
     command: "Command",
     where: "Folder",
     may: "It gets",
@@ -475,7 +517,8 @@ export const en = {
     unknownCost: "cost unknown",
     approvals: (n: number) =>
       n === 1 ? "1 answer of yours was used" : `${n} answers of yours were used`,
-    corrections: "Corrections",
+    corrections: "What you said while it worked",
+    wayBack: "To take back what it changed, in the terminal:",
     exit: (code: string) => `exit code ${code}`,
     ends: {
       signal: "ended by a signal",
@@ -558,6 +601,8 @@ export const en = {
       ERR_NO_OPEN_RUN:
         "The run had ended before it could read this. Send it again to begin a new one.",
       ERR_PATH_HIDDEN: "It holds secrets, or belongs to git, so the page does not show it.",
+      ERR_PICTURE_GONE: "A picture is not kept any more. Take it out, and put it in again.",
+      ERR_RUN_OPEN: "A run of this conversation has not ended, so no other one begins.",
       ERR_NO_PICTURE:
         "This is no picture that the page can show. It shows PNG, JPEG, GIF and WebP.",
       ERR_FILE_TOO_LARGE: "The file is too large for the page. Open it at your computer.",

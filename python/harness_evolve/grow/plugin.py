@@ -97,8 +97,9 @@ RULES: Final = (
     '"input", "answer"}]}. An answer is what run returns, an object. A case_id has Latin letters, '
     "digits and _ . -.",
     f"At least {EXAMPLES} positive cases have different inputs, and every tool has two with "
-    f"different answers. At least {battery.MIN_NEGATIVE} negative cases have different inputs, and "
-    f"they show at least {battery.MIN_KINDS} kinds of mistakes. Others are added to yours.",
+    f"different answers. At least {battery.MIN_NEGATIVE} negative cases have different inputs that "
+    f"do not say the code themselves, and they show at least {battery.MIN_KINDS} kinds of "
+    "mistakes. Others are added to yours.",
     f"All of it together has at most {MOST_LETTERS} letters, with the added cases. No address, no "
     "secret, no name of a person and no path of a computer is in it.",
 )
@@ -406,12 +407,17 @@ def _check_positive(positive: Sequence[Json], tools: Sequence[Json]) -> None:
 
 
 def _check_negative(negative: Sequence[Json], tools: Sequence[Json]) -> None:
-    """Ten times the same mistake is one test, and the same input twice is one as well."""
-    if len(battery.inputs_of(negative)) < battery.MIN_NEGATIVE:
+    """Ten times the same mistake is one test, and the same input twice is one as well. An input
+    that says its code is none, because a program can repeat it. The kit does not count it
+    either."""
+    tests = [one for one in negative if one["refuse"] not in json.dumps(one["input"])]
+    if len(battery.inputs_of(tests)) < battery.MIN_NEGATIVE:
         raise EvolveFailure(
-            UNFIT, f"wanted are {battery.MIN_NEGATIVE} negative cases with different inputs"
+            UNFIT,
+            f"wanted are {battery.MIN_NEGATIVE} negative cases with different inputs that do not "
+            "say the code themselves",
         )
-    kinds = battery.kinds_in(negative, tools)
+    kinds = battery.kinds_in(tests, tools)
     if len(kinds) < battery.MIN_KINDS:
         raise EvolveFailure(
             UNFIT,

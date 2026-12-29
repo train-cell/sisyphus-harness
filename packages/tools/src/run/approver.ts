@@ -2,7 +2,7 @@
  * Whoever answers when the rules do not decide by themselves (plan §6.2): the automatic review, or the person at a surface.
  * Without one, a question is a refusal.
  */
-import type { MethodResults } from "@harness/protocol";
+import type { FilesChange, MethodResults } from "@harness/protocol";
 import type { TaskContract } from "@harness/runtime";
 import type { ActionRequest } from "../tool.ts";
 
@@ -20,6 +20,11 @@ export interface Question {
   readonly ring: PermissionAnswer["ring"];
   /** The kernel starts this command itself and looks at the approval while it does, so a yes has to be an approval there. */
   readonly inKernel: boolean;
+  /**
+   * It is about files: with a change they are written, and without one they are read. When it has a request, the kernel keeps it (D240), and a yes
+   * comes with an approval there, which is used right before the tool acts. A question of a hook alone has none, and lives in this program.
+   */
+  readonly files?: { readonly paths: readonly string[]; readonly change?: FilesChange };
   /** How long this command may take, as the kernel hears it again at the start. Without it the kernel has its own time. */
   readonly wallMs?: number;
   /** A hook wants somebody to look at this one, whatever was answered before. */
@@ -33,7 +38,7 @@ export type Answer =
       readonly yes: true;
       /**
        * The approval in the kernel. A command needs one, because the kernel runs it and uses the approval once. So does
-       * everything that only a person may allow.
+       * everything that only a person may allow. One about files is used by whoever changes them.
        */
       readonly approvalId?: string;
     }

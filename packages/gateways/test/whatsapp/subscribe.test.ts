@@ -203,7 +203,11 @@ describe("subscription to the alerts", () => {
       payload: { kind: "cron_result", job_id: reminder?.job_id ?? "", text: "see the doctor" },
       next_retry_utc: clock.now().toISOString(),
     });
-    await expect.poll(() => refusedAlerts(), { timeout: 30_000 }).toBe(1);
+    // It comes to the chat in which the owner has asked for it: once in the offer, and once as the reminder.
+    await expect
+      .poll(() => texts().filter((text) => text.endsWith("see the doctor")), { timeout: 30_000 })
+      .toHaveLength(1);
+    expect(refusedAlerts()).toBe(0);
     expect(deliveredTo(LISTED)).toEqual([]);
   });
 });

@@ -154,10 +154,23 @@ describe("a job that runs a command and asks no model", () => {
     const inCopy = ["every day at 9", "--mode", "worktree", "--"];
     const said = await asked("n", ...inCopy, "git status");
     expect(said.err.replace(/\s+/g, " ")).toContain(
-      "your rules ask before this command. Each time it waits for your yes",
+      "your rules ask before this command. Each time it waits for your yes on the phone or the page, for 30 minutes at most",
     );
+    const longer = await asked("n", ...inCopy.toSpliced(-1, 0, "--deadline", "600"), "git status");
+    expect(longer.err.replace(/\s+/g, " ")).toContain("for 60 minutes at most");
     const free = await asked("n", ...inCopy, "git log -1");
     expect([free.exit, free.err]).toEqual([0, expect.not.stringContaining("your rules ask")]);
+  });
+
+  it("shows a line to its last sign, however long it is, with each space in it, and what is hidden in any other row", async () => {
+    const long = `printf 'a   b' ${"x ".repeat(6_000)}| cat THE-END`;
+    const said = await asked("n", "every day at 9", "--", long);
+    expect([said.exit, said.screen.replaceAll("\n  ", " ")]).toEqual([
+      0,
+      expect.stringContaining(`Command: ${long}\nProject: `),
+    ]);
+    const other = await asked("n", "every day at 9", "--channel", "a\u202eb", "--", "git status");
+    expect(other.screen).toContain("Answer to: a‹U+202E›b\n");
   });
 
   it("takes the examples of its own help as they stand there", async () => {

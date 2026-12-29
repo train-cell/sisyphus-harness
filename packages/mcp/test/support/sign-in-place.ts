@@ -8,6 +8,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 
 export interface PlaceOptions {
+  /** It wants a key in this header, in small letters, and no sign-in. `tokens` has the keys that count. */
+  readonly keyIn?: string;
   /** Where the messages with a good token go. Without it they get `{}`. */
   readonly behind?: string;
   /** Members that the place says of itself in another way. Undefined takes one away. */
@@ -188,8 +190,9 @@ export class SignInPlace {
   }
 
   async #serve(request: IncomingMessage, response: ServerResponse, body: string): Promise<void> {
-    const bearer = request.headers.authorization?.replace(/^Bearer /, "") ?? "";
-    if (!this.tokens.has(bearer)) {
+    const { keyIn = "authorization" } = this.#options;
+    const given = String(request.headers[keyIn] ?? "");
+    if (!this.tokens.has(keyIn === "authorization" ? given.replace(/^Bearer /, "") : given)) {
       const { challenge = this.#challenge() } = this.#options;
       response.writeHead(401, challenge === null ? {} : { "www-authenticate": challenge }).end();
       return;

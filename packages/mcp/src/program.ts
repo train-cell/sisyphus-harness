@@ -18,7 +18,7 @@ import { wordsOf } from "./errors.ts";
 import { lineMeter, logMeter, type Meter } from "./rate.ts";
 
 /** After its input was closed, a server ends by itself in this time, or it is told to. */
-const BY_ITSELF_MS = 500;
+export const BY_ITSELF_MS = 500;
 /** What it wrote before its end still comes in. */
 const DRAIN_MS = 200;
 const LOOK_MS = 20;
@@ -38,6 +38,17 @@ export interface ProgramOptions {
   readonly onFlood?: (why: string) => void;
 }
 
+/** A program, whoever has started it. */
+export interface Program {
+  readonly transport: PipeTransport;
+  /** The last words of the server on its other stream, for a person who looks for the cause. */
+  readonly stderr: string;
+  /** Settled when the server has ended, by itself or because it was stopped. */
+  readonly ended: Promise<ProgramEnd>;
+  /** Closes its input, then ends it. Says what is certain about its end. */
+  stop(): Promise<ProgramEnd>;
+}
+
 export interface ProgramEnd {
   /** Nobody of the group is left. */
   readonly ended: boolean;
@@ -51,7 +62,7 @@ process.once("exit", () => {
   for (const child of living) tell(child, "SIGKILL");
 });
 
-export class ServerProgram {
+export class ServerProgram implements Program {
   readonly transport: PipeTransport;
   readonly #options: ProgramOptions;
   readonly #ended = Promise.withResolvers<ProgramEnd>();
@@ -112,8 +123,9 @@ export class ServerProgram {
     });
     child.on("error", () => undefined); // intentionally ignored: a signal that did not arrive shows in the look at the group
     stdin.on("error", () => undefined); // intentionally ignored: a server that is gone shows in its end
-    stdout.on("data", this.#metered(lineMeter(), handlers.onStdout));
-    stderr.on("data", this.#metered(logMeter(), handlers.onStderr));
+    const { onFlood } = this.#options;
+    stdout.on("data", metered(lineMeter(), handlers.onStdout, onFlood));
+    stderr.on("data", metered(logMeter(), handlers.onStderr, onFlood));
     return {
       write: (data) => void stdin.write(data),
       closeStdin: () => void stdin.end(),
@@ -132,18 +144,6 @@ export class ServerProgram {
     };
   }
 
-  /** Passes on what comes. After too much of it nothing is read any more, because the program is being ended. */
-  #metered(meter: Meter, take: (piece: Buffer) => void): (piece: Buffer) => void {
-    let isOver = false;
-    return (piece) => {
-      if (isOver) return;
-      const why = meter(piece);
-      if (why === null) return take(piece);
-      isOver = true;
-      this.#options.onFlood?.(why);
-    };
-  }
-
   /** Whoever the server has left behind ends too. */
   async #clear(group: number): Promise<ProgramEnd> {
     if (!send(group, "SIGTERM")) return { ended: true, killed: this.#killed };
@@ -157,6 +157,22 @@ export class ServerProgram {
     }
     return { ended: await isGoneWithin(group, AFTER_KILL_MS), killed: this.#killed };
   }
+}
+
+/** Passes on what comes. After too much of it nothing is read any more, because the program is being ended. */
+export function metered(
+  meter: Meter,
+  take: (piece: Buffer) => void,
+  onFlood: ProgramOptions["onFlood"],
+): (piece: Buffer) => void {
+  let isOver = false;
+  return (piece) => {
+    if (isOver) return;
+    const why = meter(piece);
+    if (why === null) return take(piece);
+    isOver = true;
+    onFlood?.(why);
+  };
 }
 
 /** A signal to the whole group, but only while its first program lives. */

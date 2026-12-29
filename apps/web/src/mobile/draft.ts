@@ -1,17 +1,27 @@
 /**
- * The message that the person writes, typed or spoken. It lives above the tabs, so a look at the approvals loses no word of it. A message is
- * sent once for each press: while it is on its way no button works, and when nobody knows whether it arrived the text stays, and the same
- * text to the same conversation keeps its command, so another press cannot begin a second run.
+ * The message that the person writes, typed or spoken, and the pictures that go along. It lives above the tabs, so a look at the approvals loses no word
+ * of it. A message is sent once for each press: while it is on its way no button works, and when nobody knows whether it arrived the text stays,
+ * and the same text to the same conversation keeps its command, so another press cannot begin a second run. While a run of the conversation is
+ * open no other one begins, so the words go to that run.
  */
+import type { GivenPicture } from "@harness/bff/wire";
 import { useCallback, useRef, useState } from "react";
-import { call, didNothing, isWithdrawn, newCommand } from "./api.ts";
+import { PICTURE_MS, type Pictures, usePictures } from "../run/putting.ts";
+import { call, didNothing, isWithdrawn, newCommand, PhoneFailed } from "./api.ts";
 import { useLive } from "./context.ts";
 
 export interface Draft {
   readonly text: string;
   readonly setText: (text: string) => void;
+  readonly pictures: Pictures;
   readonly isSending: boolean;
-  readonly notice: "chatSent" | "chatUnknown" | "chatRefused" | null;
+  readonly notice:
+    | "chatSent"
+    | "chatSteered"
+    | "chatUnknown"
+    | "chatRefused"
+    | "pictureGone"
+    | null;
   /** Counts the messages that this phone has sent, so the conversation is read again at once. */
   readonly sent: number;
   /** True when the server has taken it. */
@@ -19,12 +29,18 @@ export interface Draft {
 }
 
 interface OnItsWay {
-  readonly text: string;
-  readonly sessionId: string;
+  /** The words, the pictures and the conversation. */
+  readonly wish: string;
   readonly command: string;
+  /** `steer`: to the run that is open. */
+  readonly way: "messages" | "steer";
 }
 
-export function useDraft(): Draft {
+const isCode = (failure: unknown, code: string): boolean =>
+  failure instanceof PhoneFailed && failure.code === code;
+
+/** `talk`: the conversation that is open, whose model gets the pictures. */
+export function useDraft(talk: string | undefined): Draft {
   const { withdrawn } = useLive();
   const [text, setTextState] = useState("");
   const [isSending, setSending] = useState(false);
@@ -39,25 +55,47 @@ export function useDraft(): Draft {
     setNotice(null);
   }, []);
 
+  const pictures = usePictures("message", async (picture) => {
+    const body = { command_id: newCommand(), picture, ...(talk && { session_id: talk }) };
+    try {
+      return await call<GivenPicture>("POST", "/pictures", body, undefined, PICTURE_MS);
+    } catch (failure) {
+      if (isWithdrawn(failure)) withdrawn("signedOut");
+      throw failure;
+    }
+  });
+
   async function send(sessionId: string): Promise<boolean> {
-    const body = text.trim();
-    if (inFlight.current || body === "") return false;
-    const before = pending.current;
-    const isSame = before?.text === body && before.sessionId === sessionId;
-    const command = isSame ? before.command : newCommand();
-    pending.current = { text: body, sessionId, command };
+    const { ids } = pictures;
+    const body = { text: text.trim(), ...(ids.length > 0 && { pictures: ids }) };
+    if (inFlight.current || pictures.isMaking || (body.text === "" && ids.length === 0))
+      return false;
+    const wish = JSON.stringify([sessionId, body]);
+    let now: OnItsWay =
+      pending.current?.wish === wish
+        ? pending.current
+        : { wish, command: newCommand(), way: "messages" };
+    const ask = (): Promise<unknown> => {
+      pending.current = now;
+      const at = `/sessions/${encodeURIComponent(sessionId)}/${now.way}`;
+      return call("POST", at, { command_id: now.command, ...body });
+    };
     inFlight.current = true;
     setSending(true);
     setNotice(null);
     try {
-      await call("POST", `/sessions/${encodeURIComponent(sessionId)}/messages`, {
-        command_id: command,
-        text: body,
-      });
+      try {
+        await ask();
+      } catch (failure) {
+        if (!isCode(failure, "ERR_RUN_OPEN")) throw failure;
+        now = { wish, command: newCommand(), way: "steer" };
+        await ask();
+      }
       pending.current = null;
       setTextState("");
+      pictures.take(ids);
       setSent((count) => count + 1);
-      setNotice("chatSent");
+      setNotice(now.way === "steer" ? "chatSteered" : "chatSent");
       return true;
     } catch (failure) {
       if (isWithdrawn(failure)) {
@@ -66,7 +104,7 @@ export function useDraft(): Draft {
       } else if (didNothing(failure)) {
         // Nothing was done, so the next press may use a new ID.
         pending.current = null;
-        setNotice("chatRefused");
+        setNotice(isCode(failure, "ERR_PICTURE_GONE") ? "pictureGone" : "chatRefused");
       } else setNotice("chatUnknown");
       return false;
     } finally {
@@ -75,5 +113,5 @@ export function useDraft(): Draft {
     }
   }
 
-  return { text, setText, isSending, notice, sent, send };
+  return { text, setText, pictures, isSending, notice, sent, send };
 }

@@ -54,6 +54,7 @@ export {
   type RunStatus,
   wholeBlob,
 } from "./kernel/access.ts";
+export { type KernelLine, type Line, lineTo } from "./kernel/line.ts";
 export { type AdviceDesk, type AdviceWanted, adviceTool, MOST_ADVICE } from "./own/advice.ts";
 export { type AskDesk, type AskEnd, type AskedWords, askTool } from "./own/ask.ts";
 export {
@@ -94,7 +95,20 @@ export { skillsIn } from "./prompt/skill-files.ts";
 export { corePrompt, type PromptParts, systemPrompt } from "./prompt/system.ts";
 export { type ToolChange, ToolRegistry } from "./registry.ts";
 export type { Answer, Approver, PermissionAnswer, Question } from "./run/approver.ts";
-export { type Decision, type Judges, mayHappen, mayStartOutside } from "./run/ask.ts";
+export {
+  type Decision,
+  type Judges,
+  mayHappen,
+  mayStartOutside,
+  mayStartWithKeys,
+} from "./run/ask.ts";
+export {
+  type AskedLine,
+  type FileAsked,
+  filesAsked,
+  isWhole,
+  withoutKeysIn,
+} from "./run/asked-lines.ts";
 export type { HookDecision, HookInput, ToolHooks } from "./run/hooks.ts";
 export type { InsideLimits, RunRecord } from "./run/inside.ts";
 export { withoutRights, withPrepare } from "./run/pipeline.ts";

@@ -54,11 +54,15 @@ let running: WhatsAppChannel | undefined;
 let phone: MemoryPort;
 let owner: MemoryPort;
 let seq = 0;
+const HARNESS = { project_id: "harness", name: "harness" };
+/** What the phone may name now. */
+let projects = [HARNESS];
 
 beforeEach(async () => {
   home = await openHome();
   channel = await startFakeChannel();
   seq = 0;
+  projects = [HARNESS];
   await setWhatsApp(home.owner, true);
   phone = portOf(home.home);
   owner = portOf(home.home, true);
@@ -74,7 +78,7 @@ beforeEach(async () => {
     rules: RULES,
     answer: async () => "unused",
     memory: phone,
-    projects: async () => [{ project_id: "harness", name: "harness" }],
+    projects: async () => projects,
     note: () => undefined,
     pauseMs: 20,
   });
@@ -143,6 +147,21 @@ describe("memory", () => {
       `${PUBLIC_TITLE} είναι 8443`,
     );
     expect(await ask("/recall θύρα API")).toBe(`${REPLY_PREFIX}${say("memory_none", "el")}`);
+  });
+
+  it("with two projects the memory asks which one, and the name in front of the command says it", async () => {
+    await confirmedNote(PUBLIC_TITLE, "Η θύρα του API είναι 8443.");
+    projects = [HARNESS, { project_id: "garden", name: "κήπος" }];
+    expect(await ask("/recall θύρα")).toBe(
+      `${REPLY_PREFIX}${say("memory_which_project", "el", { names: "#harness, #κήπος" })}`,
+    );
+    expect(await ask("#harness /recall θύρα")).toContain("8443");
+    expect(await ask("#κήπος /recall θύρα")).toBe(`${REPLY_PREFIX}${say("memory_none", "el")}`);
+    await ask("#κήπος /remember Το πότισμα είναι τη Δευτέρα");
+    expect(await phone.waiting("garden")).toHaveLength(1);
+    expect(await phone.waiting("harness")).toEqual([]);
+    projects = [];
+    expect(await ask("/recall θύρα")).toBe(`${REPLY_PREFIX}${say("memory_no_project", "el")}`);
   });
 
   it("/recall finds a confirmed note and shows its title and passage, and nothing else of the search", async () => {

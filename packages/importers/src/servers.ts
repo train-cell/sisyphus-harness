@@ -26,10 +26,12 @@ type Members = { readonly [name: string]: unknown };
 export const serverNotes = (notes: readonly Note[], files: readonly string[]): readonly Note[] =>
   notes.filter(({ path }) => files.some((file) => path === file || path.startsWith(`${file} (`)));
 
+/** `isOwn`: the file is the one of the person in the app folder. Only there a server can name one of their stored keys. */
 export async function serversOf(
   source: Source,
   files: readonly (readonly [string, string])[] = SERVER_FILES,
   variables: Readonly<Record<string, string>> = {},
+  isOwn = false,
 ): Promise<FoundServer[]> {
   const found = new Map<string, FoundServer>();
   for (const [path, member] of files) {
@@ -41,7 +43,7 @@ export async function serversOf(
       continue;
     }
     for (const [name, entry] of Object.entries(entries)) {
-      const server = serverFrom(source, path, name, entry, variables);
+      const server = serverFrom(source, path, name, entry, variables, isOwn);
       if (server === null) continue;
       const other = found.get(name);
       if (other === undefined) found.set(name, server);
@@ -73,7 +75,8 @@ const members = (value: unknown): Members =>
 /** One server that a person has written down. What a file would lose without a word, such as a credential, is a refusal here. */
 export function serverOf(name: string, entry: Members): ServerSettings {
   const notes: string[] = [];
-  const found = serverFrom({ note: (_path, text) => notes.push(text) }, name, name, entry, {});
+  const source = { note: (_path: string, text: string) => notes.push(text) };
+  const found = serverFrom(source, name, name, entry, {}, true);
   if (found !== null && notes.length === 0) return found.settings;
   const why =
     found === null
@@ -90,11 +93,20 @@ function serverFrom(
   name: string,
   entry: unknown,
   variables: Readonly<Record<string, string>>,
+  isOwn: boolean,
 ): FoundServer | null {
   const without: string[] = [];
   const unknown = new Set<string>();
   const filled = fill(entry, variables, unknown);
-  const { env, headers, type, ...rest } = members(filled);
+  const { env, headers, type, key, keys, ...rest } = members(filled);
+  const where = `${path} (${name})`;
+  if ((key !== undefined || keys !== undefined) && !isOwn) {
+    source.note(
+      where,
+      "it names a key of yours, and only your own file (config/mcp.json) can do that. Without its key it means something else, so it is left out",
+    );
+    return null;
+  }
   const kept = (all: unknown): Members =>
     Object.fromEntries(
       Object.entries(members(all)).filter(([key, value]) => {
@@ -111,8 +123,9 @@ function serverFrom(
     ...(type === undefined ? {} : { type }),
     ...(env === undefined ? {} : { env: kept(env) }),
     ...(headers === undefined ? {} : { headers: kept(headers) }),
+    ...(key === undefined ? {} : { key }),
+    ...(keys === undefined ? {} : { keys }),
   };
-  const where = `${path} (${name})`;
   const open = [...unknown].filter((variable) => JSON.stringify(clean).includes(`\${${variable}}`));
   if (open.length > 0) {
     source.note(where, `it needs ${open.join(", ")}, and no value is known here`);

@@ -3,10 +3,11 @@
 //! The kernel reads no code. It judges the path, asks the code program of the run in the sandbox, and takes stored secrets out of the
 //! answer. Nothing here changes a file: an edit is a proposal, and the tool that makes it goes through the same rules as every write.
 
+use super::tool_programs::wish_of_now;
 use super::trust::{Judge, open_run, shared_git, wrong};
 use super::{Context, decode, id_param, only_keys};
 use crate::errors::{KernelError, short};
-use crate::servers::{Kind, Server, Servers, Wish, stopped};
+use crate::servers::{Kind, Server, Servers, Wish, Work, stopped};
 use harness_guards::Settings;
 use harness_protocol::error::Code;
 use harness_trust::redact::Redactor;
@@ -151,7 +152,8 @@ fn ask(
         run_id: judge.run.contract.run_id.0.clone(),
         lease_epoch: judge.run.lease_epoch,
         kind: Kind::Code,
-        spec: reader(judge, argv.to_vec(), vec![program])?,
+        root: root.to_path_buf(),
+        work: Work::InSandbox(Box::new(reader(judge, argv.to_vec(), vec![program])?)),
         idle: IDLE,
     };
     let line = Servers::ask(context.app, &wish, *stops, &question.to_string())?;
@@ -353,7 +355,8 @@ fn language_server(
         run_id: judge.run.contract.run_id.0.clone(),
         lease_epoch: judge.run.lease_epoch,
         kind: Kind::Language(language.to_owned()),
-        spec,
+        root: judge.engine.guard().root().to_path_buf(),
+        work: Work::InSandbox(Box::new(spec)),
         idle: server.idle_seconds.map_or(IDLE, Duration::from_secs),
     })
 }
@@ -382,6 +385,7 @@ fn keeps_its_right(context: &Context<'_>, server: &Server) -> Result<(), KernelE
         let judge = Judge::of(context, &own.run_id)?;
         let is_same = match &own.kind {
             Kind::Language(language) => language_server(context, &judge, language)? == *own,
+            Kind::Tools(name) => wish_of_now(context, &judge, name)? == *own,
             Kind::Code => false,
         };
         let text = "the rules or the settings of this server have changed";
@@ -409,8 +413,8 @@ fn bytes_of(hex: &str) -> Option<Vec<u8>> {
     rest.is_empty().then(|| pairs.iter().map(byte).collect())?
 }
 
-/// `codeidx.talk_server`: gives bytes to a language server of the run, and with `wait_ms` gets what it has said. With `stop` its input
-/// is closed.
+/// `codeidx.talk_server`: gives bytes to a language server of the run or to the program of a server of tools (`mcp.open_program`), and with `wait_ms` gets what it has said. With `stop` its input
+/// is closed. For a program that gets keys the second `stop` ends it.
 pub fn talk_server(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let wish: TalkAsk = decode(params)?;
     let server = context.app.servers.get(&wish.run_id, &wish.server_id)?;
@@ -445,7 +449,7 @@ pub fn talk_server(context: &Context<'_>, params: &Value) -> Result<Value, Kerne
         }
     }
     if wish.stop == Some(true) {
-        server.close();
+        server.close_or_stop();
     }
     let (bytes, has_ended) = server.receive(most, Duration::from_millis(wait));
     if wait > 0 && !bytes.is_empty() {

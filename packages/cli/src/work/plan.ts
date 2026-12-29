@@ -8,6 +8,7 @@ import { isNoTask } from "../runs.ts";
 import type { Receipt } from "../show/receipt.ts";
 import { testCommandOf } from "./checks.ts";
 import { NOT_SEARCHED, namesIn } from "./names.ts";
+import { withoutMark } from "./reply.ts";
 
 export interface Range {
   readonly least: number;
@@ -77,7 +78,7 @@ function rangeOf(values: readonly number[]): Range {
 }
 
 async function missingIn(contract: TaskContract, root: string): Promise<string[]> {
-  const { missing: names, isPartial } = await namesIn(contract.goal, root);
+  const { missing: names, isPartial } = await namesIn(withoutMark(contract.goal), root);
   const more = names.length > MOST_NAMES ? ` and ${names.length - MOST_NAMES} more` : "";
   const isTested =
     contract.acceptance_checks.some(({ kind }) => kind === "command") ||
