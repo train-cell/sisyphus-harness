@@ -119,11 +119,16 @@ describe("a key that the kernel keeps, in the words of the model", () => {
     // The kernel takes no list of the names that others can read. That has the code of a locked keychain, and no test may lock a real one.
     const names = join(shop.at.home, "secrets", "names.json");
     chmodSync(names, 0o644);
-    const WHY = "takes every stored key out of what a model says and reads";
+    const WHY = "so that it can take it out of what a model says and reads";
     const ended = await shop.cli(["run", "Πες ναι"]);
     expect(ended.exit).not.toBe(0);
     expect(ended.err).toContain("(ERR_SECRET_STORE)");
     expect(inOne(ended.err)).toContain(WHY);
+    expect(inOne(ended.err)).toContain("chmod 600");
+    // A command that is no task names none that could go on.
+    const alone = await shop.cli(["key", "set", "demo-key"], { input: KEY });
+    expect(alone.err).toContain("(ERR_SECRET_STORE)");
+    expect(alone.err).not.toContain("resume");
     expect(ended.out).not.toContain("Ναι.");
     const at = new Opened(shop, {});
     open.push(at);
@@ -131,7 +136,8 @@ describe("a key that the kernel keeps, in the words of the model", () => {
     await at.desk.submit("Πες ναι");
     expect(inOne(at.lines.join("\n"))).toContain(WHY);
     chmodSync(names, 0o600);
-    const later = await shop.cli(["resume", "last"]);
+    const [, run = ""] = /resume ([0-9a-f]{12})/u.exec(inOne(ended.err)) ?? [];
+    const later = await shop.cli(["resume", run]);
     expect([later.exit, later.out], later.err).toEqual([0, expect.stringContaining("Ναι.")]);
   });
 
