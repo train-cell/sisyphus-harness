@@ -103,6 +103,10 @@ In the folder of a checkout that was set up ([README](../../README.md#start-from
 python3.12 packaging/compare.py FOLDER OTHER_FOLDER
 ```
 
+Two tests build the kernel of a release and start it. Such a kernel keeps its keys in the real keychain, so no run of the tests does that by itself: they
+are listed as skipped, with this reason, until you ask for them with `HARNESS_RELEASE_KERNEL=build` before `pytest packaging/tests/test_release.py`. Each
+build of a release looks at its kernel itself, and refuses one that has a hook for tests in it.
+
 `FOLDER` is a new one, and the files that this page speaks of are in it afterwards. Built from the same commit with the same compilers, the archive is the same
 byte for byte, wherever it was built. So you can check a release of somebody else with one of your own: `compare.py` names each difference between
 two of them with its reason, such as the time in `provenance.intoto.json`, and says so when it knows none.
