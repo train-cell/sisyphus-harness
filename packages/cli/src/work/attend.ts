@@ -1,4 +1,5 @@
 /** Works on a run that has begun, and shows it: at the terminal of a person, for a program, or for nobody but the record. */
+import { basename } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type { Brought } from "@harness/acp";
 import { readOwn, readProject } from "@harness/importers";
@@ -9,6 +10,7 @@ import { EXIT, type ExitCode, exitOfRun } from "../exit.ts";
 import { hasPerson } from "../io.ts";
 import { readModels } from "../models/settings.ts";
 import type { GoalAround } from "../review/goal.ts";
+import { shortId } from "../runs.ts";
 import { askedText, choiceOf } from "../show/asked.ts";
 import { EventLines } from "../show/events.ts";
 import { rowsText } from "../show/question.ts";
@@ -34,6 +36,7 @@ import { folderWordsOf } from "./folder-words.ts";
 import { hookFoldersLive } from "./hook-places.ts";
 import { type LearnPlace, learnAfter } from "./learn.ts";
 import { quietly } from "./learn-lines.ts";
+import { leaveCopyOf } from "./leave-copy.ts";
 import { LimitWaits } from "./limit-wait.ts";
 import { personaFileFor } from "./persona.ts";
 import { chooseModel, type KnownModel, meet } from "./provider.ts";
@@ -116,6 +119,12 @@ export async function attend(
       });
       // The task has its result and its exit code now, and nothing that follows changes them.
       if (!io.interrupted.aborted && first.allOff !== true) await learnFrom(surface, first, model);
+      // On a screen the conversation goes on in its copy.
+      if (stage === undefined) {
+        const mayHaveWritten = job !== first || result.mayHaveWritten;
+        if (await leaveOwnCopy(surface, first.grant.run, mayHaveWritten))
+          output.note(look.quiet("· nothing was changed, so its copy is gone again"));
+      }
       return exit;
     }
     // The receipt of a run that is not the last one is no result of the command, and its record keeps it.
@@ -129,6 +138,19 @@ export async function attend(
     job = next.job;
     follows(job.grant.run);
   }
+}
+
+/** Takes away the copy that was made for this task when nothing was changed in it. True: it is gone. */
+async function leaveOwnCopy(
+  { kernel, io }: Surface,
+  { run_id, session_id, contract }: Job["grant"]["run"],
+  mayHaveWritten: boolean,
+): Promise<boolean> {
+  const { root: folder } = contract.project;
+  // An earlier task of the conversation can have made something there that git ignores, and only its own words say so.
+  if (basename(folder) !== shortId({ run_id })) return false;
+  const around = { appHome: kernel.appHome, env: io.env, mayHaveWritten };
+  return leaveCopyOf(await kernel.system(), { session_id, folder }, around);
 }
 
 /** The words with which the task began are looked at once, when it is over: another model that took it over brought none of the person. */

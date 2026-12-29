@@ -169,7 +169,8 @@ describe("a task in a copy", () => {
     put("node_modules/dep/index.js", "1\n");
     expect((await copies("cache/new.txt", "node_modules")).exit).toBe(0);
     writeFileSync(config(), JSON.stringify({ [realpathSync(shop.root)]: ["cache", "target"] }));
-    await shop.modelSays([says(text("Έτοιμο."))]);
+    // A copy in which nothing was changed goes at the end of its task.
+    await shop.modelSays([writes("mine.txt", "1\n"), says(text("Έτοιμο."))]);
     const ran = await inCopy();
     expect(ran.exit, ran.err).toBe(0);
     expect(flat(ran)).toContain("the copy does not have target: it is not there");
@@ -215,7 +216,8 @@ describe("the command that gets a copy ready", () => {
   it("is the way that the person has chosen, so no other one is proposed", async () => {
     put("node_modules/dep/index.js", "1\n");
     isReadyWith("mkdir node_modules", "mkdir");
-    await shop.modelSays([says(text("Έτοιμο."))]);
+    // A copy in which nothing was changed goes at the end of its task.
+    await shop.modelSays([writes("mine.txt", "1\n"), says(text("Έτοιμο."))]);
     const ran = await inCopy();
     expect(ran.exit, ran.err).toBe(0);
     expect(existsSync(join(ran.folder, "node_modules"))).toBe(true);

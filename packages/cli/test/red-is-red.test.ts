@@ -1,5 +1,5 @@
 /** A red test is no success, in no mode (plan §4.13 "Success needs proof", H1, H12; D219). Real runs with the tests of a project. */
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { cutOff } from "./support/cut-off.ts";
@@ -75,7 +75,11 @@ describe("a run without --mode", () => {
   it("has failed too when its change was committed before its program was gone", async () => {
     await project("false", writes("b.txt", "δύο\n"), bash("date -u", "c2"));
     const runId = await cutOff(shop, "Γράψε το b.txt", async () => {
-      // It asks about its second step, so the file is written.
+      const first = await shop.questionCode();
+      expect((await shop.cli(["approve", first, "--yes"])).exit).toBe(0);
+      // It asks about its second step now, so the file is written.
+      await expect.poll(() => shop.questionCode(), { timeout: 60_000 }).not.toBe(first);
+      expect(existsSync(shop.inProject("b.txt"))).toBe(true);
       shop.git("add", "--all");
       shop.git("commit", "--quiet", "-m", "two");
     });

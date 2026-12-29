@@ -256,6 +256,8 @@ export interface WorkResult extends RunResult {
   readonly unanswered: number;
   /** Questions had no answer, and no file of the project is another one because of this run. */
   readonly didNothing: boolean;
+  /** Something has run that can change files, also when none is another one now. */
+  readonly mayHaveWritten: boolean;
   /** Why a hook has refused the goal, or null. */
   readonly refused: string | null;
 }
@@ -823,6 +825,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     flagsFired,
     unanswered,
     didNothing: unanswered > 0 && !(await changed.has()),
+    mayHaveWritten: changed.mayHaveWritten,
   };
 }
 

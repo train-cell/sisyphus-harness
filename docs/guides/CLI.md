@@ -474,7 +474,7 @@ each new copy gets its own:
 <!-- check: help it changes what the copies of a project get -->
 ```bash
 sisyphus copies node_modules
-sisyphus copies                          # what the copies of this project get
+sisyphus copies                          # what the copies of this project get, and which ones are there
 sisyphus copies --remove node_modules
 ```
 
@@ -489,6 +489,11 @@ out. Only what lies in `node_modules`, `site-packages` or `vendor` belongs to a 
 A virtual environment knows its own place, and a package of your project that is installed for editing knows the place of your project. Both name the copy
 after they were brought, so a test there runs the files of the copy. Other tools can keep whole paths as well, for example in `target` or `build`: such a
 folder is better made anew in the copy, with the command in `config/worktrees.json`.
+
+**When a copy goes.** A copy in which a task has changed nothing is gone at the end of the task, with its branch, and the task says so. In `tui` it goes when
+you leave the conversation. You can go on with the conversation: whatever works in a copy gets a new one from the project as it is then. Every other copy stays
+until you take it away: one with a changed file, with a commit of its own, or with a file that git ignores and the task may have made. `copies` names them,
+with what is in each one and the words of git that take it away. This program never does that for you.
 
 ### Several tasks from a file: `run --batch`
 

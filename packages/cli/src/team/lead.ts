@@ -178,7 +178,9 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   const unanswered = person.unanswered + (crew?.unanswered ?? 0) + (others?.unanswered ?? 0);
   const nearLimits = (nearTask as NearTask | null)?.said ?? [];
   const didNothing = unanswered > 0 && !(await changed.has());
-  return { ...result, flagsFired, nearLimits, unanswered, didNothing, refused: null };
+  // Their hands work in copies of their own, and what comes together here can be anything.
+  const more = { unanswered, didNothing, mayHaveWritten: true, refused: null };
+  return { ...result, flagsFired, nearLimits, ...more };
 }
 
 /**
