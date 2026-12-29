@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PhraseError } from "../../src/propose/errors.ts";
 import { readSchedule, readWhen } from "../../src/propose/read.ts";
+import { scheduleText } from "../../src/propose/schedule-text.ts";
 import { Zone } from "../../src/schedule/zone.ts";
 
 /** Wednesday, 10:00 in Athens. */
@@ -336,5 +337,60 @@ describe("a text that says only when", () => {
     "please, every Monday at 9 sharp, local time",
   ])("may have small words that change nothing: %s", (text) => {
     expect(when(text).trigger).toEqual({ kind: "cron_expression", expression: "0 9 * * 1" });
+  });
+});
+
+describe("a text that is no time", () => {
+  const when = (text: string) => readWhen(text, { now, zone }).trigger;
+
+  it.each([
+    'when "calendar_changed" happens',
+    "when calendar_changed happens",
+    "When calendar_changed happens.",
+    "on calendar_changed",
+    "every time calendar_changed comes",
+    "όταν συμβεί «calendar_changed»",
+    "Όταν συμβεί calendar_changed",
+    "όταν έρθει το calendar_changed",
+    "κάθε φορά που συμβαίνει το γεγονός calendar_changed",
+  ])("is an event: %s", (text) => {
+    expect(when(text)).toEqual({ kind: "event", event: "calendar_changed" });
+  });
+
+  it("takes back what it says about an event itself, in both languages", () => {
+    const trigger = { kind: "event", event: "deploy" } as const;
+    for (const language of ["el", "en"] as const)
+      expect(when(scheduleText(trigger, zone, language))).toEqual(trigger);
+  });
+
+  it.each([
+    ["when Calendar_changed happens", "small letters"],
+    ["όταν συμβεί «calendar-changed»", "μικρά λατινικά γράμματα"],
+    [`when "${"x".repeat(65)}" happens`, "small letters"],
+  ])("says how an event is written: %s", (text, words) => {
+    expect(() => when(text)).toThrow(PhraseError);
+    expect(() => when(text)).toThrow(words);
+  });
+
+  it.each(["when it rains", "after lunch", "όταν βρέχει", "when deploy happens at 9"])(
+    "takes no other words for an event: %s",
+    (text) => {
+      expect(() => when(text)).toThrow(PhraseError);
+    },
+  );
+
+  it("leaves a day to whoever reads days", () => {
+    expect(when("on Monday")).toMatchObject({ kind: "once" });
+  });
+
+  it.each([
+    ["0 9 * * 1-5", "0 9 * * 1-5"],
+    ["  */15  8-18 * * mon-fri ", "*/15 8-18 * * 1-5"],
+  ])("is five fields of cron: %s", (text, expression) => {
+    expect(when(text)).toEqual({ kind: "cron_expression", expression });
+  });
+
+  it("names the field that is wrong", () => {
+    expect(() => when("0 25 * * *")).toThrow("hour");
   });
 });

@@ -7,6 +7,7 @@ import { type Language, languageOf } from "../say.ts";
 import type { Trigger } from "../schedule/moments.ts";
 import type { Zone } from "../schedule/zone.ts";
 import { PhraseError, type PhraseReason } from "./errors.ts";
+import { readOther } from "./event.ts";
 import { explain, explainUneven, type Note } from "./explain.ts";
 import {
   AT,
@@ -519,6 +520,8 @@ function dayFields(days: Exclude<Days, { kind: "date" | "weekday" }>): string {
 
 /** A text that says only when. Whatever is left over could change the schedule, so it is named and refused. */
 export function readWhen(text: string, at: { now: number; zone: Zone }): Reading {
+  const other = text.length > LONGEST_TEXT ? null : readOther(text);
+  if (other !== null) return { trigger: other, rest: "", notes: [] };
   const reading = readSchedule(text, at);
   const left = fold(reading.rest).match(/[\p{L}\p{N}]+/gu) ?? [];
   if (left.every((one) => FILLERS.has(one))) return reading;

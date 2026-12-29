@@ -392,6 +392,7 @@ function NewJob() {
           </Facts>
           <div className="space-y-1">
             <p className="font-medium">{words.jobs.next}</p>
+            {seen.proposal.next.length === 0 && <p>{words.jobs.nextNone}</p>}
             <ol className="list-decimal ps-5">
               {seen.proposal.next.map((moment) => (
                 <li key={moment.utc}>{moment.local}</li>

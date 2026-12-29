@@ -9,6 +9,7 @@ import {
   type Blueprint,
   CronError,
   type CronService,
+  momentsText,
   type Proposal,
   type Zone,
   zoneOf,
@@ -64,14 +65,16 @@ export const cronAdd: Command = {
     yes: { type: "boolean" },
   },
   summary: 'make a job from words such as "every Monday at 9", after a yes',
-  help: `WHEN is the schedule in words, in Greek or in English, for example "κάθε Δευτέρα στις 9" or "every day at 8".
+  help: `WHEN is the schedule in words, in Greek or in English, for example "κάθε Δευτέρα στις 9" or "every day at 8", the five fields of
+cron ("0 9 * * 1-5"), or the name of an event: "when calendar_changed happens". A webhook brings an event: gateway hook.
   --does TEXT     what the job says when it runs. It is sent as it is, and no model runs
 ${NAME_HELP}
   --tz ZONE       the time zone of the schedule (this computer's, when left out)
   --channel ID    the channel that gets the words of the job
   --yes           save without asking: the yes is given already`,
   async run({ given, io, output, kernel }: Invocation): Promise<ExitCode> {
-    const words = cronWordsOf(languageOf(io.env));
+    const language = languageOf(io.env);
+    const words = cronWordsOf(language);
     const [when = ""] = given.places;
     if (when.trim() === "") throw new UsageError(words.needsWhen);
     const does = textOf(given, "does");
@@ -85,7 +88,7 @@ ${NAME_HELP}
       delivery_channel: textOf(given, "channel") ?? null,
     });
     // The proposal is shown first, also with --yes: what the yes lets through is then what the person saw.
-    io.stderr.write(`${proposalText(proposal, words)}\n`);
+    io.stderr.write(`${proposalText(proposal, words, language)}\n`);
     if (given.options.yes !== true) {
       if (!(await askYes(io, words.question, words.unchanged))) {
         output.result({ saved: false, job: null }, () => words.unchanged);
@@ -96,7 +99,7 @@ ${NAME_HELP}
     output.result(
       job,
       () =>
-        `${words.saved(oneLine(job.name, NAME_LETTERS))}, ${words.next}: ${proposal.next[0] ?? words.noNext}`,
+        `${words.saved(oneLine(job.name, NAME_LETTERS))}, ${words.next}: ${momentsText(proposal.job.trigger, proposal.next.slice(0, 1), language)}`,
     );
     return EXIT.success;
   },

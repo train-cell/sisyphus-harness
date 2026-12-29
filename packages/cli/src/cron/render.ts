@@ -5,7 +5,7 @@
  * local time of the person, not in those of the job.
  */
 import type { HistoryLine, JobLine, Language, Proposal, Zone } from "@harness/cron";
-import { localText, statusText } from "@harness/cron";
+import { localText, momentsText, statusText } from "@harness/cron";
 import { oneLine } from "@harness/tools/text";
 import { UsageError } from "../errors.ts";
 import type { CronWords } from "./words.ts";
@@ -82,13 +82,13 @@ export function pickJob(lines: readonly JobLine[], text: string, words: CronWord
   return found[0] ?? text;
 }
 
-export function proposalText(proposal: Proposal, words: CronWords): string {
+export function proposalText(proposal: Proposal, words: CronWords, language: Language): string {
   const { job } = proposal;
   const says = job.does.kind === "remind" ? oneLine(job.does.text, TEXT_LETTERS) : "";
   return [
     `${words.schedule}: ${proposal.schedule}`,
     `${words.zone}: ${job.timezone}`,
-    `${words.next}: ${proposal.next.join(" · ")}`,
+    `${words.next}: ${momentsText(job.trigger, proposal.next, language)}`,
     `${words.says}: ${says}`,
     `${words.rights}: ${job.permissions.length === 0 ? words.noRights : job.permissions.map(({ permission }) => permission).join(", ")}`,
     `${words.channel}: ${job.delivery_channel ?? words.noChannel}`,

@@ -58,6 +58,19 @@ task, its next moments, its rights, its limits for one time and the commands tha
 rights, tokens or money than the run that proposes it, and a job never proposes a job. From your phone you can say yes to a reminder, and no to
 everything. A job that works by itself needs your yes at the computer, because the phone shows only the beginning of what it does.
 
+## When a job runs
+
+`cron add`, `cron task`, `cron command` and the page "Scheduled jobs" take the same three forms of WHEN:
+
+| Form | Example |
+|---|---|
+| words, in Greek or in English | `"κάθε Δευτέρα στις 9"`, `"every weekday at 8:30"`, `"in 20 minutes"` |
+| the five fields of cron: minute, hour, day, month, weekday | `"0 9 * * 1-5"` |
+| the name of an event | `"when calendar_changed happens"`, `"όταν συμβεί calendar_changed"` |
+
+A signed webhook brings an event ([GATEWAYS.md](GATEWAYS.md#webhooks)). Such a job has no next moment, so the proposal says "each time it happens"
+and with which command somebody may send it. A name has small Latin letters, digits and `_`. `gateway hooks` says which jobs a sender starts.
+
 ## A command without a model
 
 `cron command WHEN -- COMMAND` makes a job that runs one command at its times and asks no model. It costs nothing, and its end stands in the history:
