@@ -567,6 +567,9 @@ question with each path and the digest of its bytes, and `trust.approval_use` ta
 the kernel name the new method) were read by the orchestrator, who has written none of them, and are in order. What was looked for: a file that changes
 between the question and the yes needs a new yes; lines that had no room are counted, so nobody takes the shown ones for all; a stored secret is covered at
 its place, and what nobody would see is written as its number; a phone hears of the change, and its yes is given where the lines are shown.
+A second reader of `28e19b31b`, who has not written it, found one gap: a last line that lost its end in a file with the line ends of Windows stood there twice with the same
+words, and a new file with such ends did not say so. `e5334be83` closes it and needs a reader of its own. What is left: a file of 8 MB with only empty lines takes the
+kernel some hundred megabytes for a moment (counted, not measured).
 
 **What a search in earlier conversations may give to a model elsewhere.** `75db6c3cc`, `a2bfba1cb` and `b8b56c71d` (`crates/harness-ledger/src/entry_search.rs`) were read by the writer of the
 rows of gate M8, who has not written them. In order: they only keep more on this computer.
@@ -594,3 +597,12 @@ reader, who has not written it. In order: ten more cases, each answer counted ag
 times more, for less than half a second, when the system refuses it because its queue is full; a call after a lost connection does not) and `9a43bd28f` (a
 trial of what the ledger knows as taught by a person waits neither for a quiet computer nor for the next day; the name of a lesson alone opens nothing, three
 trials for one case and the limit of a day stay) were read by the orchestrator, who has written neither, and are in order.
+A second reader, who has written neither, found the first one in order on a Mac and not on Linux: there a full queue has a word of its own (`EAGAIN`),
+which neither client knew, and the new Python test would have waited for ever on GitHub's computer. `992de6c88` repairs both and needs a reader of its own;
+Linux itself was not tried. The second one is in order: only an event that no worker can write makes a lesson one, the kill switch is asked as before, and the
+yes counts also in away mode, because it is the owner's own.
+
+**An act that was never begun.** `f21bc59c6` (`run.settle_effect` takes `not_applied`) has a second reader, who has not written it. In order. It closes only what is prepared
+or sent, in one step. What somebody has called unknown stays unknown until somebody looks, a run that waits for another effect goes on waiting, and while the kernel
+runs a command the worker can say nothing about it. A worker that lies wins nothing: it could always say `confirmed`. The runtime says it only when the tool itself says that
+nothing has begun, and of several files only before the first one is written.
