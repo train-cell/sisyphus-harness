@@ -224,6 +224,61 @@ describe("follow reads the answer, then the live notifications", () => {
     expect(resets.map((reset) => reset.cursor)).toEqual([9]);
   });
 
+  it("whoever draws no snapshot gets the events of a reset from the ledger, page by page and once, and then the live ones", async () => {
+    const asked: unknown[] = [];
+    const { client } = await clientWith((hook) => {
+      if (hook.request.method !== "run.events") return false;
+      const { after_seq, follow } = hook.request.params as { after_seq: number; follow?: boolean };
+      if (follow !== true) {
+        asked.push(after_seq);
+        hook.write(answer(hook.request.id, [event(after_seq + 1), event(after_seq + 2)], 9));
+        return true;
+      }
+      hook.write(answer(hook.request.id, [event(1)], 1));
+      setTimeout(() => {
+        hook.notify("run.reset", { run_id: RUN, cursor: 7, snapshot: snapshot(7) });
+        hook.notify("run.event", event(8));
+        hook.notify("run.event", event(9, "done"));
+      }, 20);
+      return true;
+    });
+    expect(seqs(await collect(client, { keepAliveMs: 5000 }))).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(asked).toEqual([1, 3, 5]);
+  });
+
+  it("a run that has ended while the reader was behind is read to its end", async () => {
+    const { client } = await clientWith((hook) => {
+      if (hook.request.method !== "run.events") return false;
+      const { follow } = hook.request.params as { follow?: boolean };
+      if (follow === true) {
+        hook.write(answer(hook.request.id, [event(1)], 1));
+        const ended = snapshot(3, "succeeded");
+        setTimeout(() => hook.notify("run.reset", { run_id: RUN, cursor: 3, snapshot: ended }), 20);
+      } else hook.write(answer(hook.request.id, [event(2), event(3, "done")], 3));
+      return true;
+    });
+    expect(seqs(await collect(client, { keepAliveMs: 5000 }))).toEqual([1, 2, 3]);
+  });
+
+  it("events that the ledger does not have any more are left out, and the follow goes on behind them", async () => {
+    const { client } = await clientWith((hook) => {
+      if (hook.request.method !== "run.events") return false;
+      const { follow } = hook.request.params as { follow?: boolean };
+      if (follow !== true) {
+        const reset = { cursor: 9, snapshot: snapshot(9) };
+        hook.write(answer(hook.request.id, [], 9, reset));
+        return true;
+      }
+      hook.write(answer(hook.request.id, [event(1)], 1));
+      setTimeout(() => {
+        hook.notify("run.reset", { run_id: RUN, cursor: 9, snapshot: snapshot(9) });
+        hook.notify("run.event", event(10, "done"));
+      }, 20);
+      return true;
+    });
+    expect(seqs(await collect(client, { keepAliveMs: 5000 }))).toEqual([1, 10]);
+  });
+
   it("an error event ends the follow as well", async () => {
     const { client } = await clientWith((hook) => {
       if (hook.request.method !== "run.events") return false;

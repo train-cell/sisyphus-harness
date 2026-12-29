@@ -537,7 +537,11 @@ export class KernelRunStore implements RunStore {
     let last = fromSeq;
     while (!signal.aborted) {
       try {
-        const options = { signal, reconnectAttempts: 0 };
+        // Only the end of the run counts here, so what a slow reader has missed is not read again.
+        const onReset = ({ cursor }: { readonly cursor: number }): void => {
+          last = cursor;
+        };
+        const options = { signal, reconnectAttempts: 0, onReset };
         for await (const event of this.#worker.follow(this.runId, last, options)) {
           last = event.run_seq;
         }
