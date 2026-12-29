@@ -3,12 +3,13 @@
  * nothing that the project does not say. Every other one stays until the person has looked at it.
  */
 import { existsSync } from "node:fs";
-import { basename, dirname } from "node:path";
+import { lstat, readdir } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { gitIn, readGit } from "@harness/context";
 import { BRAND, type ContractTypes, type KernelClient } from "@harness/protocol";
 import { SessionTrees } from "@harness/runtime";
-import { madeIn, placesOf } from "./bring.ts";
-import { dropCopy, GIT_LIMIT_MS } from "./copy.ts";
+import { madeIn, placesOf, TOOL_FOLDERS } from "./bring.ts";
+import { dropCopy, GIT_LIMIT_MS, readyAt } from "./copy.ts";
 import { type Env, readCopies } from "./copy-names.ts";
 
 export interface AtHome {
@@ -21,8 +22,6 @@ export interface AtHome {
 interface Around {
   readonly appHome: string;
   readonly env: Env;
-  /** Something has run there that can write. Then a file that git ignores can be the work of the task. */
-  readonly mayHaveWritten: boolean;
 }
 
 /** The branch of a copy that this program has made (`copyFor`), or null for every other folder. */
@@ -40,9 +39,23 @@ export async function leaveCopyOf(
 ): Promise<boolean> {
   const { repo_root } = await system.call("ledger.session_get", { session_id });
   if (repo_root === null || branchOfCopy({ home: repo_root, folder }) === null) return false;
-  // Somebody has gone on with the conversation already, and works there.
+  // Somebody has gone on with the conversation already, or another one works in the same folder.
   const { openRuns } = await new SessionTrees(system).read(session_id);
-  return openRuns.length === 0 && leaveCopy({ home: repo_root, folder }, around);
+  if (openRuns.length > 0 || (await isWorkedIn(system, folder))) return false;
+  return leaveCopy({ home: repo_root, folder }, around);
+}
+
+/** The most that the kernel lists at once. With so many open runs nobody looks at each one, and the copy stays. */
+const MOST_OPEN = 500;
+
+async function isWorkedIn(system: KernelClient, folder: string): Promise<boolean> {
+  const { runs } = await system.call("run.list", { open: true, limit: MOST_OPEN });
+  if (runs.length === MOST_OPEN) return true;
+  for (const { run_id } of runs) {
+    const { root } = (await system.call("run.get", { run_id })).contract.project;
+    if (root === folder || root.startsWith(`${folder}/`)) return true;
+  }
+  return false;
 }
 
 /** Whether the copy is gone now. When anything speaks against it, or nobody can say it, it stays. */
@@ -94,7 +107,7 @@ async function emptyAt(at: AtHome, branch: string, around: Around): Promise<stri
   const git = gitIn(at.home, { timeout: GIT_LIMIT_MS });
   const own = await git(["rev-list", "--max-count=1", state.head, ...elsewhere(branch)]);
   if (own.trim() !== "") return null;
-  return !around.mayHaveWritten || (await hasNoOwnFile(at, around)) ? state.head : null;
+  return (await hasUnseen(at, around)) ? null : state.head;
 }
 
 export interface Kept {
@@ -104,10 +117,12 @@ export interface Kept {
   readonly changed: number;
   /** Commits that stand only on its branch. */
   readonly commits: number;
+  /** There is work in it of which `git status` says nothing. */
+  readonly unseen: boolean;
 }
 
 /** The copies of a project that are still there, and what is in each one that nothing else has. The newest one stands last, as git lists them. */
-export async function copiesThere(home: string): Promise<readonly Kept[]> {
+export async function copiesThere(home: string, around: Around): Promise<readonly Kept[]> {
   const git = gitIn(home, { timeout: GIT_LIMIT_MS });
   const said = await git(["worktree", "list", "--porcelain", "-z"]);
   const folders = said.split("\0").flatMap((line) => /^worktree (.+)$/su.exec(line)?.[1] ?? []);
@@ -118,7 +133,12 @@ export async function copiesThere(home: string): Promise<readonly Kept[]> {
     const state = await readGit(gitIn(folder, { timeout: GIT_LIMIT_MS }));
     if (state?.head == null) continue;
     const count = await git(["rev-list", "--count", state.head, ...elsewhere(branch)]);
-    kept.push({ folder, branch, changed: state.changed.length, commits: Number(count.trim()) });
+    // A folder that nobody can look through is no empty one.
+    const unseen = await hasUnseen({ home, folder }, around).catch(() => true);
+    kept.push({
+      ...{ folder, branch, unseen },
+      ...{ changed: state.changed.length, commits: Number(count.trim()) },
+    });
   }
   return kept;
 }
@@ -133,13 +153,44 @@ const elsewhere = (branch: string): readonly string[] => [
   "--tags",
 ];
 
-/** Git takes a folder away with all that it ignores in it, so what the task has made there is looked for first. */
-async function hasNoOwnFile({ home, folder }: AtHome, { appHome, env }: Around): Promise<boolean> {
+/** What a tool keeps for itself in the folder that it fills, such as `node_modules`. Everything else in there can be a change of the person. */
+const OF_TOOLS: ReadonlySet<string> = new Set([".cache", ".vite", ".vite-temp", "__pycache__"]);
+const AT_ONCE = 64;
+
+/**
+ * Whether there is work of which `git status` says nothing. Git takes a folder away with all that it ignores in it, and with the changes of
+ * a file that it was told not to look at.
+ */
+async function hasUnseen({ home, folder }: AtHome, { appHome, env }: Around): Promise<boolean> {
+  const git = gitIn(folder, { timeout: GIT_LIMIT_MS });
+  const tracked = (await git(["ls-files", "-v", "-z"])).split("\0");
+  // A small letter: `--assume-unchanged`. `S`: `--skip-worktree`, and without a file only a checkout that does not have all of them.
+  if (tracked.some((line) => /^[a-zS] /u.test(line) && existsSync(join(folder, line.slice(2)))))
+    return true;
   const words = ["--others", "--ignored", "--exclude-standard", "--directory", "-z"];
-  const said = await gitIn(folder, { timeout: GIT_LIMIT_MS })(["ls-files", ...words]);
+  const said = await git(["ls-files", ...words]);
   const ignored = said.split("\0").filter((name) => name !== "");
-  if (ignored.length === 0) return true;
+  if (ignored.length === 0) return false;
+  const since = await readyAt(folder);
+  if (since !== null) return hasNewer(folder, ignored, since);
   const { names } = await readCopies(appHome, home, env);
   const { places } = await placesOf(home, names);
-  return (await madeIn(home, folder, places, ignored)).length === 0;
+  return (await madeIn(home, folder, places, ignored)).length > 0;
+}
+
+/** Whether one of these files, or one in these folders, was written after this moment. */
+async function hasNewer(folder: string, names: readonly string[], since: number): Promise<boolean> {
+  const left = names.map((name) => name.replace(/\/$/u, ""));
+  while (left.length > 0) {
+    const looked = left.splice(-AT_ONCE).map(async (name) => {
+      const seen = await lstat(join(folder, name));
+      if (!seen.isDirectory()) return seen.ctimeMs > since;
+      const isOfTool = name.split("/").some((part) => TOOL_FOLDERS.includes(part));
+      for (const one of await readdir(join(folder, name)))
+        if (!(isOfTool && OF_TOOLS.has(one))) left.push(`${name}/${one}`);
+      return false;
+    });
+    if ((await Promise.all(looked)).includes(true)) return true;
+  }
+  return false;
 }

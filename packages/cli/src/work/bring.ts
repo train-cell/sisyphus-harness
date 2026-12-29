@@ -290,12 +290,12 @@ export function fillerFor(
 }
 
 /** Folders in which tools keep what a project needs. Without them its tests do not run. */
-const KNOWN = ["node_modules", ".venv", "venv", "vendor"];
+export const TOOL_FOLDERS: readonly string[] = ["node_modules", ".venv", "venv", "vendor"];
 
 /** Those that this project has, that git leaves out, and that nobody has named. */
 export async function missingIn(root: string, names: readonly string[]): Promise<string[]> {
   const found: string[] = [];
-  for (const name of KNOWN)
+  for (const name of TOOL_FOLDERS)
     if (!names.includes(name) && (await whyNot(root, name)) === null) found.push(name);
   return found;
 }

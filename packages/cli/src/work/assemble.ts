@@ -254,8 +254,6 @@ interface RunHelpers extends HelperDesk, Beside {
 export interface WorkResult extends RunResult {
   /** Questions that nobody has answered, so the result may be another one than with a person. */
   readonly unanswered: number;
-  /** Something has run that can change files, also when none is another one now. */
-  readonly mayHaveWritten: boolean;
   /** Why a hook has refused the goal, or null. */
   readonly refused: string | null;
 }
@@ -819,8 +817,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
           },
         });
   const flagsFired = Object.fromEntries(Object.entries(fired()).filter(([, times]) => times > 0));
-  const { mayHaveWritten } = changed;
-  return { ...result, flagsFired, unanswered: person.unanswered, mayHaveWritten };
+  return { ...result, flagsFired, unanswered: person.unanswered };
 }
 
 /** The question about a wait goes to the person who sits here, and to no reviewer: it is their time. */

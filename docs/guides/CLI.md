@@ -503,8 +503,10 @@ folder is better made anew in the copy, with the command in `config/worktrees.js
 
 **When a copy goes.** A copy in which a task has changed nothing is gone at the end of the task, with its branch, and the task says so. In `tui` it goes when
 you leave the conversation. You can go on with the conversation: whatever works in a copy gets a new one from the project as it is then. Every other copy stays
-until you take it away: one with a changed file, with a commit of its own, or with a file that git ignores and the task may have made. `copies` names them,
-with what is in each one and the words of git that take it away. This program never does that for you.
+until you take it away: one with a changed file, with a commit of its own, with a file that git ignores and that somebody has written since the copy was
+ready, or with one that git was told not to look at. It also stays while another conversation works in it. Only what a tool keeps for itself in its folder,
+such as `node_modules/.cache`, does not count. `copies` names them, with what is in each one and the words of git that take it away. This program never
+does that for you.
 
 ### Several tasks from a file: `run --batch`
 
