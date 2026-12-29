@@ -105,6 +105,7 @@ export function Checks({ run, isLost, timeline }: ChecksProps) {
 function ReceiptView({ receipt, end }: { receipt: Receipt; end: End }) {
   const words = useWords();
   const format = useFormat();
+  const { command } = useSigned();
   const { state_reason: reason, usage } = receipt;
   const ms = Date.parse(receipt.finished_utc) - Date.parse(receipt.started_utc);
   return (
@@ -143,10 +144,17 @@ function ReceiptView({ receipt, end }: { receipt: Receipt; end: End }) {
         <div>
           <p className="text-sm text-muted">{words.checks.corrections}</p>
           <ul className="list-disc ps-6">
-            {receipt.corrections.map((one) => (
-              <li key={one}>{plain(one)}</li>
+            {receipt.corrections.map((one, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: a receipt never changes, and somebody can say the same thing twice
+              <li key={index}>{plain(one)}</li>
             ))}
           </ul>
+        </div>
+      )}
+      {receipt.rollback_available && (
+        <div className="space-y-1">
+          <p className="text-sm text-muted">{words.checks.wayBack}</p>
+          <CommandLine>{`${command} rewind ${receipt.run_id}`}</CommandLine>
         </div>
       )}
     </div>

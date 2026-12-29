@@ -1,7 +1,8 @@
 # Show me once
 
 A person shows a workflow once. The harness writes the list of its steps, the person changes and accepts it, and the result is a
-skill on probation (plan §9.2). Until the promotion gate has decided, no AI sees this skill.
+skill on probation (plan §9.2). Until the promotion gate has decided, no AI sees this skill. The command is `learn show`
+(`packages/cli/src/commands/learn-show.ts`). Nothing brings such a skill before the gate yet.
 
 ## The way
 
@@ -35,8 +36,8 @@ node packages/runtime/test/record/show-record.ts
 
 The titles of all other windows and the names of buttons, menus and links are kept. They can have names of people in them, so the
 rules for private data look at the text of the skill once more, and the person sees every line before it is stored. The events are
-removed after the decision, and after 24 hours at the latest. This needs a program that has `Recordings` open. When none runs, they
-go at the next start, and nobody can read them before.
+removed after the decision, and after 24 hours at the latest: by a program that has `Recordings` open, by the lasting program
+(`daemon`), or with the next command of the person, whatever it is. After that time nobody can read them before that either.
 
 ## The real recorder
 

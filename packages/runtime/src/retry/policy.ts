@@ -90,6 +90,8 @@ const TOO_LARGE = new RegExp(
   "i",
 );
 export const TOO_LARGE_REASON = "request_too_large";
+/** The same, seen before the request has left: the conversation leaves no room for an answer. */
+export const ERR_REQUEST_TOO_LARGE = "ERR_REQUEST_TOO_LARGE";
 
 /** No money is left at the provider, or a limit of money there is reached. */
 const QUOTA_REASON = "provider_quota";
@@ -145,6 +147,7 @@ export function classify(
   // Also when the time was over before the request could leave: nobody has refused that one.
   if (stoodStill) return broken("timeout");
   const own = attempt.refused();
+  if (own?.code === ERR_REQUEST_TOO_LARGE) return of(null, TOO_LARGE_REASON, own.message);
   if (own !== null) return of(null, "provider_not_allowed", own.message);
   if (status === null) return broken("connection");
   if (status >= 200 && status < 300) {

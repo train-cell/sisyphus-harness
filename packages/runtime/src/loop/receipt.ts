@@ -13,9 +13,28 @@ export interface RunFacts extends RunAccount {
   /** Handles of the last answer. */
   readonly answer: readonly string[];
   readonly usage: Usage;
+  /** What the person has said to the run while it worked, oldest first. */
+  readonly heard?: readonly string[];
+  /** Whether `rewind` would bring something back (`RunStore.canRewind`). */
+  readonly canRewind: boolean;
   readonly startedUtc: string;
   readonly nowMs: number;
 }
+
+/** What the contract of a receipt takes: so many messages, and of each one so many signs. */
+const MOST_HEARD = 1_000;
+const MOST_SIGNS = 4_096;
+
+/** The words of the person as the receipt has them. The newest ones count when there are too many. Whole, they stand in the record. */
+const wordsOf = (heard: readonly string[]): string[] =>
+  heard
+    .filter((words) => words !== "")
+    .slice(-MOST_HEARD)
+    .map((words) =>
+      words.length <= MOST_SIGNS
+        ? words
+        : `${words.slice(0, MOST_SIGNS - 1).replace(/[\ud800-\udbff]$/, "")}…`,
+    );
 
 export function receiptOf(contract: TaskContract, facts: RunFacts): ResultReceipt {
   const { stop } = facts;
@@ -42,7 +61,7 @@ export function receiptOf(contract: TaskContract, facts: RunFacts): ResultReceip
     started_utc: facts.startedUtc,
     finished_utc: new Date(finished).toISOString(),
     usage: facts.usage,
-    corrections: [],
-    rollback_available: false,
+    corrections: wordsOf(facts.heard ?? []),
+    rollback_available: facts.canRewind,
   });
 }

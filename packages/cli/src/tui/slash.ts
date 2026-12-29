@@ -19,6 +19,7 @@ import { init } from "../commands/init.ts";
 import { explain, inspect } from "../commands/inspect.ts";
 import { instructions } from "../commands/instructions.ts";
 import { learn, learnOff, learnOn, learnYes } from "../commands/learn.ts";
+import { learnShow } from "../commands/learn-show.ts";
 import {
   memory,
   memoryConfirm,
@@ -471,6 +472,7 @@ export const SLASH: readonly Slash[] = [
   pageOfLearning(learn),
   pageOfLearning(learnOn),
   pageOfLearning(learnOff),
+  pageOfLearning(learnShow),
   {
     name: "learn yes",
     takes: "ARTIFACT DIGEST",

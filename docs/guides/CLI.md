@@ -113,6 +113,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `learn off` | switches the two learning flags off and nothing else. What you have said yes to stays, and undo takes it back |
 | `learn FOCUS...` | keeps a lesson from the last correction of the conversation, or from the words of FOCUS. It is only proposed |
 | `learn yes ARTIFACT DIGEST` | says yes to a proposed lesson, so that it counts from the next run on |
+| `learn show TITLE...` | you show a workflow once, change the list of its steps, and say yes to the text that is kept as a skill (below) |
 | `away` | whether this computer is kept awake while you are not here, until when, and what the battery says ([AWAY.md](AWAY.md)) |
 | `away on` | keeps it awake: `--until 18:30` or `--until 3h`, `--reason TEXT`. It ends by itself, also below 20 % of battery, and gives no right to anything |
 | `away off` | you are back |
@@ -1025,7 +1026,8 @@ A model reads only so much at once. `/context` shows for this conversation how m
 what the tools have answered, what is kept for the next answer, and what is free. The sizes of the prompt and of the conversation were counted
 for the newest request; the shares inside the conversation are about right. It also says how many tokens of the newest request the provider read from its cache. When it read less than the request before, it names that request and what the record knows of the change in front of it, as `costs --run` does; when the provider did not say, it says so.
 
-The harness shortens a conversation by itself when it is nearly full. `/compact` does it before the next request, however full it is: a summary
+The harness shortens a conversation by itself when it is full: the next request would leave no room for its answer. With the switch
+`context.compaction` it does so earlier. `/compact` does it before the next request, however full it is: a summary
 takes the place of the oldest messages, and the task, its limits and your decisions stay word for word. Of what you wrote before, the summary
 has the newest messages, each with its first 400 letters ([`summary.ts`](../../packages/context/src/compaction/summary.ts)). It holds for the task that works or comes next: the record keeps every message, and
 the task after that begins with all of them again. The page has the same button.
@@ -1287,6 +1289,8 @@ sisyphus history --json
 - `run --json` gives the receipt of the run that ended the task, with `answer`, the last words of the model, and `task`, what everybody
   has taken who worked for it: `runs`, `turns` (answers of a model), `tool_errors` and `usage`. The receipt alone does not have the run that
   failed before another model took the task over, nor whoever looked at the change afterwards. What nobody knows is `null`, never zero.
+  `rollback_available` is `true` when [`rewind`](#bring-back-what-the-harness-changed) could bring something back at the moment when the run ended, and `corrections` has what
+  you said to the run while it worked. The receipt is written once, so what you say or change later is not in it.
 - Everything for people (progress, questions, warnings) goes to standard error.
 - `--plain` and `NO_COLOR` take colors and signs away. `--no-banner` takes the picture away. No picture is ever in machine output. A question is asked only when standard input and standard error are terminals and the variable `CI` is not set (`packages/cli/src/io.ts`).
 - Ctrl-C asks the run to stop, also while a question is open, and the program waits until its commands have ended. In `watch` it only
@@ -1431,6 +1435,9 @@ mode `ask`, or `worktree`, which works in a copy. In a project with more than 20
 ([source](../../packages/runtime/src/interaction/work-tree.ts)) only those come back that a command or a tool has named, and `rewind` says that the rest is
 not known. With `--no-snapshots` nothing comes back.
 
+The receipt of a task says whether there was something to bring back when it ended, and names the command: `to take back what it changed: sisyphus rewind …`.
+Without that line the task has changed nothing, or nothing that can come back ([source](../../packages/runtime/src/interaction/rewind.ts)).
+
 The next task of the conversation goes on with the scope, the limits and the checks of the task before the rewind. After `fork RUN --files` it works in the copy.
 
 The copies of the changed files are kept in the record of their run, and stay as long as that record does: no run is deleted, so a rewind can go back to any run of its session. A command whose changes nobody knows is named as one ("1 command whose changes nobody knows", the text of [`rewind.ts`](../../packages/cli/src/commands/rewind.ts)), and its files are not touched.
@@ -1549,6 +1556,8 @@ have chosen, so that both can be compared later.
 
 A request that the provider says is too large (HTTP 413, or a 400 about the context window) is sent once more, with every tool result
 cut to its first 1,024 characters ([`shorter.ts`](../../packages/runtime/src/loop/shorter.ts)); the cut says so. A second refusal ends the run with the reason `request_too_large`.
+The same happens before a request leaves when the conversation leaves less than 256 tokens for the answer
+([source](../../packages/runtime/src/providers/adapter.ts)): such a request is never sent.
 
 When a provider ends a run, the program shows the words of the provider with the number of its answer, and below the result what helps now: a
 shorter conversation, another model, the key, or only some time. The words are kept in the record as the event `refused`, cleaned of
@@ -1809,9 +1818,10 @@ off  orchestration.external …
 | `backend.docker` | a run can ask for a command in a container that you have stored. You are asked about every single one ([BACKENDS](BACKENDS.md)) |
 | `backend.ssh` | the same on another computer that you have stored. There a command can do what its user can do |
 | `browser.enabled` | gives the model the tool `browser`: it opens a web page, reads it and takes a picture of it. You are asked about each host, so only a run at which you sit has it ([BROWSER.md](BROWSER.md)) |
+| `record.screen` | lets `learn show` record what you click on this Mac, while you show a workflow ([below](#show-it-once)). It begins only with that command, and a red sign stands on the screen |
 | `tools.web` | gives the model the tool `web`: it reads a web page as text without a browser, and searches with the service that you have written down. You are asked about each host, so only a run at which you sit has it ([WEB.md](WEB.md)) |
 | `context.background_compaction` | writes the summary beside the conversation, so that you do not wait for it. You can type meanwhile |
-| `context.compaction` | makes room when the window of the model fills up. Without it a full window ends the run |
+| `context.compaction` | makes room early, at the part of the window that the profile of the model names. Without it the conversation is shortened only when the window is full. When nothing in it can be made shorter, the run ends before the request and says so |
 | `context.evidence_lines` | shows the lines of a long output that matter, instead of its beginning and its end |
 | `context.follow_up_rules` | asks, or changes the project, when a message says so |
 | `context.model_summary` | is meant to let a model write the summary of a compaction. The program has no such writer yet, so the rules write it also when this is on |
@@ -1921,6 +1931,31 @@ A proposal prints its own command: `sisyphus learn yes ARTIFACT DIGEST`. In the 
 - **When there is no try.** A project without a commit has nothing to copy. When the computer has no room, or the budget of the day or the month is used up,
   the try does not begin and you read why, at once. `learn` with the same words tries again later. A lesson about a git command that writes, such as
   `git commit`, cannot be shown to help, because no command of a run can write in `.git`.
+
+### Show it once
+
+What you do again and again on this computer you can show once. You get a list of the steps, change it, and say yes to the text that is kept.
+
+<!-- check: help it needs a person at a terminal, and the recording of the screen -->
+```bash
+sisyphus flags set record.screen on
+sisyphus learn show "Export the weekly report" --input Week
+sisyphus learn show --from events.jsonl     # from a file with events: no screen is looked at
+```
+
+- **The recording is off until you switch it on**, and it begins only at a terminal where you are. While it goes on, a red sign stands on the screen, and the
+  Escape key ends it. It is for macOS alone, which asks you for a permission of its own. **Nobody has tried it on a real screen yet**: the tests play the events
+  from files. What to look at first is in [its README](../../packages/runtime/src/record/README.md).
+- **What is kept** are the names of what you click, and never a picture. Passwords, codes, payments, banks, private windows and what you type are not kept. Only
+  what goes into a field that you have named with `--input` is.
+- **You change the list by its numbers**: `3 TEXT` says step 3 in other words, `-3` takes it out, `3 > 1` moves it, `+3 TEXT` adds one after it, `3 = {name}` makes
+  what is typed there another one each time, `end TEXT` says how the end is seen. `?` shows all of them.
+- **You see the whole text before your yes**, letter by letter, and exactly that is stored. After a no nothing is left.
+- **The events go with your decision**, and after 24 hours at the latest: with the next command that you use, or while `daemon` runs. When you leave before you
+  have decided, `sisyphus learn show --go-on ID` goes on in that time.
+- **The skill then waits, and is in no use.** Nothing compares a workflow that was shown with and without its skill yet, so no assistant reads it. The command
+  says where its text lies.
+- Without a person at the terminal you get the list, exit code 3, and nothing is kept.
 
 ## What the harness changes in itself
 
