@@ -138,6 +138,25 @@ describe("what nobody has measured", () => {
   });
 });
 
+it("what the kernel has not sent was no request, and the one after it keeps its time", () => {
+  const { shares } = splitOf([
+    run(
+      "work",
+      [
+        event("retry", {
+          turn: 1,
+          reason: "provider_not_allowed",
+          use: { ...usage(0, 0, 0), tokens: 0 },
+        }),
+        event("answer", { turn: 1, use: usage(5, 0, 5) }),
+      ],
+      [span(1, 0, 10)],
+    ),
+  ]);
+  expect(shares.retries).toEqual(NONE);
+  expect(shares.work).toMatchObject({ requests: 1, tokens: 10, ms: 10 });
+});
+
 it("the last words of a run that leads others are the program's, and no request", () => {
   const { shares } = splitOf([
     run("work", [event("answer", { turn: 1, use: { ...usage(0, 0, 0), tokens: 0 } })]),

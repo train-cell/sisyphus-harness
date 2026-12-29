@@ -65,7 +65,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `resume RUN` | goes on with a run that was cut off. No call is made twice |
 | `explain RUN` | why a run went as it did: model, context, limits, what it left out, cost |
 | `inspect RUN` | what a run did, turn by turn, and who has asked for it: you in the terminal, on the page or in WhatsApp, or a job. `--turn N` shows one turn, with what the model thought in it as far as its provider tells that, and `--check NAME` everything that a check has written, because the receipt keeps only the end of it. Below the turns stand the files that the run itself wrote, new or changed, with their size (`files` in `--json`). What a command wrote is not among them |
-| `costs` | what the tasks of this month have cost, by kind of task. `--run RUN` says of one task what its requests were for, and names each request that read less from the provider's cache than the one before it, with what changed in front of it. What the record does not know is not guessed, and a pause is shown as a fact, not as the cause |
+| `costs` | what the tasks of this month have cost, by kind of task. `--run RUN` says of one task what its requests were for, names each request that read less from the provider's cache than the one before it, with what changed in front of it, and says where another key of the provider went on. What the record does not know is not guessed, and a pause is shown as a fact, not as the cause |
 | `trace export RUN` | sends the steps of one run to your own collector (OTLP), after it has shown what goes and you have said yes. Off until you set an address. `--dry-run` writes the bytes and sends nothing. [More](TRACES.md#to-your-own-collector) |
 | `fork RUN` | another way from an earlier turn: `--turn N` chooses it. It gets no approval of the first way. With `--files` the files of that turn go into a copy of the project, on a branch of its own, and the new conversation works there |
 | `history` | the runs of this computer and what the harness has changed in itself. `--changes` shows only the changes, also the ones that did not come into use, and `--nights` what it has tried for itself at night |
@@ -1538,6 +1538,8 @@ says how to set up a server on this computer, OpenAI, Anthropic, Gemini, OpenRou
 - `secret` is the name under which `sisyphus key set cloud-key` keeps the key. The key itself never stands in this file. Only the kernel
   reads it, and it sends the request itself, to the address in this file and to no other. A key for a server on this computer needs the
   address `127.0.0.1`, because the name `localhost` can lead elsewhere. Other spellings of this computer, such as `127.1`, are refused.
+- `keys` in the place of `secret` names several keys for this provider, at most eight, in the order in which they are used:
+  `"keys": ["work", "own"]`. See [Several keys for one provider](#several-keys-for-one-provider).
 - Without `context_window` a model gets 32,768 tokens, because many local servers cut a longer request without a word.
 - `efforts` names the levels of effort that the model takes, for example `["low", "medium", "high"]`. Without it the model is told none.
 - `most_tokens_per_picture` says that the model sees, and what one [picture](#pictures) costs at most. Without it the model gets none.
@@ -1557,6 +1559,30 @@ was. Ctrl-C ends it there as anywhere else, and a program that is killed gives i
 `bench model` and `models check` stand in no line, because they want to know what the server can do: start them when nothing else works. The trials of the night
 do each task in an empty home of its own, so they stand in no line with you either. They wait until the computer has nothing else to do.
 A provider on another computer has no line.
+
+### Several keys for one provider
+
+With `"keys": ["work", "own"]` a run always uses the first key that may be used. They do not take turns. The next one goes on at once, in the same
+run and with the same conversation, in two cases: the provider says that the key is at a limit and until when (`429` with a time), or that no money is
+left. When the time is over the first key is used again. After an end of the money without a date it is not used again in this run, and the next
+run tries it once more. When every key is at a limit, the run does what it does with one key, for the limit that ends first: a short one it waits for,
+and for a long one it needs `--wait-for-limit` or your yes.
+
+- A key of the list that is not stored is passed over, and you read which one. Before a run you are told how to store it. It is the same when you
+  take a key back with `key delete` while a run works, or when the program of `key command` gives none. When the only other key is at a limit, the
+  run waits for the end of this limit. When none is stored, nothing is sent and the run ends.
+- A run keeps the list with which it began, so a new order counts for the next run. When you take the key that a run uses out of the list, its next
+  request is not sent, and the run ends and names the key. Then go on with the new list: `sisyphus run --continue "go on"`.
+- You read it when another key goes on, with both names. `costs --run RUN` names each of these moments, and `costs` how many requests
+  each key has had in this month.
+- Your limits hold for the provider, whatever key it is. A second key is no second budget.
+- A key that the provider does not take ends the run, and its name is said. No other key is tried, or you would never hear that one is wrong. A provider that is
+  overloaded, or a `429` without a time, is no reason for another key either: the request is repeated as always.
+- Many providers count a limit for the whole account, and then a second key of the same account is at the same limit. Whether you may use
+  several is a question for the terms of the provider.
+- `models check` asks with the first key alone. The names are changed in the file alone. `models add` and the page of the Studio keep the list as it is, and
+  the page shows each key with its name, whether it is stored, and a field for it. A version of the program from before this cannot read a
+  file with `keys`: write `secret` again before you go back to one.
 
 ### Which model does a task
 

@@ -95,9 +95,13 @@ export default function Privacy(_: PageProps) {
                       <Fact name={words.privacy.providers.key}>
                         {one.key === null
                           ? words.privacy.providers.noKey
-                          : one.key.is_set
-                            ? words.privacy.providers.keySet(exposedName(one.key.name))
-                            : words.privacy.providers.keyNotSet(exposedName(one.key.name))}
+                          : [one.key, ...one.more_keys]
+                              .map(({ name, is_set }) =>
+                                is_set
+                                  ? words.privacy.providers.keySet(exposedName(name))
+                                  : words.privacy.providers.keyNotSet(exposedName(name)),
+                              )
+                              .join(" · ")}
                       </Fact>
                     </Facts>
                   </li>

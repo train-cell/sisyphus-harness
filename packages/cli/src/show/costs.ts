@@ -18,6 +18,8 @@ export interface CostsTold {
   /** A day later than today that the clock has said before, or null. The limits count all use since then. */
   readonly later_day: string | null;
   readonly limits: MethodResults["guards.owner_budget"]["limits"];
+  /** The requests of this month by the key that went with them, where a provider has had more than one. */
+  readonly keys: MethodResults["guards.owner_budget"]["keys"];
   /** Of the newest task. */
   readonly adds: readonly Added[] | null;
 }
@@ -30,7 +32,7 @@ const LOCAL_WORK =
 const HEAD = ["kind", "tries", "finished", "read", "written", "cost", "a finished one"];
 
 export function costsText(told: CostsTold, look: Look): string {
-  const { report, since, isWhole, shared, adds, at_most_tokens, later_day } = told;
+  const { report, since, isWhole, shared, adds, at_most_tokens, later_day, keys } = told;
   const { all, groups, allInUsdPerVerified } = report;
   if (all.tries === 0) return "No task has begun in this month.";
   const quiet = (text: string) => look.quiet(wrapped(text, look.width));
@@ -66,6 +68,10 @@ export function costsText(told: CostsTold, look: Look): string {
     const whole =
       all.unpriced > 0 ? "" : ` With it a finished task costs ${usdText(allInUsdPerVerified)}.`;
     lines.push(quiet(`Work that belongs to no single task: ${tokens}, ${money}.${whole}`));
+  }
+  for (const [provider, all] of Map.groupBy(keys, ({ provider_id }) => provider_id)) {
+    const each = all.map(({ key, requests }) => `${key} ${count(requests, "request")}`);
+    lines.push(quiet(`Keys of ${provider} this month: ${each.join(", ")}.`));
   }
   if (adds !== null) lines.push(quiet(`The newest task had ${addsText(adds)}.`));
   return lines.join("\n");

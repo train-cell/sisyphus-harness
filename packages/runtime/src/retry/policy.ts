@@ -41,6 +41,8 @@ export interface AttemptFailure {
   readonly untilMs: number | null;
   /** Why it was refused, for a person: in the words of the provider, or in ours when the request was not sent. Null when nobody has said why. */
   readonly said: string | null;
+  /** The code with which a rule of ours, or the kernel, has kept the request from leaving. Absent: it was sent, or nobody knows. */
+  readonly code?: string;
 }
 
 /** The provider takes no request at the moment. */
@@ -94,7 +96,7 @@ export const TOO_LARGE_REASON = "request_too_large";
 export const ERR_REQUEST_TOO_LARGE = "ERR_REQUEST_TOO_LARGE";
 
 /** No money is left at the provider, or a limit of money there is reached. */
-const QUOTA_REASON = "provider_quota";
+export const QUOTA_REASON = "provider_quota";
 
 /** How the receipt of a run names a failure that ended it. */
 const REASONS = {
@@ -114,6 +116,21 @@ export const failureIn = (stateReason: string | undefined): FailureClass | null 
   stateReason === QUOTA_REASON
     ? "rate_limit"
     : (FAILURE_CLASSES.find((kind) => REASONS[kind] === stateReason) ?? null);
+
+/** Whether the key of the request is at a limit there, of a time or of money. */
+export const isLimit = ({ reason }: AttemptFailure): boolean =>
+  reason === QUOTA_REASON || reason === REASONS.rate_limit;
+
+/** Nobody has stored the key of this name, or the program of the person that prints it gave none. */
+const NO_KEY: readonly (string | undefined)[] = ["ERR_SECRET_MISSING", "ERR_SECRET_COMMAND"];
+/** Whether the kernel has no key to send. The request has not left. */
+export const hasNoKey = ({ code }: AttemptFailure): boolean => NO_KEY.includes(code);
+
+/** The statuses with which a provider refuses a key. */
+const NOT_TAKEN: readonly (number | null)[] = [401, 403];
+/** Whether the failure is about the key: the provider does not take it, or the kernel does not send it. */
+export const isOfKey = (failure: AttemptFailure): boolean =>
+  NOT_TAKEN.includes(failure.status) || failure.code === "ERR_DENIED" || hasNoKey(failure);
 
 /** The moment that the provider names in its words, or null. */
 function regainedAt(errorText: string): number | null {
@@ -148,7 +165,7 @@ export function classify(
   if (stoodStill) return broken("timeout");
   const own = attempt.refused();
   if (own?.code === ERR_REQUEST_TOO_LARGE) return of(null, TOO_LARGE_REASON, own.message);
-  if (own !== null) return of(null, "provider_not_allowed", own.message);
+  if (own !== null) return { ...of(null, "provider_not_allowed", own.message), code: own.code };
   if (status === null) return broken("connection");
   if (status >= 200 && status < 300) {
     // The provider ended the answer itself, for example because of a content filter. A reason without the end signal is

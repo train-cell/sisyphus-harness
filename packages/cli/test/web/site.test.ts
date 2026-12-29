@@ -154,6 +154,37 @@ describe("the setup of the person, through the command line's own functions", ()
     expect(changed.models.routing).toMatchObject({ models: ["lab/small"], local_only: true });
   });
 
+  it("keeps the several keys of a provider, and lets nobody put one in the place of the list", async () => {
+    await nothingYet();
+    await mkdir(join(app, "config"), { recursive: true });
+    const file = join(app, "config", "models.json");
+    const { secret, ...rest } = provider;
+    const several = { default: "lab/small", providers: [{ ...rest, keys: [secret, "own"] }] };
+    await writeFile(file, JSON.stringify(several));
+    const site = siteOf(app);
+    const before = await site.models();
+    expect(before.providers[0]).toMatchObject({ secret, more_keys: ["own"] });
+    const send = (revision: string | null, change: object) =>
+      site.changeModels(revision, {
+        ...{ default: "lab/small", providers: [{ ...provider, ...change }] },
+      });
+    const moved = await send(before.revision, { base_url: "http://127.0.0.1:9/v2" });
+    expect(moved.kind).toBe("written");
+    const written = await readFile(file, "utf8");
+    const [lab] = JSON.parse(written).providers;
+    expect(lab).toMatchObject({ keys: [secret, "own"], base_url: "http://127.0.0.1:9/v2" });
+    expect(lab).not.toHaveProperty("secret");
+    const { revision } = await site.models();
+    for (const other of ["own", "third", null]) {
+      const refused = await send(revision, { secret: other });
+      expect(refused).toMatchObject({
+        kind: "refused",
+        reason: expect.stringContaining("several keys"),
+      });
+    }
+    expect(await readFile(file, "utf8")).toBe(written);
+  });
+
   it("two changes of the providers at once on one revision: exactly one is written, and the other hears stale", async () => {
     await nothingYet();
     const site = siteOf(app);

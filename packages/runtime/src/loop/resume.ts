@@ -136,7 +136,8 @@ export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<
         stops += 1;
         // The next request is another one, and it is written down before it begins.
         unfinishedRequest = false;
-      } else retries += 1;
+        // Another key that goes on at once is no repeat.
+      } else if (payload.key === undefined || Number(payload.wait_ms) > 0) retries += 1;
       // The next attempt of this request may have been on its way.
     } else if (payload.phase === "answer") {
       closeAnswer();
