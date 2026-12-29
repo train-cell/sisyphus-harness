@@ -84,9 +84,13 @@ Times were not measured again. [SPEED.md](SPEED.md) has them from a quieter day:
 
 Beside that, a task in "asked" reads 10.0 texts from the kernel before its first request instead of 20.0, because it no longer reads every message again.
 
-**Verdict: kept, as a switch that is off** (`context.kept_summary`, D350). Everything that was to fall has fallen by more than the noise band, as much as was expected or a little more. The price is small and was foreseen: in a full window the requests are 1.5 % longer. It is a switch because two tests and the guide promise that the task after the shortened one begins with every message, and a round does not change what judges it. Without the switch the counts are those of the baseline. Whether it is to be on from the beginning is for the owner to say.
+**Verdict: kept, as a switch that is off** (`context.kept_summary`, D350). Everything that was to fall has fallen by more than the noise band, as much as was expected or a little more. The price is small and was foreseen: in a full window the requests are 1.5 % longer. It is a switch because two tests and the guide promise that the task after the shortened one begins with every message, and a round does not change what judges it. Without the switch the tokens are those of the baseline, and a task asks the kernel one question more before its first request: which switches are on is read 4.8 times instead of 3.8, mean of a task in "asked". All questions together were 162.8 instead of 161.4, and what is left of that difference is git, which differs from one count to the next. The record of the run before is read only with the switch. Whether it is to be on from the beginning is for the owner to say.
 
 **Not measured:** whether a model answers better or worse from a summary that has been summarized again. In a session of five tasks the words of all tasks were still there. In a much longer one the oldest words go sooner than before, because an old summary gets a fifth of the room of the new one.
+
+Also not tried: a next task after a run that was cut off in the middle of a shortened conversation.
+
+**The critic:** accepted, as a switch that is off, because each number that was to fall fell by more than the noise band, and whoever cannot go on with the short form gets every message as before.
 
 ## Round 2: a message is written into the store once
 
