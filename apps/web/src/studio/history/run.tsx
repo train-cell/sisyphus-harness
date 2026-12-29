@@ -322,6 +322,7 @@ function Figures({
             </tr>
           </tfoot>
         </table>
+        <p className="mt-2 text-sm text-secondary">{words.counted}</p>
       </section>
 
       <Section title={words.hooks}>

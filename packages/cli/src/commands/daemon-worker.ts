@@ -1,7 +1,7 @@
 /** `daemon worker`: the program that the scheduler starts for one execution of a job. */
 import type { Command } from "../command.ts";
 import { UsageError } from "../errors.ts";
-import { hasPerson, readAll } from "../io.ts";
+import { hasPerson, wholeOf } from "../io.ts";
 import { workIn, workOnJob } from "../work/job-worker.ts";
 
 const WORK_BYTES = 8 * 1024 * 1024;
@@ -17,7 +17,7 @@ export const daemonWorker: Command = {
     const { io } = invocation;
     if (hasPerson(io))
       throw new UsageError("this is no command for people. Ask for a run of a job with: cron run");
-    const bytes = await readAll(io, WORK_BYTES);
+    const bytes = await wholeOf(io.stdin, WORK_BYTES);
     if (bytes === null) throw new UsageError("this is no work of a job");
     return workOnJob(invocation, workIn(bytes.toString("utf8")));
   },

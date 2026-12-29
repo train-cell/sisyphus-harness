@@ -4,7 +4,6 @@
  */
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import type { Brought } from "@harness/acp";
 import {
   buildPrefix,
   ContextFlags,
@@ -101,6 +100,7 @@ import { type AnswerSchema, formOf, schemaWords } from "./answer-schema.ts";
 import { mayAllow, RunApprover, type RunApproverOptions } from "./approver.ts";
 import { askerOf } from "./asker.ts";
 import {
+  type Along,
   ATTACHED_SHARE,
   attachedSteering,
   hasAttached,
@@ -156,7 +156,7 @@ export interface WorkOptions {
   /** False when the goal has words of somebody else, so that no `@` in it names a file. */
   readonly attachments?: boolean;
   /** What the editor of the person has sent along with their words. */
-  readonly brought?: readonly Brought[];
+  readonly brought?: readonly Along[];
   /** The servers of the whole task: which ones the person has switched off, and a handle to those that work. */
   readonly servers?: TaskServers;
   readonly grant: RunGrant;

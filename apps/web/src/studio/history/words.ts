@@ -226,6 +226,8 @@ export const useTurnWords = wordsOf(
     turnTitle: (turn: number) => `Turn ${turn}`,
     lookAt: "Looking at a turn changes nothing and runs nothing.",
     tokens: "Tokens by part",
+    counted:
+      "Counted by the harness, and rather too high than too low. What the provider counted is in the use of the run.",
     part: "Part",
     changes: "Changes from the turn before",
     slot: {
@@ -281,6 +283,8 @@ export const useTurnWords = wordsOf(
     turnTitle: (turn: number) => `Γύρος ${turn}`,
     lookAt: "Η προβολή ενός γύρου δεν αλλάζει τίποτα και δεν τρέχει τίποτα.",
     tokens: "Τι είχε το μοντέλο",
+    counted:
+      "Τα μέτρησε το harness, μάλλον προς τα πάνω παρά προς τα κάτω. Όσα μέτρησε ο πάροχος είναι στη χρήση της εκτέλεσης.",
     part: "Μέρος",
     changes: "Αλλαγές από τον γύρο πριν",
     slot: {

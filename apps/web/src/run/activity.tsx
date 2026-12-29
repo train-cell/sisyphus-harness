@@ -255,7 +255,10 @@ export const ActivityLine = memo(function ActivityLine({
         <Entry sign="ask" tone="warn" name={words.asked}>
           <p className="font-mono text-sm whitespace-pre-wrap">{item.summary}</p>
           {item.approval === null ? (
-            <p className="mt-1 text-sm text-secondary">{words.askedElsewhere}</p>
+            // Without a conversation the run is over, and nobody can answer it any more.
+            <p className="mt-1 text-sm text-secondary">
+              {sessionId === null ? words.askedOver : words.askedElsewhere}
+            </p>
           ) : (
             isHere && <p className="mt-1 text-sm text-secondary">{words.askedHere}</p>
           )}

@@ -13,6 +13,7 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { type KernelClient, KernelError, type MethodResults } from "@harness/protocol";
+import type { Language } from "../history/language.ts";
 import { ROOT } from "../trials/python.ts";
 import { endRun, NO_WORK, ownSession } from "../work/account.ts";
 import type { From } from "./standing.ts";
@@ -36,6 +37,8 @@ export interface Addition {
   readonly license: string;
   readonly rights: readonly string[];
   readonly from: From | null;
+  /** Of the person who adds it. The words of a change are written once, and every page shows them as they are. */
+  readonly language: Language;
 }
 
 export interface Proposed {
@@ -56,10 +59,17 @@ export const saysOf = ({
   license,
   rights,
   from,
-}: Omit<Addition, "live">): { readonly weakness: string; readonly change: string } => ({
-  weakness: `A plugin of somebody else${from === null ? "" : `, from ${from.address} at ${from.commit}`}, with the pin ${pin} and the licence ${license}.`,
-  change: `Adds ${version.manifest.artifact_id}. It asks for these rights, and no others: ${rights.join(", ") || "none"}.`,
-});
+  language,
+}: Omit<Addition, "live">): { readonly weakness: string; readonly change: string } =>
+  language === "el"
+    ? {
+        weakness: `Ένα plugin κάποιου άλλου${from === null ? "" : `, από το ${from.address} στο ${from.commit}`}, με το αποτύπωμα ${pin} και την άδεια ${license}.`,
+        change: `Προσθέτει το ${version.manifest.artifact_id}. Ζητά αυτά τα δικαιώματα και κανένα άλλο: ${rights.join(", ") || "κανένα"}.`,
+      }
+    : {
+        weakness: `A plugin of somebody else${from === null ? "" : `, from ${from.address} at ${from.commit}`}, with the pin ${pin} and the licence ${license}.`,
+        change: `Adds ${version.manifest.artifact_id}. It asks for these rights, and no others: ${rights.join(", ") || "none"}.`,
+      };
 
 export const CASE_OF_A_PLUGIN = "plugin-";
 /** The case of a plugin: the kernel counts the trials of one case, whatever version it is. */

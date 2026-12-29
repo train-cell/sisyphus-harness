@@ -38,6 +38,22 @@ describe("the line of a job, from a name that somebody else wrote", () => {
   });
 });
 
+describe("a moment that nobody began", () => {
+  const waiting = (minutes: number) =>
+    job("job-1", "Νερό", {
+      job: {
+        next_run_utc: new Date(Date.now() - minutes * 60_000).toISOString(),
+      } as JobLine["job"],
+    });
+
+  it("is told as over in both languages, and one that is still to come is not", () => {
+    expect(jobLineText(waiting(20), en)).toContain("This moment is over");
+    expect(jobLineText(waiting(20), el)).toContain("Αυτή η στιγμή πέρασε");
+    expect(jobLineText(waiting(0), en)).not.toContain("This moment is over");
+    expect(jobLineText(waiting(-20), en)).not.toContain("This moment is over");
+  });
+});
+
 describe("the list of the terminal", () => {
   it("shows the jobs first, and the offers in a section of their own, which says that they run nothing", () => {
     const offer = job("offer:alpha", "Άλφα", {

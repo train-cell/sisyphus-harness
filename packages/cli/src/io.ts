@@ -1,6 +1,8 @@
 /** What a command has from the system around it. Tests give their own. */
+import { fstatSync } from "node:fs";
 import type { Readable, Writable } from "node:stream";
 import type { Parent } from "./daemon/wake-message.ts";
+import { Interrupted } from "./errors.ts";
 
 export interface Io {
   readonly stdin: Readable & { readonly isTTY?: boolean };
@@ -23,11 +25,40 @@ export interface Io {
 export const hasPerson = (io: Io): boolean =>
   io.stdin.isTTY === true && io.stderr.isTTY === true && io.env.CI === undefined;
 
-/** Everything of a pipe, for example a goal. */
+/** Everything that a person sends through a pipe, for example a goal. A stop ends the wait: the other end may keep the pipe open for ever. */
 export async function readAll(io: Io, limitBytes: number): Promise<Buffer | null> {
+  const leave = () => void io.stdin.destroy(new Interrupted("nothing has changed"));
+  if (io.interrupted.aborted) leave();
+  io.interrupted.addEventListener("abort", leave, { once: true });
+  try {
+    return await wholeOf(io.stdin, limitBytes);
+  } finally {
+    io.interrupted.removeEventListener("abort", leave);
+  }
+}
+
+/**
+ * Whether something waits in a pipe or a file at this program's own input that nobody has asked for. It is only looked at. A pipe says how much
+ * it holds on some systems and nothing on others, so without a number a pipe counts where a person reads what is said.
+ */
+export function holdsUnread({ stdin, stderr }: Pick<Io, "stdin" | "stderr">): boolean {
+  if (stdin !== process.stdin || stdin.isTTY === true) return false;
+  try {
+    const input = fstatSync(0);
+    if (input.isFile() || input.isFIFO())
+      return input.size > 0 || (input.isFIFO() && stderr.isTTY === true);
+    return false;
+  } catch {
+    // intentionally ignored: an input that was closed holds nothing
+    return false;
+  }
+}
+
+/** What another part of this program sends and then closes. Null when it is too long. */
+export async function wholeOf(stream: Readable, limitBytes: number): Promise<Buffer | null> {
   const pieces: Buffer[] = [];
   let size = 0;
-  for await (const piece of io.stdin) {
+  for await (const piece of stream) {
     const bytes = Buffer.from(piece as Buffer);
     size += bytes.length;
     if (size > limitBytes) return null;

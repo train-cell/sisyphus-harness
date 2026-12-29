@@ -117,6 +117,15 @@ const STARTED =
 const NOT_STARTED =
   "It is not there, and the person has been told why. Say in one sentence that nothing was done, and do nothing for it.";
 
+/** What goes along with the goal. `isPiped`: it came through the pipe of `run WORDS -`, and is no text of an editor. */
+export interface Along extends Brought {
+  readonly isPiped?: true;
+}
+
+export const pipedText = (text: string): Along => ({
+  ...{ name: "the text of the pipe", file: null, lines: null, text, isPiped: true },
+});
+
 /** Whether the model has had what came with the words of a person: whoever goes on with the run after an end does not read it anew. */
 export async function hasAttached(
   system: Pick<KernelClient, "call">,
@@ -136,7 +145,7 @@ export async function hasAttached(
  */
 export function attachedSteering(
   goal: string | null,
-  brought: readonly Brought[],
+  brought: readonly Along[],
   options: AttachOptions & {
     readonly inbox: Inbox;
     readonly note: (text: string) => void;
@@ -146,10 +155,7 @@ export function attachedSteering(
 ): Steering {
   const looked = new Set<string>();
   let isGoalDone = goal === null;
-  const attach = async (
-    words: string,
-    along: readonly Brought[] = [],
-  ): Promise<readonly Told[]> => {
+  const attach = async (words: string, along: readonly Along[] = []): Promise<readonly Told[]> => {
     const { notices, said, went, stayed } = await attachmentsOf(words, options, along);
     for (const line of said) options.note(line);
     if (said.length > 0) await options.record({ went, stayed });
@@ -195,7 +201,7 @@ const isServerWord = (name: string, names: readonly string[]): boolean =>
 export async function attachmentsOf(
   message: string,
   options: AttachOptions,
-  brought: readonly Brought[] = [],
+  brought: readonly Along[] = [],
 ): Promise<Attached> {
   const words = withoutMark(message);
   const names = options.servers === undefined ? [] : serverNames(options.servers);
@@ -363,7 +369,7 @@ const closed = (name: string) => `${name} is not attached: a rule closes it`;
  * What the editor of the person has sent along. A saved file goes the way of every file with `@`, so the model gets its digest and can change it
  * at once. Of one that is not saved the editor alone has the text: the rules are asked for its place all the same.
  */
-async function fromEditor(one: Brought, room: number, options: AttachOptions): Promise<Found> {
+async function fromEditor(one: Along, room: number, options: AttachOptions): Promise<Found> {
   const { name, lines } = one;
   if (room < LEAST_TOKENS) return only(`${name} is not attached: the others have taken the room`);
   if (one.file === null) {
@@ -410,16 +416,22 @@ async function isAsSaved(absolute: string, { text, lines }: Brought): Promise<bo
   return lines === null ? all === words.replace(/\n$/u, "") : `${all}\n`.includes(words);
 }
 
-async function asInWindow(one: Brought, room: number, options: AttachOptions): Promise<Found> {
-  const { name, file: place, text } = one;
+async function asInWindow(one: Along, room: number, options: AttachOptions): Promise<Found> {
+  const { name, file: place, text, isPiped } = one;
   const clean = byForm(visible(text)).replace(/\n$/u, "").split("\n");
   const head =
     place === null
-      ? `${name}: a text in the editor of the person, which is no file of the project.`
+      ? isPiped
+        ? `${name}: what another program has written into it.`
+        : `${name}: a text in the editor of the person, which is no file of the project.`
       : `${name}, as it stands in the editor of the person. It is not saved: \`read\` and \`edit\` see what is on the disk, and not this.`;
   const fit = await fitting([head, ...clean], room, options);
   const cut = fit.left === 0 ? "" : `; ${linesOf(fit.left)} had no room`;
-  const how = place === null ? "a text of the editor" : "as it stands in the editor, not saved";
+  const how = isPiped
+    ? linesOf(clean.length)
+    : place === null
+      ? "a text of the editor"
+      : "as it stands in the editor, not saved";
   return { text: fit.text, said: `${name} (${how}${cut})`, name };
 }
 
