@@ -90,10 +90,17 @@ pub fn kernel_binary() -> &'static str {
 
 /// Puts this kernel at another place, for a test in which it has to find another checkout: it looks for that beside its program. A second name of
 /// the same file is no new program for macOS, which looks through each new one before its first start, one after the other. The temporary folder
-/// can lie on another disk, where no second name is possible.
+/// can lie on another disk, where no second name is possible. Whoever writes over the kernel there needs a real copy: this one is the kernel of
+/// all tests. For the same reason nothing may stand at that place yet, because a copy would go into what it names.
 pub fn kernel_goes_to(place: &Path) {
-    if std::fs::hard_link(kernel_binary(), place).is_err() {
-        std::fs::copy(kernel_binary(), place).expect("a copy of the kernel");
+    match std::fs::hard_link(kernel_binary(), place) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            panic!("something stands at {} already", place.display())
+        }
+        Err(_) => {
+            std::fs::copy(kernel_binary(), place).expect("a copy of the kernel");
+        }
     }
 }
 
