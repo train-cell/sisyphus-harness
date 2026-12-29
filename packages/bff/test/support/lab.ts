@@ -6,6 +6,7 @@ import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { KernelClient, KernelError, type MethodParams, Token } from "@harness/protocol";
+import { togetherIn } from "@harness/tools";
 import { Before } from "../../../cli/src/tui/changes.ts";
 import { killKernel, startKernel } from "../../../protocol/test/client/support/real-kernel.ts";
 import { contractOf } from "../../../runtime/test/support/contract.ts";
@@ -153,7 +154,7 @@ export class Lab {
       lease_epoch,
       request: { permission: "process_exec", tool_class: "shell", command: { shell } },
     });
-    return { ...approval, short_code, change_id: null };
+    return { ...approval, short_code, change_id: null, together: togetherIn(approval) };
   }
 
   /** The question that a run asks before it writes files: each path in the project with its new text. */
@@ -178,7 +179,8 @@ export class Lab {
       },
       change: { tool: "write", files: change },
     });
-    return { ...approval, short_code, change_id: null, files: names };
+    const shown = { short_code, change_id: null, files: names, together: togetherIn(approval) };
+    return { ...approval, ...shown };
   }
 
   /** Changes the record behind the back of the kernel, as time or a broken disk would. */

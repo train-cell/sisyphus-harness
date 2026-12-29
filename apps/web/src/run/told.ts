@@ -20,11 +20,19 @@ export function useTold(
   const isNow = line === "live" || line === "ended";
 
   useEffect(() => {
-    for (const { question, step } of cards) {
-      if (step.at === "settled" || heard.current.questions.has(question.approval_id)) continue;
-      heard.current.questions.add(question.approval_id);
-      setTold(words.tell.question(plain(question.summary)));
-    }
+    const fresh = cards.filter(
+      ({ question, step }) =>
+        step.at !== "settled" && !heard.current.questions.has(question.approval_id),
+    );
+    for (const { question } of fresh) heard.current.questions.add(question.approval_id);
+    const [first, second] = fresh;
+    if (first === undefined) return;
+    const { summary } = first.question;
+    setTold(
+      second === undefined
+        ? words.tell.question(plain(summary))
+        : words.question.many(fresh.length),
+    );
   }, [cards, words]);
 
   useEffect(() => {
