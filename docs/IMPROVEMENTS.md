@@ -202,3 +202,21 @@ The program of the counts gives only the mean. That every task that goes on asks
 **Not measured:** the time. How long a `git status` takes depends on how many files the project has, and the projects of these counts have 15.
 
 **Seen and left alone.** Each question to git starts a second program, which reads the filters that a project names, so that none of them is started. That is half of all programs `git`. To ask it less often would mean that a filter which is set meanwhile is started. That is a guard, and a round does not weaken one.
+
+## Round 5: old news of the date and of git stays out of a summary
+
+**What is weak.** At the beginning of each task the harness tells the model the date and the state of git. When the conversation is shortened, every one of these notes goes into the summary, and all of them are old. The state of the session, which stands right above the summary, has the branch, the commit and the changed files as they are now. In a full window these notes are 1.65 % of all letters of the English session and 3.0 % of the Greek one, counted from the requests of round 4. They also take the room of other notes of the program, which stand nowhere else.
+
+**The change.** A summary that the rules write has no note about the state of git any more, and only the newest date. Every other note stays, and so do the words of the person.
+
+**Prediction** (written before the change was built, against 2161439fc with every switch off).
+
+| | Before | Expected |
+|---|---|---|
+| Full, English: tokens | 136,545 | 134,300 (−1.6 %) |
+| Full, Greek: tokens | 96,075 | 93,200 (−3.0 %) |
+| Full: shortened, English and Greek | 4 and 8 | 4 and 8, or less |
+| Asked: tokens | 229,565 | no difference |
+| The last task knows the four before it | 4 of 4 | 4 of 4 in all three |
+
+**Kept if** the tokens fall by at least 1 % in English and 2 % in Greek, nothing is shortened more often, and the last task still knows all four. **Risk:** a note that looks like one of these two and is none, or a model that does not know the date any more. **Way back:** `git revert` of the one commit; summaries that are already written stay as they are.
