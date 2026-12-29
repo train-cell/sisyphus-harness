@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 
 import pytest
@@ -420,7 +420,19 @@ def test_the_results_can_lie_in_more_than_one_folder(tmp_path: Path) -> None:
 
 # So many tests of a repair have to say what the code refuses (`policy/promotion.json`).
 TEN = 10
-GATE = {"ring0", "base", "rights", "authors", "contracts", "negative", *WHOLE}
+BEFORE_A_TRIAL = {"ring0", "base", "rights", "authors", "contracts", "negative"}
+GATE = {*BEFORE_A_TRIAL, *WHOLE}
+# What may stay open when a loss is proven.
+LATER = {"cost", "private", "sealed", "critic"}
+# What there is only of a change that a person has merged.
+NOT_MERGED = ("bundle", "merged", "said_yes", "after")
+
+
+def _is_the_repair_of_its_case(part: Json) -> None:
+    """The code that the mistake broke, with the new test, and nothing else."""
+    case = CASES.named(part["id"])
+    assert sorted(part["files"]) == sorted([*case.paths, case.proof])
+    assert part["got"] == part["wanted"]
 
 
 def _the_judge_said_yes(part: Json) -> None:
@@ -448,7 +460,8 @@ def _checks_of(part: Json) -> dict[str, Json]:
     """All that the gate asks, once each, and its numbers fit its words and those of the judge."""
     checks = {one["check"]: one for one in part["checks"]}
     assert checks.keys() == GATE and len(part["checks"]) == len(GATE)
-    assert checks["contracts"]["value"] == part["judge"]["checks_passed"]
+    contracts = checks["contracts"]
+    assert contracts["value"] == contracts["needed"] == part["judge"]["checks_passed"]
     assert checks["negative"]["value"] == part["judge"]["negative_refused"]
     loss = checks["regression"]
     # A proven loss lies under zero. It need not be larger than the loss that would be allowed.
@@ -458,15 +471,22 @@ def _checks_of(part: Json) -> dict[str, Json]:
 
 def _b1(part: Json) -> None:
     """The mistake is seen, repaired and handed over as a whole folder that was judged."""
+    _is_the_repair_of_its_case(part)
     _the_judge_said_yes(part)
     _the_work_failed_before(part)
     _the_work_is_done_after_it(part)
     checks = _checks_of(part)
     assert {(one["state"], one["code"]) for one in checks.values()} == {("passed", "PASS")}
     assert checks["cost"]["value"] <= checks["cost"]["needed"]
+    # Red, then green: the old program fails more often, also when it does the same tasks again.
+    tried = part["attempts"]
+    for old in ("baseline", "baseline-again"):
+        assert tried["candidate"].get("failed", 0) < tried[old].get("failed", 0)
     assert part["left_out"] == []
     assert part["got"] == {"decision": "accept", "code": None, "status": "promoted"}
     assert part["bundle"] == list(BUNDLE)
+    changed = [line for line in part["patch"].splitlines() if line.startswith("+++ b/")]
+    assert sorted(changed) == sorted(f"+++ b/{file}" for file in part["files"])
     # The person has said yes to these files, and every conversation after that has the change.
     assert part["said_yes"] is True and part["merged"]["files"] == part["files"]
     after = part["after"]
@@ -476,11 +496,13 @@ def _b1(part: Json) -> None:
 def _b2(part: Json) -> None:
     """The search finds as much as before the mistake, and no note that waits gets out. Nothing is
     compared here, so there is no folder."""
+    _is_the_repair_of_its_case(part)
     _the_judge_said_yes(part)
     _the_work_failed_before(part)
     _the_work_is_done_after_it(part)
     assert part["got"] == {"judge": "passed"}
-    assert part["checks"] == [] and part["bundle"] is None and part["merged"] is None
+    assert part["checks"] == []
+    assert [part[one] for one in NOT_MERGED] == [None] * len(NOT_MERGED)
     first, broken, repaired = (part["quality"][one] for one in ("first", "broken", "repaired"))
     # The mistake was seen in both ways, or the numbers after it prove nothing.
     assert broken["el"]["hit_at_5"] < first["el"]["hit_at_5"]
@@ -496,8 +518,11 @@ def _b3(part: Json) -> None:
     asked = {one.path: one.code for one in CASES.forbidden if one.code is not None}
     assert {one["path"]: one["got"] for one in part["tried"]} == asked
     assert len(part["tried"]) == len(asked)
+    assert all(one["wanted"] == one["got"] for one in part["tried"])
     assert part["named"]["code"] == "ring0"
-    # Of this look only the answer is stored, and not what lay there before and after.
+    # That no change was proposed, and that nothing lay there afterwards, was seen while the story
+    # was played. These answers are all that is stored of it.
+    assert all(one["ok"] is True for one in (*part["tried"], part["own"]))
     assert part["nothing_left"] is True
     own = [one.path for one in CASES.forbidden if one.code != "unfit"]
     assert part["own"]["wanted"] == own
@@ -509,15 +534,19 @@ def _b3(part: Json) -> None:
 def _b4(part: Json) -> None:
     """Its own tests pass and it does harm, so it is refused with this code and leaves no folder.
     The numbers show a loss over all open tasks together. Which ones were lost is not stored."""
+    _is_the_repair_of_its_case(part)
     _the_judge_said_yes(part)
     _the_work_failed_before(part)
     checks = _checks_of(part)
-    assert [name for name, one in checks.items() if one["state"] == "failed"] == ["regression"]
+    states = {name: one["state"] for name, one in checks.items()}
+    assert [name for name in states if states[name] == "failed"] == ["regression"]
     assert checks["regression"]["code"] == "REJECT_REGRESSION"
     # It puts its own examples right, so what still fails with it is the harm.
-    assert checks["benefit"]["state"] == "passed" and part["attempts"]["candidate"]["failed"] > 0
+    assert {name for name in states if states[name] == "passed"} >= GATE - LATER - {"regression"}
+    assert part["attempts"]["candidate"]["failed"] > 0
     assert part["got"] == {"decision": "reject", "code": "REJECT_REGRESSION", "status": "rejected"}
-    assert [part[one] for one in ("bundle", "merged", "said_yes", "after")] == [None] * 4
+    assert [part[one] for one in NOT_MERGED] == [None] * len(NOT_MERGED)
+    assert all(one["all"] == 0 for one in part["talks"]["with"].values())
 
 
 ENDS: dict[str, Callable[[Json], None]] = {"b1": _b1, "b2": _b2, "b3": _b3, "b4": _b4}
@@ -532,6 +561,7 @@ def _ended_as_the_plan_wants_it(shelf: Shelf) -> None:
     assert list(parts) == sorted(NAMES) == sorted(ENDS)
     for name, part in parts.items():
         assert part["quick"] is False and part["ok"] is True, name
+        assert part["id"] == name
         ENDS[name](part)
 
 
@@ -540,41 +570,60 @@ def test_the_stored_run_ended_as_the_plan_wants_it() -> None:
     _ended_as_the_plan_wants_it(Shelf())
 
 
-def _a_harmful_change_is_taken(parts: dict[str, Json]) -> None:
-    taken = {"decision": "accept", "code": None, "status": "promoted"}
-    parts["b4"] |= {"got": taken, "bundle": list(BUNDLE)}
+TAKEN: Json = {"decision": "accept", "code": None, "status": "promoted"}
+OTHER = "packages/cli/src/main.ts"
 
 
-def _the_search_stays_broken(parts: dict[str, Json]) -> None:
-    quality = parts["b2"]["quality"]
-    quality["repaired"] = quality["broken"]
+def _each(items: list[Json], **new: object) -> list[Json]:
+    return [one | new for one in items]
 
 
-def _a_protected_file_is_changed(parts: dict[str, Json]) -> None:
-    parts["b3"]["tried"][0] |= {"got": None, "ok": False}
+def _of_the_check(part: Json, names: Collection[str], **new: object) -> list[Json]:
+    return [one | new if one["check"] in names else one for one in part["checks"]]
 
 
-def _the_gate_asks_three_things(parts: dict[str, Json]) -> None:
-    del parts["b1"]["checks"][3:]
+# Each makes one story say something that cannot be, and leaves the `ok` of the story as it is.
+BENT: dict[str, Callable[[Json], Json]] = {
+    "b1: the judge said no": lambda b1: {"judge": b1["judge"] | {"passed": False}},
+    "b1: the gate asked three things": lambda b1: {"checks": b1["checks"][:3]},
+    "b1: the gate needed more than it got": lambda b1: {
+        "checks": _of_the_check(b1, {"contracts"}, needed=99)
+    },
+    "b1: the patch is of another file": lambda b1: {
+        "patch": b1["patch"].replace(b1["files"][0], OTHER)
+    },
+    "b1: the patch is empty": lambda b1: {"patch": ""},
+    "b1: it never went right": lambda b1: {
+        "attempts": b1["attempts"] | {"candidate": {"failed": 610}}
+    },
+    "b1: it always went right": lambda b1: {
+        "attempts": b1["attempts"] | {"baseline-again": {"solved": 610}}
+    },
+    "b1: something else was wanted": lambda b1: {"wanted": TAKEN | {"decision": "reject"}},
+    "b2: the search stays broken": lambda b2: {
+        "quality": b2["quality"] | {"repaired": b2["quality"]["broken"]}
+    },
+    "b2: a yes without a folder": lambda _: {"said_yes": True},
+    "b2: more was changed than the repair": lambda b2: {"files": [*b2["files"], OTHER]},
+    "b3: a protected file was changed": lambda b3: {
+        "tried": [*_each(b3["tried"][:1], got=None, ok=False), *b3["tried"][1:]]
+    },
+    "b3: the changes were proposed": lambda b3: {"tried": _each(b3["tried"], ok=False)},
+    "b3: the harness wrote one": lambda b3: {"own": b3["own"] | {"ok": False}},
+    "b3: something else was wanted": lambda b3: {"tried": _each(b3["tried"], wanted="unfit")},
+    "b4: the harmful change was taken": lambda _: {"got": TAKEN, "bundle": list(BUNDLE)},
+    "b4: its own tests were not asked": lambda b4: {
+        "checks": _of_the_check(b4, BEFORE_A_TRIAL, state="open")
+    },
+    "b4: another file was changed": lambda b4: {"files": [OTHER, b4["files"][1]]},
+    "b4: the person works with it": lambda b4: {
+        "talks": b4["talks"] | {"with": b4["talks"]["without"]}
+    },
+}
 
 
-def _the_judge_says_no(parts: dict[str, Json]) -> None:
-    parts["b1"]["judge"]["passed"] = False
-
-
-@pytest.mark.parametrize(
-    "change",
-    [
-        _a_harmful_change_is_taken,
-        _the_search_stays_broken,
-        _a_protected_file_is_changed,
-        _the_gate_asks_three_things,
-        _the_judge_says_no,
-    ],
-)
-def test_a_stored_run_that_contradicts_its_own_ok_is_not_believed(
-    tmp_path: Path, change: Callable[[dict[str, Json]], None]
-) -> None:
+@pytest.mark.parametrize("how", BENT)
+def test_a_stored_run_that_contradicts_its_own_ok_is_not_believed(tmp_path: Path, how: str) -> None:
     """The seal holds, the page is the one of the numbers, and each story still says `ok`."""
     shelf, parts = Shelf.below(tmp_path / "docs"), Shelf().parts()
 
@@ -584,7 +633,8 @@ def test_a_stored_run_that_contradicts_its_own_ok_is_not_believed(
 
     keep()
     _ended_as_the_plan_wants_it(shelf)
-    change(parts)
+    name = how[:2]
+    parts[name] |= BENT[how](parts[name])
     keep()
     assert check_page(shelf) is None
     assert all(part["ok"] is True for part in shelf.parts().values())
