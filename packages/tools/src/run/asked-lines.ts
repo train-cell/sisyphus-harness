@@ -56,10 +56,12 @@ export async function filesAsked(
   const shown = JSON.parse(Buffer.concat(pieces).toString("utf8")) as readonly ChangedLines[];
   return asked.files.map((file, at) => {
     const own = shown[at];
-    if (own?.path !== file.path) throw new Error("the lines belong to another question");
+    // The digest in the question names these lines. Where a stored secret is covered, it is covered in the name of the file, too.
+    if (own === undefined || (own.path !== file.path && !isCovered))
+      throw new Error("the lines belong to another question");
     const lines = withoutKeysIn(own.lines);
     const hidden = lines.filter(({ text }, line) => text !== own.lines[line]?.text).length;
-    return { ...file, lines, partial: file.partial + hidden + (isCovered ? 1 : 0) };
+    return { ...file, path: own.path, lines, partial: file.partial + hidden + (isCovered ? 1 : 0) };
   });
 }
 
