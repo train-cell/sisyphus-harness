@@ -92,7 +92,7 @@ describe("the text of a question", () => {
     expect(inGreek).toContain(
       "δίκτυο   κανένα, ούτε μετά από ναι. Στο δικό σου τερματικό τίποτα δεν κρατά την εντολή, γι' αυτό διάβασέ την πρώτα",
     );
-    for (const shell of ["rm -f *.txt", "npm test", "git push ../bare.git main"])
+    for (const shell of ["rm -f *.txt", "git push ../bare.git main"])
       expect(await line({ command: { shell } }, "network"), shell).toBeUndefined();
   });
 

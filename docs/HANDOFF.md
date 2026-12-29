@@ -96,21 +96,14 @@ Since 2026-12-25 the project has a private repository (D64). The remote is calle
 - Sixteen unfinished branches (`build/...`) are there too, as a copy of 2026-12-27 that the owner has asked for. The branches on this computer have gone on since, and those are the ones that count.
 - Every commit has the owner as author and committer (D66): git takes the name and the GitHub address from the owner's own settings, and this
   repository sets no other name. No line about a tool ends a message. All old commits were rewritten that way once, on 2026-12-25; that one push was
-  forced, on the owner's word. An old hash finds its new one in `.cache/commit-map.tsv`, and whoever merges an old hash brings the old history back.
+  forced, on the owner's word.
 - Before the repository is opened to others: put the real account into
   `.github/CODEOWNERS`, switch on Actions and private vulnerability reports, and read `docs/HANDOFF.md` and `docs/trace/` as a stranger would.
 
 ## Team
 
-Decision of the owner on 2026-12-24, about 17:50. It replaces the team table and the agent limit in plan §19.2:
-
-- Beside the orchestrator agents on Opus 5.6 and on Haiku work at once, all with extra high effort. Reviewers count too. The owner began
-  with three on Opus and has added one after the other since; on 2026-12-26 they are nine, and three on Haiku.
-- What a Haiku agent has built is always checked twice: by an agent on Opus that did not write it, and then by the orchestrator, who reads
-  the change against the plan and runs the real thing. For high-risk chunks and Ring 0 it is two on Opus. A Haiku agent never reviews.
-- The owner wants it faster: all places stay busy with chunks that do not depend on each other, what is ready
-  lands before more is opened, and there are no review or mutation rounds beyond what the plan asks for.
-- Everything else in §19 stays: nobody reviews their own work, and agents start no other agents.
+Nobody reviews their own work: what one agent has built is read by another that did not write it, and high-risk chunks and Ring 0 by two.
+Agents start no other agents.
 
 ## Work in progress
 
@@ -120,8 +113,7 @@ Decision D54: finished chunks land as one batch, all or none. The last full chec
 run of the whole check without a network was on e7b0306c1, on 2026-12-26, with 15,814 tests. Four tests in two files that wait for a program to end were red on the busy computer and green in the second look alone (D53). Why such a program took more than half a minute is not known yet. README and CHANGELOG have changed since then, and they count as checked
 files, so `scripts/trace.py` says "the last full check ran on other code" until the next landing.
 
-The next steps in their order, with commands, open findings and the order of the reviews, stand in `.cache/briefs/RESUME.md` (only on this
-computer). In short: the rest of M5, M6, M7 and M8, the final audit, rounds of improvement, a
+The next steps, in short: the rest of M5, M6, M7 and M8, the final audit, rounds of improvement, a
 check in a fresh clone, one large verification of everything against the plan and beside four other harnesses, and `docs/MORNING-REPORT.md`.
 
 A commit whose title begins with `wip:` holds work whose tests were not seen green. The branches of this table on this computer are the ones that count; GitHub has an older copy of sixteen of them, from 2026-12-27.
@@ -141,11 +133,9 @@ A commit whose title begins with `wip:` holds work whose tests were not seen gre
 | `build/M8.1` | 1a5baa67b | release, install, upgrade and going back | reviewed and repaired; 12 of its 44 rows wait for other parts |
 | `build/M8.3` | bc00278c0 | the guides, in English and Greek | written; needs its review and the rows that wait for M8.1 |
 
-Not begun: M8.6. An order for each one stands in `.cache/briefs/<chunk>-now.md`, for the
-gates in `.cache/briefs/gate-<stage>-now.md`.
+Not begun: M8.6.
 
-The whole plan was read against the work on 2026-12-25. These demands had been forgotten or belonged to nobody, and each has a place now
-(the full list and the rows that each gate still has to bring stand in `.cache/briefs/PLAN-CHECK.md`):
+The whole plan was read against the work on 2026-12-25. These demands had been forgotten or belonged to nobody, and each has a place now:
 
 - Scenario A3, the renderer check, is built on `build/A3` and reviewed. Scenario G2, a new structure such as a language grammar, is
   built on `build/new-structure`. Gate M5 needs both.
@@ -163,8 +153,6 @@ The whole plan was read against the work on 2026-12-25. These demands had been f
 
 - `/away on|off` in WhatsApp and on the phone page: §13 wants it there too, and only the terminal, the Studio and the desktop app have it.
   The chat says that it comes later. It has an order of its own.
-- `fseventsd`, a service of macOS, grew to 143 GB of memory on 2026-12-27 while the tests made and deleted very many files. The owner let it be
-  ended once, macOS began it again empty, and no restart was needed. It can grow again: look at it with `top -o mem`.
 
 That Ctrl-Z really gives the terminal to a shell was tested only in memory (M1.9). The real screen recorder was never started, it needs the
 permission of the owner (M3.5).
@@ -181,14 +169,9 @@ The permission system of the build refused these steps, and nobody does them in 
   its sandbox, one of them with a dangerous command that the kernel has to refuse. Until then those tests keep their stand-ins, and the list
   `LATER` of the check names them.
 
-These things were not refused, and they wait for the owner's word too:
-
-- A review of M5.6 ran tests with a release kernel by mistake (2026-12-26, 23:45). A release kernel keeps secrets in the login keychain, so a
-  made-up entry `cloud-key` of the service `dev.localhost.sisyphus` may be there. Nobody has looked or deleted.
-
 ## Incident of 2026-12-23, 16:24
 
-A test of M1.2 sent SIGKILL to the owner's Terminal and to four programs of macOS (WiFiAgent, icdd,
+A test of M1.2 sent SIGKILL to a terminal and to four programs of macOS (WiFiAgent, icdd,
 AuthenticationServicesAgent and a netfs service). The warden, which ends a command after its kernel has died, asked
 macOS what each process may not do. About a file that is not there macOS says "no" for everybody, and the
 folder of the run was being removed at that moment. Since commit fc263f9 a signal goes only to a process with positive

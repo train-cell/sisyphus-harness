@@ -3,6 +3,8 @@ the papers that it is made from: `docs/HANDOFF.md` for the chunks and the gates,
 `docs/IMPROVEMENTS.md` for the numbers of the rounds.
 
 What only the end of the build knows stands there as `{{a word for it}}`, until somebody writes it.
+The page is published with the code. What concerns only the owner stands in a page of its own that
+is not.
 """
 
 from __future__ import annotations
@@ -26,6 +28,19 @@ PARTS = {
 LONGEST, MOST_OPEN, FIRST_LINES = 250, 8, 10
 READY, PASSED, LANDING = "έτοιμο", "πέρασε", "✱"
 EXPLAINED = ("commit", "branch", "πύλ", "πυρήν")
+# What only the owner should read: their keys, mail, account, other work and folders.
+PRIVATE = {
+    "a key of an account": r"token|\bpassword|συνθηματικ|gh[a-z]_\w|github_pat|\bsk-\w",
+    "the store of keys": r"key ?chain|κλειδοθήκη|«Κλειδιά",
+    "an address of mail": r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\be-?mail|\bgmail",
+    "a folder of the home": r"~/|/Users/|/home/|\$\{?HOME\b|C:\\Users|\bLibrary\b|Βιβλιοθήκη",
+    "an account or its settings": (
+        r"Settings → |συνδρομής? σου|λογαριασμ(?:ό|ού) σου"
+        r"|pull requests? (?:\{\{|#?\d)|\bPR #?\d"
+    ),
+    "a talk with an assistant": r"claude\.ai/|chatgpt\.com/|gemini\.google\.com/",
+    "other work of the owner": r"άλλ(?:ο|α|ου|ων) έργ(?:ο|α|ου|ων) σου|GB\b",
+}
 OPEN = re.compile(r"\{\{(.*?)\}\}", re.DOTALL)
 CHUNK = re.compile(r"(?m)^\| (M\d\.\d) \|(.*)\|$")
 GATE = re.compile(r"(?m)^\| (M\d) \|(.*)\|$")
@@ -61,6 +76,14 @@ def last_gate_that_passed() -> int:
     [(first, last)] = re.findall(r"tags `m(\d)-build` to `m(\d)-build`", text("docs/HANDOFF.md"))
     assert first == "0"
     return int(last)
+
+
+@pytest.mark.parametrize("kind", PRIVATE)
+def test_the_page_that_is_published_holds_nothing_that_is_only_for_the_owner(kind: str) -> None:
+    found = re.findall(rf"(?i).{{0,30}}(?:{PRIVATE[kind]})", report())
+    assert found == []
+    # Whoever misses something here learns where it is.
+    assert "σελίδα που δεν δημοσιεύεται" in report()
 
 
 @pytest.mark.parametrize("asked", PARTS)
