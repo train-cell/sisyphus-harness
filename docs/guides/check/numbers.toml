@@ -220,3 +220,19 @@ numbers = ["790", "15", "203", "104"]
 kind = "measured"
 how = "One real change in Rust was run through the judge: 790 new lines in 15 files, refused after an hour, with 203 small mistakes of which nobody noticed 104. The repository keeps no file with these results."
 stored = "no stored file"
+
+[[entry]]
+guide = "RING0-REVIEW.md"
+heading = "7. The changes since main, and what their first reader says"
+numbers = ["1", "43", "100"]
+kind = "measured"
+how = "The second reader played the drawing of the judge a hundred times and more with a test that counts its runs and never asks the code, with the rule before f119dd72e and with the one after it. The repository keeps no file with these trials; test_lot.py tries the same test."
+stored = "no stored file"
+
+[[entry]]
+guide = "RING0-REVIEW.md"
+heading = "7. The changes since main, and what their first reader says"
+numbers = ["13"]
+kind = "measured"
+how = "Counted by the second reader of 98ca7bbec and f119dd72e, who took the rules out by hand, one after the other. Only the one that no test had missed left something in the repository: a test."
+stored = "no stored file"
