@@ -148,14 +148,15 @@ class Prover:
         self._pauses = pauses
         self._told = Told(system, clock)
         self._spending: Spending | None = None
-        # Why the critic gave no answer when it was asked last.
-        self._critic_failed = ""
+        # Why the critic gave no answer, each reason once, since it has given one last.
+        self._critic_failed: list[str] = []
         self._receipt: Json | None = None
 
     def prove(self, candidate_id: str) -> Json:
         """The last word of the gate with every check, and the candidate as it stands then. When it
         waits for a critic or for the owner, that is no last word, and the same call goes on.
-        `critic` is there only when one was asked and gave no answer, and says why. `kit` is what
+        `critic` is there only when one was asked and gave no answer, and says why. When it was
+        started twice, both reasons stand there: the second one can hide the first. `kit` is what
         the kit for plugins, or the judge of the program, has found in this call."""
         said = self._proved(candidate_id)
         return said if self._receipt is None else {**said, "kit": self._receipt}
@@ -244,7 +245,8 @@ class Prover:
 
     def _waiting(self, candidate_id: str) -> Json:
         said = self._so_far(candidate_id)
-        return {**said, "critic": self._critic_failed} if self._critic_failed else said
+        failed = "; then ".join(self._critic_failed)
+        return {**said, "critic": failed} if failed else said
 
     def _give_up(self, candidate_id: str, why: str) -> None:
         """Nobody will try it, so it does not stand in the way of the next one."""
@@ -443,7 +445,11 @@ class Prover:
             if self._critic is None or not is_open or set(still.values()) - WAIT_FOR_LATER:
                 break
             name, experiment_id = work.candidate_id, work.trial.experiment_id
-            self._critic_failed = self._critic.look(name, experiment_id)
+            why = self._critic.look(name, experiment_id)
+            if not why:
+                self._critic_failed.clear()
+            elif why not in self._critic_failed:
+                self._critic_failed.append(why)
             said = self._ask_gate(work)
         return said
 

@@ -191,8 +191,9 @@ and B, with every line and the numbers of the open tasks. The kernel draws which
   question of this trial that counts. When that one cannot be read, nobody is asked again until somebody says yes. A critic that also
   wrote a part of the change is named as correlated.
 
-When a critic was asked and gave no answer, the answer of `prove` has a member `critic` that says why. One reason is another measurement:
-only one model at a time takes its exam on a computer, whoever starts it. Start the same `prove` again when that has ended.
+When a critic was asked and gave no answer, the answer of `prove` has a member `critic` that says why. It is started once more then, and a
+second start can fail for another reason than the first one, so both reasons stand there. One reason is another measurement: only one model
+at a time takes its exam on a computer, whoever starts it. Start the same `prove` again when that has ended.
 
 The critic comes before the unseen tasks. When nobody was asked, or nobody who is able enough has answered, the change waits, and its look
 at the private tasks is still there. It waits until the time of its trial is over. Until then you can

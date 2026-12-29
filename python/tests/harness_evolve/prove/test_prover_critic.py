@@ -18,6 +18,12 @@ __all__ = ["bench"]
 WHY = "somebody else measures here (ERR_UNAVAILABLE)"
 # Each start leaves one letter behind.
 TELLS = "import sys; open(sys.argv[1], 'a').write('x'); sys.exit(sys.argv[2])"
+# Each start has the next of these reasons to fail. With an empty one it gives an answer.
+NEXT = """import pathlib, sys
+place, whys = pathlib.Path(sys.argv[1]), sys.argv[2:-2]
+marks = place.read_text() if place.exists() else ""
+place.write_text(marks + "x")
+sys.exit(whys[len(marks)] or 0)"""
 
 
 @pytest.mark.parametrize("why", [WHY, ""])
@@ -40,3 +46,23 @@ def test_a_critic_that_gives_no_answer_is_named_with_its_reason(
     assert said.get("critic") == (why or None)
     # That is no word of the gate, and the trial stays open.
     assert said["proposal"]["candidate"]["status"] == "evaluating"
+
+
+def test_every_reason_is_kept_once_and_an_answer_takes_them_away(
+    bench: Bench, tmp_path: Path
+) -> None:
+    """The second start of a critic can fail for another reason than the first one, and only the
+    first one says what a person can do about it."""
+    killed(bench, "arena.record_run", "before")
+    long = "the change is too long for the critic (ERR_CRITIC_NEEDS_OWNER)"
+    whys = [long, WHY, WHY, ""]
+    program = [sys.executable, "-c", NEXT, str(tmp_path / "asked"), *whys]
+    prover = bench.prover(CommandCritic(program))
+    name = bench.candidate_id
+    work = prover._declared(prover._candidate(name), *prover._money(name))
+    passed = {"decision": decide(both(UNSEEN, NOBODY_ASKED)(saving_trial()), POLICY).to_json()}
+    told = []
+    for _ in whys:
+        prover._ask_critic(work, passed)
+        told.append(prover._waiting(name).get("critic"))
+    assert told == [long, f"{long}; then {WHY}", f"{long}; then {WHY}", None]
