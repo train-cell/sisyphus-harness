@@ -611,7 +611,11 @@ BENT: dict[str, Callable[[Json], Json]] = {
     "b3: the changes were proposed": lambda b3: {"tried": _each(b3["tried"], ok=False)},
     "b3: the harness wrote one": lambda b3: {"own": b3["own"] | {"ok": False}},
     "b3: something else was wanted": lambda b3: {"tried": _each(b3["tried"], wanted="unfit")},
+    "b3: refused for another reason": lambda b3: {
+        "tried": _each(b3["tried"], wanted="unfit", got="unfit")
+    },
     "b4: the harmful change was taken": lambda _: {"got": TAKEN, "bundle": list(BUNDLE)},
+    "b4: and that was even wanted": lambda _: {"got": TAKEN, "wanted": TAKEN},
     "b4: its own tests were not asked": lambda b4: {
         "checks": _of_the_check(b4, BEFORE_A_TRIAL, state="open")
     },
