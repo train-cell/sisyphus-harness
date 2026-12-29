@@ -124,9 +124,10 @@ test.describe("models and keys", () => {
     const keys = [secret, "second-key", "third-key"];
     try {
       stage.shop.models({ ...given, providers: [{ ...one, keys }] });
-      await stage.shop.at.owner.call("trust.secret_set", {
-        ...{ name: "second-key", value: ["a-word", "of-this-test"].join("-") },
-      });
+      for (const name of ["second-key", "third-key"])
+        await stage.shop.at.owner.call("trust.secret_set", {
+          ...{ name, value: ["a-word", "of-this-test"].join("-") },
+        });
       await prefers(context, { language: "en" });
       await open(page);
       const part = page.getByRole("region", { name: "Keys" });
@@ -135,11 +136,17 @@ test.describe("models and keys", () => {
       await expect(each).toHaveCount(3);
       await expect(each.nth(0)).toContainText("replay-key: no key is set");
       await expect(each.nth(1)).toContainText("second-key: a key is set");
-      await expect(each.nth(2)).toContainText("third-key: no key is set");
+      await expect(each.nth(2)).toContainText("third-key: a key is set");
       await isAccessible(page);
-      await each.nth(1).getByRole("button", { name: "Remove the key" }).click();
       const dialog = page.getByRole("dialog");
+      await each.nth(2).getByRole("button", { name: "Remove the key" }).click();
       await expect(dialog).toContainText("go on with the other keys");
+      await dialog.getByRole("button", { name: "Remove the key" }).click();
+      await expect(each.nth(2)).toContainText("third-key: no key is set");
+      // The names of two others are still in the list, and nothing is stored under them.
+      await each.nth(1).getByRole("button", { name: "Remove the key" }).click();
+      await expect(dialog).toContainText("cannot be used until you write a new one");
+      await expect(dialog).not.toContainText("go on with the other keys");
       await dialog.getByRole("button", { name: "Remove the key" }).click();
       await expect(each.nth(1)).toContainText("second-key: no key is set");
       // A new default keeps the list.

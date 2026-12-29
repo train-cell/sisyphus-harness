@@ -3,7 +3,7 @@ import type { Component } from "@earendil-works/pi-tui";
 import { broken, rowLines } from "../../art/card.ts";
 import { cells, fit } from "../../show/look.ts";
 import { changesLines } from "../blocks.ts";
-import type { Shown } from "../question.ts";
+import { recordIn, type Shown } from "../question.ts";
 import type { Theme } from "../theme.ts";
 
 export interface BoxOptions {
@@ -90,7 +90,7 @@ export class QuestionBox implements Component {
     const { shown } = this.#options;
     const now = Date.now();
     const rows = shown.rows(now, false);
-    const more = this.#isClose ? shown.rows(now, true).slice(rows.length) : [];
+    const more = this.#isClose ? recordIn(shown.rows, now) : [];
     return [rowLines(rows, theme.width, theme), rowLines(more, theme.width, theme)];
   }
 

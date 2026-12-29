@@ -28,7 +28,7 @@ import { taskWordsOf } from "../work/job-words.ts";
 import type { ChosenModel } from "../work/provider.ts";
 import * as decide from "./decide.ts";
 import type { Desk } from "./desk.ts";
-import { capsText } from "./first.ts";
+import { capsText, moneyCounts } from "./first.ts";
 import { DETAILS, type Details, rememberTerminal } from "./settings.ts";
 import { statusOf } from "./status.ts";
 import { MODE_NAMES } from "./strip.ts";
@@ -353,8 +353,9 @@ export async function budget(desk: Desk, words: Words): Promise<void> {
     desk.choices.setBudget(words);
     await desk.look();
   }
-  const isLocal = desk.facts?.model?.isLocal ?? false;
-  desk.view.note(`each next task may use ${capsText(desk.choices.caps, isLocal)}`);
+  const model = desk.facts?.model ?? null;
+  const hasPrice = model === null || moneyCounts(model);
+  desk.view.note(`each next task may use ${capsText(desk.choices.caps, hasPrice)}`);
 }
 
 export async function background(desk: Desk, [word]: Words): Promise<void> {

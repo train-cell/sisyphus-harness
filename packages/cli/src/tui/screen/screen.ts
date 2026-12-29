@@ -19,7 +19,7 @@ import { Answering, HOLD_MS } from "../answering.ts";
 import type { Front, SeenDesk } from "../desk.ts";
 import { Earlier } from "../earlier.ts";
 import type { Facts } from "../facts.ts";
-import { answersOf, vitalsOf } from "../first.ts";
+import { answersOf, hasPriceIn, vitalsOf } from "../first.ts";
 import type { Edited } from "../own-editor.ts";
 import type { Said, Shown } from "../question.ts";
 import { DEFAULTS, keyName, type Preferences, type TerminalSettings } from "../settings.ts";
@@ -661,9 +661,9 @@ export class Screen implements Front {
       );
     const { spent, context } = view;
     const elapsedMs = view.elapsedMs(Date.now());
-    const isLocal = desk.place?.isLocal ?? false;
+    const hasPrice = hasPriceIn(desk);
     return budgetLine(
-      { spent, caps: desk.caps, elapsedMs, isLocal, context, againMs: desk.again?.leftMs ?? null },
+      { spent, caps: desk.caps, elapsedMs, hasPrice, context, againMs: desk.again?.leftMs ?? null },
       theme,
       this.#own.line,
     );

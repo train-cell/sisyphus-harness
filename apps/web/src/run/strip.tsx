@@ -10,10 +10,11 @@ import { oneLine } from "../ui/text.ts";
 import { useWords, type Words } from "../words/index.ts";
 import { Conversation } from "./conversation.tsx";
 import type { Followed } from "./data.ts";
+import { leftOf } from "./left.ts";
 import { endOf, endOfState } from "./proof.ts";
 import { questionsOf } from "./question.tsx";
 import { nowOf, reasonOf } from "./states.ts";
-import type { Doing, Timeline } from "./timeline.ts";
+import type { Doing } from "./timeline.ts";
 
 /** The part of the window that the bar may take. */
 const MOST_OF_WINDOW = 0.35;
@@ -159,34 +160,6 @@ export function doingText(doing: Doing, words: Words, format: Format): string {
   const far =
     of === null ? words.activity.soFar(done) : format.percent(Math.floor(100 * share) / 100);
   return [call, far, ...(text === "" ? [] : [oneLine(text, 160)])].join(" · ");
-}
-
-/** What is left of the limits. A model of this computer has no price, so no money can run out. */
-export function leftOf(
-  run: Run,
-  { spent, model }: Pick<Timeline, "spent" | "model">,
-  now: number,
-  words: Words,
-  format: Format,
-): string {
-  const { max_turns, max_tokens, max_wall_ms, max_cost_usd } = run.contract.caps;
-  const { strip } = words;
-  const about = spent.isCounted ? "" : `${strip.about} `;
-  const parts = [
-    ...(max_turns === undefined ? [] : [strip.turns(Math.max(0, max_turns - spent.turns))]),
-    ...(max_tokens === undefined
-      ? []
-      : [`${about}${strip.tokens(format.short(Math.max(0, max_tokens - spent.tokens)))}`]),
-    ...(max_cost_usd === undefined
-      ? []
-      : model.isLocal
-        ? [words.agents.noPrice]
-        : [`${about}${format.money(Math.max(0, max_cost_usd - spent.cost))}`]),
-    ...(max_wall_ms === undefined
-      ? []
-      : [format.duration(Math.max(0, Date.parse(run.created_at) + max_wall_ms - now))]),
-  ];
-  return parts.join(" · ") || strip.noLimit;
 }
 
 interface StopProps {

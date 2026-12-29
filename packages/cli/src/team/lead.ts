@@ -227,6 +227,7 @@ function setupOf(
   const said: Setup = {
     ...{ model: model.name, model_version: model.facts.version },
     ...{ model_quantization: model.facts.quantization, planner, is_local: model.isLocal },
+    has_price: model.info.price !== null,
     ...(reviewer === undefined ? {} : { reviewer }),
     // The word of the person, for whoever goes on with this task. What each agent made of it stands in the record of that one.
     ...(effort === undefined ? {} : { effort }),
