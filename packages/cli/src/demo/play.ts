@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { BRAND, type ContractTypes } from "@harness/protocol";
 import { expectedFiles, loadCassette } from "@harness/testkit";
+import { visible } from "@harness/tools/text";
 import { NotAvailable } from "../errors.ts";
 import { EXIT } from "../exit.ts";
 import { Judge } from "./judge.ts";
@@ -56,6 +57,10 @@ export async function playDemo(options: DemoOptions): Promise<DemoReport> {
   };
 }
 
+/** The screen of the played person without the signs that move a cursor: whoever reads it may have sent it into a file. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: these signs are what is taken out
+const readOf = (screen: string): string => visible(screen.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, ""));
+
 async function playOne(name: Candidate["name"], options: DemoOptions): Promise<Played> {
   const { binary, interrupted, tell, data = DATA } = options;
   const cassette = loadCassette(`${data}/terminal/${name}.json`);
@@ -65,7 +70,7 @@ async function playOne(name: Candidate["name"], options: DemoOptions): Promise<P
     const say = async (words: string[], where: string, around?: Around): Promise<Said> => {
       tell?.(`\n${where} $ ${BRAND.command} ${words.map(quoted).join(" ")}\n`);
       const said = await scene.play(words, around);
-      tell?.(said.screen);
+      tell?.(readOf(said.screen));
       interrupted.throwIfAborted();
       return said;
     };

@@ -8,7 +8,7 @@ import { once } from "node:events";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
-import { ensureKernel, KernelClient } from "@harness/protocol";
+import { BRAND, ensureKernel, KernelClient, KernelError } from "@harness/protocol";
 import {
   type Cassette,
   createSyntheticWorld,
@@ -18,6 +18,7 @@ import {
   type SyntheticWorld,
   startReplayServer,
 } from "@harness/testkit";
+import { NotAvailable } from "../errors.ts";
 import { actsOf, keepAnswer } from "../work/folders.ts";
 import { projectAt } from "../work/project.ts";
 import { type Around, cli, type Said } from "./stage.ts";
@@ -109,6 +110,10 @@ export async function openScene(
     return { env, startsItsTests, world, server, system: kernel.system, guard, play, close };
   } catch (error) {
     await close();
+    if (error instanceof KernelError && error.code === "ERR_SOCKET_PATH")
+      throw new NotAvailable(
+        `the demo works in the temporary folder, and the name of that is too long here. Give it a short one: TMPDIR=/tmp ${BRAND.command} demo`,
+      );
     throw error;
   }
 }

@@ -244,6 +244,35 @@ describe("the demo for a person", () => {
       expect(readFileSync(join(ROOT, page), "utf8"), page).toContain(`\n${KERNEL_BUILD}`);
   });
 
+  it("says what to do when the temporary folder has too long a name", async () => {
+    const before = process.env.TMPDIR;
+    const long = join(folder, "a".repeat(90));
+    mkdirSync(long);
+    process.env.TMPDIR = long;
+    try {
+      const done = await cli(["demo"], {
+        env: { HOME: join(folder, "home"), PATH: process.env.PATH, HARNESS_KERNEL_BIN: KERNEL },
+      });
+      expect([done.exit, done.err]).toEqual([6, expect.stringContaining("TMPDIR=/tmp")]);
+      expect(readdirSync(long)).toEqual([]);
+    } finally {
+      if (before === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = before;
+    }
+  });
+
+  it("writes no sign that moves a cursor, because it can go into a file", {
+    timeout: LONG,
+  }, async () => {
+    const done = await cli(["demo"], {
+      env: { HOME: join(folder, "home"), PATH: process.env.PATH, HARNESS_KERNEL_BIN: KERNEL },
+    });
+    expect(done.exit, done.err).toBe(0);
+    expect(done.err).toContain("Which one? (1 to 2) 2\n");
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: these signs are what may not be there
+    expect(done.err + done.out).not.toMatch(/[\u001b\r]/);
+  });
+
   it("is stopped with Ctrl-C, and nothing stays: no folder and no kernel", {
     timeout: LONG,
   }, async () => {
