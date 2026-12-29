@@ -30,6 +30,9 @@ pub const BEST_ERROR: f64 = 0.02;
 /// The newest pairs have to fit too. Above this error somebody has to look (plan H6).
 pub const NEWEST: usize = 40;
 pub const DRIFT: f64 = 0.03;
+/// Behind so many of the newest pairs the correction of before is looked for. Nobody knows how many of them another tokenizer has made: when
+/// too few are taken away they spoil the rest, and when too many are, the rest is too small to say anything.
+const BEHIND: [usize; 5] = [80, 40, 20, 10, 5];
 
 /// A kind with a smaller share of the text than this keeps the plain guess.
 const RARE: f64 = 0.01;
@@ -165,17 +168,18 @@ pub fn learn(pairs: &[Pair]) -> Learned {
         size /= 2;
     }
     let mut found = first.unwrap_or_else(|| with(Judged::default(), Some(Why::TooFew)));
-    // Without the newest pairs there would be a correction, and they do not fit it: that has a name of its own.
+    // Without some of the newest pairs there would be a correction, and the newest do not fit it: that has a name of its own.
+    let had_another = |behind: usize| {
+        let older = judge(&counted[..counted.len().saturating_sub(behind)]);
+        let before = older.correction;
+        before.is_some_and(|correction| still_fits(&correction, newest, &[]).is_err())
+    };
     if matches!(
         found.why,
         Some(Why::Disagree | Why::NotBetter | Why::AboveBound)
-    ) {
-        let older = judge(&counted[..counted.len() - newest.len()]);
-        if let Some(correction) = older.correction
-            && still_fits(&correction, newest, &[]).is_err()
-        {
-            found.why = Some(Why::Drifted);
-        }
+    ) && BEHIND.into_iter().any(had_another)
+    {
+        found.why = Some(Why::Drifted);
     }
     found
 }

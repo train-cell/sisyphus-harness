@@ -442,6 +442,103 @@ fn another_tokenizer_behind_the_same_name_ends_the_correction_at_once_and_a_new_
     panic!("no correction came back; it ended after {ended:?} pairs");
 }
 
+/// As the program asks: a conversation of nine requests a day, in which the rules and the tools are most of a short one, and every other day
+/// is a long one.
+fn as_the_program_asks(provider: &Provider, days: std::ops::Range<usize>, from: i64) -> Vec<Pair> {
+    let rules = [Kind::English, Kind::Json, Kind::Code]
+        .map(|kind| texts(kind, Part::Always).join("\n\n"))
+        .join("\n\n");
+    let rules: String = rules.chars().take(24_000).collect();
+    let pools = [
+        Kind::Code,
+        Kind::Greek,
+        Kind::Json,
+        Kind::English,
+        Kind::Code,
+    ]
+    .map(|kind| texts(kind, Part::Seen));
+    let mut pairs = Vec::new();
+    for day in days {
+        let mut session = Session::new(provider);
+        session.add(provider, "system", &rules);
+        session.add(provider, "user", "Διάβασε τα αρχεία");
+        let begin = from + day as i64 * DAY;
+        pairs.push(session.pair(begin));
+        for (read, minute) in (0..8).zip(1_i64..) {
+            let said: Vec<&str> = (day..day + if day % 2 == 0 { 3 } else { 1 })
+                .flat_map(|run| [0, 1].map(|more| (run, run * 8 + read * 2 + more)))
+                .map(|(run, at)| {
+                    let pool = &pools[(read + run) % pools.len()];
+                    pool[at % pool.len()]
+                })
+                .collect();
+            session.add(provider, "assistant", &format!("{day}-{read}.txt"));
+            session.add(provider, "tool", &said.join("\n\n"));
+            pairs.push(session.pair(begin + minute * 60_000));
+        }
+    }
+    pairs
+}
+
+/// A line that stands in every request adds the same numbers to each of them.
+fn with_line(pairs: &[Pair], provider: &Provider, line: &str) -> Vec<Pair> {
+    let (more, real) = (weigh(line, None), provider.tokens(line));
+    let add = |one: &Pair| Pair {
+        guesses: std::array::from_fn(|kind| one.guesses[kind] + more.guesses()[kind]),
+        bound: one.bound + more.bound(),
+        reported: one.reported.map(|reported| reported + real),
+        ..*one
+    };
+    pairs.iter().map(add).collect()
+}
+
+/// Which pairs judge hangs on the digest of their numbers, so on each letter that a request has, such as the commit of the project. The
+/// reason may not hang on it: a person who reads that the numbers contradict each other looks for a fault of the provider.
+#[test]
+fn another_tokenizer_has_its_name_however_the_pairs_are_divided() {
+    let (before, after) = (Provider::of_today(), Provider::of_yesterday());
+    let mut dice = Dice(11);
+    let lines: Vec<String> = (0..200)
+        .map(|_| {
+            let commit = dice.next() >> 16;
+            format!("Git: branch main, at {commit:012x}, nothing changed")
+        })
+        .collect();
+    let newer = as_the_program_asks(&after, 3..8, 200 * DAY);
+    let mut others = Vec::new();
+    let few: &[usize] = &[1, 4, 9, 18, 36];
+    // The last one is just before the pairs of the new tokenizer are enough for a correction of their own.
+    for (days, news) in [(8, few), (9, few), (11, few), (15, &[45])] {
+        let older = as_the_program_asks(&before, 40..40 + days, 0);
+        let older = lines.iter().map(|line| with_line(&older, &before, line));
+        let older: Vec<Vec<Pair>> = older.collect();
+        for pairs in &older {
+            assert!(learn(pairs).correction.is_some());
+            // A provider that counts every tenth request in another way is no other tokenizer, however they are divided.
+            let mut pairs = pairs.clone();
+            for one in pairs.iter_mut().skip(3).step_by(10) {
+                one.reported = one.reported.map(|real| real * 7 / 8);
+            }
+            let found = learn(&pairs);
+            assert!(found.correction.is_none() && found.why != Some(Why::Drifted));
+        }
+        for &new in news {
+            let mut said = std::collections::BTreeMap::new();
+            for (line, older) in lines.iter().zip(&older) {
+                let found =
+                    learn(&[older.clone(), with_line(&newer[..new], &after, line)].concat());
+                // The plain guess counts in each of them, whatever the reason is called.
+                assert_eq!(found.correction, None, "{line}");
+                *said.entry(found.why.map_or("none", Why::name)).or_insert(0) += 1;
+            }
+            let of_before = older[0].len();
+            eprintln!("{of_before} pairs of before and {new} of another tokenizer: {said:?}");
+            others.extend((said.keys().ne([&"drifted"])).then_some((of_before, new, said)));
+        }
+    }
+    assert!(others.is_empty(), "{others:?}");
+}
+
 #[test]
 fn a_request_that_was_refused_as_too_long_ends_a_correction_that_let_it_through() {
     let mut pairs = everyday(&Provider::of_today(), 7);
