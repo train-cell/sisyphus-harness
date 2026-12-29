@@ -118,7 +118,7 @@ The worst of these is the one about WhatsApp. The answers were tested with the f
 Whoever made this second look had written some of these parts before: the questions about a file on the page, on the phone and in another terminal, several keys of one provider
 with their page, and the repairs of the last column. Another reader, who had written none of them, has since read each of these commits beside its row and its tests. They do what the plan and
 the rows say, and no key and no word of a stranger gets where it should not. Six small things that were found so are repaired · `a3113aac6`. So is a seventh: `evolve go-on`
-let the harness try changes again and asked nothing, also where no person sat. It wants a yes or `--yes` now, as its neighbours do.
+let the harness try changes again and asked nothing, also where no person sat. It wants a yes or `--yes` now, as its neighbours do · `8ca1aaf94`.
 
 ## Found by hand the same day
 
