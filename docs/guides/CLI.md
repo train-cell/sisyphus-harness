@@ -1681,6 +1681,9 @@ sisyphus sandbox
 `tools` can be read, `path` is where programs are found. Folders with keys, the folder of this program and other projects stay closed,
 whatever is written here.
 
+Git works there with the settings of the project alone. It does not read yours or those of the system, so an alias, a filter or a program for
+passwords that you have set up for yourself does nothing in a run.
+
 ### What a project brings along
 
 `AGENTS.md`, `CLAUDE.md`, skills (`SKILL.md`), commands and MCP servers of the project are read in place. `sisyphus import` shows them.
