@@ -12,10 +12,6 @@ use std::time::{Duration, Instant};
 
 pub const WAIT: Duration = Duration::from_secs(60);
 
-/// Node writes its compiled code into the home when the first program there ends, about 10 MB in many files. Each test has a new home, so
-/// beside the other tests that end took longer than the shell waits for its server. The words are those of Node.
-pub const KEEPS_NO_CODE: &str = "NODE_DISABLE_COMPILE_CACHE";
-
 pub fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../..")
@@ -80,7 +76,6 @@ pub fn launch_in(home: &Path, project: &Path) -> Launch {
     let mut launch = Launch::web(&node(), project, home);
     let program = repo_root().join("packages/cli/src/bin.ts");
     launch.args.insert(0, program.into_os_string());
-    launch.env.push((KEEPS_NO_CODE.into(), "1".into()));
     launch
 }
 
