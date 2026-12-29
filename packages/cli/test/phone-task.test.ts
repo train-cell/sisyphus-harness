@@ -196,6 +196,19 @@ describe("a task from the phone", () => {
     expect(reply().startsWith(REPLY_PREFIX)).toBe(true);
   });
 
+  it("a task that changes no file gets its answer, and neither a branch without a change nor a check that no program could run", async () => {
+    await shop.scene([says(text("Ένα αρχείο με λέξεις."))]);
+    await start(["harness"]);
+    channel.push(from("τι έχει εδώ μέσα;"));
+    await expect.poll(() => reply()).toContain("Ένα αρχείο με λέξεις.");
+    expect(reply()).toMatch(
+      new RegExp(
+        `^${REPLY_PREFIX}${say("task_done_same", "el")}\nΈνα αρχείο με λέξεις\\.\nΔες το εδώ, σε αυτόν τον υπολογιστή: ${BRAND.command} review \\S+$`,
+        "u",
+      ),
+    );
+  });
+
   it("a question is answered although the tests of the project were red before, and a change is not", async () => {
     const answer = says(text("Ένα μικρό project."));
     await shop.scene([answer, writes("b.txt", "δύο\n"), says(text("Έγινε."))]);

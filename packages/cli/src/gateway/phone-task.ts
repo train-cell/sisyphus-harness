@@ -132,8 +132,15 @@ async function finishedRun(
   if (end === undefined && options.closing.aborted)
     throw new Error(`the following of the run ${run_id} stopped with the channel; the run goes on`);
   if (end === undefined) throw new Error(`the run ${run_id} ended without a result`);
-  const receipt = end.receipt;
-  const outcomes = (receipt?.checks ?? []).map((check) => check.outcome);
+  // What only a person can judge has no program that could run it, so it is no check that "did not run".
+  const persons = new Set(
+    end.contract.acceptance_checks.flatMap(({ check_id, kind }) =>
+      kind === "person" ? [check_id] : [],
+    ),
+  );
+  const outcomes = (end.receipt?.checks ?? []).flatMap(({ check_id, outcome }) =>
+    persons.has(check_id) ? [] : [outcome],
+  );
   const count = (...names: string[]): number =>
     outcomes.filter((outcome) => names.includes(outcome)).length;
   const copy = copyNameOf(root, run_id);
