@@ -15,8 +15,13 @@ are the real ones. The mistakes and the changes stand in `evals/experiments/core
 
 About the runs of 2026-12-28 and 2026-12-29: the computer had other work at the same time. A folder
 stood in for its sensors and said that it was quiet, so no story waited for its turn, and how long
-one took says nothing. B1 to B4 had the judge of their day. Afterwards its later draws have become
-stricter (f119dd72e) and it asks a second time with more patience (c00aada6d).
+one took says nothing.
+
+B1, B2 and B4 had the judge of their day, and B3 is refused before it. Since then a test of a
+refusal that noticed none of its mistakes is asked about others (98ca7bbec, f119dd72e), and an old
+test that failed gets more time when it is asked again (c00aada6d). In these runs each such test had
+noticed a mistake and no old test was lost, so by its rules neither changes an end. The judge draws
+its mistakes anew each time, so a second run need not try the same ones.
 
 ## In short
 
