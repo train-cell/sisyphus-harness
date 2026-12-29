@@ -34,6 +34,8 @@ const EN = {
   toDecide: "To read one and decide:",
   unread: (n: number) => `! ${count(n, "file")} could not be read:`,
   nothing: (words: string) => `No note that a run may find has the words "${words}".`,
+  disagrees: (others: string) => `! it says something else than ${others}, and both count`,
+  settle: `Only one of them can be right: ${run} memory forget NOTE takes the wrong one away, or write "replaces: NOTE" into the header of the right one and confirm it.`,
   names: {
     id: "name",
     file: "file",
@@ -85,6 +87,8 @@ const EL: typeof EN = {
   unread: (n) => `! ${n === 1 ? "1 αρχείο δεν διαβάστηκε" : `${n} αρχεία δεν διαβάστηκαν`}:`,
   nothing: (words) =>
     `Καμία σημείωση που μπορεί να βρει μια εργασία δεν έχει τις λέξεις «${words}».`,
+  disagrees: (others) => `! λέει κάτι άλλο από: ${others}, και ισχύουν και οι δύο`,
+  settle: `Μόνο μία μπορεί να είναι σωστή: με ${run} memory forget NOTE φεύγει η λάθος, ή γράψε «replaces: NOTE» στην κεφαλή της σωστής και επιβεβαίωσέ την.`,
   names: {
     id: "όνομα",
     file: "αρχείο",
@@ -203,10 +207,15 @@ export const hitsText = (
 ): string =>
   hits.length === 0
     ? words.nothing(oneLine(asked, 200))
-    : hits
-        .map(({ note_id, title, passage }) =>
-          [fit(`${note_id}  ${title}`, look.width), `    ${fit(passage, look.width - 4)}`].join(
-            "\n",
-          ),
-        )
-        .join("\n");
+    : [
+        ...hits.flatMap(({ note_id, title, passage, disagrees_with: others }) => [
+          fit(`${note_id}  ${title}`, look.width),
+          `    ${fit(passage, look.width - 4)}`,
+          ...(others.length === 0
+            ? []
+            : [look.warn(`    ${fit(words.disagrees(others.join(", ")), look.width - 4)}`)]),
+        ]),
+        ...(hits.some((hit) => hit.disagrees_with.length > 0)
+          ? [wrapped(words.settle, look.width)]
+          : []),
+      ].join("\n");

@@ -62,6 +62,8 @@ export interface NoteHit {
   readonly title: string;
   readonly rel_path: string;
   readonly passage: string;
+  /** Other notes that count too and say something else about the same subject, as the ledger knows it from their headers. */
+  readonly disagrees_with: readonly string[];
 }
 
 type System = Pick<KernelClient, "call">;
@@ -179,6 +181,7 @@ export async function findNotes(
     title: String(hit.title ?? ""),
     rel_path: String(hit.rel_path),
     passage: String(hit.passage ?? ""),
+    disagrees_with: Array.isArray(hit.conflicts_with) ? hit.conflicts_with.map(String) : [],
   }));
 }
 

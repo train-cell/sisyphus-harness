@@ -101,7 +101,8 @@ A vault has at most 20,000 Markdown files ([source](../../python/harness_memory/
 
 Every hit names its project, its date, the passage, and why it is where it is. An answer says which step it
 ended with and what was not possible: without a model it says that only words were searched. Hits that contradict
-each other are named together, and none is chosen for you. A score comes from the text of the hit alone, so it tells nothing about
+each other are named together, and none is chosen for you. `memory find` says it below each of them, too, and how to settle it. Only the headers
+tell that: two notes that say the opposite and do not have the same `about` are not known as such. A score comes from the text of the hit alone, so it tells nothing about
 other projects or about notes that are hidden.
 
 A vector never decides what may be seen: every hit is asked of the kernel first, with all rules above.
