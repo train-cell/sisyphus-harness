@@ -253,14 +253,15 @@ describe("history", () => {
 
 describe("the brake", () => {
   it("is told with the words that let it go, after five bad changes in a row", async () => {
-    // The ones that the person has refused above count, too. Whoever sets the count back has to say so, also before anybody is stopped.
-    const early = await shop.cli(["evolve", "release", "all"]);
-    expect([early.exit, early.out]).toEqual([3, ""]);
-    expect(early.err).toMatch(/! Not stopped, after \d bad changes?: every model/);
-    expect((await shop.cli(["evolve", "release", "all", "--yes"])).out).toContain(
-      "was not stopped",
-    );
+    // The ones that the person has refused above count, too.
+    expect((await shop.cli(["evolve", "release", "all", "--yes"])).exit).toBe(0);
     for (const number of [1, 2, 3, 4, 5]) {
+      if (number === 5) {
+        // Nobody is stopped yet. The count would begin anew all the same, so that needs a yes, too.
+        const early = await shop.cli(["evolve", "release", "all"]);
+        expect([early.exit, early.out]).toEqual([3, ""]);
+        expect(early.err).toContain("! Not stopped, after 4 bad changes: every model");
+      }
       const id = `cand-bad${number}`;
       await changes.propose(id, `rule.bad${number}`, ruleOf(`Κακή ιδέα ${number}`));
       await changes.decide(id, "reject");

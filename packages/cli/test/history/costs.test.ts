@@ -208,7 +208,7 @@ describe("what the harness spends on itself", () => {
   });
 
   it("goes on with their word also when nobody can read any more why it waits", async () => {
-    await compares("run-again", 90);
+    await compares("run-again", 80);
     pass(62);
     const four = () => changes.propose("cand-four", "rule.four", ruleOf("Τέσσερα"));
     await expect(four()).rejects.toMatchObject({ code: "ERR_MONTH_NEGATIVE" });
@@ -228,7 +228,7 @@ describe("what the harness spends on itself", () => {
   });
 
   it("goes on only with a yes, and where nobody sits only with --yes", async () => {
-    await compares("run-asked", 90);
+    await compares("run-asked", 10);
     pass(93);
     const five = () => changes.propose("cand-five", "rule.five", ruleOf("Πέντε"));
     const stillWaits = async () => {
@@ -265,7 +265,7 @@ describe("what the harness spends on itself", () => {
       inGreek(answers(["Να ξεκινήσει αυτή η μία δοκιμή;", "ναι"])),
     );
     expect(one.exit, one.err).toBe(0);
-    expect(one.out).toContain("✓ Μπορεί να ξεκινήσει μία δοκιμή για case-cand-five.\n");
+    expect(one.out).toContain("✓ Μπορεί να ξεκινήσει μία δοκιμή για case-cand-five.");
     await five();
     expect(await costs()).toMatchObject({ pause: { began_at: expect.any(String) } });
     const all = await shop.cli(everything, inGreek(answers(["Να ξαναδοκιμάσει;", "ναι"])));

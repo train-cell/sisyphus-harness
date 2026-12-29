@@ -224,7 +224,7 @@ const EN = {
   paused:
     "No new trial begins by itself, because the last ones have cost more than they saved. This ends when they have paid for themselves.",
   letItTry: `let it try again: ${run} evolve go-on`,
-  goesOn:
+  trialsAgain:
     "With your yes new trials begin by themselves again, within the limits of the day and the month. What was spent until now does not count any more.",
   askGoOn: "Let it try again?",
   goesOnOne: (id: string) =>
@@ -450,7 +450,7 @@ const EL: Words = {
   paused:
     "Καμία νέα δοκιμή δεν ξεκινά μόνη της, γιατί οι τελευταίες κόστισαν περισσότερο από όσο γλίτωσαν. Αυτό τελειώνει όταν βγάλουν το κόστος τους.",
   letItTry: `να ξαναδοκιμάσει: ${run} evolve go-on`,
-  goesOn:
+  trialsAgain:
     "Με το ναι σου οι νέες δοκιμές ξεκινούν πάλι μόνες τους, μέσα στα όρια της ημέρας και του μήνα. Όσα ξόδεψε ως τώρα δεν μετράνε πια.",
   askGoOn: "Να ξαναδοκιμάσει;",
   goesOnOne: (id) =>

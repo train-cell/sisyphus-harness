@@ -377,7 +377,7 @@ ${YES_HELP}`,
     }
     const [shown, question] =
       cluster_id === null
-        ? [`! ${words.paused}\n${words.goesOn}`, words.askGoOn]
+        ? [`! ${words.paused}\n${words.trialsAgain}`, words.askGoOn]
         : [words.goesOnOne(oneLine(cluster_id, 200)), words.askGoOnOne];
     await mustAgree(invocation, wrapped(shown, look.width), question, words);
     const done = await owner.call("promotion.go_on", { command_id: randomUUID(), cluster_id });
