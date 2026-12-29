@@ -746,7 +746,7 @@ with git as usual. A copy has nothing that git does not know, so also no `node_m
 **When something goes wrong.** An agent can write only in the places of its part, and the kernel holds it to that. A part whose test
 fails, or that does not fit to the others, goes to a second agent with the reason. When that does not help either, one agent does the
 rest by itself, and nothing that was accepted is lost. The checks of the task decide at the end, as always. When that last agent has
-failed too, the task has failed, also when no check sees it. Work that was not taken stays on a branch, and you read its name. A task
+failed too, the task has failed, also when no check sees it. Work that was not taken stays on a branch, and you read its name; a branch with nothing on it goes. A task
 that was cut off goes on with `resume`: what an agent has finished is not done again, and what it has begun is there for the next one.
 
 Files that git ignores are in no commit, so they do not come into the branch. You read which ones a part has made. When they lie in the
@@ -1688,7 +1688,8 @@ the run in the History shows the same numbers. `docs/guides/TRACES.md` says what
 }
 ```
 
-A model of which nobody knows the price is refused as long as one of these limits is about money. Write its price into
+A model on another computer of which nobody knows the price is refused, also when your limits speak of tokens only: without a limit of
+money nothing may cost any. Write its price into
 `config/models.json` ([source](../../packages/cli/src/models/settings.ts)), also when it is 0.
 
 Before each request the kernel holds back what it can cost at most, and gives back afterwards what was not used. Nobody can say before

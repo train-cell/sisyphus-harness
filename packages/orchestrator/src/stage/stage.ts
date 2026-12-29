@@ -135,6 +135,21 @@ export class Stage {
     }
   }
 
+  /** The branch of this try, when it has a commit that is not in the whole. Null: nothing would be lost with it, or it is not there. */
+  async workOn(card: string, attempt: number): Promise<string | null> {
+    const { branch } = this.placeFor(card, attempt);
+    const name = `refs/heads/${branch}`;
+    if ((await this.#git(["for-each-ref", name])).trim() === "") return null;
+    const own = await this.#git([
+      "rev-list",
+      "--count",
+      name,
+      "--not",
+      `refs/heads/${this.branch}`,
+    ]);
+    return own.trim() === "0" ? null : branch;
+  }
+
   /** The commit that holds everything accepted. */
   async head(): Promise<string> {
     return (
