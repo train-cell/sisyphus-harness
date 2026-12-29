@@ -11,6 +11,7 @@ import { hasPerson } from "../io.ts";
 import { readModels } from "../models/settings.ts";
 import type { GoalAround } from "../review/goal.ts";
 import { askedText, choiceOf } from "../show/asked.ts";
+import { filesText, hasMore } from "../show/asked-files.ts";
 import { EventLines } from "../show/events.ts";
 import { rowsText } from "../show/question.ts";
 import { receiptText } from "../show/receipt.ts";
@@ -343,15 +344,26 @@ export function sittingIn(surface: Surface, lines: Pick<Lines, "endText">): Sitt
   return surface.stage?.sitting ?? (hasPerson(surface.io) ? sittingAt(surface, lines) : null);
 }
 
+const allLines = {
+  en: "l shows every line, and then you are asked again",
+  el: "το l δείχνει όλες τις γραμμές, και μετά ρωτάει ξανά",
+} as const;
+
 /** One question after the other at this terminal. Between them the keyboard belongs to the terminal, so Ctrl-C stops the run. */
 function sittingAt({ io, output, look }: Surface, lines: Pick<Lines, "endText">): Sitting {
   const words = alwaysWordsOf(look.language);
   return {
-    async ask(text, signal, { always }) {
+    async ask(text, signal, { always, files }) {
       const person = new Person(io);
       try {
         lines.endText();
         output.note(text);
+        while (files !== null && hasMore(files)) {
+          output.note(look.quiet(allLines[look.language ?? "en"]));
+          const said = await person.yesOrAll("Allow this once?", signal);
+          if (said !== "all") return said;
+          output.note(filesText(files, look));
+        }
         if (always === undefined) return await person.yesToThis("Allow this once?", signal);
         output.note(rowsText([[words.always, words.offer(always)]], look));
         return await person.yesOrAlways("Allow this once?", signal);

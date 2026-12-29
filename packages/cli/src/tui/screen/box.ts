@@ -90,8 +90,8 @@ export class QuestionBox implements Component {
   }
 
   #fileLines(theme: Theme): string[] {
-    const { change, text } = this.#options.shown;
-    if (change !== null) return changesLines([change], theme, () => true);
+    const { change, others = [], text } = this.#options.shown;
+    if (change !== null) return changesLines([change, ...others], theme, () => true);
     if (text === null) return [];
     return text.split("\n").flatMap((line) => broken(line, theme.width));
   }

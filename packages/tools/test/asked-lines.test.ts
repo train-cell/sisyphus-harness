@@ -1,5 +1,5 @@
 /** What a surface shows of a question about files: the lines of the kernel, without keys, and a word when something is not there (D240). */
-import type { KernelClient } from "@harness/protocol";
+import { type KernelClient, KernelError } from "@harness/protocol";
 import { expect, it } from "vitest";
 import { type AskedLine, filesAsked, isWhole } from "../src/run/asked-lines.ts";
 import { keyOf } from "./support/made-up-key.ts";
@@ -52,6 +52,25 @@ it("takes out what has the form of a key, and says that these lines are not whol
   expect([seen[0], seen.at(-2), seen.at(-1)]).toEqual(["before", "token = [key removed]", "after"]);
   for (const one of key) expect(seen.join("\n")).not.toContain(one);
   expect(found?.partial).toBe(key.length + 1);
+});
+
+it("says how many lines there are when the store does not give them, and no more", async () => {
+  // stands in: a kernel that has no such content any more.
+  const refuses = (outcome: "answered" | "unknown_outcome") =>
+    ({
+      call: async () => {
+        throw new KernelError({ code: "ERR_NOT_FOUND", message: "no such blob", outcome });
+      },
+    }) as unknown as Pick<KernelClient, "call">;
+  const asked = about([file("a.md", { added: 3, removed: 2 }), file("b.md", { added: 0 })]);
+  const files = (await filesAsked(refuses("answered"), asked)) ?? [];
+  expect(files.map(({ missing, lines }) => [missing, lines])).toEqual([
+    [5, []],
+    [1, []],
+  ]);
+  expect(isWhole(files)).toBe(false);
+  // Whoever does not know what the kernel has says nothing about it.
+  await expect(filesAsked(refuses("unknown_outcome"), asked)).rejects.toThrow("no such blob");
 });
 
 it("is whole only when every line of every file is there", async () => {

@@ -13,9 +13,16 @@ import {
   type KernelClient,
 } from "@harness/protocol";
 import type { NewEvent, RunGrant } from "@harness/runtime";
-import type { Answer, AskedWords, Question } from "@harness/tools";
+import {
+  type Answer,
+  type AskedWords,
+  type FileAsked,
+  filesAsked,
+  type Question,
+} from "@harness/tools";
 import { visible } from "@harness/tools/text";
 import { messageOf } from "../cause.ts";
+import { FIRST_LINES, filesText } from "../show/asked-files.ts";
 import { NOT_ALLOWED } from "../show/events.ts";
 import { type Look, wrapped } from "../show/look.ts";
 import { questionText } from "../show/question.ts";
@@ -23,6 +30,7 @@ import { everySign } from "../show/signs.ts";
 import { type Draft, kindOf, kindText } from "./always.ts";
 import { alwaysWordsOf } from "./always-words.ts";
 import { decisionOn } from "./decision.ts";
+import { filesHere, withoutPrivate } from "./files-here.ts";
 
 export type Reply = boolean | "always" | null;
 
@@ -61,6 +69,8 @@ export const mayAllow = (sitting: Sitting | null): sitting is Sitting =>
 export interface Asked {
   readonly question: Question;
   readonly kept: ApprovalQuestion | null;
+  /** The files that would change, with every line, or null when it is about something else. */
+  readonly files: readonly FileAsked[] | null;
   /** The kind of command that the person can allow for good, in words. Without it there is only a yes for this one time. */
   readonly always?: string;
 }
@@ -145,7 +155,9 @@ export class RunApprover implements PersonApprover {
     this.#word.waiting += 1;
     const asked = this.#last.then(() => {
       signal.throwIfAborted();
-      return question.inKernel ? this.#inKernel(question, signal) : this.#here(question, signal);
+      const isKept =
+        question.inKernel || (question.files !== undefined && question.request !== null);
+      return isKept ? this.#inKernel(question, signal) : this.#here(question, signal);
     });
     const mine = asked.finally(() => {
       this.#word.waiting -= 1;
@@ -154,7 +166,7 @@ export class RunApprover implements PersonApprover {
     return mine;
   }
 
-  /** A question that lives only here, for example about a change of a file. `nobody`: it is refused because nobody can answer it. */
+  /** A question that lives only here, for example about an address, or one of a hook. `nobody`: it is refused because nobody can answer it. */
   async #here(question: Question, signal: AbortSignal, nobody = false): Promise<Answer> {
     const { sitting, tell } = this.#options;
     await tell({
@@ -164,9 +176,17 @@ export class RunApprover implements PersonApprover {
         ...(nobody ? { nobody_here: true } : {}),
       },
     });
-    const yes = mayAllow(sitting)
-      ? await sitting.ask(this.#textOf(question), signal, { question, kept: null })
-      : null;
+    if (!mayAllow(sitting)) return this.#answer(null, undefined, signal);
+    const { files: told, contract } = question;
+    const files =
+      told?.change === undefined
+        ? null
+        : await filesHere(contract.project.root, told.paths, told.change);
+    const text = [
+      this.#textOf(question),
+      ...(files === null ? [] : [filesText(files, this.#options.look, FIRST_LINES)]),
+    ].join("\n");
+    const yes = await sitting.ask(text, signal, { question, kept: null, files });
     return this.#answer(yes === true || (yes === false ? false : null), undefined, signal);
   }
 
@@ -185,14 +205,15 @@ export class RunApprover implements PersonApprover {
     const { approval, short_code } = asked;
     const { approval_id } = approval;
     if (approval.status === "approved") return { yes: true, approvalId: approval_id };
+    const files = await filesAsked(this.#options.system, approval);
     await tell({
       type: "approval_needed",
       payload: { approval_id, short_code, summary: approval.summary, reason: question.reason },
     });
     if (!isProven) {
       note(look.warn(`? it waits for you: ${BRAND.command} approve ${short_code}`));
-      // Whoever shows it to somebody shows all of it.
-      if (sitting === null) note(questionText(asked, look));
+      // `approve` shows every line of a change before it asks.
+      if (sitting === null) note(questionText(asked, look, files, FIRST_LINES));
     }
     const over = new AbortController();
     const either = AbortSignal.any([signal, over.signal]);
@@ -201,7 +222,7 @@ export class RunApprover implements PersonApprover {
       // Where nobody can say yes, the time that the person has given for it runs from the beginning.
       const others = isProven ? [elsewhere] : [elsewhere, this.#late(either)];
       if (sitting === null) return this.#answer(await Promise.race(others), approval_id, signal);
-      const here = this.#hear(sitting, question, asked, either).then(async (yes) => {
+      const here = this.#hear(sitting, question, asked, files, either).then(async (yes) => {
         // Somebody who leaves without an answer leaves the question to the others, as if nobody had been here.
         if (yes === null || (yes && !isProven))
           return Promise.race([elsewhere, this.#late(either)]);
@@ -225,14 +246,17 @@ export class RunApprover implements PersonApprover {
     sitting: Sitting,
     question: Question,
     kept: ApprovalQuestion,
+    files: readonly FileAsked[] | null,
     signal: AbortSignal,
   ): Promise<boolean | null> {
     const { look, note } = this.#options;
     const words = alwaysWordsOf(look.language);
     const shell = this.#shellOf(question);
     for (let kind = shell === null ? null : kindOf(shell); ; ) {
-      const about = { question, kept, ...(kind === null ? {} : { always: kindText(kind) }) };
-      const said = await sitting.ask(questionText(kept, look), signal, about);
+      const about = { question, kept, files, ...(kind === null ? {} : { always: kindText(kind) }) };
+      // An editor cannot ask for the rest, so it gets every line at once.
+      const most = sitting.through === undefined ? FIRST_LINES : Infinity;
+      const said = await sitting.ask(questionText(kept, look, files, most), signal, about);
       if (said !== "always") return said;
       const { always: desk } = this.#options;
       if (desk === undefined || shell === null || kind === null) continue;
@@ -286,17 +310,21 @@ export class RunApprover implements PersonApprover {
   }
 
   /** The question as the kernel keeps it. When a person has said yes to exactly this and nobody has used it, that is what it gives. */
-  async #create({ request, wallMs, background }: Question): Promise<ApprovalQuestion> {
+  async #create({ request, files, wallMs, background }: Question): Promise<ApprovalQuestion> {
     const { system, run, sitting, patienceMs } = this.#options;
-    if (request === null) throw new Error("the kernel is asked about a command only");
+    if (request === null) throw new Error("the kernel is asked about a request only");
     const { run_id, lease_epoch } = run;
     const life_ms = Math.max(SHORTEST_MS, mayAllow(sitting) ? SITTING_MS : patienceMs);
+    // Only a command has a time.
+    const about = {
+      ...(wallMs === undefined ? {} : { wall_ms: wallMs }),
+      ...(background === true ? { background: true } : {}),
+    };
     return system.call("trust.approval_create", {
       run_id,
       lease_epoch,
       request,
-      ...(wallMs === undefined ? {} : { wall_ms: wallMs }),
-      ...(background === true ? { background: true } : {}),
+      ...(files === undefined ? about : changeIn(run.contract.project.root, files)),
       life_ms,
     });
   }
@@ -361,3 +389,7 @@ export class RunApprover implements PersonApprover {
     return [look.strong("? may this happen"), ...body].join("\n");
   }
 }
+
+/** The lines of a file that may hold keys stay away from every surface. */
+const changeIn = (root: string, { paths, change }: NonNullable<Question["files"]>) =>
+  change === undefined ? {} : { change: withoutPrivate(root, paths, change) };
