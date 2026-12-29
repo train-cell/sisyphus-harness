@@ -2,6 +2,7 @@
 import { writeFileSync } from "node:fs";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { cutOff } from "./support/cut-off.ts";
 import { bash, Workshop, writes } from "./support/workshop.ts";
 
 let shop: Workshop;
@@ -64,6 +65,20 @@ describe("a run without --mode", () => {
     writeFileSync(shop.inProject("mine.txt"), "δικό μου\n");
     const around = { isTerminal: true, replies: Array(8).fill(yes) };
     const ran = await shop.cli(["run", "Άλλαξε το mine.txt"], around);
+    expect(ran.exit, ran.err).toBe(1);
+    expect(ran.out).toContain("✗ tests: exit 2");
+  });
+
+  it("has failed too when its change was committed before its program was gone", async () => {
+    await project("false", writes("b.txt", "δύο\n"), bash("date -u", "c2"));
+    const runId = await cutOff(shop, "Γράψε το b.txt", async () => {
+      // It asks about its second step, so the file is written.
+      shop.git("add", "--all");
+      shop.git("commit", "--quiet", "-m", "two");
+    });
+    await shop.modelSays(Array(4).fill(says(text("Έγινε."))));
+    const around = { isTerminal: true, replies: Array(8).fill(yes) };
+    const ran = await shop.cli(["resume", runId], around);
     expect(ran.exit, ran.err).toBe(1);
     expect(ran.out).toContain("✗ tests: exit 2");
   });
