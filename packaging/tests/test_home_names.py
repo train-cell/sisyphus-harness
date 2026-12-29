@@ -10,6 +10,7 @@ import shutil
 import subprocess
 
 from contents import ROOT, manifest
+from home import PROGRAM
 
 ASKS = """
 import { STORAGE_ROWS } from "./packages/cli/src/work/storage.ts";
@@ -56,5 +57,7 @@ def test_the_removal_knows_every_folder_that_the_code_names() -> None:
             for name in says.findall(path.read_text(encoding="utf-8")):
                 named.setdefault(name, inside)
     assert {"config", "state", "evals"} <= named.keys() and len(named) > 12
-    ours = set(manifest()["home"]["names"])
+    # The installed program is no data: the place itself is removed with it.
+    ours = {*manifest()["home"]["names"], PROGRAM}
+    assert PROGRAM not in manifest()["home"]["names"]
     assert {name: path for name, path in named.items() if name not in ours} == {}
