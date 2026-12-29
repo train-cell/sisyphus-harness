@@ -1851,8 +1851,12 @@ limit, and a cancel or the end of the budget starts none of the calls that have 
 
 ### Commands in the sandbox
 
-A command of a run has no network, writes only in the project, and finds the programs of the system. Node.js, Rust or Python from
-another place have to be opened once:
+A command of a run has no network, writes only in the project, and finds the programs of the system. A yes does not change that: `npm install`,
+`git pull` or `git push` fail after it too. The question about such a command has a row `network` that says so before you answer, in the terminal, on the
+page and on the phone. A message on WhatsApp does not have it. When a command has failed and its output speaks of a missing network, the terminal and the
+model read one line about it, also after `!`. The page and the phone show only a code then, and a job in the background has no such line. What needs the
+network is for a terminal of your own, or for [another computer](BACKENDS.md). In your terminal no sandbox holds a command, so read one that a model wrote
+before you type it. Node.js, Rust or Python from another place have to be opened once:
 
 <!-- check: help it asks about folders of your computer -->
 ```bash

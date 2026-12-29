@@ -11,6 +11,7 @@ import {
   type KernelAccess,
   wholeBlob,
 } from "../kernel/access.ts";
+import { lostNetwork } from "../run/network.ts";
 import { readable } from "../run/printed.ts";
 import { firstBytes, lastBytes, wholePiece } from "../text.ts";
 import type { ActionRequest, Outcome, Tool } from "../tool.ts";
@@ -119,15 +120,14 @@ export function bashTool(
             if (through !== null) return through;
             const inFront = { ...ask, wallMs: Math.min(seconds, MAX_SECONDS) * 1_000 };
             const ended = await kernel.command(inFront, signal);
-            const outcome = await forModel(kernel, ended, outputBytes, shorten);
-            const printed = outcome.text.slice(headline(ended).length + 1);
-            if (printed !== "") says?.(`${printed}\n`);
-            return outcome;
+            const shown = await shownOf(kernel, ended, outputBytes, shorten);
+            if (shown.printed !== "") says?.(`${shown.printed}\n`);
+            return forModel(ask.request, ended, shown);
           }
           const end = await kernel.command(ask, signal);
           return reader === "script"
             ? forScript(kernel, end)
-            : forModel(kernel, end, outputBytes, shorten);
+            : forModel(ask.request, end, await shownOf(kernel, end, outputBytes, shorten));
         },
       };
     },
@@ -187,7 +187,7 @@ async function throughJob(
     outputBytes: total,
     ...(handle === null ? {} : { handle: `evidence://${handle}` }),
   };
-  return { ...verdict(ended), text: withPrinted(headline(ended), printed), facts };
+  return { ...answered(ask.request, ended, printed), facts };
 }
 
 /** The kernel runs only so many jobs at once, for all projects together. */
@@ -196,6 +196,19 @@ const isFull = (error: unknown): boolean =>
 
 const withPrinted = (head: string, printed: string): string =>
   printed === "" ? head : `${head}\n${printed}`;
+
+/** How the command ended and what it printed. When it failed and speaks of a missing network, a line below says to both that no yes gives it one. */
+function answered(
+  request: ActionRequest,
+  end: Parameters<typeof headline>[0],
+  printed: string,
+): Pick<Outcome, "ok" | "code" | "effect" | "text" | "tellsPerson"> {
+  const how = verdict(end);
+  const lost = how.ok ? null : lostNetwork(request, printed);
+  const text = withPrinted(headline(end), printed);
+  if (lost === null) return { ...how, text };
+  return { ...how, text: `${text}\n[${lost.toModel}]`, tellsPerson: lost.toPerson };
+}
 
 /** What a job has printed, whole or its beginning and its end. A short output is one piece in the store, as that of a command is. */
 async function printedBy(
@@ -274,12 +287,24 @@ export function headline(
   return `[${how}, ${(end.duration_ms / 1_000).toFixed(1)} s${left}]`;
 }
 
-async function forModel(
+/** What a command has printed, as far as there is room. */
+interface ShownOutput {
+  readonly printed: string;
+  readonly isCut: boolean;
+}
+
+const forModel = (
+  request: ActionRequest,
+  end: CommandEnd,
+  { printed, isCut }: ShownOutput,
+): Outcome => ({ ...answered(request, end, printed), facts: factsOf(end, isCut) });
+
+async function shownOf(
   kernel: KernelAccess,
   end: CommandEnd,
   outputBytes: number,
   shorten: ShortenOutput | undefined,
-): Promise<Outcome> {
+): Promise<ShownOutput> {
   const room = Math.max(1_000, outputBytes - FRAME_BYTES);
   // Both streams fit whole, or the shorter one stays whole as far as half of the room.
   const { stdout, stderr } = end;
@@ -291,10 +316,9 @@ async function forModel(
   const forOut = Math.floor(room - forErrors);
   const out = await shown(stdout, forOut);
   const errors = await shown(stderr, Math.floor(forErrors));
-  const parts = [headline(end), ...(out === "" ? [] : [out])];
-  if (errors !== "") parts.push("[stderr]", errors);
+  const parts = [...(out === "" ? [] : [out]), ...(errors === "" ? [] : ["[stderr]", errors])];
   const isCut = stdout.bytes > forOut || stderr.bytes > forErrors;
-  return { ...verdict(end), text: parts.join("\n"), facts: factsOf(end, isCut) };
+  return { printed: parts.join("\n"), isCut };
 }
 
 async function forScript(kernel: KernelAccess, end: CommandEnd): Promise<Outcome> {

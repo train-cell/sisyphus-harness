@@ -119,6 +119,7 @@ export {
 } from "./run/asked-lines.ts";
 export type { HookDecision, HookInput, ToolHooks } from "./run/hooks.ts";
 export type { InsideLimits, RunRecord } from "./run/inside.ts";
+export { FAILED_WITHOUT, lostNetwork, type NoNetwork, networkAsked } from "./run/network.ts";
 export { withoutRights, withPrepare } from "./run/pipeline.ts";
 export { plainWords } from "./run/plain-words.ts";
 export { readable } from "./run/printed.ts";

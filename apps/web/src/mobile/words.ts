@@ -94,6 +94,13 @@ export const en = {
   backToList: "Back to the list",
   kindLabel: "Kind",
   scopeLabel: "Asks for",
+  networkLabel: "Network",
+  noNetwork: {
+    none: "None, also after a yes. In a terminal of your computer nothing holds the command back, so read it first.",
+    no_server:
+      "None, also after a yes: a server on the internet cannot be reached. In a terminal of your computer nothing holds the command back, so read it first.",
+    code: "None, also after a yes.",
+  },
   expiresLabel: "Expires",
   detailsTooLong: "The details are too long to read on this phone. Decide on the computer.",
   approve: "Approve",
@@ -526,6 +533,13 @@ export const el: Words = {
   backToList: "Πίσω στη λίστα",
   kindLabel: "Είδος",
   scopeLabel: "Ζητά",
+  networkLabel: "Δίκτυο",
+  noNetwork: {
+    none: "Κανένα, ούτε μετά από ναι. Σε τερματικό του υπολογιστή σου τίποτα δεν κρατά την εντολή, γι' αυτό διάβασέ την πρώτα.",
+    no_server:
+      "Κανένα, ούτε μετά από ναι: η εντολή δεν φτάνει σε διακομιστή στο διαδίκτυο. Σε τερματικό του υπολογιστή σου τίποτα δεν την κρατά, γι' αυτό διάβασέ την πρώτα.",
+    code: "Κανένα, ούτε μετά από ναι.",
+  },
   expiresLabel: "Λήγει",
   detailsTooLong:
     "Οι λεπτομέρειες είναι πολύ μεγάλες για να διαβαστούν σε αυτό το τηλέφωνο. Απάντησε στον υπολογιστή.",
