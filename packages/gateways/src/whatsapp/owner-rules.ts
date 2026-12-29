@@ -3,6 +3,7 @@
  * read again at each start, so a change takes effect at the next start. A missing file is the safe default: no alerts for any other
  * number, and the time zone of this computer. A file that is wrong is refused by its name only, never by its content.
  */
+import { isAbsolute, normalize } from "node:path";
 import { CronError, Zone } from "@harness/cron";
 import { GatewayError } from "../core/errors.ts";
 import { canonicalId } from "./identity.ts";
@@ -15,6 +16,7 @@ const FILE = "owner.json";
 const MOST_BYTES = 64 * 1024;
 /** The most days that one alert subscription may last, whatever the owner writes. */
 const MOST_DAYS = 30;
+const MOST_PROJECTS = 50;
 
 export interface OwnerRules {
   /** Null when the owner has set up no destinations: `/subscribe` then says that alerts are not set up. */
@@ -27,12 +29,24 @@ export interface OwnerRules {
   readonly owner: string | undefined;
   /** The number of the account, when the file gives one. The paired session is read first, and the environment last. */
   readonly account: string | undefined;
+  /** The folders of the projects in which the phone may give work. Empty: the one in which the gateway works. */
+  readonly projects: readonly string[];
+  /** Whether `/screenshot` may send a picture of this program's own page to the owner's chat. False until the owner says it. */
+  readonly allowsScreenshots: boolean;
 }
 
 /** The time zone of this computer: the default of the owner's zone, and the only one that the channel reads without the owner's file. */
 export const computerZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-const KEYS = new Set(["subscriptions", "timezone", "aliases", "owner", "account"]);
+const KEYS = new Set([
+  "subscriptions",
+  "timezone",
+  "aliases",
+  "owner",
+  "account",
+  "projects",
+  "allow_screenshots",
+]);
 
 /** A key that holds one phone number, or none when it is not written. */
 function numberKeyOf(key: string, value: unknown): string | undefined {
@@ -93,6 +107,18 @@ function aliasesOf(value: unknown): ReadonlyMap<string, string> {
   return found;
 }
 
+function projectsOf(value: unknown): readonly string[] {
+  if (value === undefined) return [];
+  const isFolder = (one: unknown): one is string =>
+    typeof one === "string" && isAbsolute(one) && normalize(one) === one && !/\p{Cc}/u.test(one);
+  if (!Array.isArray(value) || value.length > MOST_PROJECTS || !value.every(isFolder))
+    throw refused(
+      `projects must be a list of at most ${MOST_PROJECTS} folders, each one whole from /`,
+    );
+  if (new Set(value).size !== value.length) throw refused("projects has a folder twice");
+  return value;
+}
+
 /** The text of the owner's file, or `{}` when there is none. A file that is not safe to read is refused, and the refusal names the file. */
 function textOf(path: string): string {
   try {
@@ -104,7 +130,25 @@ function textOf(path: string): string {
 }
 
 /** The owner's rules as the file says them now. Nothing here is cached: the next start reads the file again. */
-export function ownerRulesOf(appHome: string): OwnerRules {
+export const ownerRulesOf = (appHome: string): OwnerRules => rulesIn(objectOf(appHome));
+
+/**
+ * The owner's file as it is to be written with these lines. Every other line of it stays, and one that is `undefined` goes. A file that is not
+ * right, before or after, is refused.
+ */
+export function ownerFileWith(
+  appHome: string,
+  lines: {
+    readonly projects?: readonly string[] | undefined;
+    readonly allow_screenshots?: true | undefined;
+  },
+): { readonly file: string; readonly text: string } {
+  const next = { ...objectOf(appHome), ...lines };
+  rulesIn(JSON.parse(JSON.stringify(next)) as Record<string, unknown>);
+  return { file: inside(appHome, FILE), text: `${JSON.stringify(next, null, 2)}\n` };
+}
+
+function objectOf(appHome: string): Record<string, unknown> {
   const written = textOf(inside(appHome, FILE));
   let parsed: unknown;
   try {
@@ -114,9 +158,16 @@ export function ownerRulesOf(appHome: string): OwnerRules {
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
     throw refused("it must be one object");
+  return parsed as Record<string, unknown>;
+}
+
+function rulesIn(parsed: Record<string, unknown>): OwnerRules {
   const unknown = Object.keys(parsed).find((key) => !KEYS.has(key));
   if (unknown !== undefined) throw refused(`the key ${unknown} is not one that the owner can set`);
-  const { subscriptions, timezone, aliases, owner, account } = parsed as Record<string, unknown>;
+  const { subscriptions, timezone, aliases, owner, account, projects } = parsed;
+  const { allow_screenshots = false } = parsed;
+  if (typeof allow_screenshots !== "boolean")
+    throw refused("allow_screenshots must be true or false");
   const zone = timezone ?? computerZone();
   if (typeof zone !== "string") throw refused("timezone must be a name such as Europe/Athens");
   try {
@@ -131,5 +182,7 @@ export function ownerRulesOf(appHome: string): OwnerRules {
     subscriptions: subscriptionsOf(subscriptions),
     timezone: zone,
     aliases: aliasesOf(aliases),
+    projects: projectsOf(projects),
+    allowsScreenshots: allow_screenshots,
   };
 }

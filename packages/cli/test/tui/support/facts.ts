@@ -18,6 +18,11 @@ export const quiet: KernelFacts = {
   open: [],
   last: null,
   countingError: null,
+  plugins: 0,
+  lasting: {
+    ...{ isRunning: false, jobs: 0, on: 0, next: null },
+    channel: { isOn: false, hasPhone: null, isRunning: false },
+  },
 };
 export const facts = (more: object = {}): Facts =>
   ({

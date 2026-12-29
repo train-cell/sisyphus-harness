@@ -20,7 +20,14 @@ export const WORDS = {
     cannot_hear: "I cannot listen to voice messages yet. Please write it as text.",
     unknown_command:
       "I do not know that command. Free text is a task. Try /status to see the computer.",
-    screenshot_off: "Screenshots are off, and this build takes none.",
+    screenshot_off:
+      "Pictures of the program's page are off. You can allow them at the computer: {command}",
+    screenshot_sent: "The picture has been sent to your chat.",
+    screenshot_unsure: "I do not know whether the picture has arrived. If it has not, ask again.",
+    screenshot_failed: "I could not take or send the picture. Try /status.",
+    screenshot_no_browser:
+      "There is no browser for this on the computer. At the computer, `gateway whatsapp allow-screenshots` says how to get it.",
+    screenshot_caption: "What the harness does now. Private parts are hidden.",
     away_on: "Away mode is on until {until}.",
     away_awake: "The computer stays awake.",
     away_not_awake:
@@ -151,7 +158,9 @@ export const WORDS = {
     memory_waiting:
       "Saved. It waits for your confirmation before anyone can find it: \u201c{title}\u201d.",
     memory_refused: "This note is not kept.",
-    memory_which_project: "Which project? Write its name first, for example #harness.",
+    memory_which_project:
+      "Which project? Send it again with one of these in front, for example #name /recall …: {names}.",
+    memory_no_project: "There is no project here yet. Open one on the computer first.",
     voice_off: "Voice notes are off, so please write your message.",
     voice_long: "This voice note is too long: send a shorter one or write it.",
     voice_failed: "I could not hear this voice note, so please write it.",
@@ -191,7 +200,8 @@ export const WORDS = {
     help_status: "the computer: connections, memory, disk and waiting questions",
     help_models: "the model profiles that are set up",
     help_away: "keeps the computer awake for ten hours while you are away, or ends that",
-    help_screenshot: "off in this build",
+    help_screenshot:
+      "a picture of this program's own page, when you have allowed it at the computer",
     help_subscribe: "alerts go to a number that the owner has allowed, for some days",
     help_unsubscribe: "alerts stop",
     help_other:
@@ -209,7 +219,14 @@ export const WORDS = {
     cannot_hear: "Δεν μπορώ ακόμη να ακούσω φωνητικά μηνύματα. Γράψε μου το σε κείμενο.",
     unknown_command:
       "Δεν ξέρω αυτή την εντολή. Το ελεύθερο κείμενο είναι εργασία. Δοκίμασε /status για να δεις τον υπολογιστή.",
-    screenshot_off: "Τα στιγμιότυπα οθόνης είναι κλειστά, και αυτή η έκδοση δεν παίρνει κανένα.",
+    screenshot_off:
+      "Οι εικόνες της σελίδας του προγράμματος είναι κλειστές. Τις επιτρέπεις στον υπολογιστή: {command}",
+    screenshot_sent: "Η εικόνα στάλθηκε στη συνομιλία σου.",
+    screenshot_unsure: "Δεν ξέρω αν έφτασε η εικόνα. Αν δεν τη βλέπεις, ζήτησέ την ξανά.",
+    screenshot_failed: "Δεν μπόρεσα να βγάλω ή να στείλω την εικόνα. Δοκίμασε /status.",
+    screenshot_no_browser:
+      "Δεν υπάρχει στον υπολογιστή browser για αυτό. Εκεί, η `gateway whatsapp allow-screenshots` λέει πώς τον βάζεις.",
+    screenshot_caption: "Τι κάνει τώρα το harness. Τα ιδιωτικά μέρη είναι κρυμμένα.",
     away_on: "Η λειτουργία απουσίας είναι ανοιχτή έως {until}.",
     away_awake: "Ο υπολογιστής μένει ξύπνιος.",
     away_not_awake:
@@ -347,7 +364,9 @@ export const WORDS = {
     memory_waiting:
       "Αποθηκεύτηκε. Περιμένει την επιβεβαίωσή σου πριν μπορέσει να βρεθεί: \u201c{title}\u201d.",
     memory_refused: "Αυτή η σημείωση δεν κρατιέται.",
-    memory_which_project: "Ποιο έργο; Γράψε πρώτα το όνομά του, για παράδειγμα #harness.",
+    memory_which_project:
+      "Για ποιο έργο; Στείλε το ξανά και γράψε μπροστά ένα από αυτά, για παράδειγμα #όνομα /recall …: {names}.",
+    memory_no_project: "Δεν υπάρχει ακόμη κανένα έργο εδώ. Άνοιξε πρώτα ένα στον υπολογιστή.",
     voice_off: "Τα ηχητικά μηνύματα είναι κλειστά, γράψε το μήνυμά σου.",
     voice_long: "Αυτό το ηχητικό είναι πολύ μεγάλο: στείλε ένα μικρότερο ή γράψε το.",
     voice_failed: "Δεν μπόρεσα να ακούσω αυτό το ηχητικό, γράψε το μήνυμα.",
@@ -389,7 +408,7 @@ export const WORDS = {
     help_status: "ο υπολογιστής: συνδέσεις, μνήμη, δίσκος και εκκρεμείς ερωτήσεις",
     help_models: "τα μοντέλα που έχουν ρυθμιστεί",
     help_away: "κρατά τον υπολογιστή ξύπνιο για δέκα ώρες όσο λείπεις, ή το σταματά",
-    help_screenshot: "κλειστό σε αυτή την έκδοση",
+    help_screenshot: "εικόνα της σελίδας του προγράμματος, αν την επέτρεψες στον υπολογιστή",
     help_subscribe:
       "οι ειδοποιήσεις πάνε σε αριθμό που έχει επιτρέψει ο ιδιοκτήτης, για μερικές μέρες",
     help_unsubscribe: "οι ειδοποιήσεις σταματούν",

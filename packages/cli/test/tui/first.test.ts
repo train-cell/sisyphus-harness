@@ -107,13 +107,57 @@ describe("the four answers", () => {
 describe("the signs of life", () => {
   it("are the ones that have a source, and no others", () => {
     const rows = vitalsOf(facts());
-    expect(rows.map(({ name }) => name)).toEqual(["kernel", "ring 0", "model", "context", "parts"]);
+    expect(rows.map(({ name }) => name)).toEqual([
+      ...["kernel", "ring 0", "model", "context", "parts", "plugins", "daemon"],
+    ]);
     expect(text(rows, "kernel")).toBe("works, version 0.1.0 · no question waits");
     expect(text(rows, "ring 0")).toBe("sealed · it changes nothing of itself");
     expect(text(rows, "context")).toBe("reads 128,000 tokens at once · counts are estimates");
     expect(text(rows, "parts")).toBe("2 skills · 1 command · 1 of 2 hooks approved");
-    const all = rows.map((row) => `${row.name} ${row.text}`).join("\n");
-    for (const missing of ["cron", "channel", "plugin"]) expect(all).not.toContain(missing);
+    expect(text(rows, "plugins")).toBe("none in use · no job");
+    expect(text(rows, "daemon")).toBe("does not run · WhatsApp is off");
+    // Before the kernel has said it, nobody knows it.
+    const asking = vitalsOf(facts({ kernel: "asking" })).map(({ name }) => name);
+    expect(asking).toEqual(["kernel", "model", "context", "parts"]);
+  });
+
+  const lasting = (more: object, channel: object = {}) => ({
+    ...quiet,
+    plugins: 2,
+    lasting: { ...quiet.lasting, ...more, channel: { ...quiet.lasting.channel, ...channel } },
+  });
+  const lastingRows = (more: object, channel?: object) =>
+    vitalsOf(facts({ kernel: lasting(more, channel) }));
+
+  it("have the plugins in use, the jobs and the next one, whose name cannot act in the terminal", () => {
+    const next = { name: "Χάπια\u001b[2J", at: "2026-01-02 08:00" };
+    const rows = lastingRows({ isRunning: true, jobs: 3, on: 2, next });
+    expect(text(rows, "plugins")).toMatch(
+      /^2 in use · 3 jobs, 1 off, next: Χάπια\S*\[2J at 2026-01-02 08:00$/u,
+    );
+    expect(text(rows, "plugins")).not.toContain("\u001b");
+  });
+
+  it("warn when a job waits for a program that does not run, and when the channel brings nobody anything", () => {
+    const next = { name: "Χάπια", at: "2026-01-02 08:00" };
+    const row = (more: object, channel?: object) =>
+      lastingRows(more, channel).find(({ name }) => name === "daemon");
+    const stopped = row({ jobs: 1, on: 1, next });
+    expect(stopped).toMatchObject({ tone: "warn" });
+    expect(stopped?.text).toMatch(/^does not run, so no job begins by itself: \S+ daemon start · /);
+    expect(row({ isRunning: true, jobs: 1, on: 1, next })).toEqual({
+      ...{ name: "daemon", text: "works · WhatsApp is off" },
+    });
+    const works = row({ isRunning: true }, { isOn: true, hasPhone: true, isRunning: true });
+    expect(works).toEqual({ name: "daemon", text: "works · WhatsApp works" });
+    for (const [channel, said] of [
+      [{ hasPhone: false, isRunning: true }, "WhatsApp is on, and no phone is paired"],
+      [{ hasPhone: null, isRunning: false }, "WhatsApp is on, and its plugin is not here"],
+      [{ hasPhone: true, isRunning: false }, "WhatsApp is on, and the daemon does not keep it"],
+    ] as const)
+      expect(row({ isRunning: true }, { isOn: true, ...channel })).toEqual({
+        ...{ name: "daemon", text: `works · ${said}`, tone: "warn" },
+      });
   });
 
   it("say why Ring 0 is not sealed, and what may change", () => {
