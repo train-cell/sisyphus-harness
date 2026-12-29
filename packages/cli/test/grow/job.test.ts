@@ -7,7 +7,7 @@
  * gate, which the kernel's own function writes (`Changes.decide`) in the place of a whole trial. A small trial of an offer stands in
  * `python/tests/harness_evolve/grow/test_job_trial.py`.
  */
-import { mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { CRON_PROJECT, nextMoment, type OfferedTask, parseBlueprint, zoneOf } from "@harness/cron";
@@ -125,6 +125,19 @@ describe("a job for what the person asks for each morning", () => {
       expect(offers).toContain(words);
     const [line] = (await shop.cli(["cron", "--json"])).json() as { job: null; next: null }[];
     expect(line).toMatchObject({ job: null, next: null, problem: null });
+  });
+
+  it("stays on this computer: a bundle for somebody else does not take the words of the person along", async () => {
+    const { exit, out, err } = await shop.cli(["plugin", "bundle", "--json"]);
+    expect(exit, err).toBe(0);
+    const { parts, problems } = JSON.parse(out) as Record<"parts" | "problems", object[]>;
+    expect(parts).toEqual([]);
+    expect(problems).toEqual([{ path: part, why: expect.stringContaining("your own words") }]);
+    const to = join(shop.root, "..", "for-somebody");
+    const named = ["plugin", "bundle", part, "--to", to, "--license", "MIT"];
+    const refused = await shop.cli(named, { isTerminal: true, replies: [] });
+    expect([refused.exit, refused.err]).toEqual([2, expect.stringContaining("ERR_NOT_FOUND")]);
+    expect(existsSync(to)).toBe(false);
   });
 
   it("says the same next moments as the scheduler, also over both changes of the clock", async () => {

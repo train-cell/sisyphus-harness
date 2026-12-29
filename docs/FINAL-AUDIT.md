@@ -117,7 +117,8 @@ The worst of these is the one about WhatsApp. The answers were tested with the f
 
 Whoever made this second look had written some of these parts before: the questions about a file on the page, on the phone and in another terminal, several keys of one provider
 with their page, and the repairs of the last column. Another reader, who had written none of them, has since read each of these commits beside its row and its tests. They do what the plan and
-the rows say, and no key and no word of a stranger gets where it should not. Six small things that were found so are repaired · `a3113aac6`.
+the rows say, and no key and no word of a stranger gets where it should not. Six small things that were found so are repaired · `a3113aac6`. So is a seventh: `evolve go-on`
+let the harness try changes again and asked nothing, also where no person sat. It wants a yes or `--yes` now, as its neighbours do · `8ca1aaf94`.
 
 ## Found by hand the same day
 
@@ -142,23 +143,22 @@ played models. They took 24 and 16 rules away in a copy; a test noticed 21 and 1
 | --- | --- | --- | --- |
 | M0.5 the evaluation | A Greek task judged four times (untouched, right, wrong, with a changed test), its self-test, sealed and private tasks from a new seed, a changed frozen file | Three files of `evals/contracts` were asked of nothing in the product · `8bc49817e` | No known public benchmark is among the tasks (D372) |
 | M2.4 permissions and the automatic review | The review with yes, no, "ask" and two answers at once; `--until` with a bent test, with red tests and without git | A no of the review ended as "succeeded" with nothing done · D360 · `38342cdc8`. "Another model answers", also where it is the same one · `1274b02fa`. The second lock for words that may not leave this computer had no test · `9040dd009` | Nothing |
-| M2.6 programs of others | The list, `external on` with and without a terminal, a part for a stand-in, an answer that nobody can read | Nothing | Nothing |
+| M2.6 programs of others | The list, `external on` with and without a terminal, a part for a stand-in, an answer that nobody can read | No test noticed when the question before a start was no longer one for a person alone. Nothing could come of it, because the run of such a program has no reviewer · `a3047afb4` | Nothing |
 | M2.8 the experiments | E1 and E4 in the short form, the same folder again, changed settings, a changed number | The page of the experiments spoke of a run with a real model as if there were a command for it · `1274b02fa` | There is no such command |
 | M3.6 distillation | A Greek run up to the skill, a wrong digest, an unknown run, three distillations with this harness as the student | This harness as the student passed over the skill without a word, and 36 attempts proved nothing. The guide promised a gate that no command leads to · `e07ef893c`. A check had no test · `843c88842`. A student that could never start was tried 36 times, and any name went into the proposal as the teacher · `88b51ee13` | The proposal goes nowhere by itself |
 | M5.3 changes of the code | A change while another was left, a patch with a file that is not its own, a yes too early, a good repair up to its trial | The guide of a change left out the own branch of the person, which is the way of the plan · `882b8eef8`. One state had two names · `45839b3bd` | Nothing |
 | M5.4 what a plugin is worth | 100 days on the clock of the kernel, the list, a review, a plugin put away and brought back letter for letter | The head of its trace was old · `1274b02fa` | The money of a plugin is always unknown, also when prices are written down |
 | M5.6 the count of tokens | 241 requests (the plain guess is wrong by half, what was learned by less than 1 %), a small window, another tokenizer behind the same name | `flags set … --model near/played` said yes, and no run read it · `d3daf0796` | After the window of a model has changed, the advice whether the learned count is worth it can be wrong. The count is not. How far the learned count is off is one number for all kinds of text, and the plan asks for one for each kind (D371) |
-| M6.3 voice | Notes in Greek, a sound file in a task, nothing set up, a wrong setting, a yes and a second task by voice, the voice of macOS itself | A spoken "ναι" brought no card, and a spoken task did not say that it waits. A switch that went off did not count for a gateway at work · `c97e0c799`. The guide promised that a spoken request only reads until a yes; on WhatsApp it begins at once, as the plan says · `a1264e899`. A wrong `config/voice.json` was explained to nobody · `4945a7d64`. The voice of macOS had no test · `45839b3bd` | No wake word and no Chatterbox (D370) |
+| M6.3 voice | Notes in Greek, a sound file in a task, nothing set up, a wrong setting, a yes and a second task by voice, the voice of macOS itself | A spoken "ναι" brought no card, and a spoken task did not say that it waits. A switch that went off did not count for a gateway at work · `c97e0c799`. The guide promised that a spoken request only reads until a yes; on WhatsApp it begins at once, as the plan says · `a1264e899`. A wrong `config/voice.json` was explained to nobody · `4945a7d64`. A spoken "ναι" while a `rollback` or a reminder waited went on as a task; now the person hears to type it · `a3047afb4`. The voice of macOS had no test · `45839b3bd` | No wake word and no Chatterbox (D370) |
 
 One of them also found the worst thing of this part, outside of his chunks: a task in parts whose rest failed threw the branch away on which its accepted work stood. The commits were
 there, and no text named them · `de2b3cec4`.
 
 ## What is still open
 
-The open cases of the section above and of `docs/VERIFICATION.md` belong here too. These are the ones of the two looks. The last two were found by the reader of the second look, and the four before them in the nine chunks.
+The open cases of the section above and of `docs/VERIFICATION.md` belong here too. These are the ones of the two looks. The last one was found by the reader of the second look, and the four before it in the nine chunks.
 
-None of the following loses work. One of them does without a yes what should ask for one: `evolve go-on`, the last row. It lets the harness try changes again within the limits that stand. It puts none
-of them into use itself; only where the person has switched on `evolve auto` does a harmless one that passed every test come into use without a question. No other one allows something that needs a yes.
+None of the following loses work, and none of them allows something that needs a yes.
 
 | What a person notices | Why it stays |
 | --- | --- |
@@ -176,12 +176,13 @@ of them into use itself; only where the person has switched on `evolve auto` doe
 | A skill that the distillation has found lies in a folder, and the person has to carry it into a project by hand | No command brings `proposal.json` to the gate. It needs one that hands it over with its origin |
 | Nobody can start one of the experiments E1 to E5 with a real model | The program knows played models only (`python/harness_experiments/run.py`). It needs a command with a budget and the yes of the person |
 | On the disk of a Mac `s.md` and `ſ.md` (the old long s) are one file, and the store takes them for two. The ring of a plugin does not change by it. This was read and not tried | `fold_key` (`crates/harness-store/src/names.rs`, Ring 0) writes small letters and does not fold further. It needs the folding of the disk |
-| `evolve go-on` lets the harness try changes again and asks nothing, also where no person sits | Other commands of this kind want a yes or `--yes`. It needs the same question |
 
 ## What nobody has looked at
 
 - A real model, a real phone, a real WhatsApp account, a real editor, the login keychain, the window of the desktop app on a screen, a second Mac, Linux and Windows by hand. The rows
   of the trace that wait for a real thing say `pending-live`.
+- A real program that hears or speaks: whisper.cpp, MLX-Whisper, Piper and Kokoro. Only the voice of macOS was tried itself; for the others a stand-in speaks.
+- The experiments E1 to E5 with the program as it is now. Their stored results are of 2026-12-24, and the task of E1 that the reviewer ran again needed another number of tokens.
 - A whole trial of a change with its two thousand attempts. Its parts have tests, and the pilots ran in the short form.
 - What the terminal does with a played model that asks for a command which deletes files of the person. The permission system of the reviewer refused this look, and it was not done in
   another way. That such a command needs a yes is held by the tests of the kernel (`crates/harness-kernel/tests/trust_review.rs`).

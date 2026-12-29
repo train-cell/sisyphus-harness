@@ -187,9 +187,9 @@ Library ([source](../../packages/cli/src/work/choose.ts)). The list says so, and
 | `evolve approve CHANGE` | your yes to a change that waits for you |
 | `evolve reject CHANGE` | your no, also to a change that nobody has tried yet or whose trial is at work |
 | `evolve keep` | keeps the present state as the last good one |
-| `evolve release MODEL` | lets a model go on that was stopped after bad changes |
+| `evolve release MODEL` | lets a model go on that was stopped after bad changes. It names them and asks first, and `--yes` answers that |
 | `evolve costs` | what the harness has spent on changing itself, and what each change saves in real work |
-| `evolve go-on [CASE]` | lets the harness try changes again after a month that did not pay, or only for this one case |
+| `evolve go-on [CASE]` | lets the harness try changes again after a month that did not pay, or only for this one case. It asks first, and `--yes` answers that |
 | `grow [WORDS]` | makes a new tool for what you ask, or for one that was missing twice. First it looks for what is there already, and the tool waits for your yes. `grow --job` offers a job for what you ask for at the same time on three days or more |
 | `overlay` | your own branch of the harness: its release, your changes on it, what waits. See [OVERLAY.md](OVERLAY.md) |
 | `overlay begin` | begins that branch at the state of now |
@@ -2154,12 +2154,12 @@ you have said yes, unless you have switched on `evolve auto on` for the harmless
 - **A damaged change** stands in `history` with its part. It gets no yes and goes no further, and `undo` takes it back like every other one.
   `doctor` names what the harness found damaged in its own parts ("Its own parts").
 - **A part whose files are gone**, because somebody took its folder out of the store or a disk lost it, is told by `doctor`, `plugins` and
-  `restore --last-good`, which then ends with 7, and once by each task, which goes on without it. They name what brings it back: a command that
+  `restore --last-good`, which then ends with 7 ([source](../../packages/cli/src/exit.ts)), and once by each task, which goes on without it. They name what brings it back: a command that
   copies the version that the store has kept, or, when nothing is kept, a copy of yours or `undo`.
 - **After three bad changes** in a row a model may change nothing more, and after five nobody may, until you let them go on
-  (`evolve release`). Changes that you have refused count too. What you teach is held by none of this.
+  (`evolve release`, which names the bad ones and asks you). Changes that you have refused count too. What you teach is held by none of this.
 - **After a month that did not pay** the harness begins no trial by itself. `evolve` says so, `evolve costs` shows the numbers, and `evolve
-  go-on` lets it try again. A saving counts only when the conversations with the new version surely used less.
+  go-on` lets it try again after your yes. A saving counts only when the conversations with the new version surely used less.
 - `explain RUN` names the parts that a run worked with, and their versions.
 
 ### A new tool

@@ -74,6 +74,21 @@ function readPlain(place: string, path: string, kind: Stats, room: number): Uint
   }
 }
 
+/**
+ * A name as the disk of a Mac compares it: two names that become the same here open one file there. By way of the capitals, because an old long s (`ſ`)
+ * has the capital of an s and `ß` has two, and a small letter alone does not show it. That takes a few names for one that are two there, `ı` and `i`.
+ */
+export const oneOnDisk = (path: string): string =>
+  path.toLowerCase().toUpperCase().toLowerCase().normalize("NFC").replaceAll("ς", "σ");
+
+/** Puts a path to the names of a folder, and refuses one that is the same file as another on many computers. */
+export function takeName(names: Set<string>, path: string): void {
+  const name = oneOnDisk(path);
+  if (names.has(name))
+    throw new OrganError("ERR_FILE_NAME", `${path} and another name differ only by case`);
+  names.add(name);
+}
+
 /** Every file below `root`, sorted by path. `skip` names the top-level files that are not content. */
 export function readFolder(root: string, skip: ReadonlySet<string> = SDK_FILES): PluginFile[] {
   const found: PluginFile[] = [];
@@ -104,11 +119,7 @@ export function readFolder(root: string, skip: ReadonlySet<string> = SDK_FILES):
       }
       if (found.length === MOST_FILES)
         throw new OrganError("ERR_TOO_LARGE", `the plugin has more than ${MOST_FILES} files`);
-      // On many computers two such names are one file, so the kernel refuses them too.
-      const folded = path.toLowerCase().normalize("NFC").replaceAll("ς", "σ");
-      if (names.has(folded))
-        throw new OrganError("ERR_FILE_NAME", `${path} and another name differ only by case`);
-      names.add(folded);
+      takeName(names, path);
       const bytes = readPlain(place, path, kind, room);
       room -= bytes.length;
       // Every file is read as text: a file that is not text is refused, and nothing is skipped.

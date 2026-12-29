@@ -6,6 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { type AnyChange, standingOf } from "@harness/bff/wire";
 import { BRAND, type ContractTypes, type KernelClient } from "@harness/protocol";
+import { oneLine } from "@harness/tools/text";
 import { numberOf, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
@@ -273,13 +274,17 @@ Off ends no trial that has begun in real conversations. The answer names it, and
   },
 };
 
+/** So many of the changes that failed are named before the question. */
+const NEWEST_BAD = 5;
+
 export const evolveRelease: Command = {
   name: "evolve release",
   places: ["MODEL"],
-  options: {},
+  options: YES,
   summary: "let a model change the harness again after three bad changes",
   help: `MODEL is PROVIDER/MODEL as ${BRAND.command} evolve shows it, or "all" for the stop that holds every model.
-A model that is stopped for itself has to be named.`,
+A model that is stopped for itself has to be named.
+${YES_HELP}`,
   async run(invocation) {
     const { given, output, kernel, look } = invocation;
     const words = wordsFor(invocation);
@@ -290,13 +295,30 @@ A model that is stopped for itself has to be named.`,
     const model =
       typed === "all" ? null : { provider_id: typed.slice(0, at), model_id: typed.slice(at + 1) };
     const owner = await kernel.owner();
-    const done = await owner.call("ability.release_brake", { command_id: randomUUID(), model });
-    const who = typed === "all" ? words.everybody : typed;
+    const who = model === null ? words.everybody : oneLine(typed, 200);
+    const { everybody, models } = await owner.call("ability.brake", {});
+    const row =
+      model === null
+        ? everybody
+        : models.find(
+            (one) => one.provider_id === model.provider_id && one.model_id === model.model_id,
+          )?.row;
+    let released = false;
+    // The count begins anew also for one that is not stopped yet, so that needs a yes too. Where nothing has failed, there is nothing to ask.
+    if (row !== undefined && row.failed > 0) {
+      const state = row.holds ? words.brakeHolds : words.notYetHeld;
+      const newest = row.candidates.slice(0, NEWEST_BAD).map(shortChange).join(", ");
+      const lines = [`! ${state(who, row.failed)}`, words.newestBad(newest), words.countNoMore];
+      const shown = lines.map((line) => wrapped(line, look.width)).join("\n");
+      await mustAgree(invocation, shown, words.askRelease, words);
+      const wish = { command_id: randomUUID(), model };
+      ({ released } = await owner.call("ability.release_brake", wish));
+    }
     const seen = await statusOf(owner);
     // Another one may still be stopped, so the whole state comes with it.
-    output.result({ ...done, ...seen }, () =>
+    output.result({ released, ...seen }, () =>
       [
-        done.released ? look.good(words.released(who)) : words.notHeld(who),
+        released ? look.good(words.released(who)) : words.notHeld(who),
         statusText(seen, languageOf(invocation.io.env), look),
       ].join("\n\n"),
     );
@@ -336,14 +358,28 @@ the last finished month is not below zero any more, or when you say so (${BRAND.
 export const evolveGoOn: Command = {
   name: "evolve go-on",
   places: ["CASE?"],
-  options: {},
+  options: YES,
   summary: "let the harness try changes again after a month that did not pay",
-  help: `With the ID of a CASE only that one gets a trial, once, and the pause stays for the rest.`,
+  help: `With the ID of a CASE only that one gets a trial, once, and the pause stays for the rest.
+${YES_HELP}`,
   async run(invocation) {
     const { given, output, kernel, look } = invocation;
     const words = wordsFor(invocation);
     const cluster_id = given.places[0] ?? null;
     const owner = await kernel.owner();
+    if (cluster_id === null) {
+      const { pause } = await owner.call("promotion.accounts", { limit: 1 });
+      // Nothing waits, so there is nothing to ask.
+      if (pause === null) {
+        output.result({ ended: null }, () => words.notPaused);
+        return EXIT.success;
+      }
+    }
+    const [shown, question] =
+      cluster_id === null
+        ? [`! ${words.paused}\n${words.trialsAgain}`, words.askGoOn]
+        : [words.goesOnOne(oneLine(cluster_id, 200)), words.askGoOnOne];
+    await mustAgree(invocation, wrapped(shown, look.width), question, words);
     const done = await owner.call("promotion.go_on", { command_id: randomUUID(), cluster_id });
     output.result(done, () => {
       if (cluster_id !== null) return look.good(words.mayTryOne(cluster_id));

@@ -167,6 +167,7 @@ sisyphus plugin bundle csv-tools skill.notes profile.my-qwen --to FOLDER --licen
   yours you name the licence.
 - A profile of a model is asked for one by one, with the name and the version of the model. That a run of yours has proven it stays here.
 - Notes, conversations, learned rules, settings and keys have no way into it: the command knows only these three kinds.
+- A job that the harness has offered you ([CRON.md](CRON.md#offered-jobs)) does not go: your own words stand in it, and nobody else could add it. The list says so.
 - Everything is first looked at as a stranger would (`plugin look`), and then searched for your names, addresses, keys, projects and notes, with the
   scan of `overlay export`, its words and the rules of the release. When something is found nothing is written, and you read the file and the line.
   What may leave all the same you write into `config/private-words.toml`, with your reason ([OVERLAY.md](OVERLAY.md)).

@@ -46,7 +46,8 @@ The folder is refused before anything of it runs when
 
 - a file is not UTF-8 text (`ERR_ENCODING`), or there is a link, a device or an empty folder in it. This holds for `organ.json` too;
 - it has more than 256 files or more than 4 MiB (`ERR_TOO_LARGE`);
-- a name has a backslash, a line break or a sign that nobody sees, or two names differ only by capitals (`ERR_FILE_NAME`);
+- a name has a backslash, a line break or a sign that nobody sees, or two names are one file on the disk of a Mac: they differ only by capitals, or by
+  letters that have the same capital, such as `s` and the old `ſ` (`ERR_FILE_NAME`);
 - a line looks like a key, a password, a home folder, a mail address or a telephone number, or has a sign that nobody sees. The answer
   names the file and the line and never the text (`ERR_SECRET`, `ERR_PERSONAL_DATA`, `ERR_HIDDEN_CHARACTER`);
 - the versions in `compatibility` do not hold the version of the protocol that this harness speaks (`ERR_COMPATIBILITY`).
