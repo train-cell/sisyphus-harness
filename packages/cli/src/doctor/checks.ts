@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { BRAND, commandLine, PROTOCOL_VERSION } from "@harness/protocol";
 import { levelText } from "../bench/model/words.ts";
-import { codeOf, messageOf } from "../cause.ts";
+import { codeOf, messageOf, OLDER_KERNEL } from "../cause.ts";
 import { KERNEL_BUILD, type KernelDoor, kernelBinary } from "../kernel.ts";
 import { lookAt } from "../look-at.ts";
 import { askPorts } from "../models/ask-port.ts";
@@ -205,6 +205,16 @@ const CHECKS: readonly Check[] = [
       if (!kernel.hasHome) return ok("kernel.first_run", `${said}, starts with the first run`);
       const { server_version, protocol } = await (await kernel.system()).call("kernel.version", {});
       const { major, minor } = protocol;
+      // The socket is as old as the kernel that listens at it.
+      const [socket, program] = await Promise.all(
+        [join(kernel.appHome, "run", "kernel.sock"), binary].map(lookAt),
+      );
+      if (socket != null && program != null && socket.mtimeMs < program.mtimeMs)
+        return limited(
+          "kernel.older",
+          `${server_version} answers, and it began before the kernel of this program was built`,
+          OLDER_KERNEL,
+        );
       return ok(
         "kernel.answers",
         `${server_version} answers, protocol ${major}.${minor} (this program: ${PROTOCOL_VERSION.major}.${PROTOCOL_VERSION.minor})`,

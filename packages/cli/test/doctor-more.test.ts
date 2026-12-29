@@ -1,13 +1,17 @@
 /**
- * What `doctor` did not see (plan §7.7, H12): an app folder that cannot be made. The files and their rights are real.
+ * What `doctor` did not see (plan §7.7, H12): an app folder that cannot be made, an older kernel that still works for the home. The kernel, the files and their rights are real. The model is played.
  */
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, statSync, utimesSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { KernelError } from "@harness/protocol";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { folderWith, removeFolders } from "../../importers/test/support/folder.ts";
 import { kernelBinary } from "../../protocol/test/client/support/real-kernel.ts";
+import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { messageOf } from "../src/cause.ts";
 import { cli } from "./support/terminal.ts";
+import { Workshop } from "./support/workshop.ts";
 
 const { PATH = "" } = process.env;
 interface Check {
@@ -19,7 +23,10 @@ interface Check {
 }
 const checkOf = (said: { json: () => unknown }, id: string): Check | undefined =>
   (said.json() as { checks: Check[] }).checks.find((one) => one.id === id);
-afterEach(removeFolders);
+afterEach(async () => {
+  removeFolders();
+  await closeReplays();
+});
 
 describe("an app folder that is not there yet", () => {
   const around = (home: string, appHome: string) => ({
@@ -58,5 +65,35 @@ describe("an app folder that is not there yet", () => {
     expect(found).toMatchObject({ key: "home.no_place", state: "missing" });
     expect(found?.next).toContain("APP_HOME");
     expect(found?.next).not.toContain("chmod");
+  });
+});
+
+describe("over a home that is in use", () => {
+  let shop: Workshop;
+  beforeAll(async () => {
+    shop = await Workshop.open();
+  });
+  afterAll(() => shop.close());
+  const doctor = () => shop.cli(["doctor", "--no-servers", "--json"]);
+
+  it("a kernel that began before the program was built is told, and what ends it", async () => {
+    await shop.scene([says(text("Ναι."))]);
+    expect(checkOf(await doctor(), "kernel")?.key).toBe("kernel.answers");
+    const socket = join(shop.at.home, "run", "kernel.sock");
+    const { atime, mtime } = statSync(socket);
+    utimesSync(socket, atime, new Date(statSync(kernelBinary()).mtimeMs - 60_000));
+    const found = checkOf(await doctor(), "kernel");
+    utimesSync(socket, atime, mtime);
+    expect(found).toMatchObject({ key: "kernel.older", state: "limited" });
+    expect(found?.next).toContain("ends by itself 30 minutes after");
+  });
+
+  it("an answer that this program does not know says so in every command", () => {
+    const error = (code: string) =>
+      new KernelError({ code, message: "the answer is another one", outcome: "answered" });
+    expect(messageOf(error("ERR_ANSWER_INVALID"))).toMatch(
+      /^the answer is another one\. An older kernel may still work for this home/u,
+    );
+    expect(messageOf(error("ERR_NOT_FOUND"))).toBe("the answer is another one");
   });
 });
