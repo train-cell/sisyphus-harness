@@ -23,6 +23,7 @@ import { oneLine } from "@harness/tools/text";
 import { messageOf } from "../cause.ts";
 import { ENGINE_SESSION } from "../history/trial.ts";
 import { localDayOf } from "../local-day.ts";
+import { waitsForMemory } from "../team/in-memory.ts";
 import { type Answered, askPython } from "../trials/python.ts";
 import {
   EVERY_MODEL,
@@ -211,7 +212,10 @@ async function nightWithLock(
       continue;
     }
     // A person goes first: before each step the pass asks again whether a run is at work.
-    const inTheWay = await whyWait(kernel);
+    // Whether another model is in memory is asked only before a step: in the middle of it that can be one of its own.
+    const inTheWay =
+      (await whyWait(kernel)) ??
+      (step === IMPROVE && (await waitsForMemory(appHome)).length > 0 ? "computer" : null);
     if (inTheWay === "person") return "not_idle";
     // Only this step keeps the computer busy for hours. The others and the pruning come also while memory is short.
     if (inTheWay === "computer" && step === IMPROVE) {

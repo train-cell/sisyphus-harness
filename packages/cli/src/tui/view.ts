@@ -20,7 +20,7 @@ import type { Receipt } from "../show/receipt.ts";
 import { reviewLine } from "../show/reviewed.ts";
 import { changedSteps, STEPS, stepLine, stepsIn } from "../show/steps.ts";
 import { boardLine, helperLine } from "../show/team.ts";
-import { HAS_TURN, TurnLines, WAITS_FOR_TURN } from "../show/turn.ts";
+import { HAS_TURN, LOADED_UNKNOWN, PUTS_OUT, TurnLines, WAITS_FOR_TURN } from "../show/turn.ts";
 import type { FileChange } from "./changes.ts";
 import type { Drawing } from "./picture/drawing.ts";
 import type { Details } from "./settings.ts";
@@ -513,11 +513,14 @@ export class View {
         if (payload.phase === "waits_for_helpers") this.#activity = "waits for a helper";
         break;
       }
+      case PUTS_OUT:
+      case LOADED_UNKNOWN:
       case WAITS_FOR_TURN: {
         const line = this.#turns.of(payload, this.language);
         if (line !== null) this.#say("quiet", line);
         // An agent of it waits then, and what the run itself does is something else.
-        if (payload.below === undefined) this.#activity = WAITS_FOR_ITS_TURN;
+        if (payload.phase === WAITS_FOR_TURN && payload.below === undefined)
+          this.#activity = WAITS_FOR_ITS_TURN;
         break;
       }
       case HAS_TURN:

@@ -6,7 +6,8 @@
 import type { LastCall, ModelsNow, ProviderNow, RecordedNumbers } from "@harness/bff";
 import type { MethodResults } from "@harness/protocol";
 import { type LoadedOn, loadedOn } from "@harness/router";
-import { readModels } from "../models/settings.ts";
+import { findModel, readModels } from "../models/settings.ts";
+import { memoryFor } from "../team/in-memory.ts";
 
 /** The same answer serves for this long: a page that asks every two seconds, or five pages at once, gets one reading. */
 const FRESH_MS = 2_000;
@@ -77,7 +78,11 @@ export class ModelsNowReader {
         return { ...providerNow(provider.id, provider.models, answer ?? null, calls), requests };
       }),
     );
-    this.#last = { read_at: at, providers };
+    const chosen = file.default === null ? null : findModel(file.providers, file.default);
+    const answer = chosen && (await answers.get(chosen.provider.base_url));
+    const holds_background =
+      chosen !== null && !!answer && memoryFor(chosen.model.id, answer).state === "other";
+    this.#last = { read_at: at, holds_background, providers };
     this.#readAt = this.#now();
     return this.#last;
   }

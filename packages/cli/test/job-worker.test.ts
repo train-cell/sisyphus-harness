@@ -19,6 +19,7 @@ import { says, text } from "../../runtime/test/support/replay.ts";
 import { jobFolders } from "../src/daemon/jobs.ts";
 import { workIn } from "../src/work/job-worker.ts";
 import { type DaemonProcess, isGone, startDaemon, workersOf } from "./support/daemon-process.ts";
+import { OneModel } from "./support/one-model.ts";
 import { bash, Workshop, writes } from "./support/workshop.ts";
 
 type Execution = ContractTypes["CronExecution"];
@@ -259,6 +260,29 @@ describe("a job that works by itself", () => {
     expect(row.summary.text).toContain("το μοντέλο της δεν υπάρχει στις ρυθμίσεις");
     const { runs } = await shop.at.system.call("run.list", { origin_id: "cron_run", limit: 10 });
     expect(runs).toEqual([]);
+  });
+
+  it("begins no run while another model than its own is in the memory of the server", async () => {
+    await shop.scene([says(text("δεν θα ειπωθεί"))]);
+    const server = new OneModel("chat:30b");
+    try {
+      shop.models(await server.settings());
+      daemon = await startDaemon(shop.env);
+      const job_id = await task("every day at 5", "Πες κάτι");
+      await runNow(job_id);
+      // The log of the program and its status say what the job waits for.
+      const why = '"waits_for":["loaded_model"]';
+      await expect.poll(() => daemon?.log(), { timeout: 60_000 }).toContain(why);
+      const status = await shop.cli(["daemon", "status", "--json"]);
+      expect(status.json()).toMatchObject({ scheduler: { next: { waits_for: ["loaded_model"] } } });
+      const { runs } = await shop.at.system.call("run.list", { origin_id: "cron_run", limit: 10 });
+      expect([runs, server.times("/v1/chat/completions")]).toEqual([[], 0]);
+      server.loaded = [];
+      expect(await endOf(job_id)).toMatchObject({ status: "succeeded" });
+      expect(server.times("/v1/chat/completions")).toBeGreaterThan(0);
+    } finally {
+      await server.close();
+    }
   });
 
   it("has a conversation in which only it works: a person hears that at once, and no run and no fork begins there", async () => {

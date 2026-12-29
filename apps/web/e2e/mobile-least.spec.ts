@@ -41,6 +41,7 @@ test.describe("the phone when something is missing", () => {
     };
     // stands in: the reading of the model servers of the owner, which the command line gives.
     const modelsNow = async () => ({
+      holds_background: false,
       read_at: Date.now(),
       providers: [
         {

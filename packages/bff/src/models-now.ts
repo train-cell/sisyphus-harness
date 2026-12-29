@@ -40,5 +40,7 @@ export interface ProviderNow {
 /** What the monitor shows of the owner's models, as of `read_at`. */
 export interface ModelsNow {
   readonly read_at: number;
+  /** The model that the owner has chosen is not in memory, and another one is: work in the background waits, so that it puts none out. */
+  readonly holds_background: boolean;
   readonly providers: readonly ProviderNow[];
 }
