@@ -16,7 +16,7 @@ import { BRAND, type KernelClient, KernelError } from "@harness/protocol";
 import type { TaskContract } from "@harness/runtime";
 import { type JobAsked, type JobWanted, type ScheduleDesk, ToolError } from "@harness/tools";
 import { BUDGETS } from "./budget.ts";
-import { checksFor } from "./checks.ts";
+import { checksFor, forGoal } from "./checks.ts";
 import { classesFor } from "./contract.ts";
 import { testsFor } from "./folder-gate.ts";
 import { profileOf } from "./job-model.ts";
@@ -124,7 +124,7 @@ async function workOf(
       max_wall_ms: least(caps.max_wall_ms, BUDGETS.balanced.max_wall_ms),
       max_cost_usd: least(caps.max_cost_usd, BUDGETS.balanced.max_cost_usd),
     },
-    acceptance_checks: checksFor(mode, [], await testsFor(appHome, root)),
+    acceptance_checks: forGoal(checksFor(mode, [], await testsFor(appHome, root)), mode, text),
     deadline_minutes: DEADLINE_MINUTES,
   };
 }
