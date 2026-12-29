@@ -293,12 +293,85 @@ fn without_a_yes_to_exactly_this_nothing_starts() {
         ),
         "ERR_DENIED"
     );
+    // One that would begin in another folder than its own is another start too.
+    let mut elsewhere = wish("ask-4", &entry(&home));
+    elsewhere["request"]["folder"] = json!(".");
+    assert_eq!(
+        refused(&mut system, "trust.approval_create", elsewhere),
+        "ERR_DENIED"
+    );
     // Nothing of this has used the yes.
     ok(
         &mut system,
         "mcp.open_program",
         start_of(&entry(&home), &approval_id),
     );
+}
+
+/// The question is cut when it is long, and the person reads the rest below it. A yes is for the rest too.
+#[test]
+fn a_variable_that_has_no_room_in_the_question_is_a_part_of_the_yes() {
+    let (home, project) = (Home::new(), tempfile::tempdir().unwrap());
+    let _kernel = world(&home, project.path());
+    let mut long = entry(&home);
+    for number in 0..9 {
+        long["env"][format!("ONE_{number}")] = json!("x".repeat(60));
+    }
+    long["env"]["REGION"] = json!("Attica");
+    write(&home, &long);
+    let (approval_id, summary) = yes(&home, "ask-1", &long);
+    assert!(!summary.contains("REGION"), "{summary}");
+    let mut changed = long.clone();
+    changed["env"]["REGION"] = json!("Crete");
+    write(&home, &changed);
+    let mut system = home.system();
+    let start = start_of(&long, &approval_id);
+    assert_eq!(
+        refused(&mut system, "mcp.open_program", start.clone()),
+        "ERR_APPROVAL_DRIFT"
+    );
+    write(&home, &long);
+    ok(&mut system, "mcp.open_program", start);
+}
+
+/// Such a program can ask a person for a finger or a password, so it is asked for a start that has its yes, and for no other one.
+#[test]
+fn a_program_that_prints_the_key_is_asked_only_for_a_start_with_its_yes() {
+    let (home, project) = (Home::new(), tempfile::tempdir().unwrap());
+    let mut kernel = world(&home, project.path());
+    let (manager, asks) = (home.marker("manager"), home.marker("asks"));
+    let (first, second) = (&key()[..9], &key()[9..]);
+    let lines = format!(
+        "#!/bin/sh\necho x >> '{}'\nprintf '%s%s\\n' '{first}' '{second}'\n",
+        asks.display()
+    );
+    fs::write(&manager, lines).unwrap();
+    fs::set_permissions(&manager, fs::Permissions::from_mode(0o700)).unwrap();
+    let manager = manager.canonicalize().unwrap();
+    let count = || fs::read_to_string(&asks).unwrap().lines().count();
+    ok(
+        &mut home.owner(),
+        "trust.secret_command",
+        json!({"command_id": "cmd-1", "name": "tickets", "command": [manager.to_str().unwrap()]}),
+    );
+    assert_eq!(count(), 1);
+    let (approval_id, _) = yes(&home, "ask-1", &entry(&home));
+    // What the program has printed once is kept in memory, and a new kernel has nothing of it.
+    kernel.stop();
+    let _kernel = start_with_vault(&home, &[]);
+    let mut system = home.system();
+    let mut changed = entry(&home);
+    changed["env"] = json!({"REGION": "Crete"});
+    write(&home, &changed);
+    let start = start_of(&entry(&home), &approval_id);
+    assert_eq!(
+        refused(&mut system, "mcp.open_program", start.clone()),
+        "ERR_APPROVAL_DRIFT"
+    );
+    assert_eq!(count(), 1, "nobody was asked for a start that has no yes");
+    write(&home, &entry(&home));
+    ok(&mut system, "mcp.open_program", start);
+    assert_eq!(count(), 2);
 }
 
 #[test]
