@@ -6,7 +6,7 @@ that text. Only then there is a proposal for a skill. **No command takes this pr
 
 <!-- check: reason each step needs a finished run, a model, and a person who reads the draft in between -->
 ```console
-.venv/bin/python -m harness_memory.distill draft --app-home "$APP_HOME" --run run-7 --task sum-one --model big --out draft.json
+.venv/bin/python -m harness_memory.distill draft --app-home "$APP_HOME" --run run-7 --task sum-one --out draft.json
 # Read draft.json, shorten it, and say yes to exactly this text with the digest that `draft` has printed.
 .venv/bin/python -m harness_memory.distill approve --draft draft.json --sha256 <digest> --out lesson.json
 .venv/bin/python -m harness_memory.distill run --lesson lesson.json --suite examples/ --student student.json \
@@ -14,7 +14,8 @@ that text. Only then there is a proposal for a skill. **No command takes this pr
 ```
 
 `draft` reads the run from the kernel and does not start one, so the kernel of this home has to be at work (else `ERR_KERNEL_NOT_RUNNING`): it is while the lasting
-program runs (`sisyphus daemon start`). `--run` is the whole ID of the run, as `sisyphus run … --json` prints it; a short one and `last` give `ERR_NOT_FOUND`.
+program runs (`sisyphus daemon start`). `--run` is the whole ID of the run, as `sisyphus run … --json` prints it; a short one and `last` give `ERR_NOT_FOUND`. The teacher is the model that
+the run has written down. `--model NAME` is for a run of an older program that names none, and another name than the one in the record is refused.
 
 When you change the draft, its digest changes too. `approve` prints nothing and refuses a digest that does not fit.
 The yes is as strong as your account: a program that runs commands as you could give it too. So the result is only a proposal.
@@ -38,6 +39,7 @@ The yes is as strong as your account: a program that runs commands as you could 
 The students get the skill and their work folder below a folder in the temporary place of the system that nobody can list, so nobody comes to the results, the examples or another run by
 going up. It is no sandbox: what a program of yours can still read stands in docs/guides/ARENA.md ("What an arm can still do").
 
+A student that ends with an error in every attempt of the first round, also without the skill, and never prints a word, cannot work here. The work ends then, with what it said last.
 There are at most three rounds. Before each one the largest possible cost is set aside; when that does not fit, the work ends with "not reached".
 Everything is kept in the folder `--out`, one process at a time works in it, and the same command goes on after a crash or Ctrl-C.
 What a stopped student or author used is unknown, so it stays charged with everything that was set aside for it.

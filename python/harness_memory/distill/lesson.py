@@ -131,8 +131,9 @@ def _shape(lesson: Json) -> None:
         )
 
 
-def draft_of_run(system: Caller, run_id: str, task_id: str, model_id: str) -> Json:
-    """The lesson of a run in the kernel, for the person to read, to shorten and to approve."""
+def draft_of_run(system: Caller, run_id: str, task_id: str, model_id: str | None) -> Json:
+    """The lesson of a run in the kernel, for the person to read, to shorten and to approve.
+    `model_id` is what the person has typed; the record of the run counts, when it names a model."""
     run = system.call("run.get", {"run_id": run_id})
     contract = run["contract"]
     receipt = run.get("receipt")
@@ -146,6 +147,7 @@ def draft_of_run(system: Caller, run_id: str, task_id: str, model_id: str) -> Js
     written: list[str] = []
     outside: set[str] = set()
     answer = ""
+    worked = ""
     after = 0
     while True:
         page = system.call("run.events", {"run_id": run_id, "after_seq": after, "limit": 200})
@@ -169,6 +171,8 @@ def draft_of_run(system: Caller, run_id: str, task_id: str, model_id: str) -> Js
                 started = open_steps.pop(call, None)
                 if started is not None:
                     started["saw"] = _text(said)[:TEXT_LETTERS]
+            elif kind == "status" and payload.get("phase") == "setup":
+                worked = str(payload.get("model") or worked)
             elif kind == "status" and payload.get("phase") == "answer":
                 said = _message(system, project, event)
                 answer = _text(said) or answer
@@ -188,9 +192,23 @@ def draft_of_run(system: Caller, run_id: str, task_id: str, model_id: str) -> Js
         "answer": answer,
         "checks": receipt["checks"],
         "run_id": run_id,
-        "model_id": model_id,
+        "model_id": _teacher(worked, model_id),
         "from_outside": sorted(outside),
     }
+
+
+def _teacher(worked: str, said: str | None) -> str:
+    """The model of the lesson: `provider/model` from the record, or what the person says when the
+    record of an older program names none."""
+    if not worked:
+        if not said:
+            raise MemoryFailure(
+                "ERR_LESSON", "the run does not say which model has worked: name it with --model"
+            )
+        return said
+    if said and said not in (worked, worked.partition("/")[2]):
+        raise MemoryFailure("ERR_LESSON", f"the run was done by {worked}, and not by {said}")
+    return worked
 
 
 def _message(system: Caller, project: str, event: Json) -> Json:
