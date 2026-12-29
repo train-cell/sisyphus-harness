@@ -199,18 +199,23 @@ mod tests {
         }
     }
 
-    #[test]
-    fn an_entry_without_an_address_is_no_match_for_a_target_that_is_no_host() {
+    /// A home whose file has these servers.
+    fn home_with(servers: &serde_json::Value) -> tempfile::TempDir {
         let home = tempfile::tempdir().unwrap();
         let config = home.path().join("config");
         std::fs::create_dir(&config).unwrap();
         let file = config.join("mcp.json");
-        let entry =
-            json!({"mcpServers": {"own": {"command": "npx"}, "far": {"url": "https://a.example"}}});
-        std::fs::write(&file, entry.to_string()).unwrap();
+        std::fs::write(&file, json!({"mcpServers": servers}).to_string()).unwrap();
         for (place, mode) in [(&config, 0o700), (&file, 0o600)] {
             std::fs::set_permissions(place, std::fs::Permissions::from_mode(mode)).unwrap();
         }
+        home
+    }
+
+    #[test]
+    fn an_entry_without_an_address_is_no_match_for_a_target_that_is_no_host() {
+        let home =
+            home_with(&json!({"own": {"command": "npx"}, "far": {"url": "https://a.example"}}));
         let is_named = |server: &str, target: &str| {
             let tool = json!({"server": server, "name": "x", "is_own": true, "values": {}});
             let request = json!({"permission": "network_connect", "tool_class": "mcp", "target": target, "tool": tool});
@@ -219,5 +224,21 @@ mod tests {
         assert!(is_named("far", "a.example:443"));
         // Neither of the two is a host, and nothing is not the same as nothing.
         assert!(!is_named("own", "no host at all"));
+    }
+
+    /// The file has a list of words or a host. A line for a shell and a call that names no host are neither, whatever stands in them.
+    #[test]
+    fn a_line_for_a_shell_and_a_call_without_a_host_are_no_server_of_the_file() {
+        let home = home_with(&json!({"own": {"command": "npx"}}));
+        let is_named = |mut request: serde_json::Value| {
+            request["tool_class"] = json!("mcp");
+            request["tool"] = json!({"server": "own", "name": "x", "is_own": true, "values": {}});
+            names(home.path(), &Request::parse(&request).unwrap())
+        };
+        let started =
+            |command: serde_json::Value| json!({"permission": "process_exec", "command": command});
+        assert!(is_named(started(json!({"argv": ["npx"]}))));
+        assert!(!is_named(started(json!({"shell": "npx"}))));
+        assert!(!is_named(json!({"permission": "network_connect"})));
     }
 }

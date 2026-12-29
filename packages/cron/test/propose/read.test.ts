@@ -390,6 +390,12 @@ describe("a text that is no time", () => {
     ],
     ...["each time it happens", "every time something happens", "when nothing happens"],
     ...["after the event tomorrow", "όταν έρθει monday", "when 9 comes", "when summer comes"],
+    ...[
+      "when sunset comes",
+      "when christmas comes",
+      "whenever somebody arrives",
+      "when time comes",
+    ],
   ])("makes no event that nobody sends: %s", (text) => {
     expect(() => when(text)).toThrow(PhraseError);
   });

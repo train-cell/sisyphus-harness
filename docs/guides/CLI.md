@@ -535,7 +535,7 @@ folder is better made anew in the copy, with the command in `config/worktrees.js
 **When a copy goes.** A copy in which a task has changed nothing is gone at the end of the task, with its branch, and the task says so. In `tui` it goes when
 you leave the conversation. You can go on with the conversation: whatever works in a copy gets a new one from the project as it is then. Every other copy stays
 until you take it away: one with a changed file, with a commit of its own, with a file that git ignores and that somebody has written since the copy was
-ready, or with one that git was told not to look at. It also stays while another conversation works in it. Only what a tool keeps for itself in its folder,
+ready, with a folder that was moved there since then, or with a file that git was told not to look at. It also stays while another conversation works in it. Only what a tool keeps for itself in its folder,
 such as `node_modules/.cache`, does not count. `copies` names them, with what is in each one and the words of git that take it away. This program never
 does that for you.
 
@@ -2017,7 +2017,7 @@ sisyphus learn show --from events.jsonl     # from a file with events: no screen
   have decided, `sisyphus learn show --go-on ID` goes on in that time.
 - **The skill then waits, and is in no use.** Nothing compares a workflow that was shown with and without its skill yet, so no assistant reads it. The command
   says where its text lies, and gives the line that takes it into a project as a skill of your own (`.agents/skills/NAME/`): you have read every line of it, and
-  from then on every task there has it in its list ([SKILLS.md](SKILLS.md)).
+  from then on every task there has it in its list. When you have a skill of that name there, the line asks before it writes over it ([SKILLS.md](SKILLS.md)).
 - Without a person at the terminal you get the list, exit code 3, and nothing is kept. A recording that you go on with stays there for its 24 hours.
 
 ## What the harness changes in itself

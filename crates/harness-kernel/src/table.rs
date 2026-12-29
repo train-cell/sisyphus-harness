@@ -2110,6 +2110,15 @@ pub const SHAPES: &[Shape] = &[
             ("later_day", "string|null"),
             ("later_month", "string|null"),
             ("limits", "[LimitShown]"),
+            ("keys", "[KeyUse]"),
+        ],
+    },
+    Shape {
+        name: "KeyUse",
+        fields: &[
+            ("provider_id", "string"),
+            ("key", "string"),
+            ("requests", "integer"),
         ],
     },
     Shape {
@@ -3565,6 +3574,7 @@ pub const SHAPES: &[Shape] = &[
             ("provider", "string"),
             ("path", "string"),
             ("body", "?any"),
+            ("key_name", "?string"),
         ],
     },
     Shape {

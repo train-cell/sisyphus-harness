@@ -9,7 +9,7 @@ mod sent;
 
 pub use days::Days;
 use days::days_on;
-pub use sent::{Sending, is_unsent, use_once};
+pub use sent::{KeyUse, Sending, is_unsent, keys_of_month, use_once};
 
 use crate::clock::{day_text, utc_text};
 use crate::codec::{check_word, enum_of, text_of};

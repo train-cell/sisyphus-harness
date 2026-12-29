@@ -177,19 +177,31 @@ async function hasUnseen({ home, folder }: AtHome, { appHome, env }: Around): Pr
   return (await madeIn(home, folder, places, ignored)).length > 0;
 }
 
-/** Whether one of these files, or one in these folders, was written after this moment. */
+/**
+ * Whether one of these files and folders, or something in them, is newer than this moment. A folder counts too: one that was moved here has its
+ * files as they were, and only the folder itself says that it is new.
+ */
 async function hasNewer(folder: string, names: readonly string[], since: number): Promise<boolean> {
   const left = names.map((name) => name.replace(/\/$/u, ""));
   while (left.length > 0) {
     const looked = left.splice(-AT_ONCE).map(async (name) => {
-      const seen = await lstat(join(folder, name));
-      if (!seen.isDirectory()) return seen.ctimeMs > since;
+      const { ctimeMs, isFolder } = await seenAt(join(folder, name));
+      if (!isFolder) return ctimeMs > since;
       const isOfTool = name.split("/").some((part) => TOOL_FOLDERS.includes(part));
-      for (const one of await readdir(join(folder, name)))
-        if (!(isOfTool && OF_TOOLS.has(one))) left.push(`${name}/${one}`);
-      return false;
+      const inside = (await readdir(join(folder, name))).map((one) => `${name}/${one}`);
+      const own = inside.filter((one) => isOfTool && OF_TOOLS.has(basename(one)));
+      left.push(...inside.filter((one) => !own.includes(one)));
+      if (ctimeMs <= since) return false;
+      // A tool that begins to keep something there changes the folder as well, and goes on in what is its own.
+      const kept = await Promise.all(own.map((one) => seenAt(join(folder, one))));
+      return !kept.some((one) => one.ctimeMs >= ctimeMs);
     });
     if ((await Promise.all(looked)).includes(true)) return true;
   }
   return false;
+}
+
+async function seenAt(place: string): Promise<{ ctimeMs: number; isFolder: boolean }> {
+  const seen = await lstat(place);
+  return { ctimeMs: seen.ctimeMs, isFolder: seen.isDirectory() };
 }

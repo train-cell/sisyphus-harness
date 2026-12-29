@@ -26,7 +26,10 @@ const OF_FIELDS = /^[\d*][\d*/,-]* [\d*][\d*/,-]* /;
 
 /** Nobody calls an event so. "When it happens" says nothing, and the rest are times that the reader of times does not know alone. */
 const NO_NAMES = new Set([
-  ...["it", "this", "that", "something", "anything", "nothing", "everything"],
+  ...["it", "this", "that", "something", "anything", "nothing", "everything", "he", "she", "they"],
+  ...["someone", "somebody", "anyone", "anybody", "everyone", "everybody", "nobody"],
+  ...["now", "soon", "later", "time", "moment", "minute", "hour", "day"],
+  ...["dawn", "dusk", "sunrise", "sunset", "christmas", "easter", "holidays"],
   ...["morning", "afternoon", "evening", "night", "lunch", "dinner", "week", "month", "year"],
   ...["spring", "summer", "autumn", "fall", "winter", "january", "february", "march", "april"],
   ...["may", "june", "july", "august", "september", "october", "november", "december"],
