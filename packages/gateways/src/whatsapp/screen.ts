@@ -1,7 +1,8 @@
 /**
  * `/screenshot` (plan §13 function 6, H15 `whatsapp.allow_screenshots`): a picture of this program's own page, never of the screen of the
  * computer. It is off until the owner allows it at the computer, private parts are hidden in it, and it goes to the owner's own chat and to no
- * other place, whatever the message says. The picture is held in memory only: no outbox, no file and no log has it.
+ * other place, whatever the message says. This program holds the picture in memory only: no outbox, no file and no log has it. The library writes
+ * it encrypted into a temporary file while it sends it.
  */
 import { BRAND } from "@harness/protocol";
 import { REPLY_PREFIX } from "../core/echo.ts";

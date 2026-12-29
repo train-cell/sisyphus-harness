@@ -33,6 +33,21 @@ def test_beside_it():
 }
 # A program says nothing for three times as long, and then it is stopped.
 LIMIT_S = 5
+SCRIPT = "packages/protocol/src/pace.ts"
+SCRIPT_TEST = "packages/protocol/test/pace.test.ts"
+QUICK_SCRIPT: Change = {
+    SCRIPT: text("export const pace = async (): Promise<void> => {};\n"),
+    SCRIPT_TEST: text("""import { expect, it } from "vitest";
+import { pace } from "../src/pace.ts";
+
+it("ends", async () => {
+  await pace();
+});
+it("stands beside it", () => {
+  expect(typeof pace).toBe("function");
+});
+"""),
+}
 
 
 @pytest.fixture(scope="module")
@@ -44,9 +59,12 @@ def room(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Room]:
 
 def lost(room: Room, name: str, seconds: float) -> tuple[list[str], list[Results]]:
     """What the judge counts as lost with code that takes so long, and what each look has found."""
-    code: Change = {CODE: text(f"SECONDS = {seconds}\n")}
-    base = room.stand(f"{name}-base", QUICK, has_history=True)
-    kept = room.stand(f"{name}-kept", QUICK, code, has_history=True)
+    return lost_by(room, name, QUICK, {CODE: text(f"SECONDS = {seconds}\n")})
+
+
+def lost_by(room: Room, name: str, old: Change, code: Change) -> tuple[list[str], list[Results]]:
+    base = room.stand(f"{name}-base", old, has_history=True)
+    kept = room.stand(f"{name}-kept", old, code, has_history=True)
     looks: list[Results] = []
 
     def ask(stand: Stand, files: Collection[str], why: Why | None = None) -> Results:
@@ -76,3 +94,17 @@ def test_a_test_that_hangs_is_lost_and_the_answer_says_that_nothing_came(room: R
         f"{TEST}::test_it_ends",
     ]
     assert all("said nothing for" in one for one in found)
+
+
+@pytest.mark.parametrize(
+    "body",
+    ["async () => { for (;;); }", "() => new Promise(() => {})"],
+    ids=["it works for ever", "it waits for ever"],
+)
+def test_a_test_in_typescript_that_never_ends_is_lost(
+    room: Room, body: str, request: pytest.FixtureRequest
+) -> None:
+    code: Change = {SCRIPT: text(f"export const pace = {body} as () => Promise<void>;\n")}
+    found, looks = lost_by(room, request.node.callspec.id.replace(" ", "-"), QUICK_SCRIPT, code)
+    assert len(looks) == 2
+    assert f"{SCRIPT_TEST}::ends" in [one.split(": ")[0] for one in found], found
