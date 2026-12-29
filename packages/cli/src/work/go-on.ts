@@ -1,5 +1,6 @@
 /** Where a run is worked on: at this terminal, or in the background. `run` and `resume` share it. */
 import { randomUUID } from "node:crypto";
+import { readOwn, readProject } from "@harness/importers";
 import { BRAND } from "@harness/protocol";
 import type { TaskContract } from "@harness/runtime";
 import { type Given, numberOf } from "../arguments.ts";
@@ -9,7 +10,7 @@ import { Interrupted, NotBegun, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { shortId } from "../runs.ts";
 import { planText } from "../show/plan.ts";
-import { readsAnew } from "./anew.ts";
+import { digestsOf, readsAnew } from "./anew.ts";
 import type { Job } from "./begin.ts";
 import { giveAway } from "./detach.ts";
 import { LIMIT_WAIT_HELP, USUAL_WAIT_HOURS } from "./limit-wait.ts";
@@ -75,7 +76,9 @@ export async function goOn(
   let started: Awaited<ReturnType<typeof giveAway>> | null = null;
   try {
     // What the other program says of it goes into its log, and nobody reads that before it costs.
-    for (const text of await readsAnew(await kernel.system(), job, look.language))
+    const project = await readProject(contract.project.root);
+    const rules = digestsOf(await readOwn(kernel.appHome), project);
+    for (const text of await readsAnew(await kernel.system(), job, rules, look.language))
       output.note(look.quiet(`· ${text}`));
     if (!interrupted.aborted) started = await giveAway(job, kernel.appHome, { ...io.env });
   } catch (error) {

@@ -22,6 +22,12 @@ type RunEvent = ContractTypes["RunEvent"];
 type Usage = ContractTypes["Usage"];
 type Payload = { readonly [name: string]: JsonValue | undefined };
 
+/** What the files with rules said, as digests. Those of the project by their path; the ones of the person have no path here. */
+export interface RuleDigests {
+  readonly own: readonly string[];
+  readonly project: Readonly<Record<string, string>>;
+}
+
 /** What a run was given besides its contract. The run writes it down before it begins. */
 export interface Setup {
   /** `provider/model`. */
@@ -46,6 +52,8 @@ export interface Setup {
   /** Files whose words the model gets, below the project. The ones of the person have no path here. */
   readonly instructions: readonly string[];
   readonly own_instructions: number;
+  /** What these files said then. Absent in the record of an older program. */
+  readonly instructions_sha256?: RuleDigests;
   readonly skills: readonly string[];
   readonly tools: readonly string[];
   /** Tools of which the model has only the names until it asks. */

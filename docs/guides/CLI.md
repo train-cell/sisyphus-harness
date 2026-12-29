@@ -1867,6 +1867,9 @@ passwords that you have set up for yourself does nothing in a run.
 `AGENTS.md`, `CLAUDE.md`, skills (`SKILL.md`), commands and MCP servers of the project are read in place. `sisyphus import` shows them.
 An `AGENTS.md` or `CLAUDE.md` in a folder below counts for this folder: the model gets it when it has first read or changed a file there,
 and again only when the file says something else or the conversation was shortened.
+When the rules of the project or your own for every project have changed between two tasks of a conversation, they count as they are now, and one line
+names each file before the first request: they stand in front of everything, so the model reads the whole conversation anew
+([source](../../packages/cli/src/work/anew.ts)).
 Those in `node_modules`, in the folders of other tools and in what git ignores are not read, and nothing comes when a command of the shell
 was the only one to touch a file.
 `sisyphus init`, or `/init` in the interface, proposes an `AGENTS.md` of at most 60 lines ([source](../../packages/cli/src/commands/init.ts)): the languages and their versions, who installs the
