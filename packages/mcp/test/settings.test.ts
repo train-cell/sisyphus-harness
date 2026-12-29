@@ -137,10 +137,23 @@ describe("the shared form of settings", () => {
       })),
       { ...at, key: { name: "tickets" }, oauth: { clientId: "known-there" } },
       { command: "x", key: { name: "tickets" } },
+      // Keys of small letters and digits alone: each has the form of a name too.
+      ...[
+        `fc-${"9f2c".repeat(8)}`,
+        "9f2c".repeat(5),
+        ["9f2c9f2c", "9f2c", "49f2", "89f2", "9f2c9f2c9f2c"].join("-"),
+      ].flatMap((alike) => [
+        { ...at, key: { name: alike } },
+        { command: "x", keys: { TICKETS: alike } },
+        // The two were changed over.
+        { command: "x", keys: { [`K${"9F2c".repeat(6)}`]: "tickets" } },
+      ]),
     ]) {
       const refusal = () => settingsFrom("bad", entry);
       expect(refusal, JSON.stringify(entry)).toThrow('the MCP server "bad"');
       expect(refusal).not.toThrow("9f2c");
     }
+    for (const name of ["tickets-of-the-company-2026.prod", "internationalization-key"])
+      expect(settingsFrom("docs", { ...at, key: { name } })).toMatchObject({ key: { name } });
   });
 });

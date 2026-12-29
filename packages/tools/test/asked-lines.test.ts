@@ -80,7 +80,11 @@ it("is whole only when every line of every file is there", async () => {
   expect(isWhole(whole)).toBe(true);
   for (const less of [{ missing: 1 }, { partial: 1 }, { why: "too_large" }])
     expect(isWhole([file("a.md"), file("b.md", less)] as never)).toBe(false);
-  // The store covers a secret that was stored after the question.
+  // The store covers a secret that was stored after the question, in the name of a file as well.
+  const covered = storeOf([{ path: "****.md", lines: [line("****")] }], true);
+  const [hidden] = (await filesAsked(covered, about([file("abcd.md")]))) ?? [];
+  expect(hidden).toMatchObject({ path: "****.md", lines: [{ text: "****" }], partial: 1 });
+  await expect(filesAsked(covered, about([file("a.md"), file("b.md")]))).rejects.toThrow("another");
   const kernel = storeOf([{ path: "a.md", lines: [line("****")] }], true);
   expect(isWhole((await filesAsked(kernel, about([file("a.md")]))) ?? [])).toBe(false);
 });
