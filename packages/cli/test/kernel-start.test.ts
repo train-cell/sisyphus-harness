@@ -213,3 +213,40 @@ it.each([
   expect(next?.includes("Put that folder aside")).toBe(isAside);
   expect(next?.includes(`${BRAND.command} doctor`)).toBe(!isAside);
 });
+
+/** In the words of the store of the system, where a test may cause nothing: the only keychain of this computer is the one of the person. */
+describe("a keychain that is locked", () => {
+  const KEYS = "../../../crates/harness-trust/src/secrets/store.rs";
+  const [begins, ends] = [
+    "the secret store of the system cannot be used: ",
+    "it is locked or does not let this program in",
+  ];
+  const message = begins + ends;
+  const locked = new KernelError({ code: "ERR_SECRET_STORE", message, outcome: "answered" });
+
+  it("is named with the way to unlock it and the command that takes a key back, in both languages", () => {
+    const source = readFileSync(new URL(KEYS, import.meta.url), "utf8");
+    expect(source).toContain(`"${begins}{why}"`);
+    expect(source).toContain(`"${ends}"`);
+    for (const LANG of ["en_US.UTF-8", "el_GR.UTF-8"]) {
+      const next = nextStepOf(locked, { LANG }, "darwin");
+      for (const word of ["login", BRAND.bundleId, "security unlock-keychain"])
+        expect(next, LANG).toContain(word);
+      for (const command of ["resume last", "key delete"])
+        expect(next, LANG).toContain(`${BRAND.command} ${command}`);
+    }
+  });
+
+  it("is a keyring on Linux, and no other fault beside the keys is taken for it", () => {
+    const keyring = nextStepOf(locked, {}, "linux");
+    expect(keyring).toContain("Secret Service");
+    expect(keyring).not.toContain("security unlock-keychain");
+    const other = "a file beside the secrets is not private";
+    const closed = new KernelError({
+      code: "ERR_SECRET_STORE",
+      message: other,
+      outcome: "answered",
+    });
+    expect(nextStepOf(closed, {}, "darwin")).not.toContain("unlock");
+  });
+});

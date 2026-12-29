@@ -4,7 +4,7 @@
  * the key where it wants.
  */
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
@@ -38,6 +38,8 @@ const filesWithKey = () =>
     .filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath, entry.name))
     .filter((path) => readFileSync(path).includes(HALVES[1]));
+
+const inOne = (all: string) => all.replace(/\s+/g, " ");
 
 describe("a key that the kernel keeps, in the words of the model", () => {
   it("is on no screen and in no file, also when the stream has cut it in two", async () => {
@@ -110,6 +112,27 @@ describe("a key that the kernel keeps, in the words of the model", () => {
     expect(first + second).not.toContain(HALVES[1]);
     expect(readFileSync(file, "utf8")).toBe(before);
     expect(filesWithKey()).toEqual([]);
+  });
+
+  it("ends a task when the kernel cannot read it, says why also in the terminal, and the task goes on after that", async () => {
+    await shop.scene([says(text("Ναι.")), says(text("Ναι.")), says(text("Ναι."))]);
+    // The kernel takes no list of the names that others can read. That has the code of a locked keychain, and no test may lock a real one.
+    const names = join(shop.at.home, "secrets", "names.json");
+    chmodSync(names, 0o644);
+    const WHY = "takes every stored key out of what a model says and reads";
+    const ended = await shop.cli(["run", "Πες ναι"]);
+    expect(ended.exit).not.toBe(0);
+    expect(ended.err).toContain("(ERR_SECRET_STORE)");
+    expect(inOne(ended.err)).toContain(WHY);
+    expect(ended.out).not.toContain("Ναι.");
+    const at = new Opened(shop, {});
+    open.push(at);
+    await at.desk.open(undefined);
+    await at.desk.submit("Πες ναι");
+    expect(inOne(at.lines.join("\n"))).toContain(WHY);
+    chmodSync(names, 0o600);
+    const later = await shop.cli(["resume", "last"]);
+    expect([later.exit, later.out], later.err).toEqual([0, expect.stringContaining("Ναι.")]);
   });
 
   it("is not on the screen of the interface", async () => {

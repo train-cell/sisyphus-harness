@@ -1,4 +1,4 @@
-/** What a person can do when the kernel does not start, or cannot use a file of its folder (plan H12). It says why in its own words, and this says the next step. */
+/** What a person can do when the kernel does not start, or cannot use a file of its folder or the keys that it keeps (plan H12). It says why in its own words, and this says the next step. */
 import { BRAND } from "@harness/protocol";
 import { codeOf, messageOf } from "./cause.ts";
 import { type Language, languageOf } from "./history/language.ts";
@@ -14,20 +14,35 @@ const NEWER =
   /^the kernel did not start: the ledger has migration \d+, which this build does not know/;
 const DAMAGED = /^the kernel did not start: the ledger is damaged:/;
 
+/** The words of the store of the system (`crates/harness-trust/src/secrets/store.rs`). A closed file beside the keys has the same code. */
+const KEYCHAIN = /^the secret store of the system cannot be used:/;
+
 const NEW_FOLDER = `APP_HOME=/a/new/folder ${BRAND.command}`;
 const DOCTOR = `${BRAND.command} doctor`;
+const C = BRAND.command;
 interface Words {
+  /** Why nothing goes on, although the model may need no key. */
+  readonly keys: string;
+  readonly keychain: string;
+  /** The same where the Secret Service keeps the keys. */
+  readonly keyring: string;
   readonly newer: string;
   readonly aside: string;
   readonly doctor: string;
 }
 const WORDS: Readonly<Record<Language, Words>> = {
   en: {
+    keys: "The kernel takes every stored key out of what a model says and reads. So it has to read all of them, and while it cannot, no task goes on, also not with a model on this computer that needs none",
+    keychain: `They are in your own keychain, most often the one that is called login, under the name ${BRAND.bundleId}. Unlock it in the app Keychain Access, or type: security unlock-keychain. When macOS asks whether the kernel may read a key, allow it. Then go on: ${C} resume last. A key that you do not need any more goes away after that: ${C} key delete NAME`,
+    keyring: `They are in the keyring of your session (Secret Service), under the name ${BRAND.bundleId}. Unlock it, and then go on: ${C} resume last. A key that you do not need any more goes away after that: ${C} key delete NAME`,
     newer: `A newer version has worked in this folder. Use that one again: nothing is lost, and this one has changed nothing. To stay with this version, go back to the copy from before the change: in the folder state of the program (APP_HOME, or ~/${BRAND.homeDir}) give ledger.sqlite, ledger.sqlite-wal and ledger.sqlite-shm other names, and copy the newest file of state/backups to state/ledger.sqlite. What was done after that copy is not in it`,
     aside: `This version cannot use what is kept in the folder of the program (APP_HOME, or ~/${BRAND.homeDir}). Put that folder aside under another name, and do not delete it: your settings and your history are in it. Or begin in another one: ${NEW_FOLDER}`,
     doctor: `What is missing or closed: ${DOCTOR}`,
   },
   el: {
+    keys: "Ο πυρήνας βγάζει κάθε αποθηκευμένο κλειδί από όσα λέει και διαβάζει ένα μοντέλο. Γι' αυτό πρέπει να τα διαβάσει όλα, και όσο δεν μπορεί, δεν προχωρά καμία εργασία, ούτε με μοντέλο σε αυτόν τον υπολογιστή που δεν θέλει κλειδί",
+    keychain: `Βρίσκονται στη δική σου κλειδοθήκη, συνήθως σε αυτή που λέγεται login, με το όνομα ${BRAND.bundleId}. Ξεκλείδωσέ την στην εφαρμογή Keychain Access, ή γράψε: security unlock-keychain. Όταν το macOS ρωτήσει αν ο πυρήνας μπορεί να διαβάσει ένα κλειδί, επίτρεψέ το. Μετά συνέχισε: ${C} resume last. Ένα κλειδί που δεν το χρειάζεσαι πια φεύγει ύστερα από αυτό: ${C} key delete ΟΝΟΜΑ`,
+    keyring: `Βρίσκονται στην κλειδοθήκη της συνεδρίας σου (Secret Service), με το όνομα ${BRAND.bundleId}. Ξεκλείδωσέ την, και μετά συνέχισε: ${C} resume last. Ένα κλειδί που δεν το χρειάζεσαι πια φεύγει ύστερα από αυτό: ${C} key delete ΟΝΟΜΑ`,
     newer: `Σε αυτόν τον φάκελο δούλεψε νεότερη έκδοση. Χρησιμοποίησε ξανά εκείνη: δεν χάθηκε τίποτα, και αυτή εδώ δεν άλλαξε τίποτα. Για να μείνεις σε αυτή την έκδοση, γύρνα στο αντίγραφο πριν από την αλλαγή: στον φάκελο state του προγράμματος (APP_HOME, αλλιώς ~/${BRAND.homeDir}) δώσε άλλα ονόματα στα ledger.sqlite, ledger.sqlite-wal και ledger.sqlite-shm, και αντίγραψε το νεότερο αρχείο του state/backups στο state/ledger.sqlite. Όσα έγιναν μετά από εκείνο το αντίγραφο δεν θα υπάρχουν σε αυτό`,
     aside: `Αυτή η έκδοση δεν μπορεί να χρησιμοποιήσει όσα κρατά ο φάκελος του προγράμματος (APP_HOME, αλλιώς ~/${BRAND.homeDir}). Βάλε αυτόν τον φάκελο στην άκρη με άλλο όνομα, και μην τον σβήσεις: έχει τις ρυθμίσεις και το ιστορικό σου. Ή ξεκίνα σε άλλον: ${NEW_FOLDER}`,
     doctor: `Τι λείπει ή τι είναι κλειστό: ${DOCTOR}`,
@@ -35,8 +50,16 @@ const WORDS: Readonly<Record<Language, Words>> = {
 };
 
 /** One line for the person, or nothing when the error is another one. */
-export function nextStepOf(error: unknown, env: Env): string | null {
+export function nextStepOf(
+  error: unknown,
+  env: Env,
+  platform: NodeJS.Platform = process.platform,
+): string | null {
   const words = WORDS[languageOf(env)];
+  if (codeOf(error) === "ERR_SECRET_STORE") {
+    if (!KEYCHAIN.test(messageOf(error))) return words.keys;
+    return `${words.keys}. ${platform === "darwin" ? words.keychain : words.keyring}`;
+  }
   if (codeOf(error) === "ERR_FILE_CLOSED") return words.doctor;
   if (codeOf(error) !== "ERR_KERNEL_START") return null;
   const why = messageOf(error);
