@@ -49,6 +49,29 @@ describe("a text that comes in pieces", () => {
     expect(seen.join("")).toBe("ένα dem");
   });
 
+  it("has no part of a key either when an order to a terminal stands in it, wherever that is and wherever it is cut", async () => {
+    const red = "\u001b[31m";
+    for (let at = 1; at < KEY.length; at += 1) {
+      const [first, rest] = [KEY.slice(0, at), KEY.slice(at)];
+      const ways = [
+        [`πριν ${first}${red}${rest} μετά`],
+        [`πριν ${first}`, `${red}${rest} μετά`],
+        [`πριν ${first}${red}`, `${rest} μετά`],
+        [`πριν ${first}`, red, `${rest} μετά`],
+        [`πριν ${first}\u001b`, `[3`, `1m${rest} μετά`],
+      ];
+      for (const [nth, pieces] of ways.entries()) {
+        const seen = (await given(...pieces)).join("");
+        expect(seen.replace(STARS, "*"), `at ${at}, way ${nth}`).toBe("πριν * μετά");
+      }
+    }
+  });
+
+  it("keeps its orders where they hide no key", async () => {
+    const said = ["ένα \u001b[31mδύο", " τρία\u001b[", "0m τέσσερα\u001b"];
+    expect((await given(...said)).join("")).toBe(said.join(""));
+  });
+
   it("is cut for the kernel when it is long, in no letter and in no key", async () => {
     const before = "α".repeat(499_990);
     const long = `${before}${KEY}${"β".repeat(499_960)}😀${"γ".repeat(10)}`;
@@ -84,6 +107,23 @@ describe("a whole answer", () => {
     });
     expect(content[1]).toMatchObject({ text: expect.stringMatching(/^Είναι \*+\.$/u) });
     expect(content[2]).toMatchObject({ id: "c1", name: "write", arguments: { path: "a" } });
+  });
+
+  it("has no part of a key when an order to a terminal stands in it", async () => {
+    const cut = `${KEY.slice(0, 12)}\u001b[0m${KEY.slice(12)}`;
+    const { content } = await answerWithoutKeys(
+      keeper,
+      answer([
+        { type: "thinking", thinking: `Το ${cut} ίσως` },
+        { type: "text", text: `Είναι ${cut}.` },
+        { type: "text", text: "Είναι \u001b[1mέντονο." },
+      ]),
+    );
+    expect(content).toEqual([
+      { type: "thinking", thinking: expect.stringMatching(/^Το \*+ ίσως$/u) },
+      { type: "text", text: expect.stringMatching(/^Είναι \*+\.$/u) },
+      { type: "text", text: "Είναι \u001b[1mέντονο." },
+    ]);
   });
 
   it("is the same one when it has no key", async () => {
