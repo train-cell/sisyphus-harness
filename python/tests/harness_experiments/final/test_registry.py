@@ -150,9 +150,9 @@ def test_check_complete_names_everything_that_is_missing(tree: Path) -> None:
     )
     assert done.returncode == 1
     line = next(line for line in done.stderr.splitlines() if "ERR_FINAL_INCOMPLETE" in line)
-    for name in ("e6 (M4.8)", "G2 (gate-M5)"):
-        assert name in line
-    assert not [name for name in ("A3", "A5", "A9", "G4", "suite-a") if name in line]
+    assert "e6 (M4.8)" in line
+    # Suite B is stored, and G2 is one of its stories.
+    assert not [name for name in ("A3", "A5", "A9", "G2", "G4", "suite-a") if name in line]
 
 
 def test_a_missing_result_says_not_run_yet_and_who_brings_it(tree: Path) -> None:
@@ -167,7 +167,7 @@ def test_a_missing_result_says_not_run_yet_and_who_brings_it(tree: Path) -> None
     assert experiments["E6"][4] == experiments["E4"][4] == "not run yet"
     for name in ("A1", "G1"):
         assert by_name(section(page, "Scenarios"))[name][3] == "not run yet"
-    assert _state(page, "17 scenarios") == "4 run on replay, 8 shown by tests, 5 not run yet"
+    assert _state(page, "17 scenarios") == "5 run on replay, 8 shown by tests, 4 not run yet"
 
 
 @pytest.mark.parametrize("name", ["e3", "e6", "suite-a", "g1"])

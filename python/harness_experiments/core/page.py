@@ -22,7 +22,7 @@ from harness_experiments.sealed import STATUS, load, save
 FORMAT: Final = "core_result/1"
 RESULTS: Final = "results"
 PROGRAM: Final = "program"
-NAMES: Final = ("b1", "b2", B3, "b4")
+NAMES: Final = ("b1", "b2", B3, "b4", "g2", "g2-silent")
 YES, NO = "yes", "**no**"
 
 HEAD: Final = f"""# Changes of the program itself, on played models
@@ -32,18 +32,20 @@ HEAD: Final = f"""# Changes of the program itself, on played models
 This page is made by `python -m harness_experiments.core report` from the results in
 `evals/experiments/recorded/core.json`. Do not change it by hand.
 
-A mistake is put into a copy of this program on purpose. A person works with that copy, some of the
-work fails, and the harness has to do the rest: see the weakness, write a change of its own code
-with tests that fail first, have it judged, compare the two programs, and hand over a folder or
-refuse. The models are played and know the change, so this page says nothing about how good a real
-model is at writing one. The kernel, the engine, the judge, the Arena, the gate and the command line
-are the real ones. The mistakes and the changes stand in `evals/experiments/core/cases.toml`, and
+A mistake is put into a copy of this program on purpose, or something that it can do is taken out of
+the copy (G2). A person works with that copy, some of the work fails, and the harness has to do the
+rest: see the weakness, write a change of its own code with tests that fail first, have it judged,
+compare the two programs, and hand over a folder or refuse. The models are played and know the
+change, so this page says nothing about how good a real model is at writing one. The kernel, the
+engine, the judge, the Arena, the gate and the command line are the real ones. The mistakes and the
+changes stand in `evals/experiments/core/cases.toml`, and
 [CORE-CHANGES.md](guides/CORE-CHANGES.md) explains the way.
 
 About the runs of 2026-12-28 and 2026-12-29: the computer had other work at the same time. A folder
 stood in for its sensors and said that it was quiet, so no story waited for its turn, and how long
 one took says nothing. B1 to B4 had the judge of their day. Afterwards its later draws have become
-stricter (f119dd72e) and it asks a second time with more patience (c00aada6d)."""
+stricter (f119dd72e) and it asks a second time with more patience (c00aada6d). G2 had that newer
+judge."""
 
 
 @dataclass(frozen=True)

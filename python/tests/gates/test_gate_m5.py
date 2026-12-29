@@ -1,12 +1,11 @@
-"""Gate M5, clause 1 (plan §18, §11.5): G1 and G3 pass on replay. G2 is still played, and comes with
-the gate itself.
+"""Gate M5, clause 1 (plan §18, §11.5): G1, G2 and G3 pass on replay.
 
-G1 takes hours, because a whole trial has about two thousand attempts. One command plays it once
-(`python -m harness_experiments.pilot run g1`), the result is stored in
-`evals/experiments/recorded/`, and these tests ask what is stored. A run of other gaps or cases than
-those of this checkout is refused, so a change of them turns the test red until somebody has played
-it again. Each story has a test of its own: one that has to be played again says nothing about the
-others.
+G1 and G2 take hours, because a whole trial has about two thousand attempts. One command plays each
+of them once (`python -m harness_experiments.pilot run g1`, `python -m harness_experiments.core run
+all`), the result is stored in `evals/experiments/recorded/`, and these tests ask what is stored. A
+run of other gaps or cases than those of this checkout is refused, so a change of them turns the
+test red until somebody has played it again. Each story has a test of its own: one that has to be
+played again says nothing about the others.
 
 G3 takes seconds, so it is played here each time, with the real kernel, store, kit and review.
 stands in: the model that writes a tool, which is outside of us; and ninety days, by a clock that
@@ -24,6 +23,7 @@ import pytest
 from harness_evolve.grow.grow import NoGrowth
 from harness_evolve.homeostasis import HOMEOSTASIS, Homeostasis
 from harness_evolve.switches import OBSERVE, PROPOSE
+from harness_experiments.core.page import Shelf as CoreShelf
 from harness_experiments.pilot.page import GROWTH, load_stored
 from harness_experiments.pilot.page import Shelf as PilotShelf
 from harness_experiments.pilot.person import Json
@@ -83,6 +83,40 @@ def test_g1_a_gap_that_comes_again_gives_a_tool_that_waits_for_the_yes_of_the_ow
     # What the other packs of the story lack is what each of them was refused for.
     others = {one["got"]["code"] for one in found["packs"] if one is not pack}
     assert others == {"ERR_TEXT_UNFIT", "REJECT_PROTECTED_CASE"}
+
+
+def test_g2_a_new_language_passes_the_judge_and_the_critic_before_there_is_a_bundle() -> None:
+    """A new language grammar passes conformance and review before a bundle exists."""
+    parts = CoreShelf().parts()
+    good, silent = parts["g2"], parts["g2-silent"]
+    assert (good["quick"], silent["quick"]) == (False, False)
+    # Without the reader the work about Go failed each time, and with it each one was done.
+    talks = good["talks"]
+    assert talks["without"]["weak"]["all"] > 0 == talks["without"]["weak"]["done"]
+    assert talks["with"]["weak"]["all"] == talks["with"]["weak"]["done"] > 0
+    assert any(one.startswith("crates/harness-codeidx/src/read/") for one in good["files"])
+    # Somebody has asked for the bundle before the judge and the trial were through.
+    assert good["early"] == silent["early"] == "ERR_NOT_ACCEPTED"
+    judged = good["judge"]
+    assert judged["passed"] is True and judged["failed"] == []
+    assert judged["checks_passed"] == judged["checks_total"] > 0
+    assert judged["negative_refused"] == judged["negative_total"] > 0
+    states = {one["check"]: one["state"] for one in good["checks"]}
+    assert states["critic"] == "passed" and set(states.values()) == {"passed"}
+    assert (good["got"]["decision"], good["said_yes"]) == ("accept", True)
+    assert "change.patch" in good["bundle"] and "REVERT.md" in good["bundle"]
+    # The author brought a short test of its own. All of ours, which it has never seen, pass in the
+    # program with its reader.
+    held = good["held_back"]
+    assert "crates/harness-codeidx/tests/go.rs" in held["files"]
+    assert not set(held["files"]) & set(good["files"])
+    assert held["passed"] == held["all"] >= held["written"] >= 60
+    assert (held["ok"], held["failed"]) == (True, [])
+    # The same reader, when it hides what it cannot read, has tests of its own that pass. The judge
+    # finds it, and there is no bundle.
+    assert silent["judge"]["passed"] is False
+    assert "nothing_lost" in [one["check_id"] for one in silent["judge"]["failed"]]
+    assert (silent["bundle"], silent["got"]["status"]) == (None, "rejected")
 
 
 # ---------- G3: trivial generated tests ----------

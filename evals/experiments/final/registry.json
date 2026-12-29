@@ -54,7 +54,7 @@
       "id": "core",
       "file": "evals/experiments/recorded/core.json",
       "reader": "core",
-      "answers": "Scenarios B1 to B4: a mistake in the program's own code comes back, gets repaired and judged, a protected change is refused, and a repair that harms other work is not merged",
+      "answers": "Scenarios B1 to B4 and G2: a mistake in the program's own code comes back, gets repaired and judged, a protected change is refused, a repair that harms other work is not merged, and the program learns to read one more language",
       "chunk": "M5.3"
     },
     {
@@ -239,7 +239,7 @@
       "id": "G2",
       "milestone": "M5",
       "what": "New structure: for example a new language grammar passes its checks and a review before there is a folder",
-      "chunk": "gate-M5"
+      "suite": "core"
     },
     {
       "id": "G3",
