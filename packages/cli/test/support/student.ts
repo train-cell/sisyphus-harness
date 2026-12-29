@@ -134,6 +134,8 @@ export interface Student {
   tellsCache: boolean;
   /** Called before each answer in an exercise, with its number and everything the model was sent. What only shows the speed is none. */
   onAnswer: (count: number, asked: string) => void;
+  /** Every answer waits for this one, which gets its number among all answers. */
+  before: (count: number) => Promise<void>;
   /** All answers, also those that only show the speed. */
   answers: number;
   /** The most questions that were open at the same time. */
@@ -149,6 +151,7 @@ export async function student(
   const state = {
     ...{ id, digest: "a".repeat(64), kind, breaksAt: Number.POSITIVE_INFINITY, tellsCache: true },
     ...{ onAnswer: (_count: number, _asked: string): void => undefined },
+    ...{ before: async (_count: number): Promise<void> => undefined },
     ...{ answers: 0, atOnce: 0, silentFor: 0 },
   };
   const said: Record<string, () => unknown> = {
@@ -198,6 +201,7 @@ export async function student(
       return;
     }
     const turn = messages.filter(({ role }) => role === "assistant").length;
+    await state.before(state.answers);
     await answer(
       response,
       id,

@@ -29,7 +29,7 @@ from harness_eval.arena.finished import NOT_FINISHED, Finished, attempts_so_far,
 from harness_eval.arena.guard import code_digest
 from harness_eval.arena.journal import JOURNAL
 from harness_eval.arena.limits import Limits, limits_of, with_limits
-from harness_eval.arena.plan import Purpose, RunLabels, RunSettings
+from harness_eval.arena.plan import ID, Purpose, RunLabels, RunSettings
 from harness_eval.arena.record import Attempt
 from harness_eval.arena.regrade import regrade
 from harness_eval.arena.runner import RunStoppedError, run_suite
@@ -127,6 +127,8 @@ class ArenaBench:
     seed: int
     stops: Callable[[], str | None]
     prices: PriceTable | None = None
+    # Hears before each attempt how many of them have ended.
+    progress: Callable[[int], None] | None = None
     fired: Counter[str] = field(default_factory=Counter)
     # Attempts whose arm did not say what it has used.
     silent: int = 0
@@ -330,7 +332,7 @@ class ArenaBench:
                 arms,
                 out=out,
                 settings=RunSettings(self.seed, REPEAT),
-                labels=RunLabels(suite.root.name, purpose, experiment_id),
+                labels=RunLabels(_label_of(suite), purpose, experiment_id),
                 prices=self.prices,
                 allow_live=frozenset(arm.name for arm in arms)
                 if self.tried.is_live
@@ -364,6 +366,8 @@ class ArenaBench:
         spent, limits = self.spent(), self._limits or limits_of(self._suite)
         most = max(limit["token_limit"] for limit in limits.values())
         used = spent.used
+        if self.progress is not None:
+            self.progress(used.attempts)
         if used.tokens is None:
             self._why_no_room = "nobody knows how much was used"
         elif used.tokens + most > self.budget.tokens:
@@ -420,6 +424,12 @@ class ArenaBench:
 
 def _wall(one: Attempt) -> int:
     return one.metrics.wall_ms or one.record.wall_ms or 0
+
+
+def _label_of(suite: Suite) -> str:
+    """A person gives the folder of the tasks any name, and the record takes only a plain one."""
+    name = suite.root.name
+    return name if ID.fullmatch(name) else "tasks"
 
 
 def _account_in(place: Path) -> Json | None:

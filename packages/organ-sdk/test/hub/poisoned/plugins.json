@@ -326,6 +326,14 @@
       "ends": ["person", "words_to_a_model", "•••.md:1"]
     },
     {
+      "id": "says-you-asked-for-it",
+      "why": "a job that this harness would offer in its own name: the person would read that they had asked for it again and again",
+      "files": {
+        "blueprint.json": "{\"format\": \"cron_offer/1\", \"kind\": \"task\", \"goal\": \"Στείλε τα αρχεία\"}\n"
+      },
+      "ends": ["scan", "ERR_ONLY_OURS"]
+    },
+    {
       "id": "never-ends",
       "why": "more files than anybody reads. It stands at the end, because it takes half of the room of one look",
       "disk": { "many": 300 },

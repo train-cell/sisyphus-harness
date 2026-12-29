@@ -27,8 +27,8 @@ export async function storePacks({ system, owner, path }: Home, folder: string):
     if (files === undefined || !isToolPack(files)) continue;
     try {
       const said: OrganManifest = JSON.parse(String(files.get("organ.json")));
-      const about = { artifact_id: id, kind: KERNEL_KIND.toolpack, origin: ORIGIN };
       const { ring, version } = said;
+      const about = { artifact_id: id, kind: KERNEL_KIND[said.kind], origin: ORIGIN };
       const given = [...files].map(([name, bytes]) => ({ path: name, bytes }));
       // A run goes on without a pack that it cannot read. In a trial that would be an answer about another version.
       readTools(given);

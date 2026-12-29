@@ -44,7 +44,7 @@ programs that git starts. It writes nothing into your store. The way of a plugin
 | --- | --- | --- |
 | the index | `hub.json` is read as the text of a stranger | a member that is missing, unknown or wrong, a folder that leads out, two names that look the same, a key, a hidden sign. Then nothing of the place is shown (`ERR_INDEX`) |
 | read | the folder of the plugin | a link, also on the way to it, a pipe or a device, a file that is no text (so also every archive), an empty folder, more than 256 files or 4 MiB, a name with a hidden sign, the history of git (`.git`) in the folder of the plugin itself |
-| scan | every text in it, also the ones of `organ.json` | a key, a sign that nobody sees, the address, telephone number or home folder of a person |
+| scan | every text in it, also the ones of `organ.json` | a key, a sign that nobody sees, the address, telephone number or home folder of a person, a job that says you have asked for it again and again (`ERR_ONLY_OURS`) |
 | manifest | `organ.json` | a right that does not exist or that nobody can give, a ring that is too low for the content, an unknown member |
 | checksum | the pin is computed here, over everything that the plugin says and holds | the index means other files (`ERR_DIGEST`) |
 | the index again | what it says of the version, the owner, the kind and the rights | the plugin itself says something else (`ERR_INDEX`) |

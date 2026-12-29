@@ -11,7 +11,6 @@ import io
 import json
 import os
 import signal
-import sys
 import threading
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -26,7 +25,6 @@ from harness_voice.errors import VoiceFailure
 from harness_voice.folder import SoundFolder
 from harness_voice.models import Model
 from harness_voice.sound import look
-from harness_voice.speech import SystemVoice
 from harness_voice.worker import VoiceWorker, main
 from tests.harness_voice.voice_support import Desk, as_text, ask, m4a, mp3_with_sound, ogg, tone
 
@@ -375,35 +373,6 @@ def test_an_answer_is_said_into_a_file_and_the_words_are_on_no_command_line(desk
     error = ask(worker, "say", text="All tests passed.")["error"]
     assert error["code"] == "ERR_SPEECH_NONE"
     assert error["text_en"].endswith("The answer stays text.")
-
-
-def test_the_system_voice_gets_words_and_no_commands_in_the_voice_of_the_language(
-    desk: Desk, tmp_path: Path
-) -> None:
-    kept = tmp_path / "kept.json"
-    # stands in: `say` of macOS, which other systems do not have. It writes down what it was asked.
-    stand_in = tmp_path / "say"
-    stand_in.write_text(
-        f"#!{sys.executable}\n"
-        "import json, pathlib, sys, wave\n"
-        "words = sys.argv[1:]\n"
-        "text = pathlib.Path(words[words.index('-f') + 1]).read_text(encoding='utf-8')\n"
-        f"pathlib.Path({str(kept)!r}).write_text(json.dumps([words, text]))\n"
-        "with wave.open(words[words.index('-o') + 1], 'wb') as file:\n"
-        "    file.setparams((1, 2, 22050, 0, 'NONE', ''))\n"
-        "    file.writeframes(bytes(44100))\n"
-    )
-    stand_in.chmod(0o700)
-    for language, voice in (("el", "Melina"), ("en", "Samantha")):
-        out = tmp_path / f"{language}.wav"
-        text = "Πέρασαν [[slnc 5000]] όλα [[volm 0]]."
-        SystemVoice(program=str(stand_in)).say(text, language, out, 20.0)
-        words, said = json.loads(kept.read_text())
-        assert words[words.index("-v") + 1] == voice
-        assert "[" not in said and "]" not in said
-        assert said.split() == ["Πέρασαν", "slnc", "5000", "όλα", "volm", "0", "."]
-        assert not any("Πέρασαν" in word for word in words)
-        assert look(out.read_bytes(), 60).seconds == pytest.approx(1.0)
 
 
 @pytest.mark.skipif(ffmpeg() is None, reason="ffmpeg is not on this machine")

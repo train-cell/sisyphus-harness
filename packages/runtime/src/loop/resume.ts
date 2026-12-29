@@ -67,7 +67,10 @@ export interface Recorded {
 const callsIn = (answer: AssistantMessage) =>
   answer.content.filter((part) => part.type === "toolCall");
 
-export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<Recorded> {
+export async function readRecorded(
+  opened: Pick<OpenedRun, "events">,
+  store: Pick<RunStore, "read">,
+): Promise<Recorded> {
   const messages: Message[] = [];
   const uses: AttemptUse[] = [];
   const results: RecordedResult[] = [];
@@ -188,7 +191,7 @@ export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<
   };
 }
 
-async function kept<T>(store: RunStore, event: RunEvent): Promise<T> {
+async function kept<T>(store: Pick<RunStore, "read">, event: RunEvent): Promise<T> {
   const handles = (event.payload as JsonRecord).message;
   if (!Array.isArray(handles)) {
     throw new RuntimeError("ERR_RECORD_GONE", `event ${event.run_seq} names no message`);

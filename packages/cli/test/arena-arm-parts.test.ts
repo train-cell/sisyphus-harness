@@ -147,6 +147,38 @@ it("the program of a tool pack that nobody has accepted answers the model, as it
   expect(done.lines.at(-1)).toEqual({ final_text: "Τέλος." });
 }, 120_000);
 
+it("a job on offer answers what the model asks about it, as it would in use", async () => {
+  const id = "automation-grow-1";
+  const tool = `organ__${id}__about_the_job`;
+  const templates = resolve(import.meta.dirname, "../../../templates");
+  const place = join(folder, "part", id);
+  mkdirSync(place, { recursive: true });
+  copyFileSync(join(templates, "jobs/entry.mjs"), join(place, "entry.mjs"));
+  const manifest = readFileSync(join(templates, "organs/automation_template/organ.json"), "utf8");
+  const when = { expression: "0 9 * * 1-5", timezone: "Europe/Athens" };
+  const asks = { type: "object", properties: { about: { type: "string" } }, required: ["about"] };
+  const files = {
+    "organ.json": manifest.replace("automation-template", id),
+    "blueprint.json": JSON.stringify({ format: "cron_offer/1", when }),
+    "tools.json": JSON.stringify([
+      ...[{ name: "about_the_job", description: "Says when it comes.", reads_only: true }].map(
+        (one) => ({ ...one, input_schema: { ...asks, additionalProperties: false } }),
+      ),
+    ]),
+  };
+  for (const [name, said] of Object.entries(files)) writeFileSync(join(place, name), said);
+  const server = await shop.modelSays([
+    calls(call("o-1", "tool_search"), args({ load: [tool] })),
+    calls(call("o-2", "tool_search"), args({ call: tool, arguments: { about: "time" } })),
+    says(text("Στις εννιά.")),
+  ]);
+  const parts = join(folder, "part");
+  const done = await attempt(["--settings", settings(WITH_PACKS), "--parts", parts]);
+  expect(done.exit, done.err).toBe(0);
+  const read = server.player.requests.at(-1)?.request.messages ?? [];
+  expect(read.map((one) => one.text).join("\n")).toContain('{"about":"time","says":"09:00"}');
+}, 120_000);
+
 it.each([
   // Then a run goes on without its tools, and says so to a person who is not there.
   ["whose tools cannot be read", "tools.json", (text: string) => text.replace("[", "")],

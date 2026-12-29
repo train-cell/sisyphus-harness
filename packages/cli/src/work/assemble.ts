@@ -7,10 +7,12 @@ import { join } from "node:path";
 import {
   buildPrefix,
   ContextFlags,
+  type ContextMessage,
   gitIn,
   KernelCounter,
   KernelEvidence,
   Notices,
+  readStateMessage,
   SharedLook,
   withEvidence,
   withFilters,
@@ -112,7 +114,7 @@ import { browserOf } from "./browser.ts";
 import { CommandChecks } from "./checks.ts";
 import { GitCommits } from "./commit.ts";
 import { companyFetch } from "./company-fetch.ts";
-import { runContext } from "./context.ts";
+import { keptBefore, runContext } from "./context.ts";
 import { documents } from "./documents.ts";
 import { outputFilters } from "./filters.ts";
 import { EVERY_MODEL, flagsFor, isOn, WHATSAPP } from "./flags.ts";
@@ -253,6 +255,8 @@ interface RunHelpers extends HelperDesk, Beside {
 export interface WorkResult extends RunResult {
   /** Questions that nobody has answered, so the result may be another one than with a person. */
   readonly unanswered: number;
+  /** Questions to which the automatic review has said no. No person has heard them. */
+  readonly denied: number;
   /** Why a hook has refused the goal, or null. */
   readonly refused: string | null;
 }
@@ -375,7 +379,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     },
     person,
   );
-  const approver = browser === null && web === null ? reviewed : oncePerHost(reviewed, hosts);
+  const approver =
+    browser === null && web === null ? reviewed.approver : oncePerHost(reviewed.approver, hosts);
 
   const registry = new ToolRegistry();
   const code = opened.add(await CodeIntel.connect({ appHome, run, kernel }), close);
@@ -608,9 +613,12 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     type: "status",
     payload: { ...setupOf(options, thinks, tools, profile, adds, parts.used), phase: "setup" },
   });
+  const [oldest] = options.history?.messages ?? [];
+  if (readStateMessage(oldest as ContextMessage | undefined) !== null)
+    contextFlags.fired("kept_summary");
   const notices = new Notices();
   const look = new SharedLook(git);
-  const kept = new Set<string>();
+  const kept = keptBefore(options.history, contract.project.project_id);
   const observe: Observer = (seen) => {
     if (seen.kind === "event") for (const handle of handlesOf(seen.event.payload)) kept.add(handle);
     options.observe?.(seen);
@@ -744,7 +752,9 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     ),
     inbox: messages.inboxOf(run.run_id, watches),
     // An agent of a larger task answers to whoever leads it, and that run says it for all of them.
-    ...(isAlone ? { undone: undoneBy(contract, () => person.unanswered, changed) } : {}),
+    ...(isAlone
+      ? { undone: undoneBy(contract, () => person.unanswered + reviewed.denied(), changed) }
+      : {}),
     context: context.door,
     ...(watch === null ? {} : { watch }),
     signal,
@@ -823,7 +833,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
           },
         });
   const flagsFired = Object.fromEntries(Object.entries(fired()).filter(([, times]) => times > 0));
-  return { ...result, flagsFired, unanswered: person.unanswered };
+  const without = { unanswered: person.unanswered, denied: reviewed.denied() };
+  return { ...result, flagsFired, ...without };
 }
 
 /** The question about a wait goes to the person who sits here, and to no reviewer: it is their time. */

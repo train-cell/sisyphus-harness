@@ -46,6 +46,9 @@ export class KernelCounter implements TokenCounter {
   readonly #modelId: string;
   readonly #calibrated: CalibratedModel | null;
   #profile: Promise<TokenizerReport | null> | null = null;
+  /** Nobody has found a tokenizer, and until the next request nobody asks again. */
+  #isKnownNone = false;
+  #asksOnce = false;
 
   constructor(
     kernel: Pick<KernelClient, "call">,
@@ -57,12 +60,23 @@ export class KernelCounter implements TokenCounter {
     this.#calibrated = calibrated;
   }
 
+  /**
+   * A request is made ready, and all its texts are counted in one way. So whether a tokenizer is there is asked once for it, and not for each text.
+   * Somebody who looks for the models meanwhile finds one for the next request.
+   */
+  nextRequest(): void {
+    this.#asksOnce = true;
+    this.#isKnownNone = false;
+  }
+
   /** The profile that counts, or null when no tokenizer of this model was found. */
   async profile(): Promise<TokenizerReport | null> {
+    if (this.#isKnownNone) return null;
     this.#profile ??= this.#best();
     let found: TokenizerReport | null = null;
     try {
       found = await this.#profile;
+      this.#isKnownNone = found === null && this.#asksOnce;
     } finally {
       // Only a profile is kept. Somebody may look for the models later, and the next count asks again.
       if (found === null) this.#profile = null;

@@ -150,7 +150,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `jobs stop JOB` | ends a running job. A job that has ended is left as it is |
 | `cron` | the jobs that start by themselves, each with its state and its next moment, and what the harness offers as a job ([CRON.md](CRON.md)) |
 | `cron add WHEN` | makes a job that tells you something at the times that WHEN says, such as "every Monday at 9", or after an event: "when calendar_changed happens" ([CRON.md](CRON.md#when-a-job-runs)), after your yes. With `--channel whatsapp` the words come as a message. Without a channel no message is sent: they stand in `cron history`, in `daemon status` and on the first page of the Studio for a day |
-| `cron task WHEN GOAL` | makes a job that works on a project at the times that WHEN says, such as "every day at 8", after your yes ([CRON.md](CRON.md)). `--ready NAME` takes the words of a job that comes with the program ([CRON.md](CRON.md#ready-jobs)) |
+| `cron task WHEN GOAL` | makes a job that works on a project at the times that WHEN says, such as "every day at 8", after your yes ([CRON.md](CRON.md)). `--ready NAME` takes the words of a job that comes with the program ([CRON.md](CRON.md#ready-jobs)), and `--offer NAME` a job that is offered because you ask for it again and again ([CRON.md](CRON.md#offered-jobs)) |
 | `cron command WHEN -- COMMAND` | makes a job that runs one command at the times that WHEN says and asks no model, after your yes to the whole line ([CRON.md](CRON.md)) |
 | `cron run JOB` | asks for one run of a job now, when it is free |
 | `cron pause JOB` | stops a job until you resume it |
@@ -178,13 +178,14 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `memory forget NOTE` | takes a note away with its file, after one question |
 | `evolve show CHANGE` | what a change does line by line, why, how it was tested, and how it goes |
 | `evolve prove CHANGE` | begins the trial of a change now, or goes on with it, and does not wait for the night |
+| `evolve switches [MODEL]` | finds out which switches help a model, by trying them on tasks, and proposes the best set (`--only a,b`, `--tokens N`, `--minutes N`, `--max-cost USD`, `--tasks FOLDER`, `--look`) |
 | `evolve approve CHANGE` | your yes to a change that waits for you |
 | `evolve reject CHANGE` | your no, also to a change that nobody has tried yet or whose trial is at work |
 | `evolve keep` | keeps the present state as the last good one |
 | `evolve release MODEL` | lets a model go on that was stopped after bad changes |
 | `evolve costs` | what the harness has spent on changing itself, and what each change saves in real work |
 | `evolve go-on [CASE]` | lets the harness try changes again after a month that did not pay, or only for this one case |
-| `grow [WORDS]` | makes a new tool for what you ask, or for one that was missing twice. First it looks for what is there already, and the tool waits for your yes |
+| `grow [WORDS]` | makes a new tool for what you ask, or for one that was missing twice. First it looks for what is there already, and the tool waits for your yes. `grow --job` offers a job for what you ask for at the same time on three days or more |
 | `overlay` | your own branch of the harness: its release, your changes on it, what waits. See [OVERLAY.md](OVERLAY.md) |
 | `overlay begin` | begins that branch at the state of now |
 | `overlay take CHANGE` | puts an accepted change of the program on it |
@@ -474,6 +475,7 @@ sisyphus flags set trust.auto_review on
 It reads the command, the scripts that the command starts, and your goal, and nothing that a file or a tool says to it. For an agent of a
 team, and after another model has taken the task over, it still reads your own words as the goal, and not what an agent made of them. It says
 yes, no, or leaves the question to you, and you read each answer with its reason. A no stays one for the same command with the same files.
+A task that was there to change something and changed nothing after such a no is not done, and its exit code is 3: no person has said no to it.
 `review` shows them later. The rules decide first, and most of what
 the model could answer is ordinary work: tests, linters, formatters, builds of `package.json`, a new file or folder.
 
@@ -1082,7 +1084,8 @@ The harness shortens a conversation by itself when it is full: the next request 
 `context.compaction` it does so earlier. `/compact` does it before the next request, however full it is: a summary
 takes the place of the oldest messages, and the task, its limits and your decisions stay word for word. Of what you wrote before, the summary
 has the newest messages, each with its first 400 letters ([`summary.ts`](../../packages/context/src/compaction/summary.ts)). It holds for the task that works or comes next: the record keeps every message, and
-the task after that begins with all of them again. The page has the same button.
+the task after that begins with all of them again. With the switch `context.kept_summary` it stays short for the tasks after it too, and they hear what
+is different in their limits; another model and a fork still begin with every message. The page has the same button.
 
 `/compact` with words after it says what has to stay: `/compact keep the file names of the tests` sends those words into the summary as your
 wish, at most 1,000 letters ([`shorten.ts`](../../packages/runtime/src/interaction/shorten.ts)). Longer words are refused, and no words means the same summary as before.
@@ -1930,6 +1933,7 @@ off  orchestration.external …
 | `context.compaction` | makes room early, at the part of the window that the profile of the model names. Without it the conversation is shortened only when the window is full: when it has no room any more for the answer that a request asks for. When nothing in it can be made shorter, the run ends before the request and says so |
 | `context.evidence_lines` | shows the lines of a long output that matter, instead of its beginning and its end |
 | `context.follow_up_rules` | asks, or changes the project, when a message says so |
+| `context.kept_summary` | lets the next task go on with the conversation as it was shortened, instead of beginning with every message again. It has fewer tokens then, and the cache of the provider still has them; what the summary has lost stays lost for the model until a fork or another model begins with every message ([measured](../IMPROVEMENTS.md)) |
 | `context.model_summary` | is meant to let a model write the summary of a compaction. The program has no such writer yet, so the rules write it also when this is on |
 | `context.output_filters` | shortens test logs, builds, stack traces, diffs, JSON and logs by what they are. The whole output stays behind a handle |
 | `context.read_cache` | gives what `read` has shown of a file again while nothing has changed. A file that git ignores counts too: its size and times are looked at for each read, so a changed file is read again. A folder, a file that is not there, and a file outside the project are read again each time, and so is everything that is no file: a job, a page, a question to you |
@@ -2091,6 +2095,7 @@ Each change has an ID, here `0a1b`:
 ```bash
 sisyphus evolve show 0a1b          # the lines that would change, why, and how it was tested
 sisyphus evolve prove 0a1b         # try it now. Else the night does. Ctrl-C stops it, and nothing is lost
+sisyphus evolve switches --look    # which switches help the model that you work with? Nothing is proposed
 sisyphus evolve approve 0a1b       # yes to exactly these lines. Or: evolve reject 0a1b
 sisyphus undo 0a1b                 # back to the version before
 ```
@@ -2130,6 +2135,7 @@ you have said yes, unless you have switched on `evolve auto on` for the harmless
 ```bash
 sisyphus grow                 # for the tool that your runs have missed most often
 sisyphus grow count the rows  # for what you need
+sisyphus grow --job           # a job for what you ask for every morning
 ```
 
 The model that you work with writes it, or the one of `--model`. `bench model` has to have shown that it can: until then nothing is asked, and the exit code is 6. It looks first whether a tool, a skill, a plugin, a switch, a command or a guide does it already, and names that with the command that helps.
@@ -2137,6 +2143,7 @@ The model that you work with writes it, or the one of `--model`. `bench model` h
 model has written and with ours beside them, and then it waits: it comes into use only after a trial and your yes. The night begins that trial while
 `daemon` runs, or you do with `evolve prove CHANGE`. A run gets such
 tools only with the flags `tools.grown` and `tools.deferral` on, and without them no trial begins either. How it works stands in [EVOLVE.md](EVOLVE.md).
+`--job` goes alone, and no model writes anything: the words, the time and the rights are those of your own runs ([EVOLVE.md](EVOLVE.md#a-job-for-what-you-ask-again-and-again)).
 
 In the interface the same things are `/evolve`, `/evolve show`, `/evolve approve`, `/evolve reject`, `/grow`, `/history` and `/undo`, with one key
 for the answer, and with a whole word (`yes`, `no`, `ναι`, `όχι`) in the plain mode. What is said about the changes comes in Greek when the

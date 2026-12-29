@@ -116,7 +116,9 @@ def test_a_search_with_a_paid_model_never_uses_more_than_its_money(room: Room) -
     assert done.returncode == 0, done.stderr
     said = json.loads(done.stdout)
     assert (said["attempts"], said["ended_early"] is not None) == (0, True)
-    assert len(room.ends()) == 7
+    # No set came to its end, so nothing is counted for a switch. What began is told all the same.
+    assert len(room.ends()) == said["used"]["attempts"] == 7
+    assert "7 attempts, " in said["said"], said["said"]
     assert 2.5 < said["used"]["cost_usd"] <= 3
 
     # When nobody knows what it costs, that is no reason to go on for nothing.

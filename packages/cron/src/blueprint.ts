@@ -40,23 +40,60 @@ const taskShape = z.strictObject({
 
 const task = taskShape.check((given) => {
   const { value } = given;
-  const refuse = (path: (string | number)[], message: string) =>
-    given.issues.push({ code: "custom", input: value, path, message });
-  value.tool_classes.forEach((each, index) => {
-    if (each === "cron") refuse(["tool_classes", index], "a job starts no other jobs");
-  });
+  const refuse = refusing(given);
+  refuseRights(value, refuse);
   value.acceptance_checks.forEach((check, index) => {
     if (check.kind === "person" && check.required) {
       refuse(["acceptance_checks", index], "nobody is there to check it while the job runs");
     }
   });
-  if (value.mode === "plan" && value.editable_scope.length > 0) {
-    refuse(["editable_scope"], "a job in plan mode changes nothing");
-  }
   for (const limit of ["max_tokens", "max_cost_usd"] as const) {
     if (value.caps[limit] === undefined) refuse(["caps", limit], "a job needs this limit");
   }
 });
+
+type Refuse = (path: (string | number)[], message: string) => void;
+
+const refusing =
+  ({ value, issues }: z.core.ParsePayload<unknown>): Refuse =>
+  (path, message) =>
+    issues.push({ code: "custom", input: value, path, message });
+
+/** What no job may, whoever has written it down. */
+function refuseRights(
+  {
+    mode,
+    editable_scope,
+    tool_classes,
+  }: Pick<z.infer<typeof taskShape>, "mode" | "editable_scope" | "tool_classes">,
+  refuse: Refuse,
+): void {
+  tool_classes.forEach((each, index) => {
+    if (each === "cron") refuse(["tool_classes", index], "a job starts no other jobs");
+  });
+  if (mode === "plan" && editable_scope.length > 0) {
+    refuse(["editable_scope"], "a job in plan mode changes nothing");
+  }
+}
+
+/**
+ * A job that the harness offers because its person asks for the same work again and again (`python/harness_evolve/grow/job.py`). It says what,
+ * when and with which rights. The folder of the project, the model and the checks are not in it: they are chosen on this computer when the
+ * person takes it, and only then it is a description of a job.
+ */
+export const OFFER_FORMAT = "cron_offer/1";
+
+const offeredTask = taskShape
+  .omit({ project: true, model_profile: true, acceptance_checks: true })
+  .extend({
+    format: z.literal(OFFER_FORMAT),
+    project_id: contractSchemas.Id,
+    when: z.strictObject({ expression: z.string().max(256), timezone: z.string().max(64) }),
+  })
+  .check((given) => refuseRights(given.value, refusing(given)));
+
+export type OfferedTask = z.infer<typeof offeredTask>;
+export const parseOfferedTask = (value: unknown): OfferedTask => read(offeredTask, value);
 
 const remind = z.strictObject({
   format: z.literal(BLUEPRINT_FORMAT),
