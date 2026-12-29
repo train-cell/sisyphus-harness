@@ -82,6 +82,7 @@ async function start(
   on: readonly VoiceFlag[] = ["hear"],
   answer: (request: AnswerRequest) => Promise<string> = async (request) =>
     `answer to ${request.text}`,
+  // stands in: the switches of the owner, which the program reads from the kernel for each note.
   flags: VoiceWiring["flags"] = async () => new VoiceFlags(on.map(row)),
 ): Promise<void> {
   running = await startWhatsapp({
