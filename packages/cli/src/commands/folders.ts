@@ -51,7 +51,7 @@ export const foldersAllow: Command = {
   options: {},
   summary: "let a project folder start its tests, as they are now",
   help: `FOLDER is the project (the folder you are in). It shows everything that the folder starts, and asks. Only you can say yes, so it needs a
-terminal and there is no option for it. A server of the folder still asks at each start.`,
+terminal and there is no option for it. The page of this computer asks the same. A server of the folder still asks at each start.`,
   async run(invocation) {
     const { given, io, output, look } = invocation;
     const words = folderWordsOf(look.language);

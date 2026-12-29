@@ -559,6 +559,7 @@ export type {
   SiteDoctor,
   SiteFinding,
   SiteFolder,
+  SiteFolderAsk,
   SiteHook,
   SiteHooks,
   SiteJob,

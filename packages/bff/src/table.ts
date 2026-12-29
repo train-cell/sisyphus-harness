@@ -804,6 +804,25 @@ export const TABLE: readonly Entry[] = [
     needs: ["site"],
     via: [],
   }),
+  // What the folder of the project starts by itself. The person reads all of it before the yes, and only at this computer.
+  row("GET", "/api/v1/folder", "organs", "local", {
+    scope: "person",
+    answer:
+      "{ asks }: SiteFolderAsk, or null when the folder starts nothing. Nothing is started for it",
+    inPlan: false,
+    needs: ["site"],
+    via: [],
+  }),
+  row("POST", "/api/v1/folder", "organs", "local", {
+    scope: "person",
+    body: ["command_id", "sha256", "answer"],
+    command: true,
+    answer:
+      "{ asks }: SiteFolderAsk with the answer of the person. 409 when the folder starts something else by now",
+    inPlan: false,
+    needs: ["site"],
+    via: [],
+  }),
   row("GET", "/api/v1/context-policies", "organs", "session", {
     scope: "person",
     answer: "SitePolicies: the default, and what each model has",
