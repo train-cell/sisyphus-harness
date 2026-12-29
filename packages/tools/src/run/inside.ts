@@ -28,13 +28,13 @@ export interface InsideDeps {
   readonly limits: InsideLimits;
   /** The tool behind a name, or a typed error. */
   readonly find: (name: string) => Tool;
-  /** Effects that certainly did not happen, for the look of the runtime. */
-  readonly undone: Set<string>;
   readonly parent: { readonly turn: number; readonly callId: string };
   readonly signal: AbortSignal;
 }
 
 const MAX_SUMMARY = 500;
+/** What the record says of an effect. Only what may have happened makes the run wait for a look. */
+const SETTLED = { done: "confirmed", none: "not_applied", unknown: "unknown" } as const;
 /** After the first refused call a script can still give back what it has. One that goes on calling is ended. */
 const CALLS_AFTER_LIMIT = 20;
 
@@ -139,7 +139,7 @@ export class InsideCalls {
     reader: InsideOptions["reader"],
     signal: AbortSignal,
   ): Promise<Outcome> {
-    const { pipeline, record, parent, undone } = this.#deps;
+    const { pipeline, record, parent } = this.#deps;
     mayGoOn(signal);
     if (typeof values !== "object" || values === null || Array.isArray(values)) {
       const text = `${tool.name}: the arguments must be one object`;
@@ -174,9 +174,8 @@ export class InsideCalls {
     for (const id of effectIds) await record.dispatch(id);
     const outcome = await pipeline.act(prepared, signal, inner, { far });
     const fate = outcome.effect ?? (outcome.ok ? "done" : "unknown");
-    for (const id of effectIds) await record.settle(id, fate === "done" ? "confirmed" : "unknown");
-    if (fate !== "done") {
-      if (fate === "none") for (const id of effectIds) undone.add(id);
+    for (const id of effectIds) await record.settle(id, SETTLED[fate]);
+    if (fate === "unknown") {
       this.#broken ??= outcome;
       this.#stop.abort();
     }

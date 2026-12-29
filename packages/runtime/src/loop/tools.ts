@@ -66,6 +66,7 @@ interface Batch {
   readonly recorded: Map<string, ToolResultMessage>;
 }
 
+const MOST_WHY = 500;
 const NOT_RUN = "Not run, because the run has ended.";
 const HELD: ToolOutcome = {
   ok: false,
@@ -317,6 +318,7 @@ export class ToolRunner {
       index: job.index,
       ok: outcome.ok,
       ...(outcome.ok ? {} : { code }),
+      ...(outcome.ok || outcome.tellsPerson !== true ? {} : { why: inOneLine(whole) }),
       ...(output === undefined ? {} : { output }),
       callKey: outcome === HELD ? "" : key,
       ...(failed === null ? {} : { failureKey: failed }),
@@ -356,6 +358,10 @@ export class ToolRunner {
     return times > 1 ? `${text}\n${DO_SOMETHING_ELSE}` : text;
   }
 }
+
+/** For the person. The model gets the whole text. */
+const inOneLine = (text: string): string =>
+  [...text.replace(/\s+/gu, " ").trim()].slice(0, MOST_WHY).join("");
 
 function failure(code: string, text: string): ToolOutcome {
   return { ok: false, code, text };

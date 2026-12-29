@@ -7,6 +7,7 @@ import type { ContractTypes } from "@harness/protocol";
 import type { Values } from "@harness/runtime";
 import {
   type ActionRequest,
+  type CommandEnd,
   type KernelAccess,
   type Outcome,
   type Tool,
@@ -18,6 +19,8 @@ export type Place = ContractTypes["Place"];
 export type Container = Extract<Place, { kind: "container" }>;
 export type Remote = Extract<Place, { kind: "remote" }>;
 
+/** The program behind a place is not there or does not answer. */
+export const AWAY = "ERR_SANDBOX_UNAVAILABLE";
 const DEFAULT_MINUTES = 5;
 /** As in the contract of a place. */
 const MOST_MINUTES = 60;
@@ -90,16 +93,29 @@ export function placeTool<P extends Place>(kernel: KernelAccess, about: About<P>
         wallMs,
         async run({ signal, approvalId }): Promise<Outcome> {
           const yes = approvalId === undefined ? {} : { approvalId };
-          const end = await kernel.command({ request, wallMs, ...yes }, signal);
+          let end: CommandEnd;
+          try {
+            end = await kernel.command({ request, wallMs, ...yes }, signal);
+          } catch (error) {
+            // Any other refusal is one of the kernel, and what may have begun stays unknown.
+            if (!(error instanceof ToolError) || error.effect !== "none" || error.code !== AWAY)
+              throw error;
+            return forPerson(error.code, error.message);
+          }
           // Only the kernel knows whether it has begun. The words of a command could say anything about it.
           if (end.has_begun || end.end !== "exited") return outcomeOf(kernel, end);
-          const [code, text] = about.notBegun(await textOf(kernel, end.stderr));
-          return { ok: false, code, text, effect: "none" };
+          return forPerson(...about.notBegun(await textOf(kernel, end.stderr)));
         },
       };
     },
   };
 }
+
+/** Nothing has begun, and no model can change why: Docker does not run, the image is missing, a key is not let in. */
+const forPerson = (code: string, text: string): Outcome => ({
+  ...{ ok: false, code, text, effect: "none" },
+  tellsPerson: true,
+});
 
 function requestOf(values: Values, permission: ActionRequest["permission"]): ActionRequest {
   return {

@@ -168,6 +168,12 @@ export class MemoryRunStore implements RunStore {
   }
 
   async settle(effectId: string, outcome: EffectOutcome): Promise<void> {
+    if (outcome === "not_applied") {
+      // Both steps at once, as in `effects.rs`: there is nothing to look at, so the run does not wait for a look.
+      this.#change(effectId, "unknown");
+      this.#change(effectId, "reconciled");
+      return;
+    }
     this.#change(effectId, outcome);
     if (outcome === "unknown" && !this.#ended() && this.#run.state !== "reconciling") {
       this.#move("reconciling", "effect_unknown");

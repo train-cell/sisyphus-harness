@@ -18,6 +18,7 @@ What it holds to:
 - One bad call refuses the whole answer, and nothing of it runs. The model gets a short correction.
 - Reads run side by side, changes in the order of the answer.
 - A change is recorded before it begins. If nobody knows what became of it, the runtime looks. It never does it again to find out.
+  A call that its tool certainly did not begin is closed without a look, and the run goes on.
 - After a cancel no change begins. A change whose tool did not stop in time stays unknown, because it may still happen.
 - A message, its session entry and its event are one write of the kernel: all of it is there, or nothing.
 - The same failure three times ends the run. After the second time the model is told to do something else.

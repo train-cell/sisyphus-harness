@@ -1419,7 +1419,7 @@ its token: a request names no epoch, and an effect or a receipt of another run i
 |---|---|
 | `run.append_event` | One event of the run, with the state that the run moves to, the effects that it prepares and the message that it names, in one transaction. The answer has the event's `run_seq`, the state, the IDs of the effects, the handle of the message and the ID of its entry |
 | `run.dispatch_effect` | `prepared` → `dispatched`. The worker acts only after it has the answer |
-| `run.settle_effect` | `confirmed`, or `unknown`: the run then reconciles. Allowed also after the run has ended, and on low disk |
+| `run.settle_effect` | `confirmed`, or `unknown`: the run then reconciles. `not_applied` is for an act that was certainly never begun: the effect is `reconciled` at once, the run stays as it is, and nobody has to look (D281). It is refused for an effect that is confirmed or unknown already. Allowed also after the run has ended, and on low disk |
 | `run.finish` | Ends the run with the receipt of its worker, and with what the run used when the worker says it (D48) |
 | `run.take_over`, `run.close` | For the owner and the system, see "A lost worker" |
 
