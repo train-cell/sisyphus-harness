@@ -1,15 +1,18 @@
-//! Who calls what in Go. A caller that a reader can miss is found, or the answer is open.
+//! Who calls what in Go: each caller is found, or the answer is open.
 
 mod common;
 
 use common::Project;
 use harness_codeidx::{Graph, Kind};
 
-const MODULE: &str = "module x.y/z_\n";
+const MODULE: &str = "module x.y/z_\nretract (\nv1\n)\n";
 const A: &str = "package a\nfunc Run() {}\ntype D int\n";
-const T: &str = "package b\n// A word.\ntype T int\nfunc (t T) run() {}\n";
+const T: (&str, &str) = (
+    "b/t.go",
+    "package b\n// A word.\ntype T int\nfunc (t T) run() {}\n",
+);
 
-/// `name | code of b/b.go | what K does there | who uses it`. `?` is a guess, and `open`: more can be missing.
+/// `name | code of b/b.go | what K does | who uses it`. `?`: a guess. `open`: some can be missing.
 fn check(more: &[(&str, &str)], lines: &str) {
     for line in lines.trim().lines() {
         let [asked, code, does, users] = line.split('|').map(str::trim).collect::<Vec<_>>()[..]
@@ -17,12 +20,7 @@ fn check(more: &[(&str, &str)], lines: &str) {
             panic!("{line}");
         };
         let code = format!("package b\n{code}\nfunc K() {{ {does} }}\n").replace("; ", "\n");
-        let own = [
-            ("go.mod", MODULE),
-            ("a/a.go", A),
-            ("b/t.go", T),
-            ("b/b.go", &code),
-        ];
+        let own = [("go.mod", MODULE), ("a/a.go", A), T, ("b/b.go", &code)];
         let project = Project::of(&[&own, more].concat());
         let end = ["open", ""][usize::from(project.impact(asked, 1).is_complete)];
         let found = project.callers(asked).join(" ").replace("b/b.go ", "");
@@ -31,7 +29,7 @@ fn check(more: &[(&str, &str)], lines: &str) {
 }
 
 #[test]
-fn finds_callers_here_and_through_an_import() {
+fn finds_callers_here_and_by_an_import() {
     let lines = r#"
 C | const B, C = 1, 2 | f(C) | K
 Run | import q "x.y/z_/a" | q.Run() | K
@@ -44,10 +42,14 @@ B.run | type B[X any] int; func (b *B[X]) run() {}; func (b *B[X]) F(t T) { b.ru
 }
 
 #[test]
-fn never_sure_about_a_name_that_is_hidden() {
+fn never_sure_about_a_hidden_name() {
     let lines = r#"
-T.run | import "net/u"; func L() { var a, u = 1, f(); u.run() } | u := f(); u.run() | K? L?
-T.run | import "net/u"; func L() { for u := range f() { u.run() } } | switch u := f().(type) { case T: u.run() } | K? L?
+T.run | import "net/u" | var a, u = 1, f(); u.run() | K?
+T.run | import "net/u" | u := f(); u.run() | K?
+T.run | import "net/u" | for u := range f() { u.run() } | K?
+T.run | import "net/u" | switch u := f().(type) { case T: u.run() } | K?
+T.run | import "net/u" | select { case u := <-f(): u.run() } | K?
+T.run | | self.run() | K?
 T.run | type B int; func (b B) run() {}; func (b B) F() { f(func(b T) { b.run() }) } | | B.F?
 Run | import "x.y/z_/b/c" | c.Run() | K?
 Run | import "q.r/a" | a.Run() |
@@ -56,9 +58,10 @@ Run | import "q.r/a" | a.Run() |
 }
 
 #[test]
-fn never_blind_for_a_type_in_another_one() {
+fn never_blind_for_a_type_in_a_type() {
     let lines = "
 T.run | | type B struct{ T }; B.run(f()) | K
+T.run | | type B struct{ T T }; B.run(f()) | K?
 T.run | type B = T | B.run(f()) | K
 I.run | type I interface{ run() }; type J interface{ I } | J.run(f()) | K
 ";
@@ -74,10 +77,11 @@ f | func f() {}; func L() { x := f }; func M() { for f = range x { } } | f, x :=
 }
 
 #[test]
-fn never_silent_about_a_name_made_at_run_time() {
+fn never_silent_about_a_name_at_run_time() {
     let lines = r#"
 Run | | x.MethodByName(f()) | open
 Run | import ("fmt"; "plugin") | x.Lookup(f()) | open
+Run | import "fmt" | x.Lookup(f()) |
 v | var v = 1 | x.Lookup("v") | K?
 "#;
     check(&[], lines);
@@ -87,6 +91,7 @@ v | var v = 1 | x.Lookup("v") | K?
 fn never_complete_for_what_others_can_call() {
     let lines = "
 main | func main() {} | | open
+init | func init() {} | | open
 B.Run | type B int; func (b B) Run() {} | | open
 F | //export F; func F() {} | | open
 ";
@@ -108,10 +113,10 @@ W | import "x.y/z_/v2x" | v2x.W() | K
 }
 
 #[test]
-fn never_blind_for_another_way_to_name_a_module() {
+fn never_blind_for_another_module_name() {
     for (file, text) in [
         ("go.mod", "module (\n\tx.y/z_ // here\n)\n"),
-        ("go.mod", "module q\nreplace x.y/z_/a => ./a // now\n"),
+        ("go.mod", "module q\nreplace x.y/z_/a v1 => ./a\n"),
         ("go.work", "replace x.y/z_ => .\n"),
     ] {
         let line = r#"Run | import "x.y/z_/a" | a.Run() | K"#;
@@ -133,7 +138,7 @@ fn never_sure_which_of_two_modules_is_meant() {
 }
 
 #[test]
-fn never_silent_about_a_package_it_cannot_name() {
+fn never_silent_about_an_unknown_package() {
     let c = ("s/c/c.go", "package c\nfunc C() {}\n");
     let lines = r#"
 s/c/c.go | import "c" | c.C() | K?
@@ -154,8 +159,12 @@ fn never_a_test_that_go_does_not_run() {
 
 #[test]
 fn never_complete_with_a_broken_file() {
-    let mut project = Project::of(&[("go.mod", MODULE), ("a/a.go", A)]);
-    assert!(std::fs::write(project.root().join("c.go"), b"package c\xff").is_ok());
-    project.update();
-    assert!(!project.impact("Run", 1).is_complete);
+    let b = "package b\nimport \"x.y/z_/a\"\nfunc K() { a.Run() }\n";
+    let mut project = Project::of(&[("go.mod", MODULE), ("a/a.go", A), ("b.go", b)]);
+    for is_whole in [true, false] {
+        assert_eq!(project.callers("Run"), ["b.go K"]);
+        assert_eq!(project.impact("Run", 1).is_complete, is_whole);
+        assert!(std::fs::write(project.root().join("c.go"), b"package c\xff").is_ok());
+        project.update();
+    }
 }
