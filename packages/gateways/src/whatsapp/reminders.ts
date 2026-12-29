@@ -31,11 +31,9 @@ import {
   expressionOf,
   timeOf,
 } from "./briefing.ts";
-import { canonicalId } from "./identity.ts";
 import { isObject, KeptFile } from "./kept.ts";
 import { MorningBook } from "./morning.ts";
 import { inside } from "./paths.ts";
-import { alertsSubscription, isSubscribedAt, type Subscription } from "./subscription.ts";
 import { type Language, say } from "./words.ts";
 
 /** A proposal that waits for the yes of the owner. A yes after this long is no yes to it. */
@@ -303,23 +301,6 @@ async function settle(
   }
 }
 
-/** Whether the alerts of this chat are on until this moment: a reminder reaches the chat only while they are (R44). */
-function reaches(options: ReminderOptions, firstUtc: string | undefined): boolean {
-  let subscription: Subscription | undefined;
-  try {
-    subscription = alertsSubscription(options.appHome);
-  } catch (error) {
-    // intentionally ignored: with a record that cannot be read no reminder comes, and the answer below says what to send.
-    if (!(error instanceof GatewayError)) throw error;
-  }
-  const until = Math.max(options.clock.now().getTime(), Date.parse(firstUtc ?? "") || 0);
-  return (
-    subscription !== undefined &&
-    subscription.destination === canonicalId(options.chatId) &&
-    isSubscribedAt(subscription, until)
-  );
-}
-
 /**
  * The yes of the owner to what was offered. The job is saved in the kernel first, and then one write of the book takes the offer away, keeps
  * the job and has the answer. After a stop between the two the same yes finds its job by its name, which no other job had at the offer.
@@ -333,7 +314,7 @@ async function yesOf(
   const waiting = book.pending.find((item) => item.chat_id === chatId);
   const expired: Settled = { text: say("reminder_expired", language), change: taken(chatId) };
   if (waiting === undefined) return expired;
-  const { job, next, next_utc } = waiting.proposal;
+  const { job, next } = waiting.proposal;
   const found = (await service.list()).find((line) => line.name === job.name);
   // Somebody has given this name to another job since: nothing is saved, and the owner asks once more.
   if (found !== undefined && !isDeepStrictEqual(found.job?.trigger, job.trigger))
@@ -349,20 +330,15 @@ async function yesOf(
       throw error;
     }
   }
-  const isReached = reaches(options, next_utc[0]);
   if (waiting.purpose === "briefing") {
     await takeOver(options, service, saved, waiting.time ?? "08:00");
     return {
-      text: say(isReached ? "briefing_kept" : "briefing_kept_unsubscribed", language, {
-        time: waiting.time ?? "",
-      }),
+      text: say("briefing_kept", language, { time: waiting.time ?? "" }),
       change: taken(chatId),
     };
   }
   return {
-    text: say(isReached ? "reminder_kept" : "reminder_kept_unsubscribed", language, {
-      first: next[0] ?? "",
-    }),
+    text: say("reminder_kept", language, { first: next[0] ?? "" }),
     change: taken(chatId, {
       job_id: saved,
       name: job.name,
