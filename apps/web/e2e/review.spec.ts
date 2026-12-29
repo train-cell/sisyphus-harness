@@ -216,6 +216,32 @@ test.describe("one run, from both sides", () => {
     expect(here).toEqual(there);
   });
 
+  test("begins in the terminal, its patch is read and approved on the page, its check runs, and both show one receipt", async ({
+    page,
+  }) => {
+    writeFileSync(stage.shop.inProject("c.txt"), "ένα\nδύο\nτρία\n");
+    const edits = [{ old: "δύο", text: "σύκο" }];
+    await stage.shop.modelSays([
+      calls(call("p1", "edit"), args({ path: "c.txt", edits })),
+      says(text("Άλλαξα μία γραμμή.")),
+    ]);
+    const run = await stage.begins("Άλλαξε τη δεύτερη γραμμή", "--check", "grep σύκο c.txt");
+    await stage.shop.questionCode();
+    await opens(page, run);
+    const lines = card(page).getByRole("region", { name: "Lines of c.txt" });
+    await expect(lines).toContainText("- removed δύο");
+    await expect(lines).toContainText("+ added σύκο");
+    await expect(card(page)).toContainText("The check has not run yet");
+    expect(readFileSync(stage.shop.inProject("c.txt"), "utf8")).not.toContain("σύκο");
+    await allow(page).click();
+    await expect(focus(page)).toHaveText("Allowed once.");
+    await expect(state(page, DONE)).toBeVisible();
+    expect(readFileSync(stage.shop.inProject("c.txt"), "utf8")).toBe("ένα\nσύκο\nτρία\n");
+    const [there, here] = await receipts(page, run);
+    expect(there).toMatchObject({ terminal_state: "succeeded", checks: [{ outcome: "passed" }] });
+    expect(here).toEqual(there);
+  });
+
   test("begins on the page, is approved in the terminal, and has one receipt", async ({ page }) => {
     await stage.shop.modelSays(adds("κεράσι"));
     await signIn(page, origin(), await web.anotherCode());
