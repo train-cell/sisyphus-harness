@@ -51,6 +51,11 @@ export interface NamedFiles {
 
 export interface PlannedCall extends ToolCall {
   readonly plan: ToolPlan;
+  /**
+   * The calls of the same answer that stand behind this one, in their order. Nobody has planned them, and each comes to the gate at its turn. Whoever
+   * asks a person about this call can ask about them, too (plan §6.2).
+   */
+  readonly later?: readonly ToolCall[];
 }
 
 /** Numbers about the work of a call, for its trace alone (plan §15): never a word of it. What nobody knows is left out. */

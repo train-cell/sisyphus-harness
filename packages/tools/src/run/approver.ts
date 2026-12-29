@@ -31,6 +31,13 @@ export interface Question {
   readonly byHook?: true;
   /** The command is a job: the kernel asks for the approval of a job, which no yes to a command gives. */
   readonly background?: boolean;
+  /** The call that asks, when the model itself has made it. No other call of the run has this name. */
+  readonly call?: string;
+  /**
+   * What later calls of the same answer would ask, as far as one yes would say the same about them (`alike.ts`). Whoever asks a person asks about all
+   * of them at once, and each is still asked about at its turn, so nothing has to be done with it.
+   */
+  readonly alike?: (signal: AbortSignal) => Promise<readonly Question[]>;
 }
 
 export type Answer =

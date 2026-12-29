@@ -290,8 +290,8 @@ example when it has its answer, when no other one has the same input, and when a
 stored like before and waits, and you read that before you answer: ask whoever has written it for more. The template
 `templates/organs/toolpack_template` has twelve.
 
-**What the yes does.** The most that the whole trial may use is set aside: some 2,300 attempts, on a model of your own computer without any money. For a model that costs
-money you read how many dollars, and what the night may spend (`flags set trust.night_dollars`). The yes also switches on `tools.grown` and
+**What the yes does.** The most that the whole trial may use is set aside: some 2,300 attempts
+([how they are counted](../../python/harness_eval/gate/size.py)), on a model of your own computer without any money. For a model that costs money you read how many dollars, and what the night may spend (`flags set trust.night_dollars`). The yes also switches on `tools.grown` and
 `tools.deferral`, if they were off, and the question says so: without them no conversation has the tools of any plugin, and no attempt either.
 
 **Who begins it.** The night, while `daemon` runs, or you with `evolve prove CHANGE`. Both need a model that `bench model` has measured, because one has

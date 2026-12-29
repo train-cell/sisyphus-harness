@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import ast
 import json
+import shutil
 import sqlite3
 import subprocess
 import sys
 from collections.abc import Iterator
+from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 
@@ -66,6 +68,56 @@ def tried(bench: CoreBench, made: Proposal) -> None:
         CoreTried(ARM, checkout=bench.checkout.root).prepare(folder, places, old, new)
     finally:
         places.close()
+
+
+@dataclass(frozen=True)
+class Judged:
+    bench: CoreBench
+    made: Proposal
+    # The home as the judge has left it, while no kernel ran.
+    kept: Path
+
+
+@pytest.fixture(scope="module")
+def judged_once(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Judged]:
+    """The judge takes minutes, and what the tests below look at begins where it has ended. So it
+    works once for them. The first test has one of its own, and looks at its whole way."""
+    folder = tmp_path_factory.mktemp("judged")
+    checkout = small_checkout(folder / "installation")
+    with pytest.MonkeyPatch.context() as patch:
+        for bench in a_core_bench(checkout, folder, patch):
+            keep_secrets(bench.desk.home)
+            bench.smaller_ones_fail()
+            made = proposed(bench)
+            tried(bench, made)
+            judged(bench, made)
+            kept = folder / "kept"
+            with bench.desk.work.lab.stopped():
+                copied(bench.desk.home, kept)
+            yield Judged(bench, made, kept)
+
+
+@pytest.fixture
+def after_the_judge(
+    judged_once: Judged, monkeypatch: pytest.MonkeyPatch
+) -> tuple[CoreBench, Proposal]:
+    """The home and the code as they stood when the judge had ended, whatever a test before has
+    done to them, and a kernel that has just started there."""
+    bench, made = judged_once.bench, judged_once.made
+    root, home = bench.checkout.root, bench.desk.home
+    monkeypatch.setenv("HARNESS_KERNEL_BIN", str(bench.checkout.kernel))
+    git = Git(root, **PERSON)
+    git.ask("reset", "-q", "--hard")
+    git.ask("clean", "-fdq", "--", "docs", "packages")
+    with bench.desk.work.lab.stopped():
+        shutil.rmtree(home)
+        copied(judged_once.kept, home)
+    return bench, made
+
+
+def copied(home: Path, place: Path) -> None:
+    """With all its rights. The socket of the kernel that has ended is left behind."""
+    shutil.copytree(home, place, symlinks=True, ignore=shutil.ignore_patterns("kernel.sock"))
 
 
 def standing(root: Path) -> dict[str, bytes]:
@@ -245,12 +297,12 @@ def test_a_bundle_gives_the_code_that_was_tried_and_says_when_it_is_old(
     assert f"the commit {commit} that it starts from is not in this repository" in why
 
 
-def test_never_a_bundle_for_a_word_that_the_kernel_has_not_written(bench: CoreBench) -> None:
+def test_never_a_bundle_for_a_word_that_the_kernel_has_not_written(
+    after_the_judge: tuple[CoreBench, Proposal],
+) -> None:
     """Somebody who can write the ledger says yes in the place of the gate."""
+    bench, made = after_the_judge
     desk = bench.desk
-    made = proposed(bench)
-    tried(bench, made)
-    judged(bench, made)
     Road(desk).decided(made, decides="owner_merge")
     with sqlite3.connect(desk.home / "state" / "ledger.sqlite") as ledger:
         done = ledger.execute("UPDATE gate_decisions SET decision_mark = NULL")
@@ -261,13 +313,11 @@ def test_never_a_bundle_for_a_word_that_the_kernel_has_not_written(bench: CoreBe
 
 
 def test_a_change_that_waits_ends_when_its_person_has_written_something_else(
-    bench: CoreBench,
+    after_the_judge: tuple[CoreBench, Proposal],
 ) -> None:
     """Otherwise it would wait for ever, and no other change of this package could take its turn."""
+    bench, made = after_the_judge
     desk, root = bench.desk, bench.checkout.root
-    made = proposed(bench)
-    tried(bench, made)
-    judged(bench, made)
     road = Road(desk)
     road.decided(made, decides="owner_merge")
     assert [step.status for step in road.way()] == ["awaiting_approval"]
@@ -293,12 +343,10 @@ with KernelClient.connect(Path(home), "system") as system:
 
 
 def test_a_bundle_is_whole_with_two_at_once_and_goes_with_a_no_of_the_person(
-    bench: CoreBench,
+    after_the_judge: tuple[CoreBench, Proposal],
 ) -> None:
+    bench, made = after_the_judge
     desk, root = bench.desk, bench.checkout.root
-    made = proposed(bench)
-    tried(bench, made)
-    judged(bench, made)
     Road(desk).decided(made, decides="owner_merge")
     words = [sys.executable, "-c", WRITES, str(desk.home), made.candidate_id, str(root)]
     # `prove` writes the folder at its end, and the person can ask for it in the same moment.

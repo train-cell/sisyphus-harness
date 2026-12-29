@@ -6,7 +6,7 @@
 
 import { isForOutside } from "@harness/orchestrator";
 import { type ApprovalQuestion, askedChange, BRAND, type KernelClient } from "@harness/protocol";
-import { type FileAsked, filesAsked } from "@harness/tools";
+import { type FileAsked, filesAsked, togetherIn } from "@harness/tools";
 import { type Given, numberOf } from "../arguments.ts";
 import { askYes } from "../ask.ts";
 import type { Command, Invocation } from "../command.ts";
@@ -82,6 +82,14 @@ async function decide(invocation: Invocation, isYes: boolean): Promise<ExitCode>
       ? look.good(`✓ allowed once: ${approval.summary}`)
       : look.bad(`✗ refused: ${approval.summary}`),
   );
+  const { questions } = await owner.call("trust.approval_list", {});
+  const mark = togetherIn(approval);
+  const left = questions.filter((one) => mark !== null && togetherIn(one.approval) === mark);
+  // One answer of the model has brought them together, and its calls begin when each has its answer (D291).
+  if (left.length > 0)
+    output.note(
+      `the run goes on when these have an answer, too: ${left.map((one) => one.short_code).join(", ")}`,
+    );
   return EXIT.success;
 }
 

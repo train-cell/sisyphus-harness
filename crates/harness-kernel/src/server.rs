@@ -52,6 +52,10 @@ const TICK: Duration = Duration::from_millis(100);
 /// How often the kernel looks for approvals whose time is over.
 const EXPIRE_EVERY: Duration = Duration::from_secs(5);
 
+/// So many clients come in during one turn of the loop at most. Then the kernel looks after the commands in the sandbox, its socket and its end,
+/// also while more and more clients come.
+const MOST_IN_A_TURN: usize = 64;
+
 /// How often the kernel looks whether the socket file is still its own.
 const SOCKET_CHECK: Duration = Duration::from_secs(1);
 
@@ -101,16 +105,8 @@ pub fn serve_with(app: &Arc<App>, idle: Option<Duration>, rhythm: Rhythm) -> io:
     logs::line(&app.home, "listening");
     let mut last_activity = Instant::now();
     while !app.stopping() {
-        match listener.accept() {
-            Ok((stream, _)) => {
-                last_activity = Instant::now();
-                accept(app, stream, me);
-            }
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
-            Err(error) => {
-                logs::line(&app.home, &format!("accept failed: {}", error.kind()));
-                std::thread::sleep(TICK);
-            }
+        if take_in(app, &listener, me) > 0 {
+            last_activity = Instant::now();
         }
         let now = Instant::now();
         // A job works although nobody is connected, so the kernel stays up while one runs.
@@ -211,6 +207,28 @@ fn drain(app: &App) {
     while app.clients.load(Ordering::SeqCst) > 0 && Instant::now() < deadline {
         std::thread::sleep(TICK);
     }
+}
+
+/// Takes in everybody who waits, and never more than [`MOST_IN_A_TURN`]. With one in each turn at most two hundred came in during a second, the
+/// queue of the system was full (128 on a Mac), and it refused the rest as if no kernel ran. Nothing is read from a client here, and the one line
+/// for a client without a place goes into an empty buffer, so none of them can hold up the turn. A kernel that is told to stop takes in no more.
+fn take_in(app: &Arc<App>, listener: &UnixListener, me: u32) -> usize {
+    let mut come = 0;
+    while come < MOST_IN_A_TURN && !app.stopping() {
+        match listener.accept() {
+            Ok((stream, _)) => {
+                come += 1;
+                accept(app, stream, me);
+            }
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+            Err(error) => {
+                logs::line(&app.home, &format!("accept failed: {}", error.kind()));
+                std::thread::sleep(TICK);
+                break;
+            }
+        }
+    }
+    come
 }
 
 /// Gives a new connection its thread. Only the user `me`, whose process this is, may talk to the kernel.
@@ -385,6 +403,31 @@ mod tests {
         accept(&app, kernel, me);
         assert_eq!(app.clients.load(Ordering::SeqCst), 1);
         app.request_stop();
+    }
+
+    /// A hundred wait in the queue of the system. One turn takes in 64 of them, the next one the rest, and then nobody waits. After the word to stop
+    /// nobody comes in.
+    #[test]
+    fn one_turn_takes_in_everybody_who_waits_and_never_more_than_64() {
+        use nix::sys::resource::{Resource, getrlimit, setrlimit};
+        let (_, most) = getrlimit(Resource::RLIMIT_NOFILE).unwrap();
+        setrlimit(Resource::RLIMIT_NOFILE, most.min(4096), most).unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let home = crate::home::Home::prepare(folder.path()).unwrap();
+        let app = Arc::new(App::open(home).unwrap());
+        let me = nix::unistd::geteuid().as_raw();
+        let place = folder.path().join("s");
+        let listener = UnixListener::bind(&place).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let come = |many: usize| -> Vec<UnixStream> {
+            let connects = |_| UnixStream::connect(&place).unwrap();
+            (0..many).map(connects).collect()
+        };
+        let _waiting = come(100);
+        assert_eq!([0; 3].map(|_| take_in(&app, &listener, me)), [64, 36, 0]);
+        app.request_stop();
+        let _late = come(1);
+        assert_eq!(take_in(&app, &listener, me), 0);
     }
 
     /// A user with few open files keeps the 64 places that were always there, and nobody gets more than 256.
