@@ -665,14 +665,14 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
 
   /**
    * Tells a new task that another message of its chat is still being worked on, and which question of the owner holds that one up. Only the first
-   * one that waits is told: the person knows it then for all that come after it. With no reply left in this minute it is not told either.
+   * one that waits is told: the person knows it then for all that come after it. An answer never waits for this word: when the minute has many replies already, it is left out.
    */
   const tellOfTurn = async (message: InboundMessage): Promise<void> => {
     const { chat_id, message_id: reply_to } = message;
     const inWork = (await waitingMessages(kernel, CHANNEL, () => undefined)).filter(
       (one) => one.message.chat_id === chat_id && one.message.message_id !== reply_to,
     );
-    if (inWork.length !== 1 || !limit.take(CHANNEL)) return;
+    if (inWork.length !== 1 || !limit.takeSpare(CHANNEL)) return;
     const language = languageOf(message.text ?? "");
     const cards = chat_id === ownerChat ? await decisions.waiting(chat_id, language) : "";
     const text = [
