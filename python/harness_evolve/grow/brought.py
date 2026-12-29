@@ -37,7 +37,7 @@ from harness_evolve.observe.record import Json
 from harness_evolve.propose.operators import Draft
 from harness_evolve.propose.part import Part, digest_of
 from harness_evolve.propose.proposal import Proposer, none_for
-from harness_evolve.propose.runs import NOBODY, ON_TRIAL, asks_for, make_room, tidy
+from harness_evolve.propose.runs import NOBODY, ON_TRIAL, asks_for, make_room
 from harness_evolve.propose.trial import Refused, Trial, days_of
 from harness_evolve.prove.ability import (
     CASES,
@@ -270,7 +270,7 @@ class Bringer:
         wish |= {"command_id": f"{candidate_id}.kit", "reason": why}
         self._system.call("promotion.reject", wish)
         # Its money goes back.
-        tidy(self._system, self._home, self._clock, self._candidates)
+        self._proposer.tidy()
         return {"candidate_id": candidate_id, "passed": False, "code": None, "reasons": reasons}
 
 

@@ -176,7 +176,7 @@ export async function connectWhatsapp(
   const speech = speechSettingOf(io.env, appHome);
   const voice = {
     program: new VoiceProgram({ command: speech.command, env: speech.env }),
-    flags: await voiceFlagsOf(system),
+    flags: () => voiceFlagsOf(system),
     fetchSound: (mediaRef: string) =>
       transport instanceof SocketTransport
         ? transport.loadNote(mediaRef, MOST_VOICE_BYTES)

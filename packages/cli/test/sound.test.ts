@@ -2,7 +2,7 @@
  * A sound file in a run: `read` gives the words that the person's own voice program hears, once they have switched it on. The command line, the kernel
  * and the way to the program are real. stands in: the speech program that the owner installs, which needs a model of theirs.
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -145,6 +145,24 @@ describe("the ear of a run", () => {
       message: expect.stringContaining("APP_VOICE_PROGRAM is not JSON"),
     });
     await sounds.close();
+  });
+});
+
+describe("a config/voice.json that is not right", () => {
+  it("is named when a sound file is read, with the real voice program", async () => {
+    mkdirSync(join(shop.at.home, "config"), { recursive: true });
+    const place = join(shop.at.home, "config", "voice.json");
+    writeFileSync(place, '{"hearing": 5}');
+    const sounds = soundsOf(shop.at.home, {}, await storedFlags(shop.at.system));
+    try {
+      await expect(sounds?.read(SOUND, new AbortController().signal)).rejects.toMatchObject({
+        code: "ERR_VOICE_SETTINGS",
+        message: expect.stringContaining("config/voice.json"),
+      });
+    } finally {
+      await sounds?.close();
+      rmSync(place);
+    }
   });
 });
 

@@ -38,7 +38,8 @@ source scripts/env.sh                  # in the folder of the checkout, and only
    rules in [PROMOTION.md](PROMOTION.md), and a critic reads the change before that. New files and new addresses count as no new right here,
    because all code of the program has the rights of the program. They stand in the report, so you see them before you merge.
 8. **The bundle.** Only after the gate has accepted: `$APP_HOME/store/prs/<candidate>/`.
-9. **You.** `evolve approve CANDIDATE` says yes to exactly this version, and changes nothing in the program. Then you merge the patch. `rollout` finds
+9. **You.** `evolve approve CANDIDATE` says yes to exactly this version, and changes nothing in the program. Then `overlay take CANDIDATE` puts it on your own branch
+   ([OVERLAY.md](OVERLAY.md)), where it stays under the next releases, or you merge the patch yourself. `rollout` finds
    its files in the checkout of the kernel and writes down that the change is in use. `evolve reject CANDIDATE` says no
    to a change that waits for you, and earlier: nobody has tried it yet, its trial is at work, or the gate has just accepted it.
    A paired phone that acts for you can say no to a change that waits for you, with a reason, and that is all. It cannot say yes to a change of

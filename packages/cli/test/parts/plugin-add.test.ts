@@ -185,8 +185,13 @@ describe("what a stranger writes about the plugin stands above a question of rig
     const orders = guest("guest-liar", (organ) => {
       organ.purpose = `${lies}\u001b[2J\u001b[8m`;
     });
-    for (const done of [await add(orders), await shop.cli(["plugin", "look", orders])]) {
-      expect(done.out).toContain("ERR_HIDDEN_CHARACTER");
+    const added = await add(orders);
+    const looked = await shop.cli(["plugin", "look", orders]);
+    for (const [done, said] of [
+      [added, added.err],
+      [looked, looked.out],
+    ] as const) {
+      expect(said).toContain("ERR_HIDDEN_CHARACTER");
       for (const sign of ["\u001b[2J", "\u001b[8m", QUESTION])
         expect(done.screen).not.toContain(sign);
     }
@@ -215,7 +220,7 @@ describe("what a stranger writes about the plugin stands above a question of rig
       const looked = await shop.cli(["plugin", "look", folder]);
       expect([looked.exit, looked.out.includes(code)], code).toEqual([1, true]);
       const done = await add(folder);
-      expect([done.exit, done.out.includes(code)], done.out + done.err).toEqual([2, true]);
+      expect([done.exit, done.err.includes(code)], done.out + done.err).toEqual([2, true]);
       expect(done.screen).not.toContain(QUESTION);
       expect(done.screen).not.toMatch(/[\u202e\u200b]|kkkk/);
       await isNowhere("guest-hidden");
@@ -245,7 +250,8 @@ describe("where a plugin may come from, and when", () => {
     for (const folder of [inside, join(link, "guest")]) {
       const done = await add(folder);
       expect(done.exit, folder).toBe(2);
-      expect(done.out, folder).toContain("inside the harness's own folder");
+      expect(done.err, folder).toContain("inside the harness's own folder");
+      expect(done.out, folder).toBe("");
     }
   }, 300_000);
 

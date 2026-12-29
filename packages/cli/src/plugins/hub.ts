@@ -20,6 +20,7 @@ import {
 } from "@harness/organ-sdk/hub";
 import type { KernelClient } from "@harness/protocol";
 import type { Invocation } from "../command.ts";
+import { PluginRefused } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { languageOf } from "../history/language.ts";
 import { realAt } from "../look-at.ts";
@@ -70,9 +71,8 @@ export async function lookIntoPlace(
   const [words, adding] = [hubWords(languageOf(io.env)), addWords(languageOf(io.env))];
   const own = textWords(languageOf(io.env));
   const where = from === undefined ? { place: folder } : { place: from.address, from };
-  const refuse = (code: string, text: string): ExitCode => {
-    output.result({ refused: code, ...where }, () => look.warn(text));
-    return EXIT.invalidRequest;
+  const refuse = (code: string, text: string): never => {
+    throw new PluginRefused(code, text, where);
   };
   const no = await whyNoPlace(words, adding, typed, folder, kernel.appHome);
   if (no !== null) return refuse(no.code, no.text);

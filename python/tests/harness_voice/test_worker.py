@@ -160,8 +160,9 @@ def test_settings_that_are_not_right_are_refused(desk: Desk) -> None:
         {"speech": [{"kind": "piper", "voices": {"fr": "x"}}]}, {"hearing": {}, "speech": 3},
         {"hearing": [{"kind": "whisper.cpp", "model": "/x", "program": "/bin/sh"}]},
     ):  # fmt: skip
-        with pytest.raises(Exception, match="ERR_VOICE_REQUEST"):
-            desk.with_settings(**wrong)
+        for op, members in (("status", {}), ("hear", {"data": as_text(tone())})):
+            error = ask(desk.with_settings(**wrong), op, **members)["error"]
+            assert error["code"] == "ERR_VOICE_SETTINGS", (wrong, op)
 
 
 # Models that the owner names
@@ -236,6 +237,27 @@ def test_a_home_with_a_short_name_works(desk: Desk, monkeypatch: pytest.MonkeyPa
     desk.with_ear()
     monkeypatch.chdir(desk.home.parent)
     assert ask(VoiceWorker(Path("home")), "hear", data=as_text(tone()))["ok"]
+
+
+@pytest.mark.parametrize("settings", ['{"hearing": 5}', '{"hearing": [{"kind": "ear"}]}', "{"])
+def test_a_wrong_settings_file_is_named_in_each_answer_until_it_is_right(
+    desk: Desk, settings: str
+) -> None:
+    place = desk.home / "config" / "voice.json"
+    place.write_text(settings)
+    worker = VoiceWorker(desk.home)
+    for op, members in (
+        ("status", {}),
+        ("hear", {"data": as_text(tone())}),
+        ("say", {"text": "x"}),
+    ):
+        error = ask(worker, op, **members)["error"]
+        assert error["code"] == "ERR_VOICE_SETTINGS"
+        assert "config/voice.json" in error["text_el"]
+        assert "config/voice.json" in error["text_en"]
+    # Put right, and the program that is there already works with it.
+    place.write_text(json.dumps({"speech": []}))
+    assert ask(worker, "status")["ok"]["speech"] == []
 
 
 def test_a_line_that_is_too_long_gets_one_answer(

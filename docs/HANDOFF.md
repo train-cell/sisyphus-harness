@@ -197,5 +197,5 @@ folder at a time. No branch without that commit may run a test that starts a san
 
 ## Open problems
 
-- The harness itself takes 58 ms of a turn in the middle and 91 ms at p95 at a load of 4 on 18 cores; the budget is
-  50 ms at p95. The first whole screen of the terminal takes 459 ms at p95 for 500, and more than 500 under load (`docs/SPEED.md`).
+- The harness itself takes 58 ms of a turn in the middle and 91 ms at p95 at a load of 4 on 18 cores. After a later change (D70) a turn that
+  reads took 53 and 73 ms. The budget is 50 ms at p95. The first whole screen of the terminal takes 459 ms at p95 for 500, and more than 500 under load (`docs/SPEED.md`).

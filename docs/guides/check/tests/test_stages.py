@@ -44,6 +44,9 @@ def test_every_stage_with_a_tag_stands_there_with_its_day() -> None:
 
 def test_every_stage_of_the_plan_is_finished_or_called_not_finished() -> None:
     planned = re.findall(r"(?m)^### M(\d) ", text("docs/PLAN.md").partition("\n## 18. ")[2])
-    [(first, last)] = re.findall(r"(?m)^- \*\*M(\d) to M(\d), not finished\.", stages())
+    # One line for all that are open. There is none when each stage has its tag.
+    left = re.findall(r"(?m)^- \*\*M(\d) to M(\d), not finished\.", stages())
+    assert len(left) <= 1
+    unfinished = [str(n) for first, last in left for n in range(int(first), int(last) + 1)]
     told = [stage[1:] for stage, _tag, _day in STAGE.findall(stages())]
-    assert told + [str(number) for number in range(int(first), int(last) + 1)] == planned
+    assert told + unfinished == planned

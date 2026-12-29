@@ -420,7 +420,7 @@ async function putFile(
   replaces: boolean,
   signal: AbortSignal,
 ): Promise<void> {
-  const place = await placeOf(appHome, file.to);
+  const place = await placeAt(appHome, file.to);
   await privateFolder(dirname(place.absolute));
   const old = await contentOf(place.absolute);
   const before = old !== null && replaces ? sha256Of(old) : null;
@@ -432,7 +432,7 @@ async function putFile(
 
 /** A skill is there as a whole or not at all: it is written beside its place and gets its name at the end. */
 async function putFolder(appHome: string, item: Item, replaces: boolean): Promise<void> {
-  const place: Place = await placeOf(appHome, item.to);
+  const place = await placeAt(appHome, item.to);
   const parent = dirname(place.absolute);
   await privateFolder(parent);
   const mark = randomBytes(6).toString("hex");
@@ -462,6 +462,12 @@ async function putFolder(appHome: string, item: Item, replaces: boolean): Promis
     await rm(part, { recursive: true, force: true });
     await rm(old, { recursive: true, force: true });
   }
+}
+
+/** Where something goes in the app home. This can be the first thing that a person does here, so the home itself may not be there yet. */
+async function placeAt(appHome: string, to: string): Promise<Place> {
+  await privateFolder(appHome);
+  return placeOf(appHome, to);
 }
 
 /** With all missing folders above it, each for the person alone. */
@@ -529,7 +535,7 @@ async function changeServers(
   const bytes = Buffer.from(
     `${JSON.stringify({ ...all, mcpServers: change(servers) }, null, 2)}\n`,
   );
-  const place = await placeOf(appHome, OWN.servers);
+  const place = await placeAt(appHome, OWN.servers);
   await privateFolder(dirname(place.absolute));
   await replaceFile({ place, bytes, before, mode: 0o600 }, signal);
 }

@@ -49,6 +49,12 @@ function onwardLines({ job_id, job, is_over }: JobLine, words: CronWords): strin
   return [job.paused.by === "failures" ? words.goesOnRepaired(job_id) : words.goesOn(job_id)];
 }
 
+/** Why one run of this job cannot be asked for, when that is because it is paused. */
+export const pausedText = (line: JobLine, words: CronWords): string | null =>
+  line.job?.paused === undefined
+    ? null
+    : [words.isPaused(oneLine(line.name, NAME_LETTERS)), ...onwardLines(line, words)].join(" ");
+
 /** The jobs first, then the offers under their own heading, which says that nothing runs from them. */
 export function listText(lines: readonly JobLine[], words: CronWords): string {
   if (lines.length === 0) return words.none;

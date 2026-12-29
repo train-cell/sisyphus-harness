@@ -17,7 +17,7 @@ from harness_protocol.client import KernelClient, KernelError
 
 from harness_evolve.clock import Clock, utc_text
 from harness_evolve.economics.amounts import NOTHING, Amount
-from harness_evolve.economics.used import SEARCH, used_by, used_in
+from harness_evolve.economics.used import SEARCH, Used, used_by, used_in
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.observe.record import Json
 
@@ -155,12 +155,25 @@ def close(system: KernelClient, app_home: Path, asks: str, why: str) -> None:
 
 def settle(system: KernelClient, app_home: Path, asks: str, works: Json) -> None:
     """Charges what the comparison has used up to now, and gives the rest back. It happens once."""
-    purse = purse_of(system, works)
-    if set_aside(purse, works):
-        return
     used = used_by(app_home, candidate_of(asks))
+    charge(purse_of(system, works), _comparison(works), need_of(works), used)
+
+
+def charge(purse: KernelPurse, name: str, need: Need, used: Used) -> None:
+    """Charges what was used under a name for which `need` was set aside, and gives the rest back.
+    It happens once: the kernel refuses a second charge, also with other numbers.
+
+    It refuses the first one too when the reservation is older than thirty days. At its start, and
+    once a day when nobody asks anything, it forgets the commands of that age (`harness-ledger`,
+    `retention.rs`), and no method tells the number of an entry that is there. So nothing is booked
+    a second time, and nothing can be given back: the whole of it stays booked in the ledger for
+    good, on the day on which it was set aside. No limit of a day counts that day any more, and the
+    one of a month only until the end of that month, which is less than one more day. The account of
+    what the changes cost does count it (`harness-ledger`, `accounts/costs.rs`), and so does the
+    pause of new trials, until the owner says that they go on."""
     try:
-        purse.settle(_comparison(works), used.tokens, used.cost_usd)
+        if not purse.set_aside(name, need):
+            purse.settle(name, used.tokens, used.cost_usd)
     except KernelError as problem:
         if problem.code != "ERR_COMMAND_CONFLICT":
             raise
@@ -178,22 +191,28 @@ def settle_search(system: KernelClient, app_home: Path, asks: str) -> Amount:
     if run is None:
         return NOTHING
     used, contract = used_in(folder), run["contract"]
-    purse, caps = purse_for(system, name, provider_in(contract), None), contract["caps"]
-    need = Need(caps["max_tokens"], caps.get("max_cost_usd"))
-    if run["state"] not in LAST_STATES and not purse.set_aside(name, need):
-        try:
-            purse.settle(name, used.tokens, used.cost_usd)
-        except KernelError as problem:
-            if problem.code != "ERR_COMMAND_CONFLICT":
-                raise
+    if run["state"] not in LAST_STATES:
+        purse = purse_for(system, name, provider_in(contract), None)
+        charge(purse, name, need_of(run), used)
     return Amount.of(used.cost_usd, used.tokens, 0.0)
 
 
 def set_aside(purse: KernelPurse, works: Json) -> str:
     """The whole comparison, as the contract of its run has it. Says why there is not enough, or
-    nothing when it was set aside."""
-    caps = works["contract"]["caps"]
-    return purse.set_aside(_comparison(works), Need(caps["max_tokens"], caps.get("max_cost_usd")))
+    nothing when it was set aside, also by an earlier call that the kernel has forgotten (`charge`):
+    it is there already, and whoever asks here needs no more of it."""
+    try:
+        return purse.set_aside(_comparison(works), need_of(works))
+    except KernelError as problem:
+        if problem.code != "ERR_COMMAND_CONFLICT":
+            raise
+        return ""
+
+
+def need_of(run: Json) -> Need:
+    """All that a run may use, as its contract has it."""
+    caps = run["contract"]["caps"]
+    return Need(caps["max_tokens"], caps.get("max_cost_usd"))
 
 
 def _comparison(works: Json) -> str:

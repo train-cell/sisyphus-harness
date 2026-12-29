@@ -85,7 +85,9 @@ describe("words that are not UTF-8", () => {
     }
     writeFileSync(shop.inProject("cut.log"), CUT);
     const cut = await shop.cli(["run", "Δες το @cut.log"]);
-    expect(inOne(cut.err)).toContain("Its other letters are UTF-8, and the first broken one is at byte 1,");
+    expect(inOne(cut.err)).toContain(
+      "Its other letters are UTF-8, and the first broken one is at byte 1,",
+    );
     expect(model.player.requests).toEqual([]);
     expect((await shop.cli(["run", "Δες το @pic.bin και το @late.bin"])).exit).toBe(0);
   });

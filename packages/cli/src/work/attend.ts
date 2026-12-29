@@ -29,6 +29,7 @@ import { inTurn } from "../team/sitting.ts";
 import { historyOf, pause } from "./again.ts";
 import { draftRule, keepDraft } from "./always.ts";
 import { alwaysWordsOf } from "./always-words.ts";
+import { digestsOf, readsAnew } from "./anew.ts";
 import { writeAnswer } from "./answer-file.ts";
 import { PersonsWord, type Sitting } from "./approver.ts";
 import { type WorkOptions, type WorkResult, work } from "./assemble.ts";
@@ -304,6 +305,7 @@ export async function oneRun(
   const staysShort = isOn(CONTEXT_FLAGS.kept_summary.flag_id, model.info.id, switches);
   const shortFor = staysShort ? { shortFor: job.model } : {};
   const history = await historyOf(system, job.grant.run, { ...job, ...shortFor });
+  for (const text of await readsAnew(system, job, digestsOf(own, setup), language)) note(text);
 
   const stop = new AbortController();
   const cancel = () => stop.abort(new Cancelled("user_cancelled"));
@@ -370,7 +372,10 @@ export async function oneRun(
 }
 
 /** Whoever sits at this surface, or null. `lines` are what a question comes between. */
-export function sittingIn(surface: Surface, lines: Pick<Lines, "endText">): Sitting | null {
+export function sittingIn(
+  surface: Pick<Surface, "io" | "output" | "look" | "stage">,
+  lines: Pick<Lines, "endText">,
+): Sitting | null {
   return surface.stage?.sitting ?? (hasPerson(surface.io) ? sittingAt(surface, lines) : null);
 }
 
@@ -383,7 +388,10 @@ const onceOf = (count: number): string =>
   count === 1 ? "Allow this once?" : `Allow these ${count} once?`;
 
 /** One question after the other at this terminal. Between them the keyboard belongs to the terminal, so Ctrl-C stops the run. */
-function sittingAt({ io, output, look }: Surface, lines: Pick<Lines, "endText">): Sitting {
+function sittingAt(
+  { io, output, look }: Pick<Surface, "io" | "output" | "look">,
+  lines: Pick<Lines, "endText">,
+): Sitting {
   const words = alwaysWordsOf(look.language);
   return {
     async ask(text, signal, { always, files, others }) {

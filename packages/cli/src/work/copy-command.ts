@@ -37,7 +37,9 @@ export interface Around {
 }
 
 /** What a command of the terminal gives it. */
-export const aroundIn = (surface: Parameters<typeof sittingIn>[0]): Around => ({
+export const aroundIn = (
+  surface: Parameters<typeof sittingIn>[0] & Pick<Around, "kernel">,
+): Around => ({
   ...{
     kernel: surface.kernel,
     env: surface.io.env,

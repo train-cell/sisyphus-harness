@@ -199,7 +199,8 @@ describe("a folder that becomes a link between the look and the yes", () => {
         return "y";
       });
       expect(itself.exit, itself.out + itself.err).toBe(2);
-      expect(itself.out).toMatch(/ERR_LINK|ERR_NOT_A_FOLDER/);
+      expect(itself.err).toMatch(/ERR_LINK|ERR_NOT_A_FOLDER/);
+      expect(itself.out).toBe("");
       expect(await isInStore(shop, "swaps-itself")).toBe(false);
 
       const above = await add(place, "swaps-above", RIGHTS, () => {
@@ -229,7 +230,7 @@ describe("a folder that becomes a link between the look and the yes", () => {
           swapped(place, folder);
           return "y";
         });
-        expect([done.exit, done.out.includes("is not what you have read")], folder).toEqual([
+        expect([done.exit, done.err.includes("is not what you have read")], folder).toEqual([
           ...[2, true],
         ]);
         expect(existsSync(own(there)), folder).toBe(false);

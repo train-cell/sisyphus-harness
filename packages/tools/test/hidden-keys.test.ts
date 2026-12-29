@@ -68,7 +68,8 @@ describe("a key that a reader was not shown", () => {
 
   it("is told as gone when the stars come into another file, and stars of a comment or of Markdown are none", async () => {
     const { call, root } = await withKey();
-    const REMARK = 'if "***" stands here in place of a stored key, the real one is not in this file';
+    const REMARK =
+      'if "***" stands here in place of a stored key, the real one is not in this file';
     const moved = await call("write", { path: "moved.txt", text: "DB=***\nPORT=1\n" });
     expect([moved.ok, read(root, "moved.txt")]).toEqual([true, "DB=***\nPORT=1\n"]);
     expect(moved.text).toContain(REMARK);

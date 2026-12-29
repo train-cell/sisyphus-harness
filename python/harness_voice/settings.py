@@ -43,7 +43,7 @@ def read_settings(app_home: Path) -> tuple[list[Transcriber], list[Voice]]:
         speech = [_made(_SPEECH, one) for one in value.get("speech", [{"kind": "system"}])]
     except (OSError, ValueError, TypeError, AttributeError, KeyError) as problem:
         raise VoiceFailure(
-            "ERR_VOICE_REQUEST", f"config/voice.json is not right ({type(problem).__name__})"
+            "ERR_VOICE_SETTINGS", f"config/voice.json is not right ({type(problem).__name__})"
         ) from None
     return hearing, speech
 

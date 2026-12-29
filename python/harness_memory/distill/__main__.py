@@ -43,7 +43,7 @@ def _options(arguments: list[str] | None) -> argparse.Namespace:
     draft.add_argument("--app-home", type=Path, required=True)
     draft.add_argument("--run", required=True)
     draft.add_argument("--task", required=True, help="the example that this run has solved")
-    draft.add_argument("--model", required=True, help="the model that has solved it")
+    draft.add_argument("--model", help="the model that has solved it, when the run does not say")
     approve = commands.add_parser("approve")
     approve.add_argument("--draft", type=Path, required=True)
     approve.add_argument("--sha256", required=True, help="what `draft` printed for this text")

@@ -12,7 +12,7 @@ import type { Invocation } from "../command.ts";
 import { run } from "../commands/run.ts";
 import { Interrupted, PersonNeeded, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
-import { languageOf } from "../history/language.ts";
+import { type Language, languageOf } from "../history/language.ts";
 import { inTurn } from "../in-turn.ts";
 import type { Io } from "../io.ts";
 import type { KernelDoor } from "../kernel.ts";
@@ -21,6 +21,7 @@ import { giveName, idIn, readNames, takeName } from "../names.ts";
 import { type Form, withoutHome } from "../output.ts";
 import { findRun, hasEnded, isCommandOfPerson, shortId } from "../runs.ts";
 import { NO_ANSWER } from "../show/asked.ts";
+import { whyIn } from "../show/network.ts";
 import type { Asked } from "../work/approver.ts";
 import type { Afterwards, Stage } from "../work/attend.ts";
 import type { Caps } from "../work/budget.ts";
@@ -405,7 +406,10 @@ export class Desk {
       command,
       tell,
       // The rules ask the person here, as they ask for a task. A question is shown with the scope of the conversation.
-      sitting: { ask: (_text, signal, asked) => this.ask(questionOf(asked, last), signal) },
+      sitting: {
+        ask: (_text, signal, asked) =>
+          this.ask(questionOf(asked, last, this.view.language), signal),
+      },
       look: this.front.look(),
       note: (text) => this.say(text),
       patienceMs: 0,
@@ -413,13 +417,16 @@ export class Desk {
       says: (lines) => printed.lines(lines),
     });
     printed.ends(done.head, done.ok ? "good" : "bad");
+    if (done.tellsPerson !== undefined) this.say(whyIn(done.tellsPerson, this.view.language));
   }
 
   /** The command of the person for a new copy. Esc stops it like every command. */
   #getReady(copy: Copy, places: Places, last: Last, signal: AbortSignal): Promise<boolean> {
     return getReady(copy, places, {
       ...{ kernel: this.kernel, env: this.#io.env, look: this.front.look(), signal },
-      sitting: { ask: (_text, end, asked) => this.ask(questionOf(asked, last), end) },
+      sitting: {
+        ask: (_text, end, asked) => this.ask(questionOf(asked, last, this.view.language), end),
+      },
       note: (text) => this.say(asTyped(text)),
     });
   }
@@ -1024,9 +1031,9 @@ const STILL_WAITS = "a message still waits: /next begins it, /back takes it back
 const NOT_TOLD = "the model does not hear of this command";
 
 /** The question of a command of the person, as the screen shows a question of the rules: what it asks, where, and why. */
-const questionOf = ({ question }: Asked, last: Last): Shown => ({
+const questionOf = ({ question }: Asked, last: Last, language: Language): Shown => ({
   runId: last.contract.run_id,
-  rows: () => rowsOfAsk(question, last.scope),
+  rows: () => rowsOfAsk(question, last.scope, language),
   change: null,
   text: null,
 });

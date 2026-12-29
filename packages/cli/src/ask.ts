@@ -6,6 +6,7 @@ import { createInterface, type Interface } from "node:readline";
 import { setImmediate as nextLook, setTimeout as pause } from "node:timers/promises";
 import { Interrupted, PersonNeeded } from "./errors.ts";
 import { hasPerson, type Io } from "./io.ts";
+import { OpenQuestion } from "./open-question.ts";
 
 /** So long after the first look everything that was typed before has come. */
 const EARLY_MS = 60;
@@ -20,6 +21,8 @@ export class Person {
   readonly #reader: Interface;
   readonly #lines: string[] = [];
   #isGone = false;
+  /** The question that waits on the screen now. */
+  #open: OpenQuestion | null = null;
   #wake: () => void = () => undefined;
 
   constructor(io: Io) {
@@ -27,6 +30,7 @@ export class Person {
     this.#reader = createInterface({ input: io.stdin, output: io.stderr, terminal: true });
     this.#reader.on("line", (line) => {
       if (!this.#isGone) this.#lines.push(line);
+      this.#over(true);
       this.#wake();
     });
     // The terminal gives the key to its reader and sends no signal, so without this the command would go on.
@@ -53,19 +57,29 @@ export class Person {
   }
 
   async #next(question: string, signal: AbortSignal | undefined): Promise<string | null> {
-    if (this.#isGone) this.#io.stderr.write(question);
+    const { stderr, env } = this.#io;
+    if (this.#isGone) stderr.write(`${question}\n`);
     else {
       this.#reader.setPrompt(question);
       this.#reader.prompt();
+      this.#open = new OpenQuestion(stderr, this.#reader, env.TERM === "dumb");
     }
     while (this.#lines.length === 0 && !this.#isGone && signal?.aborted !== true) {
       await new Promise<void>((done) => {
         this.#wake = done;
       });
     }
-    const line = this.#lines.shift();
-    if (line === undefined) this.#io.stderr.write("\n");
-    return line ?? null;
+    this.#over(false);
+    return this.#lines.shift() ?? null;
+  }
+
+  /** What is told from here on stands below the question. An answer has ended its line, and nobody else has. */
+  #over(isAnswered: boolean): void {
+    const open = this.#open;
+    this.#open = null;
+    if (open === null) return;
+    if (!isAnswered) this.#io.stderr.write("\n");
+    open.end();
   }
 
   /** Only a clear word is a yes. "ν" and "ναι" are for a Greek keyboard. Null: nobody has answered. */
@@ -111,6 +125,7 @@ export class Person {
 
   readonly #leave = (): void => {
     this.#isGone = true;
+    this.#over(false);
     this.#wake();
   };
 }

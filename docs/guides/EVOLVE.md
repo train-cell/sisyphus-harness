@@ -252,7 +252,7 @@ No model writes anything of it, so it costs no question to one.
    those runs had, never more, and no network, server, page or other job.
 3. **What is not offered.** A work that a job does already, also a paused one. One that you have said no to, or that did not stay: it does not come again, also not
    with other capitals or at another time. Words with something private in them (an address, a key, a home folder), with `#noai`, with signs that
-   nobody sees, about a part of the program itself, or longer than 1,000 letters. The reason is said, and `cron task` makes the job without an offer.
+   nobody sees, about a part of the program itself, or longer than 1,000 letters ([source](../../python/harness_evolve/grow/job.py)). The reason is said, and `cron task` makes the job without an offer.
 4. **What you get** is a change that waits like every other one, here and on the page of what was learned in the Studio. It is a text: its program is ours,
    the same in every such part ([source](../../templates/jobs/entry.mjs)), and only says when the job comes and what it may do. The kit asks it more than twenty wrong questions, and
    the trial asks a model with and without it. The trial shows that the offer tells the truth about itself and spoils nothing. Whether the job is worth having,
@@ -362,8 +362,8 @@ It is off until you switch it on. The flag lab does not try it: each of its task
 
 <!-- check: help the second names a model of yours -->
 ```bash
-sisyphus models tokens                                       # what was learned, and whether it would have helped
-sisyphus flags set tokenizer.calibrated on --model MODEL     # count with it from the next run on
+sisyphus models tokens                                                # what was learned, and whether it would have helped
+sisyphus flags set tokenizer.calibrated on --model PROVIDER/MODEL     # count with it from the next run on
 ```
 
 `models tokens` also says how often in the last 30 days the plain guess was in the way: it was wrong by more than 10 % in a request that filled
@@ -384,7 +384,9 @@ limit and no promise.
 Dollars, tokens and minutes of a person stand side by side. They are never added and never converted, and what nobody knows is
 "unknown" and not zero. Correctness and safety go first and need no payback. Everything else has to save more in 30 days ([source](../../crates/harness-ledger/src/evolution/economics.rs)) than the
 trial, the review and the upkeep cost. A whole trial has about 2,200 attempts, and all of them are set aside before the first one. What
-nobody has tried after 14 days (`max_days`, [the default](../../crates/harness-guards/src/limits.rs)) makes room for the next change, and may be proposed again. None of the cases that the engine finds
+nobody has tried after 14 days (`max_days`, [the default](../../crates/harness-guards/src/limits.rs)) makes room for the next change, and may be proposed again. At the end of a trial the rest of what was set aside is free again. Only when
+nobody went on with a trial for more than 30 days ([source](../../crates/harness-ledger/src/retention.rs)), nobody can give the rest back, and all of it stays in the books of the day on which it was set aside.
+The limits of the day and of the month do not count it any more. `evolve costs` does, as spent, and new trials can pause because of it until you say `evolve go-on`. None of the cases that the engine finds
 today is one of safety, so that lane is empty for now.
 
 A proposal that cannot be read any more, because its row is damaged, is named by the kernel with its state. The others go on, and

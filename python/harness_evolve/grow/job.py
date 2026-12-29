@@ -45,7 +45,6 @@ from harness_evolve.observe.record import Json
 from harness_evolve.propose.operators import Draft, Say, say
 from harness_evolve.propose.part import Part, listed
 from harness_evolve.propose.proposal import none_for
-from harness_evolve.propose.runs import tidy
 from harness_evolve.propose.stage import stage
 from harness_evolve.propose.trial import Refused, Trial
 
@@ -520,7 +519,7 @@ class _JobGrowth(Growing):
             return made
         part = Part(self._artifact_id, ARTIFACT_OF[choice.kind], VERSION, None, {})
         provider = self._proposer.provider_of(self._case)
-        tidy(self._system, self._home, self._clock, self._candidates)
+        self._proposer.tidy()
         with Trial(
             self._system, self._home, self._clock, self._case, part, provider, self._candidates
         ) as trial:

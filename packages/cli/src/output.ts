@@ -8,8 +8,9 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { Writable } from "node:stream";
 import { visible } from "@harness/tools/text";
 import { codeOf, messageOf } from "./cause.ts";
-import { Interrupted, Refused } from "./errors.ts";
+import { Interrupted, PluginRefused, Refused } from "./errors.ts";
 import type { ExitCode } from "./exit.ts";
+import { tellAt } from "./open-question.ts";
 import { cells } from "./show/look.ts";
 import { spoken } from "./show/spoken.ts";
 
@@ -63,6 +64,13 @@ function realOrSelf(path: string): string {
     return resolve(path);
   }
 }
+
+/** How a failure is told (`typed-keys.ts`). */
+interface FailureWords {
+  readonly told: (error: unknown) => string;
+  readonly hide: (text: string) => string;
+}
+const AS_IT_IS: FailureWords = { told: messageOf, hide: (text) => text };
 
 export class Output {
   readonly form: Form;
@@ -124,22 +132,23 @@ export class Output {
 
   /** Progress and hints, on stderr. */
   note(text: string): void {
-    if (!this.#stderr.destroyed) this.#stderr.write(`${this.#said(text)}\n`);
+    if (!this.#stderr.destroyed) tellAt(this.#stderr, this.#stderr, `${this.#said(text)}\n`);
   }
 
   readonly #said = (text: string): string => (this.speaks ? spoken(text) : text);
 
-  /** Why the command failed. A program gets it as its one result. */
-  failure(error: unknown, exit: ExitCode): void {
+  /** Why the command failed. A program gets it as its one result. `words` keeps back what was typed and must not be seen again. */
+  failure(error: unknown, exit: ExitCode, words: FailureWords = AS_IT_IS): void {
     const code = codeOf(error);
-    const message = visible(withoutHome(messageOf(error), this.#home));
+    const message = visible(withoutHome(words.told(error), this.#home));
     if (this.form !== "human" && !this.#hasResult) {
       this.#hasResult = true;
       // What a person reads on the screen beside it, such as each place that a check has found.
       const more = error instanceof Refused ? error.more : undefined;
-      const told = { error: { code, message, exit_code: exit, more } };
+      const facts = error instanceof PluginRefused ? { refused: code, ...error.facts } : {};
+      const told = { error: { code, message, exit_code: exit, more }, ...facts };
       const plain = (_: string, value: unknown) =>
-        typeof value === "string" ? withoutHome(value, this.#home) : value;
+        typeof value === "string" ? withoutHome(words.hide(value), this.#home) : value;
       this.#write(`${JSON.stringify(told, plain)}\n`);
     }
     // Whoever has pressed Ctrl-C knows why it ended, and the words can end with a command to type.
@@ -163,6 +172,6 @@ export class Output {
 
   #write(text: string): void {
     if (this.closed.signal.aborted || this.#stdout.destroyed) return;
-    this.#stdout.write(text);
+    tellAt(this.#stderr, this.#stdout, text);
   }
 }
