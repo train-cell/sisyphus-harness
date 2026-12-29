@@ -19,13 +19,13 @@ const WORDS = {
     folder: "a folder stands in the place of the file",
     noFile: "what stands in its place is no file",
     wrong: (file: string, why: string) =>
-      `your own file of rules is wrong, and as long as it is, the kernel refuses every call. So nothing was begun. The file: ${file}. What is wrong: ${why}. Repair it until \`${rules}\` says that it is right, or move it away, and then the rules of the program count alone`,
+      `your own file of rules is wrong, and as long as it is, the kernel refuses every call. So no model was asked. The file: ${file}. What is wrong: ${why}. Repair it until \`${rules}\` says that it is right, or move it away, and then the rules of the program count alone`,
   },
   el: {
     folder: "στη θέση του αρχείου είναι ένας φάκελος",
     noFile: "αυτό που είναι στη θέση του δεν είναι αρχείο",
     wrong: (file: string, why: string) =>
-      `το δικό σου αρχείο κανόνων έχει λάθος, και όσο το έχει, ο πυρήνας αρνείται κάθε κλήση. Γι' αυτό δεν άρχισε τίποτα. Το αρχείο: ${file}. Το λάθος: ${why}. Διόρθωσέ το μέχρι το \`${rules}\` να πει ότι είναι σωστό, ή βάλ' το αλλού, και τότε ισχύουν μόνο οι κανόνες του προγράμματος`,
+      `το δικό σου αρχείο κανόνων έχει λάθος, και όσο το έχει, ο πυρήνας αρνείται κάθε κλήση. Γι' αυτό δεν ρωτήθηκε κανένα μοντέλο. Το αρχείο: ${file}. Το λάθος: ${why}. Διόρθωσέ το μέχρι το \`${rules}\` να πει ότι είναι σωστό, ή βάλ' το αλλού, και τότε ισχύουν μόνο οι κανόνες του προγράμματος`,
   },
 } as const;
 

@@ -13,6 +13,8 @@ import { Workshop } from "./support/workshop.ts";
 const OLDER = Buffer.from([0xea, 0xe1, 0xeb, 0xe7, 0xec, 0xdd, 0xf1, 0xe1]);
 /** The same word as an editor of Windows writes it, with its mark. A Latin letter has an empty byte there, as a picture has. */
 const WIDE = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("καλημέρα ok", "utf16le")]);
+/** The end of a file, cut inside its first letter as `tail -c` does it. */
+const CUT = Buffer.from("καλημέρα κόσμε").subarray(1);
 let shop: Workshop;
 beforeAll(async () => {
   shop = await Workshop.open();
@@ -33,7 +35,7 @@ describe("words that are not UTF-8", () => {
       const said = await shop.cli(words, { input: OLDER });
       expect(said.exit, said.err).toBe(2);
       expect(inOne(said.err)).toContain("what came through the pipe is not written in UTF-8");
-      expect(inOne(said.err)).toContain("iconv -f ISO-8859-7 -t UTF-8");
+      expect(inOne(said.err)).toContain("iconv -f WINDOWS-1253 -t UTF-8");
     }
     expect(model.player.requests).toEqual([]);
     expect((await shop.at.system.call("run.list", { limit: 5 })).runs).toEqual([]);
@@ -70,14 +72,20 @@ describe("words that are not UTF-8", () => {
       Buffer.concat([Buffer.alloc(5_000, 0xe1), Buffer.from([0])]),
     );
     for (const [name, from] of [
-      ["old.txt", "ISO-8859-7"],
+      ["old.txt", "WINDOWS-1253"],
       ["wide.txt", "UTF-16"],
     ]) {
       const said = await shop.cli(["run", `Δες το @${name}`]);
       expect(said.exit, said.err).toBe(2);
       expect(inOne(said.err)).toContain(`${name} is not written in UTF-8`);
       expect(inOne(said.err)).toContain(`iconv -f ${from} -t UTF-8`);
+      // Its run is in the record, and a task about the file itself has a way too.
+      expect(inOne(said.err)).toContain("no model was asked");
+      expect(inOne(said.err)).toContain("write its name without the @");
     }
+    writeFileSync(shop.inProject("cut.log"), CUT);
+    const cut = await shop.cli(["run", "Δες το @cut.log"]);
+    expect(inOne(cut.err)).toContain("It is UTF-8 with a broken letter at byte 1");
     expect(model.player.requests).toEqual([]);
     expect((await shop.cli(["run", "Δες το @pic.bin και το @late.bin"])).exit).toBe(0);
   });
@@ -91,7 +99,7 @@ describe("words that are not UTF-8", () => {
     expect((await shop.cli(["run", "Δες το παλιό"])).exit).toBe(0);
     const heard = JSON.stringify(model.player.requests);
     expect(heard).toContain("this file is no text in UTF-8");
-    expect(heard).toContain("iconv -f ISO-8859-7 -t UTF-8");
+    expect(heard).toContain("iconv -f WINDOWS-1253 -t UTF-8");
   });
 
   it("are read right when a mark at the beginning says what they are", async () => {
@@ -112,9 +120,20 @@ describe("words that are not UTF-8", () => {
         return (error as Error).message;
       }
     };
-    const [, from = ""] = /iconv -f (\S+) -t UTF-8/u.exec(why(OLDER)) ?? [];
-    const { stdout } = spawnSync("iconv", ["-f", from, "-t", "UTF-8"], { input: OLDER });
-    expect(why(stdout)).toBe("καλημέρα");
+    const after = (input: Buffer): string => {
+      const [, words = ""] = /iconv (.+) OLD > NEW/u.exec(why(input)) ?? [];
+      return why(spawnSync("iconv", words.split(" "), { input }).stdout);
+    };
+    expect(after(OLDER)).toBe("καλημέρα");
+    // Each of the two Greek tables has another sign where the other one has Ά, and iconv takes both.
+    const rest = [0xeb, 0xf6, 0xe1];
+    expect(after(Buffer.from([0xa2, ...rest]))).toBe("Άλφα");
+    expect(after(Buffer.from([0xb6, ...rest]))).toBe("Άλφα");
+    // One broken letter in a text of today: every other one stays what it is.
+    expect(after(CUT)).toBe("αλημέρα κόσμε");
+    const own = Buffer.concat([Buffer.from("α\ufffdβ"), Buffer.from([0xe1]), Buffer.from("γδε")]);
+    expect(why(own)).toContain("a broken letter at byte 8,");
+    expect(after(own)).toBe("α\ufffdβγδε");
     // Half a letter at the end of a text with a mark is no text either.
     expect(why(WIDE.subarray(0, 5))).toContain("not written in UTF-8");
     expect(why(Buffer.from("καλημέρα 🦉"))).toBe("καλημέρα 🦉");

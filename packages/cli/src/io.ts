@@ -1,6 +1,7 @@
 /** What a command has from the system around it. Tests give their own. */
 import { fstatSync } from "node:fs";
 import type { Readable, Writable } from "node:stream";
+import { wayToRead } from "@harness/tools/text";
 import type { Parent } from "./daemon/wake-message.ts";
 import { Interrupted, UsageError } from "./errors.ts";
 
@@ -50,14 +51,11 @@ export function lettersIn(bytes: Buffer, what: string): string {
     return new TextDecoder(form, { fatal: true }).decode(bytes);
   } catch {
     // intentionally ignored: letters that cannot be read are the finding itself
-    throw notReadable(what);
+    throw new UsageError(
+      `${what} is not written in UTF-8, so its letters cannot be read, and nothing was begun. ${wayToRead(bytes)}`,
+    );
   }
 }
-
-export const notReadable = (what: string, from = "ISO-8859-7"): UsageError =>
-  new UsageError(
-    `${what} is not written in UTF-8, so its letters cannot be read, and nothing was begun. Make it UTF-8 first, for example an older Greek text or one of Windows: iconv -f ${from} -t UTF-8 OLD > NEW`,
-  );
 
 /**
  * Whether something waits in a pipe or a file at this program's own input that nobody has asked for. It is only looked at. A pipe says how much

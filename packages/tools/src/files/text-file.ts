@@ -4,6 +4,7 @@ import { constants } from "node:fs";
 import { type FileHandle, open } from "node:fs/promises";
 import { basename } from "node:path";
 import { systemCodeOf, ToolError } from "../errors.ts";
+import { hasWideMark, wayToRead } from "../text.ts";
 import { holdInside } from "./held-folder.ts";
 import { isRealPlace, moved, type Place, unreadable } from "./place.ts";
 
@@ -119,14 +120,8 @@ async function readBytes(
 
 /** How a text with other letters is told, such as an older Greek one of Windows. Only its own table knows them, and a guess would show other words. */
 export const OTHER_LETTERS = "this file is no text in UTF-8";
-const otherLetters = (from: string) =>
-  new ToolError(
-    "ERR_FILE_BINARY",
-    `${OTHER_LETTERS}. When it is an older text, make a copy that can be read, for a Greek one: iconv -f ${from} -t UTF-8 OLD > NEW`,
-    "none",
-  );
-/** With one of these a text in UTF-16 begins. */
-const hasWideMark = (bytes: Buffer) => /^(?:fffe|feff)$/.test(bytes.subarray(0, 2).toString("hex"));
+const otherLetters = (bytes: Buffer) =>
+  new ToolError("ERR_FILE_BINARY", `${OTHER_LETTERS}. ${wayToRead(bytes)}`, "none");
 
 /** Whether a file that begins so may be a text with other letters. Only whoever reads the whole of it knows. */
 export function mayHaveOtherLetters(head: Buffer): boolean {
@@ -143,13 +138,13 @@ export function mayHaveOtherLetters(head: Buffer): boolean {
 }
 
 function textIn(bytes: Buffer): string {
-  if (hasWideMark(bytes)) throw otherLetters("UTF-16");
+  if (hasWideMark(bytes)) throw otherLetters(bytes);
   if (bytes.includes(0)) throw new ToolError("ERR_FILE_BINARY", "this file is no text", "none");
   try {
     return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
     // intentionally ignored: bytes that are no UTF-8 are the finding itself
-    throw otherLetters("ISO-8859-7");
+    throw otherLetters(bytes);
   }
 }
 

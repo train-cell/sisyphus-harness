@@ -33,7 +33,7 @@ import {
   visible,
 } from "@harness/tools";
 import { messageOf } from "../cause.ts";
-import { notReadable } from "../io.ts";
+import { UsageError } from "../errors.ts";
 import { lookAt } from "../look-at.ts";
 import { ownChanges, type Since, sinceIn, whatOf, wordOf } from "./own-changes.ts";
 import { type NamedPicture, pastedIn } from "./pasted.ts";
@@ -146,8 +146,13 @@ export async function lettersMustBeRead(
     const head = await readHeadInside(root, name, HEAD_BYTES).catch(() => null);
     if (head === null || !mayHaveOtherLetters(head)) continue;
     const { ok, text } = await shows({ path: name }, signal);
-    if (ok || !text.includes(OTHER_LETTERS)) continue;
-    throw notReadable(name, /iconv -f (\S+)/u.exec(text)?.[1]);
+    const [, after] = ok ? [] : text.split(`${OTHER_LETTERS}. `);
+    if (after === undefined) continue;
+    const [way = ""] = after.split("\n");
+    // The run is in the record already, so it says only what is true for it.
+    throw new UsageError(
+      `${name} is not written in UTF-8, so its letters cannot be read, and no model was asked. ${way}. Or write its name without the @: then the task begins without its text and can work on the file itself`,
+    );
   }
 }
 
