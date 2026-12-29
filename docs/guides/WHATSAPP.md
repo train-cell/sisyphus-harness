@@ -164,7 +164,8 @@ sisyphus gateway whatsapp deny-screenshots    # takes it back, also for a pictur
 - **What is hidden:** the goal of a task, its words, commands, files and folders. A grey bar stands in their place. They are left out before the page is
   made, so they are not under the bar either.
 - **What is never in it:** the screen of your computer, its windows and other programs. No message can ask for that.
-- It goes to your own chat and to no other one. It goes through the servers of WhatsApp, as every message does.
+- It goes to your own chat and to no other one. It goes through the servers of WhatsApp, as every message does. No file keeps it: only the library
+  writes it, encrypted, into the temporary folder while it sends it, as was read in its code.
 - It needs the browser of the harness ([BROWSER.md](BROWSER.md)). When that is missing, the first command says how to get it.
 
 ## Second deliveries
