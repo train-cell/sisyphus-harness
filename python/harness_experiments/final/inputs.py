@@ -3,8 +3,8 @@
 Every result that the registry names is read with the reader of its kind: E1 to E5 with the reader
 of the experiments, E6, G1 and Suite A with the reader of the pilot, and the speed and the prompt
 size as their commands wrote them. A file that does not read, or that somebody has changed, stops
-the build. A file that is not there is `not run yet`. Suite B (B1 to B4)
-is read with the reader `core`, of its own file.
+the build. A file that is not there is `not run yet`. Suite B (B1 to B4, and G2 with its silent
+reader) is read with the reader `core`, of its own file.
 """
 
 from __future__ import annotations

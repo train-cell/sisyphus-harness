@@ -223,6 +223,23 @@ def test_a_right_end_is_right_and_each_other_one_is_not(tmp_path: Path) -> None:
         assert not is_right("b2", **steps), steps
 
 
+def test_a_no_of_the_judge_ends_the_story_of_the_search_and_is_shown_as_what_it_is(
+    tmp_path: Path,
+) -> None:
+    """Then nobody takes the files, so nobody measures a third time. The story still has an end, and
+    its page says so. A whole run had broken off there, after hours."""
+    no = JUDGED | {"passed": False, "failed": SILENT["failed"]}
+    folder = a_folder(tmp_path, "b2", **{"judged": no, "quality-repaired": None})
+    told = of_repair(CASES.named("b2"), an_end("b2"), folder)
+    assert (told["ok"], told["got"]["judge"]) == (False, "refused")
+    assert list(told["quality"]) == ["first", "broken"]
+    shelf = Shelf.below(tmp_path / "docs")
+    store(shelf, played(tmp_path / "run", b2=told))
+    text = write_page(shelf).read_text(encoding="utf-8")
+    assert "| with it | 0.40 | 0.95 | 9 |" in text and "| after the repair |" not in text
+    assert "**no**" in text
+
+
 def test_a_quick_look_ends_with_the_judge_and_is_as_right_as_its_word(tmp_path: Path) -> None:
     """Nothing is compared and nothing is merged then, so nobody knows how the change would end."""
 

@@ -1,6 +1,6 @@
-"""Suite B (B1 to B4) is read from its stored file, as E6 and Suite A are, and the report says what
-each repair gave (plan §11.5). Where a test needs another end, it signs a copy of the stored file
-with the writer of the core suite, so that the digest still fits."""
+"""Suite B (B1 to B4, and G2) is read from its stored file, as E6 and Suite A are, and the report
+says what each story gave (plan §11.5). Where a test needs another end, it signs a copy of the
+stored file with the writer of the core suite, so that the digest still fits."""
 
 from __future__ import annotations
 
@@ -43,6 +43,7 @@ def test_the_four_repairs_say_what_each_gave(page: str) -> None:
     assert states["B4"] == (
         "run on replay, and it ended as the plan wants: rejected (`REJECT_REGRESSION`)"
     )
+    assert states["G2"] == "run on replay, and it ended as the plan wants: promoted"
 
 
 def test_a_repair_that_ended_otherwise_is_shown_so(tree: Path) -> None:
@@ -73,5 +74,5 @@ def test_a_file_without_one_of_its_repairs_stops_the_build(tree: Path) -> None:
 
 def test_the_stored_file_is_the_one_the_page_reads() -> None:
     stored = load(ROOT / CORE, FORMAT, load_cases().sha256)
-    assert sorted(stored) == ["b1", "b2", "b3", "b4"]
+    assert sorted(stored) == ["b1", "b2", "b3", "b4", "g2", "g2-silent"]
     assert all(part["ok"] is True for part in stored.values())
