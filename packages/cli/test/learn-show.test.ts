@@ -2,6 +2,7 @@
  * "Show me once" at the terminal (plan §9.2): from recorded events to a skill on probation, with a played person, the real kernel and the real
  * memory program. No screen is looked at: the recorder of macOS stays off here, and nothing starts it.
  */
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BRAND, KernelClient } from "@harness/protocol";
@@ -17,6 +18,7 @@ import {
   recorded,
   textOf,
 } from "../../runtime/test/record/support.ts";
+import { closeReplays, says, text as textPart } from "../../runtime/test/support/replay.ts";
 import { STOP_LOCK, takeLock } from "../src/daemon/lock.ts";
 import { serve } from "../src/daemon/serve.ts";
 import { flat } from "./support/team.ts";
@@ -31,7 +33,10 @@ beforeEach(async () => {
   shop = await Workshop.open();
   await growth(true);
 });
-afterEach(() => shop.close());
+afterEach(async () => {
+  await shop.close();
+  await closeReplays();
+});
 
 const folder = () => join(shop.at.home, "recordings");
 const kept = () => (existsSync(folder()) ? readdirSync(folder()) : []);
@@ -86,6 +91,17 @@ describe("learn show", () => {
     // Nobody is told that something will compare it, as long as nothing does.
     expect(flat(said)).toContain("It is in no use, and no assistant reads it.");
     expect(said.out).not.toContain("learn yes");
+
+    // Whoever does not want to wait takes it as a skill of their own, and the next task there has it in its list.
+    const take = /mkdir -p .* && cp .*/.exec(said.out)?.[0] ?? "";
+    await shop.scene([says(textPart("Εντάξει."))]);
+    execFileSync("/bin/sh", ["-c", take], { cwd: shop.root });
+    const { player } = await shop.modelSays([says(textPart("Εντάξει."))]);
+    expect((await shop.cli(["run", "Where does the report go?", "--json"])).exit).toBe(0);
+    const [system] = player.requests[0]?.request.messages ?? [];
+    const name = /name: "(.+)"/.exec(text)?.[1] ?? "none";
+    expect(system?.text).toContain(`(read .agents/skills/${name}/SKILL.md first)`);
+    expect(readFileSync(shop.inProject(`.agents/skills/${name}/SKILL.md`), "utf8")).toBe(text);
   });
 
   it("speaks Greek, and forgets everything after a no", async () => {

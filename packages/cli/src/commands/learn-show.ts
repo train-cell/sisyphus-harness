@@ -4,7 +4,7 @@
  * that on, or from a file. They go with the decision, and after 24 hours at the latest (`work/old-recordings.ts`).
  */
 import { join, resolve } from "node:path";
-import { BRAND } from "@harness/protocol";
+import { BRAND, commandLine } from "@harness/protocol";
 import {
   type Look as Asked,
   changeDraft,
@@ -184,13 +184,25 @@ async function decide(
     const [stored] = await once.accept(recording_id, [{ draft, seen: sha256 }]);
     if (stored === undefined) throw new TypeError("a yes to one draft stores one skill");
     const title = everySign(draft.title ?? stored.artifact_id);
+    const { artifact_id, sha256: version } = stored;
+    const file = join(
+      kernel.appHome,
+      "store/artifacts",
+      artifact_id,
+      "versions",
+      version,
+      "SKILL.md",
+    );
+    const own = join(".agents/skills", draft.name ?? artifact_id);
     output.result({ stored }, () =>
       [
         look.good(
           wrapped(`✓ ${stored.is_new ? words.stored(title) : words.known(title)}`, look.width),
         ),
         wrapped(words.waits, look.width),
-        `  ${everySign(join(kernel.appHome, "store/artifacts", stored.artifact_id, "versions", stored.sha256, "SKILL.md"))}`,
+        `  ${everySign(file)}`,
+        wrapped(words.own, look.width),
+        `  ${everySign(`mkdir -p ${commandLine([own])} && cp ${commandLine([file, own])}`)}`,
       ].join("\n"),
     );
     return EXIT.success;
