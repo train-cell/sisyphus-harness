@@ -163,7 +163,7 @@ describe("the setup of the person, through the command line's own functions", ()
     await writeFile(file, JSON.stringify(several));
     const site = siteOf(app);
     const before = await site.models();
-    expect(before.providers[0]?.secret).toBe(secret);
+    expect(before.providers[0]).toMatchObject({ secret, more_keys: ["own"] });
     const send = (revision: string | null, change: object) =>
       site.changeModels(revision, {
         ...{ default: "lab/small", providers: [{ ...provider, ...change }] },

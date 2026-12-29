@@ -144,7 +144,7 @@ type Asked = Pick<KernelClient, "call">;
 /** What is said before a run of whose keys nobody has stored one, so that every request is refused. */
 export async function keyMissing(model: ChosenModel, system: Asked): Promise<string | null> {
   const { provider, name } = model;
-  const missing = await missingOf(provider, system);
+  const missing = await missingKeys(provider, system);
   if (missing.length === 0 || missing.length < keysOf(provider).length) return null;
   const none =
     missing.length === 1
@@ -157,20 +157,24 @@ export async function keyMissing(model: ChosenModel, system: Asked): Promise<str
 export async function keysNote(model: ChosenModel, system: Asked): Promise<string | null> {
   const none = await keyMissing(model, system);
   if (none !== null) return none;
-  const missing = await missingOf(model.provider, system);
+  const missing = await missingKeys(model.provider, system);
   if (missing.length === 0) return null;
   const are = missing.length === 1 ? "is not stored yet and is" : "are not stored yet and are";
   return `${count(missing.length, "key")} of ${model.provider.id} ${are} passed over: ${howToSet(missing)}`;
 }
 
-async function missingOf(provider: ProviderSettings, system: Asked): Promise<readonly string[]> {
+/** The names of its keys that nobody has stored. */
+export async function missingKeys(
+  provider: ProviderSettings,
+  system: Asked,
+): Promise<readonly string[]> {
   const missing: string[] = [];
   for (const name of keysOf(provider))
     if (!(await system.call("trust.secret_status", { name })).is_set) missing.push(name);
   return missing;
 }
 
-const howToSet = (names: readonly string[]): string =>
+export const howToSet = (names: readonly string[]): string =>
   names.map((name) => `${BRAND.command} key set ${name}`).join(", ");
 
 /** Refuses a model that cannot be asked, before a run begins with it. */

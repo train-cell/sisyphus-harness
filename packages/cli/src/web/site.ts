@@ -62,6 +62,7 @@ function viewOf(file: ModelsFile, revision: string | null): SiteModels {
       base_url: provider.base_url,
       // The name of the key, never its value: the page asks the kernel whether the key is set.
       secret: provider.secret,
+      ...(provider.keys === undefined ? {} : { more_keys: provider.keys.slice(1) }),
       models: provider.models.map((model) => ({
         id: model.id,
         context_window: model.context_window,

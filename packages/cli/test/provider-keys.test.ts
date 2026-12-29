@@ -319,6 +319,7 @@ describe("the list in the file", () => {
     const written = () => JSON.parse(readFileSync(file(), "utf8")).providers[0];
     const added = await shop.cli(["models", "add", "cloud", "small"]);
     expect(added.exit, seen(added)).toBe(0);
+    expect(seen(added)).not.toContain("not stored");
     expect(written()).toMatchObject({
       keys: ["work", "own"],
       models: [{ id: "big" }, { id: "small" }],
@@ -329,5 +330,18 @@ describe("the list in the file", () => {
     expect([other.exit, seen(other).includes("several keys")]).toEqual([2, true]);
     expect(readFileSync(file(), "utf8")).toBe(before);
     writeFileSync(file(), before);
+  });
+
+  it("says after models add which of the keys are missing, and one that is there is enough", async () => {
+    const set = (name: string) => `${BRAND.command} key set ${name}`;
+    await keyed({ keys: ["nobody", "work", "no.one"] }, {});
+    const some = await shop.cli(["models", "add", "cloud", "small"]);
+    const each = `${set("nobody")}, ${set("no.one")}`;
+    expect(seen(some)).toContain(`Of its 3 keys 2 are not stored yet: ${each}`);
+    const told = await shop.cli(["models", "add", "cloud", "small", "--json"]);
+    expect(told.json()).toMatchObject({ has_key: true });
+    await keyed({ keys: ["nobody", "no.one"] }, {});
+    const none = await shop.cli(["models", "add", "cloud", "small", "--json"]);
+    expect(none.json()).toMatchObject({ has_key: false });
   });
 });

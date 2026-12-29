@@ -1567,7 +1567,8 @@ and for a long one it needs `--wait-for-limit` or your yes.
   overloaded, or a `429` without a time, is no reason for another key either: the request is repeated as always.
 - Many providers count a limit for the whole account, and then a second key of the same account is at the same limit. Whether you may use
   several is a question for the terms of the provider.
-- `models check` asks with the first key alone. The names are changed in the file alone. `models add` and the page of the Studio keep the list as it is. A version of the program from before this cannot read a
+- `models check` asks with the first key alone. The names are changed in the file alone. `models add` and the page of the Studio keep the list as it is, and
+  the page shows each key with its name, whether it is stored, and a field for it. A version of the program from before this cannot read a
   file with `keys`: write `secret` again before you go back to one.
 
 ### Which model does a task

@@ -48,6 +48,8 @@ export interface SiteProviderView {
   readonly dialect: "openai" | "openai-responses" | "anthropic";
   readonly base_url: string;
   readonly secret: string | null;
+  /** The names of the keys behind the first one, in the order in which they are used. Absent: there are none. */
+  readonly more_keys?: readonly string[];
   readonly models: readonly SiteModelView[];
 }
 
