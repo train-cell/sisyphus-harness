@@ -195,8 +195,8 @@ A model of your own server that has a price of zero needs none. An answer that w
 stops the work, on the page or with Ctrl-C, stops the question to the model too.
 With `--writer FILE` a program of your own asks the model; `sisyphus grow --help` shows what stands in that file.
 
-The local API has one route of this that answers unavailable, `POST /api/v1/evolve/grow`: a growth needs the program of the model that writes the
-tool, and a page may not name a program for this computer to start. `GET /api/v1/evolve/candidates/:id/bundle` gives what the engine has found
+The local API has the same work as a route, `POST /api/v1/evolve/grow`: it answers at once, and the list of what was missing says how far the tool is. A page may not
+name a program for this computer to start, so the model is the one that you work with, and `--writer` is for the terminal alone. `GET /api/v1/evolve/candidates/:id/bundle` gives what the engine has found
 out about an accepted change of the program (its `REPORT.md`), and whether that still holds. The page of the change shows both. The table in [API.md](API.md) says so for each route.
 
 1. **What opens it.** The same tool was missing in two independent tasks of the last 30 days, or you ask for it. When you have done the same
