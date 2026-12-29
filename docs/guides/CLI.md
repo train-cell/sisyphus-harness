@@ -278,7 +278,8 @@ and in every mode when you only ask something ("what does this do?"), the tests 
 receipt says so. A check that you have named is never left out. What you had changed yourself before does not count as
 its work. Without any check the receipt says that only you can judge the answer: `succeeded` then means that the run came to its end, and not
 that somebody has measured it. A task that was there to change something, got no yes and changed nothing ends with 3 too
-([source](../../packages/cli/src/exit.ts)).
+([source](../../packages/cli/src/exit.ts)). No place calls it a success: the receipt, `history`, `sessions` and the page say `not done`. For a program
+`terminal_state` is still `succeeded`, because no check has failed, and `state_reason` is `answer_missing`.
 
 **The answer in a file.** `--answer FILE` writes the last answer of the model into the file when the run ends, with a line break at the end, and says
 where it went. A file that is there stays as it is unless you add `--force`, and that is looked at before anything begins. The file comes to its place

@@ -12,7 +12,7 @@ import { Conversation } from "./conversation.tsx";
 import type { Followed } from "./data.ts";
 import { endOf, endOfState } from "./proof.ts";
 import { questionsOf } from "./question.tsx";
-import { nowOf } from "./states.ts";
+import { nowOf, reasonOf } from "./states.ts";
 import type { Doing, Spent } from "./timeline.ts";
 
 /** The part of the window that the bar may take. */
@@ -136,11 +136,11 @@ export function Now({ view, doing, waiting }: { view: RunView; doing: Doing; wai
   const isGone = nowOf({ state: run.state, is_lost }) === "gone";
   const { text, sign, tone } = isGone ? endOfState("gone", words) : endOf(run, words);
   const isAtWork = !isGone && (run.state === "running" || run.state === "verifying");
-  const reason = isGone ? undefined : run.state_reason;
+  const reason = reasonOf({ ...run, is_lost });
   return (
     <State sign={sign} tone={isAtWork ? "warn" : tone} isAtWork={isAtWork}>
       {isAtWork && doing.what !== "nothing" ? doingText(doing, words, format) : text}
-      {reason !== undefined && !isAtWork && (
+      {reason !== null && !isAtWork && (
         <span className="font-normal text-secondary">
           {" – "}
           {words.reasons[reason] ?? reason.replaceAll("_", " ")}

@@ -13,7 +13,7 @@ import { State } from "../ui/parts.tsx";
 import { oneLine } from "../ui/text.ts";
 import { useWords } from "../words/index.ts";
 import { endOfState } from "./proof.ts";
-import { nowOf } from "./states.ts";
+import { nowOf, reasonOf } from "./states.ts";
 import { doingText } from "./strip.tsx";
 import { NOTHING, reduce } from "./timeline.ts";
 
@@ -68,8 +68,9 @@ function Row({ agent, at }: { agent: RunAgent; at: number }) {
   const words = useWords();
   const format = useFormat();
   const now = useNow(isOpen(agent));
-  const { run_id, asked, state_reason, created_at, finished_at, cost_usd, is_unpriced } = agent;
+  const { run_id, asked, created_at, finished_at, cost_usd, is_unpriced } = agent;
   const state = nowOf(agent);
+  const reason = reasonOf(agent);
   const end = endOfState(state, words);
   const isAtWork = state === "running" || state === "verifying";
   const { doing } = reduce(
@@ -92,10 +93,10 @@ function Row({ agent, at }: { agent: RunAgent; at: number }) {
       <div className="flex flex-wrap items-baseline gap-x-3 text-sm">
         <State sign={end.sign} tone={isAtWork ? "warn" : end.tone} isAtWork={isAtWork}>
           {isAtWork && doing.what !== "nothing" ? doingText(doing, words, format) : end.text}
-          {state_reason !== null && !isAtWork && (
+          {reason !== null && !isAtWork && (
             <span className="font-normal text-secondary">
               {" – "}
-              {words.reasons[state_reason] ?? state_reason.replaceAll("_", " ")}
+              {words.reasons[reason] ?? reason.replaceAll("_", " ")}
             </span>
           )}
         </State>

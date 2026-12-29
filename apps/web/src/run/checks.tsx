@@ -10,7 +10,7 @@ import { useWords, type Words } from "../words/index.ts";
 import { CheckOutput, CheckState } from "./activity.tsx";
 import { type End, endOf, yoursOf } from "./proof.ts";
 import { sayingOf } from "./saying.ts";
-import { nowOf } from "./states.ts";
+import { nowOf, reasonOf } from "./states.ts";
 import type { Checked, Timeline } from "./timeline.ts";
 
 interface ChecksProps {
@@ -106,14 +106,15 @@ function ReceiptView({ receipt, end }: { receipt: Receipt; end: End }) {
   const words = useWords();
   const format = useFormat();
   const { command } = useSigned();
-  const { state_reason: reason, usage } = receipt;
+  const { terminal_state: state, state_reason, usage } = receipt;
+  const reason = reasonOf({ state, state_reason, is_lost: false });
   const ms = Date.parse(receipt.finished_utc) - Date.parse(receipt.started_utc);
   return (
     <div className="space-y-3 rounded-md border border-strong bg-surface p-4">
       <p className="font-semibold">
         <State sign={end.sign} tone={end.tone}>
           {end.text}
-          {reason !== undefined && ` – ${words.reasons[reason] ?? reason.replaceAll("_", " ")}`}
+          {reason !== null && ` – ${words.reasons[reason] ?? reason.replaceAll("_", " ")}`}
         </State>
       </p>
       {receipt.outstanding_effects.length > 0 && (
@@ -190,14 +191,15 @@ function Next({ run, isLost }: { run: Run; isLost: boolean }) {
   const id = useId();
   const words = useWords();
   const { command } = useSigned();
-  const { run_id, state, receipt, contract } = run;
+  const { run_id, receipt, contract } = run;
+  const state = nowOf({ ...run, is_lost: isLost });
   const { succeeded, succeededApart } = words.next;
   const next =
     receipt !== undefined
       ? state === "succeeded"
         ? ([contract.mode === "worktree" ? succeededApart : succeeded, `review ${run_id}`] as const)
         : ([words.next.ended, `inspect ${run_id}`] as const)
-      : nowOf({ state, is_lost: isLost }) === "gone"
+      : state === "gone"
         ? ([words.next.gone, `resume ${run_id}`] as const)
         : state === "waiting_input" || state === "paused" || state === "reconciling"
           ? ([words.next[state], `resume ${run_id}`] as const)

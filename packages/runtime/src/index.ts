@@ -150,7 +150,7 @@ export type {
   WaitingMessage,
   WorkFacts,
 } from "./loop/ports.ts";
-export { receiptOf } from "./loop/receipt.ts";
+export { receiptOf, type Undone } from "./loop/receipt.ts";
 export { MAX_IDENTICAL_FAILURES } from "./loop/repeats.ts";
 export { type Line, type RunDeps, type RunResult, runTask } from "./loop/run-task.ts";
 export { DEFAULT_SETTINGS, type RunSettings, settingsOf } from "./loop/settings.ts";

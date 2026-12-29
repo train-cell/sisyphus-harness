@@ -113,6 +113,7 @@ export const el: Words = {
     reconciling: "Άγνωστο τι έγινε με μια αλλαγή",
     gone: "Το πρόγραμμά της έκλεισε απότομα",
     succeeded: "Έγινε",
+    undone: "Δεν έγινε: μια ερώτηση έμεινε χωρίς απάντηση",
     failed: "Απέτυχε",
     cancelled: "Σταμάτησε",
     budget_exhausted: "Έφτασε σε ένα όριο",
