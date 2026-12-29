@@ -102,6 +102,30 @@ describe("a switch that a profile holds back", () => {
     await set(SCRIPTS, "off", "--model", "first");
   });
 
+  it("takes a model by the name that every other command takes, and says when no model has the name", async () => {
+    await twoModels("second");
+    // A line of its own stays, so this is a switch that no other test here looks at.
+    const id = "tools.note";
+    const lines = async () => {
+      const { flags } = (await shop.cli(["flags", id, "--json"])).json() as {
+        flags: { models: Record<string, unknown> }[];
+      };
+      return flags[0]?.models;
+    };
+    const whole = await set(id, "on", "--model", "here/first");
+    expect(whole.out).toContain(`✓ ${id} is on for first, from the next run on`);
+    expect(whole.err).toBe("");
+    expect(await lines()).toEqual({ first: true });
+    await set(id, "off", "--model", "first");
+    expect(await lines()).toEqual({ first: false });
+    // A model can come later, so the line is kept; but nobody takes it for one that works.
+    const unknown = await set(id, "on", "--model", "MODEL");
+    expect(unknown.exit).toBe(0);
+    expect(unknown.err).toContain('no model that is set up has the name "MODEL"');
+    expect(unknown.err).toContain("here/first, here/second");
+    await set(id, "off", "--model", "MODEL");
+  });
+
   it("names a model that keeps a line of its own, for every switch", async () => {
     await twoModels("second");
     await set(SCRIPTS, "off", "--model", "second");

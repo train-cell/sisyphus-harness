@@ -315,8 +315,8 @@ It is off until you switch it on. The flag lab does not try it: each of its task
 
 <!-- check: help the second names a model of yours -->
 ```bash
-sisyphus models tokens                                       # what was learned, and whether it would have helped
-sisyphus flags set tokenizer.calibrated on --model MODEL     # count with it from the next run on
+sisyphus models tokens                                                # what was learned, and whether it would have helped
+sisyphus flags set tokenizer.calibrated on --model PROVIDER/MODEL     # count with it from the next run on
 ```
 
 `models tokens` also says how often in the last 30 days the plain guess was in the way: it was wrong by more than 10 % in a request that filled
