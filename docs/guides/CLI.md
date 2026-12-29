@@ -275,7 +275,7 @@ names and that are not there, a way to test the project, a commit. With `--json`
 tests of the project (`package.json`, `Cargo.toml`, `go.mod`, `pytest.ini` and others). A run that has changed something has failed when
 its check is red, or could not run because it got no yes, whatever its mode: exit code 1, or 3 when nobody was there for the question. In the mode `ask`,
 and in every mode when you only ask something ("what does this do?"), the tests of the project are left out when the run has changed nothing, and the
-receipt says so. A check that you have named is never left out. What you had changed yourself before does not count as
+receipt says so. Your words decide that, and no model: with an order behind the question ("why does it fail? fix it") the tests count. A check that you have named is never left out. What you had changed yourself before does not count as
 its work. Without any check the receipt says that only you can judge the answer: `succeeded` then means that the run came to its end, and not
 that somebody has measured it. A task that was there to change something, got no yes and changed nothing ends with 3 too
 ([source](../../packages/cli/src/exit.ts)).

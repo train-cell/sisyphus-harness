@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { kindOf, languageOf, riskOf, type TASK_CLASSES } from "../../src/routes/kind.ts";
+import {
+  kindOf,
+  languageOf,
+  ordersChange,
+  riskOf,
+  type TASK_CLASSES,
+} from "../../src/routes/kind.ts";
 
 const GOALS: readonly (readonly [string, (typeof TASK_CLASSES)[number]])[] = [
   ["Why does the server start twice?", "question"],
@@ -83,6 +89,67 @@ describe("the kind of a goal", () => {
     expect(kindOf("Prefix the names", true)).toBe("feature");
     expect(riskOf("Tokenize the text", [])).toBe("low");
     expect(riskOf("Describe the author", [])).toBe("low");
+  });
+});
+
+describe("an order in a goal that begins as a question", () => {
+  it.each([
+    "Why does the test fail? Fix it.",
+    "Why does the test fail?\nfix it",
+    "Γιατί αποτυγχάνει το test; Διόρθωσέ το.",
+    "Γιατί αποτυγχάνει το test; Διορθώστε το",
+    "Τι φταίει; Βρες το και φτιάξ' το",
+    "Explain why it fails and repair it",
+    "Εξήγησε γιατί πέφτει και μετά λύσε το",
+    "What would it take to add a flag --json? Do it.",
+    "Is there a way to speed up the build? If so, apply it",
+    "Υπάρχει τρόπος να πάει πιο γρήγορα; Αν ναι, κάν' το",
+    "Ψάξε το πρόβλημα και λύσε το",
+    "summarize the file and save it in SUMMARY.md",
+    "Πρόσθεσε ένα πεδίο;",
+    "Why not rename foo to bar?",
+    "How about removing the old file?",
+    "Γιατί δεν αλλάζουμε το όνομα σε bar;",
+    "What is wrong here?\n1. Find it\n2. Correct the parser",
+  ])("is heard: %s", (goal) => {
+    expect(ordersChange(goal)).toBe(true);
+    expect(ordersChange(goal.normalize("NFD"))).toBe(true);
+  });
+
+  it.each([
+    "What does this do?",
+    "Τι κάνει αυτό;",
+    "Τι κάνει το a.ts; Ευχαριστώ!",
+    "What does create_user do? Is it used?",
+    "How do I add a user?",
+    "Πώς προσθέτω έναν χρήστη;",
+    "Προσθέτει κάτι το κουμπί;",
+    "Αλλάζει κάτι αν το τρέξω;",
+    "What is the difference between copy and move?",
+    "Where is the code that writes and removes files?",
+    "Why does it fail? Do not fix it.",
+    "Γιατί αποτυγχάνει; Μην το διορθώσεις.",
+    "What does make test do? Do the tests pass?",
+    "What about the login?",
+    "Why is it not fixed yet?",
+    "",
+  ])("is not made up: %s", (goal) => {
+    expect(ordersChange(goal)).toBe(false);
+  });
+
+  it("is heard behind a long text too", () => {
+    for (const lines of [300, 3_000]) {
+      const log = "at run (loop.ts:12)\n".repeat(lines);
+      expect(ordersChange(`Why does this fail?\n${log}Fix it.`)).toBe(true);
+      expect(ordersChange(`Why does this fail?\n${log}Any idea?`)).toBe(false);
+    }
+  });
+
+  it("takes no time in a long goal", () => {
+    const began = performance.now();
+    expect(ordersChange(`what ${"and then ".repeat(100_000)}`)).toBe(false);
+    expect(ordersChange(`what${" ".repeat(400_000)}`)).toBe(false);
+    expect(performance.now() - began).toBeLessThan(500);
   });
 });
 
