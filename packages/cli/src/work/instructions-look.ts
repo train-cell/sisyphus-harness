@@ -129,7 +129,9 @@ const ONE_OF = [
   "tabs spaces",
 ].map((kind) => new Set(kind.split(" ")));
 /** The word right before a choice. "The Greek guide" is a thing that is there, and the English one can stand beside it. */
-const CHOOSES = new Set("in with use using prefer only write speak στα με μονο γραφε γραφεις μιλα".split(" "));
+const CHOOSES = new Set(
+  "in with use using prefer only write speak στα με μονο γραφε γραφεις μιλα".split(" "),
+);
 
 function againstIn(all: readonly Sentence[]): WordsFinding[] {
   const orders = new Map<string, { readonly one: Sentence; readonly isNo: boolean }>();
