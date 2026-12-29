@@ -8,6 +8,7 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
+import { realpath } from "node:fs/promises";
 import { tell } from "@harness/gateways";
 import type { TaskDone, TaskPort } from "@harness/gateways/whatsapp";
 import { changesIn } from "@harness/orchestrator";
@@ -15,10 +16,10 @@ import { BRAND, type ContractTypes, type KernelClient, KernelError } from "@harn
 import { readHeadInside } from "@harness/tools";
 import type { Io } from "../io.ts";
 import { appHomeOf } from "../kernel.ts";
-import { shortId } from "../runs.ts";
 import { isUndone } from "../undone.ts";
 import { wantsChange } from "../work/checks.ts";
 import { testsOfPhone } from "../work/folder-gate.ts";
+import { branchOfCopy } from "../work/leave-copy.ts";
 import { projectId } from "../work/project.ts";
 import { beginRun } from "./begin.ts";
 import { diffWithout, MOST_BYTES, secretNamed } from "./files.ts";
@@ -143,12 +144,15 @@ async function finishedRun(
   );
   const count = (...names: string[]): number =>
     outcomes.filter((outcome) => names.includes(outcome)).length;
-  const copy = copyNameOf(root, run_id);
+  const copy = await copyOfRun(root, end);
   let branch: TaskDone["branch"] = null;
   let diff = "";
   // Without a base revision there is nothing to compare the copy with, so no diff is told (the project had no commit).
   const base = end.contract.base_revision;
-  if (base !== null && base !== undefined && existsSync(copy.folder)) {
+  if (copy !== null && !existsSync(copy.folder)) {
+    // A copy goes with its branch when the task has changed nothing in it (`leave-copy.ts`).
+    branch = { name: copy.branch, files: 0, added: 0, removed: 0 };
+  } else if (copy !== null && base !== null && base !== undefined) {
     const changes = await changesIn(copy.folder, base);
     // The tracked files whose names say a secret are left out of the diff by git; their names come from git's own list.
     const tracked = changes.files.filter((name) => !changes.added.includes(name));
@@ -187,10 +191,17 @@ async function finishedRun(
   };
 }
 
-/** The copy of a run: a folder beside the project and a branch of its own, both named by the run (the same names as `copyFor`). */
-function copyNameOf(root: string, run_id: string): { folder: string; branch: string } {
-  const name = shortId({ run_id });
-  return { folder: `${root}-${BRAND.command}/${name}`, branch: `${BRAND.command}/${name}` };
+/**
+ * The copy of the project in which a run has worked, or null when it worked in no copy. A later task of the chat goes on in the copy of an
+ * earlier one, so the name of its own run does not lead there: the contract of the run says the folder.
+ */
+async function copyOfRun(
+  root: string,
+  { contract }: ContractTypes["Run"],
+): Promise<{ readonly folder: string; readonly branch: string } | null> {
+  const folder = contract.project.root;
+  const branch = branchOfCopy({ home: await realpath(root), folder });
+  return branch === null ? null : { folder, branch };
 }
 
 /** The lines of a diff that begin with `sign`, without the headers of the files. */
