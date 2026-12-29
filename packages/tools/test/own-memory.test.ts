@@ -2,10 +2,13 @@
  * What the tools of the harness do when the memory program is not there, does not answer or answers with something else (plan §7.2, H4 "An
  * unavailable tool returns a typed error"). The kernel, the loop and the client are the real ones.
  */
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MemoryProgram } from "@harness/runtime";
-import { afterAll, afterEach, expect, it } from "vitest";
+import { afterAll, afterEach, expect, it, onTestFinished } from "vitest";
 import {
   args,
   call,
@@ -66,6 +69,31 @@ it.each([
   const { told, result } = await recalledFrom(broken(command));
   expect(result).toMatchObject({ ok: false, code: "ERR_MEMORY_PROGRAM" });
   expect(told).toContain(words);
+});
+
+it("a program that ended while the next question was on its way has ended, whichever of the two is heard first", async () => {
+  const desk = broken("/usr/bin/true");
+  const first = desk.ask("search", {});
+  // As on a busy computer: nothing here hears of the end before the second question is written.
+  spawnSync("/bin/sleep", ["1"]);
+  const second = desk.ask("search", {});
+  for (const asked of await Promise.allSettled([first, second]))
+    expect(asked).toMatchObject({ reason: { message: "the memory program ended" } });
+});
+
+it("one that goes on without listening is ended, and it is told so", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "deaf-"));
+  onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
+  const isDeaf = join(folder, "deaf");
+  const desk = broken("/bin/sh", "-c", 'exec 0<&-; echo $$ > "$0"; exec sleep 600', isDeaf);
+  const first = desk.ask("search", {});
+  await expect.poll(() => existsSync(isDeaf), { timeout: 30_000 }).toBe(true);
+  const second = desk.ask("search", {});
+  for (const asked of await Promise.allSettled([first, second]))
+    expect(asked).toMatchObject({ reason: { message: "the memory program does not listen" } });
+  // Before, it stayed for ever: nobody knew it any more.
+  const pid = Number(readFileSync(isDeaf, "utf8"));
+  expect(() => process.kill(pid, 0)).toThrow("ESRCH");
 });
 
 it("a run that is stopped does not wait for the answer", async () => {
