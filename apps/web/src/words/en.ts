@@ -106,6 +106,7 @@ export const en = {
     reconciling: "Not known what became of a change",
     gone: "Its program has ended without a word",
     succeeded: "Done",
+    undone: "Not done: a question had no answer",
     failed: "Failed",
     cancelled: "Stopped",
     budget_exhausted: "A limit was reached",
@@ -527,7 +528,8 @@ export const en = {
     unknownCost: "cost unknown",
     approvals: (n: number) =>
       n === 1 ? "1 answer of yours was used" : `${n} answers of yours were used`,
-    corrections: "Corrections",
+    corrections: "What you said while it worked",
+    wayBack: "To take back what it changed, in the terminal:",
     folder: (command: string) =>
       `Your yes to what this folder starts is missing, or it starts something else since then. You say it below, or with ${command} in a terminal.`,
     folderNo: "You have said no to what this folder starts.",

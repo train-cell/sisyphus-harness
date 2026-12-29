@@ -140,6 +140,10 @@ export const LEAST_ANSWER_RESPONSES = 16;
 export const leastAnswerOf = (dialects: readonly string[]): number =>
   dialects.includes("openai-responses") ? LEAST_ANSWER_RESPONSES : 1;
 
+/** The tokens that a written request leaves for its answer. */
+export const answerIn = (body: Body): number =>
+  Math.min(...OUTPUT_LIMITS.map((name) => body[name]).filter((limit) => typeof limit === "number"));
+
 /** The same body with a shorter answer. */
 export function withAnswerOf(body: Body, outputTokens: number): Body {
   const limits = OUTPUT_LIMITS.filter((name) => typeof body[name] === "number");

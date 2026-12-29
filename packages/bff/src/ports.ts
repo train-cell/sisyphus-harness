@@ -692,6 +692,17 @@ export interface SiteOrgan {
   readonly came_back_utc?: string;
 }
 
+/** A plugin, or a newer version of one, that is not in use yet: it has to win its trial first, and then the person says yes to it. */
+export interface SiteOrganComing {
+  readonly organ_id: string;
+  readonly candidate_id: string;
+  /** What is set aside for its trial, or that nobody can try it, in the words of the terminal. */
+  readonly text: string;
+  /** What begins the trial in the terminal, or takes the change back when nobody can try it. */
+  readonly command: string;
+  readonly can_be_tried: boolean;
+}
+
 /** A change of a plugin that waits for the person, as the terminal lists it under "waits". */
 export interface SiteOrganWait {
   readonly organ_id: string;
@@ -712,6 +723,8 @@ export type SiteOrgansView =
       readonly kinds: readonly { readonly kind: string; readonly text: string }[];
       readonly metrics: readonly string[];
       readonly organs: readonly SiteOrgan[];
+      /** What is on its way into use. Absent: this server does not say it. */
+      readonly coming?: readonly SiteOrganComing[];
       readonly waits: readonly SiteOrganWait[];
       readonly problems: readonly { readonly code: string; readonly text: string }[];
     }

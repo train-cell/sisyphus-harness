@@ -5,7 +5,16 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, afterEach, expect, it } from "vitest";
 import { commandCheck } from "../../../tools/test/support/checks.ts";
-import { args, call, calls, closeReplays, replay, says, text } from "../support/replay.ts";
+import {
+  args,
+  call,
+  calls,
+  closeReplays,
+  replay,
+  says,
+  testModel,
+  text,
+} from "../support/replay.ts";
 import { closePlaces, closeTasks, OLD_NOTE, Place, sharedKernel } from "../support/task.ts";
 
 afterEach(closeReplays);
@@ -30,12 +39,15 @@ it("a finished run gives the steps, the texts that it wrote and the proof, each 
   // The first text goes with its event. The second answer is too long for that, and even for one piece: the record names two.
   const short = "x = 1\ny = 2\n";
   const long = "γραμμή ένα\n".repeat(49_000);
-  const { adapter } = await replay("openai", [
+  // The window holds all of it: a conversation that is larger than its window goes to no model.
+  const models = [{ ...testModel, contextWindow: 1_000_000 }];
+  const turns = [
     calls(text("Διαβάζω."), call("r1", "read"), args({ path: "note.md" })),
     calls(text("Γράφω."), call("w1", "write"), args({ path: "a.py", text: short })),
     calls(text("Και τώρα; ".repeat(3_000)), call("w2", "write"), args({ ...OLD_NOTE, text: long })),
     says(text("Έτοιμο.")),
-  ]);
+  ];
+  const { adapter } = await replay("openai", turns, { models });
   const at = await Place.make({
     contract: { goal: "Φτιάξε το a.py", acceptance_checks: [commandCheck("cat a.py")] },
   });

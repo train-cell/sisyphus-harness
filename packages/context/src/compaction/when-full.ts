@@ -18,16 +18,20 @@ export interface WhenFull {
   readonly model?: Complete;
 }
 
-/** Compacts at the point of the policy. Null: it was not time, or the flag is off. */
+/**
+ * Compacts at the point of the policy, when the flag is on. A window that is full is compacted in every case, by the rules: the next request
+ * would leave no room for its answer, and many servers then cut its beginning, where the rules and the goal stand. Null: it was not time.
+ */
 export async function compactWhenFull(
   when: WhenFull,
   input: CompactionInput,
   ports: Omit<CompactionPorts, "writer">,
 ): Promise<CompactionResult | null> {
   const { flags, room, policy, model } = when;
-  if (!flags.isOn("compaction") || !room.shouldCompact(policy)) return null;
-  flags.fired("compaction");
-  if (model === undefined || !flags.isOn("model_summary")) {
+  const isOn = flags.isOn("compaction");
+  if (room.left >= 0 && !(isOn && room.shouldCompact(policy))) return null;
+  if (isOn) flags.fired("compaction");
+  if (model === undefined || !isOn || !flags.isOn("model_summary")) {
     return { ...(await compact(input, { ...ports, writer: extractSummary })), summary: "rules" };
   }
   flags.fired("model_summary");

@@ -133,6 +133,32 @@ describe("the ports of the channel, all connected by the command", () => {
   });
 });
 
+describe("the models of the owner, from the gateway command", () => {
+  it("/models tells the last call of a model that has just worked, as the record of its run has it", async () => {
+    await setWhatsApp(shop.at.owner, true);
+    await shop.modelSays([says(text("Έγινε."))]);
+    expect((await shop.cli(["run", "Πες κάτι"])).exit).toBe(0);
+    const asked = await startFakeChannel();
+    try {
+      const gateway = await startGatewayProcess(shop, {
+        APP_GATEWAY_MODE: "mock",
+        APP_WHATSAPP_MOCK_URL: asked.url,
+        ...NUMBERS,
+      });
+      asked.push(ownerTextFrom("/models"));
+      // The played model answers in one piece, and such a call measures no speed.
+      await expect
+        .poll(() => asked.arrived().map((one) => one.text), { timeout: 30_000 })
+        .toContainEqual(
+          expect.stringMatching(/replay-model not measured \((?:just now|\d+ min ago)\)/u),
+        );
+      await gateway.stop();
+    } finally {
+      await asked.close();
+    }
+  });
+});
+
 describe("the reminders of the owner, from the gateway command", () => {
   it("a yes that comes again is answered with the same words, and does not become a task", async () => {
     await setWhatsApp(shop.at.owner, true);

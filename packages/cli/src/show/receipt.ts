@@ -4,12 +4,16 @@ import { BRAND, type ContractTypes } from "@harness/protocol";
 import type { NearLimit } from "@harness/runtime";
 import { oneLine } from "@harness/tools/text";
 import { shortId } from "../runs.ts";
+import { isUndone } from "../undone.ts";
 import { nextStep } from "./ended.ts";
 import { count, duration, fit, hung, type Look } from "./look.ts";
 import { nearText } from "./near.ts";
 
 export type Receipt = ContractTypes["ResultReceipt"];
 type Usage = ContractTypes["Usage"];
+
+/** In the place of a success, where nobody answered a question and nothing was changed. */
+export const UNDONE = "not done: a question had no answer";
 
 export function receiptText(
   receipt: Receipt,
@@ -23,7 +27,11 @@ export function receiptText(
   const time = Date.parse(receipt.finished_utc) - Date.parse(receipt.started_utc);
   const next = nextStep(reason, look.language);
   const lines = [
-    state === "succeeded" ? look.good(`✓ ${words}`) : look.bad(`✗ ${words}${why}`),
+    isUndone({ state, state_reason: reason })
+      ? look.warn(`? ${UNDONE}`)
+      : state === "succeeded"
+        ? look.good(`✓ ${words}`)
+        : look.bad(`✗ ${words}${why}`),
     ...(next === null ? [] : [look.quiet(`  ${hung(next, look.width)}`)]),
     ...receipt.checks.map((check) => `  ${checkText(check, look)}`),
     ...wholeOutputOf(receipt).map((line) => look.quiet(fit(`    ${line}`, look.width))),
@@ -37,6 +45,14 @@ export function receiptText(
   ];
   if (receipt.approvals.length > 0) {
     lines.push(look.quiet(`  ${count(receipt.approvals.length, "approval")} used`));
+  }
+  if (receipt.corrections.length > 0) {
+    const heard = count(receipt.corrections.length, "message");
+    lines.push(look.quiet(`  ${heard} of yours while it worked`));
+  }
+  if (receipt.rollback_available) {
+    const back = `to take back what it changed: ${BRAND.command} rewind ${shortId(receipt)}`;
+    lines.push(look.quiet(`  ${hung(back, look.width - 2)}`));
   }
   return lines.join("\n");
 }

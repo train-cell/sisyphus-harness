@@ -13,6 +13,7 @@ import { languageOf } from "../history/language.ts";
 import { wordsIn } from "../history/words.ts";
 import { shortId, stateWords, withoutLostAccounts } from "../runs.ts";
 import { type Look, localTime, table } from "../show/look.ts";
+import { isUndone } from "../undone.ts";
 
 export const USUAL = 20;
 export const MOST = 500;
@@ -126,8 +127,9 @@ export function runsText(runs: readonly RunSummary[], look: Look): string {
   return table(rows, look.width);
 }
 
-export function signOf({ state, is_lost }: Pick<RunSummary, "state" | "is_lost">): string {
-  if (is_lost) return "? ";
+export function signOf(run: Pick<RunSummary, "state" | "state_reason" | "is_lost">): string {
+  const { state, is_lost } = run;
+  if (is_lost || isUndone(run)) return "? ";
   if (state === "succeeded") return "✓ ";
   if (state === "failed" || state === "budget_exhausted") return "✗ ";
   if (state === "cancelled") return "- ";

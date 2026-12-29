@@ -14,6 +14,7 @@ sisyphus web -C DIR       # the page sees only this project
 
 The terminal shows a code. Type it into the page. A code is good for one browser and for ten minutes, and Enter in the terminal shows the
 next one. A session lasts twelve hours, or until you sign out or stop the command with Ctrl-C. Runs that work in the background go on, and the command names those that have not ended.
+What you have begun and not sent is gone when the session ends: words, pictures, comments and the answer that they are about. The next one who signs in on this page can be somebody else.
 
 Without `-C` the page sees every run of this computer and begins new ones in the project of the folder that you are in. With `-C` it sees
 only that project: another run looks the same as one that does not exist.
@@ -126,7 +127,8 @@ the reason stands above: the computer, or the money of the month. It asks every 
   again after every change of the questions, so a press that was meant for the one before never counts. The no works at once.
 - Allow or refuse a change of files. In the mode "Ask first" each change that the agent wants to make with `edit` or `write` is a question: every file with how many
   lines come and go, and the lines themselves. The kernel has made them from the files, so they are what will be written, and the yes begins to work only when
-  they are there. What is not shown is said: more than 2,000 lines, a file that may hold keys, a covered key. When the file is another one by the time of your yes, nothing is
+  they are there. What is not shown is said: more than 2,000 lines
+  ([source](../../crates/harness-kernel/src/changed_lines.rs)), a file that may hold keys, a covered key. When the file is another one by the time of your yes, nothing is
   written over it and the agent asks anew. A task that you began here needs no terminal for it.
 - Allow all commands like one, from now on. Where the command has a kind that one line can say, a third button shows the rule that would be written into
   `config/rules.toml`, and only a second yes writes it ([CLI.md](CLI.md), "Always for commands like this"). A phone has no such button.
@@ -362,4 +364,4 @@ their own and answer as a recorded model, so they need no network. `scripts/chec
 
 The messages between both sides are the types in `packages/bff/src/wire.ts`. The page has three places for what it knows: TanStack Query
 for what the server says, one reducer (`src/run/timeline.ts`) for the events of a run, and small stores for what only this browser knows: the look (`src/ui/layout.ts`), the panes (`src/studio/work/split-store.ts`), the comments
-that are not sent yet (`src/preview/comments.ts`) and the words that stand in a field (`src/ui/draft.ts`).
+that are not sent yet (`src/preview/comments.ts`) and the words that stand in a field (`src/ui/draft.ts`). A store of what a person has begun says in `src/ui/begun.ts` how it is emptied when the session ends.

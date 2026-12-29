@@ -122,6 +122,11 @@ up in the middle of a proof. The other steps are short and come all the same.
 them, and so does the page of away mode. When something was tried, the same sentence goes to your phone, if WhatsApp is on, at eight in the
 morning and not at night. What `skills` and `notes` have done stands there too, in one message with it, and only when it is new.
 
+The same message names what the night has found and leaves to you ([source](../../python/harness_evolve/night/found.py)): a tool that was missing in two tasks of the last 30 days (with
+`evolve.observe`; `grow` makes one), and, with `evolve.homeostasis`, plugins that you may want to put away, plugins that say nearly the same, and learned
+lines that never had room (`plugins` shows them all). You hear each of them once, and again only when it was gone and 30 days have passed. A plugin of
+somebody else is counted and not named: its name and its words stay at the computer.
+
 `daemon status` names the failed steps, the steps that go on in the next night, and the next night. The kernel keeps the state of the night, so a stop
 or a kill goes on at the step that was not done.
 

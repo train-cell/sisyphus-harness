@@ -27,7 +27,8 @@ import { bytesOf, type Chosen, chooseForRun, recordOfChoice } from "./route.ts";
 
 const MINUTE_MS = 60_000;
 /** A question of a run without a person waits this long, as with `run --detach`, and never longer than the job may take. */
-const PATIENCE_MS = 60 * MINUTE_MS;
+export const PATIENCE_MINUTES = 60;
+const PATIENCE_MS = PATIENCE_MINUTES * MINUTE_MS;
 /** So long a job waits for a place beside the runs that work now. The scheduler has looked before, and somebody was faster. */
 const ROOM_MS = 10 * MINUTE_MS;
 const LOOK_EVERY_MS = 1_000;

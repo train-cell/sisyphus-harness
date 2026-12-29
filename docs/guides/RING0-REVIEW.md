@@ -542,3 +542,32 @@ come again among four right versions, so that this way gets through in about 1 o
 and takes an error for no "no" there, except in Rust, where nobody can tell the two apart. Both are in order together. 13 breaks by hand, one of them
 unnoticed and with a test now. The runs of the stories B1 to B4 were judged before these two commits, G2 after them.
 
+**A red check is no success.** `2da4cf741` (`crates/harness-ledger/src/runs/finish.rs`) has a second reader, who has not written it. In order. It only refuses more: a
+check that failed refuses the end `succeeded` also when the contract does not require it, and one that was left out does not. No rule was taken out by
+hand. The kernel knows only the results that stand in the receipt, so a red check that a worker does not name is not seen here.
+
+**The end of a run of the judge.** `d2ce959fb` (the judge ends what its runs leave behind) got no yes from its second reader: it sent the signal first and
+looked afterwards whether the two files that mark a run were still there, so in a very small window it could have ended a program of another tool.
+`b9772113f`, written by that reader, looks before each signal. The orchestrator has read it, who wrote neither of them, and both are in order together.
+
+**The Arena reads the runs of this harness again.** Since `1c15da13c` `run --json` names the limits that came near, and the reader of the Arena refuses
+every name that it does not know. So until `ae5bf41f4` no attempt of this harness could be read, and a trial of a change would have measured nothing.
+That commit adds this one name. It was read by the orchestrator, who has not written it, and is in order: every other unknown name is still refused. Two
+breaks by hand: without the name, `packages/cli/test/arena-reader.test.ts` (the real reader reads a real run, so the next new name cannot slip by) and
+the recordings turn red. With a reader that drops what it does not know, no test turned red; `3078cbc19` adds the one that does.
+
+**Which tests did not run, and why.** `54cb539cc` lets the end of a test run name each skipped test with its reason. It was not in order: the setting took
+the names of the failed tests away from the same list. The exit code and the results that `scripts/check.sh` counts were right all the time. It was read
+by the orchestrator, who overlooked that one letter takes the others away; found by its writer, repaired in `c136e34d7`, which names both and has a test.
+Two breaks by hand, both noticed. `2d33567cd` lets the check on a computer of GitHub build and start a kernel of a release, and no script of ours; two
+breaks by hand, both noticed. `c136e34d7`, `2d33567cd` and `3078cbc19` were read by the orchestrator, who has written none of them, and are in order.
+
+**A yes to a change of files.** `28e19b31b` (the kernel makes the lines of a change itself, from the bytes before and after), `6d515a16d` (it keeps the
+question with each path and the digest of its bytes, and `trust.approval_use` takes a yes once and for exactly these bytes) and `b2114c6e2` (the pages of
+the kernel name the new method) were read by the orchestrator, who has written none of them, and are in order. What was looked for: a file that changes
+between the question and the yes needs a new yes; lines that had no room are counted, so nobody takes the shown ones for all; a stored secret is covered at
+its place, and what nobody would see is written as its number; a phone hears of the change, and its yes is given where the lines are shown.
+
+**What a search in earlier conversations may give to a model elsewhere.** `75db6c3cc`, `a2bfba1cb` and `b8b56c71d` (`crates/harness-ledger/src/entry_search.rs`) were read by the writer of the
+rows of gate M8, who has not written them. In order: they only keep more on this computer.
+

@@ -101,6 +101,7 @@ async function inStore<T>(
     results: [{ check_id: CHECK, outcome: "passed", detail: "the check came to its end" }],
     answer: [],
     ...(await store.account()),
+    canRewind: await store.canRewind(),
     usage: NO_USE,
     startedUtc: grant.run.created_at,
     nowMs: Date.now(),

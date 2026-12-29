@@ -62,6 +62,9 @@ const GOALS: readonly (readonly [string, (typeof TASK_CLASSES)[number]])[] = [
   ["Μπορείς να προσθέσεις σκούρο θέμα;", "feature"],
   ["Θα μπορούσες να μου εξηγήσεις την αναζήτηση;", "question"],
   ["Can I use this offline?", "question"],
+  // The page and the terminal write the mark of each picture behind the words.
+  ["Και αυτό σωστό είναι; [picture 1: 40 × 30 · 0123456789ab]", "question"],
+  ["And this one? [picture 1: 40 × 30] [picture 2: 40 × 30]", "question"],
   ["Set x = 1;", "small_edit"],
   ["notes", "feature"],
   ["", "feature"],

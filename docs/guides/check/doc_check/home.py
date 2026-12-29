@@ -111,6 +111,13 @@ def _end_what_is_left(session: int, home: Path) -> tuple[str, ...]:
     return tuple(name for name in (*ours, *loose) if not name.startswith(kernel))
 
 
+def end_group(leader: int) -> None:
+    """Only a group that this check started. If it ended in the same moment, nothing is left. macOS
+    says "not permitted" of one that has ended and that nobody has waited for yet."""
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(leader, signal.SIGKILL)
+
+
 def execute(
     argv: list[str],
     home: Path,
@@ -135,9 +142,7 @@ def execute(
         output, _ = process.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
         timed_out = True
-        # Only the group that this check started. If it ended in the same moment, nothing is left.
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(process.pid, signal.SIGKILL)
+        end_group(process.pid)
         output, _ = process.communicate()
     left = _end_what_is_left(process.pid, home)
     text = output.decode("utf-8", errors="replace") if output else ""

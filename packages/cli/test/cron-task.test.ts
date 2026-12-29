@@ -77,9 +77,9 @@ describe("a job that works on a project", () => {
     });
     expect(said).toMatchObject({ exit: 0 });
     expect(said.screen).toContain("nothing was saved");
-    // Nobody at the terminal says no yes either.
+    // Nobody at the terminal says no yes either, and nothing waits for them.
     const alone = await shop.cli(["cron", "task", "every day at 9", "Say what is new"]);
-    expect(alone.err).toContain("Save this job?");
+    expect([alone.exit, alone.err]).toEqual([3, expect.stringContaining("add --yes")]);
     expect(await kept()).toEqual(before);
   });
 

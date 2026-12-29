@@ -278,6 +278,15 @@ describe("a try of a lesson is a run of its own", () => {
 });
 
 describe("learn FOCUS", () => {
+  it("ends with exit code 1 and the way when nothing went against the rule", async () => {
+    await shop.scene([says(text("Έτοιμο."))]);
+    expect((await runWithYes(shop, ["run", "What is this?"])).exit).toBe(0);
+    const said = await shop.cli(["learn", "use pnpm, not npm"]);
+    expect([said.exit, flat(said)]).toEqual([1, expect.stringContaining("went against this")]);
+    expect(flat(said)).toContain("a line in AGENTS.md of the project counts from the next task on");
+    expect(await triesOf(shop)).toEqual([]);
+  });
+
   for (const { name, correction, lesson } of LANGUAGES) {
     it(`${name}: a lesson that waits already is said with the way to say yes to it`, async () => {
       await wentWrong(shop);

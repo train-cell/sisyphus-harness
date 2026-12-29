@@ -76,7 +76,7 @@ describe("answers", () => {
 
   it("the commands that are not connected say so, in the language of the message, and do nothing", async () => {
     expect(await answerCommand(home.system, "en", { kind: "screenshot" })).toBe(
-      say("screenshot_off", "en"),
+      say("not_built", "en"),
     );
     expect(await answerCommand(home.system, "en", { kind: "unknown_slash" })).toBe(
       say("unknown_command", "en"),

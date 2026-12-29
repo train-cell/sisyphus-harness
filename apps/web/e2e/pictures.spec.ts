@@ -207,6 +207,36 @@ test("the Studio says why a picture is not there, keeps the words, and lets none
   expect(heard()).toEqual([]);
 });
 
+test("a picture that is taken out while the next one is made ready stays out", async ({ page }) => {
+  const words = WORDS.en;
+  // The browser needs its time to draw the look of the second one.
+  await page.addInitScript(() => {
+    const draw = window.createImageBitmap.bind(window);
+    let drawn = 0;
+    const wait = new Promise<void>((done) => Object.assign(window, { drawNow: done }));
+    window.createImageBitmap = (async (...given: Parameters<typeof draw>) => {
+      drawn += 1;
+      if (drawn === 2) {
+        Object.assign(window, { isDrawing: true });
+        await wait;
+      }
+      return draw(...given);
+    }) as typeof window.createImageBitmap;
+  });
+  await opensStudio(page);
+  const field = page.getByRole("textbox", { name: words.task });
+  const row = page.getByRole("list", { name: words.going });
+  await comes(field, "drop", [png(AMBER)]);
+  await expect(row.getByRole("img", { name: words.one })).toBeVisible();
+  await comes(field, "drop", [png(BLUE)]);
+  await page.waitForFunction(() => "isDrawing" in window);
+  await page.getByRole("button", { name: words.out }).click();
+  await expect(row).toHaveCount(0);
+  await page.evaluate(() => (window as unknown as { drawNow: () => void }).drawNow());
+  await expect(row.getByRole("img", { name: /90 × 160/u })).toBeVisible();
+  await expect(row.getByRole("listitem")).toHaveCount(1);
+});
+
 test("the Studio says before the message goes that the model gets no pictures, and how that is switched on", async ({
   page,
 }) => {
@@ -299,6 +329,58 @@ test.describe("the phone", () => {
     await expect(row).toHaveCount(0);
     await phone.close();
   });
+
+  for (const isMade of [true, false])
+    test(`gives nobody else a picture that is still on its way when somebody signs out (${isMade ? "made" : "refused"})`, async ({
+      context,
+    }) => {
+      go();
+      await stage.begins("Αρχή");
+      inside = await pageInside(stage.shop, { page: await readPage(PAGE_FOLDER) });
+      const phone = await phoneIn(context, inside.server, "Leaving phone");
+      let asked = 0;
+      const slow = Promise.withResolvers<void>();
+      const isThere = Promise.withResolvers<number>();
+      const later = Promise.withResolvers<void>();
+      await phone.route("**/api/v1/pictures", async (route) => {
+        asked += 1;
+        const isFirst = asked === 1;
+        if (asked === 3) await later.promise;
+        // The server has made it ready and its answer is on a slow line, or the server hears of it when that person is gone, and says no.
+        if (isFirst && !isMade) await slow.promise;
+        const answer = await route.fetch();
+        if (isFirst && isMade) await slow.promise;
+        await route.fulfill({ response: answer });
+        if (isFirst) isThere.resolve(answer.status());
+      });
+      await phone.getByRole("button", { name: "Chat" }).click();
+      await comes(phone.getByLabel("Message"), "paste", [png(AMBER), png(BLUE)]);
+      await expect.poll(() => asked).toBe(1);
+      await phone.getByRole("button", { name: "Sign out", exact: true }).click();
+      await phone.getByRole("button", { name: "Yes, sign out" }).click();
+      await phone.getByLabel("The four words").fill(await wordsFor(inside.server, true));
+      await phone.getByLabel("Name of this phone").fill("Other phone");
+      await phone.getByRole("button", { name: "Pair phone" }).click();
+      await phone.getByRole("button", { name: "Chat" }).click();
+      const field = phone.getByLabel("Message");
+      const row = phone.getByRole("list", { name: WORDS.en.going });
+      const send = phone.getByRole("button", { name: "Send", exact: true });
+      // One of the next person does not wait for the ones of the first.
+      await comes(field, "paste", [png(shot(40, 40, [9, 9, 9]))]);
+      await expect(row.getByRole("img", { name: /40 × 40/u })).toBeVisible();
+      slow.resolve();
+      expect(await isThere.promise).toBe(isMade ? 201 : 401);
+      // The third one that is sent is of the next person too: the second one of the first person never was.
+      await comes(field, "paste", [png(shot(50, 50, [9, 9, 9]))]);
+      await expect.poll(() => asked).toBe(3);
+      await expect(send).toBeDisabled();
+      later.resolve();
+      await expect(row.getByRole("img", { name: /50 × 50/u })).toBeVisible();
+      await expect(row.getByRole("listitem")).toHaveCount(2);
+      expect(asked).toBe(3);
+      await expect(send).toBeEnabled();
+      await phone.close();
+    });
 
   test("says that the model gets none, without a word of the computer", async ({ context }) => {
     stage.shop.sees(null);

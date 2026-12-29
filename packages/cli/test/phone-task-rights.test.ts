@@ -25,7 +25,7 @@ describe("free text that asks for rights", () => {
     const port = phoneTasks({
       io: { env: shop.env, interrupted: new AbortController().signal },
       system: shop.at.system,
-      projects: [{ project_id, root: shop.root }],
+      projects: async () => [{ project_id, root: shop.root }],
       words: [],
       localOnly: false,
       closing: new AbortController().signal,

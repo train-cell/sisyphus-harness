@@ -45,11 +45,12 @@ describe("words", () => {
   it("no sentence has a code of the program in it, and the words for a state are there for every state that the kernel has", () => {
     for (const [key, text] of [...Object.entries(WORDS.en), ...Object.entries(WORDS.el)])
       expect(text, key).not.toMatch(/ERR_|ring_|\{state\}|\{reason\}/);
-    for (const state of ["failed", "cancelled", "budget_exhausted"])
+    for (const state of ["failed", "cancelled", "budget_exhausted", "undone"])
       for (const language of ["en", "el"] as const) {
         const told = taskText({ ...DONE, state }, language);
         expect(told).not.toMatch(/\(failed|cancelled|budget_/);
-        expect(told).toContain(language === "en" ? "did not finish: it" : "δεν τελείωσε: ");
+        expect(told).toContain(language === "en" ? "did not finish: " : "δεν τελείωσε: ");
+        expect(told).not.toContain(language === "en" ? "look at it on" : "δες την στον");
       }
   });
 

@@ -3,8 +3,9 @@
  * `plugin add PLACE NAME` takes it from a place with an index (hub.ts) and goes the same way: there is no second one into the store.
  * Its rights are what the owner allows, and no more: the version in the store holds only those (its organ.json is the runnable one), so its
  * digest is the yes to these rights. What the gate would refuse anyway is said before anybody is asked, the kit checks the version that would be
- * stored, and a person at a terminal says yes, with the pin the look saw. Then it is proposed to the gate (add-gate.ts). The command says that it
- * is NOT in use: the gate and the owner decide that.
+ * stored, and a person at a terminal says yes, with the pin the look saw. Then it is proposed to the gate, a tool pack that a trial can show
+ * something of with the money for that trial (trial.ts), and everything else as it is (add-gate.ts). The command says that it is NOT in use, and what
+ * brings it there, or that nothing does: the gate and the owner decide that.
  */
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -35,11 +36,14 @@ import { EXIT, type ExitCode } from "../exit.ts";
 import { shortChange } from "../history/about.ts";
 import { languageOf } from "../history/language.ts";
 import { hasPerson } from "../io.ts";
+import { hookIdOf } from "../parts/live-hooks.ts";
 import { wrapped } from "../show/look.ts";
 import { everySignInALine } from "../show/signs.ts";
-import { candidateOf, openChange, proposeAddition } from "./add-gate.ts";
+import { EVERY_MODEL, isOn, PROPOSE, storedFlags } from "../work/flags.ts";
+import { caseOf, openChange, proposeAddition, saysOf } from "./add-gate.ts";
 import { type AddWords, addWords, grantText, shownText } from "./add-words.ts";
 import { changedText } from "./changed-text.ts";
+import { fixedIn } from "./fixed.ts";
 import { getWords } from "./get-words.ts";
 import { chosenIn, namesLike, whyNoPlace } from "./hub.ts";
 import { concernText, hubWords, numberLines } from "./hub-words.ts";
@@ -53,6 +57,8 @@ import {
   standingIn,
 } from "./standing.ts";
 import { takeText, textIn } from "./texts.ts";
+import { askedIn, bring, lookAtTrial, offFor, switchOn } from "./trial.ts";
+import { trialWords, wayText } from "./trial-words.ts";
 import {
   checkWithKit,
   isKeptName,
@@ -93,7 +99,8 @@ export async function addFrom(
   { typed, folder: place, name, from, isKept, update }: Wish,
 ): Promise<ExitCode> {
   const { given, io, output, kernel, look } = invocation;
-  const [words, hub] = [addWords(languageOf(io.env)), hubWords(languageOf(io.env))];
+  const language = languageOf(io.env);
+  const [words, hub, way] = [addWords(language), hubWords(language), trialWords(language)];
   const got = getWords(languageOf(io.env));
   let folder = place;
   const refuse = (code: string, text: string): ExitCode => {
@@ -114,6 +121,9 @@ export async function addFrom(
   // An index names one, and the person sees it above the question. Without an index only the person can.
   if (!LICENSE.test(license) && !(license === "" && name !== undefined))
     return refuse("ERR_LICENSE", words.licence);
+  const named = given.options.fixed;
+  const fixed = typeof named === "string" ? fixedIn(io.cwd, named) : undefined;
+  if (fixed === null) return refuse("ERR_FIXED", way.fixedWrong);
 
   /** The version as the store would take it. The pin is what the look sees: a folder that is another one by then is refused. */
   const admit = (pin: string, rights: readonly PermissionName[]) => {
@@ -157,12 +167,14 @@ export async function addFrom(
     }
     const open = await openChange(system, manifest.organ_id);
     // A command that was killed is gone on with. A change that is on its way already has nothing left that this command does.
-    if (open !== null && (open.candidate_id !== candidateOf(stored) || !open.isBeforeTheGate))
+    if (open !== null && (open.sha256 !== stored.manifest.sha256 || !open.isBeforeTheGate))
       return refuse(
         "ERR_CANDIDATE_OPEN",
         words.open(manifest.organ_id, shortChange(open.candidate_id)),
       );
     const live = standing.is === "live" ? standing : null;
+    if (fixed !== undefined && (live === null || manifest.kind !== "toolpack"))
+      return refuse("ERR_FIXED", way.fixedOnly);
     await mustBeOn(system, words, live === null);
 
     const known = namesLike([{ id: manifest.organ_id }], store);
@@ -182,6 +194,29 @@ export async function addFrom(
       return EXIT.failedCheck;
     }
 
+    const rows = await storedFlags(system);
+    const asked = await askedIn(kernel.appHome, rows);
+    const said = { pin, license, rights: allowed, from };
+    // Only a tool pack says itself what it can do, in its own cases, so only of a tool pack a trial can show it. What a newer version of one puts
+    // right the person has to name.
+    const looked =
+      manifest.kind !== "toolpack" || (live !== null && fixed === undefined)
+        ? null
+        : {
+            version: stored,
+            asked,
+            case_id: caseOf(manifest.organ_id),
+            language,
+            ...saysOf({ version: stored, ...said }),
+            ...(live === null || fixed === undefined ? {} : { live: live.sha256, fixed }),
+          };
+    const trial = looked === null ? null : await lookAtTrial(invocation, looked);
+    const canBeTried = trial?.can_be_tried === true;
+    if (canBeTried && !isOn(PROPOSE, EVERY_MODEL, rows))
+      throw new Refused("ERR_EVOLVE_OFF", way.off);
+    const off = canBeTried ? offFor(asked, rows) : [];
+    const offNames = off.map(({ flag_id }) => flag_id);
+
     const step = live === null ? null : newsOf(live, { manifest, pin }).step;
     const asksMore = [...new Set(manifest.permissions.map(({ permission }) => permission))].filter(
       (one) => !allowed.includes(one),
@@ -199,6 +234,11 @@ export async function addFrom(
           : [look.warn(`! ${hub.news(step, live.manifest.version)}`)]),
         ...numbers,
         ...concernText(hub, concerns, look.width),
+        "",
+        ...wayText(way, {
+          ...{ kind: manifest.kind, id: hookIdOf(buffersOf(plugin)) ?? manifest.organ_id },
+          ...{ look: trial, asked, off: offNames, isNewer: live !== null },
+        }).map((line) => wrapped(line, look.width)),
         ...(update === undefined ? [] : [wrapped(got.wayBack(manifest.organ_id), look.width)]),
       ].join("\n"),
     );
@@ -207,15 +247,20 @@ export async function addFrom(
     if (!(await askYes(io, question, words.unchanged))) throw new PersonNeeded(words.unchanged);
 
     const { organ_id } = manifest;
-    const proposed = await proposeAddition(system, kernel.appHome, {
-      // The yes is for the folder as it was looked at: if it has changed since, nothing is stored.
-      ...{ version: admit(pin, allowed).stored, live: live?.sha256 ?? null },
-      ...{ pin, license, rights: allowed, from },
-    });
+    // The yes is for the folder as it was looked at: if it has changed since, nothing is stored.
+    const again = admit(pin, allowed).stored;
+    const proposed =
+      looked !== null && canBeTried
+        ? await bring(invocation, { ...looked, version: again })
+        : await proposeAddition(system, kernel.appHome, {
+            ...{ version: again, live: live?.sha256 ?? null },
+            ...said,
+          });
     if (!proposed.passed) {
       const { code, reasons } = proposed;
       // The kernel begins no trial while the computer is busy. The gate has not looked at the plugin, so nothing is wrong with it.
       if (code === "ERR_PAUSED") throw new Refused(code, words.later);
+      if (proposed.later === true) throw new Refused(code ?? "ERR_GATE", reasons.join(" "));
       output.result({ refused: code ?? "ERR_GATE", organ_id, reasons }, () =>
         [
           look.warn(words.rejected(organ_id)),
@@ -226,10 +271,20 @@ export async function addFrom(
       return EXIT.failedCheck;
     }
     const { candidate_id } = proposed;
-    const told = { added: true, organ_id, candidate: candidate_id, in_use: false, concerns };
+    // After the proposal, so that a refusal leaves the switches as they were.
+    if (off.length > 0) await switchOn(await kernel.owner(), asked, off);
+    const told = {
+      ...{ added: true, organ_id, candidate: candidate_id, in_use: false, concerns },
+      ...{ trial, switched_on: offNames },
+    };
     const more = { ...(from === null ? {} : { from }), ...(changed === null ? {} : { changed }) };
     output.result(from === null ? told : { ...told, ...withoutOrders(more) }, () =>
-      words.stored(organ_id, shortChange(candidate_id), given.options.rights, isKept ? null : from),
+      [
+        ...(canBeTried
+          ? [way.stored(organ_id, shortChange(candidate_id), trial.days, offNames)]
+          : [words.stored(organ_id)]),
+        words.next(shortChange(candidate_id), given.options.rights, isKept ? null : from),
+      ].join("\n"),
     );
     return EXIT.success;
   } catch (error) {
@@ -243,6 +298,9 @@ const rightsKept = (was: OrganManifest, is: OrganManifest): PermissionName[] => 
   const had = new Set(was.permissions.map(({ permission }) => permission));
   return rightsAsked(undefined, is).filter((name) => had.has(name));
 };
+
+const buffersOf = ({ files }: Plugin): ReadonlyMap<string, Buffer> =>
+  new Map(files.map(({ path, bytes }) => [path, Buffer.from(bytes)]));
 
 const filesOf = ({ files }: Plugin): ReadonlyMap<string, Uint8Array> =>
   new Map(files.map(({ path, bytes }) => [path, bytes]));

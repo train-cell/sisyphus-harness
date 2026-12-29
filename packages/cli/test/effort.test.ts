@@ -14,6 +14,7 @@ import {
 } from "../../runtime/test/support/raw-server.ts";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { modelsIn } from "../src/models/settings.ts";
+import { aboutAnswer } from "../src/work/reply.ts";
 import { cutOff } from "./support/cut-off.ts";
 import { Workshop } from "./support/workshop.ts";
 import { Opened, until } from "./tui/support/desk.ts";
@@ -100,7 +101,9 @@ describe("the effort of a task", () => {
     try {
       await shop.cli(["run", "--mode", "plan", "Τι κάνει το a.txt;"]);
       await shop.cli(["run", "--mode", "ask", "--no-check", "Διόρθωσε το λάθος στο a.txt"]);
-      expect(efforts(server).slice(1)).toEqual(["low", "high"]);
+      // The words of the model in the mark of a message say nothing about its kind.
+      await shop.cli(["run", "--mode", "ask", aboutAnswer("Και το a.txt;", "Fixed the bug.", 1)]);
+      expect(efforts(server).slice(1)).toEqual(["low", "high", "low"]);
     } finally {
       rmSync(place);
     }

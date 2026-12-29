@@ -46,6 +46,7 @@ import {
 } from "@harness/runtime";
 import { codeOf } from "../cause.ts";
 import { decisionsIn } from "./decisions.ts";
+import { withoutMark } from "./reply.ts";
 
 export interface RunContextOptions {
   readonly system: Pick<KernelClient, "call">;
@@ -186,6 +187,11 @@ export function runContext(options: RunContextOptions): RunContext {
     return size;
   };
   const forPicture = model.mostTokensPerPicture ?? 0;
+  // What a request asks for, and not the longest answer of the model: that one can be as long as half of its window.
+  const forAnswer = Math.min(
+    options.profile.output_limits.max_output_tokens,
+    model.maxOutputTokens,
+  );
   const beside = flags.isOn("background_compaction")
     ? new BackgroundCompaction({
         writer: options.writer ?? extractSummary,
@@ -248,7 +254,7 @@ export function runContext(options: RunContextOptions): RunContext {
       working: 0,
       skills: 0,
       history,
-      output_reserve: model.maxOutputTokens,
+      output_reserve: forAnswer,
     };
     const profile = (await counter.profile())?.profile.profile_id ?? learned ?? PLAIN_PROFILE;
     if (profile === CALIBRATED_PROFILE) flags.fired("calibrated_counts");
@@ -275,7 +281,7 @@ export function runContext(options: RunContextOptions): RunContext {
       });
     }
     isFirst = false;
-    const used = systemTokens + history + model.maxOutputTokens;
+    const used = systemTokens + history + forAnswer;
     const window = model.contextWindow;
     const budgets = { ...usage, history: Math.max(history, window - used + history) };
     const room = new Room({
@@ -428,8 +434,9 @@ async function shortened(
 
 type Language = ContractTypes["LanguagePreference"];
 
-/** The language of a text without a word about the language. */
-export function languageOf(text: string): Language {
+/** The language of a message without a word about the language. */
+export function languageOf(message: string): Language {
+  const text = withoutMark(message);
   const greek = text.match(/\p{Script=Greek}/gu)?.length ?? 0;
   const latin = text.match(/\p{Script=Latin}/gu)?.length ?? 0;
   // Code and names are Latin in a Greek text too, so a third is enough.

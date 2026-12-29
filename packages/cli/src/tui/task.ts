@@ -24,6 +24,7 @@ import { changeOf } from "../show/asked-files.ts";
 import type { RunEvent } from "../show/events.ts";
 import { proposedJob } from "../show/proposed-job.ts";
 import { everySign, everySignInALine } from "../show/signs.ts";
+import { isDone } from "../undone.ts";
 import { alwaysWordsOf } from "../work/always-words.ts";
 import type { Asked, Sitting, ToDecide } from "../work/approver.ts";
 import type { Afterwards, Stage } from "../work/attend.ts";
@@ -270,7 +271,7 @@ export class Task {
       const run = await system.call("run.get", { run_id: runId });
       // When another model took the task over, the task has not ended.
       const next = await takenOver(system, run);
-      if (next === null) return run.state === "succeeded";
+      if (next === null) return isDone(run);
       await this.#finish();
       runId = next;
     }

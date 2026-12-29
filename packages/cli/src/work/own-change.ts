@@ -5,7 +5,10 @@
 import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { type GitRunner, readGit } from "@harness/context";
-import type { TaskContract, ToolHost } from "@harness/runtime";
+import type { TaskContract, ToolHost, Undone } from "@harness/runtime";
+import { ANSWER_MISSING } from "@harness/runtime/ends";
+import { wantsChange } from "./checks.ts";
+import { withoutMark } from "./reply.ts";
 
 interface State {
   readonly head: string | null;
@@ -17,6 +20,8 @@ const AT_ONCE = 32;
 
 export class OwnChange {
   readonly #root: string;
+  /** The commit that the project was at when the run was asked for. */
+  readonly #base: string | null;
   readonly #git: GitRunner;
   /** Somebody was at work on this run before, and nobody knows what the project was then. */
   readonly #isTakenOver: boolean;
@@ -24,11 +29,12 @@ export class OwnChange {
   #before: Promise<State | null> | null = null;
 
   constructor(
-    { project }: Pick<TaskContract, "project">,
+    { project, base_revision }: Pick<TaskContract, "project" | "base_revision">,
     git: GitRunner,
     { isTakenOver }: { readonly isTakenOver: boolean },
   ) {
     this.#root = project.root;
+    this.#base = base_revision;
     this.#git = git;
     this.#isTakenOver = isTakenOver;
   }
@@ -63,11 +69,29 @@ export class OwnChange {
     const [before, now] = [await this.#before, await stateOf(this.#root, this.#git)];
     // Without git nobody can say it, so the checks of the run count.
     if (now === null) return true;
-    if (before === null) return now.files.size > 0;
+    // What is in a commit since the run began stands in no list of changed files.
+    if (before === null)
+      return now.files.size > 0 || (this.#base !== null && now.head !== this.#base);
     if (now.head !== before.head || now.files.size !== before.files.size) return true;
     return [...now.files].some(([path, mark]) => before.files.get(path) !== mark);
   }
 }
+
+/**
+ * Whether a run that nothing has failed in was there to change something, and did not because nobody answered its questions. Whatever its model
+ * says then, no place may call that a success (H12, D290). A check that has passed proves the opposite.
+ */
+export const undoneBy =
+  (
+    { mode, goal }: Pick<TaskContract, "mode" | "goal">,
+    unanswered: () => number,
+    changed: Pick<OwnChange, "has">,
+  ): Undone =>
+  async (checks) => {
+    if (unanswered() === 0 || mode === "plan" || !wantsChange(withoutMark(goal))) return null;
+    if (checks.some(({ outcome }) => outcome === "passed")) return null;
+    return (await changed.has()) ? null : ANSWER_MISSING;
+  };
 
 async function stateOf(root: string, git: GitRunner): Promise<State | null> {
   const state = await readGit(git);

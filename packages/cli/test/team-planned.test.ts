@@ -107,6 +107,18 @@ describe("a planner and an executor", () => {
     // The conversation of a planner is no conversation of the person.
     expect(sessions).toHaveLength(2);
   });
+
+  it("are called undone when nobody answered the one who does the work, and nothing was changed", async () => {
+    await twoModels(
+      shop,
+      [{ ...bash("touch α.txt"), ...use }, done("Έτοιμο!")],
+      [done("Φτιάξε το α.txt."), GOOD],
+    );
+    const ran = await shop.cli(["run", GOAL, "--mode", "ask", "--plan-first"]);
+    expect(ran.exit, flat(ran)).toBe(3);
+    expect(ran.out).toContain("? not done: a question had no answer");
+    expect(ran.out).not.toContain("succeeded");
+  });
 });
 
 describe("a review that finds something", () => {

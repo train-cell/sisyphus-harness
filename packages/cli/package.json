@@ -10,7 +10,8 @@
     "./history/about": "./src/history/about.ts",
     "./history/reasons": "./src/history/reasons.ts",
     "./history/words": "./src/history/words.ts",
-    "./reply": "./src/work/reply.ts"
+    "./reply": "./src/work/reply.ts",
+    "./undone": "./src/undone.ts"
   },
   "dependencies": {
     "@earendil-works/pi-tui": "1.11.0",

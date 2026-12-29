@@ -69,6 +69,16 @@ describe("the lines of a block", () => {
       }
   });
 
+  it("call a run done or undone as its receipt has it", () => {
+    const first = (more: Parameters<typeof receipt>[0]) =>
+      draw({ ...at, kind: "receipt", receipt: receipt(more) })[0];
+    expect(first({})).toBe("✓ succeeded");
+    expect(first({ state_reason: "answer_missing" })).toBe("? not done: a question had no answer");
+    expect(first({ terminal_state: "failed", state_reason: "check_failed" })).toBe(
+      "✗ failed: check failed",
+    );
+  });
+
   it("say the same without colors", () => {
     for (const block of BLOCKS) {
       const colored = blockLines(block, themeOf({ width: 60, colors: "full" }), () => true);

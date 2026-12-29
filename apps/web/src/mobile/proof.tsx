@@ -24,7 +24,7 @@ export const useRun = (runId: string | null) =>
 /** What a run does now. A run that has asked its person waits, whatever it was doing. */
 export const doingOf = ({ run, is_lost, approvals }: PhoneRunView, words: Words): string => {
   const isAsking = approvals.questions.length > 0;
-  const state = isAsking ? "waiting_approval" : nowOf({ state: run.state, is_lost });
+  const state = isAsking ? "waiting_approval" : nowOf({ ...run, is_lost });
   return words.runStates[state] ?? state;
 };
 
@@ -33,6 +33,7 @@ const SIGNS: Readonly<Record<string, "ok" | "warn" | "fail">> = {
   failed: "fail",
   cancelled: "warn",
   budget_exhausted: "warn",
+  undone: "warn",
 };
 
 /** What proves the result. A model that says that it is done proves nothing. */
@@ -40,11 +41,12 @@ export function proofIn(
   { run }: PhoneRunView,
   words: Words,
 ): { readonly text: string; readonly sign: Extract<Sign, "ok" | "warn" | "fail" | "wait"> } {
-  if (run.state !== ENDED_WELL) {
-    const sign = SIGNS[run.state];
+  const state = nowOf({ ...run, is_lost: false });
+  if (state !== ENDED_WELL) {
+    const sign = SIGNS[state];
     return sign === undefined
       ? { text: words.proofNotYet, sign: "wait" }
-      : { text: words.runStates[run.state] ?? run.state, sign };
+      : { text: words.runStates[state] ?? state, sign };
   }
   const { passed, all } = proofOf(run);
   if (all === 0) return { text: words.proofNone, sign: "warn" };

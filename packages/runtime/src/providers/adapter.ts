@@ -14,6 +14,7 @@ import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completio
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { parseStrict } from "@harness/protocol";
 import { RuntimeError } from "../errors.ts";
+import { ERR_REQUEST_TOO_LARGE } from "../retry/policy.ts";
 import { retryAfterMs, saysFinal } from "../retry/retry-after.ts";
 import { type Tied, withBoundThinking } from "./bound.ts";
 import type { CredentialBroker } from "./credentials.ts";
@@ -40,7 +41,7 @@ import type {
   ProviderAdapter,
 } from "./types.ts";
 import type { UsageDialect } from "./usage.ts";
-import { type Body, LEAST_ANSWER_RESPONSES, weightOf, withAnswerOf } from "./weight.ts";
+import { answerIn, type Body, LEAST_ANSWER_RESPONSES, weightOf, withAnswerOf } from "./weight.ts";
 import { AnthropicWire, fields, OpenAiWire, type WireReader } from "./wire.ts";
 
 /** One response is far smaller. More than this is a broken or a hostile server. */
@@ -125,10 +126,18 @@ function modelOf<A extends Dialect>(
     // The vendor client says nothing of the effort to a model that does not take one, and only what stands here to one that does.
     reasoning: info.efforts !== undefined,
     ...(info.efforts === undefined ? {} : { thinkingLevelMap: levelsOf(info.efforts) }),
-    contextWindow: info.contextWindow,
+    contextWindow: info.contextWindow + VENDOR_MARGIN - marginOf(info.contextWindow),
     maxTokens: info.maxOutputTokens,
   };
 }
+
+/**
+ * The vendor client keeps this many tokens of the window free, because it estimates the input (`CONTEXT_SAFETY_TOKENS` in its
+ * `api/simple-options.js`, version 1.11.0). It lowers the answer for that, and uses the window for nothing else.
+ */
+const VENDOR_MARGIN = 4_096;
+/** Of a small window that would be most of it, and a model with 6,000 tokens would be asked for an answer of one. */
+const marginOf = (window: number): number => Math.min(VENDOR_MARGIN, Math.ceil(window / 8));
 
 const OPENAI: DialectParts = {
   dialect: "openai-completions",
@@ -241,6 +250,12 @@ const MOST_WINDOW = 100_000_000;
 const isWindow = (value: unknown): value is number =>
   Number.isSafeInteger(value) && (value as number) > 0 && (value as number) <= MOST_WINDOW;
 
+/**
+ * No call of a tool and no sentence fits into less. When a conversation fills the window, the vendor client lowers the room for the answer
+ * without a word, down to one token, and a server that takes such a request gives one letter back.
+ */
+const LEAST_FOR_ANSWER = 256;
+
 function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter {
   const base = endpointUrl(options.baseUrl);
   const baseUrl = base.href.replace(/\/$/, "");
@@ -271,6 +286,13 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
       const whole: Body = { ...(written as Body), stream: true };
       const finished = parts.finish(whole, request, options.id, base.hostname);
       const { body } = finished;
+      const answer = answerIn(body);
+      if (answer < Math.min(LEAST_FOR_ANSWER, request.maxOutputTokens)) {
+        const { contextWindow } = request.model;
+        const message = `the conversation leaves no room for an answer in the window of the model (${contextWindow} tokens)`;
+        refused = { code: ERR_REQUEST_TOO_LARGE, message };
+        throw new RuntimeError(ERR_REQUEST_TOO_LARGE, message);
+      }
       stoodBefore = finished.stoodBefore ?? null;
       const picture = request.model.mostTokensPerPicture ?? null;
       admitted = await request.admit(weightOf(body, picture));

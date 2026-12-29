@@ -33,10 +33,10 @@ import {
 } from "../core/types.ts";
 import { OutboxWorker } from "../core/worker.ts";
 import { passAlerts } from "./alerts.ts";
-import { answerCommand } from "./answer.ts";
+import { answerCommand, type CallsPort } from "./answer.ts";
 import { awayText } from "./away-answer.ts";
 import { briefingLines } from "./briefing.ts";
-import { type Command, commandOf } from "./commands.ts";
+import { type Command, commandOf, memoryCommandOf } from "./commands.ts";
 import { Decisions } from "./decisions.ts";
 import { canonicalId } from "./identity.ts";
 import { isForLater, Lane } from "./lane.ts";
@@ -54,6 +54,7 @@ import {
   reminderAnswer,
 } from "./reminders.ts";
 import type { ReviewPort } from "./review.ts";
+import { type ScreenPort, screenText } from "./screen.ts";
 import { answerSubscribe, isDestination, type SubscriptionLimits } from "./subscribe.ts";
 import { mimetypeOf, SoundCache, type VoiceWiring } from "./voice.ts";
 import { VoiceBook } from "./voice-book.ts";
@@ -78,9 +79,11 @@ const bothKeyOf = (textKey: string): string => `${textKey}/both`;
 export const OPTIONAL_PORTS = [
   "aliases",
   "bindings",
+  "calls",
   "memory",
   "projects",
   "review",
+  "screen",
   "subscriptions",
   "timezone",
   "voice",
@@ -124,12 +127,16 @@ export interface WhatsAppOptions {
   readonly answer: (request: AnswerRequest) => Promise<string>;
   readonly projects?: () => Promise<readonly ProjectEntry[]>;
   readonly bindings?: readonly Binding[];
+  /** The last call of each model in the last 24 hours, for the speeds of `/models`. Null while they are read. Without it no speed is told. */
+  readonly calls?: CallsPort["calls"];
   /** The memory program, when one runs. Without it the memory commands say that they are not connected. */
   readonly memory?: MemoryPort;
   /** Voice notes (R2, R37): without it a voice note gets one sentence: voice is off. */
   readonly voice?: VoiceWiring;
   /** The changes that wait for the owner, as the program reads them (plan §13 function 3). Without it the changes are not shown here. */
   readonly review?: ReviewPort;
+  /** The picture of this program's own page for `/screenshot`. Without it, or without the owner's word at the computer, no picture is taken. */
+  readonly screen?: ScreenPort;
   /** The owner's time zone, by name, for reminders. Without it, the zone of this computer. */
   readonly timezone?: string;
   /** The alerts that the owner may subscribe to from the chat (R44). Without them `/subscribe` says that nothing is set up. */
@@ -486,18 +493,39 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
         now_ms: clock.now().getTime(),
         zone: zoneName,
       });
+    if (command.kind === "screenshot")
+      return screenText(
+        {
+          ...{ screen: options.screen, transport, channel: CHANNEL, ownerChat, note },
+          key: replyKey(`p${messageKey(message)}`),
+        },
+        language,
+      );
     if (command.kind !== "recall" && command.kind !== "remember")
-      return answerCommand(kernel, language, command);
-    // The memory of a chat is the memory of the project that the chat is bound to, or of the only project there is.
+      return answerCommand(
+        kernel,
+        language,
+        command,
+        undefined,
+        options.calls === undefined
+          ? undefined
+          : { calls: options.calls, nowMs: clock.now().getTime() },
+      );
+    // The memory of a chat is the memory of the project that the chat is bound to, of the only project there is, or of the one named in front.
     const route = routeOf(
-      { ...message, text: "" },
+      { ...message, text: memoryCommandOf(message.text ?? "")?.tag ?? "" },
       await (options.projects ?? (async () => []))(),
       options.bindings ?? [],
     );
     const memory =
       options.memory === undefined
         ? undefined
-        : { port: options.memory, project: route.kind === "route" ? route.project_id : undefined };
+        : {
+            port: options.memory,
+            ...(route.kind === "route"
+              ? { project: route.project_id, names: [] }
+              : { project: undefined, names: route.names }),
+          };
     return answerCommand(kernel, language, command, memory);
   };
 
@@ -611,7 +639,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
         return true;
       }
     }
-    const command = commandOf(text);
+    const command = memoryCommandOf(text)?.command ?? commandOf(text);
     if (command === undefined && !CODE_ALONE.test(text.toUpperCase())) return false;
     takeSlot(message);
     await cards.run();

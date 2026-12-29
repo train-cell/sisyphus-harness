@@ -9,7 +9,7 @@ export interface CommandWords extends TaskWords {
   readonly hiddenSign: string;
   readonly needsTerminal: string;
   /** The rules ask a person about this command, and at its time nobody sits there. */
-  readonly asks: string;
+  readonly asks: (minutes: number) => string;
   readonly refused: (why: string, mode: "plan" | "worktree") => string;
 }
 
@@ -25,7 +25,8 @@ const ENGLISH: CommandWords = {
   hiddenSign:
     "the command has a sign that a screen does not show, or a second line. Nothing was saved, because you could not see what you allow",
   needsTerminal: "only you can say yes to such a job, so it needs a terminal. Nothing was saved",
-  asks: "your rules ask before this command. Each time it waits for your yes on the phone or the page, for an hour at most",
+  asks: (minutes) =>
+    `your rules ask before this command. Each time it waits for your yes on the phone or the page, for ${minutes} minutes at most`,
   refused: (why, mode) =>
     `the rules refuse this command, so nothing was saved: ${why}${mode === "plan" ? ". With --mode worktree it works in a copy of the project" : ""}`,
 };
@@ -43,7 +44,8 @@ const GREEK: CommandWords = {
     "η εντολή έχει ένα σημάδι που η οθόνη δεν δείχνει, ή δεύτερη γραμμή. Δεν αποθηκεύτηκε τίποτα, γιατί δεν θα έβλεπες τι επιτρέπεις",
   needsTerminal:
     "μόνο εσύ λες ναι σε μια τέτοια δουλειά, οπότε θέλει τερματικό. Δεν αποθηκεύτηκε τίποτα",
-  asks: "οι κανόνες σου ρωτούν πριν από αυτή την εντολή. Κάθε φορά θα περιμένει το ναι σου στο κινητό ή στη σελίδα, το πολύ μία ώρα",
+  asks: (minutes) =>
+    `οι κανόνες σου ρωτούν πριν από αυτή την εντολή. Κάθε φορά θα περιμένει το ναι σου στο κινητό ή στη σελίδα, το πολύ ${minutes} λεπτά`,
   refused: (why, mode) =>
     `οι κανόνες δεν αφήνουν αυτή την εντολή, οπότε δεν αποθηκεύτηκε τίποτα: ${why}${mode === "plan" ? ". Με --mode worktree δουλεύει σε αντίγραφο του έργου" : ""}`,
 };

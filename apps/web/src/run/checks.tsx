@@ -11,7 +11,7 @@ import { CheckOutput, CheckState } from "./activity.tsx";
 import { FolderAsk } from "./folder-ask.tsx";
 import { type End, endOf, yoursOf } from "./proof.ts";
 import { sayingOf, waitsForFolder } from "./saying.ts";
-import { nowOf } from "./states.ts";
+import { nowOf, reasonOf } from "./states.ts";
 import type { Checked, Timeline } from "./timeline.ts";
 
 interface ChecksProps {
@@ -112,14 +112,16 @@ export function Checks({ run, isLost, timeline }: ChecksProps) {
 function ReceiptView({ receipt, end }: { receipt: Receipt; end: End }) {
   const words = useWords();
   const format = useFormat();
-  const { state_reason: reason, usage } = receipt;
+  const { command } = useSigned();
+  const { terminal_state: state, state_reason, usage } = receipt;
+  const reason = reasonOf({ state, state_reason, is_lost: false });
   const ms = Date.parse(receipt.finished_utc) - Date.parse(receipt.started_utc);
   return (
     <div className="space-y-3 rounded-md border border-strong bg-surface p-4">
       <p className="font-semibold">
         <State sign={end.sign} tone={end.tone}>
           {end.text}
-          {reason !== undefined && ` – ${words.reasons[reason] ?? reason.replaceAll("_", " ")}`}
+          {reason !== null && ` – ${words.reasons[reason] ?? reason.replaceAll("_", " ")}`}
         </State>
       </p>
       {receipt.outstanding_effects.length > 0 && (
@@ -150,10 +152,17 @@ function ReceiptView({ receipt, end }: { receipt: Receipt; end: End }) {
         <div>
           <p className="text-sm text-muted">{words.checks.corrections}</p>
           <ul className="list-disc ps-6">
-            {receipt.corrections.map((one) => (
-              <li key={one}>{plain(one)}</li>
+            {receipt.corrections.map((one, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: a receipt never changes, and somebody can say the same thing twice
+              <li key={index}>{plain(one)}</li>
             ))}
           </ul>
+        </div>
+      )}
+      {receipt.rollback_available && (
+        <div className="space-y-1">
+          <p className="text-sm text-muted">{words.checks.wayBack}</p>
+          <CommandLine>{`${command} rewind ${receipt.run_id}`}</CommandLine>
         </div>
       )}
     </div>
@@ -189,14 +198,15 @@ function Next({ run, isLost }: { run: Run; isLost: boolean }) {
   const id = useId();
   const words = useWords();
   const { command } = useSigned();
-  const { run_id, state, receipt, contract } = run;
+  const { run_id, receipt, contract } = run;
+  const state = nowOf({ ...run, is_lost: isLost });
   const { succeeded, succeededApart } = words.next;
   const next =
     receipt !== undefined
       ? state === "succeeded"
         ? ([contract.mode === "worktree" ? succeededApart : succeeded, `review ${run_id}`] as const)
         : ([words.next.ended, `inspect ${run_id}`] as const)
-      : nowOf({ state, is_lost: isLost }) === "gone"
+      : state === "gone"
         ? ([words.next.gone, `resume ${run_id}`] as const)
         : state === "waiting_input" || state === "paused" || state === "reconciling"
           ? ([words.next[state], `resume ${run_id}`] as const)

@@ -23,6 +23,7 @@ import { hasRecipes, RECIPES_FLAG } from "@harness/router";
 import {
   FlagSet,
   learningIsOn,
+  RECORD_FLAG,
   RUNTIME_FLAGS,
   type RuntimeFlag,
   screenMayBeRecorded,
@@ -72,8 +73,8 @@ afterAll(() => shop.close());
 type Rows = readonly FeatureFlag[];
 
 /**
- * Parts that are finished and that no command and no page uses yet. Nobody could use their flag, so `flags` does not list it. As soon as
- * the sign of such a part stands in a surface, its flag has to be in the list, and this test is red until it is.
+ * Parts that were finished before a command or a page used them. While nobody could use their flag, `flags` did not list it. As soon as
+ * the sign of such a part stands in a surface, its flag has to be in the list, and this test is red until it is. `learn show` uses this one.
  */
 const WITHOUT_A_SURFACE: Readonly<Record<string, { sign: RegExp; read: (rows: Rows) => boolean }>> =
   {
@@ -235,6 +236,7 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
   [HOOKS_FLAG.flag_id, fromRows((rows) => hooksAreOn(MODEL, rows))],
   [RECIPES_FLAG.flag_id, fromRows((rows) => hasRecipes(MODEL, rows))],
   [REVIEW_FLAG.flag_id, fromRows(reviewIsOn)],
+  [RECORD_FLAG.flag_id, fromRows(screenMayBeRecorded)],
   ["learning.corrections", fromRows((rows) => learningIsOn("corrections", MODEL, rows))],
   ["learning.experience", fromRows((rows) => learningIsOn("experience", MODEL, rows))],
   [DOCKER_FLAG.flag_id, fromRows((rows) => isOn(DOCKER_FLAG.flag_id, MODEL, rows))],

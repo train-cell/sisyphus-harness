@@ -7,6 +7,8 @@ import { readFlow } from "./flow-read.ts";
 import { drawSequence, readSequence } from "./sequence.ts";
 
 const MOST_LETTERS = 20_000;
+/** The forms look at some signs of a line once for each other one of it, and nobody writes such a line by hand. */
+const MOST_IN_LINE = 2_000;
 /** So many drawings are kept, because an answer is read anew with each word that comes. */
 const MOST_KEPT = 32;
 /** The words between two fences are drawn two columns further in. */
@@ -17,6 +19,7 @@ const FENCE = /^(`{3,}|~{3,})[ \t]*(\S*)[^`]*$/;
 /** Null: it stays as it is written. */
 export function diagramOf(source: string, width: number): readonly string[] | null {
   if (source.length > MOST_LETTERS || width < 1) return null;
+  if (source.split("\n").some((line) => line.length > MOST_IN_LINE)) return null;
   const flow = readFlow(source);
   if (flow !== null) return drawFlow(flow, width);
   const sequence = readSequence(source);

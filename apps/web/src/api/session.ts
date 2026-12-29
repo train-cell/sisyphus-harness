@@ -2,7 +2,8 @@
 import type { SessionView } from "@harness/bff/wire";
 import { QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect } from "react";
-import { ApiFailed, get, isSignedOut, token } from "./client.ts";
+import { forgetBegun } from "../ui/begun.ts";
+import { ApiFailed, get, isSignedOut, TOKEN, token } from "./client.ts";
 
 const TRIES = 3;
 export const isFinal = (error: unknown): boolean =>
@@ -47,6 +48,28 @@ export function useSigned(): SessionView {
   const session = useContext(Signed);
   if (session === null) throw new Error("no session");
   return session;
+}
+
+/**
+ * What was begun ends with the session: when the person signs out, when the server does not know it any more, and when another window has
+ * signed out. In that one somebody else can be signed in before this page asks the server again, and only the new token says so here.
+ */
+export function useEnds(session: SessionView | null | undefined): void {
+  const client = useQueryClient();
+  const isOver = session === null;
+  useEffect(() => {
+    if (isOver) forgetBegun();
+  }, [isOver]);
+  useEffect(() => {
+    const look = ({ key }: StorageEvent): void => {
+      // Null: everything that the browser has kept for this address was thrown away.
+      if (key !== TOKEN && key !== null) return;
+      forgetBegun();
+      void client.invalidateQueries({ queryKey: SESSION });
+    };
+    window.addEventListener("storage", look);
+    return () => window.removeEventListener("storage", look);
+  }, [client]);
 }
 
 /** Puts another session in the place of the old one. Whatever the old one has seen is thrown away with it. */
