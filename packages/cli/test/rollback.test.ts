@@ -1,6 +1,7 @@
 /** `rollback`: an earlier version of what the harness has learned, over the real kernel and its store (plan H12). */
 import { createHash } from "node:crypto";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { canonicalSha256 } from "@harness/protocol";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { ruleId } from "../src/parts/rules.ts";
@@ -88,6 +89,26 @@ it("takes no version when the beginning of a digest fits two of them, and the wh
   expect(both.err).toContain("Type more of it");
   const back = await run([OTHER, "--yes", "--to", older]);
   expect([back.exit, liveOf()], back.err).toEqual([0, ruleOf(one)["RULE.md"]]);
+});
+
+it("finds a version also when an older one is damaged, and does not take two for one", async () => {
+  const PART = ruleId("worn-model");
+  const liveOf = () => readFileSync(changes.liveFile(PART, "RULE.md"), "utf8");
+  const [one, other, begins] = alike();
+  const damaged = await changes.taught("lesson-worn-1", PART, ruleOf(one));
+  const whole = await changes.taught("lesson-worn-2", PART, ruleOf(other));
+  await changes.taught("lesson-worn-3", PART, ruleOf("ο τελευταίος"));
+  const before = liveOf();
+  const manifest = join(shop.at.home, "store/artifacts", PART, "manifests", `${damaged}.json`);
+  chmodSync(manifest, 0o600);
+  writeFileSync(manifest, "{");
+  // Its digest is known, although nobody can read what it was.
+  const both = await run([PART, "--yes", "--to", begins]);
+  expect([both.exit, both.err], both.err).toEqual([2, expect.stringContaining("Type more of it")]);
+  const gone = await run([PART, "--yes", "--to", damaged.slice(0, 12)]);
+  expect([gone.exit === 0, liveOf()]).toEqual([false, before]);
+  const back = await run([PART, "--yes", "--to", whole.slice(0, 12)]);
+  expect([back.exit, liveOf()], back.err).toEqual([0, ruleOf(other)["RULE.md"]]);
 });
 
 it("refuses what is not there", async () => {

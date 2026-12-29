@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { ContractTypes, KernelClient } from "@harness/protocol";
 import { textOf } from "../arguments.ts";
 import { askYes } from "../ask.ts";
+import { codeOf } from "../cause.ts";
 import type { Command, Invocation } from "../command.ts";
 import { PersonNeeded, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
@@ -15,6 +16,8 @@ const UNCHANGED = "nothing was changed";
 const SHORTEST = 6;
 /** More steps back than anybody looks through. The chain of a store that was changed by hand could have a ring. */
 const MOST_STEPS = 1_000;
+/** What the store says of a version whose description it cannot give any more. */
+const LOST = new Set(["ERR_ARTIFACT_CORRUPT", "ERR_NOT_FOUND"]);
 
 export const rollback: Command = {
   name: "rollback",
@@ -92,15 +95,21 @@ async function versionOf(
   for (let step = 0; step < MOST_STEPS; step += 1) {
     const { previous_sha256: sha256 } = at;
     if (sha256 === undefined || sha256 === null) break;
-    at = await owner.call("store.get_manifest", { artifact_id, sha256 });
-    if (wanted === undefined || at.sha256 === wanted) return at;
-    if (!at.sha256.startsWith(wanted)) continue;
+    const isMeant = wanted === undefined || sha256.startsWith(wanted);
     // The same version can stand in the chain twice. Another one that begins alike is a second meaning.
-    if (found !== undefined && found.sha256 !== at.sha256)
+    if (isMeant && found !== undefined && found.sha256 !== sha256)
       throw new UsageError(
         `"${wanted}" is the beginning of two versions of ${artifact_id}. Type more of it`,
       );
-    found = at;
+    try {
+      at = await owner.call("store.get_manifest", { artifact_id, sha256 });
+    } catch (error) {
+      // Nobody can look behind an older version that is damaged or gone. The one that was found is whole.
+      if (found !== undefined && LOST.has(codeOf(error))) return found;
+      throw error;
+    }
+    if (wanted === undefined || sha256 === wanted) return at;
+    if (isMeant) found = at;
   }
   if (found !== undefined) return found;
   throw new UsageError(
