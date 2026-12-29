@@ -3,6 +3,7 @@
 import json
 import re
 import subprocess
+import sys
 import time
 import tomllib
 from pathlib import Path
@@ -61,6 +62,18 @@ def test_ci_is_read_only_pinned_and_without_secrets() -> None:
         uses = re.findall(r"uses: (\S+)", workflow)
         assert uses and all(re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", name) for name in uses)
         assert "persist-credentials: false" in workflow
+
+
+def test_a_run_of_the_tests_names_what_failed_and_what_did_not_run(tmp_path: Path) -> None:
+    for name, body in {"bad": "assert False", "gone": "pytest.skip('no such thing')"}.items():
+        text = f"import pytest\n\ndef test_{name}() -> None:\n    {body}\n"
+        (tmp_path / f"test_{name}.py").write_text(text, encoding="utf-8")
+    words = ["-c", str(REPO / "pyproject.toml"), "--rootdir", str(tmp_path), str(tmp_path)]
+    base = ["--basetemp", str(tmp_path / "base")]
+    run = [sys.executable, "-m", "pytest", *words, *base]
+    said = subprocess.run(run, cwd=tmp_path, check=False, capture_output=True, text=True).stdout
+    assert re.search(r"^FAILED test_bad\.py::test_bad", said, re.M), said
+    assert re.search(r"^SKIPPED .*no such thing$", said, re.M), said
 
 
 def test_the_check_on_windows_begins_by_hand_and_needs_nothing_new() -> None:
