@@ -713,7 +713,7 @@ export const TABLE: readonly Entry[] = [
     query: [...PAGE, "language"],
     scope: "person",
     answer:
-      "Page of organ IDs, with the IDs that are off in disabled; and `plugins`: the plugins as the terminal's `plugins` command accounts them, with the eight kinds of organ, the numbers of each plugin, what waits for the person, and why a plugin cannot be put away now. It takes about a second: the engine of the terminal is started for each read, so a page reads it once and does not ask again by time or focus",
+      "Page of organ IDs, with the IDs that are off in disabled; and `plugins`: the plugins as the terminal's `plugins` command accounts them, with the eight kinds of organ, the numbers of each plugin, what is on its way into use and waits for its trial (`coming`), what waits for the person, and why a plugin cannot be put away now. It takes about a second: the engine of the terminal is started for each read, so a page reads it once and does not ask again by time or focus",
     via: ["store.list_organs"],
   }),
   row("POST", "/api/v1/organs/:id/enable", "organs", "local", {

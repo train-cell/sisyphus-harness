@@ -176,6 +176,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `memory refuse NOTE` | your no to a note that waits. No answer uses it |
 | `memory forget NOTE` | takes a note away with its file, after one question |
 | `evolve show CHANGE` | what a change does line by line, why, how it was tested, and how it goes |
+| `evolve prove CHANGE` | begins the trial of a change now, or goes on with it, and does not wait for the night |
 | `evolve approve CHANGE` | your yes to a change that waits for you |
 | `evolve reject CHANGE` | your no, also to a change that nobody has tried yet or whose trial is at work |
 | `evolve keep` | keeps the present state as the last good one |
@@ -1997,6 +1998,7 @@ Each change has an ID, here `0a1b`:
 <!-- check: help the ID is made up: a new home has no change -->
 ```bash
 sisyphus evolve show 0a1b          # the lines that would change, why, and how it was tested
+sisyphus evolve prove 0a1b         # try it now. Else the night does. Ctrl-C stops it, and nothing is lost
 sisyphus evolve approve 0a1b       # yes to exactly these lines. Or: evolve reject 0a1b
 sisyphus undo 0a1b                 # back to the version before
 ```
@@ -2040,8 +2042,9 @@ sisyphus grow count the rows  # for what you need
 
 The model that you work with writes it, or the one of `--model`. `bench model` has to have shown that it can. It looks first whether a tool, a skill, a plugin, a switch, a command or a guide does it already, and names that with the command that helps.
 `grow --new WORDS` goes on when it is not what you mean. The tool is checked in the sandbox with at least ten wrong inputs that the
-model has written and with ours beside them, and then it waits: it comes into use only after a trial and your yes, and nothing begins that trial by itself yet. A run gets such
-tools only with the flags `tools.grown` and `tools.deferral` on. How it works stands in [EVOLVE.md](EVOLVE.md).
+model has written and with ours beside them, and then it waits: it comes into use only after a trial and your yes. The night begins that trial while
+`daemon` runs, or you do with `evolve prove CHANGE`. A run gets such
+tools only with the flags `tools.grown` and `tools.deferral` on, and without them no trial begins either. How it works stands in [EVOLVE.md](EVOLVE.md).
 
 In the interface the same things are `/evolve`, `/evolve show`, `/evolve approve`, `/evolve reject`, `/grow`, `/history` and `/undo`, with one key
 for the answer, and with a whole word (`yes`, `no`, `ναι`, `όχι`) in the plain mode. What is said about the changes comes in Greek when the

@@ -45,7 +45,26 @@ export interface Proposed {
   readonly code: string | null;
   /** The kit's failures, or the reason of the refusal. */
   readonly reasons: readonly string[];
+  /** Nothing is wrong with the plugin: a limit of the owner, or another change of the same part, is in the way now. */
+  readonly later?: boolean;
 }
+
+/** What the person reads about the change, wherever it is proposed: from where it comes, and what it may do. */
+export const saysOf = ({
+  version,
+  pin,
+  license,
+  rights,
+  from,
+}: Omit<Addition, "live">): { readonly weakness: string; readonly change: string } => ({
+  weakness: `A plugin of somebody else${from === null ? "" : `, from ${from.address} at ${from.commit}`}, with the pin ${pin} and the licence ${license}.`,
+  change: `Adds ${version.manifest.artifact_id}. It asks for these rights, and no others: ${rights.join(", ") || "none"}.`,
+});
+
+export const CASE_OF_A_PLUGIN = "plugin-";
+/** The case of a plugin: the kernel counts the trials of one case, whatever version it is. */
+export const caseOf = (artifact_id: string): string =>
+  `${CASE_OF_A_PLUGIN}${digestOf(artifact_id)}`;
 
 export async function proposeAddition(
   system: System,
@@ -53,10 +72,11 @@ export async function proposeAddition(
   addition: Addition,
 ): Promise<Proposed> {
   const { manifest } = addition.version;
-  const candidate_id = candidateOf(addition.version);
   // A command that was killed while the kit worked has proposed it already.
   const open = await openChange(system, manifest.artifact_id);
-  if (open?.candidate_id !== candidate_id) {
+  const isOpen = open?.sha256 === manifest.sha256;
+  const candidate_id = isOpen ? open.candidate_id : candidateOf(addition.version);
+  if (!isOpen) {
     try {
       await propose(system, appHome, addition, keyOf(manifest));
     } catch (error) {
@@ -80,9 +100,10 @@ export async function proposeAddition(
 async function propose(
   system: System,
   appHome: string,
-  { version, live, pin, license, rights, from }: Addition,
+  addition: Addition,
   key: string,
 ): Promise<void> {
+  const { version, live } = addition;
   const { artifact_id, sha256 } = version.manifest;
   const owner = `add-${key}`;
   const alone = { locks: [ONE_AT_A_TIME], owner };
@@ -91,7 +112,7 @@ async function propose(
   try {
     const run_id = await openRun(system, key, artifact_id);
     try {
-      const cluster_id = `plugin-${digestOf(artifact_id)}`;
+      const cluster_id = caseOf(artifact_id);
       const { trial } = await system.call("guards.acquire_lock", {
         ...{ command_id: `${run_id}.trial`, ...part, wait_ms: WAIT_MS },
         trial: { cluster_id, artifact_id, run_id, part: live === null ? "growth" : "evolution" },
@@ -106,8 +127,7 @@ async function propose(
         contract: {
           candidate_id,
           mode: live === null ? "organic_growth" : "repair_optimize",
-          weakness: `A plugin of somebody else${from === null ? "" : `, from ${from.address} at ${from.commit}`}, with the pin ${pin} and the licence ${license}.`,
-          change: `Adds ${artifact_id}. It asks for these rights, and no others: ${rights.join(", ") || "none"}.`,
+          ...saysOf(addition),
           // A task that the change puts right, and the outcome that is expected in plain words. The outcome is not a result: the trial decides.
           expected_fixes: [
             {
@@ -175,17 +195,21 @@ async function openRun(system: System, key: string, artifact_id: string): Promis
   return run_id;
 }
 
+interface OpenChange {
+  readonly candidate_id: string;
+  /** The version that it brings. */
+  readonly sha256: string;
+  readonly isBeforeTheGate: boolean;
+}
+
 /** The change of a part that has not ended yet. The kernel lets one part have one. */
-export async function openChange(
-  system: System,
-  artifact_id: string,
-): Promise<{ readonly candidate_id: string; readonly isBeforeTheGate: boolean } | null> {
+export async function openChange(system: System, artifact_id: string): Promise<OpenChange | null> {
   let cursor: string | null = null;
   do {
     const page: MethodResults["promotion.candidates"] = await system.call("promotion.candidates", {
       ...{ artifact_id, limit: 100, cursor },
     });
-    for (const { candidate_id, status } of [
+    for (const { candidate_id, candidate_sha256: sha256, status } of [
       ...page.items.map(({ candidate }) => candidate),
       ...page.unreadable,
     ]) {
@@ -193,7 +217,8 @@ export async function openChange(
       const word = BEFORE.has(status)
         ? await system.call("promotion.decision", { candidate_id })
         : null;
-      return { candidate_id, isBeforeTheGate: BEFORE.has(status) && word?.decision !== "accept" };
+      const isBeforeTheGate = BEFORE.has(status) && word?.decision !== "accept";
+      return { candidate_id, sha256, isBeforeTheGate };
     }
     cursor = page.next_cursor;
   } while (cursor !== null);
@@ -208,7 +233,7 @@ const OPEN: ReadonlySet<string> = new Set([
 ]);
 
 /** The name that the change of a version has at the gate. */
-export const candidateOf = ({ manifest }: StoredVersion): string => `cand-${keyOf(manifest)}`;
+const candidateOf = ({ manifest }: StoredVersion): string => `cand-${keyOf(manifest)}`;
 
 const keyOf = ({ artifact_id, sha256 }: StoredVersion["manifest"]): string =>
   digestOf(`${artifact_id} ${sha256}`);

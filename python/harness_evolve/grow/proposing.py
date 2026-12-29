@@ -1,9 +1,10 @@
-"""The contract of a new tool pack (plan §10.6, §10.7): what is missing, what the pack puts right,
-what it costs and how it goes away again."""
+"""The contract of a new tool pack (plan §10.6, §10.7, §12): what is missing, what the pack puts
+right, what it costs and how it goes away again. A pack that a person brings has the same one."""
 
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 
 from harness_protocol.client import KernelClient
 
@@ -15,15 +16,24 @@ from harness_evolve.observe.record import Json
 from harness_evolve.propose.operators import Draft, say
 from harness_evolve.propose.trial import Trial
 from harness_evolve.propose.words import undo
-from harness_evolve.propose.writer import Model
 from harness_evolve.prove.ability import task_ids
 
 
 def propose(
-    system: KernelClient, case: Case, draft: Draft, trial: Trial, model: Model, cost: Amount
+    system: KernelClient,
+    case: Case,
+    draft: Draft,
+    trial: Trial,
+    authors: list[Json],
+    cost: Amount,
+    *,
+    weakness: str,
+    shown: Sequence[tuple[str, Json]] | None = None,
 ) -> Json:
     """One candidate that waits for its trial. The tasks that it names are made from its own files
-    (`prove.ability`), so the trial tries exactly what is promised here."""
+    (`prove.ability`), so the trial tries exactly what is promised here. `authors`: the models that
+    have written it, as far as somebody knows them. `shown`: the tasks of an update, which stand
+    outside of its files."""
     candidate_id, part, language = trial.candidate_id, draft.part, case.language
     economics: Json = {
         "candidate_id": candidate_id,
@@ -40,16 +50,16 @@ def propose(
         "cluster_id": case.case_id,
         "artifact_id": part.artifact_id,
         "sha256": draft.sha256,
-        "baseline_sha256": None,
-        "authors": [model.named()],
+        "baseline_sha256": part.sha256,
+        "authors": authors,
         "contract": {
             "candidate_id": candidate_id,
-            "mode": "organic_growth",
-            "weakness": weakness_of(case),
+            "mode": "organic_growth" if part.sha256 is None else "repair_optimize",
+            "weakness": weakness,
             "change": draft.what,
             "expected_fixes": [
                 {"task_id": task, "outcome": outcome_of(one, language)}
-                for task, one in task_ids(case.case_id, draft.files)
+                for task, one in shown or task_ids(case.case_id, draft.files)
             ],
             "expected_risks": [],
             "expected_cost_delta": None,
