@@ -23,6 +23,7 @@ import { GatewayError } from "../core/errors.ts";
 import { messageKey } from "../core/inbound.ts";
 import { replyKey } from "../core/outbox.ts";
 import { replyOnce } from "../core/reply.ts";
+import { summaryInGreek } from "../core/summary.ts";
 import type { ChannelTraits, InboundMessage } from "../core/types.ts";
 import { type Command, cardNumber } from "./commands.ts";
 import { isObject, KeptFile } from "./kept.ts";
@@ -261,54 +262,9 @@ export async function openQuestions(kernel: KernelClient): Promise<readonly Appr
   return questions;
 }
 
-/** The kernel's words about a command: where it runs, then the command, which can be cut. The names are written in quotes. */
-const IN_QUOTES = String.raw`"(?:[^"\\]|\\.)*"`;
-const RUN = new RegExp(
-  `^(?:Run|Start a job of up to (\\d+) h) in (${IN_QUOTES})(?:, folder (${IN_QUOTES}))?: `,
-  "u",
-);
-const CUT = / … and (\d+) more characters$/u;
-/** Its words about files: the project, the tool that writes, then the names with their counts, and what is not shown of the lines. */
-const FILES = new RegExp(
-  `^(?:Change in (${IN_QUOTES}) with ([\\w.:-]+)|Read in (${IN_QUOTES})): `,
-  "u",
-);
-const ABOUT_LINES: readonly (readonly [RegExp, string])[] = [
-  [/ and (\d+) more(?=\.|$)/u, " και άλλα $1"],
-  [/\. (\d+) of these lines (?:is|are) not shown/u, ". Γραμμές που δεν φαίνονται: $1"],
-  [/\. (\d+) of the shown lines (?:is|are) not whole/u, ". Γραμμές που δεν είναι ολόκληρες: $1"],
-];
-
-/**
- * What a question is about, in the language of the reader. The kernel says it in English. Only its own words are said in Greek here: the
- * names and the command are never changed, and a text that is not in the kernel's form stays as it is.
- */
-export function summaryIn(language: Exclude<Language, "both">, summary: string): string {
-  if (language === "en") return summary;
-  const files = FILES.exec(summary);
-  if (files !== null) return filesIn(files, summary);
-  const [opening, hours, project = "", folder] = RUN.exec(summary) ?? [];
-  if (opening === undefined) return summary;
-  const begin =
-    hours === undefined ? "Εκτέλεση" : `Εργασία έως ${hours} ${hours === "1" ? "ώρα" : "ώρες"}`;
-  const place = folder === undefined ? project : `${project}, φάκελος ${folder}`;
-  const command = summary.slice(opening.length).replace(CUT, " … και χαρακτήρες ακόμα: $1");
-  return `${begin} στο ${place}: ${command}`;
-}
-
-function filesIn([opening, changed, tool, read]: RegExpExecArray, summary: string): string {
-  // The names of files stand in quotes, and nothing inside of them is a word of the kernel.
-  const parts = summary.slice(opening.length).split(new RegExp(`(${IN_QUOTES})`, "u"));
-  const names = parts.map((part, at) =>
-    at % 2 === 1
-      ? part
-      : ABOUT_LINES.reduce((text, [from, to]) => text.replace(from, to), part)
-          .replace("(new", "(νέο")
-          .replace("its lines are not shown", "οι γραμμές του δεν φαίνονται"),
-  );
-  const begin = read === undefined ? `Αλλαγή στο ${changed} με ${tool}` : `Ανάγνωση στο ${read}`;
-  return `${begin}: ${names.join("")}`;
-}
+/** What a question is about, in the language of the reader. The kernel says it in English. */
+export const summaryIn = (language: Exclude<Language, "both">, summary: string): string =>
+  language === "en" ? summary : summaryInGreek(summary);
 
 /** Whether a yes needs more than this chat shows: the whole text of a job that works, or the lines of a change of files. */
 const isForComputer = (approval: ApprovalQuestion["approval"]): boolean =>

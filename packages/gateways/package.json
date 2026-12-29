@@ -7,6 +7,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./summary": "./src/core/summary.ts",
     "./whatsapp": "./src/whatsapp/index.ts"
   },
   "dependencies": {

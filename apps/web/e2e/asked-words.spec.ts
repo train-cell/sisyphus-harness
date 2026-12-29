@@ -1,0 +1,81 @@
+/**
+ * What a question is about, in the language of the page (plan H13, H9): the kernel seals its sentence in English, and the person reads its own
+ * words of it in Greek wherever the question stands, on the pages and on the phone. The names and the command are never changed.
+ */
+import { PAGE_FOLDER, readPage } from "../../../packages/bff/src/page.ts";
+import { pageInside } from "../../../packages/cli/test/support/page-inside.ts";
+import { bash, writes } from "../../../packages/cli/test/support/workshop.ts";
+import { says, text } from "../../../packages/runtime/test/support/replay.ts";
+import { expect, isAccessible, prefers, signIn, test } from "./support/pages.ts";
+import { phoneIn, TRUSTING } from "./support/phone.ts";
+import { Stage, type Web } from "./support/stage.ts";
+
+const IN_ENGLISH = /Change in "|Run in "/;
+let stage: Stage;
+let web: Web;
+test.beforeAll(async () => {
+  stage = await Stage.open();
+  await stage.shop.scene([
+    writes("νέο.txt", "ένα\nδύο\n"),
+    bash("date -u", "c2"),
+    says(text("Έγινε.")),
+  ]);
+  web = await stage.web();
+});
+test.afterAll(async () => stage.close());
+
+test("a change of a file and a command are asked about in Greek on every page, and stay so when they are answered", async ({
+  page,
+  context,
+}) => {
+  await prefers(context, { language: "el" });
+  const run = await stage.begins("Γράψε το αρχείο και πες την ώρα", "--wait-minutes", "10");
+  const answers = async () =>
+    stage.shop.cli(["approve", await stage.shop.questionCode(), "--yes"]).then(({ exit }) => exit);
+  await stage.shop.questionCode();
+  const at = (path: string) => new URL(path, web.url).href;
+  const main = page.getByRole("main");
+  await signIn(page, at("/"), web.code);
+  await expect(main).toContainText('Αλλαγή στο "έργο 1" με write: "νέο.txt" (νέο, +2)');
+  await expect(main).not.toContainText(IN_ENGLISH);
+  await page.goto(at("/review"));
+  await expect(main).toContainText('Αλλαγή στο "έργο 1" με write: "νέο.txt" (νέο, +2)');
+  await expect(main).not.toContainText(IN_ENGLISH);
+
+  await page.goto(at(`/runs/${run}`));
+  await expect(main).toContainText('Αλλαγή στο "έργο 1" με write: "νέο.txt" (νέο, +2)');
+  expect(await answers()).toBe(0);
+  await expect(main).toContainText('Εκτέλεση στο "έργο 1": shell: date -u');
+  expect(await answers()).toBe(0);
+  await expect(main).toContainText("Έγινε.");
+  await expect(main).toContainText('Αλλαγή στο "έργο 1" με write: "νέο.txt" (νέο, +2)');
+  await expect(main).not.toContainText(IN_ENGLISH);
+  await isAccessible(page);
+});
+
+test.describe("on a phone", () => {
+  test.use({ ...TRUSTING, viewport: { width: 390, height: 844 } });
+
+  test("the same command is asked about in Greek, on its card and when it is looked at", async ({
+    context,
+  }) => {
+    await stage.shop.modelSays([bash("date -u", "c3"), says(text("Έγινε."))]);
+    await stage.begins("Πες την ώρα", "--wait-minutes", "10");
+    await stage.shop.questionCode();
+    const inside = await pageInside(stage.shop, { page: await readPage(PAGE_FOLDER) });
+    try {
+      await prefers(context, { language: "el" });
+      const phone = await phoneIn(context, inside.server, "Κινητό", true);
+      await phone.getByRole("button", { name: "Εγκρίσεις" }).click();
+      const card = phone.locator(".card").filter({ hasText: "date -u" });
+      await expect(card).toContainText('Εκτέλεση στο "έργο 1": shell: date -u');
+      await card.getByRole("button").first().click();
+      await expect(phone.locator("#detail-title")).toHaveText(
+        'Εκτέλεση στο "έργο 1": shell: date -u',
+      );
+      await expect(phone.locator("body")).not.toContainText(IN_ENGLISH);
+    } finally {
+      await inside.close();
+    }
+  });
+});

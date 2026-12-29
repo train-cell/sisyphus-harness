@@ -343,6 +343,8 @@ export const en = {
     other: "Something that this page does not know.",
   },
   asked: "Asks",
+  /** The kernel's sentence about what is asked, in the words of this language. */
+  askedAbout: (summary: string) => summary,
   askedHere: "The question stands with the evidence.",
   askedOver:
     "The run is over, and so is this question. Only the terminal of the run could answer it, and without one the answer was no.",

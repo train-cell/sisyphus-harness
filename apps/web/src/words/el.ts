@@ -1,4 +1,5 @@
 /** Τα λόγια της σελίδας στα ελληνικά. */
+import { summaryInGreek } from "@harness/cli/asked";
 import type { Words } from "./en.ts";
 
 const one = (n: number, single: string, many: string): string => `${n} ${n === 1 ? single : many}`;
@@ -353,6 +354,7 @@ export const el: Words = {
     other: "Κάτι που η σελίδα δεν γνωρίζει.",
   },
   asked: "Ρωτά",
+  askedAbout: summaryInGreek,
   askedHere: "Η ερώτηση βρίσκεται δίπλα στα στοιχεία.",
   askedOver:
     "Η εκτέλεση τελείωσε, και μαζί της και αυτή η ερώτηση. Μόνο το τερματικό της μπορούσε να απαντήσει, και χωρίς αυτό η απάντηση ήταν όχι.",

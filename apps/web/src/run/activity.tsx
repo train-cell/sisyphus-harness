@@ -253,7 +253,7 @@ export const ActivityLine = memo(function ActivityLine({
     case "asked":
       return (
         <Entry sign="ask" tone="warn" name={words.asked}>
-          <p className="font-mono text-sm whitespace-pre-wrap">{item.summary}</p>
+          <p className="font-mono text-sm whitespace-pre-wrap">{words.askedAbout(item.summary)}</p>
           {item.approval === null ? (
             // Without a conversation the run is over, and nobody can answer it any more.
             <p className="mt-1 text-sm text-secondary">
