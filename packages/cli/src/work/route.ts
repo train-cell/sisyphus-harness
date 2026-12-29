@@ -37,6 +37,7 @@ import type { Caps } from "./budget.ts";
 import { projectTypeOf } from "./checks.ts";
 import { longestAnswerOf, runProfile } from "./profile.ts";
 import { chooseModel, type KnownModel, meet } from "./provider.ts";
+import { withoutMark } from "./reply.ts";
 import { readRules } from "./rules-file.ts";
 
 /** A change of the words with which every run begins makes the old counts of outcomes worthless. */
@@ -231,10 +232,11 @@ async function errandFor(
   names: readonly string[],
   privacy: ContractTypes["PrivacyRule"],
 ): Promise<Errand> {
-  const { goal, changes, kind, places, caps, preference, before, named, root } = wish;
+  const { changes, kind, places, caps, preference, before, named, root } = wish;
+  const goal = withoutMark(wish.goal);
   if (kind !== undefined && !isTaskClass(kind))
     throw new UsageError(`--kind is ${TASK_CLASSES.join(", ")}, not "${kind}"`);
-  const words = Buffer.byteLength(goal) + wish.wordBytes;
+  const words = Buffer.byteLength(wish.goal) + wish.wordBytes;
   const held = before?.tokens ?? 0;
   const [only] = names;
   // The default model without a list is one that the person has chosen, as one that was named.

@@ -37,6 +37,7 @@ import { quietly } from "./learn-lines.ts";
 import { LimitWaits } from "./limit-wait.ts";
 import { personaFileFor } from "./persona.ts";
 import { chooseModel, type KnownModel, meet } from "./provider.ts";
+import { withoutMark } from "./reply.ts";
 import { tellOfRise } from "./rise.ts";
 import { styleFor } from "./style.ts";
 import { goesOverAtLimit, takeoverAfter } from "./takeover.ts";
@@ -424,7 +425,8 @@ async function tell(
       ),
     );
     // The task was to change something, and without a yes nothing was changed. Whatever the model says, a program must not read "done" (H12).
-    const { goal, mode } = run.contract;
+    const { mode } = run.contract;
+    const goal = withoutMark(run.contract.goal);
     const isProven = receipt.checks.some(({ outcome }) => outcome === "passed");
     const isLeftUndone = didNothing && !isProven && CHANGES.has(kindOf(goal, mode !== "plan"));
     if (exit !== EXIT.success || isLeftUndone) return EXIT.personNeeded;
