@@ -8,6 +8,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -74,6 +75,29 @@ function standIn(server: StandInServer): void {
 }
 
 describe("the pairing program, as a process, with the stand-in and a server", () => {
+  it("a second pairing at the same moment is told so and touches nothing of the first, and one that was killed holds nobody up", async () => {
+    const server = await StandInServer.start();
+    onTestFinished(() => server.close());
+    standIn(server);
+    const killed = startPairing();
+    await expect.poll(() => killed.out(), { timeout: 30_000 }).toContain(PAIRING_CODE);
+    killed.child.kill("SIGKILL");
+    await killed.exited;
+    const first = startPairing();
+    await expect.poll(() => first.out(), { timeout: 30_000 }).toContain(PAIRING_CODE);
+    const kept = readdirSync(folder);
+    const second = startPairing();
+    expect(await second.exited).toBe(PAIRING_EXIT.busy);
+    expect(second.out()).toContain("Another pairing is under way");
+    expect(second.out()).toContain("Μια άλλη σύζευξη είναι σε εξέλιξη");
+    expect(second.out()).not.toContain(PAIRING_CODE);
+    expect(readdirSync(folder)).toEqual(kept);
+    // The phone takes the code of the first one, and its session is whole.
+    server.acceptPairing();
+    expect(await first.exited).toBe(PAIRING_EXIT.paired);
+    expect(pairedSessionAt(folder)).toBe(true);
+  }, 90_000);
+
   it("the code is shown, the phone takes it, and the session is kept for the owner only: exit 0", async () => {
     const server = await StandInServer.start();
     onTestFinished(() => server.close());

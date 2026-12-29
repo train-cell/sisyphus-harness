@@ -141,6 +141,8 @@ export const WORDS = {
     pair_timeout: "The pairing took too long, so nothing is kept. Run it again when you are ready.",
     pair_refused: "The phone was not paired: the account refused it, so nothing is kept.",
     pair_interrupted: "The pairing was stopped, so nothing is kept.",
+    pair_busy:
+      "Another pairing is under way on this computer, from a terminal or from the page, so this one has not begun. Stop that one there, or wait: it ends by itself, after {most} minutes at the latest.",
     pair_session_there:
       "A session is there already, so nothing is paired again. To pair a phone again, take the device back first with `gateway whatsapp remove`.",
     pair_library_missing:
@@ -337,6 +339,8 @@ export const WORDS = {
     pair_refused:
       "Το τηλέφωνο δεν συζεύχθηκε: ο λογαριασμός το απέρριψε, γι' αυτό δεν κρατήθηκε τίποτα.",
     pair_interrupted: "Η σύζευξη σταμάτησε, γι' αυτό δεν κρατήθηκε τίποτα.",
+    pair_busy:
+      "Μια άλλη σύζευξη είναι σε εξέλιξη σε αυτόν τον υπολογιστή, από ένα τερματικό ή από τη σελίδα, γι' αυτό αυτή δεν ξεκίνησε. Σταμάτησε εκείνη εκεί που ξεκίνησε, ή περίμενε: τελειώνει μόνη της, το πολύ σε {most} λεπτά.",
     pair_session_there:
       "Υπάρχει ήδη συνεδρία, γι' αυτό δεν συζεύγνυται ξανά τίποτα. Για νέα σύζευξη, πρώτα απόσυρε τη συσκευή με `gateway whatsapp remove`.",
     pair_library_missing:
