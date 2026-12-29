@@ -4,7 +4,8 @@
 use harness_trust::Code;
 use harness_trust::paths::Access;
 use harness_trust::rules::command::read_shell;
-use harness_trust::rules::{RuleSet, Verdict, ring3_reason};
+use harness_trust::rules::{RuleSet, ServerCall, Verdict, ring3_reason};
+use serde_json::{Value, json};
 
 const HEAD: &str = "version = 1\npolicy_version = \"1.0.0\"\n";
 
@@ -435,4 +436,155 @@ fn a_rule_file_is_read_only_when_nobody_else_can_write_it() {
     let link = folder.path().join("link");
     std::os::unix::fs::symlink(&path, &link).unwrap();
     assert_eq!(RuleSet::load(&link).unwrap_err().code(), Code::RulesInvalid);
+}
+
+/// A rule about a call of a server's tool, with one value.
+fn tool_rule(decision: &str, when: &str, fits: &str, fits_not: &str) -> String {
+    format!(
+        "[[tool]]\nid = \"mine\"\ndecision = \"{decision}\"\nserver = \"github\"\ntool = \"create_issue\"\nwhen = {when}\n\
+         reason = \"why\"\nmatch = {fits}\nnot_match = {fits_not}\n"
+    )
+}
+
+fn call(values: Value) -> ServerCall {
+    let values = Some(values.as_object().unwrap().clone());
+    let (server, name) = ("github".to_owned(), "create_issue".to_owned());
+    ServerCall {
+        server,
+        name,
+        values,
+    }
+}
+
+#[test]
+fn a_rule_about_a_value_allows_only_exactly_this_text_at_the_top_of_a_call() {
+    let when = "{ repo = [\"me/mine\", \"me/other\"], state = \"open\" }";
+    let set = load(&tool_rule(
+        "allow",
+        when,
+        "[{ repo = \"me/mine\", state = \"open\", title = \"x\" }]",
+        "[{ repo = \"me/mine\" }, { repo = \"you/mine\", state = \"open\" }]",
+    ))
+    .unwrap();
+    let judge = |values: Value| set.judge_tool(&call(values)).map(|hit| hit.verdict);
+    for repo in ["me/mine", "me/other"] {
+        let good = json!({"repo": repo, "state": "open", "body": {"any": [1, null]}});
+        assert_eq!(judge(good), Some(Verdict::Allow));
+    }
+    for other in [
+        // A member that is missing, another text, another spelling, another type, and a list with the text in it.
+        json!({"repo": "me/mine"}),
+        json!({"repo": "me/mine2", "state": "open"}),
+        json!({"repo": "Me/Mine", "state": "open"}),
+        json!({"repo": " me/mine", "state": "open"}),
+        json!({"repo": ["me/mine"], "state": "open"}),
+        json!({"repo": null, "state": "open"}),
+        json!({"options": {"repo": "me/mine"}, "state": "open"}),
+        // The server could take the second one.
+        json!({"repo": "me/mine", "Repo": "you/other", "state": "open"}),
+        json!({"repo": "me/mine", "state": "open", "options": {"repo": "you/other"}}),
+    ] {
+        assert_eq!(judge(other.clone()), None, "{other}");
+    }
+    let good = call(json!({"repo": "me/mine", "state": "open"}));
+    let other = |change: fn(&mut ServerCall)| {
+        let mut call = good.clone();
+        change(&mut call);
+        set.judge_tool(&call)
+    };
+    assert_eq!(other(|_| ()).map(|hit| hit.rule_id), Some("mine".into()));
+    assert_eq!(other(|call| call.server = "gitlab".into()), None);
+    assert_eq!(other(|call| call.name = "create_issues".into()), None);
+    // The values were too long to be sent along.
+    assert_eq!(other(|call| call.values = None), None);
+}
+
+#[test]
+fn a_refusal_of_a_value_asks_where_the_value_stands_in_another_place_or_form() {
+    let set = load(&tool_rule(
+        "deny",
+        "{ repo = \"me/secret\" }",
+        "[{ repo = \"me/secret\" }]",
+        "[{ repo = \"me/mine\" }, { title = \"me/secret\" }]",
+    ))
+    .unwrap();
+    let judge = |values: Value| set.judge_tool(&call(values)).map(|hit| hit.verdict);
+    let exact = json!({"repo": "me/secret", "options": {"repo": "me/mine"}});
+    assert_eq!(judge(exact), Some(Verdict::Deny));
+    for unclear in [
+        json!({"repo": "Me/Secret"}),
+        json!({"repo": "me/secret "}),
+        json!({"Repo": "me/secret"}),
+        json!({"repo": ["me/secret"]}),
+        json!({"repo": {"name": "me/secret"}}),
+        json!({"repo": 7}),
+        json!({"repo": null}),
+        json!({"calls": [{"repo": "me/secret"}]}),
+        json!({"repo": "me/mine", "options": {"repo": "me/secret"}}),
+    ] {
+        assert_eq!(judge(unclear.clone()), Some(Verdict::Ask), "{unclear}");
+    }
+    for other in [
+        json!({}),
+        json!({"repo": "me/mine"}),
+        json!({"title": "me/secret", "options": {"repo": "me/mine"}}),
+    ] {
+        assert_eq!(judge(other.clone()), None, "{other}");
+    }
+    let unseen = ServerCall {
+        values: None,
+        ..call(json!({}))
+    };
+    assert_eq!(set.judge_tool(&unseen).unwrap().verdict, Verdict::Ask);
+}
+
+#[test]
+fn a_rule_about_a_value_has_one_reading_or_the_file_is_refused() {
+    let good = "{ repo = \"me/mine\" }";
+    let (fits, fits_not) = ("[{ repo = \"me/mine\" }]", "[{ repo = \"x\" }]");
+    assert!(load(&tool_rule("allow", good, fits, fits_not)).is_ok());
+    for when in [
+        "{}",
+        "{ repo = [] }",
+        "{ repo = \"\" }",
+        "{ repo = [\"me/mine\", \"\"] }",
+        "{ repo = 5 }",
+        "{ repo = true }",
+        "{ \"\" = \"me/mine\" }",
+    ] {
+        let error = load(&tool_rule("allow", when, fits, fits_not)).unwrap_err();
+        assert_eq!(error.code(), Code::RulesInvalid, "{when}: {error}");
+    }
+    for (decision, fits, fits_not) in [
+        ("allow", "[{ repo = \"me/other\" }]", fits_not),
+        ("allow", fits, "[{ repo = \"me/mine\", title = \"x\" }]"),
+        // It would ask here, so it is no example of a call that the rule does not mean.
+        ("deny", fits, "[{ repo = \"Me/Mine\" }]"),
+        ("deny", "[{ repo = \"Me/Mine\" }]", fits_not),
+    ] {
+        let error = load(&tool_rule(decision, good, fits, fits_not)).unwrap_err();
+        assert_eq!(
+            error.code(),
+            Code::RulesExample,
+            "{fits} {fits_not}: {error}"
+        );
+        assert!(error.message().contains("mine"), "{error}");
+    }
+    let text = tool_rule("allow", good, fits, fits_not);
+    for (from, to) in [
+        ("server = \"github\"", "server = \"\""),
+        ("tool = \"create_issue\"", "tool = \"\""),
+        ("tool = \"create_issue\"\n", ""),
+        ("match = [{ repo = \"me/mine\" }]", "match = []"),
+        ("reason = \"why\"", "reason = \"why\"\nring_2b = true"),
+    ] {
+        let error = load(&text.replacen(from, to, 1)).unwrap_err();
+        assert_eq!(error.code(), Code::RulesInvalid, "{to}: {error}");
+    }
+    // One name for one rule, whatever it is about.
+    let twice = format!(
+        "{text}{}",
+        command_rule("mine", "allow", "[\"ls\"]", "[\"ls\"]", "[\"rm\"]")
+    );
+    assert_eq!(load(&twice).unwrap_err().code(), Code::RulesInvalid);
 }

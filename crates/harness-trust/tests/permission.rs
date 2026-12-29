@@ -775,3 +775,155 @@ proptest! {
         prop_assert_eq!(engine.check_value(&request), decision);
     }
 }
+
+/// A rule file of the owner, beside the project.
+fn owned(place: &Place, body: &str) -> Vec<RuleSet> {
+    let file = place.root.parent().unwrap().join("rules.toml");
+    fs::write(
+        &file,
+        format!("version = 1\npolicy_version = \"1.0.0\"\n{body}"),
+    )
+    .unwrap();
+    vec![RuleSet::built_in().clone(), RuleSet::load(&file).unwrap()]
+}
+
+const VALUES: &str = "[[tool]]\nid = \"mine\"\ndecision = \"allow\"\nserver = \"github\"\ntool = \"create_issue\"\n\
+    when = { repo = \"me/mine\" }\nreason = \"my own\"\nmatch = [{ repo = \"me/mine\" }]\nnot_match = [{ repo = \"x\" }]\n\
+    [[tool]]\nid = \"never\"\ndecision = \"deny\"\nserver = \"github\"\ntool = \"create_issue\"\n\
+    when = { repo = \"me/secret\" }\nreason = \"never there\"\nmatch = [{ repo = \"me/secret\" }]\nnot_match = [{ repo = \"x\" }]\n";
+
+#[test]
+fn a_value_opens_a_call_of_a_server_of_the_owner_and_nothing_else() {
+    let place = place();
+    let start_of = |argv: &[&str]| json!({"permission": "process_exec", "tool_class": "mcp", "command": {"argv": argv}});
+    let connection = json!({"permission": "network_connect", "tool_class": "mcp", "target": "api.example.com:443"});
+    let npx = start_of(&["npx", "--prefix=/", "-y", "@me/server@1.0.0"]);
+    let call_of = |start: &Value, values: Value| {
+        let mut wish = start.clone();
+        wish["tool"] = json!({"server": "github", "name": "create_issue", "values": values});
+        wish
+    };
+    let judge = |engine: &Engine, wish: &Value, is_own: bool| {
+        let mut request = Request::parse(wish).unwrap();
+        request.is_of_owner = is_own;
+        engine.check(&request)
+    };
+    let (mine, secret) = (json!({"repo": "me/mine"}), json!({"repo": "me/secret"}));
+    for mode in MODES {
+        let with_rules = engine_with(&place, rights(mode), owned(&place, VALUES));
+        let without = engine(&place, mode);
+        for start in [&connection, &npx] {
+            let wish = call_of(start, mine.clone());
+            let decision = judge(&with_rules, &wish, true);
+            let opens = matches!(mode, RunMode::AcceptEdits | RunMode::Worktree);
+            assert_eq!(
+                decision.verdict == Verdict::Allow,
+                opens,
+                "{mode:?} {wish}: {decision:?}"
+            );
+            if opens {
+                assert_eq!(decision.rule_id, "mine");
+            } else if mode == RunMode::Ask {
+                assert_eq!(
+                    (decision.verdict, decision.rule_id.as_str()),
+                    (Verdict::Ask, "core:mode")
+                );
+            }
+            // A server of the project can have the same name. And the start itself is no call.
+            let base = without.check_value(start).verdict;
+            assert_eq!(
+                judge(&with_rules, &wish, false).verdict,
+                base,
+                "{mode:?} {wish}"
+            );
+            assert_eq!(
+                with_rules.check_value(&wish).verdict,
+                base,
+                "{mode:?} {wish}"
+            );
+            assert_eq!(
+                judge(&with_rules, start, true).verdict,
+                base,
+                "{mode:?} {start}"
+            );
+            // What is forbidden is forbidden for every server of this name.
+            for is_own in [true, false] {
+                let refused = judge(&with_rules, &call_of(start, secret.clone()), is_own);
+                assert_eq!(refused.verdict, Verdict::Deny, "{mode:?}");
+            }
+        }
+    }
+    let engine = engine_with(&place, rights(RunMode::AcceptEdits), owned(&place, VALUES));
+    let unclear = judge(
+        &engine,
+        &call_of(&connection, json!({"repo": ["me/secret"]})),
+        true,
+    );
+    assert_eq!(
+        (unclear.verdict, unclear.rule_id.as_str()),
+        (Verdict::Ask, "never")
+    );
+    // What reaches another machine by itself, and what a rule about the command asks about, stay questions.
+    let far = start_of(&["ssh", "host", "server"]);
+    let decision = judge(&engine, &call_of(&far, mine.clone()), true);
+    assert_eq!(
+        (decision.verdict, decision.ring),
+        (Verdict::Ask, Some(Ring::Ring3))
+    );
+    let asks = format!(
+        "{VALUES}[[command]]\nid = \"look\"\ndecision = \"ask\"\nprefix = [\"npx\"]\nreason = \"r\"\nmatch = [\"npx x\"]\nnot_match = [\"ls\"]\n"
+    );
+    let engine = engine_with(&place, rights(RunMode::AcceptEdits), owned(&place, &asks));
+    let decision = judge(&engine, &call_of(&npx, mine.clone()), true);
+    assert_eq!(
+        (decision.verdict, decision.rule_id.as_str()),
+        (Verdict::Ask, "look")
+    );
+}
+
+#[test]
+fn a_call_of_a_tool_stands_only_in_a_request_about_a_server() {
+    let tool = json!({"server": "github", "name": "x", "values": {}});
+    let command = json!({"argv": ["server"]});
+    for (wish, is_known) in [
+        (
+            json!({"permission": "process_exec", "tool_class": "mcp", "command": command, "tool": tool}),
+            true,
+        ),
+        (
+            json!({"permission": "network_connect", "tool_class": "mcp", "target": "a.example:443", "tool": tool}),
+            true,
+        ),
+        // The program of a server with a key has the name of the server as its target.
+        (
+            json!({"permission": "process_exec", "tool_class": "mcp", "command": command, "target": "github", "tool": tool}),
+            true,
+        ),
+        (
+            json!({"permission": "process_exec", "tool_class": "mcp", "command": command, "target": "other", "tool": tool}),
+            false,
+        ),
+        (
+            json!({"permission": "process_exec", "tool_class": "shell", "command": command, "tool": tool}),
+            false,
+        ),
+        (
+            json!({"permission": "network_connect", "tool_class": "network", "target": "a.example:443", "tool": tool}),
+            false,
+        ),
+        (
+            json!({"permission": "fs_read", "tool_class": "mcp", "paths": ["a"], "tool": tool}),
+            false,
+        ),
+        (
+            json!({"permission": "process_exec", "tool_class": "mcp", "command": command, "tool": {"server": "github"}}),
+            false,
+        ),
+        (
+            json!({"permission": "process_exec", "tool_class": "mcp", "command": command, "is_of_owner": true}),
+            false,
+        ),
+    ] {
+        assert_eq!(Request::parse(&wish).is_ok(), is_known, "{wish}");
+    }
+}

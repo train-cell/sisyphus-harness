@@ -17,8 +17,11 @@ use std::sync::LazyLock;
 use unicode_normalization::UnicodeNormalization;
 
 mod sandbox;
+mod tools;
 
 pub use crate::text::Pattern;
+pub use tools::ServerCall;
+use tools::{ToolForm, ToolRule, tool_rule};
 
 const BUILT_IN: &str = include_str!("../../../../defaults/permissions/default.toml");
 const MAX_FILE: u64 = 1 << 20;
@@ -63,6 +66,8 @@ struct FileForm {
     command: Vec<CommandForm>,
     #[serde(default)]
     path: Vec<PathForm>,
+    #[serde(default)]
+    tool: Vec<ToolForm>,
 }
 
 #[derive(Deserialize)]
@@ -70,6 +75,15 @@ struct FileForm {
 enum NameForm {
     One(String),
     Any(Vec<String>),
+}
+
+impl NameForm {
+    fn into_names(self) -> Vec<String> {
+        match self {
+            Self::One(name) => vec![name],
+            Self::Any(names) => names,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -161,6 +175,7 @@ pub struct RuleSet {
     policy_version: String,
     commands: Vec<CommandRule>,
     paths: Vec<PathRule>,
+    tools: Vec<ToolRule>,
     /// The text that the rules came from. A change of it is a change of the policy.
     text: String,
     /// The file that they came from.
@@ -214,7 +229,8 @@ impl RuleSet {
         let mut set = Self::parse(&text)?;
         set.file = Some(path.canonicalize().map_err(unread)?);
         let hits = set.commands.iter_mut().map(|rule| &mut rule.hit);
-        for hit in hits.chain(set.paths.iter_mut().map(|rule| &mut rule.hit)) {
+        let hits = hits.chain(set.paths.iter_mut().map(|rule| &mut rule.hit));
+        for hit in hits.chain(set.tools.iter_mut().map(|rule| &mut rule.hit)) {
             hit.by_owner = true;
         }
         Ok(set)
@@ -236,6 +252,7 @@ impl RuleSet {
             policy_version: file.policy_version,
             commands: Vec::new(),
             paths: Vec::new(),
+            tools: Vec::new(),
             text: text.to_owned(),
             file: None,
         };
@@ -259,6 +276,16 @@ impl RuleSet {
                 &mut known,
             )?;
             set.paths.push(path_rule(form)?);
+        }
+        for form in file.tool {
+            check_head(
+                &form.id,
+                &form.reason,
+                &form.fits,
+                &form.not_match,
+                &mut known,
+            )?;
+            set.tools.push(tool_rule(form)?);
         }
         Ok(set)
     }
@@ -291,6 +318,12 @@ impl RuleSet {
         )
     }
 
+    /// The strictest rule that means this call of a tool of a server.
+    #[must_use]
+    pub fn judge_tool(&self, call: &ServerCall) -> Option<Hit> {
+        strictest(self.tools.iter().filter_map(|rule| rule.judge(call)))
+    }
+
     /// The strictest rule that fits a path of the project.
     #[must_use]
     pub fn judge_path(&self, relative: &str, access: Access) -> Option<Hit> {
@@ -315,11 +348,11 @@ pub fn strictest(hits: impl IntoIterator<Item = Hit>) -> Option<Hit> {
     })
 }
 
-fn check_head(
+fn check_head<Example>(
     id: &str,
     reason: &str,
-    fits: &[String],
-    fits_not: &[String],
+    fits: &[Example],
+    fits_not: &[Example],
     known: &mut HashSet<String>,
 ) -> Result<()> {
     let is_plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
@@ -392,14 +425,7 @@ fn command_rule(form: CommandForm) -> Result<CommandRule> {
             "rule {id}: unless holds options that begin with -"
         )));
     }
-    let prefix: Vec<Names> = form
-        .prefix
-        .into_iter()
-        .map(|name| match name {
-            NameForm::One(name) => vec![name],
-            NameForm::Any(names) => names,
-        })
-        .collect();
+    let prefix: Vec<Names> = form.prefix.into_iter().map(NameForm::into_names).collect();
     let has_empty = |names: &Names| names.is_empty() || names.iter().any(String::is_empty);
     if prefix.is_empty() || prefix.iter().any(has_empty) {
         return Err(invalid(format!("rule {id} has an empty prefix")));

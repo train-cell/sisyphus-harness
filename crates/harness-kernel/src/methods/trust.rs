@@ -7,6 +7,7 @@ use super::sandbox_settings::SandboxSettings;
 use super::{Context, decode, id_param, only_keys};
 use crate::errors::KernelError;
 use crate::project_folder;
+use crate::server_file;
 use crate::session::HOME_PROJECT;
 use crate::trust::OWNER;
 use base64::Engine as _;
@@ -385,6 +386,17 @@ fn summary(project: &str, request: &Value) -> String {
     format!("Run in \"{project}\"{folder}: {shown}{rest}")
 }
 
+/// What the rules say about a request. Whether a call of a tool goes to a server of the owner stands in their file, and not in the request.
+fn judged(context: &Context<'_>, judge: &Judge, request: &Value) -> Decision {
+    match Request::parse(request) {
+        Ok(mut request) if request.tool.is_some() => {
+            request.is_of_owner = server_file::names(context.app.home.root(), &request);
+            judge.engine.check(&request)
+        }
+        _ => judge.engine.check_value(request),
+    }
+}
+
 /// `trust.check_permission`: what the rules of now say about an action of a run. Nothing is written down. With `files` the answer also has the
 /// files that a command names or starts, with their content as an approval would bind it, so that a review reads the same ones, and git has said
 /// what the command would lose. It says too whether the command only reads, for whoever keeps these files before it runs.
@@ -399,7 +411,7 @@ pub fn check_permission(context: &Context<'_>, params: &Value) -> Result<Value, 
         Some(Value::Bool(wanted)) => *wanted,
         Some(_) => return Err(wrong(Code::SchemaType, "/files", "files is true or false")),
     };
-    let mut decision = judge.engine.check_value(request);
+    let mut decision = judged(context, &judge, request);
     if wants_files {
         decision = judge.with_saved(context, decision, &Stop::default());
     }
