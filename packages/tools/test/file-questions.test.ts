@@ -137,7 +137,7 @@ it("a no writes nothing", async () => {
 });
 
 it("all files of one call are one question", async () => {
-  /** A tool that changes two files at once, as a new name for a symbol does. */
+  // stands in: a tool that changes two files at once, as a new name for a symbol does with a language server.
   const both: Tool = {
     ...{ name: "both", source: "test", toolClass: "edit", changes: true, description: "x" },
     parameters: { type: "object", properties: {}, additionalProperties: false },
@@ -193,7 +193,7 @@ it("a file that a rule keeps for the person is asked about before it is read, an
 });
 
 const TEXT = "ένα\nδύο\nτρία\n";
-/** The same change in each form that a model can be given: the profile of the model names one of them. */
+/** The same change in each form that a model can be given: the profile of the model names one of them. stands in: the model that writes it. */
 const FORMS: Readonly<Record<FormatName, (mark: string) => object>> = {
   anchored: (mark) => ({
     digest: shortDigest(sha256Of(TEXT)),
@@ -235,12 +235,14 @@ it("a hook that asks brings the change along, and its question stays in this pro
     { "notes.md": NOTES },
     {},
     {
+      // stands in: the person at the terminal of the run.
       approver: {
         ask: async (question) => {
           asked.push(question);
           return { yes: true };
         },
       },
+      // stands in: a program of the person that looks at each call.
       hooks: {
         before: async () => ({
           action: "ask",
@@ -279,6 +281,7 @@ describe("when the kernel keeps no question", () => {
   const files = { paths: ["/x/a.md"], change: { tool: "edit", files: [] } };
   const request = { permission: "fs_write", tool_class: "edit", paths: files.paths } as const;
   const asks = (error: Error, about: object = { request, files }) => {
+    // stands in: a kernel that refuses, or that is gone, while the question is written down.
     const approver: Approver = {
       ask: async () => {
         throw error;

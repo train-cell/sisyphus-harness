@@ -9,6 +9,7 @@ const line = (text: string): AskedLine => ({ sign: "+", old: null, now: 1, text 
 /** stands in: the store of the kernel, which gives one blob in pieces of its own size. */
 function storeOf(content: unknown, redacted = false): Pick<KernelClient, "call"> {
   const bytes = Buffer.from(JSON.stringify(content));
+  // stands in: the same store, for its one method.
   const call = async (method: string, { offset }: { offset: number }) => {
     expect(method).toBe("store.get_blob");
     const part = bytes.subarray(offset, offset + 7);
@@ -55,9 +56,9 @@ it("takes out what has the form of a key, and says that these lines are not whol
 });
 
 it("says how many lines there are when the store does not give them, and no more", async () => {
-  // stands in: a kernel that has no such content any more.
   const refuses = (outcome: "answered" | "unknown_outcome") =>
     ({
+      // stands in: a kernel that has no such content any more.
       call: async () => {
         throw new KernelError({ code: "ERR_NOT_FOUND", message: "no such blob", outcome });
       },
