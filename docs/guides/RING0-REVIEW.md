@@ -640,7 +640,7 @@ this reading. The reader of the keys (k-keys) and the orchestrator have read bot
 620 that differ looked the same before `360988f5b`, and what is left afterwards are other orders of the same lines. `eaf03938d` (tests alone) has the
 YES of the orchestrator and of the reader of the keys: each of its four tests goes on to a start or a request that succeeds, so none is green only
 because everything is refused. `e7effa2a9` (tests alone) has the YES of the reader of the keys, who held its three tests against the lines that they
-ask about, and needs one more. No commit got a no.
+ask about, and of the orchestrator, by reading. None of these got a no.
 
 **What this reader tried.** The commits that had one reader, against a real debug kernel in a home of its own where a kernel was needed:
 
