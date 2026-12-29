@@ -15,3 +15,90 @@ allowed_mail_domains = [
 rule = "email"
 path = "vendor/**"
 reason = "Author lines in upstream licence headers are public and must be preserved."
+
+# What a person unpacks (docs/trace/M8.1.md, R33). The owner approved these 17 on 2026-12-29. They are about the archive of a release:
+# no file of this repository has such a path.
+[[allow]]
+rule = "home-path"
+path = "bin/harness-kernel"
+reason = "The rules of the kernel name /Users/ and /home/ themselves: what a command may not read, and what is taken out of a text. No person is named."
+
+[[allow]]
+rule = "email"
+path = "NOTICES.txt"
+reason = "The licence texts of the shipped libraries name their authors, and a licence has to be kept as it is."
+
+[[allow]]
+rule = "email"
+path = ".venv/lib/python3.12/site-packages/*"
+reason = "Authors in the metadata, the licences and the SBOM of published Python packages (pydantic, PyYAML, tree-sitter and others)."
+
+[[allow]]
+rule = "assigned-secret"
+path = "node_modules/@aws-sdk/signature-v4-multi-region/dist-*"
+reason = "The examples of the AWS documentation (…EXAMPLE, VERYLONGSECRET…) in type files, and the name of a header."
+
+[[allow]]
+rule = "assigned-secret"
+path = "node_modules/google-auth-library/README.md"
+reason = "An example that names the place of a secret, and no secret."
+
+[[allow]]
+rule = "private-key"
+path = "node_modules/jose/dist/webapi/key/import.js"
+reason = "The line with which every such key begins, as the text that the library looks for. No key follows it."
+
+[[allow]]
+rule = "basic-auth-url"
+path = ".venv/lib/python3.12/site-packages/pydantic/networks.py"
+reason = "Examples of addresses in the documentation of a function: user:pass@host."
+
+[[allow]]
+rule = "basic-auth-url"
+path = "node_modules/fast-uri/README.md"
+reason = "An example of an address in a README."
+
+[[allow]]
+rule = "basic-auth-url"
+path = "node_modules/playwright-core/lib/*.js"
+reason = "Help texts and the error text of a bundled library, with examples of addresses."
+
+[[allow]]
+rule = "home-path"
+path = "node_modules/playwright-core/lib/coreBundle.js"
+reason = "The user pwuser of the container of Playwright."
+
+[[allow]]
+rule = "home-path"
+path = "node_modules/safer-buffer/Readme.md"
+reason = "Example output in the README of the package, with the folder of its author."
+
+[[allow]]
+rule = "phone"
+path = "node_modules/playwright-core/lib/vite/dashboard/assets/*.svg"
+reason = "Coordinates of a drawing that look like a number."
+
+[[allow]]
+rule = "email"
+path = "node_modules/*/package.json"
+reason = "Authors in the manifests of published npm packages, which are public and have to be kept."
+
+[[allow]]
+rule = "email"
+path = "node_modules/*[Ll][Ii][Cc][Ee][Nn][Ss][Ee]*"
+reason = "Licence texts of published npm packages: the licence has to be kept as it is, and its authors are in it."
+
+[[allow]]
+rule = "email"
+path = "node_modules/*.md"
+reason = "Documentation of published npm packages (READMEs, changelogs), which is public."
+
+[[allow]]
+rule = "email"
+path = "node_modules/*js"
+reason = "Source of published npm packages (.js, .mjs, .cjs), which names the author in a comment; only the files that run here ship."
+
+[[allow]]
+rule = "home-path"
+path = ".venv/lib/python3.12/site-packages/pypdf-*.dist-info/METADATA"
+reason = "The example output of its author in the public description of the pypdf package."
