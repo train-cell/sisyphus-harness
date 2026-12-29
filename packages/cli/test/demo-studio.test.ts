@@ -92,6 +92,8 @@ describe("the end of a trial", () => {
     await expect
       .poll(() => trial?.atWork().filter((words) => / run Tidy up | work-on /.test(words)), NOTICES)
       .toHaveLength(2);
+    // A thousand files that a program writes at its end can take longer than the end of the trial waits, and then its folder stays.
+    expect(trial.compiled()).toEqual([]);
     for (const name of signals) {
       trial.signal(name);
       await new Promise((done) => setTimeout(done, 30));
@@ -100,6 +102,22 @@ describe("the end of a trial", () => {
     await expect.poll(() => trial?.left(), NOTICES).toEqual([]);
     expect(trial.homeFiles()).toEqual(TRAPS);
   });
+
+  it(
+    "a program of it that begins after the end starts no kernel, so its folder does not come back",
+    LONG,
+    async () => {
+      trial = await Trial.open(["--english"]);
+      const names = ["APP_HOME", "HARNESS_KERNEL_BIN"] as const;
+      const env = Object.fromEntries(names.map((name) => [name, trial?.given(name)]));
+      trial.signal("SIGINT");
+      await trial.ended;
+      await expect.poll(() => trial?.left(), NOTICES).toEqual([]);
+      const late = await cli(["watch", "last"], { env });
+      expect([late.exit, late.err]).toEqual([6, expect.stringContaining("the demo is over")]);
+      expect(trial.left()).toEqual([]);
+    },
+  );
 
   it("is the same when it is stopped while the tasks are played", LONG, async () => {
     trial = await Trial.open(["--english"], /· 6\/6/);
