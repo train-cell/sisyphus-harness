@@ -109,8 +109,10 @@ export function commandsOf(command: string, isLook = false): string[][] | null {
       at = close;
     } else if (sign === "'") {
       const close = text.indexOf("'", at + 1);
-      if (close < 0) return null;
-      word = `${word ?? ""}${text.slice(at + 1, close)}`;
+      const inside = text.slice(at + 1, close);
+      // Here a shell takes the long words as they are typed and not what they stand for, and nobody who writes them so wants that.
+      if (close < 0 || inside.includes(HELD)) return null;
+      word = `${word ?? ""}${inside}`;
       at = close;
     } else if (sign === '"') {
       let inside = "";
