@@ -67,6 +67,17 @@ describe("a text that comes in pieces", () => {
     }
   });
 
+  it("has no part of a key when a rarer order is cut in two in the middle of it", async () => {
+    const [first, rest] = [KEY.slice(0, 11), KEY.slice(11)];
+    const link = "\u001b]8;;https://a.example/x\u0007";
+    for (const order of ["\u001b(B", "\u001b[4:3m", "\u001b[?25l", "\u009b31m", link])
+      for (let cut = 1; cut < order.length; cut += 1) {
+        const pieces = [`πριν ${first}${order.slice(0, cut)}`, `${order.slice(cut)}${rest} μετά`];
+        const seen = (await given(...pieces)).join("").replace(STARS, "*");
+        expect(seen, `${JSON.stringify(order)}, cut at ${cut}`).toBe("πριν * μετά");
+      }
+  });
+
   it("keeps its orders where they hide no key", async () => {
     const said = ["ένα \u001b[31mδύο", " τρία\u001b[", "0m τέσσερα\u001b"];
     expect((await given(...said)).join("")).toBe(said.join(""));

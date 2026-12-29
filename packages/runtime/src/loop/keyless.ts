@@ -15,8 +15,9 @@ type Keeper = Pick<RunStore, "withoutKeys">;
 const MOST_AT_ONCE = 500_000;
 const FIRST_HALF = /[\ud800-\udbff]$/;
 /** An order to a terminal whose end has not come yet. */
-// biome-ignore lint/suspicious/noControlCharactersInRegex: the escape sign begins each order
-const OPEN_ORDER = /\u001b(?:\[[\d;?]*)?$/;
+const OPEN_ORDER =
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the escape sign begins each order
+  /(?:\u001b\](?:(?!\u0007|\u001b\\|\u009c)[\s\S]){0,2000}|[\u001b\u009b][[\]()#;?]*(?:\d{1,4}(?:[;:]\d{0,4})*)?)$/;
 
 /** One text that comes in pieces, as the words of an answer do while the model writes them. */
 export class KeylessText {
