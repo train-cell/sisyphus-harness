@@ -98,7 +98,7 @@ def read_pilot(path: Path, name: str) -> Pilot:
 
 
 def read_core(path: Path) -> Pilot:
-    """Suite B, read as its page reads it: its stories, each with the end that it came to."""
+    """Suite B, read as its page reads it: the four repairs, each with the end that it came to."""
     try:
         stored = load_sealed(path, CORE_FORMAT, load_cases().sha256)
     except ExperimentError as error:

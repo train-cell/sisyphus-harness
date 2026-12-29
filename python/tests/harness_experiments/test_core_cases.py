@@ -2,26 +2,21 @@
 
 from __future__ import annotations
 
-import os
-import re
-import shutil
 import subprocess
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from harness_eval.core.objects import FILE, Git
-from harness_eval.core.room import NAMED, File
+from harness_eval.core.objects import Git
+from harness_eval.core.room import NAMED
 from harness_eval.core.tests import language_of
 from harness_eval.gate.critic import LETTERS, Side, question
 from harness_eval.gate.policy import load as load_policy
-from harness_evolve.core.pipeline import MOST_CODE, MOST_LINES, _lines
 from harness_evolve.core.workplace import LEFT_OUT
 from harness_experiments.core.cases import FOLDER, Case, Edit, edited, load_cases
-from harness_experiments.core.checkout import caches, commit
+from harness_experiments.core.checkout import commit
 from harness_experiments.errors import ExperimentError
 from harness_experiments.kernel import ROOT
-from tests.harness_eval.core.core_support import shared_cache
 from tests.harness_eval.gate.gate_kit import facts_for, saving_trial
 
 CASES = load_cases()
@@ -60,7 +55,7 @@ def test_every_mistake_and_every_repair_fits_the_program_of_now(case: Case, tmp_
         assert not place.exists() or text != place.read_text(encoding="utf-8")
         is_other.append(text != (ROOT / path).read_text(encoding="utf-8"))
     # The good repairs give the program back, and each bad one is another program.
-    assert any(is_other) is (case.id in ("b4", "g2-silent"))
+    assert any(is_other) is (case.id == "b4")
     # How many of them there have to be the judge says, when it has seen them run.
     assert "never" in test
 
@@ -69,65 +64,6 @@ def test_every_mistake_and_every_repair_fits_the_program_of_now(case: Case, tmp_
 def test_the_proof_is_a_new_file_where_its_tests_are_started(case: Case) -> None:
     assert case.test and not (ROOT / case.proof).exists()
     assert language_of(case.proof) is not None
-
-
-@pytest.mark.parametrize("name", ["g2", "g2-silent"])
-def test_what_is_left_without_the_language_does_not_know_that_there_was_one(
-    name: str, tmp_path: Path
-) -> None:
-    case = CASES.named(name)
-    broken = with_the_mistake(case, tmp_path)
-    for path in case.paths:
-        text = (broken / path).read_text(encoding="utf-8")
-        assert re.search(r"\bgo\b|\bGo\b|\bGO\b|_go\b|go_", text) is None, path
-    # A change has at most four hundred lines in five files, and so much fits.
-    _, change = case.written(broken)
-    before = {path: (broken / path).read_bytes() for path in case.paths}
-    files = {path: File(text.encode(), FILE) for path, text in change.items()}
-    assert len(files) <= MOST_CODE
-    assert _lines(before, files) <= MOST_LINES
-
-
-@pytest.fixture(scope="module")
-def crates(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """The Rust part of the program of now, as a workspace of its own that cargo can build."""
-    place = tmp_path_factory.mktemp("crates")
-    for name in ("Cargo.toml", "Cargo.lock"):
-        shutil.copy(ROOT / name, place / name)
-    shutil.copytree(ROOT / "crates", place / "crates")
-    (place / ".cache").mkdir()
-    (place / ".cache/cargo").symlink_to(shared_cache() / "cargo")
-    return place
-
-
-@pytest.mark.parametrize("name", ["g2", "g2-silent"])
-def test_the_short_test_of_the_new_language_is_red_without_it_and_passes_with_both_readers(
-    name: str, crates: Path, tmp_path: Path
-) -> None:
-    """The judge asks this too, some hours into a story. A reader that changes later has to change
-    its short test with it, and that is heard here."""
-    case = CASES.named(name)
-    test, change = case.written(with_the_mistake(case, tmp_path))
-    texts = {path: (crates / path).read_text(encoding="utf-8") for path in change}
-    words = ["cargo", "test", "--offline", "--locked", "-p", "harness-codeidx"]
-    words += ["--test", Path(case.proof).stem]
-
-    def asked(files: dict[str, str]) -> tuple[int, str]:
-        for path, text in files.items():
-            (crates / path).write_text(text, encoding="utf-8")
-        env = {**os.environ, **caches(crates)}
-        done = subprocess.run(
-            words, cwd=crates, env=env, capture_output=True, text=True, check=False
-        )
-        return done.returncode, done.stdout + done.stderr
-
-    code, said = asked({**change, case.proof: test})
-    count = test.count("#[test]")
-    assert (code, f"test result: ok. {count} passed; 0 failed" in said) == (0, True), said[-2000:]
-    # Without the reader it builds, and not one of these tests passes.
-    code, said = asked(edited(case.mistake, ROOT))
-    assert code != 0 and f"FAILED. 0 passed; {count} failed" in said, said[-2000:]
-    asked(texts)
 
 
 @pytest.mark.parametrize("case", CASES.cases, ids=lambda case: case.id)

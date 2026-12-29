@@ -247,7 +247,7 @@ It is outdated too when the change has ended, because you have said no to it, ha
 
 ## The final report
 
-`docs/FINAL-REPORT.md` reads the stored run of suite B, `evals/experiments/recorded/core.json`, as it reads the others: B1 to B4 and G2 are shown with the end that each one gave, and a file that somebody has changed, or one without one of its stories, stops the build. `python -m harness_experiments.final build` writes the report, and `check` says whether it agrees with the files.
+`docs/FINAL-REPORT.md` reads the stored run of suite B, `evals/experiments/recorded/core.json`, as it reads the others: B1 to B4 are shown with the end that each one gave, and a file that somebody has changed, or one without one of its four repairs, stops the build. `python -m harness_experiments.final build` writes the report, and `check` says whether it agrees with the files.
 
 ## What does not work yet
 
