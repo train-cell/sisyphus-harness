@@ -1351,7 +1351,10 @@ sisyphus history --json
 - Ctrl-C asks the run to stop, also while a question is open, and the program waits until its commands have ended. In `watch` it only
   stops the watching. A second Ctrl-C ends the program at once. While `--detach` gives a run away, Ctrl-C takes the run back.
 - A message about a failure writes your home folder as `~`, so it can be pasted into a report.
-- A key is never an argument, because other programs can read arguments: `key set` asks for it unseen, or reads it from a pipe.
+- A key is never an argument, because other programs can read arguments: `key set` asks for it unseen, or reads it from a pipe. When a key was typed into a
+  command all the same, the refusal does not repeat it, neither for you nor with `--json`: it says "something that looks like a key". A command about keys
+  (`key`, `models add`, `servers remove`, `mcp signin`, `gateway hook` and their neighbours) repeats no word too many at all, because a short password looks like
+  nothing. Take a new key then: the old one stands in the history of your shell.
 
 <!-- check: help it needs a model and a run that is there -->
 ```bash

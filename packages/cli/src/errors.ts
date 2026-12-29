@@ -1,5 +1,9 @@
 /** Errors of the command line itself. */
 
+/** For whoever may have typed a key into a command. */
+export const KEY_IS_KNOWN =
+  "If a word of this command was a key, take a new one from whoever gave it to you: it stands in the history of your shell now, and other programs can have read it";
+
 /** The request is wrong. The message says what is wrong and, where it helps, what is right. */
 export class UsageError extends Error {
   readonly code: string = "ERR_USAGE";

@@ -64,6 +64,13 @@ function realOrSelf(path: string): string {
   }
 }
 
+/** How a failure is told (`typed-keys.ts`). */
+interface FailureWords {
+  readonly told: (error: unknown) => string;
+  readonly hide: (text: string) => string;
+}
+const AS_IT_IS: FailureWords = { told: messageOf, hide: (text) => text };
+
 export class Output {
   readonly form: Form;
   readonly #stdout: Writable;
@@ -129,17 +136,17 @@ export class Output {
 
   readonly #said = (text: string): string => (this.speaks ? spoken(text) : text);
 
-  /** Why the command failed. A program gets it as its one result. */
-  failure(error: unknown, exit: ExitCode): void {
+  /** Why the command failed. A program gets it as its one result. `words` keeps back what was typed and must not be seen again. */
+  failure(error: unknown, exit: ExitCode, words: FailureWords = AS_IT_IS): void {
     const code = codeOf(error);
-    const message = visible(withoutHome(messageOf(error), this.#home));
+    const message = visible(withoutHome(words.told(error), this.#home));
     if (this.form !== "human" && !this.#hasResult) {
       this.#hasResult = true;
       // What a person reads on the screen beside it, such as each place that a check has found.
       const more = error instanceof Refused ? error.more : undefined;
       const told = { error: { code, message, exit_code: exit, more } };
       const plain = (_: string, value: unknown) =>
-        typeof value === "string" ? withoutHome(value, this.#home) : value;
+        typeof value === "string" ? withoutHome(words.hide(value), this.#home) : value;
       this.#write(`${JSON.stringify(told, plain)}\n`);
     }
     // Whoever has pressed Ctrl-C knows why it ended, and the words can end with a command to type.

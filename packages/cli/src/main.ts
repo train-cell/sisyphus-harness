@@ -60,7 +60,12 @@ export async function main(typed: readonly string[], io: Io): Promise<ExitCode> 
     exit = isStopped ? EXIT.interrupted : exitOfError(error);
     // What a stopped part says of itself helps nobody, unless it is an error with a name.
     const isNamed = !["ERR_INTERNAL", "ABORT_ERR"].includes(codeOf(error));
-    output.failure(isStopped && !isNamed ? new Interrupted("it was stopped") : error, exit);
+    const { withoutTypedKeys } = await import("./typed-keys.ts");
+    output.failure(
+      isStopped && !isNamed ? new Interrupted("it was stopped") : error,
+      exit,
+      withoutTypedKeys(typed, io.cwd),
+    );
     const next = isStopped ? null : nextStepOf(error, io.env);
     if (next !== null) output.note(next);
   }
