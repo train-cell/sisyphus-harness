@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { SimClock } from "@harness/cron";
 import { type VoiceFlag, VoiceFlags, VoiceProgram } from "@harness/gateways";
 import { memoryPortOf } from "@harness/gateways/whatsapp";
-import type { ContractTypes } from "@harness/protocol";
+import { BRAND, type ContractTypes } from "@harness/protocol";
 import { MemoryProgram } from "@harness/runtime";
 import { describe, expect, it } from "vitest";
 import { startWhatsapp, type WhatsAppChannel } from "../../gateways/src/whatsapp/channel.ts";
@@ -880,9 +880,12 @@ const TABLE: readonly Case[] = [
   {
     fn: 6,
     lang: "en",
-    case: "/screenshot is refused in this build",
+    case: "/screenshot is refused until the owner allows it at the computer",
     send: "/screenshot",
-    expect: { words: "screenshot_off" },
+    expect: {
+      words: "screenshot_off",
+      fields: { command: `${BRAND.command} gateway whatsapp allow-screenshots` },
+    },
   },
   {
     fn: 6,

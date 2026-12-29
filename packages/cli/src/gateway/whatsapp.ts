@@ -45,6 +45,7 @@ import type { Io } from "../io.ts";
 import { projectsOfPhone } from "./phone-projects.ts";
 import { phoneTasks } from "./phone-task.ts";
 import { reviewPort } from "./review.ts";
+import { screenOf } from "./screen.ts";
 import { soundOf, speechSettingOf, voiceFlagsOf } from "./voice.ts";
 
 /** Whether a phone is paired on this computer: then the library is used, unless the environment says something else. */
@@ -172,6 +173,7 @@ export async function connectWhatsapp(
     bindings: [],
     projects,
     review: reviewPort(system, appHome),
+    screen: screenOf({ system, appHome, projects, closing: io.interrupted }),
     subscriptions: rules.subscriptions ?? { destinations: [], max_days: 1 },
     timezone: rules.timezone,
     voice,

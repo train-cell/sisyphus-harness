@@ -42,8 +42,8 @@ export { TRAITS } from "./outgoing.ts";
 export {
   computerZone,
   type OwnerRules,
+  ownerFileWith,
   ownerRulesOf,
-  withPhoneProjects,
 } from "./owner-rules.ts";
 export { PagePairing, type PairingShown } from "./page-pairing.ts";
 export {
@@ -70,6 +70,7 @@ export type {
   Ring,
   UndoView,
 } from "./review.ts";
+export type { Picture, ScreenPort } from "./screen.ts";
 export {
   type PairingAsk,
   type PairingNext,

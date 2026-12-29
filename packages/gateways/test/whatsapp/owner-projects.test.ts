@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { memoryCommandOf } from "../../src/whatsapp/commands.ts";
-import { ownerRulesOf, withPhoneProjects } from "../../src/whatsapp/owner-rules.ts";
+import { ownerFileWith, ownerRulesOf } from "../../src/whatsapp/owner-rules.ts";
 
 let home: string;
 beforeEach(() => {
@@ -42,15 +42,29 @@ describe("the projects in the owner's file", () => {
   it("are written beside every other line of the file, and an empty list leaves no line", () => {
     const rest = { owner: "15555550101", timezone: "Europe/Athens" };
     ownerFile({ ...rest, projects: ["/work/shop"] });
-    expect(JSON.parse(withPhoneProjects(home, ["/work/notes"]).text)).toEqual({
+    expect(JSON.parse(ownerFileWith(home, { projects: ["/work/notes"] }).text)).toEqual({
       ...{ ...rest, projects: ["/work/notes"] },
     });
-    expect(JSON.parse(withPhoneProjects(home, []).text)).toEqual(rest);
+    expect(JSON.parse(ownerFileWith(home, { projects: undefined }).text)).toEqual(rest);
   });
 
   it("are not written over a file that is wrong, because its other lines would be lost", () => {
     ownerFile({ owner: "the owner" });
-    expect(() => withPhoneProjects(home, ["/work/shop"])).toThrow(/ERR_OWNER_RULES[\s\S]*owner/);
+    expect(() => ownerFileWith(home, { projects: ["/work/shop"] })).toThrow(
+      /ERR_OWNER_RULES[\s\S]*owner/,
+    );
+  });
+});
+
+describe("the owner's word for pictures in the file", () => {
+  it("is no until it is yes, and nothing else is a yes", () => {
+    expect(ownerRulesOf(home).allowsScreenshots).toBe(false);
+    ownerFile({ allow_screenshots: true });
+    expect(ownerRulesOf(home).allowsScreenshots).toBe(true);
+    for (const allow_screenshots of ["true", 1, null, {}]) {
+      ownerFile({ allow_screenshots });
+      expect(() => ownerRulesOf(home)).toThrow(/ERR_OWNER_RULES[\s\S]*allow_screenshots/);
+    }
   });
 });
 

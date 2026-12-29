@@ -40,7 +40,8 @@ Built in part. Two transports exist: the played one (`mock`), which tests and de
 - **Refusals.** A reply is refused when it quotes another message, comes from another chat, is more than two minutes older than its card (so much the clock of the phone and the one of this computer may differ), has a wrong code, or stands alone as a bare code. After five wrong codes the kernel takes no code from the chat for fifteen minutes, not even the right one; a no needs no code, and at the computer you can answer all the same. A closed question is refused as closed. A yes that the kernel took before the program was killed is told as taken after the next start, once, and the kernel decides nothing a second time. Unknown senders and group messages get no answer.
 - **Owner only.** `approve`, `reject`, `diff` (cards, from the owner's account) and `rollback`, `/away`, `/screenshot` (settings, from the owner's own chat) are for the owner. Another allowed sender hears that this is for the owner.
 - **Away mode.** `/away on` keeps the computer awake for ten hours from your message, `/away off` ends that. The chat names no time: what you chose at the computer, a longer time or other work, stays when the mode is on already. A message that waited while the computer slept does not undo a choice that you made at the computer after you sent it. So an `/away on` from before the mode ended does not bring it back, whether you, its time or the battery ended it: the answer says that it has ended since, and you send it again if you still want it. It is refused below 20 % of battery, and it gives no right to anything ([Away mode](AWAY.md)). The answer says until when, and whether your scheduled jobs can begin: they need the lasting program.
-- **Not connected in this build.** `/screenshot` is refused (screenshots are off, and this build takes none). `/recall` and `/remember` are answered by the memory program when it is connected, and say that it is not connected when it is not. `/voice` sets how answers come (text, audio or both).
+- **Pictures.** `/screenshot` sends one picture of a page of this program, once you have allowed it at the computer ([below](#a-picture-of-what-works-now)).
+- **Memory and voice.** `/recall` and `/remember` are answered by the memory program when it is connected, and say that it is not connected when it is not. `/voice` sets how answers come (text, audio or both).
 
 ### The commands and their names
 
@@ -52,7 +53,7 @@ Each command has an English and a Greek name, and both work, with or without acc
 | `/status` | `/κατάσταση` | the computer: connections, memory, disk and waiting questions |
 | `/models` | `/μοντέλα` | the model profiles that are set up |
 | `/away on\|off` | `/λείπω ναι\|όχι` | keeps the computer awake for ten hours while you are away, or ends that |
-| `/screenshot` | `/οθόνη` | off in this build |
+| `/screenshot` | `/οθόνη` | a picture of this program's own page, when you have allowed it at the computer |
 | `/subscribe <number> <days>` | `/εγγραφή <αριθμός> <μέρες>` | alerts go to a number that the owner has allowed, for some days |
 | `/unsubscribe` | `/ακύρωση` | alerts stop |
 | `/briefing HH:MM\|off` | `/ενημέρωση ΩΩ:ΛΛ\|όχι` | a daily briefing at a time, or off |
@@ -114,6 +115,7 @@ The owner sets the rules of the channel in one file: `$APP_HOME/gateways/whatsap
 | `owner` | the owner's phone number, whose messages are the owner's | `APP_WHATSAPP_OWNER` | a phone number, its digits with the country code; `+30 …`, `0030 …` and `+44 (0)20 …` are read as that number, and a number that begins with 0 is refused, because its country code is missing |
 | `account` | the number of the account that the channel uses | the paired session's own number when a session is paired; then this file; then `APP_WHATSAPP_ACCOUNT` | a phone number |
 | `projects` | the folders of the projects in which your phone may give work. The command below writes them | none: the phone has the project in which the gateway works | at most 50 whole folders, none twice |
+| `allow_screenshots` | whether `/screenshot` may send a picture. The command below writes it | `false` | `true` or `false` |
 
 No other key is accepted: a key that the owner cannot set stops the start, and its name is said.
 
@@ -146,6 +148,24 @@ sisyphus gateway whatsapp status                       # shows them, with their 
 - The name is the last folder of the path. When two are the same, the folder above stands before it: `#work-api` and `#home-api`.
 - The list is read at each message, so nothing has to begin anew. The other lines of the file are read at each start.
 - What you said with `folders allow` is about the tests of a folder. It gives your phone nothing ([source](../../packages/cli/src/gateway/phone-projects.ts)).
+
+### A picture of what works now
+
+`/screenshot` is off until you allow it, at a terminal:
+
+<!-- check: help the first line needs your yes -->
+```bash
+sisyphus gateway whatsapp allow-screenshots   # asks you, and tries at once whether a picture can be drawn
+sisyphus gateway whatsapp deny-screenshots    # takes it back, also for a picture that is being drawn
+```
+
+- **What is in it:** up to three of your tasks with their state, the names of the projects of your phone, the tools that worked and how each ended, the
+  questions that wait, memory and load.
+- **What is hidden:** the goal of a task, its words, commands, files and folders. A grey bar stands in their place. They are left out before the page is
+  made, so they are not under the bar either.
+- **What is never in it:** the screen of your computer, its windows and other programs. No message can ask for that.
+- It goes to your own chat and to no other one. It goes through the servers of WhatsApp, as every message does.
+- It needs the browser of the harness ([BROWSER.md](BROWSER.md)). When that is missing, the first command says how to get it.
 
 ## Second deliveries
 
@@ -234,7 +254,7 @@ The time that the owner has to take a pairing code is `gateway whatsapp setup --
 - **What has a time needs the lasting program** (`daemon start`, [Away mode](AWAY.md)). A reminder and a daily briefing that the owner has kept are jobs of the calendar, and that program starts them at their minute, together with every other job and its alerts. It keeps the channel at work too. With `gateway` alone the chat says "Kept" and `show my reminders` lists it, but **it does not come** before the lasting program runs again: a reminder whose minute was missed then comes once. The morning message with the digest comes from the channel and does not need the calendar.
 - **Reminders** (`reminders.ts`): say `remind me tomorrow at 9 to call …` (or in Greek, `θύμισέ μου αύριο στις 9 να …`) in the owner's own chat. The answer says what was understood and asks for a yes; a yes in the same chat, once, keeps it. A reminder reaches the chat only while the chat is subscribed to the alerts (`/subscribe <number> <days>`). Quiet hours (22:00 to 07:00) hold a reminder unless the owner named that very time. Two times in one sentence and a day that is over are asked about, not guessed.
 - **Morning message:** the alerts that quiet hours held, the digest of the changes that the gate decided alone (Ring 2A), and the daily briefing, if the owner kept one, go into one message. Without a kept briefing it goes at 07:00 in the owner's zone; with one, it goes when the briefing is due. A briefing that does not come (its job is paused or skipped, or nothing runs the calendar) holds nothing back for the day: half an hour after its time, the held alerts and the digest go without it. A change that is in use or taken back by itself needs the owner's automatic promotion, and that needs a sealed checkout (`scripts/seal_ring0.sh`).
-- **Not connected:** screenshots (`/screenshot` is refused: this build takes none).
+- **Pictures** (`screen.ts`; `gateway/screen.ts` and `gateway/screen-page.ts` of the command line): the page is made without anything private, the browser of the harness draws it, and it can reach this one page and nothing else. The bytes are in no outbox, no file and no log. A copy of the same message brings no second picture.
 - **Forwarded messages** are another person's words. The socket layer passes them on marked as forwarded, and the core gives them to the answer as quoted data (`forwarded` in the inbound shape: a change of the core). A forwarded text is never a command, never an answer to a card, and names no project by its tags. **Edited messages** change nothing: the first text counts, and the chat is told to write it again as a new message.
 - **The socket** (`socket.ts`) holds the calls the plugin makes to the WhatsApp library and nothing else, the mapping of a raw message to the core's shape (forwarded, edited, bot, own echo, voice note, mention), and the marks of its own parts (`outgoing.ts`). The library is not installed and not loaded here. Its raw shapes must be checked with the real library before its first use (pending-live). A send that throws is uncertain, and `lookup` decides.
 - **What WhatsApp itself can lose.** The library tells the server that it has a message before the plugin gets it, so a kill in these few milliseconds loses that message, and nothing here can see it. A message that the library cannot open is asked for again by the library alone. And WhatsApp says when its server has a message, not when you have read it: a `yes` that your phone has held back without a connection, and sends when the lines or the question are already with WhatsApp, counts.

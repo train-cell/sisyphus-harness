@@ -54,6 +54,7 @@ import {
   reminderAnswer,
 } from "./reminders.ts";
 import type { ReviewPort } from "./review.ts";
+import { type ScreenPort, screenText } from "./screen.ts";
 import { answerSubscribe, isDestination, type SubscriptionLimits } from "./subscribe.ts";
 import { mimetypeOf, SoundCache, type VoiceWiring } from "./voice.ts";
 import { VoiceBook } from "./voice-book.ts";
@@ -81,6 +82,7 @@ export const OPTIONAL_PORTS = [
   "memory",
   "projects",
   "review",
+  "screen",
   "subscriptions",
   "timezone",
   "voice",
@@ -130,6 +132,8 @@ export interface WhatsAppOptions {
   readonly voice?: VoiceWiring;
   /** The changes that wait for the owner, as the program reads them (plan §13 function 3). Without it the changes are not shown here. */
   readonly review?: ReviewPort;
+  /** The picture of this program's own page for `/screenshot`. Without it, or without the owner's word at the computer, no picture is taken. */
+  readonly screen?: ScreenPort;
   /** The owner's time zone, by name, for reminders. Without it, the zone of this computer. */
   readonly timezone?: string;
   /** The alerts that the owner may subscribe to from the chat (R44). Without them `/subscribe` says that nothing is set up. */
@@ -486,6 +490,14 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
         now_ms: clock.now().getTime(),
         zone: zoneName,
       });
+    if (command.kind === "screenshot")
+      return screenText(
+        {
+          ...{ screen: options.screen, transport, channel: CHANNEL, ownerChat, note },
+          key: replyKey(`p${messageKey(message)}`),
+        },
+        language,
+      );
     if (command.kind !== "recall" && command.kind !== "remember")
       return answerCommand(kernel, language, command);
     // The memory of a chat is the memory of the project that the chat is bound to, of the only project there is, or of the one named in front.

@@ -108,25 +108,37 @@ export class MockTransport implements ChannelTransport {
     audio: Uint8Array,
     mimetype: string,
   ): Promise<DeliveryResult> {
+    const audio_base64 = Buffer.from(audio).toString("base64");
+    return this.#sendBytes("/sound", { key, channel, chat_id: chatId, mimetype, audio_base64 });
+  }
+
+  /** A picture with the words below it. Its bytes are never kept in the ledger, as those of a sound. */
+  async sendPicture(
+    channel: string,
+    chatId: string,
+    key: string,
+    { bytes, mimetype }: { readonly bytes: Uint8Array; readonly mimetype: string },
+    caption: string,
+  ): Promise<DeliveryResult> {
+    const image_base64 = Buffer.from(bytes).toString("base64");
+    const at = { key, channel, chat_id: chatId };
+    return this.#sendBytes("/picture", { ...at, mimetype, caption, image_base64 });
+  }
+
+  async #sendBytes(path: string, body: object): Promise<DeliveryResult> {
     try {
-      const response = await fetch(`${this.#base}/sound`, {
+      const response = await fetch(`${this.#base}${path}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          key,
-          channel,
-          chat_id: chatId,
-          mimetype,
-          audio_base64: Buffer.from(audio).toString("base64"),
-        }),
+        body: JSON.stringify(body),
         signal: AbortSignal.timeout(this.#timeoutMs),
       });
       if (!response.ok) return "uncertain";
-      const body = (await response.json()) as { result?: unknown };
-      if (body.result === "delivered" || body.result === "refused") return body.result;
+      const said = (await response.json()) as { result?: unknown };
+      if (said.result === "delivered" || said.result === "refused") return said.result;
       return "uncertain";
     } catch {
-      // intentionally ignored: a lost connection or a timeout says nothing about the sound itself. It is uncertain.
+      // intentionally ignored: a lost connection or a timeout says nothing about what was sent. It is uncertain.
       return "uncertain";
     }
   }

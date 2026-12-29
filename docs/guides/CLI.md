@@ -53,7 +53,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `gateway unhook NAME` | takes no webhooks of a sender any more |
 | `gateway questions` | messages to you of which nobody knows whether they arrived |
 | `gateway answer ID ANSWER` | says whether such a message arrived, or what to do with it |
-| `gateway whatsapp ACTION` | the WhatsApp channel: `status`, `setup`, `remove`, `allow-approvals` or `deny-approvals` for your account, and `add-project` or `remove-project` with a FOLDER for the projects of your phone ([WHATSAPP.md](WHATSAPP.md)) |
+| `gateway whatsapp ACTION` | the WhatsApp channel: `status`, `setup`, `remove`, `allow-approvals` or `deny-approvals` for your account, `add-project` or `remove-project` with a FOLDER for the projects of your phone, and `allow-screenshots` or `deny-screenshots` for `/screenshot` ([WHATSAPP.md](WHATSAPP.md)) |
 | `review RUN` | what a run may do, what it has changed, and what waits for you |
 | `check-changes [BASE]` | lets a model that has not seen the work read what you have changed, before others do. It changes nothing |
 | `commit-words [BASE]` | proposes the words of a commit from what is staged, or with BASE those of a pull request. It commits nothing |

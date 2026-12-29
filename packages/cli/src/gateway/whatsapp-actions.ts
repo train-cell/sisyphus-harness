@@ -9,6 +9,8 @@ import {
   hasSessionAt,
   installCommandOf,
   libraryFolderOf,
+  type OwnerRules,
+  ownerFileWith,
   ownerRulesOf,
   PAIR_PROGRAM,
   PAIRING_EXIT,
@@ -24,7 +26,6 @@ import {
   WAIT,
   WHATSAPP_FLAG,
   waitSecondsOf,
-  withPhoneProjects,
 } from "@harness/gateways/whatsapp";
 import { BRAND } from "@harness/protocol";
 import { oneLine } from "@harness/tools/text";
@@ -89,6 +90,7 @@ export async function status(invocation: Invocation): Promise<ExitCode> {
     not_installed: `not installed. Its place is ${libraryFolderOf(appHome)}; the owner puts it there by hand, with: ${facts.library_command}`,
   }[facts.library];
   const problem = facts.numbers_problem;
+  const rules = problem === null ? rulesNow(appHome) : null;
   const lines = [
     `channel: ${on ? "on" : "off"} (${BRAND.command} flags set ${WHATSAPP_FLAG.flag_id} on|off)`,
     `numbers: ${numbers ? "given (the owner's file, the paired session or APP_WHATSAPP_OWNER and APP_WHATSAPP_ACCOUNT)" : "not given: write them in the owner's file, or set APP_WHATSAPP_OWNER and APP_WHATSAPP_ACCOUNT"}${problem === null ? "" : `; the owner's file is not right: ${problem}`}`,
@@ -97,13 +99,19 @@ export async function status(invocation: Invocation): Promise<ExitCode> {
     `connected: ${connected ? "yes, the gateway process that has the connection is running" : "no"}`,
     `approvals: ${facts.answers_for_owner ? "the account of the owner may answer them" : "only at the computer"}`,
     `waiting: ${waiting} message${waiting === 1 ? "" : "s"} not sent yet`,
-    ...(problem === null ? projectLines(projectsNow(appHome)) : []),
+    ...(rules === null
+      ? []
+      : [
+          `screenshots: ${rules.allowsScreenshots ? "on, /screenshot sends a picture of this program's own page to your chat" : `off (${BRAND.command} gateway whatsapp allow-screenshots)`}`,
+          ...projectLines(rules.projects),
+        ]),
   ];
   const { answers_for_owner } = facts;
   output.result(
     {
       ...{ on, numbers, library, version, paired, connected, answers_for_owner, waiting },
-      projects: problem === null ? projectsNow(appHome) : null,
+      projects: rules?.projects ?? null,
+      screenshots: rules?.allowsScreenshots ?? null,
     },
     () => lines.map((line) => look.quiet(line)).join("\n"),
   );
@@ -214,14 +222,16 @@ function exitOf(code: number | null): ExitCode {
   return EXIT.failedCheck;
 }
 
-/** The projects that the owner has named for the phone. A file that is not right is said as what the person has to put right. */
-function projectsNow(appHome: string): readonly string[] {
+/** A file of the owner that is not right is said as what the person has to put right. */
+function rulesNow(appHome: string): OwnerRules {
   try {
-    return ownerRulesOf(appHome).projects;
+    return ownerRulesOf(appHome);
   } catch (error) {
     throw new UsageError(messageOf(error));
   }
 }
+
+const projectsNow = (appHome: string): readonly string[] => rulesNow(appHome).projects;
 
 const projectLines = (roots: readonly string[]): string[] =>
   roots.length === 0
@@ -239,7 +249,7 @@ export async function addProject(invocation: Invocation): Promise<ExitCode> {
   if (!before.includes(root)) {
     const next = [...before, root];
     // What the file does not take is said before the question.
-    const { file, text } = withPhoneProjects(kernel.appHome, next);
+    const { file, text } = ownerFileWith(kernel.appHome, { projects: next });
     output.note([...projectLines(next)].join("\n"));
     if (!hasPerson(io))
       throw new PersonNeeded("only you can give your phone a project: do it at a terminal");
@@ -262,9 +272,52 @@ export async function removeProject(invocation: Invocation): Promise<ExitCode> {
       `the phone has not got ${root} by name: ${BRAND.command} gateway whatsapp status`,
     );
   const left = before.filter((one) => one !== root);
-  const { file, text } = withPhoneProjects(kernel.appHome, left);
+  const { file, text } = ownerFileWith(kernel.appHome, {
+    projects: left.length === 0 ? undefined : left,
+  });
   await writePrivate(file, text);
   return told(output, look, kernel.appHome, "the phone has it no more");
+}
+
+/** The owner's word for `/screenshot`. The question says what is in the picture, and whether something here can draw it. */
+export async function allowScreenshots({
+  io,
+  kernel,
+  output,
+  look,
+}: Invocation): Promise<ExitCode> {
+  const { appHome } = kernel;
+  if (!rulesNow(appHome).allowsScreenshots) {
+    const { file, text } = ownerFileWith(appHome, { allow_screenshots: true });
+    if (!hasPerson(io)) throw new PersonNeeded("only you can allow pictures: do it at a terminal");
+    output.note(
+      "/screenshot sends a picture of a page of this program to your own chat: how your tasks stand, the names of the projects of your phone\nand the tools. Goals, words, files and commands are hidden, and the screen of the computer is never looked at.",
+    );
+    const question = "Send such pictures when your phone asks for one? They go through WhatsApp.";
+    if (!(await askYes(io, question, "nothing was changed")))
+      throw new PersonNeeded("nothing was changed");
+    await writePrivate(file, text);
+  }
+  // The browser takes long to load, and no other action needs it.
+  const { tryScreen } = await import("./screen.ts");
+  const problem = await tryScreen({ appHome, closing: io.interrupted });
+  output.result({ allowed: true, problem }, () =>
+    [
+      look.good("✓ /screenshot may send a picture of this program's own page to your chat"),
+      problem === null
+        ? "One was drawn now as a trial, and thrown away."
+        : look.warn(`But none can be drawn yet: ${problem}`),
+      `To take it back: ${BRAND.command} gateway whatsapp deny-screenshots`,
+    ].join("\n"),
+  );
+  return EXIT.success;
+}
+
+export async function denyScreenshots({ kernel, output, look }: Invocation): Promise<ExitCode> {
+  const { file, text } = ownerFileWith(kernel.appHome, { allow_screenshots: undefined });
+  if (rulesNow(kernel.appHome).allowsScreenshots) await writePrivate(file, text);
+  output.result({ allowed: false }, () => look.good("✓ no picture is taken any more"));
+  return EXIT.success;
 }
 
 function told(

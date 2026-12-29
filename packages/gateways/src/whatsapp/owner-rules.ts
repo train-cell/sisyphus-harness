@@ -31,12 +31,22 @@ export interface OwnerRules {
   readonly account: string | undefined;
   /** The folders of the projects in which the phone may give work. Empty: the one in which the gateway works. */
   readonly projects: readonly string[];
+  /** Whether `/screenshot` may send a picture of this program's own page to the owner's chat. False until the owner says it. */
+  readonly allowsScreenshots: boolean;
 }
 
 /** The time zone of this computer: the default of the owner's zone, and the only one that the channel reads without the owner's file. */
 export const computerZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-const KEYS = new Set(["subscriptions", "timezone", "aliases", "owner", "account", "projects"]);
+const KEYS = new Set([
+  "subscriptions",
+  "timezone",
+  "aliases",
+  "owner",
+  "account",
+  "projects",
+  "allow_screenshots",
+]);
 
 /** A key that holds one phone number, or none when it is not written. */
 function numberKeyOf(key: string, value: unknown): string | undefined {
@@ -122,14 +132,19 @@ function textOf(path: string): string {
 /** The owner's rules as the file says them now. Nothing here is cached: the next start reads the file again. */
 export const ownerRulesOf = (appHome: string): OwnerRules => rulesIn(objectOf(appHome));
 
-/** The owner's file as it is to be written with these projects for the phone. Every other line of it stays. One that is not right is refused. */
-export function withPhoneProjects(
+/**
+ * The owner's file as it is to be written with these lines. Every other line of it stays, and one that is `undefined` goes. A file that is not
+ * right, before or after, is refused.
+ */
+export function ownerFileWith(
   appHome: string,
-  projects: readonly string[],
+  lines: {
+    readonly projects?: readonly string[] | undefined;
+    readonly allow_screenshots?: true | undefined;
+  },
 ): { readonly file: string; readonly text: string } {
-  const { projects: _, ...rest } = objectOf(appHome);
-  const next = projects.length === 0 ? rest : { ...rest, projects };
-  rulesIn(next);
+  const next = { ...objectOf(appHome), ...lines };
+  rulesIn(JSON.parse(JSON.stringify(next)) as Record<string, unknown>);
   return { file: inside(appHome, FILE), text: `${JSON.stringify(next, null, 2)}\n` };
 }
 
@@ -150,6 +165,9 @@ function rulesIn(parsed: Record<string, unknown>): OwnerRules {
   const unknown = Object.keys(parsed).find((key) => !KEYS.has(key));
   if (unknown !== undefined) throw refused(`the key ${unknown} is not one that the owner can set`);
   const { subscriptions, timezone, aliases, owner, account, projects } = parsed;
+  const { allow_screenshots = false } = parsed;
+  if (typeof allow_screenshots !== "boolean")
+    throw refused("allow_screenshots must be true or false");
   const zone = timezone ?? computerZone();
   if (typeof zone !== "string") throw refused("timezone must be a name such as Europe/Athens");
   try {
@@ -165,5 +183,6 @@ function rulesIn(parsed: Record<string, unknown>): OwnerRules {
     timezone: zone,
     aliases: aliasesOf(aliases),
     projects: projectsOf(projects),
+    allowsScreenshots: allow_screenshots,
   };
 }

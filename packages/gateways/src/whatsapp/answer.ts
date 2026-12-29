@@ -137,8 +137,6 @@ export async function answerCommand(
       return modelsText(kernel, language);
     case "help":
       return helpText(language);
-    case "screenshot":
-      return say("screenshot_off", language);
     case "unknown_slash":
       return say("unknown_command", language);
     case "recall":
