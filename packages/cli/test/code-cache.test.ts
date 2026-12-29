@@ -63,6 +63,8 @@ describe("the compiled code", () => {
     for (const [words, isKept] of [
       [["daemon", "serve"], false],
       [["gateway"], false],
+      [["web"], false],
+      [["web", "last"], false],
       [["daemon", "status"], true],
       [["gateway", "whatsapp", "status"], true],
     ] as const) {
