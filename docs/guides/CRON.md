@@ -70,6 +70,8 @@ everything. A job that works by itself needs your yes at the computer, because t
 
 A signed webhook brings an event ([GATEWAYS.md](GATEWAYS.md#webhooks)). Such a job has no next moment, so the proposal says "each time it happens"
 and with which command somebody may send it. A name has small Latin letters, digits and `_`. `gateway hooks` says which jobs a sender starts.
+"When monday comes" and "each time it happens" are no events, because nobody sends one with such a name: you are asked for a time. When an event of
+yours has the name of a time, write it in quotation marks: `'when "monday" happens'`.
 
 ## A command without a model
 
