@@ -107,7 +107,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `flags set FLAG VALUE` | switches one, and names the models whose profile holds it back |
 | `mcp signin NAME` | signs you in at an MCP server that wants that, on a page of your browser. Without NAME: where you have signed in ([MCP.md](MCP.md#sign-in-at-a-server)) |
 | `mcp signout NAME` | forgets that sign-in |
-| `servers` | the MCP servers that a run of this project would start, where each one is set up, and why one of a file does not start ([MCP.md](MCP.md)). It starts nothing, shows an address by its origin only, and says of one with `npx` when files of the project decide which program it is |
+| `servers` | the MCP servers that a run of this project would start, where each one is set up, and why one of a file does not start ([MCP.md](MCP.md)). It starts nothing, shows an address by its origin only, and says of one with `npx` when files of the project decide which program it is. `mcp list` is the same |
 | `learn` | says whether learning from your words is on, and what it may write. Below that stand the lessons that wait for your yes, each with its command, and those that are not proposed yet, each with the reason |
 | `learn on` | turns learning on: the two learning flags, and the two switches of the kernel, which count for `evolve` too. A lesson may then change a rule or a skill that is in use, and make a new one. Everything is off at the beginning |
 | `learn off` | switches the two learning flags off and nothing else. What you have said yes to stays, and undo takes it back |
@@ -160,7 +160,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `rollback ARTIFACT` | brings back an earlier version of a skill, a hook or a rule |
 | `undo CHANGE` | takes back a change that the harness has made in itself |
 | `restore --last-good` | brings every part back to the last state that was known to be good |
-| `plugins` | what each plugin was used for in 30 days, what it costs, and which ones nobody needs |
+| `plugins` | what each plugin was used for in 30 days, what it costs, and which ones nobody needs. `plugin list` is the same, as every list has this second name: `models list`, `jobs list`, `cron list` |
 | `plugins review` | counts now, and marks the ones that nobody uses |
 | `plugins archive ID` | puts one away with every byte, after your yes |
 | `plugins restore ID` | brings it back as it was |
