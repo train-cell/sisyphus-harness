@@ -25,7 +25,9 @@ changes nothing.
 The [Arena](ARENA.md) and the [trial of a change](PROMOTION.md) judge tasks in Rust too, so these two need `rustc` in the `PATH` (`brew install rust`).
 Daily work does without it.
 
-`--place` can be any new or empty folder of your own into which nobody else can write. `~/.sisyphus/program` is the one in which the [desktop app](DESKTOP.md) looks for the program. Your data
+`--place` can be any new or empty folder of your own into which nobody else can write. The installer refuses
+one below a folder that everybody can write into, because somebody could put another program in its place there. In `/tmp` nobody can move what is
+yours, so that one counts as safe. `~/.sisyphus/program` is the one in which the [desktop app](DESKTOP.md) looks for the program. Your data
 lies beside it in `~/.sisyphus` (or in `APP_HOME`), and an upgrade or an uninstall leaves it alone unless you say otherwise.
 
 Then name a model on this computer, for example one of Ollama, and give it a first task in a project of yours:
