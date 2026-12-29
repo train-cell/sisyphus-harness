@@ -131,6 +131,11 @@ export type Question = Omit<Approval, "nonce" | "receipt_mac"> & {
   readonly change_id: string | null;
   /** The files of the project that a yes would let it change (D240). Their lines come with `FilesCard`. */
   readonly files?: readonly string[];
+  /**
+   * Questions with one mark came with one answer of the model, and one yes says the same about them (D291). The run goes on when each has an answer.
+   * Null for one that stands alone.
+   */
+  readonly together: string | null;
 };
 
 export interface OpenApprovals {

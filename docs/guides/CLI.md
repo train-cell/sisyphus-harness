@@ -364,8 +364,9 @@ Until then no model of another computer plans, works or reviews, and there is no
 A tool server that is a program on this computer starts only with your yes, and nothing of ours can hold back what that program sends.
 
 **Questions.** At a terminal the run asks you and waits. Without one it never says yes by itself: the action is not done, and the exit
-code is 3 when the task needed it. The run then shows the whole command, once, and its end says what would have helped: a rule in `config/rules.toml` allows
-such a command from now on, and with `--wait-minutes N` a run waits so long for an answer from another terminal. A detached run waits
+code is 3 when the task needed it. The run then shows the whole command, once, and its end says what would have helped, and only that: in the mode `ask`
+`--mode accept-edits`, for a command that a rule can reach a rule in `config/rules.toml`, and always `--wait-minutes N`, with which a run waits so long for an answer
+from another terminal. For a push it names no rule, because none allows one. A detached run waits
 60 minutes when you name no number ([source](../../packages/cli/src/work/go-on.ts)). A yes that you gave while a run was cut off counts when it goes
 on with `resume`, once and for that command. A run that nobody watches and in which ten calls in a row were not allowed, with nothing else in between, ends by
 itself, once the model has heard of a refusal and asks again: its receipt says `calls_refused`, and the exit code is 3 when questions had no answer and 4
