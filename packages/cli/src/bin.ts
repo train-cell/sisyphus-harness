@@ -3,7 +3,7 @@
 import process from "node:process";
 import { keepCode } from "./code-cache.ts";
 
-keepCode(process.env);
+keepCode(process.env, process.argv.slice(2));
 // Only what is loaded from here on comes out of the cache.
 const { main } = await import("./main.ts");
 const { parentOf } = await import("./daemon/wake-message.ts");

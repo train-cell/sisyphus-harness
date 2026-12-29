@@ -13,7 +13,7 @@ import { Switch } from "../../ui/fields.tsx";
 import { useFormat } from "../../ui/format.ts";
 import { Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
-import { Fact, Facts, LinkButton, Notice } from "../../ui/parts.tsx";
+import { CommandLine, Fact, Facts, LinkButton, Notice } from "../../ui/parts.tsx";
 import { exposed } from "../../ui/text.ts";
 import { type AutoPromote, AutoSwitch, answerOf, SwitchSaid } from "../learn/auto-switch.tsx";
 import { FindingLine } from "./finding.tsx";
@@ -214,6 +214,7 @@ function Waits({ projectId }: { projectId: string | null }) {
 
 function Missing() {
   const words = useSettingsWords();
+  const { command } = useSigned();
   const doctor = useRead<SiteDoctor>("/doctor");
   const capabilities = useRead<Capabilities>("/capabilities");
   return (
@@ -241,15 +242,31 @@ function Missing() {
             <p className="text-secondary">{words.overview.missingNone}</p>
           ) : (
             <ul className="space-y-2">
-              {view.unavailable.map((line) => (
-                <li
-                  key={`${line.method} ${line.path}`}
-                  className="rounded-md border border-subtle p-3"
-                >
-                  <p className="font-semibold">{words.overview.unavailable(line.path)}</p>
-                  <p lang="en">{exposed(line.reason)}</p>
-                </li>
-              ))}
+              {/* Several addresses of the server can be missing for one reason, and to a person that is one thing. */}
+              {[...new Set(view.unavailable.map(({ reason }) => reason))].map((reason) => {
+                const isPairing = view.unavailable.some(
+                  (line) => line.reason === reason && line.path.includes("/devices/pair"),
+                );
+                return (
+                  <li key={reason} className="space-y-2 rounded-md border border-subtle p-3">
+                    <p className="font-semibold">
+                      {words.overview.unavailable(
+                        isPairing ? words.overview.pairing : words.overview.other,
+                      )}
+                    </p>
+                    {isPairing ? (
+                      <>
+                        <p>{words.overview.noPairing}</p>
+                        <CommandLine>
+                          {`${command} web --home-lan ADDRESS --cert FILE --key FILE`}
+                        </CommandLine>
+                      </>
+                    ) : (
+                      <p lang="en">{exposed(reason)}</p>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )
         }

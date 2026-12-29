@@ -2,7 +2,7 @@
 import { type Begun, RUN_MODES, type RunMode } from "@harness/bff/wire";
 import { type FormEvent, useId, useRef, useState } from "react";
 import { useChange } from "../../api/change.ts";
-import { LONG_MS } from "../../api/client.ts";
+import { ApiFailed, LONG_MS } from "../../api/client.ts";
 import { useSigned } from "../../api/session.ts";
 import { isInWindow } from "../../api/sign-in-address.ts";
 import { FolderAsk } from "../../run/folder-ask.tsx";
@@ -10,7 +10,7 @@ import { ChoosePicture, PicturesOf, useStudioPictures } from "../../run/pictures
 import { useIncoming } from "../../run/putting.ts";
 import { Outcome } from "../../ui/consequence.tsx";
 import { useDraft } from "../../ui/draft.ts";
-import { Button, Notice } from "../../ui/parts.tsx";
+import { Button, LinkButton, Notice } from "../../ui/parts.tsx";
 import { useWords } from "../../words/index.ts";
 
 interface Task {
@@ -44,6 +44,10 @@ export function Begin({ draft, onBegun, first = "ask", rows = 6 }: BeginProps) {
   });
   const isSending = state.at === "sending";
   const isBusy = isSending || pictures.isMaking;
+  const hasNoModel =
+    state.at === "refused" &&
+    state.error instanceof ApiFailed &&
+    state.error.code === "ERR_NO_MODEL";
 
   const begin = async (event: FormEvent) => {
     event.preventDefault();
@@ -135,7 +139,10 @@ export function Begin({ draft, onBegun, first = "ask", rows = 6 }: BeginProps) {
           <p>{words.start.onceMore}</p>
         </Notice>
       ) : (
-        <Outcome state={state} />
+        <>
+          <Outcome state={state} />
+          {hasNoModel && <LinkButton to="/learn/first">{words.start.search}</LinkButton>}
+        </>
       )}
     </form>
   );

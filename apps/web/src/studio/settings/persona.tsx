@@ -6,6 +6,8 @@
 
 import type { SiteSoul } from "@harness/bff/wire";
 import { useEffect, useState } from "react";
+import GREEK from "../../../../../defaults/persona/SOUL.el.md?raw";
+import ENGLISH from "../../../../../defaults/persona/SOUL.md?raw";
 import { useChange } from "../../api/change.ts";
 import { ApiFailed, change } from "../../api/client.ts";
 import { useRead, useReadAgain } from "../../api/read.ts";
@@ -20,6 +22,9 @@ import { Button, State } from "../../ui/parts.tsx";
 import { exposedInText } from "../../ui/text.ts";
 import { useWords } from "../../words/index.ts";
 import { useSettingsWords } from "./words.ts";
+
+/** A text to begin with. It comes with the program, and it is nobody's persona before the person saves it (D283). */
+const READY = { en: ENGLISH, el: GREEK };
 
 /** The persona as the server gives it: without the stored secrets that stand in it, and it says so. */
 type Soul = SiteSoul & { readonly redacted?: boolean };
@@ -137,6 +142,19 @@ function Editor({ view }: { view: Soul }) {
     <div className="space-y-6">
       {view.redacted === true && <Redacted />}
       {view.text === "" && <p className="text-secondary">{words.persona.none}</p>}
+      {view.text === "" && draft === "" && (
+        <div className="space-y-2">
+          <Button
+            onClick={() => {
+              setSaid("");
+              setDraft(READY[language]);
+            }}
+          >
+            {words.persona.ready}
+          </Button>
+          <p className="text-sm text-muted">{words.persona.readyAbout}</p>
+        </div>
+      )}
       <Part title={words.persona.editTitle}>
         <div className="space-y-2">
           <TextArea

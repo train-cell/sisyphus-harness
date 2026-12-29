@@ -1,0 +1,9 @@
+{
+  "format": "ready_job/1",
+  "name": { "en": "Texts that are not true any more", "el": "Κείμενα που δεν ισχύουν πια" },
+  "when": { "en": "every Monday at 9", "el": "κάθε Δευτέρα στις 9" },
+  "goal": {
+    "en": "Compare the README and the guides of this project with its code. Name each sentence that is not true any more, with its file and line and with the place in the code that shows it, and propose the right sentence. Leave out what you are not sure of. Change nothing.",
+    "el": "Σύγκρινε το README και τους οδηγούς αυτού του έργου με τον κώδικά του. Πες κάθε πρόταση που δεν ισχύει πια, με το αρχείο και τη γραμμή της και με το σημείο του κώδικα που το δείχνει, και πρότεινε τη σωστή. Άφησε έξω όσα δεν είναι σίγουρα. Μην αλλάξεις τίποτα."
+  }
+}

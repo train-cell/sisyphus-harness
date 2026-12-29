@@ -176,6 +176,28 @@ test.describe("the questions on a phone", () => {
     await phone.close();
   });
 
+  test("questions that came together are answered one by one, and each says that the run waits for all", async ({
+    context,
+  }) => {
+    const phone = await open(context, "Patient phone");
+    const first = await ask("run-several", "touch several-1.txt");
+    const second = await lab.question("run-several", "touch several-2.txt");
+    const words = "2 like this wait together. The run goes on when each of them has an answer.";
+    for (const question of [first, second])
+      await expect(cardOf(phone, question)).toContainText(words, IN_TIME);
+    await cardOf(phone, first).getByRole("button", { name: "Open details" }).click();
+    await expect(phone.getByText(words)).toBeVisible();
+    await fitsIn(phone);
+    await phone.getByRole("button", { name: "Approve", exact: true }).click();
+    await phone.getByRole("button", { name: "Yes, approve" }).click();
+    await expect(cardOf(phone, first)).toHaveCount(0, IN_TIME);
+    await expect(cardOf(phone, second)).toBeVisible();
+    await expect(cardOf(phone, second)).not.toContainText("wait together");
+    expect([await isOpen(first), await isOpen(second)]).toEqual([false, true]);
+    await deny(second);
+    await phone.close();
+  });
+
   test("a question that is too long for the phone has no button and says that it is read at the computer", async ({
     context,
   }) => {

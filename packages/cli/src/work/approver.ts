@@ -99,6 +99,8 @@ export class PersonsWord {
   saidNo = false;
   /** So many questions wait for them. */
   waiting = 0;
+  /** What nobody has answered and what would have needed nobody with a rule or another mode. */
+  readonly spared = { command: false, file: false };
 }
 
 export interface RunApproverOptions {
@@ -136,6 +138,24 @@ const NOBODY = "nobody is here who could allow it";
  */
 const FEW = 4;
 const NOBODY_COMES = `${NOBODY}, and nobody comes while this run lasts. Every other way to the same thing needs the same yes. Do what needs no yes, or end now and say what you could not do and why.`;
+
+/**
+ * The command, when a rule can reach it. None reaches what only a person may allow each time, none silences a hook, and a job in the background
+ * needs an approval of its own.
+ */
+function ruled({ request, ring, byHook, background }: Question): string | null {
+  if (ring !== null || byHook === true || background === true || request === null) return null;
+  const command = request.permission === "process_exec" ? request.command : undefined;
+  return command !== undefined && "shell" in command ? (command.shell ?? null) : null;
+}
+
+/** A change of files that is asked about for the sake of the mode alone. */
+const isPlainChange = ({ files, contract, ring, byHook, request }: Question): boolean =>
+  contract.mode === "ask" &&
+  files?.change !== undefined &&
+  ring === null &&
+  byHook !== true &&
+  request !== null;
 
 export class RunApprover implements PersonApprover {
   readonly #options: RunApproverOptions;
@@ -190,7 +210,7 @@ export class RunApprover implements PersonApprover {
         ...(nobody ? { nobody_here: true } : {}),
       },
     });
-    if (!mayAllow(sitting)) return this.#answer(null, undefined, signal);
+    if (!mayAllow(sitting)) return this.#answer(question, null, undefined, signal);
     const { files: told, contract } = question;
     const files =
       told?.change === undefined
@@ -201,7 +221,12 @@ export class RunApprover implements PersonApprover {
       ...(files === null ? [] : [filesText(files, this.#options.look, FIRST_LINES)]),
     ].join("\n");
     const yes = await sitting.ask(text, signal, { question, kept: null, files, others: [] });
-    return this.#answer(yes === true || (yes === false ? false : null), undefined, signal);
+    return this.#answer(
+      question,
+      yes === true || (yes === false ? false : null),
+      undefined,
+      signal,
+    );
   }
 
   async #inKernel(question: Question, signal: AbortSignal): Promise<Answer> {
@@ -217,7 +242,7 @@ export class RunApprover implements PersonApprover {
     }
     // A yes from before is an approval in the kernel, as long as it is still about exactly this. A no and no answer count for this call as they are.
     const early = question.call === undefined ? undefined : this.#early.get(question.call);
-    if (early === false || early === null) return this.#answer(early, undefined, signal);
+    if (early === false || early === null) return this.#answer(question, early, undefined, signal);
     const first = await this.#keep(question);
     const { approval_id, status } = first.asked.approval;
     if (status === "approved") return { yes: true, approvalId: approval_id };
@@ -226,7 +251,7 @@ export class RunApprover implements PersonApprover {
     for (const { question: later, asked } of all.slice(1))
       if (later.call !== undefined)
         this.#early.set(later.call, given.get(asked.approval.approval_id) ?? null);
-    return this.#answer(given.get(approval_id) ?? null, approval_id, signal);
+    return this.#answer(question, given.get(approval_id) ?? null, approval_id, signal);
   }
 
   /** The questions of the calls behind this one that one yes can be for. All of them wait in the kernel at once, each with a code of its own. */
@@ -348,17 +373,14 @@ export class RunApprover implements PersonApprover {
   }
 
   /**
-   * The command, when a rule of the person could answer for it. A rule reaches nothing that only a person may allow each time, and silences no hook. In
-   * the mode `ask` it would change nothing, and a job in the background needs an approval of its own.
+   * The command, when the person can say here that a rule answers for it from now on. In the mode `ask` it would change nothing.
    */
-  #shellOf({ request, contract, ring, byHook, background }: Question): string | null {
+  #shellOf(question: Question): string | null {
     const { always, sitting } = this.#options;
-    const isWork = contract.mode === "accept_edits" || contract.mode === "worktree";
+    const { mode } = question.contract;
+    const isWork = mode === "accept_edits" || mode === "worktree";
     const mayDecide = mayAllow(sitting) && sitting.decide !== undefined;
-    if (always === undefined || !mayDecide || !isWork) return null;
-    if (ring !== null || byHook === true || background === true || request === null) return null;
-    const command = request.permission === "process_exec" ? request.command : undefined;
-    return command !== undefined && "shell" in command ? (command.shell ?? null) : null;
+    return always === undefined || !mayDecide || !isWork ? null : ruled(question);
   }
 
   /**
@@ -419,7 +441,12 @@ export class RunApprover implements PersonApprover {
     return signal.aborted ? new Map() : (await this.#answers.now(ids)).given;
   }
 
-  #answer(yes: boolean | null, approvalId: string | undefined, signal: AbortSignal): Answer {
+  #answer(
+    question: Question,
+    yes: boolean | null,
+    approvalId: string | undefined,
+    signal: AbortSignal,
+  ): Answer {
     signal.throwIfAborted();
     if (yes === true) return approvalId === undefined ? { yes } : { yes, approvalId };
     if (yes === false) {
@@ -427,6 +454,8 @@ export class RunApprover implements PersonApprover {
       return { yes, reason: SAID_NO };
     }
     this.#unanswered += 1;
+    if (ruled(question) !== null) this.#word.spared.command = true;
+    if (isPlainChange(question)) this.#word.spared.file = true;
     // A trial marks it, so that the learner counts the command as chosen (D47). A run of a person gives the plain no.
     const reason = this.#unanswered < FEW ? NOBODY : NOBODY_COMES;
     return this.#options.trial === true

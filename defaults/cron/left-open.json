@@ -1,0 +1,9 @@
+{
+  "format": "ready_job/1",
+  "name": { "en": "What was left open", "el": "Τι έμεινε ανοιχτό" },
+  "when": { "en": "every Friday at 16:00", "el": "κάθε Παρασκευή στις 16:00" },
+  "goal": {
+    "en": "Look in this project for TODO, FIXME and tests that are skipped. Name the ten that matter most, the most important first: the file and the line, what is missing, and what can go wrong until somebody does it. Change nothing.",
+    "el": "Ψάξε σε αυτό το έργο για TODO, FIXME και τεστ που παραλείπονται. Πες τα δέκα που μετράνε περισσότερο, με το πιο σημαντικό πρώτο: το αρχείο και τη γραμμή, τι λείπει, και τι μπορεί να πάει στραβά ώσπου να γίνει. Μην αλλάξεις τίποτα."
+  }
+}

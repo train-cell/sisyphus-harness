@@ -16,7 +16,7 @@ import {
   type ProviderAdapter,
   type RunGrant,
 } from "@harness/runtime";
-import { Interrupted, NotAvailable, UsageError } from "../errors.ts";
+import { Interrupted, NoModel, NotAvailable, UsageError } from "../errors.ts";
 import {
   findModel,
   isLoopback,
@@ -52,7 +52,7 @@ export function chooseModel(file: ModelsFile, wanted: string | undefined): Chose
   // A second name of a model is the model itself: the run keeps the name of the model, not the alias.
   const name = wanted === undefined ? file.default : namedIn(file, wanted);
   if (name === null) {
-    throw new UsageError(
+    throw new NoModel(
       "no model is chosen yet. See which ones answer here with: models find, and choose one with: models use PROVIDER/MODEL",
     );
   }

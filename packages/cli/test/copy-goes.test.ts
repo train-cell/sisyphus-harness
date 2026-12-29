@@ -2,7 +2,7 @@
  * The copy of a task in which nothing was changed goes at the end of the task, with its branch, and the conversation goes on in a new one
  * (plan §8.3, H9). Git, the kernel, the sandbox and the files are the real ones; only the model is played.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { BRAND } from "@harness/protocol";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -241,6 +241,25 @@ describe("a copy at the end of a task", () => {
     writeFileSync(join(other, "node_modules/dep/index.js"), "2\n");
     expect([await leaves(other), existsSync(other)]).toEqual([false, true]);
   });
+
+  it.each(["cache", "node_modules/mine"])(
+    "stays with a folder that the person has moved into it, although every file of it is older: %s",
+    async (name) => {
+      ignoreCache();
+      const theirs = join(dirname(shop.root), "results");
+      mkdirSync(join(theirs, "deep"), { recursive: true });
+      writeFileSync(join(theirs, "deep/of-a-week"), "1\n");
+      const { folder } = await made("eight");
+      mkdirSync(join(folder, "node_modules/.cache"), { recursive: true });
+      await noteReady(folder);
+      renameSync(theirs, join(folder, name));
+      const [isGone, isThere] = [
+        await leaves(folder),
+        existsSync(join(folder, name, "deep/of-a-week")),
+      ];
+      expect([isGone, isThere]).toEqual([false, true]);
+    },
+  );
 
   it.each(["--assume-unchanged", "--skip-worktree"])(
     "stays with a file that git was told not to look at: %s",

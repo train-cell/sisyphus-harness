@@ -51,18 +51,20 @@ Each command has an English and a Greek name, and both work, with or without acc
 |---|---|---|
 | `/help` | `/βοήθεια` | this list |
 | `/status` | `/κατάσταση` | the computer: connections, memory, disk and waiting questions |
-| `/models` | `/μοντέλα` | the model profiles that are set up, and how fast each model was at its last call in the last 24 hours. A model that nobody called in that time is not in that line, and an answer in one piece has no speed |
+| `/models` | `/μοντέλα` | the model profiles that are set up, and how fast each one was at its last call |
 | `/away on\|off` | `/λείπω ναι\|όχι` | keeps the computer awake for ten hours while you are away, or ends that |
 | `/screenshot` | `/οθόνη` | a picture of this program's own page, when you have allowed it at the computer |
 | `/subscribe <number> <days>` | `/εγγραφή <αριθμός> <μέρες>` | alerts go to a number that the owner has allowed, for some days |
 | `/unsubscribe` | `/ακύρωση` | alerts stop |
 | `/briefing HH:MM\|off` | `/ενημέρωση ΩΩ:ΛΛ\|όχι` | a daily briefing at a time, or off |
 
+The speeds of `/models` are those of the last 24 hours ([source](../../packages/gateways/src/whatsapp/words.ts)). A model that nobody called in that time is not in that line, and an answer in one piece has no speed.
+
 ## What the kernel decides
 
 Approvals are decided only by the kernel. This layer passes the full answer on (approval id, decision, revision, short code, surface `whatsapp`) and never says yes by itself. A short code alone is never an answer.
 
-The owner's yes from WhatsApp goes to the kernel over the connection of a **paired device**. The WhatsApp account of the owner is a device that acts for the owner. The owner pairs it at this computer with `gateway whatsapp allow-approvals` and takes it back with `gateway whatsapp deny-approvals`. The same device answers the changes of the harness. Without the pairing, a card says to answer at the computer, with the command, and nothing is approved from WhatsApp. The channel keeps the device's token in its own folder (`device.json`, mode 0600, [source](../../packages/gateways/src/whatsapp/device.ts)), and a file with other rights is not used. It opens a connection of that device only to pass an answer on, and never uses the connection of the owner. Taking the device back ends its token at once, also when its file has open rights, is damaged or is gone.
+The owner's yes from WhatsApp goes to the kernel over the connection of a **paired device**. The WhatsApp account of the owner is a device that acts for the owner. The owner pairs it at this computer with `gateway whatsapp allow-approvals` and takes it back with `gateway whatsapp deny-approvals`. The same device answers the changes of the harness. Without the pairing, a card says to answer at the computer, with the command, and nothing is approved from WhatsApp. The card of something that leaves this computer, for example a `git push`, says the same with the pairing too: the kernel takes that answer from no device. The channel keeps the device's token in its own folder (`device.json`, mode 0600, [source](../../packages/gateways/src/whatsapp/device.ts)), and a file with other rights is not used. It opens a connection of that device only to pass an answer on, and never uses the connection of the owner. Taking the device back ends its token at once, also when its file has open rights, is damaged or is gone.
 
 ## What the phone can do with a change of the harness
 

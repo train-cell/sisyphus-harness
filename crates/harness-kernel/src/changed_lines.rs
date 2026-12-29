@@ -82,11 +82,8 @@ impl<'a> Text<'a> {
     /// One line for a person, and whether they see only a part of it. What nobody would see is written as its number, but for a tab.
     fn line(&self, at: usize, is_windows: bool, other: &Self) -> (String, bool) {
         let line = String::from_utf8_lossy(self.shown[at]);
-        let line = line.strip_suffix('\n').unwrap_or(&line);
-        let line = line
-            .strip_suffix('\r')
-            .filter(|_| is_windows)
-            .unwrap_or(line);
+        let whole = line.strip_suffix("\r\n").filter(|_| is_windows);
+        let line = whole.or_else(|| line.strip_suffix('\n')).unwrap_or(&line);
         let length = line.chars().count();
         let begin: String = line.chars().take(LONGEST_LINE).collect();
         let parts: Vec<String> = begin.split('\t').map(visible).collect();
@@ -315,6 +312,8 @@ mod tests {
         );
         assert_eq!(drawn("", "#!/bin/sh\r\n"), ["+- 1 #!/bin/sh\\u{d}"]);
         assert_eq!(drawn("a", "a\r\n"), ["-1 - a", "+- 1 a\\u{d}"]);
+        // Half of such an end is no end: without its number these two lines would look the same.
+        assert_eq!(drawn("a\r\n", "a\r"), ["-1 - a", "+- 1 a\\u{d}"]);
     }
 
     #[test]

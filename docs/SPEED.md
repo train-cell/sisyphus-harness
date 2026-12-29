@@ -40,7 +40,8 @@ three things made it faster. An empty program of Node takes 38 ms.
 - The clients of the providers are loaded with the first request to a model. They have 350 files.
 - The compiled code is kept between two starts in `$APP_HOME/cache/code` (`packages/cli/src/code-cache.ts`), in a home that has begun and
   that nobody else can write to. `NODE_DISABLE_COMPILE_CACHE=1` switches it off. The first start after an update fills it again: that is
-  the 419 ms above.
+  the 419 ms above. `daemon serve` and `gateway`, which work until somebody ends them, keep none: Node.js writes it when a program ends,
+  and on a busy disk that has taken 45 seconds after a SIGTERM.
 
 `--help` alone, which shows all commands, still loads all of them: 385 ms without the cache and 235 ms with it.
 
