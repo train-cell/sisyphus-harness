@@ -653,7 +653,12 @@ export const useSettingsWords = wordsOf(
       nothingAsked: "Nothing",
       onlyByName: "Only when you name it",
       used: "Use",
-      notMeasured: "Not measured yet",
+      notCounted: "Not counted",
+      neverUsed: "Never used",
+      lastUsed: (at: string, times: number) =>
+        `Last ${at}, ${times === 1 ? "once" : `${times} times`} in all`,
+      countsAbout:
+        "Whether a skill is used is not counted now, because the harness does not look at tasks that have ended. To count from now on:",
       sources: {
         installed: "Installed by you",
         "built-in": "Built in",
@@ -1792,7 +1797,12 @@ export const useSettingsWords = wordsOf(
       nothingAsked: "Τίποτα",
       onlyByName: "Μόνο όταν τη λες με το όνομά της",
       used: "Πόσο χρησιμοποιείται",
-      notMeasured: "Δεν έχει μετρηθεί ακόμη",
+      notCounted: "Δεν μετριέται",
+      neverUsed: "Καμία φορά",
+      lastUsed: (at, times) =>
+        `Τελευταία ${at}, ${times === 1 ? "μία φορά" : `${times} φορές`} συνολικά`,
+      countsAbout:
+        "Η χρήση των δεξιοτήτων δεν μετριέται τώρα, γιατί το harness δεν κοιτάζει τις εργασίες που τελείωσαν. Για να μετριέται από εδώ και πέρα:",
       sources: {
         installed: "Την έβαλες εσύ",
         "built-in": "Ήρθε με το harness",

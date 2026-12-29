@@ -509,6 +509,9 @@ export interface SiteSkill {
   readonly asks_for: readonly string[];
   readonly state: "new" | "active" | "stale" | "archived" | string;
   readonly is_pinned: boolean;
+  /** Tasks that got its text. Null when nobody can know. */
+  readonly uses: number | null;
+  readonly last_used_utc: string | null;
 }
 
 /** The skills of the person: the part of the prompt about them, each skill, the ones put away, and the folders that are no skill. */
@@ -522,6 +525,8 @@ export interface SiteSkills {
     readonly counted_with: string;
   };
   readonly skills: readonly SiteSkill[];
+  /** Whether the use of the skills is counted now. */
+  readonly counts_use: boolean;
   /** The IDs of the skills that are put away: a person can bring them back. */
   readonly away: readonly string[];
   readonly problems: readonly {
