@@ -58,6 +58,16 @@ export type {
   MonthResult,
   Spent,
 } from "./table/accounts.ts";
+export {
+  type AskedFile,
+  type AskedFiles,
+  askedFiles,
+  type ChangedLines,
+  type FileEdit,
+  type FilesChange,
+  type FileToChange,
+  type UntoldLines,
+} from "./table/file-change.ts";
 export type { EntryNode, EntryRecord, OutboxRecord } from "./table/ledger.ts";
 export type {
   Evaluated,

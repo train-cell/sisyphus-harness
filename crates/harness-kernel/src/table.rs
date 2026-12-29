@@ -405,6 +405,11 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("ApprovalDecision"))
         .answers(Answer::Shape("ApprovalAnswer"))
         .repeats(Repeat::CommandId),
+    // Added to Appendix B (D225): a tool changes files outside of the sandbox, so it uses the yes to them here, right before it writes.
+    row("trust.approval_use", SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("ApprovalUse"))
+        .answers(Answer::Shape("ApprovalUsed"))
+        .repeats(Repeat::CommandId),
     row("trust.device_pair", OWNER_SYSTEM, Global, true, Registered)
         .takes(Params::Shape("DevicePairing"))
         .answers(Answer::Shape("DevicePaired"))
@@ -1283,6 +1288,7 @@ pub const SHAPES: &[Shape] = &[
             ("request", "ActionRequest"),
             ("wall_ms", "?integer"),
             ("background", "?boolean"),
+            ("change", "?FilesChange"),
             ("life_ms", "?integer"),
             ("device_id", "?string"),
         ],
@@ -1294,6 +1300,21 @@ pub const SHAPES: &[Shape] = &[
             ("short_code", "string"),
             ("owner_devices", "[string]"),
         ],
+    },
+    Shape {
+        name: "ApprovalUse",
+        fields: &[
+            ("command_id", "?string"),
+            ("run_id", "string"),
+            ("lease_epoch", "integer"),
+            ("request", "ActionRequest"),
+            ("change", "?FilesChange"),
+            ("approval_id", "string"),
+        ],
+    },
+    Shape {
+        name: "ApprovalUsed",
+        fields: &[("approval_id", "string")],
     },
     Shape {
         name: "ApprovedNote",
@@ -2299,6 +2320,23 @@ pub const SHAPES: &[Shape] = &[
             ("drifted", "boolean"),
             ("detail", "string|null"),
         ],
+    },
+    Shape {
+        name: "FileEdit",
+        fields: &[("at", "integer"), ("gone", "integer"), ("text", "string")],
+    },
+    Shape {
+        name: "FileToChange",
+        fields: &[
+            ("before_sha256", "string|null"),
+            ("after_sha256", "string"),
+            ("edit", "?FileEdit"),
+            ("why", "?string"),
+        ],
+    },
+    Shape {
+        name: "FilesChange",
+        fields: &[("tool", "string"), ("files", "[FileToChange]")],
     },
     Shape {
         name: "EarlierText",

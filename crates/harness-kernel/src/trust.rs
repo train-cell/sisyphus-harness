@@ -154,6 +154,7 @@ impl ApprovalStore for InLedger {
         let lease_epoch = effect.value["lease_epoch"].as_i64().ok_or_else(|| {
             TrustError::new(Code::Internal, "the use of an approval names no lease")
         })?;
+        let is_done = effect.value["is_done"] == true;
         let effect = NewEffect {
             kind: effect.kind.clone(),
             target: to.record.target.clone(),
@@ -166,6 +167,9 @@ impl ApprovalStore for InLedger {
             lease_epoch,
             effect: &effect,
         };
+        if is_done {
+            return sealed_approvals::swap_done(&self.0, &from, &to, &used).map_err(kept);
+        }
         sealed_approvals::swap(&self.0, &from, &to, Some(&used)).map_err(kept)
     }
 

@@ -745,6 +745,35 @@ terminal has a short code from a message, or nothing but "the thing I did yester
 
 A caller that says that it works for one project gets the runs of that project from `run.list`, and is refused for another one. `trust.approval_list` gives it the questions of that project.
 
+## Questions about files (D225)
+
+`edit`, `write` and the other tools that work with files run in the program that works on the run, not in the sandbox, and the kernel only judged
+them. So the question about a file could be answered in one place, the terminal of that program, and a run without a terminal could change nothing in
+the mode `ask`. Now it waits in the kernel, like the one about a command.
+
+| Method | What it does |
+|---|---|
+| `trust.approval_create` with a request of the right `fs_write` or `fs_read` | Asks a person. For `fs_write` the request comes with `change`: the tool, and for each path of the request, in the same order, the SHA-256 of before (`null` for a new file) and of after, and one edit (`at`, `gone`, `text`: so many bytes go from there on, and this text comes). `fs_read` has no `change`: it is bound to its paths, and what is read is what the file says then |
+| `trust.approval_use` | Uses the yes, right before the tool acts. The caller names the same request and the same digests, without the edits. `ERR_APPROVAL_DRIFT` says that one of them is another one, or that a file on the disk is not the one of before |
+
+- **The kernel looks itself.** It reads each file through the guard, compares the digest of before, applies the edit and compares the digest of after
+  (`ERR_CONTRACT_RULE` when the lines do not lead there). Nobody can show one change and get a yes for another one.
+- **What the person reads.** The kernel writes the first line (`Change in "PROJECT" with edit: "a.md" (+2 -1)`), and it makes the lines: three equal ones
+  around each change, with their numbers. Every stored secret is covered with `*`, sign by sign, and what nobody would see is written as its number. The
+  lines are content of the store, and `payload.file_change` has their digest (`lines`), the tool, and for each file the path, both digests, how many
+  lines come and go, and `missing`. Whoever decides reads them with `store.get_blob`, so every surface has the same ones. They are kept as long as
+  the approval.
+- **The limit.** One question shows 2,000 lines and 256 KiB, and 2,000 characters of one line. `missing` says how many lines had no room, and
+  `partial` how many of the shown ones are not whole, because they are longer or a stored secret is covered in them. The first line says both. A change that is too large for one message, or a file that usually holds keys, comes without its edit and with a word why
+  (`too_large`, `private`): then the digests are bound as always, and the question says that its lines are not shown. At most 100 files and 64 MiB.
+- **One yes.** It is for this run, this mode, these rules, this commit and these contents, and it works once. An unused yes to exactly the same is the
+  answer to the same question, for a program that goes on after another one was killed. A question that is open is asked once.
+- **Who answers.** The owner, and a device that acts for the owner, as for a command. No review does.
+- **The effect.** The use writes one effect, `approved_files`, which is done with it. Each file that is written has an effect of its own, as before, and
+  only these are looked after when a program dies in the middle.
+- **What this does not hold.** The kernel does not write the file, so a yes is no wall against the program of the run itself: that program is a part of
+  the harness and asks. It compares the digest of before once more when it puts the new file in its place.
+
 ## The yes of the automatic review
 
 Plan §6.2 lets a separate model answer some of the questions that the rules leave open, and Appendix B knows only the answer of a person. M2.4 adds
@@ -878,8 +907,8 @@ servers is as it was before there was a review.
   A script that a review has allowed can write over it. Where the text of the command names it, a person is asked.
 - In a folder of results that git leaves out (`dist`, `build`, `coverage` …, also `src/build` when the list says so) every file counts as made again. It
   can be written over and deleted without a person, also one that somebody has put there by hand, and also when the text of the command names it.
-- The no of a person to a change of a file lives in the program, because the kernel asks nobody about these. It counts for the whole task, but a
-  program that goes on after this one was killed does not know it. The no to a command is in the kernel and stays.
+- The no of a person to a question that is neither about a command nor about files (a target in the network, a browser) lives in the program. It counts
+  for the whole task, but a program that goes on after this one was killed does not know it. The no to a command and to files is in the kernel and stays.
 - A result that git leaves out can be started later (`dist`, `__pycache__`, the folders for results in `node_modules`), and a command that a review has allowed can write there.
   A command that starts such a file is judged by what is in it then.
 - On Linux nothing can be bound over a name that is not there. So a new `node_modules` can be made there, and a link that git does not have is a
