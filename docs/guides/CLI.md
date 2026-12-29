@@ -216,7 +216,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `config set KEY VALUE` | changes a switch or the model of the next runs, as `flags set` and `models use` do. For any other setting it says in which file it stands and writes nothing |
 | `config export FILE` | your settings, instructions, skills, commands and notes as one file. See [To another computer](#to-another-computer) |
 | `config import FILE` | brings in what `config export` has written on another computer, after you have seen it |
-| `doctor` | checks the setup and changes nothing |
+| `doctor` | checks the setup and changes nothing. It also says when the app folder cannot be made, when an older kernel still works for your home, and when your `config/code.json` does not count |
 | `report [RUN]` | one file for a report of a problem: the versions, the system, what `doctor` says, the codes of the last errors and the shape of a run, without a word of yours and without a name of a file or a model. You see all of it first. It is written below `reports/` of the app folder, or to `--to FILE`, and sent nowhere |
 | `demo` | the offline demo. With `--studio`: six tasks and a page, for [a trial with a person](TRIAL.md) |
 | `changelog` | the newest part of the changelog that comes with this program, and nothing older. `--json` gives its title and its text. `/changelog` in the interface shows the same |

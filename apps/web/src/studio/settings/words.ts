@@ -739,6 +739,7 @@ export const useSettingsWords = wordsOf(
         measured: "Room for work",
         switches: "Learning",
         own_parts: "Its own parts",
+        code: "Language servers",
         servers: "Tool servers",
         network: "Network",
         tokens: "Count of tokens",
@@ -1904,6 +1905,7 @@ export const useSettingsWords = wordsOf(
         measured: "Τι αντέχει ο υπολογιστής",
         switches: "Μάθηση",
         own_parts: "Τα δικά του κομμάτια",
+        code: "Διακομιστές γλώσσας",
         servers: "Διακομιστές εργαλείων",
         network: "Δίκτυο",
         tokens: "Μέτρηση των tokens",
@@ -1990,6 +1992,9 @@ export const useSettingsWords = wordsOf(
         "own_parts.in_order": "Είναι σε τάξη.",
         "own_parts.trouble": "Κάποιο κομμάτι έχει πρόβλημα.",
         "own_parts.trouble.next": "Δες τις αλλαγές με αυτές τις εντολές.",
+        "code.wrong":
+          "Το config/code.json δεν μετράει, οπότε κανένας διακομιστής γλώσσας δεν κοιτά τις αλλαγές.",
+        "code.wrong.next": "Διόρθωσε αυτό το αρχείο στον φάκελο της εφαρμογής, ή βγάλ' το.",
         "servers.npx":
           "Το npx κοιτά πρώτα μέσα στο έργο, άρα αρχεία ενός έργου μπορούν να ορίσουν ποιο πρόγραμμα ξεκινά.",
         "servers.npx.next":

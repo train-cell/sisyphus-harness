@@ -113,6 +113,7 @@ import {
 import { askedByPerson, JOB_SURFACE } from "./begin.ts";
 import { browserOf } from "./browser.ts";
 import { CommandChecks } from "./checks.ts";
+import { codeFileProblem, codeFileWords } from "./code-file.ts";
 import { GitCommits } from "./commit.ts";
 import { companyFetch } from "./company-fetch.ts";
 import { keptBefore, runContext } from "./context.ts";
@@ -313,6 +314,9 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const system = opened.add(await KernelClient.connect({ appHome, as: "system" }), close);
   const { language } = options.asking.look;
   await rulesMustCount(system, { appHome, run_id: run.run_id, language });
+  // Once for a task: each agent below it has the same file.
+  const codeProblem = run.parent_run_id === undefined ? await codeFileProblem(appHome) : null;
+  if (codeProblem !== null) note(codeFileWords[language ?? "en"](codeProblem));
   const counter = new KernelCounter(system, model.info.id);
   // Read once, when the run starts: every request of the run carries the same persona, and a change counts from the next run.
   const { persona, style = null } = options;

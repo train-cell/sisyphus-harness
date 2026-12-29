@@ -1,8 +1,17 @@
 /**
- * What `doctor` did not see (plan §7.7, H12): an app folder that cannot be made, an older kernel that still works for the home. The kernel, the files and their rights are real. The model is played.
+ * What `doctor` did not see (plan §7.7, H12): an app folder that cannot be made, an older kernel that still works for the home, and a file of the
+ * language servers that does not count. The kernel, the files and their rights are real. The model is played.
  */
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, statSync, utimesSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { KernelError } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -23,6 +32,7 @@ interface Check {
 }
 const checkOf = (said: { json: () => unknown }, id: string): Check | undefined =>
   (said.json() as { checks: Check[] }).checks.find((one) => one.id === id);
+const inOne = (all: string) => all.replace(/\s+/g, " ");
 afterEach(async () => {
   removeFolders();
   await closeReplays();
@@ -95,5 +105,34 @@ describe("over a home that is in use", () => {
       /^the answer is another one\. An older kernel may still work for this home/u,
     );
     expect(messageOf(error("ERR_NOT_FOUND"))).toBe("the answer is another one");
+  });
+
+  it("a file of the language servers that does not count is told by doctor and once by a run", async () => {
+    await shop.scene([says(text("Ναι.")), says(text("Ναι."))]);
+    const file = join(shop.at.home, "config", "code.json");
+    const right = { trusted: ["/x"], servers: [{ language: "python", argv: ["pylsp"] }] };
+    expect(checkOf(await doctor(), "code")).toBeUndefined();
+    for (const [content, why] of [
+      ['{"trusted": [', "it is no JSON"],
+      ["{}", '"trusted" is a list of folders'],
+      [JSON.stringify({ ...right, server: [] }), 'a word that nobody knows: "server"'],
+      [
+        JSON.stringify({ ...right, servers: [{ language: "python", argv: "pylsp" }] }),
+        '"argv" of server 1 is a list of the words of its command',
+      ],
+    ] as const) {
+      writeFileSync(file, content, { mode: 0o600 });
+      const found = checkOf(await doctor(), "code");
+      expect(found, content).toMatchObject({ key: "code.wrong", state: "limited" });
+      expect(found?.says).toContain(why);
+    }
+    const said = await shop.cli(["run", "Πες ναι"]);
+    expect(said.exit, said.err).toBe(0);
+    expect(inOne(said.err).match(/config\/code\.json does not count/gu)).toHaveLength(1);
+    writeFileSync(file, JSON.stringify(right), { mode: 0o600 });
+    expect(checkOf(await doctor(), "code")).toBeUndefined();
+    const quiet = await shop.cli(["run", "Πες ναι"]);
+    expect(quiet.err).not.toContain("code.json");
+    rmSync(file);
   });
 });

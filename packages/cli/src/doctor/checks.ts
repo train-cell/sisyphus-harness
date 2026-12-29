@@ -18,6 +18,7 @@ import { findModel, keysOf, type ModelsFile, readModels } from "../models/settin
 import { tokensOf } from "../models/tokens.ts";
 import { folderShown } from "../output.ts";
 import { count } from "../show/look.ts";
+import { CODE_FILE, codeFileProblem } from "../work/code-file.ts";
 import { NETWORK_FILE, proxyVariables, readCompany } from "../work/company.ts";
 import { hiddenPrograms, readSandbox } from "../work/sandbox-file.ts";
 import { measuredText, NOT_MEASURED } from "./measured.ts";
@@ -342,6 +343,20 @@ const CHECKS: readonly Check[] = [
         `${about}: ${detail} (${code})${more}`,
         `${BRAND.command} history --changes names the changes, and ${BRAND.command} evolve show CHANGE says how one stands`,
       );
+    },
+  },
+  {
+    id: "code",
+    name: "Language servers",
+    look: async ({ kernel }) => {
+      const why = await codeFileProblem(kernel.appHome);
+      return why === null
+        ? null
+        : limited(
+            "code.wrong",
+            `${CODE_FILE} does not count: ${why}. No language server looks at changes`,
+            "correct that file in the app folder, or take it away",
+          );
     },
   },
   { id: "servers", name: "Tool servers", look: serversAnswer },
