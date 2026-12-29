@@ -24,6 +24,7 @@ import { reviewedBy } from "../review/desk.ts";
 import { goalFor } from "../review/goal.ts";
 import { usesBelow } from "../runs.ts";
 import { readAim } from "../work/aim.ts";
+import { digestsOf } from "../work/anew.ts";
 import { RunApprover } from "../work/approver.ts";
 import { Opened, type WorkOptions, type WorkResult, withoutServers } from "../work/assemble.ts";
 import type { Job } from "../work/begin.ts";
@@ -230,7 +231,8 @@ function setupOf(
     ...(effort === undefined ? {} : { effort }),
     ...(setOnce === undefined ? {} : { set_once: setOnce }),
     ...{ instructions: setup.instructions.map(({ path }) => path) },
-    ...{ own_instructions: own.instructions.length, skills: [], tools: [], on_the_shelf: [] },
+    ...{ own_instructions: own.instructions.length, instructions_sha256: digestsOf(own, setup) },
+    ...{ skills: [], tools: [], on_the_shelf: [] },
     ...(allOff === undefined ? {} : { all_off: allOff }),
     ...(staysHome === undefined ? {} : { stays_home: staysHome }),
     ...withoutServers(servers),

@@ -17,12 +17,14 @@ import {
 import { oneLine } from "@harness/tools/text";
 import { textOf } from "../arguments.ts";
 import { askYes } from "../ask.ts";
+import { codeOf } from "../cause.ts";
 import type { Command, Invocation } from "../command.ts";
 import {
   historyRows,
   historyText,
   listText,
   NAME_LETTERS,
+  pausedText,
   pickJob,
   proposalText,
 } from "../cron/render.ts";
@@ -120,7 +122,12 @@ export const cronRun: Command = {
     const words = cronWordsOf(languageOf(io.env));
     const service = await serviceOf(kernel);
     const job_id = await jobIdOf(service, given.places, "run", words);
-    const job = await service.runNow(job_id);
+    const job = await service.runNow(job_id).catch(async (error: unknown) => {
+      if (codeOf(error) !== "ERR_INVALID_TRANSITION") throw error;
+      const line = (await service.list()).find((one) => one.job_id === job_id);
+      const why = line === undefined ? null : pausedText(line, words);
+      throw why === null ? error : new UsageError(why);
+    });
     const running = await isHeld(await kernel.system(), HOME_LOCK);
     output.result(job, () =>
       running ? words.asked(job.name) : `${words.asked(job.name)}\n${words.waitsForDaemon}`,

@@ -1,5 +1,9 @@
 /** Errors of the command line itself. */
 
+/** For whoever may have typed a key into a command. */
+export const KEY_IS_KNOWN =
+  "If a word of this command was a key, take a new one from whoever gave it to you: it stands in the history of your shell now, and other programs can have read it";
+
 /** The request is wrong. The message says what is wrong and, where it helps, what is right. */
 export class UsageError extends Error {
   readonly code: string = "ERR_USAGE";
@@ -40,6 +44,25 @@ export class Refused extends Error {
   constructor(code: string, message: string) {
     super(message);
     this.code = code;
+  }
+}
+
+/**
+ * A refusal of `plugin`, with what the command knows of it. Before every failure was an `error`, these commands gave `refused` with the code and such
+ * facts at the top of their value. A program can have read that, so both stand there.
+ */
+export class PluginRefused extends Error {
+  readonly code: string;
+  readonly facts: object;
+  /** 1: a check failed. 2: the request is not valid. */
+  readonly exit: 1 | 2;
+
+  /** Some words begin with the code, and every failure ends with it. */
+  constructor(code: string, message: string, facts: object = {}, exit: 1 | 2 = 2) {
+    super(message.startsWith(`${code}: `) ? message.slice(code.length + 2) : message);
+    this.code = code;
+    this.facts = facts;
+    this.exit = exit;
   }
 }
 

@@ -98,6 +98,7 @@ import { turnTold } from "../team/home-line.ts";
 import { Rooms } from "../team/room-for.ts";
 import { type Added, addedBy, skillLine } from "./adds.ts";
 import { type Aim, aimWords, readAim } from "./aim.ts";
+import { digestsOf } from "./anew.ts";
 import { type AnswerSchema, formOf, schemaWords } from "./answer-schema.ts";
 import { mayAllow, RunApprover, type RunApproverOptions } from "./approver.ts";
 import { askerOf } from "./asker.ts";
@@ -894,6 +895,7 @@ function setupOf(
     ...(reviewer === undefined ? {} : { reviewer }),
     instructions: setup.instructions.map(({ path }) => path),
     own_instructions: own.instructions.length,
+    instructions_sha256: digestsOf(own, setup),
     skills: setup.skills.filter(({ isOnlyByName }) => !isOnlyByName).map(({ name }) => name),
     tools: tools.tools.map(({ name }) => name),
     on_the_shelf: tools.shelf.deferred().map(({ name }) => name),

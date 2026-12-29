@@ -384,7 +384,9 @@ limit and no promise.
 Dollars, tokens and minutes of a person stand side by side. They are never added and never converted, and what nobody knows is
 "unknown" and not zero. Correctness and safety go first and need no payback. Everything else has to save more in 30 days ([source](../../crates/harness-ledger/src/evolution/economics.rs)) than the
 trial, the review and the upkeep cost. A whole trial has about 2,200 attempts, and all of them are set aside before the first one. What
-nobody has tried after 14 days (`max_days`, [the default](../../crates/harness-guards/src/limits.rs)) makes room for the next change, and may be proposed again. None of the cases that the engine finds
+nobody has tried after 14 days (`max_days`, [the default](../../crates/harness-guards/src/limits.rs)) makes room for the next change, and may be proposed again. At the end of a trial the rest of what was set aside is free again. Only when
+nobody went on with a trial for more than 30 days ([source](../../crates/harness-ledger/src/retention.rs)), nobody can give the rest back, and all of it stays in the books of the day on which it was set aside.
+The limits of the day and of the month do not count it any more. `evolve costs` does, as spent, and new trials can pause because of it until you say `evolve go-on`. None of the cases that the engine finds
 today is one of safety, so that lane is empty for now.
 
 A proposal that cannot be read any more, because its row is damaged, is named by the kernel with its state. The others go on, and

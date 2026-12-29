@@ -1,6 +1,6 @@
 /** The published exit codes (plan H12). Scripts depend on them, so a number never gets another meaning. */
 import { KernelError } from "@harness/protocol";
-import { UsageError } from "./errors.ts";
+import { PluginRefused, UsageError } from "./errors.ts";
 import { isUndone } from "./undone.ts";
 
 export const EXIT = {
@@ -100,6 +100,7 @@ const CODES: readonly (readonly [RegExp, ExitCode])[] = [
 /** Every other error means that a part of the program is missing or broken: no outcome was reached, and nothing was denied. */
 export function exitOfError(error: unknown): ExitCode {
   if (error instanceof UsageError) return EXIT.invalidRequest;
+  if (error instanceof PluginRefused) return error.exit;
   if (error instanceof KernelError && error.outcome === "unknown_outcome") return EXIT.reconcile;
   const { code } = (error ?? {}) as { code?: unknown };
   if (typeof code !== "string") return EXIT.failedCheck;
