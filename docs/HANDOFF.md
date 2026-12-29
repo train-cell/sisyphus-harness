@@ -45,29 +45,29 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M4.7 | Economics | §10.5, H10 | done | ffa9eb5eff01 |
 | M4.8 | Pilot | §11.5, §11.6 | done | 49b87985768a |
 | M5.1 | Plugin SDK | §12, H3 | done | 0648f9cf369d |
-| M5.2 | Gap detector | §10.7, H3 | building | - |
-| M5.3 | Core code pipeline | §10.8, H10 | not started | - |
+| M5.2 | Gap detector | §10.7, H3 | done | cbcf2a26984f |
+| M5.3 | Core code pipeline | §10.8, H10 | done | 99032c09368c |
 | M5.4 | Homeostasis | §10.7 | done | 37278436f255 |
-| M5.5 | Overlay and upstream flow | §10.8, §16.2 | not started | - |
+| M5.5 | Overlay and upstream flow | §10.8, §16.2 | done | dd6142e8226d |
 | M5.6 | Tokenizer growth | §11.5, H6 | done | 45de3905b20e |
 | M6.1 | Cron | §13, H9 | done | d4bd1e310ca4 |
 | M6.2 | Channel interface | §13, C, H9 | done | 791927698d74 |
 | M6.3 | Voice | §13, H9 | done | dbdac319c799 |
 | M6.4 | WhatsApp plugin | §13 | done | 086379ed400c |
-| M6.5 | Away mode | §13 | building | - |
+| M6.5 | Away mode | §13 | done | 1e315f0d9bce |
 | M7.1 | Full local API and replayable stream | C | done | 02f73ed643f5 |
 | M7.2 | Studio shell | §14, D, H13 | done | 2cc71774d707 |
 | M7.3 | History, time travel and traces | §14, §15, H13 | done | ee63e6d491d3 |
-| M7.4 | Learn page and evolution lab | §14, H13 | not started | - |
+| M7.4 | Learn page and evolution lab | §14, H13 | done | 57962505d713 |
 | M7.5 | Memory, skills, cron, models, channels and settings pages | §14 | done | d4e042a5efac |
-| M7.6 | Mobile `/m` | H13 | not started | - |
+| M7.6 | Mobile `/m` | H13 | done | 937e15db90c5 |
 | M7.7 | Desktop app | §14, H13 | done | f1cfe06ee331 |
-| M8.1 | Installers | §16.6 | not started | - |
+| M8.1 | Installers | §16.6 | done | ea30ac1b4918 |
 | M8.2 | Extra organs | H9 | done | 8fb433aeb076 |
-| M8.3 | Documentation | §16 | building | - |
+| M8.3 | Documentation | §16 | done | 986a01adb406 |
 | M8.4 | Final Arena report | §11 | done | 1675142d94e0 |
 | M8.5 | Windows | B | done | 19bfe102b99a |
-| M8.6 | Plugin hub | §12, §16.5 | not started | - |
+| M8.6 | Plugin hub | §12, §16.5 | done | 5acdf82e9307 |
 <!-- table:end -->
 
 ## How to continue
@@ -107,55 +107,28 @@ Agents start no other agents.
 
 ## Work in progress
 
-State of 2026-12-27, after the landing of M6.4 and M5.6. 52 of 61 chunks are on main. Build gates M0 to M4 have passed
+State of 2026-12-30, after the landing of the last nine chunks. All 61 chunks are on main. Build gates M0 to M4 have passed
 (tags `m0-build` to `m4-build`). Decision D27: a reviewed chunk may land before one that its card names, when it holds nothing of it.
-Decision D54: finished chunks land as one batch, all or none. The last full check was green, on 45de3905b: 19,225 tests. The last
-run of the whole check without a network was on e7b0306c1, on 2026-12-26, with 15,814 tests. Four tests in two files that wait for a program to end were red on the busy computer and green in the second look alone (D53). Why such a program took more than half a minute is not known yet. README and CHANGELOG have changed since then, and they count as checked
-files, so `scripts/trace.py` says "the last full check ran on other code" until the next landing.
+Decision D54: finished chunks land as one batch, all or none. The last full check was green, on ea30ac1b4918: 27,104 tests. The last
+run of the tests without a network (all but those of the browser) was on e7b0306c17de: 15,814 tests. README and CHANGELOG have changed since then, and they
+count as checked files, so `scripts/trace.py` says "the last full check ran on other code" until the next landing.
 
-The next steps, in short: the rest of M5, M6, M7 and M8, the final audit, rounds of improvement, a
-check in a fresh clone, one large verification of everything against the plan and beside four other harnesses, and `docs/MORNING-REPORT.md`.
+The next steps, in short: the build gates M5 to M8, the final audit, a
+check in a fresh clone, one large verification beside other harnesses, and `docs/MORNING-REPORT.md`.
 
-A commit whose title begins with `wip:` holds work whose tests were not seen green. The branches of this table on this computer are the ones that count; GitHub has an older copy of sixteen of them, from 2026-12-27.
+| Branch | What | State |
+|---|---|---|
+| `build/gates` | the pages of the gates M5 to M8, the rounds of improvement (`docs/IMPROVEMENTS.md`), what the final audit repaired, and a job for the clock that the harness proposes when the same task comes again and again | joined, lands next |
+| `build/g2-critic` | scenario G2: a reader for a language that the harness did not know, with a critic of its own | played whole and stored; lands with the gates |
 
-| Branch | Commit | What | State |
-|---|---|---|---|
-| `build/G1` | 7a4405780 | scenario G1 as one whole run, the last row of M5.2 (`wip`) | at work. The code and the tests of M5.2 are on main, and both of its reviews are done |
-| `build/M5.3-judge` | 9f63fe195 | the harness changes its own program: its judge (D69) | the second review is at its end and measures the judge on real old commits; then a third reader |
-| `build/new-structure` | b9b2ac8ee | scenario G2: a reader for a language that the harness did not know | its stories run once more with a repair for long names of files; then the second review |
-| `build/M5.5-export` | dc8241c6b | overlay of a person, updates, export (D63) | reviewed and joined with the batch of today; it lands after M5.3 |
-| `build/night-improves` | fd2e92a46 | the last row of M6.5: at night the engine proposes and proves changes (`wip`) | at work. Everything else of M6.5 is on main: the program that stays on, jobs with a time, away mode |
-| `build/M7.4-pages` | 6b25fe473 | the pages about what the harness has learned | the last reader is at work |
-| `build/M7.6` | bac475ca7 | the page for a phone (`wip`) | its reviewer ends it; then one more reader |
-| `build/otlp` | 45361acd4 | the optional forwarding of spans to a collector (D72) | both reviews said yes; joined with the batch of today, and its tests run once more before it lands |
-| `build/monitor`, `build/requests-now` | 2bfee0a2c, begun | loaded models, speed and queue in the Studio (`wip`), and the method of the kernel that counts the requests | half built |
-| `build/extras-1` | e7c076c20 | small things that other harnesses have: `bench lower`, `@` files, a sign at the end, own keys (`wip`) | the first is done, the others are written and were never run |
-| `build/M8.1` | 1a5baa67b | release, install, upgrade and going back | reviewed and repaired; 12 of its 44 rows wait for other parts |
-| `build/M8.3` | bc00278c0 | the guides, in English and Greek | written; needs its review and the rows that wait for M8.1 |
+Known, and good to know before the next work:
 
-Not begun: M8.6.
-
-The whole plan was read against the work on 2026-12-25. These demands had been forgotten or belonged to nobody, and each has a place now:
-
-- Scenario A3, the renderer check, is built on `build/A3` and reviewed. Scenario G2, a new structure such as a language grammar, is
-  built on `build/new-structure`. Gate M5 needs both.
-- `docs/guides/RING0-REVIEW.md`, which the owner reads before sealing Ring 0, was written on 2026-12-25. Read it again when Ring 0 changes
-  little any more. What it found missing in `policy/ring0.toml` and in the git hook is repaired since gate M1 (D65). "Local" in the
-  switch for automatic promotion still means only "has the token of the owner".
-- §15: the support bundle is there since M7.3. The optional forwarding of spans to a collector is built on `build/otlp` (D72). The lasting program clears old frames and spans at
-  the end of each night (M6.5).
-- §16.4 and H8: a kit for a new provider; Gemini and OpenRouter are named by the plan and have never been tried, not even with recorded answers.
-- Found by reading the guides against the code: no command
-  uses the voice or calls the curator (jobs with a time have `cron` and `daemon` since M6.5); `doctor --json` shows the path of the app folder, and
-  `.github/ISSUE_TEMPLATE/problem.yml` says that it shows none; `GOVERNANCE.md` is in `CODEOWNERS` and not in `policy/ring0.toml`;
-  `schemas/README.md` speaks of generated types as if they were still to come.
-- The further checks of H14 have no rows for M1, M2 and M5 to M8. `scripts/gate.py` does not ask for them, `scripts/trace.py --all` does.
-
-- `/away on|off` in WhatsApp and on the phone page: §13 wants it there too, and only the terminal, the Studio and the desktop app have it.
-  The chat says that it comes later. It has an order of its own.
-
-That Ctrl-Z really gives the terminal to a shell was tested only in memory (M1.9). The real screen recorder was never started, it needs the
-permission of the owner (M3.5).
+- The final audit is at work; what it found and what is open will stand in `docs/FINAL-AUDIT.md`.
+- `docs/guides/RING0-REVIEW.md` is for the owner, before Ring 0 is sealed. Read it again when Ring 0 changes little any more. "Local" in the switch for automatic
+  promotion still means only "has the token of the owner".
+- No provider on the internet was ever asked. Gemini and OpenRouter are named by the plan and were tried with played answers at most.
+- That Ctrl-Z really gives the terminal to a shell was tested only in memory (M1.9). The real screen recorder was never started, it needs the
+  permission of the owner (M3.5).
 
 ## Waits for the owner
 

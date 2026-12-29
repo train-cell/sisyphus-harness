@@ -88,13 +88,10 @@ and the seal still fits.
 ### Why not yet
 
 The plan puts the seal after the live gate of M4: experiment E6 with a real model, and one accepted improvement on unseen tasks. That has not
-happened, and the protected parts still change. State of 2026-12-27, from `docs/HANDOFF.md` and `docs/DECISIONS.md`:
+happened, and the protected parts still change. State of 2026-12-30, from `docs/HANDOFF.md` and `docs/DECISIONS.md`:
 
-- 52 of 61 parts of the plan are on main. Of the build gates M0 to M4 have passed.
-- **8 open branches change Ring 0,** and landing any of them breaks a seal. The number is how many files of Ring 0 differ from main on
-  2026-12-27, and `*` means that `policy/ring0.toml` is one of them:
-  `build/M5.3-judge` 97\*, `build/M5.5-export` 76, `build/M7.4-pages` 88\*, `build/M7.6` 1, `build/otlp` 25,
-  `build/M8.1` 7, `build/M8.3` 5, `build/new-structure` 95\*. Many of them hold the same commits.
+- All 61 parts of the plan are on main. Of the build gates M0 to M4 have passed.
+- **Two open branches change Ring 0,** `build/gates` and `build/g2-critic`, and landing either of them breaks a seal.
 - One step in the judge waits for your yes: judged code that never ends can outlive an examiner that is stopped from outside
   (`python/harness_eval/graders/processes.py`, `python/harness_eval/ability/__main__.py`).
 - The second look at Ring 0 (`build/own-tools-look`) found faults and repaired them in four commits. A second reviewer read these on 2026-12-25,
@@ -119,7 +116,7 @@ scripts/trace.py                        # no finished part without evidence
 cargo build --locked --release -p harness-kernel
 ```
 
-The last full check on main was green on commit `ec2641c8`, and since then only papers have changed. Run it again on the exact commit that you
+The last full check on main was green on commit `ea30ac1b4`, and since then only papers have changed. Run it again on the exact commit that you
 seal. `scripts/env.sh` also sets `HARNESS_KERNEL_BIN` to the debug kernel, so use the harness itself in another shell, without that name.
 
 **Which files are covered.** These two commands only read. Their real output of today, shortened:
