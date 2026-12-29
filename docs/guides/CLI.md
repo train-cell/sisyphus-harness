@@ -1011,7 +1011,8 @@ A model reads only so much at once. `/context` shows for this conversation how m
 what the tools have answered, what is kept for the next answer, and what is free. The sizes of the prompt and of the conversation were counted
 for the newest request; the shares inside the conversation are about right. It also says how many tokens of the newest request the provider read from its cache. When it read less than the request before, it names that request and what the record knows of the change in front of it, as `costs --run` does; when the provider did not say, it says so.
 
-The harness shortens a conversation by itself when it is nearly full. `/compact` does it before the next request, however full it is: a summary
+The harness shortens a conversation by itself when it is full: the next request would leave no room for its answer. With the switch
+`context.compaction` it does so earlier. `/compact` does it before the next request, however full it is: a summary
 takes the place of the oldest messages, and the task, its limits and your decisions stay word for word. Of what you wrote before, the summary
 has the newest messages, each with its first 400 letters ([`summary.ts`](../../packages/context/src/compaction/summary.ts)). It holds for the task that works or comes next: the record keeps every message, and
 the task after that begins with all of them again. The page has the same button.
@@ -1499,6 +1500,8 @@ have chosen, so that both can be compared later.
 
 A request that the provider says is too large (HTTP 413, or a 400 about the context window) is sent once more, with every tool result
 cut to its first 1,024 characters ([`shorter.ts`](../../packages/runtime/src/loop/shorter.ts)); the cut says so. A second refusal ends the run with the reason `request_too_large`.
+The same happens before a request leaves when the conversation leaves less than 256 tokens for the answer
+([source](../../packages/runtime/src/providers/adapter.ts)): such a request is never sent.
 
 When a provider ends a run, the program shows the words of the provider with the number of its answer, and below the result what helps now: a
 shorter conversation, another model, the key, or only some time. The words are kept in the record as the event `refused`, cleaned of
@@ -1758,7 +1761,7 @@ off  orchestration.external …
 | `browser.enabled` | gives the model the tool `browser`: it opens a web page, reads it and takes a picture of it. You are asked about each host, so only a run at which you sit has it ([BROWSER.md](BROWSER.md)) |
 | `tools.web` | gives the model the tool `web`: it reads a web page as text without a browser, and searches with the service that you have written down. You are asked about each host, so only a run at which you sit has it ([WEB.md](WEB.md)) |
 | `context.background_compaction` | writes the summary beside the conversation, so that you do not wait for it. You can type meanwhile |
-| `context.compaction` | makes room when the window of the model fills up. Without it a full window ends the run |
+| `context.compaction` | makes room early, at the part of the window that the profile of the model names. Without it the conversation is shortened only when the window is full. When nothing in it can be made shorter, the run ends before the request and says so |
 | `context.evidence_lines` | shows the lines of a long output that matter, instead of its beginning and its end |
 | `context.follow_up_rules` | asks, or changes the project, when a message says so |
 | `context.model_summary` | is meant to let a model write the summary of a compaction. The program has no such writer yet, so the rules write it also when this is on |
