@@ -8,7 +8,7 @@ use desktop_core::child::{Ending, Launch};
 use desktop_core::language::Language;
 use desktop_core::link;
 use desktop_core::pages::{PAGE, SCHEME};
-use desktop_core::program::{ENV_NAME, Sources, path_for_child, resolve};
+use desktop_core::program::{ENV_NAME, HOMEBREW, Sources, path_for_child, resolve};
 use desktop_core::refusal::{self, Reason};
 use desktop_core::settings::{self, Settings, work_folder};
 use desktop_core::tray::{Act, State, asks_first, lines, question};
@@ -258,6 +258,7 @@ pub fn launch(app_home: &Path, project: Option<PathBuf>) -> Result<Launch, Reaso
         env: std::env::var_os(ENV_NAME),
         bundle_json,
         app_home: Some(app_home.to_path_buf()),
+        homebrew: HOMEBREW.map(PathBuf::from).to_vec(),
     })
     .map_err(|error| refusal::of_program(&error))?;
     let folder = work_folder(project.as_deref(), std::env::home_dir());
