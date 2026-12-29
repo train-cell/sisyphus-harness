@@ -373,6 +373,15 @@ describe("the voice of the owner, from the gateway command", () => {
           },
         )
         .toBe(true);
+      // Switched off at the computer while the gateway works: the next note is not heard any more.
+      const off = await shop.cli(["flags", "set", VOICE_FLAGS.hear.flag_id, "off"]);
+      expect(off.exit, off.err).toBe(0);
+      voice.push(voiceFrom("note-2"));
+      await expect
+        .poll(() => voice.arrived().some(({ text }) => text.includes(say("voice_off", "en"))), {
+          timeout: 60_000,
+        })
+        .toBe(true);
       await gateway.stop();
     } finally {
       await voice.close();

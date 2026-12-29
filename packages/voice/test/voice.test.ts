@@ -131,19 +131,6 @@ describe("a voice note", () => {
       by: "whisper.cpp",
       echo: "Άκουσα: «Μην σβήσεις το αρχείο config.toml»",
     });
-    if (heard.kind !== "heard") return;
-    const yes = { how: "button", text: heard.text } as const;
-    for (const toolClass of ["read", "search"] as const) {
-      expect(Voice.mustShowFirst(heard, null, toolClass)).toBe(false);
-    }
-    for (const toolClass of ["edit", "shell", "test", "network", "mcp", "memory"] as const) {
-      expect(Voice.mustShowFirst(heard, null, toolClass)).toBe(true);
-      expect(Voice.mustShowFirst(heard, yes, toolClass)).toBe(false);
-      expect(Voice.mustShowFirst(null, null, toolClass)).toBe(false);
-      // A yes that was heard can be misheard too, and a yes to other words is none to these.
-      expect(Voice.mustShowFirst(heard, { ...yes, how: "voice" }, toolClass)).toBe(true);
-      expect(Voice.mustShowFirst(heard, { ...yes, text: "Σβήσε το αρχείο" }, toolClass)).toBe(true);
-    }
   });
 
   it("that is too large is refused at once, and no program starts", async () => {

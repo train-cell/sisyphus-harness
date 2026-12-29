@@ -20,6 +20,8 @@ const WHY: Readonly<Record<string, string>> = {
   ERR_VOICE_OPEN:
     "this computer cannot keep a speech program away from the network, so none started",
   ERR_VOICE_MODEL: "the speech model is not the one that config/voice.json names, so none was used",
+  ERR_VOICE_SETTINGS:
+    "the file config/voice.json of the app is not right, so no program was asked (docs/guides/VOICE.md)",
   ERR_VOICE_KEPT: "the sound could not be removed: it is still in plugins/voice/tmp of the app",
 };
 const FAILED = "the speech recognition failed";

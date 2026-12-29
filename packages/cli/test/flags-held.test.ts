@@ -102,6 +102,49 @@ describe("a switch that a profile holds back", () => {
     await set(SCRIPTS, "off", "--model", "first");
   });
 
+  it("takes a model by the name that every other command takes, and says when no model has the name", async () => {
+    await twoModels("second");
+    // A line of its own stays, so this is a switch that no other test here looks at.
+    const id = "tools.note";
+    const lines = async () => {
+      const { flags } = (await shop.cli(["flags", id, "--json"])).json() as {
+        flags: { models: Record<string, unknown> }[];
+      };
+      return flags[0]?.models;
+    };
+    const whole = await set(id, "on", "--model", "here/first");
+    expect(whole.out).toContain(`✓ ${id} is on for first, from the next run on`);
+    expect(whole.err).toBe("");
+    expect(await lines()).toEqual({ first: true });
+    await set(id, "off", "--model", "first");
+    expect(await lines()).toEqual({ first: false });
+    // A model can come later, so the line is kept; but nobody takes it for one that works.
+    const unknown = await set(id, "on", "--model", "MODEL");
+    expect(unknown.exit).toBe(0);
+    expect(unknown.err).toContain('no model that is set up has the name "MODEL"');
+    expect(unknown.err).toContain("here/first, here/second");
+    await set(id, "off", "--model", "MODEL");
+  });
+
+  it("says that a line counts at every provider that has a model of this name", async () => {
+    const limits = { context_window: 128_000, max_output_tokens: 4_096 };
+    const at = (id: string, ...names: string[]) => ({
+      ...{ id, dialect: "openai", base_url: "http://127.0.0.1:9/v1" },
+      models: names.map((name) => ({ id: name, ...limits })),
+    });
+    shop.models({
+      default: "near/same",
+      providers: [at("near", "same", "other"), at("far", "same")],
+    });
+    const both = await set("tools.note", "on", "--model", "near/same");
+    expect(both.exit, flat(both)).toBe(0);
+    expect(both.out).toContain("It counts for each of them: near/same, far/same");
+    const alone = await set("tools.note", "on", "--model", "near/other");
+    expect(alone.out).toContain("is on for other, from the next run on");
+    expect(alone.out).not.toContain("It counts for each of them");
+    for (const name of ["same", "other"]) await set("tools.note", "off", "--model", name);
+  });
+
   it("names a model that keeps a line of its own, for every switch", async () => {
     await twoModels("second");
     await set(SCRIPTS, "off", "--model", "second");

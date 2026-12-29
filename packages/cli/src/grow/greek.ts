@@ -320,7 +320,7 @@ export const FLAGS_EL: Readonly<Record<string, Greek>> = {
   "tools.note": ["σημείωση", "κρατά σημειώσεις για το έργο"],
   "tools.past": ["", "ψάχνει σε παλιότερες συνομιλίες για το έργο"],
   "tools.recall": ["", "ψάχνει στις σημειώσεις του έργου"],
-  "trust.auto_review": ["", "ένα άλλο μοντέλο απαντά για συνηθισμένες εντολές στο sandbox"],
+  "trust.auto_review": ["", "ένα μοντέλο απαντά για συνηθισμένες εντολές στο sandbox"],
   "acp.enabled": ["", "αφήνει έναν editor να δουλεύει με το πρόγραμμα"],
   "backend.docker": [
     "",

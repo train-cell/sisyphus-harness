@@ -465,7 +465,7 @@ A folder whose tests ask anyway (`make test`, `pytest`) gets no such question, a
 `folders` lists what you have said, and `folders allow`, `folders refuse` and `folders withdraw` say it, change it or take it back. The [page](STUDIO.md) of this computer shows the same
 list and takes the yes or the no, too. The answers stand in `config/folders.json`, which only you can write; a file that is damaged or that others can change counts as no answer.
 
-**A model that answers for you.** With this switch another model answers the simple questions of the modes `accept-edits` and `worktree`:
+**A model that answers for you.** With this switch a model answers the simple questions of the modes `accept-edits` and `worktree`, another one than that of the task when you name one:
 
 <!-- check: run -->
 ```bash
@@ -475,7 +475,8 @@ sisyphus flags set trust.auto_review on
 It reads the command, the scripts that the command starts, and your goal, and nothing that a file or a tool says to it. For an agent of a
 team, and after another model has taken the task over, it still reads your own words as the goal, and not what an agent made of them. It says
 yes, no, or leaves the question to you, and you read each answer with its reason. A no stays one for the same command with the same files.
-A task that was there to change something and changed nothing after such a no is not done, and its exit code is 3: no person has said no to it.
+A task that was there to change something and changed nothing after such a no is not done, and its exit code is 3
+([source](../../packages/cli/src/exit.ts)): no person has said no to it.
 `review` shows them later. The rules decide first, and most of what
 the model could answer is ordinary work: tests, linters, formatters, builds of `package.json`, a new file or folder.
 
@@ -1893,7 +1894,7 @@ before your yes: a password that is an ordinary word looks like one. A file that
 
 ## Flags
 
-Everything that a run can do without is off until you switch it on. `sisyphus flags set FLAG on --model ID` does it for one model only.
+Everything that a run can do without is off until you switch it on. `sisyphus flags set FLAG on --model MODEL` does it for one model only: `PROVIDER/MODEL`, a second name of yours, or the name that its provider gives it. A name that none of your models has is kept, with a warning. When several providers have a model of this name, it counts for each of them, and the answer names them.
 `sisyphus flags` says next to each one how often it changed something in your tasks of the last 30 days ([source](../../crates/harness-ledger/src/flags.rs)). One that stays without a
 number is a candidate for going away.
 
@@ -1977,7 +1978,7 @@ off  orchestration.external …
 | `tools.ask` | lets the model ask you one question with choices in the middle of its work, at most three times in a run. You answer at the terminal, or with a message from the page or the phone, by the number of a choice or in your own words. It is offered only when you sit at the terminal or the run waits for you (`--wait-minutes`, `--detach`), and never to a job of the calendar or to a run that WhatsApp or the local API has begun, where nobody would see it. What you have written before it comes is read first, and then it is not asked. Without an answer the run goes on and says what it has assumed. An answer is words and never a permission |
 | `tools.schedule` | lets the model propose a reminder or a job for later. You see what it does, its next moments and its rights, and only your yes (`approve CODE`) puts it into the calendar |
 | `tools.helper` | lets the model ask another agent one question about the project. The helper reads and changes nothing, two can work at once, and each may use at most a quarter of what the run has left. The model can wait for the answer or go on beside it: then it hears the answer between two of its calls, up to four helpers are at work or in line, and the run ends only when it has heard them. At a limit it does not wait, and they stop with it |
-| `trust.auto_review` | another model answers simple questions about commands in your place. Only for all models at once |
+| `trust.auto_review` | a model answers simple questions about commands in your place. Only for all models at once |
 
 <!-- check: run -->
 ```bash

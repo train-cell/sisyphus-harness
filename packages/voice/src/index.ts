@@ -8,5 +8,4 @@ export {
   type Spoken,
   Voice,
   type VoiceOptions,
-  type Yes,
 } from "./voice.ts";

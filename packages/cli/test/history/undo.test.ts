@@ -44,7 +44,9 @@ describe("undo", () => {
     // Nobody can be asked: the change is shown, and stays.
     const alone = await shop.cli(["undo", "lesson-two"]);
     expect(alone.exit).toBe(3);
-    expect(alone.err).toContain("Taken back: Κρατά και τον κλάδο");
+    // Before the yes nothing says that it is done.
+    expect(alone.err).toContain("To be taken back: Κρατά και τον κλάδο");
+    expect(alone.err).not.toMatch(/^Taken back|✓/mu);
     expect(alone.err).toContain("--yes");
     const no = await shop.cli(["undo", "lesson-two"], answers(["Take this back?", "n"]));
     expect(no.exit).toBe(3);
@@ -53,6 +55,7 @@ describe("undo", () => {
 
     const yes = await shop.cli(["undo", "last"], inGreek(answers(["Να αναιρεθεί;", "ναι"])));
     expect(yes.exit, yes.err).toBe(0);
+    expect(`${yes.out}${yes.err}`).toContain("Θα αναιρεθεί: Κρατά και τον κλάδο");
     expect(yes.out).toContain("✓ αναιρέθηκε: Κρατά και τον κλάδο");
     expect(yes.out).toContain("Από την επόμενη απάντηση δεν δουλεύει κανείς με αυτήν.\n");
     expect(await statusOf("lesson-two")).toBe("rolled_back");

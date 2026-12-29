@@ -8,9 +8,12 @@ import math
 from array import array
 from collections.abc import Iterator
 from itertools import pairwise
+from pathlib import Path
 from typing import Any
 
 import pytest
+from harness_eval.graders.contract_types import SearchCase
+from harness_eval.graders.contracts import load_greek_search
 from harness_memory.errors import MemoryFailure
 from harness_memory.search import Limits, Retriever, Vectors
 from harness_memory.search.embedding import Vector, unit
@@ -21,6 +24,7 @@ from harness_protocol.decode import decode
 from harness_protocol.memory_generated import MemoryHit
 from tests.harness_memory.memory_support import PROJECT, Lab, claim
 
+CONTRACT = Path(__file__).parents[3] / "evals/contracts/greek-search.json"
 SUBJECTS = {
     "αμάξι": 0, "αυτοκίνητο": 0, "όχημα": 0, "car": 0, "vehicle": 0,
     "βροχή": 1, "καιρός": 1, "rain": 1, "umbrella": 1, "ομπρέλα": 1,
@@ -396,3 +400,23 @@ def test_many_large_notes_are_looked_at_for_secrets(lab: Lab) -> None:
     texts[17] = f"{secret} {texts[17]}"
     assert lab.index.with_secrets(texts) == {3, 17}
     assert lab.index.with_secrets([]) == set()
+
+
+# The words of the plan
+
+
+@pytest.mark.parametrize("case", load_greek_search(CONTRACT).cases, ids=lambda case: case.id)
+def test_each_case_of_the_contract_holds_in_the_real_index(lab: Lab, case: SearchCase) -> None:
+    """`evals/contracts/greek-search.json` says what Greek words find. The kernel is asked here."""
+    texts = case.documents or [case.document or ""]
+    for number, text in enumerate(texts):
+        lab.file(f"10_episodic/{number}.md", body=text)
+    found = [texts[int(name)] for name in lab.found(case.query)]
+    match case.expect:
+        case "match" | "exact_path_match":
+            assert found == texts
+        case "no_match":
+            assert found == []
+        case "rank_first":
+            assert sorted(found) == sorted(texts)
+            assert found[0] == case.first
