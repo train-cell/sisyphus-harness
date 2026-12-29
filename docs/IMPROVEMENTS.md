@@ -165,3 +165,22 @@ The one text that is left is the new task. In a full window it is 1 or 2 texts, 
 **Verdict: kept** (D352). Together with round 2 a task in "asked" begins after 113.2 questions to the kernel instead of 162.8, which is 30 % fewer.
 
 **Not measured:** how much time that saves, and a model whose tokenizer is on this computer. There the question was already asked only once in a run.
+
+## Round 4: a task that goes on reads its project once
+
+**What is weak.** A person who goes on with a conversation waits until the first request goes out. Before that a new task starts 6 programs `git`: one pair reads the state of the project, one pair counts its files, and one pair looks for news. A task that goes on starts 8. It reads the state of the project twice, one time for the folder where the person stands and one time for the folder of the conversation. Almost always that is the same folder. One of the two programs is a whole `git status`, which takes the longer the more files a project has.
+
+The first program of each pair reads which filters a project names, so that none of them is started. That guard stays as it is.
+
+**The change.** When the conversation works in the folder where the person stands, the state that was just read is taken. A conversation that works in a copy still has its own folder read.
+
+**Prediction** (written before the change was built, against f3002acca with every switch off).
+
+| | Before | Expected |
+|---|---|---|
+| Asked: programs `git` before the first request, tasks 1 to 5 | 6, 8, 8, 8, 8 | 6, 6, 6, 6, 6 |
+| The same, mean of a task | 7.6 | 6.0 (−21 %) |
+| All questions to the kernel and all programs before the first request, mean | 113.2 | 111.6 (−1 %) |
+| Tokens and new tokens of all sessions | as in the baseline | no difference |
+
+**Kept if** a task that goes on starts no more programs `git` than a new one, no token changes, and a conversation in a copy still begins from the state of the copy. **Risk:** the state of the wrong folder, so that a task compares its changes with the commit of another place. **Way back:** `git revert` of the one commit.
