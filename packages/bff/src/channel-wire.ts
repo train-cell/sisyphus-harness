@@ -25,6 +25,8 @@ export interface WhatsAppStatus {
   readonly connected: boolean;
   /** Whether the account of the owner may answer a question of the harness. */
   readonly answers_for_owner: boolean;
+  /** The device that is allowed to answer while no phone is paired, or null. The list of the devices says so in its row. */
+  readonly device_without_phone: string | null;
   /** The messages that are written and have not gone yet. */
   readonly waiting: number;
   readonly pairing: WhatsAppPairing | null;

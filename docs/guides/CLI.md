@@ -155,7 +155,7 @@ Library ([source](../../packages/cli/src/work/choose.ts)). The list says so, and
 | `jobs stop JOB` | ends a running job. A job that has ended is left as it is |
 | `cron` | the jobs that start by themselves, each with its state and its next moment, and what the harness offers as a job ([CRON.md](CRON.md)) |
 | `cron add WHEN` | makes a job that tells you something at the times that WHEN says, such as "every Monday at 9", or after an event: "when calendar_changed happens" ([CRON.md](CRON.md#when-a-job-runs)), after your yes. With `--channel whatsapp` the words come as a message. Without a channel no message is sent: they stand in `cron history`, in `daemon status` and on the first page of the Studio for a day |
-| `cron task WHEN GOAL` | makes a job that works on a project at the times that WHEN says, such as "every day at 8", after your yes ([CRON.md](CRON.md)). `--ready NAME` takes the words of a job that comes with the program ([CRON.md](CRON.md#ready-jobs)) |
+| `cron task WHEN GOAL` | makes a job that works on a project at the times that WHEN says, such as "every day at 8", after your yes ([CRON.md](CRON.md)). `--ready NAME` takes the words of a job that comes with the program ([CRON.md](CRON.md#ready-jobs)), and `--offer NAME` a job that is offered because you ask for it again and again ([CRON.md](CRON.md#offered-jobs)) |
 | `cron command WHEN -- COMMAND` | makes a job that runs one command at the times that WHEN says and asks no model, after your yes to the whole line ([CRON.md](CRON.md)) |
 | `cron run JOB` | asks for one run of a job now, when it is free |
 | `cron pause JOB` | stops a job until you resume it |
@@ -190,7 +190,7 @@ Library ([source](../../packages/cli/src/work/choose.ts)). The list says so, and
 | `evolve release MODEL` | lets a model go on that was stopped after bad changes |
 | `evolve costs` | what the harness has spent on changing itself, and what each change saves in real work |
 | `evolve go-on [CASE]` | lets the harness try changes again after a month that did not pay, or only for this one case |
-| `grow [WORDS]` | makes a new tool for what you ask, or for one that was missing twice. First it looks for what is there already, and the tool waits for your yes |
+| `grow [WORDS]` | makes a new tool for what you ask, or for one that was missing twice. First it looks for what is there already, and the tool waits for your yes. `grow --job` offers a job for what you ask for at the same time on three days or more |
 | `overlay` | your own branch of the harness: its release, your changes on it, what waits. See [OVERLAY.md](OVERLAY.md) |
 | `overlay begin` | begins that branch at the state of now |
 | `overlay take CHANGE` | puts an accepted change of the program on it |
@@ -482,6 +482,7 @@ sisyphus flags set trust.auto_review on
 It reads the command, the scripts that the command starts, and your goal, and nothing that a file or a tool says to it. For an agent of a
 team, and after another model has taken the task over, it still reads your own words as the goal, and not what an agent made of them. It says
 yes, no, or leaves the question to you, and you read each answer with its reason. A no stays one for the same command with the same files.
+A task that was there to change something and changed nothing after such a no is not done, and its exit code is 3: no person has said no to it.
 `review` shows them later. The rules decide first, and most of what
 the model could answer is ordinary work: tests, linters, formatters, builds of `package.json`, a new file or folder.
 
@@ -703,9 +704,10 @@ copy. With `--mode plan` and in a run where nobody can answer there is none. You
 <!-- check: help it needs a model; the test packages/cli/test/commit-words.test.ts plays one -->
 ```bash
 sisyphus commit-words
-git commit --edit -m "$(sisyphus commit-words)"
 sisyphus commit-words main
 ```
+
+To begin a commit with these words and still change them, give them to git: `git commit --edit -m "$(sisyphus commit-words)"`.
 
 A model reads what is staged, the first lines of your last commits for their form, and `CONTRIBUTING.md` when there is one, and proposes the
 words. With a branch or a commit it writes the title and the text of a pull request for everything since then. It commits, pushes and opens
@@ -751,7 +753,7 @@ with git as usual. A copy has nothing that git does not know, so also no `node_m
 **When something goes wrong.** An agent can write only in the places of its part, and the kernel holds it to that. A part whose test
 fails, or that does not fit to the others, goes to a second agent with the reason. When that does not help either, one agent does the
 rest by itself, and nothing that was accepted is lost. The checks of the task decide at the end, as always. When that last agent has
-failed too, the task has failed, also when no check sees it. Work that was not taken stays on a branch, and you read its name. A task
+failed too, the task has failed, also when no check sees it. Work that was not taken stays on a branch, and you read its name; a branch with nothing on it goes. A task
 that was cut off goes on with `resume`: what an agent has finished is not done again, and what it has begun is there for the next one.
 
 Files that git ignores are in no commit, so they do not come into the branch. You read which ones a part has made. When they lie in the
@@ -815,8 +817,7 @@ covers it. It has seen nothing of the work, and may change nothing. You read wha
 
 A helper is a file `NAME.md`: what it is for, with which tools and which model it works, and its instructions in your words.
 
-<!-- check: reason it is a file of yours, and a task needs a model -->
-```md config/agents/reviewer.md
+```markdown config/agents/reviewer.md
 ---
 name: reviewer
 description: Reads a change and looks for mistakes. Use it before a change is ready.
@@ -1303,6 +1304,7 @@ whole screen at once, and the program remembers it in `config/terminal.json` as 
 
 Your own theme is a file in `config/themes`, and its name is the name of the file. `config/themes/paper.json`:
 
+<!-- check: parse -->
 ```json
 {
   "background": "light",
@@ -1698,7 +1700,8 @@ the run in the History shows the same numbers. `docs/guides/TRACES.md` says what
 }
 ```
 
-A model of which nobody knows the price is refused as long as one of these limits is about money. Write its price into
+A model on another computer of which nobody knows the price is refused, also when your limits speak of tokens only: without a limit of
+money nothing may cost any. Write its price into
 `config/models.json` ([source](../../packages/cli/src/models/settings.ts)), also when it is 0.
 
 Before each request the kernel holds back what it can cost at most, and gives back afterwards what was not used. Nobody can say before
@@ -2148,6 +2151,7 @@ you have said yes, unless you have switched on `evolve auto on` for the harmless
 ```bash
 sisyphus grow                 # for the tool that your runs have missed most often
 sisyphus grow count the rows  # for what you need
+sisyphus grow --job           # a job for what you ask for every morning
 ```
 
 The model that you work with writes it, or the one of `--model`. `bench model` has to have shown that it can: until then nothing is asked, and the exit code is 6. It looks first whether a tool, a skill, a plugin, a switch, a command or a guide does it already, and names that with the command that helps.
@@ -2155,6 +2159,7 @@ The model that you work with writes it, or the one of `--model`. `bench model` h
 model has written and with ours beside them, and then it waits: it comes into use only after a trial and your yes. The night begins that trial while
 `daemon` runs, or you do with `evolve prove CHANGE`. A run gets such
 tools only with the flags `tools.grown` and `tools.deferral` on, and without them no trial begins either. How it works stands in [EVOLVE.md](EVOLVE.md).
+`--job` goes alone, and no model writes anything: the words, the time and the rights are those of your own runs ([EVOLVE.md](EVOLVE.md#a-job-for-what-you-ask-again-and-again)).
 
 In the interface the same things are `/evolve`, `/evolve show`, `/evolve approve`, `/evolve reject`, `/grow`, `/history` and `/undo`, with one key
 for the answer, and with a whole word (`yes`, `no`, `ναι`, `όχι`) in the plain mode. What is said about the changes comes in Greek when the

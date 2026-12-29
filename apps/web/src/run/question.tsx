@@ -270,7 +270,7 @@ function Act({
   }, [isThere, onRead, approval_id]);
   if (question.files !== undefined) return <AskedFiles found={found} />;
   const isRead = question.scopes[0] === "fs_read";
-  const text = commandOf(question) ?? question.summary;
+  const text = commandOf(question) ?? words.askedAbout(question.summary);
   const shown = exposed(text);
   const name = isRead ? words.question.files.name : words.question.command;
   return (
@@ -401,7 +401,7 @@ function Settled({ card: { question, step, isMine } }: { card: Card }) {
         </State>
       </p>
       <p className="mt-1 line-clamp-3 font-mono text-sm text-secondary">
-        {exposed(question.summary)}
+        {exposed(words.askedAbout(question.summary))}
       </p>
     </div>
   );

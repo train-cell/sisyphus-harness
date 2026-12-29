@@ -116,7 +116,7 @@ describe("a planner and an executor", () => {
     );
     const ran = await shop.cli(["run", GOAL, "--mode", "ask", "--plan-first"]);
     expect(ran.exit, flat(ran)).toBe(3);
-    expect(ran.out).toContain("? not done: a question had no answer");
+    expect(ran.out).toContain("? not done: a question had no yes");
     expect(ran.out).not.toContain("succeeded");
   });
 });

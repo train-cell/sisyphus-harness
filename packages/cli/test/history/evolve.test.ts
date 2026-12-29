@@ -96,7 +96,7 @@ describe("a change that the gate has tested", () => {
     const early = await shop.cli(["evolve", "approve", "cand-one", "--yes"]);
     expect([early.exit, early.err]).toEqual([
       2,
-      expect.stringContaining('it is "is being written"'),
+      expect.stringContaining('it is "waits, and nobody can try it"'),
     ]);
     const notYet = await shop.cli(["evolve", "show", "cand-one"], inGreek());
     expect(notYet.out).toContain("Ο έλεγχος δεν έχει τελειώσει.");

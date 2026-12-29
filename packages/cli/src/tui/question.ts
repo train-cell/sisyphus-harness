@@ -16,7 +16,7 @@ export interface Shown {
   readonly runId: string;
   /** What the person decides, when it is not whether a step may happen once. */
   readonly title?: string;
-  /** Closer, it is the whole record. */
+  /** Closer, the whole record stands behind the same rows. */
   rows(now: number, isClose: boolean): Row[];
   /** What it would change in a file. */
   readonly change: FileChange | null;
@@ -29,6 +29,15 @@ export interface Shown {
 }
 
 /** What a person says to a question. `always`: they want to see what a yes to all commands like this would be. */
+/** What stands only there for whoever looks closer: the record, behind the rows that always stand there. */
+export const recordIn = (rows: Shown["rows"], now: number): Row[] =>
+  rows(now, true).slice(rows(now, false).length);
+
+/** One more row in front of the record, for example what the third answer would allow. */
+export const withRow =
+  (rows: Shown["rows"], row: Row): Shown["rows"] =>
+  (now, isClose) => [...rows(now, false), row, ...(isClose ? recordIn(rows, now) : [])];
+
 export type Said = boolean | "always" | null;
 
 export interface QuestionContext {
@@ -95,8 +104,11 @@ export function rowsOfJob(
 }
 
 /** The whole record, for whoever looks closer. */
-const recordOf = (approval: ApprovalQuestion["approval"]): Row[] => [
-  { name: "asked by", text: `${approval.issuer.kind} ${approval.issuer.id}` },
+const recordOf = ({ issuer, ...approval }: ApprovalQuestion["approval"]): Row[] => [
+  {
+    name: "asked by",
+    text: issuer.kind === issuer.id ? issuer.kind : `${issuer.kind} ${issuer.id}`,
+  },
   { name: "record", text: JSON.stringify(approval.payload, null, 2) },
   { name: "digest", text: approval.payload_sha256 },
   { name: "rules", text: `version ${approval.policy_version}` },

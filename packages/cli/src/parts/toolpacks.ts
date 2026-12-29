@@ -18,14 +18,15 @@ export const TOOLPACKS_FLAG = {
 } as const;
 
 /**
- * A tool pack is stored as a policy (the kind of the store has no kind of its own for it), so the manifest of its files says so. A file
- * that is not a manifest of a tool pack is not one.
+ * A tool pack is stored as a policy (the kind of the store has no kind of its own for it), so the manifest of its files says so. A job
+ * that is offered (`cron_offer/1`) brings one question about itself, and is asked it in the same way. Nothing else has tools.
  */
 export function isToolPack(files: Files): boolean {
   const manifest = files.get("organ.json");
   if (manifest === undefined) return false;
   try {
-    return (JSON.parse(manifest.toString("utf8")) as { kind?: unknown }).kind === "toolpack";
+    const { kind } = JSON.parse(manifest.toString("utf8")) as { kind?: unknown };
+    return kind === "toolpack" || (kind === "automation" && files.has("tools.json"));
   } catch {
     // intentionally ignored: a manifest that is no JSON is no tool pack, and the kernel refuses such a part anyway
     return false;

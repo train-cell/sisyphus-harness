@@ -1,6 +1,7 @@
 /** The parts of the page that need no browser: the reducer of the events, the text of others, the stream and the words. */
 import type { RunEvent, StreamMessage } from "@harness/bff/wire";
 import { expect, test } from "@playwright/test";
+import { leftOf } from "../src/run/left.ts";
 import { NOTHING, reduce, type Timeline } from "../src/run/timeline.ts";
 import { exposed, exposedInText, exposedName, firstLines, partsOf, plain } from "../src/ui/text.ts";
 import { el } from "../src/words/el.ts";
@@ -56,6 +57,22 @@ test.describe("the reducer", () => {
     }
     // What was given once and comes again changes nothing.
     expect(reduce(whole, events(RUN))).toEqual(whole);
+  });
+
+  test("knows whether money can run out: a model of this computer has a price only when somebody has written it down", () => {
+    // stands in: the numbers of the language that the page is in. They need a browser, and here only what is said counts.
+    const format = { money: (usd: number) => `$${usd.toFixed(2)}` } as never;
+    const left = (...setup: readonly object[]) => {
+      const { spent, model } = read(...setup.map((said) => status("setup", said)));
+      const run = { contract: { caps: { max_cost_usd: 2 } } } as never;
+      return leftOf(run, { spent, model }, 0, en, format);
+    };
+    expect(left({ is_local: true, has_price: false })).toBe("no price");
+    expect(left({ is_local: true, has_price: true })).toContain("$2.00");
+    expect(left({ is_local: false, has_price: true })).toContain("$2.00");
+    // The record of an older program says only where the model is.
+    expect(left({ is_local: true })).toBe("no price");
+    expect(left({ is_local: false })).toContain("$2.00");
   });
 
   test("puts words, calls, questions and checks into their order", () => {

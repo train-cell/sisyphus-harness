@@ -3,8 +3,10 @@ import type { ApprovalQuestion } from "@harness/protocol";
 import { describe, expect, it } from "vitest";
 import { everySign } from "../../src/show/signs.ts";
 import { Answering, HOLD_MS, type Key, SETTLE_MS } from "../../src/tui/answering.ts";
-import { rowsOf, rowsOfAsk } from "../../src/tui/question.ts";
+import { rowsOf, rowsOfAsk, type Shown, withRow } from "../../src/tui/question.ts";
+import { QuestionBox } from "../../src/tui/screen/box.ts";
 import { asSigns, onlyColors } from "../../src/tui/signs.ts";
+import { themeOf } from "../../src/tui/theme.ts";
 
 const press = (text: string): Key => ({ name: null, text });
 const named = (name: NonNullable<Key["name"]>): Key => ({ name, text: null });
@@ -196,10 +198,67 @@ describe("the words of the question", () => {
 
   it("have the whole record for whoever looks closer", () => {
     const context = { reason: "", scope: ["."], now, isClose: true };
-    const rows = rowsOf(question({ argv: ["rm", "a b", "Ωμέγα"] }), context);
+    const issuer = { kind: "system", id: "system" };
+    const rows = rowsOf(question({ argv: ["rm", "a b", "Ωμέγα"] }, { issuer }), context);
     expect(textIn(rows, "command")).toBe('rm "a b" Ωμέγα');
     expect(textIn(rows, "record")).toContain('"folder": "/Users/example/έργο"');
     expect(textIn(rows, "digest")).toBe("a".repeat(64));
+    expect(textIn(rows, "asked by")).toBe("system");
+  });
+
+  it("have what would change above the record, and a yes counts after the whole of both", () => {
+    const box = new QuestionBox({
+      shown: {
+        ...{ runId: "run-1", change: null, text: "the first line of the change" },
+        rows: (at, isClose) =>
+          rowsOf(question({ argv: ["ls"] }), { reason: "", scope: ["."], now: at, isClose }),
+      },
+      theme: (width) => themeOf({ width, colors: "none" }),
+      // stands in: the height of a terminal, so that the box has more lines than room.
+      room: () => 14,
+      hasDraft: () => false,
+    });
+    box.render(80);
+    expect(box.isRead).toBe(true);
+    box.closer();
+    const above = box.render(80).join("\n");
+    expect(above).toContain("the first line of the change");
+    expect(above.indexOf("the first line of the change")).toBeLessThan(above.indexOf("record"));
+    expect(box.isRead).toBe(false);
+    for (let page = 0; page < 9; page += 1) {
+      box.scroll("pageDown");
+      box.render(80);
+    }
+    expect(box.isRead).toBe(true);
+  });
+
+  it("have the whole record and the offer of the third answer once, above what would change", () => {
+    const context = { reason: "", scope: ["."] };
+    // stands in: the task, which hands the rows of the kernel's question to the box with the moment of now.
+    const rows: Shown["rows"] = (now, isClose) =>
+      rowsOf(question({ argv: ["ls"] }), { ...context, now, isClose });
+    const offer = { name: "always", text: "may run ls here from now on" };
+    const box = new QuestionBox({
+      shown: {
+        ...{ runId: "run-1", change: null, text: "the first line of the change", always: true },
+        rows: withRow(rows, offer),
+      },
+      theme: (width) => themeOf({ width, colors: "none" }),
+      // stands in: the height of a terminal in which everything has room.
+      room: () => 200,
+      hasDraft: () => false,
+    });
+    box.render(100);
+    box.closer();
+    const seen = box.render(100).join("\n");
+    expect(seen.split(offer.text)).toHaveLength(2);
+    for (const { name, text } of rows(Date.now(), true)) {
+      expect(seen).toContain(name);
+      if (name === "asked by" || name === "digest") expect(seen).toContain(text);
+    }
+    const change = seen.indexOf("the first line of the change");
+    expect(seen.indexOf(offer.text)).toBeLessThan(change);
+    expect(change).toBeLessThan(seen.indexOf("asked by"));
   });
 });
 

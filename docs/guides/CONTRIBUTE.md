@@ -47,6 +47,18 @@ scripts/check.sh --changed
 scripts/check.sh --only codegen,private-data
 ```
 
+To run one file of tests, name it:
+
+<!-- check: reason these run tests of the checkout, and need the kernel for tests; they are started by hand -->
+```bash
+node_modules/.bin/vitest run packages/cli/test/gateway-whatsapp.test.ts
+.venv/bin/python -m pytest python/tests/harness_protocol/test_brand.py
+cargo test --locked -p harness-ledger --test brake
+```
+
+Give pytest one file, and never all of them at once: some files in different folders have the same name, and then it ends with errors and runs nothing.
+`scripts/check.sh` starts it once for each file.
+
 The check of the documentation is a program of its own. It reads every Markdown file of the repository, follows each link inside it, and looks at
 each code block. It takes some minutes, and it needs no network:
 

@@ -57,7 +57,7 @@ it.each([
   ["the command line", 250],
   ["the messages in a chat", 5],
 ] as const)("%s names only commands that are there", async (surface, least) => {
-  // "with sisyphus in a terminal" names the program and no command.
+  // The name with "in a terminal" behind it is the program, and no command.
   const all = named(surface).filter(({ words: [first] }) => first !== "in");
   // The search does find them: with another way to write the name it would find none, and say that all is well.
   expect(all.length).toBeGreaterThanOrEqual(least);

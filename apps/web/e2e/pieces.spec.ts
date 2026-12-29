@@ -122,9 +122,9 @@ test.describe("the end of a run", () => {
     const run = { ...ended("succeeded", { tests: "skipped" }), state_reason: "answer_missing" };
     const undone = { sign: "ask", tone: "warn" };
     expect(endOf(run, english)).toEqual({
-      ...{ text: "Not done: a question had no answer", ...undone },
+      ...{ text: "Not done: a question had no yes", ...undone },
     });
-    expect(endOf(run, greek).text).toBe("Δεν έγινε: μια ερώτηση έμεινε χωρίς απάντηση");
+    expect(endOf(run, greek).text).toBe("Δεν έγινε: μια ερώτηση έμεινε χωρίς «ναι»");
     // A line of a list knows only the state and its reason.
     expect(nowOf({ ...run, is_lost: false })).toBe("undone");
     expect(nowOf({ state: "failed", state_reason: "answer_missing", is_lost: false })).toBe(

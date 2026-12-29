@@ -724,3 +724,8 @@ came with `038bac109` (test only), written by this reader: YES of the orchestrat
 reader, and the reader of the keys (k-keys) is asked as the other one. One line takes the column of `0026_key_names.sql` away again before the older
 ledger is opened. Every step of the list was held against the migrations 14 to 26, and the three other tests that go back before the newest one know
 the column already. No assertion is touched. Read, and not run by this reader.
+
+**The test of the numbers on the benchmark page.** `66a07bdce` (tests alone, `python/tests/harness_eval/report/test_numbers.py`), written by the
+orchestrator: YES of this reader, and the reader of the keys (k-keys) is asked as the other one. One line is gone that crossed off two names of
+milestones, and the page has had none since `08b6611cf`. The test is no weaker by it. At its end no digit may be left that nobody took, so the
+old words would be red now if they came back. Run on this head: green.

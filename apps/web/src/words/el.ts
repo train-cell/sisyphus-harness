@@ -1,4 +1,5 @@
 /** Τα λόγια της σελίδας στα ελληνικά. */
+import { summaryInGreek } from "@harness/cli/asked";
 import type { Words } from "./en.ts";
 
 const one = (n: number, single: string, many: string): string => `${n} ${n === 1 ? single : many}`;
@@ -114,7 +115,7 @@ export const el: Words = {
     reconciling: "Άγνωστο τι έγινε με μια αλλαγή",
     gone: "Το πρόγραμμά της έκλεισε απότομα",
     succeeded: "Έγινε",
-    undone: "Δεν έγινε: μια ερώτηση έμεινε χωρίς απάντηση",
+    undone: "Δεν έγινε: μια ερώτηση έμεινε χωρίς «ναι»",
     failed: "Απέτυχε",
     cancelled: "Σταμάτησε",
     budget_exhausted: "Έφτασε σε ένα όριο",
@@ -353,6 +354,7 @@ export const el: Words = {
     other: "Κάτι που η σελίδα δεν γνωρίζει.",
   },
   asked: "Ρωτά",
+  askedAbout: summaryInGreek,
   askedHere: "Η ερώτηση βρίσκεται δίπλα στα στοιχεία.",
   askedOver:
     "Η εκτέλεση τελείωσε, και μαζί της και αυτή η ερώτηση. Μόνο το τερματικό της μπορούσε να απαντήσει, και χωρίς αυτό η απάντηση ήταν όχι.",
@@ -498,7 +500,7 @@ export const el: Words = {
     files: (n) => one(n, "αρχείο", "αρχεία"),
     how: { new: "νέο", changed: "άλλαξε", deleted: "διαγράφηκε" },
     byRun: "Το έγραψε η εκτέλεση",
-    notByRun: "Από εντολή, ή από κάποιον άλλο",
+    notByRun: "Από εντολή, από κάποιον άλλο, ή από πριν",
     updating: "Τα αρχεία άλλαξαν. Η σελίδα τα διαβάζει ξανά…",
     left: "ίδιες γραμμές που παραλείπονται",
     more: (n) => (n === 1 ? "Δείξε 1 γραμμή ακόμα" : `Δείξε ${n} γραμμές ακόμα`),

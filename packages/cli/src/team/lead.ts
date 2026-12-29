@@ -92,7 +92,7 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   const turn = turnTold(store, tell);
   const lineOf = (one: KnownModel) => rooms.at(one, turn);
   const judge = reviewer === undefined ? {} : { reviewer };
-  const approver = reviewedBy(
+  const { approver, denied: deniedHere } = reviewedBy(
     { appHome, system, run, rows, model, tell, ...judge, lineOf },
     person,
   );
@@ -133,9 +133,11 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   store.tellsUse(() => usedIn({ modelId: model.info.id, fired: firedHere() }));
   const unanswered = () =>
     person.unanswered + (hands?.unanswered ?? 0) + (outside?.unanswered ?? 0);
+  // An outside worker has no review.
+  const denied = () => deniedHere() + (hands?.denied ?? 0);
   const result = await orchestrate(given, {
     ...{ contract, store, checks, changes, width, note, signal },
-    undone: undoneBy(contract, unanswered, changed),
+    undone: undoneBy(contract, () => unanswered() + denied(), changed),
     // Each join of a part goes into the record of this run, so that `rewind` of this run takes it back.
     journal: new JoinLog(store, contract.project.root),
     command: (target, stop) =>
@@ -185,7 +187,7 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   const flagsFired = { ...crew?.flagsFired, ...firedHere() };
   const nearLimits = (nearTask as NearTask | null)?.said ?? [];
   // Their hands work in copies of their own, and what comes together here can be anything.
-  const more = { unanswered: unanswered(), refused: null };
+  const more = { unanswered: unanswered(), denied: denied(), refused: null };
   return { ...result, flagsFired, nearLimits, ...more };
 }
 
@@ -223,6 +225,7 @@ function setupOf(
   const said: Setup = {
     ...{ model: model.name, model_version: model.facts.version },
     ...{ model_quantization: model.facts.quantization, planner, is_local: model.isLocal },
+    has_price: model.info.price !== null,
     ...(reviewer === undefined ? {} : { reviewer }),
     // The word of the person, for whoever goes on with this task. What each agent made of it stands in the record of that one.
     ...(effort === undefined ? {} : { effort }),

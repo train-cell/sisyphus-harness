@@ -7,6 +7,8 @@ export {
   contractFor,
   type JobBlueprint,
   NO_MODEL,
+  OFFER_FORMAT,
+  type OfferedTask,
   parseBlueprint,
   parseJobBlueprint,
   runIdOf,

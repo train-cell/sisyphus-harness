@@ -66,6 +66,20 @@ test.describe("WhatsApp in the settings", () => {
     await fitsIn(page);
   });
 
+  test("an account that is allowed to answer stands in the list of the devices with the phone that it still needs", async ({
+    page,
+    context,
+  }) => {
+    const allow = await stage.shop.cli(["gateway", "whatsapp", "allow-approvals"]);
+    expect(allow.exit).toBe(0);
+    await prefers(context, { language: "en" });
+    await signIn(page, `${new URL(web.url).origin}/settings/devices`, await web.anotherCode());
+    const row = page.getByRole("listitem").filter({ hasText: "WhatsApp account of the owner" });
+    await expect(row).toContainText("no phone is paired with WhatsApp yet");
+    await expect(row).not.toContainText("It can answer for you");
+    await isAccessible(page);
+  });
+
   test("a pairing begins after a yes, shows the newest code to the camera, and a stop leaves nothing", async ({
     page,
     context,
@@ -117,5 +131,9 @@ test.describe("WhatsApp in the settings", () => {
     await expect(part.getByRole("button", { name: "Σύνδεσε το τηλέφωνό μου" })).toHaveCount(0);
     await isAccessible(page);
     await fitsIn(page);
+
+    await page.goto(`${new URL(web.url).origin}/settings/devices`);
+    await expect(page.getByText("Μπορεί να απαντά για σένα")).toBeVisible();
+    await expect(page.getByText("δεν έχει συνδεθεί ακόμη τηλέφωνο")).toHaveCount(0);
   });
 });

@@ -1,5 +1,5 @@
 /** `gateway whatsapp allow-approvals` and `deny-approvals`: the owner lets the WhatsApp account of the owner answer approvals, and takes that back (D49). */
-import { chmodSync, existsSync, readFileSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { KernelClient, Token } from "@harness/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -75,5 +75,28 @@ describe("gateway whatsapp allow-approvals and deny-approvals", () => {
     const tried = await shop.cli((way ?? "nothing").split(" "));
     expect(tried.exit, tried.screen).toBe(EXIT.success);
     expect((await shop.cli(["gateway", "whatsapp", "deny-approvals"])).exit).toBe(EXIT.success);
+  });
+
+  it("is in the list of the devices as allowed, and nobody can answer there before a phone is paired", async () => {
+    const allowed = await shop.cli(["gateway", "whatsapp", "allow-approvals", "--json"]);
+    const id = (allowed.json() as { device_id: string }).device_id;
+    const alone = await shop.cli(["devices"]);
+    expect(alone.out).toContain("allowed, but no phone is paired with WhatsApp yet");
+    expect(alone.out).not.toContain("may answer for you");
+    const told = (await shop.cli(["devices", "--json"])).json() as { devices: object[] };
+    expect(told.devices).toEqual([
+      expect.objectContaining({ device_id: id, acts_for_owner: true, waits_for_phone: true }),
+    ]);
+
+    // The library writes this file when the phone has read the code.
+    const session = join(appHome(), "gateways", "whatsapp", "session");
+    mkdirSync(session, { recursive: true, mode: 0o700 });
+    const me = { id: "15555550100:1@s.whatsapp.net" };
+    writeFileSync(join(session, "creds.json"), JSON.stringify({ account: {}, me }), {
+      mode: 0o600,
+    });
+    const paired = await shop.cli(["devices"]);
+    expect(paired.out).toContain("may answer for you");
+    expect(paired.out).not.toContain("no phone is paired");
   });
 });

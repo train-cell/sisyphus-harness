@@ -34,6 +34,7 @@ from harness_protocol.client import KernelClient
 
 from harness_evolve.clock import Clock, utc_text
 from harness_evolve.errors import EvolveFailure
+from harness_evolve.grow.routine import zone_here
 from harness_evolve.night import found as ways
 from harness_evolve.night.book import DAY
 from harness_evolve.observe import Observer
@@ -151,9 +152,11 @@ def tidy_notes(system: KernelClient, app_home: Path, clock: Clock, night: str) -
 
 
 def tell_missing(system: KernelClient, app_home: Path, clock: Clock, night: str) -> Json:
-    """The abilities that were missing in two tasks. The look of the observer comes before it."""
+    """The abilities that were missing in two tasks, and the works for which a job could be offered.
+    The look of the observer comes before it."""
     book = _Book(app_home, night)
-    missing = book.news(GAPS, ways.abilities(system, clock))
+    found = ways.abilities(system, clock) + ways.habits(system, app_home, clock, zone_here())
+    missing = book.news(GAPS, found)
     return book.write(GAPS, {"at_utc": utc_text(clock.now()), "open": missing})
 
 

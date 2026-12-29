@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { OwnerRules } from "../../tools/test/support/rules.ts";
 import { copyFor, noteReady } from "../src/work/copy.ts";
-import { leaveCopy, leaveCopyOf } from "../src/work/leave-copy.ts";
+import { copiesThere, leaveCopy, leaveCopyOf } from "../src/work/leave-copy.ts";
 import { projectAt } from "../src/work/project.ts";
 import { startProgram, untilNobodyAsks } from "./support/cut-off.ts";
 import { bash, Workshop, writes } from "./support/workshop.ts";
@@ -203,6 +203,18 @@ describe("a copy at the end of a task", () => {
     expect([await leaves(folder), existsSync(folder)]).toEqual([false, true]);
     shop.git("merge", "--quiet", "--ff-only", branch);
     expect([await leaves(folder), existsSync(folder), branches()]).toEqual([true, false, ""]);
+  });
+
+  it("stays with a commit that only the branch of a helper has too", async () => {
+    const { folder, branch } = await made("whole");
+    writeFileSync(join(folder, "c.txt"), "1\n");
+    const at = ["-C", folder, "-c", "user.name=t", "-c", "user.email=t@localhost"];
+    shop.git(...at, "add", "c.txt");
+    shop.git(...at, "commit", "--quiet", "-m", "c");
+    shop.git("branch", `${branch}-rest-1`, branch);
+    expect([await leaves(folder), existsSync(folder)]).toEqual([false, true]);
+    const [kept] = await copiesThere(shop.root, { appHome: shop.at.home, env: shop.env });
+    expect([kept?.branch, kept?.commits]).toEqual([branch, 1]);
   });
 
   it("goes also when the project has moved to another branch meanwhile", async () => {

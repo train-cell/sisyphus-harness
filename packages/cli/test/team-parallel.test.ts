@@ -158,6 +158,31 @@ describe("a part that goes wrong", () => {
   });
 });
 
+describe("the work that was taken", () => {
+  it("stays where the task says it is when the agent for the rest gives up", async () => {
+    const before = new Set(branches());
+    await shop.scene([
+      partOf("part-1", write("one/x.txt", "ένα\n")),
+      partOf("part-1", done("Έτοιμο το ένα.")),
+      partOf("part-2", done("Δεν χρειάζεται τίποτα.")),
+      // The check of the task stays red, and whoever does the rest changes nothing about it.
+      ...Array.from({ length: 8 }, () => done("Δεν τα καταφέρνω.")),
+    ]);
+    const parts = ["--part", "one: write one/x.txt", "--part", "two: look at two"];
+    const check = ["--check", "test -f never.txt"];
+    const ran = await shop.cli(["run", "Δύο φάκελοι", ...EDITS, ...parts, ...check]);
+    expect(ran.exit, flat(ran)).toBe(1);
+    const [, branch = ""] =
+      /everything that was accepted is on the branch (\S+)/u.exec(flat(ran)) ?? [];
+    expect(branches().filter((name) => !before.has(name))).toContain(branch);
+    expect(shop.git("show", `${branch}:one/x.txt`)).toBe("ένα\n");
+    expect(flat(ran)).not.toContain("nothing was changed");
+    const named = flat(await shop.cli(["copies"]));
+    expect(named).toContain(basename(branch));
+    expect(named).toContain("1 commit that nothing else has");
+  });
+});
+
 describe("a part that changes nothing", () => {
   it("is no failure, but the person sees it", async () => {
     await shop.scene([

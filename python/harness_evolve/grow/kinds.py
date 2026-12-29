@@ -2,8 +2,9 @@
 
 A kind says what a plugin is for, and the ring says what it may do: a text in 2A, a script in 2B.
 The table below says which kinds can do which work. The least powerful of them is chosen, so a
-need that a text can meet never gets code. Only `toolpack` has a template and a writer here, so
-the other kinds are named and refused, with the reason, until they are built.
+need that a text can meet never gets code. A tool is written by a model (`plugin`), and a job is
+made of the words and the times of the person (`job`). The other kinds are named and refused, with
+the reason, until they are built.
 """
 
 from __future__ import annotations
@@ -36,9 +37,9 @@ CAN_DO: Final[dict[str, tuple[str, ...]]] = {
     SCHEDULE: (AUTOMATION,),
 }
 # The kinds that have a template and a writer in this chunk.
-BUILT: Final = frozenset({TOOLPACK})
+BUILT: Final = frozenset({TOOLPACK, AUTOMATION})
 # The kind under which the store keeps it (`KERNEL_KIND` in `packages/organ-sdk/src/kinds.ts`).
-ARTIFACT_OF: Final[dict[str, str]] = {TOOLPACK: "mcp_policy"}
+ARTIFACT_OF: Final[dict[str, str]] = {TOOLPACK: "mcp_policy", AUTOMATION: "cron_blueprint"}
 
 
 # What names a part of the program that only a person changes: the kernel, the guards, the ledger

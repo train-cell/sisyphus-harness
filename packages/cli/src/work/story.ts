@@ -39,6 +39,8 @@ export interface Setup {
   /** The profile that the run worked with, and who made it. */
   readonly profile?: { readonly id: string; readonly source: string; readonly status: string };
   readonly is_local: boolean;
+  /** A price is written down for the model. Absent in the record of an older program. */
+  readonly has_price?: boolean;
   /** So many tokens the model reads at once. Null when nobody knows it, absent in the record of an older program. */
   readonly context_window?: number | null;
   /** How much the model worked on each answer. In a run that leads others what the person has said. Absent when nothing was said about it. */

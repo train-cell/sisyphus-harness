@@ -78,17 +78,18 @@ export class OwnChange {
 }
 
 /**
- * Whether a run that nothing has failed in was there to change something, and did not because nobody answered its questions. Whatever its model
- * says then, no place may call that a success (H12, D290). A check that has passed proves the opposite.
+ * Whether a run that nothing has failed in was there to change something, and did not for want of a yes: nobody answered its questions, or the
+ * automatic review said no and no person heard of it. Whatever its model says then, no place may call that a success (H12, D290, D360). A check that
+ * has passed proves the opposite.
  */
 export const undoneBy =
   (
     { mode, goal }: Pick<TaskContract, "mode" | "goal">,
-    unanswered: () => number,
+    withoutYes: () => number,
     changed: Pick<OwnChange, "has">,
   ): Undone =>
   async (checks) => {
-    if (unanswered() === 0 || mode === "plan" || !wantsChange(withoutMark(goal))) return null;
+    if (withoutYes() === 0 || mode === "plan" || !wantsChange(withoutMark(goal))) return null;
     if (checks.some(({ outcome }) => outcome === "passed")) return null;
     return (await changed.has()) ? null : ANSWER_MISSING;
   };

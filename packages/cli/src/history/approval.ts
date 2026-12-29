@@ -9,6 +9,7 @@ import { UsageError } from "../errors.ts";
 import type { FileChange } from "../tui/changes.ts";
 import { idOf, OWNER_NO, shortChange } from "./about.ts";
 import { type Change, changeOf, findChange } from "./changes.ts";
+import { setAsideFor, trialWords, waitsForTrial } from "./trial.ts";
 import type { Words } from "./words.ts";
 
 type Owner = Pick<KernelClient, "call">;
@@ -26,9 +27,15 @@ export async function waiting(
   const change = await findChange(owner, typed, words, ["awaiting_approval"]);
   const standing = standingOf(change);
   if (standing !== "awaiting_approval" && !(isNo && EARLY_NO.has(standing)))
-    throw new UsageError(words.waitsForNobody(words.states[standing]));
+    throw new UsageError(words.waitsForNobody(await standingWords(owner, change, words)));
   return change;
 }
+
+/** How a change stands, in the words with which `evolve` lists it. One that waits for its trial is written already. */
+const standingWords = async (owner: Owner, change: AnyChange, words: Words): Promise<string> =>
+  waitsForTrial(change)
+    ? trialWords(change, await setAsideFor(owner, [change]), words)
+    : words.states[standingOf(change)];
 
 /** The same with everything that a yes is about. Nobody can say yes to what does not read any more. */
 export async function readable(

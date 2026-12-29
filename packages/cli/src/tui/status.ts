@@ -4,7 +4,7 @@ import { VERSION } from "../version.ts";
 import { effortWords } from "../work/effort.ts";
 import { NO_STYLE } from "../work/style.ts";
 import type { Desk } from "./desk.ts";
-import { answersOf, vitalsOf } from "./first.ts";
+import { answersOf, hasPriceIn, vitalsOf } from "./first.ts";
 import { budgetLine } from "./strip.ts";
 import { styleNow } from "./style.ts";
 import { themeOf } from "./theme.ts";
@@ -36,10 +36,10 @@ function conversationText({ sessionId, place }: Desk): string {
 }
 
 /** What the newest task on the screen has used, beside what it may use. */
-function usedText({ view, caps, place }: Desk): string {
+function usedText({ view, caps, facts, place }: Desk): string {
   const { spent, context } = view;
-  const [elapsedMs, isLocal] = [view.elapsedMs(Date.now()), place?.isLocal ?? false];
-  return budgetLine({ spent, caps, elapsedMs, isLocal, context }, themeOf(WIDE));
+  const [elapsedMs, hasPrice] = [view.elapsedMs(Date.now()), hasPriceIn({ facts, place })];
+  return budgetLine({ spent, caps, elapsedMs, hasPrice, context }, themeOf(WIDE));
 }
 
 /** The page breaks the line. */
