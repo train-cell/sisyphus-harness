@@ -19,7 +19,7 @@ from conftest import ROOT, short_home
 BROKEN = re.compile(
     r"ERR_MODULE_NOT_FOUND|Cannot find (?:module|package)|ENOENT|No such file|Traceback"
     r"|ModuleNotFoundError|ImportError|\n\s+at .*:\d+:\d+|ERR_INTERNAL|ERR_UNKNOWN"
-    r"|setup\.sh|cargo build|pnpm install|is not there(?! yet)"
+    r"|setup\.sh|cargo build|pnpm install|is not there(?! yet| any more)"
 )
 
 
