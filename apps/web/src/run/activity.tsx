@@ -292,6 +292,9 @@ const REMARKS: Partial<Record<Remark, readonly [Sign, Tone]>> = {
   attached: ["files", "quiet"],
   waits: ["clock", "warn"],
   queues: ["clock", "quiet"],
+  holds_back: ["clock", "quiet"],
+  puts_out: ["warn", "quiet"],
+  loaded_unknown: ["warn", "quiet"],
 };
 
 function RemarkLine({ item }: { item: Extract<Item, { kind: "remark" }> }) {

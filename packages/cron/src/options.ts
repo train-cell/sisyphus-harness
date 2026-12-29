@@ -1,7 +1,7 @@
 /** What the scheduler is given, and what it says about its work. */
 import type { ContractTypes } from "@harness/protocol";
 import type { Clock } from "./clock.ts";
-import type { Tools } from "./execution.ts";
+import type { RoomOfModel, Tools } from "./execution.ts";
 import type { UnreadableJob } from "./unreadable.ts";
 
 type Job = ContractTypes["CronJob"];
@@ -30,6 +30,8 @@ export interface SchedulerOptions extends Omit<Tools, "clock"> {
   readonly clock: Clock;
   /** Why work that nobody waits for has to wait now. Empty: there is room. */
   readonly room: () => Promise<readonly string[]>;
+  /** Why a job that works with this model has to wait now, besides that. */
+  readonly roomOfModel?: RoomOfModel;
   /** So many jobs run at the same time. */
   readonly atOnce?: number;
   /** So many missed moments of a job with the policy `run_all` run after each other. */

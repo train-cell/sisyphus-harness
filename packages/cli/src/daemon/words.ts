@@ -75,6 +75,7 @@ const GREEK_REASONS: Reasons = {
   battery: "η μπαταρία είναι χαμηλά",
   battery_unknown: "δεν ξέρει κανείς πόση μπαταρία μένει",
   heat: "ο υπολογιστής έχει ζεσταθεί",
+  loaded_model: "στη μνήμη του διακομιστή των μοντέλων είναι άλλο μοντέλο",
   away: "η λειτουργία απουσίας είναι ανοιχτή και δεν αναφέρει τις δουλειές",
 };
 const inWords = (reasons: readonly string[], words: Reasons): string =>

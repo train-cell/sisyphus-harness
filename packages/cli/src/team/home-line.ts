@@ -8,7 +8,7 @@ import { setTimeout as pause } from "node:timers/promises";
 import type { KernelClient } from "@harness/protocol";
 import type { Line, NewEvent, RunStore } from "@harness/runtime";
 import { codeOf } from "../cause.ts";
-import { HAS_TURN, WAITS_FOR_TURN } from "../show/turn.ts";
+import { HAS_TURN, type LOADED_UNKNOWN, type PUTS_OUT, type WAITS_FOR_TURN } from "../show/turn.ts";
 
 /** So often a run that waits looks for a free place. */
 const LOOK_MS = 200;
@@ -27,21 +27,29 @@ export interface HomeLineOptions {
 /** Hears that a request waits, with null, and once its turn has come how long that took. A short wait is told to nobody. */
 export type OnWait = (waited_ms: number | null) => void;
 
-/** Writes down that the run waits for its turn at the model, and when it has it. Whoever follows the task above it hears it once. */
+/** What a run hears of its turn at a model. `loaded`: the models that are in the memory of its server (`in-memory.ts`). */
+export type Turn =
+  | { readonly phase: typeof WAITS_FOR_TURN; readonly loaded?: readonly string[] }
+  | { readonly phase: typeof HAS_TURN; readonly waited_ms: number }
+  | { readonly phase: typeof PUTS_OUT; readonly model: string; readonly loaded: readonly string[] }
+  | { readonly phase: typeof LOADED_UNKNOWN; readonly model: string };
+export type OnTurn = (turn: Turn) => void;
+
+/** Writes down what the run hears of its turn. Whoever follows the task above it hears each of it once, and not that the turn has come. */
 export function turnTold(
   store: Pick<RunStore, "append">,
   tell: (event: NewEvent) => Promise<unknown>,
-): OnWait {
-  let isTold = false;
-  return (waited_ms) => {
-    const payload =
-      waited_ms === null
-        ? { phase: WAITS_FOR_TURN }
-        : { phase: HAS_TURN, waited_ms: Math.round(waited_ms) };
-    const told = isTold
-      ? store.append({ type: "status", payload })
-      : tell({ type: "status", payload });
-    isTold = true;
+): OnTurn {
+  const said = new Set<string>();
+  return (turn) => {
+    const payload: NewEvent["payload"] =
+      turn.phase === HAS_TURN ? { ...turn, waited_ms: Math.round(turn.waited_ms) } : { ...turn };
+    const kind = `${turn.phase} ${"loaded" in turn}`;
+    const isNew = turn.phase !== HAS_TURN && !said.has(kind);
+    said.add(kind);
+    const told = isNew
+      ? tell({ type: "status", payload })
+      : store.append({ type: "status", payload });
     // intentionally ignored: a record that takes nothing more ends the run by itself, and its reason says more
     told.catch(() => undefined);
   };

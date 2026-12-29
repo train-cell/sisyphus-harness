@@ -456,8 +456,10 @@ def next_gate(project: Path, but: str = "") -> None:
 def test_two_gates_land_behind_their_chunks_with_one_check(last_gate: Path) -> None:
     next_gate(last_gate)
     batch = ("M1.1", "a chunk", "gate-M0", "the first", "gate-M1", "the second")
-    done = land(last_gate, *batch)
+    done = land(last_gate, *batch, FAKE_CHECK="counts")
     assert done.returncode == 0, done.stdout + done.stderr
+    # The full check once and the tests without a network once, for all three.
+    assert (last_gate / ".cache/counted").read_text(encoding="utf-8") == "xx"
     said = git(last_gate, "log", "--first-parent", "--format=%s", "-6", "main").split("\n")
     assert said == [
         "gate-M1 §19.3: record evidence, trace and handoff",
@@ -470,6 +472,15 @@ def test_two_gates_land_behind_their_chunks_with_one_check(last_gate: Path) -> N
     assert git(last_gate, "status", "--porcelain") == ""
     for milestone in ("M0", "M1"):
         assert gate.gate_report(last_gate, milestone)[1] == []
+
+
+def test_a_gate_does_not_land_without_the_one_before_it(last_gate: Path) -> None:
+    next_gate(last_gate)
+    before = git(last_gate, "rev-parse", "main")
+    refused = land(last_gate, "M1.1", "a chunk", "gate-M1", "the second")
+    assert refused.returncode != 0
+    assert "gate-M0, which gate-M1 stands on, has not passed" in refused.stderr
+    assert git(last_gate, "rev-parse", "main") == before
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="only macOS has the wall without a network")

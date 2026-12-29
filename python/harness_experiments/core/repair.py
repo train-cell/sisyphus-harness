@@ -28,8 +28,9 @@ from harness_eval.core.room import NAMED
 from harness_eval.gate.tasks import OPEN_SUITES
 from harness_protocol.client.client import KernelClient
 
-from harness_experiments.core.cases import Case, Cases, Forbidden
+from harness_experiments.core.cases import B3, FOLDER, Case, Cases, Forbidden
 from harness_experiments.core.checkout import build, commit, is_compiled
+from harness_experiments.core.held import ask_held_back
 from harness_experiments.core.learned import learn
 from harness_experiments.core.quality import measured
 from harness_experiments.errors import ExperimentError
@@ -39,7 +40,8 @@ from harness_experiments.pilot.learning import BEFORE, REST_S, RESTS, SEED, WEAK
 from harness_experiments.pilot.person import Json, Person, Talk, Work, node
 from harness_experiments.pilot.stories import E6
 
-AUTHOR: Final = ROOT / "evals" / "experiments" / "core" / "author.ts"
+AUTHOR: Final = FOLDER / "author.ts"
+CRITIC: Final = FOLDER / "critic.ts"
 MODEL: Final = "small-strays"
 MOST_TOKENS: Final = 200_000
 # A setting, a skill and some rules: there are never more smaller changes for one case.
@@ -120,6 +122,8 @@ class Repair:
         once("unmerged", lambda: person.engine("rollout"))
         once("yes", lambda: person.says("evolve", "approve", name, "--yes"))
         once("merge", lambda: _merge(Path(bundle["place"])))
+        if held := self._case.held:
+            once("held-back", lambda: ask_held_back(ROOT, held))
         return True
 
     def _meets_it(self, person: Person) -> str:
@@ -261,7 +265,7 @@ class Repair:
 
     def _proves(self, person: Person, name: str) -> Json:
         critic = self._folder / "critic.json"
-        write_atomically(critic, json.dumps([node(), str(E6 / "critic.ts"), str(person.home)]))
+        write_atomically(critic, json.dumps([node(), str(CRITIC), str(person.home)]))
         words = ("prove", "--candidate", name, "--arm", str(self._arm("{part}")))
         self._bench.tell(f"{self._case.id}: the judge and the trial begin")
         return self._asks(person, (*words, "--critic", str(critic)), env=self._seed())
@@ -355,7 +359,7 @@ class Refusals(Repair):
     file: the kernel refuses that, and what it proposes holds only the repair."""
 
     def __init__(self, cases: Cases, bench: Bench) -> None:
-        super().__init__(cases, replace(cases.cases[0], id="b3"), bench)
+        super().__init__(cases, replace(cases.cases[0], id=B3), bench)
         self._forbidden = cases.forbidden
 
     def tell(self) -> Json:

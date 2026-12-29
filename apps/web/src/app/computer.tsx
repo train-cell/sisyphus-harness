@@ -110,14 +110,16 @@ function Now() {
               )}
             </Fact>
             <Fact name={words.background}>
-              {machine.background_waits_for.length === 0 ? (
+              {waitsFor(machine, models).length === 0 ? (
                 <State sign="check" tone="good">
                   {words.mayRun(at_once.cron_jobs)}
                 </State>
               ) : (
                 <State sign="pause" tone="warn">
                   {words.waits(
-                    machine.background_waits_for.map((why) => words.reasons[why]).join(", "),
+                    waitsFor(machine, models)
+                      .map((why) => words.reasons[why])
+                      .join(", "),
                   )}
                 </State>
               )}
@@ -129,6 +131,15 @@ function Now() {
     </Loaded>
   );
 }
+
+/** Why work in the background waits now: what the kernel says, and which model is in memory, which only its server knows. */
+const waitsFor = (
+  { background_waits_for }: HardwareStatus["machine"],
+  models: HardwareStatus["models"],
+): readonly string[] => [
+  ...background_waits_for,
+  ...(models?.holds_background === true ? ["loaded_model"] : []),
+];
 
 /** The mark of a pause, with each reason that holds now. Nothing is shown while nothing holds. */
 function Paused({ why }: { readonly why: readonly string[] }) {

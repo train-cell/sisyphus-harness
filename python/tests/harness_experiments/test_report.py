@@ -118,5 +118,8 @@ def test_the_page_of_the_repository_is_the_one_of_its_stored_results() -> None:
     shelf = Shelf()
     assert check_report(shelf) is None
     stored = {path.stem for path in shelf.recorded.glob("*.json")}
-    # The results of the pilot (`suite-a`, `e6`) and of suite B (`core`) are on pages of their own.
-    assert sorted(stored - {"suite-a", "e6", "core"}) == ["e1", "e2", "e3", "e4", "e5"]
+    # The results of the pilot (`suite-a`, `e6`, `g1`) and of suite B (`core`) are on pages of their
+    # own.
+    others = {"suite-a", "e6", "g1", "core"}
+    assert others <= stored
+    assert sorted(stored - others) == ["e1", "e2", "e3", "e4", "e5"]

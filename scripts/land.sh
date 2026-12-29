@@ -31,8 +31,8 @@ for at in "${!chunks[@]}"; do
   [[ "$chunk" =~ $is_name ]] || fail "$chunk is not the name of a chunk or a gate"
   # `land.sh M4.3 M4.4` would land one of them, with the name of the other as its claim.
   [[ ! "${claims[$at]}" =~ $is_name ]] || fail "${claims[$at]} stands in the place of a claim of $chunk"
-  # A gate asks whether its chunks are done, and those before it whether they have passed. So nothing
-  # comes after a gate but the next one (docs/DECISIONS.md, D314).
+  # A gate asks whether its chunks are done. So nothing comes after a gate but a later one
+  # (docs/DECISIONS.md, D314).
   if [[ "$chunk" != gate-* ]]; then
     [ -z "$is_gate" ] || fail "$is_gate must be the last one of its batch, or gates alone follow it"
   else
@@ -62,6 +62,12 @@ for chunk in "${chunks[@]}"; do
   fi
   git -C "$main" cat-file -e "refs/heads/build/$chunk:docs/trace/$chunk.md" 2>/dev/null ||
     fail "build/$chunk has no trace file"
+  # A gate stands on the one before it, which has passed on main or lands in this batch.
+  [[ "$chunk" == gate-M[1-8] ]] || continue
+  before="gate-M$((${chunk#gate-M} - 1))"
+  [[ " ${chunks[*]} " != *" $before "* ]] || continue
+  git -C "$main" show "main:docs/trace/$before.md" 2>/dev/null | grep -c '^Status: done$' >/dev/null ||
+    fail "$before, which $chunk stands on, has not passed"
 done
 
 # Bring the stage back to an untouched main, whatever an earlier try left behind.

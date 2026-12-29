@@ -24,6 +24,7 @@ import { NIGHT_HOUR, NIGHT_MINUTES } from "../src/daemon/night-settings.ts";
 import { type FlagValue, OBSERVE, PROPOSE, storedFlags, WHATSAPP } from "../src/work/flags.ts";
 import { batteryOf } from "./support/battery.ts";
 import { removeOwnHome } from "./support/daemon-home.ts";
+import { OneModel } from "./support/one-model.ts";
 
 const CORRECTIONS = "learning.corrections";
 const STEADY = { firstMs: 5 * 60_000, mostMs: 60 * 60_000, random: () => 0.5 };
@@ -279,6 +280,28 @@ describe("the step that tries a change of the harness", () => {
     const words: string[] = [];
     expect(await pass(night(28, 4), heard(words))).toBe("done");
     expect(words).toEqual(["night"]);
+  });
+
+  it("waits before it while another model than that of the owner is in the memory of the server", async () => {
+    await propose();
+    const server = new OneModel("chat:30b");
+    try {
+      mkdirSync(join(home.home, "config"), { recursive: true });
+      const settings = JSON.stringify(await server.settings());
+      writeFileSync(join(home.home, "config/models.json"), settings);
+      const told: string[] = [];
+      expect(await pass(night(28), heard(told))).toBe("waiting");
+      expect(told).toEqual(["observe", "learned", "rollout"]);
+      // Such a wait is no try, and the night goes on once the model has left the memory.
+      expect(await recordOf("improve")).toEqual({});
+      server.loaded = [];
+      await new Promise((done) => setTimeout(done, 2_100));
+      told.length = 0;
+      expect(await pass(night(28, 4), heard(told))).toBe("done");
+      expect([told, server.times("/v1/chat/completions")]).toEqual([["night"], 0]);
+    } finally {
+      await server.close();
+    }
   });
 
   it("ends after a sleep in the middle of it, because the answer of the model is lost", async () => {

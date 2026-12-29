@@ -61,9 +61,9 @@ const askedOf = (job: Job): number | null =>
 
 export class Scheduler {
   readonly #options: Required<
-    Omit<SchedulerOptions, "onNotice" | "answerOf" | "before" | "isToldElsewhere">
+    Omit<SchedulerOptions, "onNotice" | "answerOf" | "before" | "roomOfModel" | "isToldElsewhere">
   > &
-    Pick<SchedulerOptions, "answerOf" | "before" | "isToldElsewhere">;
+    Pick<SchedulerOptions, "answerOf" | "before" | "roomOfModel" | "isToldElsewhere">;
   readonly #notify: (notice: Notice) => void;
   readonly #messages: Messages;
   readonly #plans: PlanKeeper;
@@ -365,7 +365,8 @@ export class Scheduler {
    * hear of it too late, or never. What the person has closed while away stays closed for it too.
    */
   async #roomFor(job: Job, askRoom: () => Promise<readonly string[]>): Promise<readonly string[]> {
-    return await reasonsFor(this.#options.call, job, await askRoom());
+    const { call, roomOfModel } = this.#options;
+    return await reasonsFor(call, job, await askRoom(), roomOfModel);
   }
 
   /** Begins a run when it has a place and the machine has room. Without them it waits, and `moment` says what waits. */

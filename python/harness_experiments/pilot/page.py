@@ -55,7 +55,11 @@ version), the gate (it says yes or no) and the command line are the real ones. S
 what the harness does with a weakness, with a good change and with bad ones. It says nothing about
 any real model. The settings and the cases were written before the first run, and they stand in
 `evals/contracts/suite_a/`, `evals/experiments/e6/stories.json` and
-`evals/experiments/g1/stories.json`."""
+`evals/experiments/g1/stories.json`.
+
+About the runs of 2026-12-28 and 2026-12-29: the computer had other work at the same time. A folder
+stood in for its sensors and said that it was quiet, so no story waited for its turn, and how long
+one took says nothing."""
 
 
 @dataclass(frozen=True)

@@ -13,6 +13,7 @@ export const ROOM_WORDS: Readonly<Record<string, string>> = {
   battery: "the battery is low",
   battery_unknown: "the system does not say how full the battery is",
   heat: "the computer is hot",
+  loaded_model: "another model is in the memory of the model server",
 };
 /** The measurement itself does this, so it cannot wait until it is over. */
 const OWN_WORK = new Set(["load", "gpu", "heat"]);

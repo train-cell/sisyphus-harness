@@ -16,7 +16,7 @@ import { reviewLine } from "./reviewed.ts";
 import { exact } from "./spoken.ts";
 import { changedSteps, STEPS, stepLine, stepsIn } from "./steps.ts";
 import { boardLine, helperLine } from "./team.ts";
-import { TurnLines, WAITS_FOR_TURN } from "./turn.ts";
+import { LOADED_UNKNOWN, PUTS_OUT, TurnLines, WAITS_FOR_TURN } from "./turn.ts";
 
 export type RunEvent = ContractTypes["RunEvent"];
 type Payload = { readonly [name: string]: JsonValue | undefined };
@@ -158,6 +158,8 @@ export class EventLines {
           ? warn(hung(`· ${line.text}`, width))
           : quiet(fit(`· ${line.text}`, width));
       }
+      case PUTS_OUT:
+      case LOADED_UNKNOWN:
       case WAITS_FOR_TURN: {
         const line = this.#turns.of(payload, this.#look.language ?? "en");
         return line && quiet(hung(`· ${line}`, width));

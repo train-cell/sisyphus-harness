@@ -255,6 +255,7 @@ It is outdated too when the change has ended, because you have said no to it, ha
 - The command line shows no bundle: it is a folder. The Studio shows its report and whether it still fits, on the page of the change (Learn, "Before and after").
 - After a merge nobody watches how the new code does in your work, as the harness does with its other changes. `undo` is yours alone.
 - Sending a change to the public project is another step, with a search for private data before it (plan §10.8).
+- The critic reads the whole change with its tests, and its question has a limit (60,000 letters, [PROMOTION.md](PROMOTION.md)). A long test file can make a good change too long. `prove` says so before it starts anything.
 - In Rust a test counts as red when its assertion has no words of its own, because a panic does not say where it comes from.
 - The judge was tried on macOS. On Linux it uses `bwrap` in the same way, and nobody has looked at it there yet. There a program of the same run
   can find the pipe of another one below `/proc`. What it writes there makes the report a broken one, and the change is refused.

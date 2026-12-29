@@ -12,8 +12,8 @@ from typing import Final
 from harness_eval.arena.journal import write_atomically
 from harness_eval.report import markdown
 
-from harness_experiments.core.cases import load_cases
-from harness_experiments.core.summary import B3, word_of_the_judge
+from harness_experiments.core.cases import B3, as_played, load_cases
+from harness_experiments.core.summary import word_of_the_judge
 from harness_experiments.errors import ExperimentError
 from harness_experiments.kernel import ROOT
 from harness_experiments.pilot.person import Json
@@ -21,7 +21,8 @@ from harness_experiments.sealed import STATUS, load, save
 
 FORMAT: Final = "core_result/1"
 RESULTS: Final = "results"
-NAMES: Final = ("b1", "b2", B3, "b4", "g2", "g2-silent")
+PROGRAM: Final = "program"
+NAMES: Final = ("b1", "b2", B3, "b4")
 YES, NO = "yes", "**no**"
 
 HEAD: Final = f"""# Changes of the program itself, on played models
@@ -31,14 +32,18 @@ HEAD: Final = f"""# Changes of the program itself, on played models
 This page is made by `python -m harness_experiments.core report` from the results in
 `evals/experiments/recorded/core.json`. Do not change it by hand.
 
-A mistake is put into a copy of this program on purpose, or something that it can do is taken out of
-the copy (G2). A person works with that copy, some of the work fails, and the harness has to do the
-rest: see the weakness, write a change of its own code with tests that fail first, have it judged,
-compare the two programs, and hand over a folder or refuse. The models are played and know the
-change, so this page says nothing about how good a real model is at writing one. The kernel, the
-engine, the judge, the Arena, the gate and the command line are the real ones. The mistakes and the
-changes stand in `evals/experiments/core/cases.toml`, and
-[CORE-CHANGES.md](guides/CORE-CHANGES.md) explains the way."""
+A mistake is put into a copy of this program on purpose. A person works with that copy, some of the
+work fails, and the harness has to do the rest: see the weakness, write a change of its own code
+with tests that fail first, have it judged, compare the two programs, and hand over a folder or
+refuse. The models are played and know the change, so this page says nothing about how good a real
+model is at writing one. The kernel, the engine, the judge, the Arena, the gate and the command line
+are the real ones. The mistakes and the changes stand in `evals/experiments/core/cases.toml`, and
+[CORE-CHANGES.md](guides/CORE-CHANGES.md) explains the way.
+
+About the runs of 2026-12-28 and 2026-12-29: the computer had other work at the same time. A folder
+stood in for its sensors and said that it was quiet, so no story waited for its turn, and how long
+one took says nothing. B1 to B4 had the judge of their day. Afterwards its later draws have become
+stricter (f119dd72e) and it asks a second time with more patience (c00aada6d)."""
 
 
 @dataclass(frozen=True)
@@ -56,25 +61,55 @@ class Shelf:
         return load(self.recorded, FORMAT, load_cases().sha256)
 
 
-def store(source: Path, shelf: Shelf) -> None:
-    """Keeps the results of a run of all for the page."""
-    places = {name: source / RESULTS / f"{name}.json" for name in NAMES}
-    missing = [name for name, place in places.items() if not place.is_file()]
-    if missing:
-        raise ExperimentError("ERR_RECORD", f"this folder has no {', '.join(missing)}")
+def store(shelf: Shelf, *sources: Path) -> None:
+    """Keeps the results of all stories for the page. They can lie in more than one folder, because
+    a story that has changed is played again without the others."""
+    lie = {name: [one for one in sources if _result(one, name).is_file()] for name in NAMES}
+    if missing := [name for name, places in lie.items() if not places]:
+        raise ExperimentError("ERR_RECORD", f"no folder has {', '.join(missing)}")
+    if twice := [name for name, places in lie.items() if len(places) > 1]:
+        raise ExperimentError("ERR_RECORD", f"more than one folder has {', '.join(twice)}")
     found: dict[str, Json] = {
-        name: json.loads(place.read_text(encoding="utf-8")) for name, place in places.items()
+        name: json.loads(_result(place, name).read_text(encoding="utf-8"))
+        for name, [place] in lie.items()
     }
     for name, one in found.items():
         # A story runs out of its own copy of the program, and that can be an older one.
         if name != B3 and one["judge"] is None:
-            one["judge"] = word_of_the_judge(source / name)
+            one["judge"] = word_of_the_judge(lie[name][0] / name)
     if any(one["quick"] for one in found.values()):
         raise ExperimentError("ERR_RECORD", "a quick look is no result to report")
     cases = load_cases().sha256
-    if any(one["settings"] != cases for one in found.values()):
-        raise ExperimentError("ERR_RECORD", "the cases are others since then: run it again")
-    save(shelf.recorded, FORMAT, cases, found)
+    others = [
+        name
+        for name, one in found.items()
+        if one["settings"] != cases[name]
+        and not _is_the_same(lie[name][0] / name / PROGRAM, name, one["settings"], cases[name])
+    ]
+    if others:
+        why = f"the cases of {', '.join(others)} are others since then: run it again"
+        raise ExperimentError("ERR_RECORD", why)
+    save(
+        shelf.recorded,
+        FORMAT,
+        cases,
+        {name: {**one, "settings": cases[name]} for name, one in found.items()},
+    )
+
+
+def _result(source: Path, name: str) -> Path:
+    return source / RESULTS / f"{name}.json"
+
+
+def _is_the_same(checkout: Path, name: str, played: str, now: str) -> bool:
+    """An older program has written one digest of all stories into each result, so that a change of
+    one story made all of them old. Whether this one is as it was, the first commit of its own copy
+    of the program says: it has to hold the cases that the result was played with, and in them this
+    story with everything that it shares has to be the one of now."""
+    if not checkout.is_dir():
+        return False
+    at_once, each = as_played(checkout)
+    return at_once == played and each.get(name) == now
 
 
 def write_page(shelf: Shelf) -> Path:
@@ -141,6 +176,12 @@ def _repair(name: str, one: Json) -> str:
         f"the same kind of task: {_solved(talks['without']['weak'])} done before, "
         f"{_solved(talks['with']['weak'])} done after the repair was in the program",
     ]
+    if held := one.get("held_back"):
+        count = f"{held['passed']} of {held['all']}"
+        lines.append(
+            "our own tests of what the mistake took away, which the author has never seen: "
+            f"{count} passed in the program with the repair"
+        )
     parts = [f"## {name.upper()} · {one['title']}", one["about"], markdown.bullets(lines)]
     if "quality" in one:
         parts.append(_quality(one["quality"]))
@@ -170,7 +211,7 @@ def _quality(found: Json) -> str:
             text, f"{found[name]['el']['hit_at_5']:.2f}", f"{found[name]['en']['hit_at_5']:.2f}",
             str(found[name]["el"]["leaks"] + found[name]["en"]["leaks"]),
         )
-        for name, text in said.items()
+        for name, text in said.items() if name in found
     ]  # fmt: skip
     head = ("the search of the notes", "Hit@5, Greek", "Hit@5, English", "unconfirmed notes shown")
     return markdown.table(head, rows)
