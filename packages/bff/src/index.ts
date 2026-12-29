@@ -55,6 +55,7 @@ export type {
   SiteNight,
   SiteNightStep,
   SiteOrgan,
+  SiteOrganComing,
   SiteOrganMoved,
   SiteOrganNumbers,
   SiteOrgansView,

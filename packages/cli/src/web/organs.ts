@@ -6,16 +6,23 @@
 import { PassThrough, Readable } from "node:stream";
 import type {
   SiteOrgan,
+  SiteOrganComing,
   SiteOrganMoved,
   SiteOrgansView,
   SiteOrganWait,
   SiteOrganWish,
 } from "@harness/bff";
-import type { KernelClient } from "@harness/protocol";
+import { isDamaged } from "@harness/bff/wire";
+import { BRAND, type KernelClient, type Proposal } from "@harness/protocol";
 import { Refused } from "../errors.ts";
+import { idOf, shortChange } from "../history/about.ts";
+import { allChanges } from "../history/changes.ts";
 import type { Language } from "../history/language.ts";
+import { setAsideFor, trialText, waitsForTrial } from "../history/trial.ts";
+import { wordsIn } from "../history/words.ts";
 import type { Io } from "../io.ts";
 import type { KernelDoor } from "../kernel.ts";
+import { CASE_OF_A_PLUGIN } from "../plugins/add-gate.ts";
 import { isRule, NOTHING, refusal, whyItStays } from "../plugins/commands.ts";
 import type { Plugin, Reviewed } from "../plugins/engine.ts";
 import { bringBack, putAway, turnOn } from "../plugins/moves.ts";
@@ -77,8 +84,38 @@ export async function organsViewOf(
       kind: "unavailable",
       reason: `the review broke off: ${said.err.trim().split("\n").at(-1) ?? said.code}`,
     };
-  return viewOf(JSON.parse(said.out) as Reviewed, pluginWords(language), await cameBack(system));
+  const view = viewOf(
+    JSON.parse(said.out) as Reviewed,
+    pluginWords(language),
+    await cameBack(system),
+  );
+  return { ...view, coming: await comingIn(system, language) };
 }
+
+/** The plugins that wait for their trial: what a person has added, and the tools that the harness has made. */
+async function comingIn(
+  system: KernelClient,
+  language: Language,
+): Promise<readonly SiteOrganComing[]> {
+  const waiting = [];
+  for await (const one of allChanges(system))
+    if (!isDamaged(one) && isPlugin(one.candidate) && waitsForTrial(one)) waiting.push(one);
+  const aside = await setAsideFor(system, waiting);
+  return waiting.map((one) => {
+    const candidate_id = idOf(one);
+    const set = aside.get(candidate_id);
+    const act = set === undefined ? "undo" : "evolve prove";
+    return {
+      ...{ organ_id: one.candidate.artifact_id, candidate_id, can_be_tried: set !== undefined },
+      text: trialText(set, language, wordsIn(language)),
+      command: `${BRAND.command} ${act} ${shortChange(candidate_id)}`,
+    };
+  });
+}
+
+/** `plugin add` names its cases so, and a tool pack is a plugin wherever it comes from. */
+const isPlugin = ({ cluster_id, artifact_type }: Proposal["candidate"]): boolean =>
+  cluster_id.startsWith(CASE_OF_A_PLUGIN) || artifact_type === "mcp_policy";
 
 /** When each plugin came back: until then its account says that it was in the archive or turned off. An account that does not know it is left out. */
 async function cameBack(system: KernelClient): Promise<ReadonlyMap<string, string>> {
@@ -139,7 +176,7 @@ function viewOf(
   reviewed: Reviewed,
   words: Words,
   back: ReadonlyMap<string, string> = new Map(),
-): SiteOrgansView {
+): Extract<SiteOrgansView, { readonly kind: "answered" }> {
   return {
     kind: "answered",
     switched_on: reviewed.switched_on,

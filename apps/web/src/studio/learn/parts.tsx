@@ -1,11 +1,12 @@
 /**
- * /learn/parts (plan §10.5; M7.4 R11): the plugins in use, not in use and in the archive, each with its state and its reason in words, as the
- * terminal's plugins command gives them. The page reads the plugins once and changes nothing: putting a plugin away or bringing it back is a
+ * /learn/parts (plan §10.5; M7.4 R11): the plugins in use, on their way into use, not in use and in the archive, each with its state and its reason
+ * in words, as the terminal's plugins command gives them. The page reads the plugins once and changes nothing: putting a plugin away or bringing it back is a
  * command of the Plugins page, with its own refusals.
  */
 
 import { useRead } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
+import { changePath, linkTo } from "../../ui/address.ts";
 import { useFormat } from "../../ui/format.ts";
 import { useLayout } from "../../ui/layout.ts";
 import { Empty, Loaded } from "../../ui/loaded.tsx";
@@ -17,7 +18,20 @@ import { useLearnWords } from "./words.ts";
 interface Answer {
   readonly plugins:
     | { readonly kind: "unavailable"; readonly reason: string }
-    | { readonly kind: "answered"; readonly organs: readonly Plugin[] };
+    | {
+        readonly kind: "answered";
+        readonly organs: readonly Plugin[];
+        readonly coming?: readonly Coming[];
+      };
+}
+
+/** A plugin that waits for its trial. The words and the command are those of the terminal. */
+interface Coming {
+  readonly organ_id: string;
+  readonly candidate_id: string;
+  readonly text: string;
+  readonly command: string;
+  readonly can_be_tried: boolean;
 }
 
 interface Plugin {
@@ -46,7 +60,7 @@ export default function Parts(_: PageProps) {
               <p className="text-sm">{words.parts.unavailable}</p>
               <p className="text-xs text-secondary">{exposed(plugins.reason)}</p>
             </>
-          ) : plugins.organs.length === 0 ? (
+          ) : plugins.organs.length === 0 && (plugins.coming ?? []).length === 0 ? (
             <Empty sign="skip" title={words.parts.none} />
           ) : (
             <>
@@ -54,6 +68,7 @@ export default function Parts(_: PageProps) {
                 title={words.parts.used}
                 plugins={plugins.organs.filter(({ state }) => state === "active")}
               />
+              <OnTheWay plugins={plugins.coming ?? []} />
               <Group
                 title={words.parts.unused}
                 plugins={plugins.organs.filter(
@@ -69,6 +84,34 @@ export default function Parts(_: PageProps) {
         }
       </Loaded>
     </LearnPage>
+  );
+}
+
+/** Nothing here begins a trial: it takes hours, so the person begins it where they can watch and stop it. */
+function OnTheWay({ plugins }: { plugins: readonly Coming[] }) {
+  const words = useLearnWords().parts;
+  if (plugins.length === 0) return null;
+  return (
+    <section aria-label={words.coming} className="space-y-2">
+      <h2 className="text-lg font-semibold">{words.coming}</h2>
+      <p className="text-sm text-secondary">{words.comingAbout}</p>
+      <ul className="divide-y divide-subtle">
+        {plugins.map((one) => (
+          <li key={one.candidate_id} className="space-y-1 py-3">
+            <p className="break-words text-sm font-semibold">{exposed(one.organ_id)}</p>
+            <p className="text-sm">{one.can_be_tried ? words.waits : words.stuck}</p>
+            <p className="text-sm text-secondary">{exposed(one.text)}</p>
+            <p className="text-sm text-secondary">
+              {one.can_be_tried ? words.beginNow : words.takeBack}{" "}
+              <code className="break-words">{exposed(one.command)}</code>
+            </p>
+            <a {...linkTo(changePath(one.candidate_id))} className="underline underline-offset-4">
+              {words.seeChange(exposed(one.organ_id))}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
