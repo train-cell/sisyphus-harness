@@ -5621,6 +5621,20 @@
                     }
                   }
                 },
+                "asked_filters": {
+                  "t": "list",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "code": {
+                        "t": "str"
+                      },
+                      "times": {
+                        "t": "int"
+                      }
+                    }
+                  }
+                },
                 "steps": {
                   "t": "list",
                   "of": {
