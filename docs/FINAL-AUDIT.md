@@ -116,7 +116,8 @@ at once, with a test that was red before, or it stands in the next section.
 The worst of these is the one about WhatsApp. The answers were tested with the first task of a chat only, and the second one works in the copy of the first.
 
 Whoever made this second look had written some of these parts before: the questions about a file on the page, on the phone and in another terminal, several keys of one provider
-with their page, and the repairs of the last column. Of these parts this look is no second pair of eyes. Another reader has to look at them.
+with their page, and the repairs of the last column. Another reader, who had written none of them, has since read each of these commits beside its row and its tests. They do what the plan and
+the rows say, and no key and no word of a stranger gets where it should not. Six small things that were found so are repaired · `a3113aac6`.
 
 ## Found by hand the same day
 
@@ -173,6 +174,8 @@ None of the following loses work or allows something that needs a yes.
 | The money of a plugin is always "unknown", also when the prices of the models are written down | The sum is written and tested, and nothing hands it a price. The nightly review would have to give it the price of the model that worked |
 | A skill that the distillation has found lies in a folder, and the person has to carry it into a project by hand | No command brings `proposal.json` to the gate. It needs one that hands it over with its origin |
 | Nobody can start one of the experiments E1 to E5 with a real model | The program knows played models only (`python/harness_experiments/run.py`). It needs a command with a budget and the yes of the person |
+| On the disk of a Mac `s.md` and `ſ.md` (the old long s) are one file, and the store takes them for two. The ring of a plugin does not change by it. This was read and not tried | `fold_key` (`crates/harness-store/src/names.rs`) writes small letters and does not fold further. It needs the folding of the disk |
+| `evolve go-on` lets the harness try changes again and asks nothing, also where no person sits | Other commands of this kind want a yes or `--yes`. It needs the same question |
 
 ## What nobody has looked at
 
