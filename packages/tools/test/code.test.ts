@@ -338,17 +338,22 @@ describe("a change inside a script whose outcome nobody knows", () => {
     await at.system.call("trust.kill_sandbox", { run_id: at.contract.run_id });
   });
 
-  it("knows of a change that certainly did not happen", async () => {
-    const { call, store, tools } = await world();
+  it("is another one than a change that was certainly never begun: the script goes on after it", async () => {
+    const { call, effects, root, system, contract } = await world();
     // The kernel does not begin in a folder that is not there.
     const done = await call(
       "code",
-      script('return await tools.bash({ command: "echo x", folder: "nowhere" })'),
+      script(
+        'const no = await tools.bash({ command: "echo x", folder: "nowhere" }).catch((e) => e.message); await tools.write({ path: "after", text: "x" }); return no',
+      ),
     );
-    expect(done.effect).toBe("unknown");
-    const { openEffects } = await store.account();
-    const effect = openEffects.find(({ target }) => target === "bash");
-    if (effect === undefined) throw new Error("no effect");
-    expect(await tools.probe(effect, new AbortController().signal)).toBe("not_applied");
+    expect([done.ok, done.effect]).toEqual([true, "done"]);
+    expect(done.text).toContain("ERR_SANDBOX_SPEC");
+    expect(existsSync(join(root, "after"))).toBe(true);
+    const states = (await effects()).map(({ target, state }) => [target, state]);
+    expect(states).toContainEqual(["bash", "reconciled"]);
+    expect(states).toContainEqual(["after", "confirmed"]);
+    const { run } = await system.call("run.review", { run_id: contract.run_id });
+    expect(run.state).toBe("running");
   });
 });

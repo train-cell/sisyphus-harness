@@ -571,3 +571,26 @@ its place, and what nobody would see is written as its number; a phone hears of 
 **What a search in earlier conversations may give to a model elsewhere.** `75db6c3cc`, `a2bfba1cb` and `b8b56c71d` (`crates/harness-ledger/src/entry_search.rs`) were read by the writer of the
 rows of gate M8, who has not written them. In order: they only keep more on this computer.
 
+**The judge asks a second time with more patience.** `c00aada6d` (`python/harness_eval/core/lost.py`, `tests.py`, `wall.py`) has a second reader, who has not written it. In
+order. An old test that did not pass on the new code is asked once more, and its program may then be silent for ten times the limit of a test and not for three times. What
+hangs is still lost: shown by a test in Python and in TypeScript, and by a trial in Rust. Judged code can learn that it is asked again, because the time stands in the command
+line of vitest, and it wins nothing: the same test has to pass on the same code. When the time of the whole check ends there is a no, or in Rust an end without a receipt, and
+never a yes. The reason in the answer is one of our own sentences. What is left: a test that became minutes slower is no longer called lost, and the answer does not say so.
+Five breaks by hand, all noticed.
+
+**Git in the sandbox reads no settings of the computer.** `4b7f58822` (`sandbox/plan.rs`) has a second reader, who has not written it. In order by reading, no break by hand.
+Two variables tell git to leave the settings of the system alone, which lie in a closed folder. It opens nothing: git reads less than before.
+
+**The observer counts short forms that were not enough.** `306837745` (`crates/harness-ledger/src/observe/steps.rs`, `observe.rs`, `table.rs`) has a second reader, who has not
+written it. In order by reading. A name counts only when it looks like one of ours, else it is `other`; the number has a limit, and there are at most as many names as in the
+other lists. No word of a person and no output is in it.
+
+**Twelve accepted cases in the template of a tool pack.** `4e14f4941` (`packages/organ-sdk/test/templates.test.ts`, `templates/organs/toolpack_template/cases.json`) has a second
+reader, who has not written it. In order: ten more cases, each answer counted again by hand. A trial asks for twelve (`EXAMPLES` in `prove/ability.py`).
+
+`015922caf` changes one comment of `wall.py` and adds the test in TypeScript. It was read by the orchestrator, who has not written it, and is in order.
+
+**A kernel that is asked by many at once, and a lesson of the person on a busy computer.** `51a662506` (the first connection of both clients tries five
+times more, for less than half a second, when the system refuses it because its queue is full; a call after a lost connection does not) and `9a43bd28f` (a
+trial of what the ledger knows as taught by a person waits neither for a quiet computer nor for the next day; the name of a lesson alone opens nothing, three
+trials for one case and the limit of a day stay) were read by the orchestrator, who has written neither, and are in order.

@@ -1,6 +1,6 @@
 /** The tool for a command in a container (plan H9, D71). The container itself is the work of the kernel. */
 import type { KernelAccess, Tool } from "@harness/tools";
-import { type Container, placeTool } from "./place.ts";
+import { AWAY, type Container, placeTool } from "./place.ts";
 
 export const DOCKER_SOURCE = "backend:docker";
 export const DOCKER_FLAG = {
@@ -19,6 +19,6 @@ export function dockerTool(kernel: KernelAccess, places: readonly Container[]): 
     places,
     tell: ({ image, access }) =>
       `image ${image.split("@")[0]}, ${access === "write" ? "may change what this run may change" : "only reads the project"}`,
-    notBegun: (said) => ["ERR_SANDBOX_UNAVAILABLE", said],
+    notBegun: (said) => [AWAY, said],
   });
 }

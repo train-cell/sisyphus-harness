@@ -105,12 +105,71 @@ it.each([
 it("hides a secret that was stored after the question, and takes no yes of the phone then", async () => {
   await lab.run("run-files-secret");
   const later = "kept-after-the-files-7731";
-  const asked = await lab.fileQuestion("run-files-secret", { "b.md": `χ ${later} ψ\n` });
+  const asked = await lab.fileQuestion("run-files-secret", {
+    "b.md": `χ ${later} ψ\n`,
+    [`${later}.md`]: "x\n",
+  });
   await lab.at.owner.call("trust.secret_set", { name: "later-files", value: later });
   const seen = await phone.ask("GET", `/approvals/${asked.approval_id}/files`);
   expect(seen.text).not.toContain(later);
-  expect(dataOf<FilesCard>(seen).is_whole).toBe(false);
+  const { files, is_whole } = dataOf<FilesCard>(seen);
+  expect([is_whole, files.some(({ path }) => /\*{3}.*\.md$/.test(path))]).toEqual([false, true]);
   expect(codeOf(await yesOf(asked))).toBe("ERR_NEEDS_TERMINAL");
+}, 60_000);
+
+it("gives the lines to no phone that may not answer: one that only reads, one without its session, and one that was withdrawn", async () => {
+  await lab.run("run-files-who");
+  const phoneThat = async (acts_for_owner: boolean) => {
+    const { words } = dataOf<{ words: string }>(
+      await page.post("/devices/pair", { acts_for_owner }),
+    );
+    return new Phone(server, certificate, await typeWords(server, certificate, words));
+  };
+  // A question is for the phones that were there when it was asked.
+  const [reader, answerer] = [await phoneThat(false), await phoneThat(true)];
+  const text = "μόνο-για-εσένα";
+  const asked = await lab.fileQuestion("run-files-who", { "μυστικό.md": `${text}\n` });
+  const at = `/approvals/${asked.approval_id}/files`;
+  const later = await phoneThat(true);
+  const before = await answerer.ask("GET", at);
+  expect([before.status, before.text.includes(text)]).toEqual([200, true]);
+  const refused = [
+    [await reader.ask("GET", at), 409, "ERR_NOT_OPEN"],
+    [await later.ask("GET", at), 409, "ERR_NOT_OPEN"],
+    [await answerer.raw("GET", `/api/v1${at}`, { cookie: "" }), 401, "ERR_SESSION"],
+    [await answerer.raw("GET", `/api/v1${at}`, { "x-csrf-token": "x" }), 401, "ERR_SESSION"],
+  ] as const;
+  await lab.at.owner.call("trust.device_revoke", { device_id: answerer.id });
+  for (const [answer, status, code] of [
+    ...refused,
+    [await answerer.ask("GET", at), 401, "ERR_SESSION"] as const,
+  ]) {
+    expect([answer.status, codeOf(answer)]).toEqual([status, code]);
+    expect(answer.text).not.toContain(text);
+    expect(answer.text).not.toContain("μυστικό.md");
+  }
+}, 60_000);
+
+it("gives a phone at most a quarter of a mebibyte, and of more than it may show the names and the counts alone", async () => {
+  await lab.run("run-files-most");
+  // Three bytes for each letter, in as many lines and letters as a phone shows.
+  const full = await lab.fileQuestion("run-files-most", {
+    "full.md": `${"€".repeat(99)}\n`.repeat(400),
+  });
+  const seen = await phone.ask("GET", `/approvals/${full.approval_id}/files`);
+  expect(dataOf<FilesCard>(seen)).toMatchObject({ is_whole: true, is_too_long: false });
+  const bytes = Buffer.byteLength(seen.text);
+  expect(bytes).toBeGreaterThan(3 * 99 * 400);
+  expect(bytes).toBeLessThan(256 << 10);
+  await phone.ask("POST", `/approvals/${full.approval_id}/deny`, answerTo(full));
+  await lab.run("run-files-many");
+  const names = Array.from({ length: 100 }, (_, at) => [`many/${at}.md`, `${"€".repeat(500)}\n`]);
+  const many = await lab.fileQuestion("run-files-many", Object.fromEntries(names));
+  const cut = await phone.ask("GET", `/approvals/${many.approval_id}/files`);
+  const card = dataOf<FilesCard>(cut);
+  expect([card.files.length, card.is_whole, card.is_too_long]).toEqual([100, false, true]);
+  expect(cut.text).not.toContain("€");
+  expect(Buffer.byteLength(cut.text)).toBeLessThan(32 << 10);
 }, 60_000);
 
 it("has no lines of a question about a command, and none of one that does not wait", async () => {

@@ -13321,7 +13321,8 @@
               "t": "enum",
               "v": [
                 "confirmed",
-                "unknown"
+                "unknown",
+                "not_applied"
               ]
             }
           }

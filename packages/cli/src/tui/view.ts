@@ -415,9 +415,12 @@ export class View {
       case "tool_start":
         this.#starts(keyOf(payload), payload, false, event.ts_utc);
         break;
-      case "tool_result":
+      case "tool_result": {
         this.#stops(keyOf(payload), payload, event.ts_utc);
+        const why = oneLine(textOf(payload.why), 500);
+        if (why !== "") this.#say("warn", why);
         break;
+      }
       case "status":
         this.#status(payload, event.ts_utc);
         break;

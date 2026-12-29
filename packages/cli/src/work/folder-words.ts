@@ -72,7 +72,8 @@ const ENGLISH: FolderWords = {
   hadNone: (root) => `you have said nothing about ${root}`,
   answers: { yes: "yes", no: "no" },
   changed: "changed since, so it is asked about again",
-  needsTerminal: "only you can say this, at a terminal. Nobody can be asked here",
+  needsTerminal:
+    "only you can say this, at a terminal or on the page of this computer. Nobody can be asked here",
 };
 
 const GREEK: FolderWords = {
@@ -109,7 +110,8 @@ const GREEK: FolderWords = {
   hadNone: (root) => `δεν έχεις πει τίποτα για το ${root}`,
   answers: { yes: "ναι", no: "όχι" },
   changed: "άλλαξε από τότε, άρα σε ξαναρωτά",
-  needsTerminal: "μόνο εσύ μπορείς να το πεις, σε τερματικό. Εδώ δεν μπορεί να ρωτηθεί κανείς",
+  needsTerminal:
+    "μόνο εσύ μπορείς να το πεις, σε τερματικό ή στη σελίδα αυτού του υπολογιστή. Εδώ δεν μπορεί να ρωτηθεί κανείς",
 };
 
 export const folderWordsOf = (language: Language | undefined): FolderWords =>

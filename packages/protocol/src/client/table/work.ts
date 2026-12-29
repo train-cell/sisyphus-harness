@@ -22,8 +22,8 @@ export interface EffectIntent {
   readonly after_sha256?: string | null;
 }
 
-/** What the worker knows about an effect after it was dispatched. A timeout is `unknown`, never a failure. */
-export type EffectOutcome = "confirmed" | "unknown";
+/** What the worker knows about an effect after it was dispatched. A timeout is `unknown`, never a failure. `not_applied`: it was certainly never begun. */
+export type EffectOutcome = "confirmed" | "unknown" | "not_applied";
 
 /** An entry of the session of the run, as text for people and for the search. */
 export interface MessageEntry {
@@ -171,7 +171,7 @@ export const workSpecs: Specs<WorkMethods> = {
     params: object<WorkMethods["run.settle_effect"]["params"]>({
       run_id: contract("Id"),
       effect_id: contract("Id"),
-      outcome: oneOf("confirmed", "unknown"),
+      outcome: oneOf("confirmed", "unknown", "not_applied"),
     }),
     result: effectRecord,
   },

@@ -111,7 +111,8 @@ class Wall:
     # Where Linux has the program for it. On macOS every computer has the same one.
     bwrap: str | None = None
     test_limit_s: int = TEST_LIMIT_S
-    # No program behind the wall hears of it, so none can behave otherwise when it is asked again.
+    # Whoever is asked again can know it: this time stands in the command line of vitest, and every
+    # program can wait and count. It wins nothing, because the same test has to pass.
     quiet: int = QUIET
 
     @property

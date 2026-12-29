@@ -34,13 +34,15 @@ async function run(...more: string[]) {
   const { run_id } = done.json() as { run_id: string };
   const { contract } = await shop.at.system.call("run.get", { run_id });
   const setup = await setupOfRun(shop.at.system, run_id);
+  const request = JSON.stringify(server.player.requests[0]?.request);
   return {
     err: done.err,
     project: contract.project.project_id,
     isOnTheShelf: (setup?.on_the_shelf.length ?? 0) > 0,
     parts: setup?.parts ?? [],
     used: await heardOf(shop.at.system, run_id),
-    bytes: JSON.stringify(server.player.requests[0]?.request).length,
+    request,
+    bytes: request.length,
   };
 }
 
@@ -75,6 +77,15 @@ describe("a folder with parts, as a trial gives it", () => {
     expect(done.used?.flags.map(({ flag_id }) => flag_id)).toEqual([DEFERRAL]);
     expect(done.err).toContain("trust.auto_review");
     expect(done.parts.map(({ arm }) => arm)).toEqual(["trial"]);
+  });
+
+  it("gives the model the list of steps, so a trial of that switch tries something", async () => {
+    const STEPS = "tools.steps";
+    const has = (body: string) => body.includes('"steps"');
+    const without = await run("--parts", folderWith(switchesOf({ [STEPS]: false })));
+    expect(has(without.request)).toBe(false);
+    const withIt = await run("--parts", folderWith(switchesOf({ [STEPS]: true })));
+    expect(has(withIt.request)).toBe(true);
   });
 
   it.each([
@@ -174,6 +185,7 @@ it("a measurement decides about exactly these switches, and each of them is one 
     "tools.deferral",
     "tools.long_commands",
     "tools.shortlist",
+    "tools.steps",
   ]);
   const known = new Map(KNOWN_FLAGS.map((flag) => [flag.flag_id, flag.off.kind]));
   for (const id of MEASURED_FLAGS) expect(known.get(id), id).toBe("switch");

@@ -346,6 +346,8 @@ function told(
 
 export async function remove(invocation: Invocation): Promise<ExitCode> {
   const { io, kernel, output, look } = invocation;
+  if (!hasPerson(io))
+    throw new PersonNeeded("only you can say this, at a terminal. Nothing was removed");
   const yes = await askYes(
     io,
     `Take the WhatsApp device back, and delete the folder ${pluginFolder("$APP_HOME")}? Nothing else is touched.`,

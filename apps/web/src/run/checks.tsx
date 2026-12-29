@@ -8,8 +8,9 @@ import { CommandLine, Fact, Facts, State } from "../ui/parts.tsx";
 import { plain } from "../ui/text.ts";
 import { useWords, type Words } from "../words/index.ts";
 import { CheckOutput, CheckState } from "./activity.tsx";
+import { FolderAsk } from "./folder-ask.tsx";
 import { type End, endOf, yoursOf } from "./proof.ts";
-import { sayingOf } from "./saying.ts";
+import { sayingOf, waitsForFolder } from "./saying.ts";
 import { nowOf, reasonOf } from "./states.ts";
 import type { Checked, Timeline } from "./timeline.ts";
 
@@ -37,6 +38,11 @@ export function Checks({ run, isLost, timeline }: ChecksProps) {
   );
   const yours = yoursOf(run);
   const names = [...new Set([...wanted.map(({ check_id }) => check_id), ...done.keys()])];
+  const { project } = useSigned();
+  // The page knows the folder of its own project only.
+  const isAsked =
+    project?.id === contract.project.project_id &&
+    [...done.values()].some(({ detail }) => waitsForFolder(detail));
   return (
     <div className="space-y-6">
       <section aria-label={words.checks.title} className="space-y-3">
@@ -86,6 +92,7 @@ export function Checks({ run, isLost, timeline }: ChecksProps) {
             );
           })}
         </ul>
+        {isAsked && <FolderAsk />}
       </section>
       <section aria-labelledby={id} className="space-y-3">
         <h3 id={id} className="font-semibold">

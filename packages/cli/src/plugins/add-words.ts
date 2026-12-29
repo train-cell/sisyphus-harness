@@ -114,9 +114,10 @@ const EN = {
   from: "from",
   fromCommit: ({ address, commit }: From) => `${address}, commit ${commit}`,
   /** `from`: its files are gone again, so whoever wants to try it takes a copy that stays. */
-  stored: (id: string, change: string, rights: unknown, from: From | null) =>
+  stored: (id: string) =>
+    `✓ ${id} is in the store as a candidate, and the kit has checked it. It is NOT in use. It comes into use only when it has won a trial and you have said yes to it, and nothing begins that trial yet, so for now it only waits.`,
+  next: (change: string, rights: unknown, from: From | null) =>
     [
-      `✓ ${id} is in the store as a candidate, and the kit has checked it. It is NOT in use. It comes into use only when it has won a trial and you have said yes to it, and nothing begins that trial yet, so for now it only waits.`,
       ...(from === null ? [] : [`  get a copy:   ${copyOf(from)}`]),
       `  try it:       ${run} plugin try FOLDER "goal"${withRights(rights)}`,
       `  look at it:   ${run} evolve show ${change}`,
@@ -190,9 +191,10 @@ const EL: typeof EN = {
     "εδώ δεν μπορεί να ρωτηθεί κανείς. Σε ένα ξένο πρόσθετο λες ναι μόνο εσύ, σε τερματικό. Δεν αποθηκεύτηκε τίποτα",
   from: "από",
   fromCommit: ({ address, commit }) => `${address}, commit ${commit}`,
-  stored: (id, change, rights, from) =>
+  stored: (id) =>
+    `✓ Το ${id} πέρασε τον έλεγχο και αποθηκεύτηκε. ΔΕΝ είναι σε χρήση. Για να μπει, πρέπει πρώτα να κερδίσει μια δοκιμή και μετά να πεις ναι. Αυτή τη δοκιμή δεν την ξεκινά ακόμη τίποτα, οπότε προς το παρόν το πρόσθετο μόνο περιμένει.`,
+  next: (change, rights, from) =>
     [
-      `✓ Το ${id} πέρασε τον έλεγχο και αποθηκεύτηκε. ΔΕΝ είναι σε χρήση. Για να μπει, πρέπει πρώτα να κερδίσει μια δοκιμή και μετά να πεις ναι. Αυτή τη δοκιμή δεν την ξεκινά ακόμη τίποτα, οπότε προς το παρόν το πρόσθετο μόνο περιμένει.`,
       ...(from === null ? [] : [`  ένα αντίγραφο: ${copyOf(from)}`]),
       `  δοκίμασέ το:  ${run} plugin try FOLDER "στόχος"${withRights(rights)}`,
       `  δες το:       ${run} evolve show ${change}`,

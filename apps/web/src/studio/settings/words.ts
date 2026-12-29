@@ -571,7 +571,7 @@ export const useSettingsWords = wordsOf(
     permissions: {
       title: "Rules and folders",
       about:
-        "What you have allowed or refused for good. It counts from one task to the next until you take it back, and this page only shows it. What a rule allows still runs in the sandbox.",
+        "What you have allowed or refused for good. It counts from one task to the next until you take it back. Here you can answer for this folder, and the rest is only shown. What a rule allows still runs in the sandbox.",
       rules: "Your permission rules",
       noRules:
         "You have none, so the rules of the program count. At a question about a command you can say yes to all commands like it, and then its rule stands here.",
@@ -750,7 +750,12 @@ export const useSettingsWords = wordsOf(
         "Background runs are a different thing: each run has its own page, and the last run of a job links to it.",
       none: "No scheduled job yet.",
       listTitle: "Jobs",
-      states: { active: "Active", paused: "Paused", unreadable: "This job cannot be read" },
+      states: {
+        active: "Active",
+        paused: "Paused",
+        over: "Over",
+        unreadable: "This job cannot be read",
+      },
       clock: (zone: string) => `on the clock of ${zone}`,
       more: "Show more jobs",
       due: (since: string) => `Due since ${since}, and not started yet.`,
@@ -775,8 +780,8 @@ export const useSettingsWords = wordsOf(
       failures: (count: number) => `${count} failed in a row`,
       rights: "What it may do",
       rightsNone: "It has no rights of its own.",
-      rightsKept: "These rights are kept with the job. They do not limit it yet.",
-      pausedBy: "It starts nothing until you resume it. Who paused it, and why, is not kept.",
+      rightsHeld: "Its runs can do nothing else.",
+      pausedBy: "It starts nothing until you resume it.",
       rightNames: {
         fs_read: (scopes: string) => `Read files in ${scopes}`,
         fs_write: (scopes: string) => `Change files in ${scopes}`,
@@ -1705,7 +1710,7 @@ export const useSettingsWords = wordsOf(
     permissions: {
       title: "Κανόνες και φάκελοι",
       about:
-        "Ό,τι έχεις επιτρέψει ή αρνηθεί για πάντα. Ισχύει από εργασία σε εργασία μέχρι να το πάρεις πίσω, και αυτή η σελίδα μόνο το δείχνει. Ό,τι επιτρέπει ένας κανόνας τρέχει πάντα στο sandbox.",
+        "Ό,τι έχεις επιτρέψει ή αρνηθεί για πάντα. Ισχύει από εργασία σε εργασία μέχρι να το πάρεις πίσω. Εδώ απαντάς για αυτόν τον φάκελο, και τα υπόλοιπα μόνο φαίνονται. Ό,τι επιτρέπει ένας κανόνας τρέχει πάντα στο sandbox.",
       rules: "Οι κανόνες σου",
       noRules:
         "Δεν έχεις κανέναν, άρα ισχύουν οι κανόνες του προγράμματος. Σε μια ερώτηση για εντολή μπορείς να πεις ναι σε κάθε τέτοια εντολή, και τότε ο κανόνας της φαίνεται εδώ.",
@@ -2001,7 +2006,12 @@ export const useSettingsWords = wordsOf(
         "Οι εκτελέσεις στο παρασκήνιο είναι κάτι άλλο: κάθε εκτέλεση έχει τη δική της σελίδα, και από εδώ ανοίγεις την τελευταία κάθε δουλειάς.",
       none: "Δεν υπάρχει ακόμη προγραμματισμένη δουλειά.",
       listTitle: "Δουλειές",
-      states: { active: "Ενεργή", paused: "Σε παύση", unreadable: "Αυτή η δουλειά δεν διαβάζεται" },
+      states: {
+        active: "Ενεργή",
+        paused: "Σε παύση",
+        over: "Τελείωσε",
+        unreadable: "Αυτή η δουλειά δεν διαβάζεται",
+      },
       clock: (zone) => `με την ώρα ${zone}`,
       more: "Δείξε κι άλλες δουλειές",
       due: (since) => `Έπρεπε να ξεκινήσει ${since}, και δεν ξεκίνησε ακόμη.`,
@@ -2028,9 +2038,8 @@ export const useSettingsWords = wordsOf(
         count === 1 ? "Απέτυχε την τελευταία φορά" : `Απέτυχε ${count} φορές στη σειρά`,
       rights: "Τι επιτρέπεται να κάνει",
       rightsNone: "Δεν έχει δικά της δικαιώματα.",
-      rightsKept: "Είναι γραμμένα στη δουλειά, αλλά δεν την περιορίζουν ακόμη.",
-      pausedBy:
-        "Δεν ξεκινά τίποτα ώσπου να τη συνεχίσεις. Ποιος την έβαλε σε παύση, και γιατί, δεν γράφεται πουθενά.",
+      rightsHeld: "Οι εκτελέσεις της δεν μπορούν τίποτα άλλο.",
+      pausedBy: "Δεν ξεκινά τίποτα ώσπου να τη συνεχίσεις.",
       rightNames: {
         fs_read: (scopes: string) => `Ανάγνωση αρχείων στο ${scopes}`,
         fs_write: (scopes: string) => `Αλλαγή αρχείων στο ${scopes}`,

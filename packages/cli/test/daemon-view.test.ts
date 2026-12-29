@@ -50,7 +50,7 @@ it("says that no job is there, and nothing that waits, while nothing is", async 
   expect(await status()).toMatchObject({
     ...{ running: false, since: null, pid: null },
     scheduler: { on: false, jobs: 0, at_work: [], last: null, next: null, unreadable: 0, said: [] },
-    waiting: { count: 0, questions: [], changes: [], deliveries: 0 },
+    waiting: { count: 0, questions: [], changes: [], deliveries: 0, jobs: [] },
   });
   expect(await lines()).toContain("jobs: none (cron add makes one)");
   expect(await lines()).toContain("waits for you: nothing");
@@ -184,6 +184,7 @@ it("says how many questions wait for the person, and where each kind of them is 
     ],
     changes: ["cand-status"],
     deliveries: 1,
+    jobs: [],
   });
   const [english, greek] = [await lines(), await lines(GREEK)];
   expect(english).toContain("waits for you: 3");

@@ -108,6 +108,44 @@ fn only_the_worker_of_a_run_writes_about_it_and_no_worker_takes_a_run() {
     assert_eq!(review["run"]["state"], json!("running"));
 }
 
+/// Nobody has to look for what was never begun: the run stays at work, and no follower hears that something is not known.
+#[test]
+fn an_act_that_was_never_begun_is_closed_and_the_run_goes_on() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut system = system(&home);
+    let token = submitted(&mut system, "run-1");
+    let mut worker = worker(&home, &token);
+    let first = with_effect(&mut worker, "run-1", "a.txt");
+    let named = json!({"run_id": "run-1", "effect_id": first});
+    ok(worker.call("run.dispatch_effect", named.clone()));
+    let mut outcome = named;
+    outcome["outcome"] = json!("not_applied");
+    let done = ok(worker.call("run.settle_effect", outcome.clone()));
+    assert_eq!(done["state"], json!("reconciled"));
+    let review = ok(system.call("run.review", json!({"run_id": "run-1"})));
+    assert_eq!(review["run"]["state"], json!("running"));
+    // The next change may go out at once.
+    let next = ok(worker.call("run.append_event", begins_write("run-1", "b.txt")));
+    let mut sent = json!({"run_id": "run-1", "effect_id": next["effect_ids"][0]});
+    ok(worker.call("run.dispatch_effect", sent.clone()));
+    // Once somebody has said that nobody knows, only a look says more.
+    sent["outcome"] = json!("unknown");
+    ok(worker.call("run.settle_effect", sent.clone()));
+    sent["outcome"] = json!("not_applied");
+    let late = worker.call("run.settle_effect", sent);
+    assert_eq!(code_of(&late), "ERR_INVALID_TRANSITION", "{late}");
+    let events = ok(system.call("run.events", json!({"run_id": "run-1"})));
+    let states: Vec<&Value> = events["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|event| &event["payload"]["state"])
+        .filter(|state| !state.is_null())
+        .collect();
+    assert_eq!(states, [&json!("running"), &json!("reconciling")]);
+}
+
 /// Both runs have lease epoch 0, so only the run tells their effects and receipts apart.
 #[test]
 fn a_worker_reaches_no_effect_and_no_end_of_another_run_through_its_own_name() {

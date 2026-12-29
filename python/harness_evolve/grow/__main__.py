@@ -5,6 +5,11 @@ Makes one new tool pack for the words of the owner (`/grow …`), or without wor
 missing again and again, and prints what came of it as JSON. The steps are told on standard error,
 each as it happens. Nothing that is in use changes: the pack waits for its trial and for a person.
 
+`python -m harness_evolve.grow add --app-home HOME --what FILE [--look]`
+
+Takes in a tool pack that a person brings (`brought.py`). With `--look` it only says whether a trial
+can show anything of it, and what that may use.
+
 The words of the owner do not stand in the list of processes: like the arena, the program starts
 itself again with its arguments through a pipe. After Ctrl-C or SIGTERM the program of the model is
 stopped, the exit code is 130, and the same command goes on where it was.
@@ -28,6 +33,7 @@ from harness_protocol.client import KernelClient, KernelError
 from harness_evolve.clock import SystemClock
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.grow import words
+from harness_evolve.grow.brought import Bringer, brought_in
 from harness_evolve.grow.grow import Grown, NoGrowth, Outcome, case_of_wish, grow_for
 from harness_evolve.grow.look import GUIDES, Inventory, Named, guides_in
 from harness_evolve.grow.plugin import ToolWriter
@@ -39,6 +45,7 @@ from harness_evolve.propose.writer import Model
 from harness_evolve.switches import OBSERVE, is_on
 
 COMMAND: Final = "grow"
+ADD: Final = "add"
 STOPPED: Final = 130
 
 
@@ -52,6 +59,10 @@ def _options(arguments: Sequence[str] | None) -> argparse.Namespace:
     command.add_argument("--language", choices=(ENGLISH, GREEK), default=ENGLISH)
     command.add_argument("--new", action="store_true", help="what is there already is not it")
     command.add_argument("words", nargs="*", help="what the owner asked for, if anything")
+    add = commands.add_parser(ADD)
+    add.add_argument("--app-home", type=Path, required=True)
+    add.add_argument("--what", type=Path, required=True, help="what is brought, as JSON")
+    add.add_argument("--look", action="store_true", help="only say what its trial would be")
     return options.parse_args(list(arguments) if arguments is not None else None)
 
 
@@ -59,7 +70,9 @@ def main(arguments: list[str] | None = None) -> int:
     given = _options(arguments)
     try:
         with KernelClient.connect(given.app_home, "system") as system:
-            found = _said(_grown(system, given))
+            found = (
+                _brought(system, given) if given.command == ADD else _said(_grown(system, given))
+            )
     except (EvolveFailure, KernelError) as failure:
         print(f"grow: {failure.code}: {failure.message}", file=sys.stderr)
         return 1
@@ -71,6 +84,11 @@ def main(arguments: list[str] | None = None) -> int:
         return STOPPED
     print(json.dumps(found, ensure_ascii=False, indent=2))
     return 0
+
+
+def _brought(system: KernelClient, given: argparse.Namespace) -> dict[str, Any]:
+    bringer = Bringer(system, given.app_home, SystemClock(), brought_in(given.what))
+    return bringer.look() if given.look else bringer.bring()
 
 
 def _grown(system: KernelClient, given: argparse.Namespace) -> Outcome:
