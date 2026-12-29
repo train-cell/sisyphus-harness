@@ -62,6 +62,9 @@ export const LEARN_EN = {
   noProposal: "The proposal could not be made, and nothing has changed.",
   atTerminal: "A yes to a lesson is said at a terminal, where you see what changes.",
   first: "Another text of this lesson comes first, and you have not read it yet:",
+  waiting: (count: number) =>
+    count === 1 ? "1 lesson waits for your yes:" : `${count} lessons wait for your yes:`,
+  notProposed: "Learned, and not proposed yet:",
   which: "Its two words stand below the proposal: /learn yes ARTIFACT DIGEST",
 };
 
@@ -124,5 +127,8 @@ export const LEARN_EL: LearnWords = {
   noProposal: "Η πρόταση δεν έγινε, και δεν άλλαξε τίποτα.",
   atTerminal: "Το ναι για ένα μάθημα λέγεται σε τερματικό, όπου βλέπεις τι αλλάζει.",
   first: "Προηγείται άλλο κείμενο αυτού του μαθήματος, που δεν το έχεις διαβάσει:",
+  waiting: (count) =>
+    count === 1 ? "1 μάθημα περιμένει το ναι σου:" : `${count} μαθήματα περιμένουν το ναι σου:`,
+  notProposed: "Έχουν μαθευτεί και δεν έχουν προταθεί ακόμη:",
   which: "Οι δύο λέξεις του είναι κάτω από την πρόταση: /learn yes ARTIFACT DIGEST",
 };

@@ -108,7 +108,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `mcp signin NAME` | signs you in at an MCP server that wants that, on a page of your browser. Without NAME: where you have signed in ([MCP.md](MCP.md#sign-in-at-a-server)) |
 | `mcp signout NAME` | forgets that sign-in |
 | `servers` | the MCP servers that a run of this project would start, where each one is set up, and why one of a file does not start ([MCP.md](MCP.md)). It starts nothing, shows an address by its origin only, and says of one with `npx` when files of the project decide which program it is |
-| `learn` | says whether learning from your words is on, and what it may write |
+| `learn` | says whether learning from your words is on, and what it may write. Below that stand the lessons that wait for your yes, each with its command, and those that are not proposed yet, each with the reason |
 | `learn on` | turns learning on: the two learning flags, and the two switches of the kernel, which count for `evolve` too. A lesson may then change a rule or a skill that is in use, and make a new one. Everything is off at the beginning |
 | `learn off` | switches the two learning flags off and nothing else. What you have said yes to stays, and undo takes it back |
 | `learn FOCUS...` | keeps a lesson from the last correction of the conversation, or from the words of FOCUS. It is only proposed. A rule that nothing in the conversation went against cannot be tried: the answer says so, with exit code 1, and what you can do instead |
@@ -1943,8 +1943,11 @@ A proposal prints its own command: `sisyphus learn yes ARTIFACT DIGEST`. In the 
   What it used is in `costs` of the month and in no task. When the program is killed, the next task takes away what the try has left.
 - **Nothing counts before your yes.** `learn yes` shows the lines that will count, letter by letter, and asks. They count from the next conversation on, and
   `undo` takes them back. Another digest than the one that you have read is refused. While learning is off nothing is proposed
-  to you, and `learn yes` says how to switch it on. On a busy computer (another run, short memory, a hot or loaded processor, a low battery) the
-  yes waits up to two minutes and says for what. After that the lesson still waits, and you say the same again later.
+  to you, and `learn yes` says how to switch it on. A rule was tried when it was learned, so its yes waits for nothing. A skill is compared on other tasks:
+  on a busy computer (another run, short memory, a hot or loaded processor, a low battery) the yes to it waits up to two minutes and says for what. After
+  that the lesson still waits, and you say the same again later.
+- **A lesson is not lost with the window.** `learn` lists the ones that wait, and `evolve`, `history --changes` and the page show them too. When you correct the
+  same thing again before your yes, the newer text comes first.
 - **What is there comes first.** What you have written has the word: `AGENTS.md` and the like, the skills of the project and those in `skills/` of the app
   home. When a line there says the opposite, nothing is tried and you read which line it is. When one only speaks of the same thing, it stands beside the
   proposal. These files are never changed. A rule of the harness that you have changed by hand is yours too, and stays as you wrote it. A lesson that says the
@@ -1980,7 +1983,8 @@ sisyphus learn show --from events.jsonl     # from a file with events: no screen
 - **The events go with your decision**, and after 24 hours at the latest: with the next command that you use, or while `daemon` runs. When you leave before you
   have decided, `sisyphus learn show --go-on ID` goes on in that time.
 - **The skill then waits, and is in no use.** Nothing compares a workflow that was shown with and without its skill yet, so no assistant reads it. The command
-  says where its text lies.
+  says where its text lies, and gives the line that takes it into a project as a skill of your own (`.agents/skills/NAME/`): you have read every line of it, and
+  from then on every task there has it in its list ([SKILLS.md](SKILLS.md)).
 - Without a person at the terminal you get the list, exit code 3, and nothing is kept. A recording that you go on with stays there for its 24 hours.
 
 ## What the harness changes in itself

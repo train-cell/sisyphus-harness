@@ -22,7 +22,7 @@ import { exposed, exposedName, oneLine, plain } from "../../ui/text.ts";
 import { useWords } from "../../words/index.ts";
 import { FirstCard } from "../first/card.tsx";
 import { Begin } from "./begin.tsx";
-import { ENDED, isOwn, type Listed, RunState } from "./listed.tsx";
+import { ENDED, isOfPerson, isOwn, OWN_RUNS, RunState } from "./listed.tsx";
 
 const LOOK_AGAIN_MS = 3_000;
 
@@ -31,7 +31,8 @@ export default function Start() {
   // Whoever comes to this page asks again on which branch the project is.
   useSession();
   const { project } = useSigned();
-  const runs = useRead<RunList>("/runs?limit=100", { every: LOOK_AGAIN_MS });
+  const open = useRead<RunList>("/runs?limit=100&open=true", { every: LOOK_AGAIN_MS });
+  const own = useRead<RunList>(OWN_RUNS, { every: LOOK_AGAIN_MS });
   return (
     <Page
       isWide
@@ -55,13 +56,13 @@ export default function Start() {
           <Reminders />
           <Waiting />
           <Part title={words.start.now}>
-            <Loaded found={runs}>{(list) => <Now list={list} />}</Loaded>
+            <Loaded found={open}>{(list) => <Now list={list} />}</Loaded>
           </Part>
           <Next />
         </div>
         <div className="min-w-0 space-y-10">
           <Part title={words.start.proof}>
-            <Loaded found={runs}>{({ runs: [...all] }) => <Proof runs={all} />}</Loaded>
+            <Loaded found={own}>{(list) => <Proof list={list} />}</Loaded>
           </Part>
           <OpenRun />
         </div>
@@ -74,7 +75,9 @@ function Now({ list }: { list: RunList }) {
   const words = useWords();
   const format = useFormat();
   // In an account of the harness nobody works, and it waits for nobody.
-  const open = list.runs.filter((run) => isOwn(run) && !run.is_account && !ENDED.has(run.state));
+  const open = list.runs.filter(
+    (run) => isOwn(run) && isOfPerson(run) && !run.is_account && !ENDED.has(run.state),
+  );
   if (open.length === 0) return <p className="text-secondary">{words.start.nothing}</p>;
   return (
     <ul className="divide-y divide-subtle rounded-md border border-strong bg-surface">
@@ -104,10 +107,10 @@ function Now({ list }: { list: RunList }) {
 }
 
 /** The newest run that has ended, with what the harness itself has checked. What the model says about its work does not stand here. */
-function Proof({ runs }: { runs: readonly Listed[] }) {
+function Proof({ list }: { list: RunList }) {
   const words = useWords();
   const format = useFormat();
-  const last = runs.find((run) => isOwn(run) && ENDED.has(run.state));
+  const last = list.runs.find((run) => isOwn(run) && ENDED.has(run.state));
   const found = useRead<RunView>(
     last === undefined ? null : `/runs/${encodeURIComponent(last.run_id)}`,
   );
@@ -134,7 +137,10 @@ function Proof({ runs }: { runs: readonly Listed[] }) {
           );
         }}
       </Loaded>
-      <p className="text-sm text-secondary">{format.time(last.updated_at)}</p>
+      {/* The page is about one project, and the newest result can be of another one. */}
+      <p className="text-sm text-secondary">
+        {plain(list.projects[last.project_id] ?? last.project_id)} · {format.time(last.updated_at)}
+      </p>
       <LinkButton to={runPath(last.run_id)}>{words.start.see}</LinkButton>
     </div>
   );

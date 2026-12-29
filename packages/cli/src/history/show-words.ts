@@ -41,6 +41,7 @@ export interface ShowWords {
   readonly stored: (title: string) => string;
   readonly known: (title: string) => string;
   readonly waits: string;
+  readonly own: string;
   readonly notRemoved: (code: string) => string;
 }
 
@@ -105,6 +106,7 @@ export const SHOW_EN: ShowWords = {
   known: (title) => `it was there already, letter by letter: ${title}`,
   waits:
     "It is in no use, and no assistant reads it. Nothing compares a workflow that was shown with and without its skill yet, so it stays there until something does. Its text:",
+  own: "You have read every line of it. To use it now, take it as a skill of your own, in the folder of the project that needs it:",
   notRemoved: (code) => `an old recording could not be removed (${code})`,
 };
 
@@ -169,5 +171,6 @@ export const SHOW_EL: ShowWords = {
   known: (title) => `υπήρχε ήδη, γράμμα προς γράμμα: ${title}`,
   waits:
     "Δεν χρησιμοποιείται, και δεν τη διαβάζει κανένας βοηθός. Τίποτα δεν συγκρίνει ακόμη μια δουλειά που δείχτηκε με και χωρίς τη δεξιότητά της, οπότε μένει εκεί μέχρι να γίνει αυτό. Το κείμενό της:",
+  own: "Έχεις διαβάσει κάθε γραμμή της. Για να τη χρησιμοποιήσεις τώρα, πάρ' την ως δική σου δεξιότητα, στον φάκελο του project που τη χρειάζεται:",
   notRemoved: (code) => `μια παλιά καταγραφή δεν σβήστηκε (${code})`,
 };
