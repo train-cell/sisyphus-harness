@@ -56,9 +56,10 @@ it("takes out what has the form of a key, and says that these lines are not whol
 });
 
 it("says how many lines there are when the store does not give them, and no more", async () => {
+  // stands in: a kernel that has no such content any more, or that is gone.
   const refuses = (outcome: "answered" | "unknown_outcome") =>
     ({
-      // stands in: a kernel that has no such content any more.
+      // stands in: the same.
       call: async () => {
         throw new KernelError({ code: "ERR_NOT_FOUND", message: "no such blob", outcome });
       },

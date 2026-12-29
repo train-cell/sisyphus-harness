@@ -195,7 +195,7 @@ Then put the command into the MCP settings of that agent. Most of them read this
 - **One project.** A `folder` is one of this project, also behind a link, and then the task changes nothing outside of it. Every other place is refused
   with the same words as one that is not there.
 - **Questions come to you**: in `sisyphus approve`, on the page or on your phone. The other agent hears only that a task waits for a person. The questions
-  that only a terminal of the run itself can answer, such as a change of a file in the mode `ask`, are a no.
+  that only a terminal of the run itself can answer, such as one of a hook, are a no.
 - **It hears of no other run.** A name of a run that it has not begun itself is refused, whether there is such a run or not.
 - The words of its goal name no file with `@` and no text with `/`. A stored key is taken out of every answer.
 - `--at-once N` lets up to 8 tasks work beside each other. In one folder that is possible only with `plan` and `worktree`.
