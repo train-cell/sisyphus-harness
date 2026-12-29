@@ -27,7 +27,7 @@ page, and the button "Read it aloud" beside every answer in the Studio and on a 
 ```
 
 The first one that is there is used. When that is not the first one of the list, the message says so. `status` says what is missing, and starts
-nothing for that.
+nothing for that. When the file itself is not right, each answer of the program says so, and it is read again for the next one.
 
 - **The program** has to lie in `/usr/bin`, `/usr/local/bin` or `/opt/homebrew/bin`. A program that `pip`, `pipx` or `uv` has put into your home needs a link
   there, for example `ln -s ~/.local/bin/mlx_whisper /opt/homebrew/bin/`.

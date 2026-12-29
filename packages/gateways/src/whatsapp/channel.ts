@@ -600,6 +600,9 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
           : heard.code === "ERR_VOICE_LONG"
             ? "voice_long"
             : "voice_failed";
+      // The words have a line in each language; the terminal of the gateway is English.
+      const detail = heard.reason.split("\n").at(-1) ?? "";
+      if (word === "voice_failed") note({ what: "answer_failed", code: heard.code, detail });
       await replyTo(message, say(word, "both"));
       return undefined;
     }

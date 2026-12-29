@@ -154,7 +154,7 @@ class LocalServer:
             or parts.username
             or not parts.port
         ):
-            raise VoiceFailure("ERR_VOICE_REQUEST", "the server is http on 127.0.0.1 with a port")
+            raise VoiceFailure("ERR_VOICE_SETTINGS", "the server is http on 127.0.0.1 with a port")
 
     def _connect(self, seconds: float) -> http.client.HTTPConnection:
         parts = urlsplit(self.url)
