@@ -1397,7 +1397,7 @@ in time. The rule for these versions is in [version.ts](../../packages/cli/src/v
 | 130 | interrupted |
 
 A command that has to ask and finds nobody at the terminal ends with 3 at once: it waits for no answer, and says what to add, such as `--yes`.
-A number never gets another meaning. 7 means that nobody knows whether an action has happened. Look with `review`, then `resume`. The meanings are in [`exit.ts`](../../packages/cli/src/exit.ts).
+A number never gets another meaning. 7 means that nobody knows whether an action has happened. Look with `review RUN` and at the place itself. A run that has ended is not resumed: `run --session SESSION "…"` goes on in its conversation. The meanings are in [`exit.ts`](../../packages/cli/src/exit.ts).
 On a full disk the command ends with 6 and says the words of the kernel with its code, `ERR_LOW_DISK`; nothing new begins. A ledger, or another part of the app folder, that the system does not let it write ends with 6 as well: `ERR_FILE_CLOSED`, or `ERR_KERNEL_START` when the kernel cannot start for it. The words name the part, and `doctor` gives the command that opens it. Reading goes on over a ledger that is only closed for writing.
 
 ## Files
@@ -1979,7 +1979,8 @@ A proposal prints its own command: `sisyphus learn yes ARTIFACT DIGEST`. In the 
   changed back. Only your words count: what a command, a file, a page, a job or a helper says teaches nothing. In a conversation of 500 tasks or more nobody ([source](../../packages/cli/src/work/learn.ts))
   can tell any more whether all of them are yours, so it says that and learns again in a new conversation.
 - **What it understands.** Which tool or name to use and which not, which file to leave alone, how long an answer may be, in which language you want the
-  answers, and in which language the comments in the code are ("comments are always in Greek"). A wish in other words is not guessed. When
+  answers, and in which language the comments in the code are ("comments are always in Greek"). The task has to have done the thing that you correct:
+  "use pnpm, not npm" after a task that never ran npm becomes no rule. A wish in other words is not guessed. When
   it sounds like a correction, you read that it is not clear, and otherwise nothing. `sisyphus learn "…"` with the rule in short words is the way.
 - **How a lesson is tried.** Twice, in a copy of the last commit that is thrown away: once without the lesson and once with it. Your task has its result before
   that. You read first what is tried, with which model, and what it takes at most: 10 minutes and 60,000 tokens ([source](../../packages/cli/src/work/learn-lines.ts), [source](../../packages/cli/src/work/room.ts)). Ctrl-C ends only the try. When it works

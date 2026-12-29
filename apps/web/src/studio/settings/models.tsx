@@ -178,7 +178,7 @@ function Models({ view }: { view: ModelsView }) {
         ]}
       />
       <Notice tone="quiet" sign="dot" title={words.models.profileNote} />
-      <CommandLine>{`${command} bench model <model>`}</CommandLine>
+      <CommandLine>{`${command} bench model ${view.default ?? "PROVIDER/MODEL"}`}</CommandLine>
       {view.aliases_problem !== null && (
         <Notice tone="warn" sign="warn" title={words.models.namesBroken}>
           <p>{plain(view.aliases_problem)}</p>

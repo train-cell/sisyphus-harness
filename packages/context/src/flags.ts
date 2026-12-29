@@ -19,7 +19,7 @@ export const CONTEXT_FLAGS = {
   },
   model_summary: {
     flag_id: "context.model_summary",
-    what: "Lets a model write the summary of a compaction, instead of the rules",
+    what: "Is meant to let a model write the summary of a compaction. It has no effect yet: the program has no such writer, so the rules write it",
   },
   evidence_lines: {
     flag_id: "context.evidence_lines",
