@@ -27,6 +27,8 @@ export interface Sending {
   /** Whether the message carries the digest: then the digest window ends here, and the day is done. */
   readonly digest: boolean;
   readonly window_until_ms: number;
+  /** The briefing alone, without an alert. Its owner has asked for it in this chat, so no subscription has to stand behind it. */
+  readonly is_asked_for?: boolean;
 }
 
 export interface MorningState {

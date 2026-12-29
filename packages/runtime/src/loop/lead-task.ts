@@ -189,6 +189,7 @@ export async function leadTask(
       receiptOf(contract, {
         ...{ stop, results: results ?? [], answer: handles },
         ...(await store.account()),
+        canRewind: await store.canRewind(),
         ...{ usage: await deps.usage(), startedUtc: run.created_at, nowMs: clock.now() },
       }),
     );

@@ -821,7 +821,7 @@ export const useSettingsWords = wordsOf(
       nameHint: "One line, up to 64 characters.",
       when: "When",
       whenHint:
-        "In words, in Greek or English. For example: every Monday at 9, on weekdays at 8:30, in 20 minutes.",
+        "In words, in Greek or English. For example: every Monday at 9, on weekdays at 8:30, in 20 minutes. Or the name of an event: when calendar_changed happens.",
       what: "What the job says",
       whatHint: "The job says exactly this. It asks no model.",
       zone: "Time zone",
@@ -898,6 +898,9 @@ export const useSettingsWords = wordsOf(
         "A webhook is an address where another program leaves a message. A message without the right secret is refused.",
       address: "Address",
       event: "Event",
+      starts: "Starts",
+      startsNone: (event: string) =>
+        `No job yet. On the page “Scheduled jobs”, write as its time: when ${event} happens`,
       secret: "Secret",
       secretSet: "Set",
       secretNotSet: "Not set, so every message is refused",
@@ -990,6 +993,7 @@ export const useSettingsWords = wordsOf(
         refused: "WhatsApp has refused the pairing. Nothing is left of it.",
         timeout: "No phone has read the code in time. Nothing is left of it.",
         stopped: "The pairing was stopped. Nothing is left of it.",
+        busy: "Another pairing is under way on this computer, in a terminal or from another page. Stop it there, or wait: it ends by itself after some minutes.",
         failed: "The pairing could not begin. Try it in the terminal, which says why.",
       },
       removeAbout: "To take this computer out of your account again, type this in the terminal:",
@@ -2070,7 +2074,7 @@ export const useSettingsWords = wordsOf(
       nameHint: "Μία γραμμή, το πολύ 64 χαρακτήρες.",
       when: "Πότε",
       whenHint:
-        "Με λόγια, στα ελληνικά ή στα αγγλικά. Για παράδειγμα: κάθε Δευτέρα στις 9, τις καθημερινές στις 8 και μισή, σε 20 λεπτά.",
+        "Με λόγια, στα ελληνικά ή στα αγγλικά. Για παράδειγμα: κάθε Δευτέρα στις 9, τις καθημερινές στις 8 και μισή, σε 20 λεπτά. Ή το όνομα ενός συμβάντος: όταν συμβεί calendar_changed.",
       what: "Τι λέει η δουλειά",
       whatHint: "Λέει ακριβώς αυτό. Δεν ρωτά κανένα μοντέλο.",
       zone: "Ζώνη ώρας",
@@ -2148,6 +2152,9 @@ export const useSettingsWords = wordsOf(
         "Ένα webhook είναι μια διεύθυνση όπου ένα άλλο πρόγραμμα αφήνει ένα μήνυμα. Όποιο μήνυμα δεν έχει τον σωστό κωδικό δεν γίνεται δεκτό.",
       address: "Διεύθυνση",
       event: "Συμβάν",
+      starts: "Ξεκινά",
+      startsNone: (event: string) =>
+        `Καμία δουλειά ακόμη. Στη σελίδα «Προγραμματισμένες δουλειές» γράψε ως ώρα: όταν συμβεί ${event}`,
       secret: "Κωδικός",
       secretSet: "Υπάρχει",
       secretNotSet: "Δεν υπάρχει, οπότε κανένα μήνυμα δεν γίνεται δεκτό",
@@ -2245,6 +2252,7 @@ export const useSettingsWords = wordsOf(
         timeout:
           "Κανένα τηλέφωνο δεν διάβασε έγκαιρα τον κωδικό. Δεν έμεινε τίποτα από τη σύνδεση.",
         stopped: "Η σύνδεση σταμάτησε. Δεν έμεινε τίποτα από αυτήν.",
+        busy: "Μια άλλη σύνδεση είναι σε εξέλιξη σε αυτόν τον υπολογιστή, σε ένα τερματικό ή από άλλη σελίδα. Σταμάτησέ την εκεί, ή περίμενε: τελειώνει μόνη της σε λίγα λεπτά.",
         failed: "Η σύνδεση δεν μπόρεσε να αρχίσει. Δοκίμασέ την στο τερματικό, που λέει γιατί.",
       },
       removeAbout:

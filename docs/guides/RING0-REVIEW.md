@@ -542,14 +542,22 @@ come again among four right versions, so that this way gets through in about 1 o
 and takes an error for no "no" there, except in Rust, where nobody can tell the two apart. Both are in order together. 13 breaks by hand, one of them
 unnoticed and with a test now. The runs of the stories B1 to B4 were judged before these two commits, G2 after them.
 
-**The Arena reads the end of a run again.** Since `1c15da13c` `run --json` names the limits that came near, and the reader of the Arena refuses every name
-that it does not know. So no attempt of ours could be read, and a trial of a change would have measured nothing. `ae5bf41f4` adds this one name. The
-orchestrator, who has not written it, has read it on 2026-12-29: in order, because every other unknown name is still refused. Two breaks by hand: without
-the name, `packages/cli/test/arena-reader.test.ts` (the real reader reads a real run) and the recordings turn red. With a reader that drops what it does
-not know, no test turned red; `3078cbc19` adds the one that does.
+**A red check is no success.** `2da4cf741` (`crates/harness-ledger/src/runs/finish.rs`) has a second reader, who has not written it. In order. It only refuses more: a
+check that failed refuses the end `succeeded` also when the contract does not require it, and one that was left out does not. No rule was taken out by
+hand. The kernel knows only the results that stand in the receipt, so a red check that a worker does not name is not seen here.
 
-**Which tests did not run, and why.** `54cb539cc` lets the end of a test run name each skipped test with its reason. The orchestrator has read it on
-2026-12-29 and found nothing against it. It was not in order all the same, and the breaks by hand for this page showed it: the setting took the names of
-the failed tests away from the same list. The exit code and the results that `scripts/check.sh` counts were right all the time. `c136e34d7` names both,
-with a test; two breaks by hand, both noticed. `2d33567cd` lets the check on a computer of GitHub build and start a kernel of a release, and no script of
-ours; two breaks by hand, both noticed. `c136e34d7`, `2d33567cd` and `3078cbc19` wait for their second reader.
+**The end of a run of the judge.** `d2ce959fb` (the judge ends what its runs leave behind) got no yes from its second reader: it sent the signal first and
+looked afterwards whether the two files that mark a run were still there, so in a very small window it could have ended a program of another tool.
+`b9772113f`, written by that reader, looks before each signal. The orchestrator has read it, who wrote neither of them, and both are in order together.
+
+**The Arena reads the runs of this harness again.** Since `1c15da13c` `run --json` names the limits that came near, and the reader of the Arena refuses
+every name that it does not know. So until `ae5bf41f4` no attempt of this harness could be read, and a trial of a change would have measured nothing.
+That commit adds this one name. It was read by the orchestrator, who has not written it, and is in order: every other unknown name is still refused. Two
+breaks by hand: without the name, `packages/cli/test/arena-reader.test.ts` (the real reader reads a real run, so the next new name cannot slip by) and
+the recordings turn red. With a reader that drops what it does not know, no test turned red; `3078cbc19` adds the one that does.
+
+**Which tests did not run, and why.** `54cb539cc` lets the end of a test run name each skipped test with its reason. It was not in order: the setting took
+the names of the failed tests away from the same list. The exit code and the results that `scripts/check.sh` counts were right all the time. It was read
+by the orchestrator, who overlooked that one letter takes the others away; found by its writer, repaired in `c136e34d7`, which names both and has a test.
+Two breaks by hand, both noticed. `2d33567cd` lets the check on a computer of GitHub build and start a kernel of a release, and no script of ours; two
+breaks by hand, both noticed. `c136e34d7`, `2d33567cd` and `3078cbc19` were read by the orchestrator, who has written none of them, and are in order.

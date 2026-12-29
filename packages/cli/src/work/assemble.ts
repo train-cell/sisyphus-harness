@@ -133,6 +133,7 @@ import { fitted, type RunProfile, runProfile } from "./profile.ts";
 import { adapterOf, type KnownModel } from "./provider.ts";
 import { scopeOfRead } from "./read-scope.ts";
 import { mostRefusedCalls } from "./refused-calls.ts";
+import { withoutMark } from "./reply.ts";
 import { PROMPT_VERSION } from "./route.ts";
 import { ruleWatch } from "./rules.ts";
 import { SCRATCH, sweepScratch } from "./scratch.ts";
@@ -459,7 +460,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const effort = EFFORTS[options.preference ?? "balanced"];
   const usual = toolSettings(model.info.id, rows, profile.settings);
   const { effort: byKind } = profile.settings;
-  const wanted = options.effort ?? byKind[kindOf(contract.goal, contract.mode !== "plan")];
+  const wanted =
+    options.effort ?? byKind[kindOf(withoutMark(contract.goal), contract.mode !== "plan")];
   const thinks = effortFor(model.info.efforts, wanted);
   const settings = { ...usual, outputBytes: Math.min(usual.outputBytes, effort.toolOutputBytes) };
   const hooks = await connectHooks({

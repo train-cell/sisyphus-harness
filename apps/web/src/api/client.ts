@@ -54,7 +54,7 @@ export function get<T>(path: string, ask: Ask = {}): Promise<T> {
  * The token that every request needs beside the cookie. The server gives it once, when somebody signs in. It is kept where only pages of exactly this address
  * can read it, so all windows have the one of the last sign-in.
  */
-const TOKEN = "token";
+export const TOKEN = "token";
 let atHand = "";
 
 function keep(token: string): void {

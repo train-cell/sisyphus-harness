@@ -24,6 +24,8 @@ describe("a diagram within an answer", () => {
   it.each([
     ["is still being written", `\`\`\`mermaid\n${FLOW}\n`],
     ["is written in another language", `\`\`\`ts\n${FLOW}\n\`\`\``],
+    ["stands in a block of another kind", `mermaid:\n\`\`\`text\n${FLOW}\n\`\`\``],
+    ["is within a longer fence that has no end yet", `\`\`\`\`md\n${fenced(FLOW)}\n`],
     ["is an example within a longer fence", `\`\`\`\`md\n${fenced(FLOW)}\n\`\`\`\``],
     [
       "stands in a list, where nobody knows its room",

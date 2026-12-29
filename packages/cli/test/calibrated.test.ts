@@ -173,20 +173,24 @@ it("says in both languages what was learned and what it would have helped, and t
   expect(greek).toContain(`από ${learned.pairs} αιτήματα`);
   expect(greek).toContain("όχι: είναι κλειστή");
 
-  // The same texts in a window that they nearly fill: now the plain count is in the way.
+  // The same texts in a window that they nearly fill: now the plain count is in the way, and shortens a conversation that would have fitted.
+  // The large window of the days before is forgotten by then, because a model has only one.
   const { asked } = await reads("πριν", mixed(2, 0));
+  pass(DAYS + 31);
   const largest = Math.max(...asked.map((one) => one.tokens));
   window(Math.floor(largest * 1.1));
   await reads("στενά", mixed(2, 0));
   const { worth, worth_it } = await drift();
-  expect(worth.near_full).toBeGreaterThan(0);
+  expect(worth.too_early).toBeGreaterThan(0);
   expect(worth_it).toBe(worth.near_full + worth.refused + worth.too_early);
   const [line, ...more] = await doctor();
   expect(more).toEqual([]);
   expect(line?.says).toContain("in 30 days the plain count was in the way");
   // A report names no model of the person.
   expect(JSON.stringify(line)).not.toContain("played");
-  expect(await tokens("en_US.UTF-8")).toContain(`near the end of the window: ${worth.near_full}`);
+  const shown = await tokens("en_US.UTF-8");
+  expect(shown).toContain(`near the end of the window: ${worth.near_full}`);
+  expect(shown).toContain(`shortened too early: ${worth.too_early}`);
   const all = await shop.cli(["models", "tokens", "--json"]);
   expect(all.json()).toMatchObject({ models: [{ name: "far/played", worth_it, in_use: false }] });
   expect((await shop.cli(["models", "tokens", "far/other"])).exit).not.toBe(0);

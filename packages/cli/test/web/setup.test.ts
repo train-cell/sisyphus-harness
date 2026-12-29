@@ -118,8 +118,8 @@ describe("the senders of webhooks", () => {
 
     const listed = await said("/webhooks");
     const row = { name: "forge", event: "push", secret: "webhook.forge", has_secret: true };
-    expect(listed.data).toEqual({ items: [{ ...row, waiting: 0 }] });
-    expect((await printed("gateway", "hooks")).hooks).toEqual([{ ...row, waiting: 0 }]);
+    expect(listed.data).toEqual({ items: [{ ...row, waiting: 0, starts: [] }] });
+    expect((await printed("gateway", "hooks")).hooks).toEqual([{ ...row, waiting: 0, starts: [] }]);
     const file = readFileSync(join(shop.at.home, "config/webhooks.json"), "utf8");
     for (const text of [listed.raw, file]) expect(text).not.toContain(made.data.value.slice(6, 30));
   }, 120_000);

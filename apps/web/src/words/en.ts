@@ -77,6 +77,7 @@ export const en = {
     runHint: "The terminal shows it when a run begins.",
     open: "Open",
     noRun: "This is no ID of a run.",
+    reminders: "Reminders",
     questions: "Waiting for your answer",
     noQuestions: "Nothing waits for an answer.",
     look: "Look at it",
@@ -494,7 +495,8 @@ export const en = {
     unknownCost: "cost unknown",
     approvals: (n: number) =>
       n === 1 ? "1 answer of yours was used" : `${n} answers of yours were used`,
-    corrections: "Corrections",
+    corrections: "What you said while it worked",
+    wayBack: "To take back what it changed, in the terminal:",
     exit: (code: string) => `exit code ${code}`,
     ends: {
       signal: "ended by a signal",

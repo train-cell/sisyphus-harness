@@ -88,6 +88,34 @@ const REASONS: Record<PhraseReason, Say> = {
       `«${what}»: γράψε ολόκληρες ώρες της ίδιας μέρας, για παράδειγμα «από τις 9 μέχρι τις 17».`,
     en: (what) => `"${what}": write full hours of one day, for example "from 9 to 17".`,
   },
+  either: {
+    el: (what) => `«${what}»: ποιο από τα δύο; Γράψε ένα, ή «και» όταν θέλεις και τα δύο.`,
+    en: (what) => `"${what}": which of the two? Write one, or "and" when you want both.`,
+  },
+  negated: {
+    el: (what) =>
+      `Δεν κρατάω αρνήσεις («${what}»). Γράψε πότε θέλεις να γίνει, για παράδειγμα «Δευτέρα έως Παρασκευή στις 9».`,
+    en: (what) =>
+      `I keep no "not" ("${what}"). Write when it should happen, for example "Monday to Friday at 9".`,
+  },
+  zone: {
+    el: (what) =>
+      `«${what}»: διαβάζω τις ώρες στη ζώνη της εργασίας. Γράψε την ώρα όπως είναι εκεί, ή διάλεξε άλλη ζώνη για την εργασία.`,
+    en: (what) =>
+      `"${what}": I read hours in the zone of the job. Write the hour as it is there, or choose another zone for the job.`,
+  },
+  event_name: {
+    el: (what) =>
+      `«${what}»: το όνομα ενός συμβάντος έχει μικρά λατινικά γράμματα, ψηφία και _, για παράδειγμα «όταν συμβεί calendar_changed».`,
+    en: (what) =>
+      `"${what}": the name of an event has small letters, digits and _, for example "when calendar_changed happens".`,
+  },
+  unread: {
+    el: (what) =>
+      `Δεν καταλαβαίνω το «${what}». Γράψε μόνο πότε να γίνει, για παράδειγμα «κάθε Δευτέρα στις 9».`,
+    en: (what) =>
+      `I do not understand "${what}". Write only when it should happen, for example "every Monday at 9".`,
+  },
 };
 
 export const explain = (reason: PhraseReason, language: Language, what: string): string =>

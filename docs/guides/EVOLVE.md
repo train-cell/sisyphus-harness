@@ -203,8 +203,8 @@ out about an accepted change of the program (its `REPORT.md`), and whether that 
 4. **What the model writes, and what it does not.** It writes the program, the description of the tools and the cases. The manifest, the rights
    and the limits are ours: one right, to run its own file in the sandbox, without a network and without files. An answer that does not fit
    is refused and never repaired.
-5. **The cases.** At least twelve inputs with their right answers, and at least ten different wrong ones with at least five kinds of mistakes. Ours are
-   added to them, and the model does not see them before: for each tool a missing argument, a wrong type, a text that is too long, a member
+5. **The cases.** At least twelve inputs with their right answers, and at least ten different wrong ones with at least five kinds of mistakes. A wrong
+   input that says its code itself does not count, because a program can repeat it without looking. Ours are added to them, and the model does not see them before: for each tool a missing argument, a wrong type, a text that is too long, a member
    that nobody knows, another tool, a name with a Greek letter that looks the same, and others. The kernel runs all of them in the sandbox.
 6. **What you get** is a change that waits, and it says in words what the tool may do, what it costs and that the same model wrote its
    examples. It is not in use. The trial (`prove`) makes a task of each of the first twelve right cases, and the old version has no tool for

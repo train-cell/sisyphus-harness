@@ -20,10 +20,11 @@ Fetch the repository with `git clone` and its address, and go into its folder wi
 ```bash
 scripts/setup.sh
 (source scripts/env.sh && cargo build --locked --release --workspace)
+(source scripts/env.sh && pnpm --filter @harness/web build)
 ```
 
 The first command downloads the packages, in the versions that the repository names. The second one builds the kernel. That is the small program
-that keeps your data and asks before something happens. After these two commands the program needs the network only for a model that is not on
+that keeps your data and asks before something happens. The third one builds the page that `sisyphus web` opens. After these commands the program needs the network only for a model that is not on
 this computer. The caches of the tools stay in the folder `.cache` of the clone ([source](../../scripts/env.sh)).
 
 > **Keep the word `--release` and the brackets.** A kernel that is built without `--release` is for tests: it forgets every key when it

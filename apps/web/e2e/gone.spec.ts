@@ -5,6 +5,7 @@
 import { BRAND } from "@harness/protocol";
 import { openAccount } from "../../../packages/cli/test/support/account.ts";
 import { killedAtWork, killedInCommand } from "../../../packages/cli/test/support/cut-off.ts";
+import { given } from "../../../packages/cli/test/support/given.ts";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
 import { Stage, type Web } from "./support/stage.ts";
@@ -62,6 +63,40 @@ test("a page that is open sees it, the lists say the same, and the line for the 
   expect(on.exit, on.screen).toBe(0);
   await page.reload();
   await expect(line).not.toContainText(GONE);
+});
+
+test("a run whose program was killed before its first step is not told as accepted for ever, and it can be gone on with", async ({
+  page,
+  context,
+}) => {
+  await prefers(context, { language: "en" });
+  const goal = "Think about the first step";
+  const id = "run-never-begun";
+  const { origin } = new URL(web.url);
+  await signIn(page, `${origin}/runs/${id}`, await web.anotherCode());
+  // The kernel has it, and gives its program five seconds.
+  await given(stage.shop, id, goal);
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(goal);
+  const main = page.getByRole("main");
+  // Nobody touches the page.
+  await expect(page.locator("[data-stays], main").getByText(GONE).first()).toBeVisible(LONG);
+  await expect(main.getByText("Accepted")).toHaveCount(0);
+  await page.getByRole("tab", { name: "Checks" }).click();
+  const next = page.getByRole("region", { name: "What you can do now" });
+  await expect(next).toContainText(`resume ${id}`);
+  await isAccessible(page);
+  await picture(page, "gone-never-begun", true);
+  await page.goto(`${origin}/`);
+  const works = page.getByRole("region", { name: "What works or waits" });
+  await expect(works.getByRole("listitem").filter({ hasText: goal })).toContainText(GONE);
+
+  await stage.shop.modelSays([says(text("The first step is done."))]);
+  const on = await stage.shop.cli(["resume", id]);
+  expect(on.exit, on.screen).toBe(0);
+  await page.goto(`${origin}/runs/${id}`);
+  await expect(page.getByText("The first step is done.").first()).toBeVisible();
+  await expect(page.getByText(GONE)).toHaveCount(0);
 });
 
 test("words for a run whose program is gone wait for whoever goes on with it, and the page says so beside the field", async ({

@@ -6,7 +6,13 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { BLUEPRINT_FORMAT, type CommandBlueprint, type Proposal, rightsText } from "@harness/cron";
+import {
+  BLUEPRINT_FORMAT,
+  type CommandBlueprint,
+  momentsText,
+  type Proposal,
+  rightsText,
+} from "@harness/cron";
 import { written } from "@harness/tools/text";
 import { numberOf, textOf, textsOf } from "../arguments.ts";
 import { askYes } from "../ask.ts";
@@ -16,10 +22,12 @@ import { EXIT, type ExitCode } from "../exit.ts";
 import { calendarOf } from "../gateway/calendar.ts";
 import { languageOf } from "../history/language.ts";
 import { hasPerson } from "../io.ts";
-import { hung } from "../show/look.ts";
+import { hung, wrapped } from "../show/look.ts";
+import { everySignInALine } from "../show/signs.ts";
 import { RULES_FILE } from "../work/always.ts";
 import { chooseProject } from "../work/choose.ts";
 import { type CommandWords, commandWordsOf } from "../work/job-command-words.ts";
+import { PATIENCE_MINUTES } from "../work/job-worker.ts";
 import type { FoundProject } from "../work/project.ts";
 import { askRules, type Verdict } from "../work/rule-room.ts";
 import { nameFor, proposed } from "./cron-task.ts";
@@ -76,9 +84,11 @@ async function make(invocation: Invocation): Promise<ExitCode> {
     }),
   );
   const rows = rowsOf(proposal, does, words);
-  io.stderr.write(`${rows.map((row) => hung(row, look.width)).join("\n")}\n`);
-  if (verdict.verdict === "ask")
-    io.stderr.write(`${look.warn(hung(`! ${words.asks}`, look.width))}\n`);
+  io.stderr.write(`${rows.map((row) => whole(row, look.width)).join("\n")}\n`);
+  if (verdict.verdict === "ask") {
+    const asks = words.asks(Math.min(PATIENCE_MINUTES, does.deadline_minutes));
+    io.stderr.write(`${look.warn(hung(`! ${asks}`, look.width))}\n`);
+  }
   if (!hasPerson(io)) throw new PersonNeeded(words.needsTerminal);
   if (!(await askYes(io, words.question, words.unchanged))) {
     output.result({ saved: false, job: null }, () => words.unchanged);
@@ -87,7 +97,8 @@ async function make(invocation: Invocation): Promise<ExitCode> {
   const job = await calendar.save(proposal, `cron-command-${randomUUID()}`);
   output.result(
     job,
-    () => `${words.saved(job.name)}, ${words.next}: ${proposal.next[0] ?? words.noNext}`,
+    () =>
+      `${words.saved(job.name)}, ${words.next}: ${momentsText(proposal.job.trigger, proposal.next.slice(0, 1), words.language)}`,
   );
   return EXIT.success;
 }
@@ -150,6 +161,10 @@ async function judged(
   return verdict;
 }
 
+/** A row to its last sign, with each space in it: the yes is for all of it, so nothing is cut or drawn together, and what is hidden is written out. */
+const whole = (row: string, width: number): string =>
+  wrapped(everySignInALine(row), width - 2).replaceAll("\n", "\n  ");
+
 function rowsOf(
   { job, schedule, next, notes }: Proposal,
   does: CommandBlueprint,
@@ -163,7 +178,7 @@ function rowsOf(
     `${words.limits}: ${words.minutes(does.deadline_minutes)}`,
     `${words.schedule}: ${schedule}`,
     `${words.zone}: ${job.timezone}`,
-    `${words.next}: ${next.join(" · ")}`,
+    `${words.next}: ${momentsText(job.trigger, next, words.language)}`,
     `${words.channel}: ${job.delivery_channel ?? words.noChannel}`,
     ...notes,
   ];

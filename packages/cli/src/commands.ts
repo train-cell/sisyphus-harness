@@ -49,6 +49,7 @@ import { instructions } from "./commands/instructions.ts";
 import { jobs, jobsRead, jobsStop } from "./commands/jobs.ts";
 import { keyCommand, keyDelete, keySet, keyStatus } from "./commands/key.ts";
 import { learn, learnOff, learnOn, learnYes } from "./commands/learn.ts";
+import { learnShow } from "./commands/learn-show.ts";
 import { mcpServe } from "./commands/mcp-serve.ts";
 import { mcpSignIn, mcpSignOut } from "./commands/mcp-signin.ts";
 import {
@@ -197,6 +198,7 @@ export const COMMANDS: readonly Command[] = [
   serversList,
   grow,
   learn,
+  learnShow,
   learnYes,
   learnOn,
   learnOff,

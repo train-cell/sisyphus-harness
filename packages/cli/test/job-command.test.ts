@@ -2,8 +2,9 @@
  * A job that runs a command and asks no model, over the real kernel, the real sandbox and the lasting program with its worker programs. Its end
  * and what it printed stand in the history of the job.
  */
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as pause } from "node:timers/promises";
 import type { ContractTypes } from "@harness/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { says, text } from "../../runtime/test/support/replay.ts";
@@ -32,12 +33,13 @@ afterEach(async () => {
 
 /** Makes the job with the yes of a person at the terminal, and asks for one run of it now. */
 async function begun(...words: string[]): Promise<string> {
+  const list = async () => (await shop.at.system.call("cron.list", { limit: 10 })).items;
+  const before = new Set((await list()).map((job) => job.job_id));
   const said = await shop.cli(["cron", "command", "every day at 5", ...words], {
     ...{ isTerminal: true, replies: [["Save this job?", "y"]] },
   });
   expect(said, said.err).toMatchObject({ exit: 0 });
-  const { items } = await shop.at.system.call("cron.list", { limit: 10 });
-  const job_id = items[0]?.job_id ?? "";
+  const job_id = (await list()).find((job) => !before.has(job.job_id))?.job_id ?? "";
   expect(await shop.cli(["cron", "run", job_id])).toMatchObject({ exit: 0 });
   return job_id;
 }
@@ -50,6 +52,10 @@ async function endOf(job_id: string): Promise<Execution> {
     await new Promise((done) => setTimeout(done, 100));
   }
 }
+const isAtWork = async () => {
+  const { runs } = await shop.at.system.call("run.list", { origin_id: "cron_run", limit: 1 });
+  return runs[0]?.state === "running";
+};
 const runOf = ({ exec_id }: Execution) =>
   shop.at.system.call("run.get", { run_id: `run-${exec_id}` });
 
@@ -108,6 +114,42 @@ describe("a job that runs a command", () => {
     expect(existsSync(shop.inProject("new.txt"))).toBe(false);
     const { contract } = await runOf(row);
     expect(contract.project.root).not.toBe(shop.root);
+  });
+
+  it("whose project is gone says so, and not that its program stopped", async () => {
+    const job_id = await begun("--", "cat a.txt");
+    await endOf(job_id);
+    renameSync(shop.root, `${shop.root}-gone`);
+    await shop.cli(["cron", "run", job_id], { cwd: shop.at.home });
+    let row = await endOf(job_id);
+    while (row.status === "succeeded") row = await endOf(job_id);
+    expect(row).toMatchObject({
+      status: "failed",
+      summary: {
+        reason: "project",
+        text: expect.stringContaining("project is not there any more"),
+      },
+    });
+  });
+
+  it("goes on when the lasting program ends in its middle, and the next one says how it went", async () => {
+    new OwnerRules(shop.at.home).command("allow", ["sleep"]);
+    for (const [file, end] of [
+      ["a.txt", { status: "succeeded" }],
+      ["no-such-file", { status: "failed", summary: { reason: "command" } }],
+    ] as const) {
+      const job_id = await begun("--mode", "worktree", "--", `cat ${file}; sleep 2; cat ${file}`);
+      while (!(await isAtWork())) await pause(50);
+      await daemon?.kill();
+      daemon = await startDaemon(shop.env);
+      const row = await endOf(job_id);
+      expect(row).toMatchObject(end);
+      expect((row.summary as { text: string }).text).toMatch(
+        file === "a.txt"
+          ? /^\[exit 0, [\d.]+ s\]\nένα\nένα$/u
+          : /\n\[exit 1, [\d.]+ s\]\n(cat: .*){2}/su,
+      );
+    }
   });
 
   it("is held to the rules of the moment at which it runs, and not to those of the yes", async () => {

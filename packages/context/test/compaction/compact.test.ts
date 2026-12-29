@@ -542,11 +542,32 @@ describe("the flags", () => {
     return /MUST KEEP\n([\s\S]*?)\n\nBEGIN/.exec(prompt)?.[1] ?? "";
   };
 
-  it("off: nothing is compacted, however full the window is", async () => {
+  it("off: nothing is compacted before the window is full", async () => {
     const flags = ContextFlags.allOff();
     const own = await given();
     expect(await compactWhenFull({ flags, room: room(), policy, model }, ...own)).toBeNull();
     expect(flags.uses()).toEqual({});
+  });
+
+  it("off: a full window is compacted all the same, by the rules, and no flag counts it", async () => {
+    // Nobody has switched on that a model writes, and the flag for it alone does not make one write either.
+    for (const rows of [[], [row("context.model_summary")]]) {
+      const flags = new ContextFlags("*", rows);
+      const left = -1;
+      const full = new Room({
+        window: 1_000,
+        budgets: usage,
+        usage,
+        left,
+        included: [],
+        omitted: [],
+      });
+      const own = await given();
+      const result = await compactWhenFull({ flags, room: full, policy, model }, ...own);
+      expect(result).toMatchObject({ outcome: "compacted", summary: "rules" });
+      expect(flags.uses()).toEqual({});
+    }
+    expect(asked).toEqual([]);
   });
 
   it("compaction on: at the point of the policy, by the rules", async () => {

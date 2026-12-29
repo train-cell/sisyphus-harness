@@ -155,6 +155,8 @@ export interface RunStore {
   /** What is used now of each limit that would hold for a request to this provider. Nothing is reserved by asking. */
   limitsUsed(providerId: string): Promise<readonly LimitUse[]>;
   account(): Promise<RunAccount>;
+  /** Whether `rewind` would bring something back now of what this run has changed. */
+  canRewind(): Promise<boolean>;
   /** Keeps content of any length and returns its handles, in order. */
   keep(content: string | Uint8Array): Promise<readonly string[]>;
   read(handles: readonly string[]): Promise<string>;

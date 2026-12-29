@@ -3,11 +3,12 @@
  * of the tests and a server on this computer. No phone is paired with WhatsApp, and nothing reaches it.
  */
 import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, onTestFinished } from "vitest";
-import { PagePairing, pairedSessionAt } from "../../src/whatsapp/index.ts";
+import { PAIR_PROGRAM, PagePairing, pairedSessionAt } from "../../src/whatsapp/index.ts";
 import { installStandIn } from "../support/standin-library.ts";
 import { StandInServer } from "../support/whatsapp-server.ts";
 
@@ -68,6 +69,21 @@ it("a stop leaves no session and no program, and the next pairing goes through",
   await expect.poll(() => server.connections, SLOWLY).toBe(2);
   server.acceptPairing();
   await expect.poll(() => pairing.shown?.state, SLOWLY).toBe("paired");
+}, 60_000);
+
+it("says so when another program pairs already, and that one goes on", async () => {
+  const { server, pairing } = await pairingWith();
+  const env = { PATH: process.env.PATH ?? "", APP_HOME: home, APP_PAIRING_PHONE: "15555550101" };
+  const atTheTerminal = spawn(process.execPath, [PAIR_PROGRAM], { env, stdio: "ignore" });
+  onTestFinished(() => void atTheTerminal.kill("SIGKILL"));
+  const ended = once(atTheTerminal, "close");
+  await expect.poll(() => server.connections, SLOWLY).toBe(1);
+  pairing.begin();
+  await expect.poll(() => pairing.shown?.state, SLOWLY).toBe("busy");
+  expect(server.connections).toBe(1);
+  server.acceptPairing();
+  expect(await ended).toEqual([0, null]);
+  expect(pairedSessionAt(folder)).toBe(true);
 }, 60_000);
 
 it("a library that is not there is a pairing that has failed", async () => {

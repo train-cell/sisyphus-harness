@@ -11,6 +11,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { endsWithSession } from "../ui/begun.ts";
 
 /** What the field takes. The server looks at the bytes themselves. */
 export const KINDS = ["image/png", "image/jpeg"];
@@ -55,15 +56,19 @@ const listen = (tell: () => void) => {
   };
 };
 
-/** Whoever signs out leaves none behind. */
-export function forgetPictures(): void {
+/** One after the other: the server makes one of a session at a time. */
+let last: Promise<unknown> = Promise.resolve();
+/** Counts the sessions that have ended on this page. */
+let ended = 0;
+
+// Also one that is still on its way belongs to whoever has left, and the next person does not wait for it.
+endsWithSession(() => {
+  ended += 1;
+  last = Promise.resolve();
   for (const { all } of fields.values()) for (const { look } of all) look?.close();
   fields.clear();
   for (const tell of listeners) tell();
-}
-
-/** One after the other: the server makes one of a session at a time. */
-let last: Promise<unknown> = Promise.resolve();
+});
 
 export interface Pictures {
   readonly all: readonly Put[];
@@ -80,10 +85,13 @@ export function usePictures(place: string, ask: AskPicture): Pictures {
   const { all, making, fault } = useSyncExternalStore(listen, () => now(place));
   const add = (files: readonly File[]): void => {
     if (files.length === 0) return;
+    const session = ended;
+    const isMine = () => session === ended;
     change(place, { fault: null, making: now(place).making + 1 });
     last = last.then(async () => {
       let why: PutFault | null = null;
-      for (const file of files) why = (await put(place, file, ask)) ?? why;
+      for (const file of files) why = (await put(place, file, ask, isMine)) ?? why;
+      if (!isMine()) return;
       change(place, { making: now(place).making - 1, ...(why === null ? {} : { fault: why }) });
     });
   };
@@ -96,16 +104,27 @@ export function usePictures(place: string, ask: AskPicture): Pictures {
 }
 
 /** Null: it is there. What the page can say itself is not sent. */
-async function put(place: string, file: File, ask: AskPicture): Promise<PutFault | null> {
+async function put(
+  place: string,
+  file: File,
+  ask: AskPicture,
+  isMine: () => boolean,
+): Promise<PutFault | null> {
   if (now(place).all.length >= MOST_GIVEN_PICTURES) return "many";
   if (!KINDS.includes(file.type)) return "kind";
   if (file.size > MOST_GIVEN_BYTES) return "large";
   try {
-    const given = await ask(await lettersOf(file));
+    const letters = await lettersOf(file);
+    // It would go out in the name of whoever has signed in meanwhile.
+    if (!isMine()) return null;
+    const given = await ask(letters);
+    const look = await lookOf(file);
+    // Only now: another one can have been taken out meanwhile, and must not come back.
     const { all } = now(place);
     // The same picture once more is the same one.
-    if (!all.some(({ id }) => id === given.id))
-      change(place, { all: [...all, { ...given, look: await lookOf(file) }] });
+    if (isMine() && !all.some(({ id }) => id === given.id))
+      change(place, { all: [...all, { ...given, look }] });
+    else look?.close();
     return null;
   } catch (error) {
     return FAULTS[(error as { code?: string }).code ?? ""] ?? "failed";

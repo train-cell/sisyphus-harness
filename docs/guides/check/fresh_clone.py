@@ -21,6 +21,7 @@ def run() -> int:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from doc_check.clone import make_clone, walk
     from doc_check.home import SHORT, new_home, remove_home
+    from doc_check.page import page_problems
 
     parser = argparse.ArgumentParser(prog="fresh_clone", description=__doc__.split("\n", 1)[0])
     parser.add_argument("--readme", default="README.md", help="which text to follow")
@@ -33,6 +34,8 @@ def run() -> int:
         print(f"a new clone of {make_clone(clone)}", flush=True)
         text = (clone / args.readme).read_text(encoding="utf-8")
         problems = walk(args.readme, text, clone, home, build=not args.no_build)
+        # The text sends its reader to the page too, and no block of it can hold a server.
+        problems = problems or page_problems(args.readme, clone, home)
     finally:
         remove_home(home)
         shutil.rmtree(folder, ignore_errors=True)
