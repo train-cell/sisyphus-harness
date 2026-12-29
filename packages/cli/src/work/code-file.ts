@@ -2,12 +2,15 @@
  * `config/code.json`, which names the language servers of the person. The kernel reads it when a server is to start, and a wrong file counts as none:
  * the problems after an edit were simply missing, and nobody was told why. Here it is looked at before that, by the same rules, and nothing starts.
  */
+import { isUtf8 } from "node:buffer";
 import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { BRAND, type JsonValue, parseStrict } from "@harness/protocol";
 import type { Language } from "../history/language.ts";
 
 export const CODE_FILE = "config/code.json";
+/** The kernel reads no longer settings file. */
+const LONGEST_BYTES = 64 * 1024;
 
 /** What is wrong with it, or null: also when there is none. */
 export async function codeFileProblem(appHome: string): Promise<string | null> {
@@ -16,16 +19,16 @@ export async function codeFileProblem(appHome: string): Promise<string | null> {
   if (found === null) return null;
   if (found.isSymbolicLink()) return "it is a link";
   if (!found.isFile()) return found.isDirectory() ? "it is a folder" : "it is no file";
+  if (found.uid !== process.getuid?.()) return "it belongs to somebody else";
   if ((found.mode & 0o022) !== 0) return "others can change it";
-  let text: string;
+  if (found.size > LONGEST_BYTES)
+    return `it is too long, at most ${LONGEST_BYTES / 1024} KiB count`;
+  // intentionally ignored: what is there and cannot be opened is closed for this program
+  const bytes = await readFile(place).catch(() => null);
+  if (bytes === null) return "this program may not read it";
+  if (!isUtf8(bytes)) return "it is not written in UTF-8";
   try {
-    text = await readFile(place, "utf8");
-  } catch {
-    // intentionally ignored: what is there and cannot be opened is closed for this program
-    return "this program may not read it";
-  }
-  try {
-    return shapeProblem(parseStrict(text));
+    return shapeProblem(parseStrict(bytes.toString("utf8")));
   } catch {
     // intentionally ignored: that it cannot be read is the finding
     return "it is no JSON, or it has a name twice";
@@ -37,7 +40,9 @@ const isText: Fits = (value) => typeof value === "string";
 const isTexts: Fits = (value) => Array.isArray(value) && value.every(isText);
 const isNamed = (value: JsonValue): value is { [name: string]: JsonValue } =>
   typeof value === "object" && value !== null && !Array.isArray(value);
-const isCount: Fits = (value) => Number.isSafeInteger(value) && Number(value) >= 0;
+/** Null is none, as for the kernel. */
+const isCount: Fits = (value) =>
+  value === null || (Number.isSafeInteger(value) && Number(value) >= 0);
 
 interface Word {
   readonly fits: Fits;

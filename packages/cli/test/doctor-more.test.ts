@@ -120,16 +120,20 @@ describe("over a home that is in use", () => {
         JSON.stringify({ ...right, servers: [{ language: "python", argv: "pylsp" }] }),
         '"argv" of server 1 is a list of the words of its command',
       ],
+      [Buffer.from('{"trusted": ["/\xe1"]}', "latin1"), "it is not written in UTF-8"],
+      [`{"trusted": []${" ".repeat(70_000)}}`, "it is too long"],
     ] as const) {
       writeFileSync(file, content, { mode: 0o600 });
       const found = checkOf(await doctor(), "code");
-      expect(found, content).toMatchObject({ key: "code.wrong", state: "limited" });
+      expect(found, why).toMatchObject({ key: "code.wrong", state: "limited" });
       expect(found?.says).toContain(why);
     }
     const said = await shop.cli(["run", "Πες ναι"]);
     expect(said.exit, said.err).toBe(0);
     expect(inOne(said.err).match(/config\/code\.json does not count/gu)).toHaveLength(1);
-    writeFileSync(file, JSON.stringify(right), { mode: 0o600 });
+    // The kernel takes a time of null for none.
+    const timed = { ...right, servers: [{ ...right.servers[0], idle_seconds: null }] };
+    writeFileSync(file, JSON.stringify(timed), { mode: 0o600 });
     expect(checkOf(await doctor(), "code")).toBeUndefined();
     const quiet = await shop.cli(["run", "Πες ναι"]);
     expect(quiet.err).not.toContain("code.json");
