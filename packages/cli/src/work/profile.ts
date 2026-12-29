@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { BRAND, type KernelClient } from "@harness/protocol";
 import {
   chooseProfile,
+  type Known,
   type ModelFacts,
   type ModelProfile,
   type ProfileSettings,
@@ -28,13 +29,26 @@ export interface RunProfileOptions {
   readonly note: (text: string) => void;
 }
 
-export async function runProfile(options: RunProfileOptions): Promise<RunProfile> {
-  const { system, appHome, root, facts, allOff, note } = options;
-  const known = {
+/** Every profile that can count for a run in this project. `root` null: outside of a project. */
+export async function knownProfiles({
+  system,
+  appHome,
+  root,
+  allOff,
+}: Pick<RunProfileOptions, "system" | "appHome" | "allOff"> & {
+  readonly root: string | null;
+}): Promise<Known> {
+  const none = { profiles: [], problems: [] };
+  return {
     owner: await readProfiles("owner", appHome),
-    project: await readProfiles("project", join(root, BRAND.homeDir)),
+    project: root === null ? none : await readProfiles("project", join(root, BRAND.homeDir)),
     stored: allOff === true ? [] : await storedProfiles(system),
   };
+}
+
+export async function runProfile(options: RunProfileOptions): Promise<RunProfile> {
+  const { facts, note } = options;
+  const known = await knownProfiles(options);
   const { profile, source, notes, problems } = chooseProfile(
     facts,
     known,
