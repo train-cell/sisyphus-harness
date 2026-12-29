@@ -1,10 +1,11 @@
 //! `$APP_HOME/config/mcp.json`: the servers of tools of the owner, as far as one of them gets a stored key (plan M8.2, H4). It is a server with an
 //! address (`key`), or a program (`keys`). The kernel reads the file itself and again for each message, so a key goes only where the owner has
 //! written it, whatever a run says. No run can write there.
-//! A server in a project (`.mcp.json`) is not looked at here: it can name no key.
+//! A server in a project (`.mcp.json`) is not looked at here: it can name no key, and no rule of the owner allows one of its calls.
 
 use crate::errors::KernelError;
 use harness_guards::{Fault, Settings};
+use harness_trust::permission::{CommandLine, Request, host_and_port};
 use harness_trust::sandbox::outside::Program;
 use harness_trust::secrets::SecretName;
 use harness_trust::secrets::broker::AuthHeader;
@@ -14,6 +15,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 const NAME: &str = "mcp.json";
+/// Only an address on this computer begins like this. The door takes no other one without encryption.
+pub const OPEN: &str = "http://";
 
 /// The name of a stored key and the header in which it goes: in the file of the owner, and in what a run says that its person was asked.
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -130,5 +133,89 @@ pub fn key_for(
     match asked.read() {
         Ok(asked) if asked == key => Ok(key),
         _ => Err(not_so()),
+    }
+}
+
+/// The host and the port of an address, as the rules are asked about them. An address without a port has that of its kind.
+pub fn target_of(address: &str) -> String {
+    let rest = address.split_once("://").map_or(address, |(_, rest)| rest);
+    let host = rest.split('/').next().unwrap_or_default();
+    // The colons in brackets are those of a number.
+    let has_port = host.rsplit(']').next().is_some_and(|end| end.contains(':'));
+    if has_port || !address.starts_with(OPEN) {
+        return host.to_owned();
+    }
+    format!("{host}:80")
+}
+
+/// Whether the owner has written down the server of this call, with the command or the host that the request has. A file that cannot be read names none.
+pub fn names(home: &Path, request: &Request) -> bool {
+    let Some(entry) = request
+        .tool
+        .as_ref()
+        .and_then(|call| entry(home, &call.server).ok())
+    else {
+        return false;
+    };
+    let is_command = |argv: &[String]| {
+        let words = entry.get("args").and_then(Value::as_array);
+        let words = words.into_iter().flatten().map(Value::as_str);
+        std::iter::once(entry.get("command").and_then(Value::as_str))
+            .chain(words)
+            .eq(argv.iter().map(|word| Some(word.as_str())))
+    };
+    let is_host = |target: &str| {
+        let address = entry.get("url").and_then(Value::as_str);
+        let named = address.and_then(|address| host_and_port(&target_of(address)));
+        named.is_some() && named == host_and_port(target)
+    };
+    match (&request.command, &request.target) {
+        (Some(CommandLine::Argv(argv)), _) => is_command(argv),
+        (None, Some(target)) => is_host(target),
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{names, target_of};
+    use harness_trust::permission::Request;
+    use serde_json::json;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn the_rules_are_asked_about_the_host_and_the_port_that_are_reached() {
+        for (address, target) in [
+            ("https://mcp.example.com/v1/mcp", "mcp.example.com"),
+            ("https://mcp.example.com:8443", "mcp.example.com:8443"),
+            ("http://127.0.0.1/mcp", "127.0.0.1:80"),
+            ("http://127.0.0.1:8123/mcp", "127.0.0.1:8123"),
+            ("http://[::1]/mcp", "[::1]:80"),
+            ("http://[::1]:8123/mcp", "[::1]:8123"),
+        ] {
+            assert_eq!(target_of(address), target);
+        }
+    }
+
+    #[test]
+    fn an_entry_without_an_address_is_no_match_for_a_target_that_is_no_host() {
+        let home = tempfile::tempdir().unwrap();
+        let config = home.path().join("config");
+        std::fs::create_dir(&config).unwrap();
+        let file = config.join("mcp.json");
+        let entry =
+            json!({"mcpServers": {"own": {"command": "npx"}, "far": {"url": "https://a.example"}}});
+        std::fs::write(&file, entry.to_string()).unwrap();
+        for (place, mode) in [(&config, 0o700), (&file, 0o600)] {
+            std::fs::set_permissions(place, std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+        let is_named = |server: &str, target: &str| {
+            let tool = json!({"server": server, "name": "x", "values": {}});
+            let request = json!({"permission": "network_connect", "tool_class": "mcp", "target": target, "tool": tool});
+            names(home.path(), &Request::parse(&request).unwrap())
+        };
+        assert!(is_named("far", "a.example:443"));
+        // Neither of the two is a host, and nothing is not the same as nothing.
+        assert!(!is_named("own", "no host at all"));
     }
 }

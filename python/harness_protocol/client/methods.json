@@ -3964,6 +3964,26 @@
                   "of": {
                     "t": "str"
                   }
+                },
+                "tool": {
+                  "t": "optional",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "server": {
+                        "t": "str"
+                      },
+                      "name": {
+                        "t": "str"
+                      },
+                      "values": {
+                        "t": "optional",
+                        "of": {
+                          "t": "json"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             },
@@ -7824,6 +7844,26 @@
                 "t": "optional",
                 "of": {
                   "t": "str"
+                }
+              },
+              "tool": {
+                "t": "optional",
+                "of": {
+                  "t": "object",
+                  "fields": {
+                    "server": {
+                      "t": "str"
+                    },
+                    "name": {
+                      "t": "str"
+                    },
+                    "values": {
+                      "t": "optional",
+                      "of": {
+                        "t": "json"
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -15312,6 +15352,26 @@
                   "of": {
                     "t": "str"
                   }
+                },
+                "tool": {
+                  "t": "optional",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "server": {
+                        "t": "str"
+                      },
+                      "name": {
+                        "t": "str"
+                      },
+                      "values": {
+                        "t": "optional",
+                        "of": {
+                          "t": "json"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             },
@@ -15600,6 +15660,26 @@
                   "of": {
                     "t": "str"
                   }
+                },
+                "tool": {
+                  "t": "optional",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "server": {
+                        "t": "str"
+                      },
+                      "name": {
+                        "t": "str"
+                      },
+                      "values": {
+                        "t": "optional",
+                        "of": {
+                          "t": "json"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             },
@@ -15746,6 +15826,26 @@
                 "t": "optional",
                 "of": {
                   "t": "str"
+                }
+              },
+              "tool": {
+                "t": "optional",
+                "of": {
+                  "t": "object",
+                  "fields": {
+                    "server": {
+                      "t": "str"
+                    },
+                    "name": {
+                      "t": "str"
+                    },
+                    "values": {
+                      "t": "optional",
+                      "of": {
+                        "t": "json"
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -16396,6 +16496,26 @@
                   "of": {
                     "t": "str"
                   }
+                },
+                "tool": {
+                  "t": "optional",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "server": {
+                        "t": "str"
+                      },
+                      "name": {
+                        "t": "str"
+                      },
+                      "values": {
+                        "t": "optional",
+                        "of": {
+                          "t": "json"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             },
@@ -16761,6 +16881,26 @@
                   "t": "optional",
                   "of": {
                     "t": "str"
+                  }
+                },
+                "tool": {
+                  "t": "optional",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "server": {
+                        "t": "str"
+                      },
+                      "name": {
+                        "t": "str"
+                      },
+                      "values": {
+                        "t": "optional",
+                        "of": {
+                          "t": "json"
+                        }
+                      }
+                    }
                   }
                 }
               }
