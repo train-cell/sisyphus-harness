@@ -16,6 +16,7 @@ import { reviewLine } from "./reviewed.ts";
 import { exact } from "./spoken.ts";
 import { changedSteps, STEPS, stepLine, stepsIn } from "./steps.ts";
 import { boardLine, helperLine } from "./team.ts";
+import { TurnLines, WAITS_FOR_TURN } from "./turn.ts";
 
 export type RunEvent = ContractTypes["RunEvent"];
 type Payload = { readonly [name: string]: JsonValue | undefined };
@@ -47,6 +48,7 @@ export class EventLines {
 
   /** The list of steps as it was shown last. */
   #steps: readonly StepOfRun[] = [];
+  readonly #turns = new TurnLines();
 
   show(event: RunEvent): void {
     this.#output.event(event);
@@ -153,6 +155,10 @@ export class EventLines {
         return line.tone === "warn"
           ? warn(hung(`· ${line.text}`, width))
           : quiet(fit(`· ${line.text}`, width));
+      }
+      case WAITS_FOR_TURN: {
+        const line = this.#turns.of(payload, this.#look.language ?? "en");
+        return line && quiet(hung(`· ${line}`, width));
       }
       case "review": {
         const line = reviewLine(payload);

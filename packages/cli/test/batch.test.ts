@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { cells } from "../src/show/look.ts";
 import { startProgram } from "./support/cut-off.ts";
+import { chosenAt, measured, speedOf } from "./support/measured.ts";
 import { down, many, Thinking, twoModels } from "./support/two-models.ts";
 import { bash, Workshop, writes } from "./support/workshop.ts";
 
@@ -396,6 +397,8 @@ describe("several tasks at once", () => {
       ["ένα", "δύο", "τρία"].map((word) => counted(word, 1)),
       { sleep: time.sleep },
     );
+    // As long as nobody has measured that it gives more to two at once, a model of this computer gets one request at a time.
+    await measured(shop.at, await chosenAt(shop.at), speedOf(40, [2, 30]));
     file("Πες ένα", "Πες δύο", "Πες τρία");
     const going = batch(...PLAN, "--at-once", "2", "--json");
     await expect.poll(() => server.player.requests.length, { timeout: 60_000 }).toBe(2);

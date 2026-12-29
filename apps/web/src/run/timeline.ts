@@ -39,6 +39,7 @@ export type Remark =
   | "resumed"
   | "retry"
   | "waits"
+  | "queues"
   | "pictures_left"
   | "attached"
   | "not_attached"
@@ -103,6 +104,7 @@ export type Doing =
         | "begins"
         | "thinks"
         | "waits"
+        | "queues"
         | "writes"
         | "works"
         | "checks"
@@ -319,6 +321,12 @@ class Draft {
         this.#uses(payload.use);
         this.#again(id, payload);
         break;
+      case "waits_for_turn":
+        this.#queues(id, payload);
+        break;
+      case "has_turn":
+        if (this.#to.doing.what === "queues") this.#to.doing = { what: "thinks" };
+        break;
       case "attached": {
         const went = wordsOf(payload.went);
         if (went.length > 0) this.#say(id, "attached", went.join(", "));
@@ -395,6 +403,14 @@ class Draft {
     } else if (typeof pictures_left === "number" && pictures_left > 0)
       this.#say(id, "pictures_left", `${pictures_left}`);
     else this.#say(id, "retry", textOf(reason).replaceAll("_", " "));
+  }
+
+  /** Another task asks the model of this computer. The run says it once, however often it waits, and an agent of it says it in its own row. */
+  #queues(id: string, { below }: Payload): void {
+    if (below !== undefined) return;
+    if (!this.#items.some((item) => item.kind === "remark" && item.remark === "queues"))
+      this.#say(id, "queues");
+    this.#to.doing = { what: "queues" };
   }
 
   #asks(id: string, { question, choices }: Payload): void {

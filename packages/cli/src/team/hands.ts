@@ -360,8 +360,7 @@ export class KernelHands implements Hands {
         ...(word === undefined ? {} : { folder: word }),
         // Whoever works in the conversation of the person is the one who answers them.
         aim: { aim, answersPerson: grant.run.session_id === lead.session_id },
-        line: await rooms.at(model),
-        lineOf: (one) => rooms.at(one),
+        lineOf: (one, onWait) => rooms.at(one, onWait),
         ...{ setup: forAgent(word?.allowed(found) ?? found), own: forAgent(own) },
         ...(seesOnlyItsGoal === undefined ? {} : { seesOnlyItsGoal }),
         asking: { ...this.#asking, sitting: this.#sitting?.of(title) ?? null },
