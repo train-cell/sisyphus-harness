@@ -34,6 +34,18 @@ describe("servers add", () => {
     expect(said.out).toContain("Nothing is started");
   });
 
+  it("can be the first command of a person: it begins the home, for this person alone", async () => {
+    const { appHome: beside } = place();
+    const appHome = join(beside, "not", "there yet");
+    const said = await cli(["servers", "add", "docs", "--", "x"], {
+      env: { PATH, APP_HOME: appHome },
+    });
+    expect(said.exit, said.err).toBe(0);
+    expect(serversIn(appHome)).toEqual({ mcpServers: { docs: { command: "x" } } });
+    for (const folder of [appHome, join(appHome, "config")])
+      expect(statSync(folder).mode & 0o777).toBe(0o700);
+  });
+
   it("writes each variable of --env by its name, the value after the first =", async () => {
     const at = place();
     const said = await cli(

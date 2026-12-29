@@ -94,6 +94,17 @@ describe("the preview", () => {
 });
 
 describe("a copy", () => {
+  it("of each kind begins a home that is not there yet, for the person alone", async () => {
+    const from = home();
+    for (const one of ["instructions:claude", "skill:claude:fix", "server:claude"]) {
+      const to = join(folderWith({}), "not", "there yet");
+      const preview = await previewHome(from, to);
+      const id = idOf(preview, one);
+      expect(await copyItems(preview, [id], to)).toEqual([{ id, result: "copied" }]);
+      expect(statSync(to).mode & 0o777).toBe(0o700);
+    }
+  });
+
   it("has only what was named, for the person alone, and nothing changes at the source", async () => {
     const [from, to] = [home(), folderWith({})];
     const before = contents(from);
