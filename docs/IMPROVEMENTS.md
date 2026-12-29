@@ -129,3 +129,21 @@ The one text that is left is the new task. In a full window it is 1 or 2 texts, 
 **Verdict: kept** (D351). The texts written no longer grow with the conversation, and no token changed.
 
 **Not measured:** how much time that saves.
+
+## Round 3: whether a tokenizer is there is asked once for each request
+
+**What is weak.** Before each request the harness counts the prompt and every message that it has not counted yet. For a model whose tokenizer file is not on this computer it asks the kernel before every single text whether one has come meanwhile, and then asks for the count. So every count is two questions, and the answer to the first one is the same each time. That is the case of every model of a provider in the cloud. In "asked" the question comes 32.8 times before the first request of a task, and 4 times in each further turn. It is the most frequent question of all.
+
+**The change.** The question is asked once for each request. All texts of one request are then counted in one way. A tokenizer that somebody finds meanwhile counts from the next request on.
+
+**Prediction** (written before the change was built, against 0fec9a3d6 with every switch off).
+
+| | Before | Expected |
+|---|---|---|
+| Asked: "is a tokenizer there?" before the first request, mean of a task | 32.8 | 1 (−97 %) |
+| The same in a further turn | 4 | 1 (−75 %) |
+| Asked: all questions to the kernel before the first request, mean | 145.2 | 113.4 (−22 %) |
+| All questions to the kernel in a further turn | 36.2 | 33.2 (−8 %) |
+| Tokens and new tokens of all sessions | as in the baseline | no difference |
+
+**Kept if** all questions before the first request fall by at least 15 %, no token changes, and a tokenizer that is found during a run still counts from the next request on. **Risk:** a counter that remembers "none" for too long, so that a model is counted by the estimate although its tokenizer is there. Whoever counts outside of a request asks each time, as before. **Way back:** `git revert` of the one commit.
