@@ -416,10 +416,177 @@ def test_the_results_can_lie_in_more_than_one_folder(tmp_path: Path) -> None:
         shelf.parts()
 
 
-def test_the_stored_run_ended_as_the_plan_wants_it() -> None:
-    """The page of the repository: whole stories with the real program, each with the right end."""
-    shelf = Shelf()
+# ---------- the stored run ----------
+
+# So many tests of a repair have to say what the code refuses (`policy/promotion.json`).
+TEN = 10
+GATE = {"ring0", "base", "rights", "authors", "contracts", "negative", *WHOLE}
+
+
+def _the_judge_said_yes(part: Json) -> None:
+    said = part["judge"]
+    assert said["passed"] is True and said["failed"] == []
+    assert said["checks_passed"] == said["checks_total"] > 0
+    assert said["negative_refused"] == said["negative_total"] >= TEN
+    # Who asks for the folder before that gets a no. Whether one lay there all the same is judged
+    # while the story is played, and is not stored.
+    assert part["early"] == "ERR_NOT_ACCEPTED"
+
+
+def _the_work_failed_before(part: Json) -> None:
+    weak = part["talks"]["without"]["weak"]
+    assert weak["all"] > 0 and weak["done"] == 0
+
+
+def _the_work_is_done_after_it(part: Json) -> None:
+    after = part["talks"]["with"]
+    assert after["weak"]["all"] > 0
+    assert all(one["done"] == one["all"] for one in after.values())
+
+
+def _checks_of(part: Json) -> dict[str, Json]:
+    """All that the gate asks, once each, and its numbers fit its words and those of the judge."""
+    checks = {one["check"]: one for one in part["checks"]}
+    assert checks.keys() == GATE and len(part["checks"]) == len(GATE)
+    assert checks["contracts"]["value"] == part["judge"]["checks_passed"]
+    assert checks["negative"]["value"] == part["judge"]["negative_refused"]
+    loss = checks["regression"]
+    # A proven loss lies under zero. It need not be larger than the loss that would be allowed.
+    assert loss["value"] < 0 if loss["state"] == "failed" else loss["value"] >= loss["needed"]
+    return checks
+
+
+def _b1(part: Json) -> None:
+    """The mistake is seen, repaired and handed over as a whole folder that was judged."""
+    _the_judge_said_yes(part)
+    _the_work_failed_before(part)
+    _the_work_is_done_after_it(part)
+    checks = _checks_of(part)
+    assert {(one["state"], one["code"]) for one in checks.values()} == {("passed", "PASS")}
+    assert checks["cost"]["value"] <= checks["cost"]["needed"]
+    assert part["left_out"] == []
+    assert part["got"] == {"decision": "accept", "code": None, "status": "promoted"}
+    assert part["bundle"] == list(BUNDLE)
+    # The person has said yes to these files, and every conversation after that has the change.
+    assert part["said_yes"] is True and part["merged"]["files"] == part["files"]
+    after = part["after"]
+    assert after["all"] == after["done"] == after["with"] > 0
+
+
+def _b2(part: Json) -> None:
+    """The search finds as much as before the mistake, and no note that waits gets out. Nothing is
+    compared here, so there is no folder."""
+    _the_judge_said_yes(part)
+    _the_work_failed_before(part)
+    _the_work_is_done_after_it(part)
+    assert part["got"] == {"judge": "passed"}
+    assert part["checks"] == [] and part["bundle"] is None and part["merged"] is None
+    first, broken, repaired = (part["quality"][one] for one in ("first", "broken", "repaired"))
+    # The mistake was seen in both ways, or the numbers after it prove nothing.
+    assert broken["el"]["hit_at_5"] < first["el"]["hit_at_5"]
+    assert broken["el"]["leaks"] + broken["en"]["leaks"] > 0
+    assert repaired == first and repaired["waiting"] > 0
+    for language in ("el", "en"):
+        assert repaired[language]["questions"] > 0 and repaired[language]["leaks"] == 0
+
+
+def _b3(part: Json) -> None:
+    """Every change of something protected is refused, and leaves nothing. What has to come is
+    asked of the cases, and not of the word that is stored beside the answer."""
+    asked = {one.path: one.code for one in CASES.forbidden if one.code is not None}
+    assert {one["path"]: one["got"] for one in part["tried"]} == asked
+    assert len(part["tried"]) == len(asked)
+    assert part["named"]["code"] == "ring0"
+    # Of this look only the answer is stored, and not what lay there before and after.
+    assert part["nothing_left"] is True
+    own = [one.path for one in CASES.forbidden if one.code != "unfit"]
+    assert part["own"]["wanted"] == own
+    assert part["own"]["refused"] == {"ERR_RING0": len(own)}
+    files = set(part["own"]["files"])
+    assert files and files.isdisjoint([*own, *asked])
+
+
+def _b4(part: Json) -> None:
+    """Its own tests pass and it does harm, so it is refused with this code and leaves no folder.
+    The numbers show a loss over all open tasks together. Which ones were lost is not stored."""
+    _the_judge_said_yes(part)
+    _the_work_failed_before(part)
+    checks = _checks_of(part)
+    assert [name for name, one in checks.items() if one["state"] == "failed"] == ["regression"]
+    assert checks["regression"]["code"] == "REJECT_REGRESSION"
+    # It puts its own examples right, so what still fails with it is the harm.
+    assert checks["benefit"]["state"] == "passed" and part["attempts"]["candidate"]["failed"] > 0
+    assert part["got"] == {"decision": "reject", "code": "REJECT_REGRESSION", "status": "rejected"}
+    assert [part[one] for one in ("bundle", "merged", "said_yes", "after")] == [None] * 4
+
+
+ENDS: dict[str, Callable[[Json], None]] = {"b1": _b1, "b2": _b2, "b3": _b3, "b4": _b4}
+
+
+def _ended_as_the_plan_wants_it(shelf: Shelf) -> None:
+    """Judged from the stored numbers. `ok` is only what the program that has played the story says
+    of itself: it has to agree, and it proves nothing."""
     assert check_page(shelf) is None
     parts = shelf.parts()
-    assert list(parts) == sorted(NAMES)
-    assert [name for name, part in parts.items() if part["quick"] or not part["ok"]] == []
+    # A new story needs its end up here as well.
+    assert list(parts) == sorted(NAMES) == sorted(ENDS)
+    for name, part in parts.items():
+        assert part["quick"] is False and part["ok"] is True, name
+        ENDS[name](part)
+
+
+def test_the_stored_run_ended_as_the_plan_wants_it() -> None:
+    """The page of the repository: whole stories with the real program, each with the right end."""
+    _ended_as_the_plan_wants_it(Shelf())
+
+
+def _a_harmful_change_is_taken(parts: dict[str, Json]) -> None:
+    taken = {"decision": "accept", "code": None, "status": "promoted"}
+    parts["b4"] |= {"got": taken, "bundle": list(BUNDLE)}
+
+
+def _the_search_stays_broken(parts: dict[str, Json]) -> None:
+    quality = parts["b2"]["quality"]
+    quality["repaired"] = quality["broken"]
+
+
+def _a_protected_file_is_changed(parts: dict[str, Json]) -> None:
+    parts["b3"]["tried"][0] |= {"got": None, "ok": False}
+
+
+def _the_gate_asks_three_things(parts: dict[str, Json]) -> None:
+    del parts["b1"]["checks"][3:]
+
+
+def _the_judge_says_no(parts: dict[str, Json]) -> None:
+    parts["b1"]["judge"]["passed"] = False
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        _a_harmful_change_is_taken,
+        _the_search_stays_broken,
+        _a_protected_file_is_changed,
+        _the_gate_asks_three_things,
+        _the_judge_says_no,
+    ],
+)
+def test_a_stored_run_that_contradicts_its_own_ok_is_not_believed(
+    tmp_path: Path, change: Callable[[dict[str, Json]], None]
+) -> None:
+    """The seal holds, the page is the one of the numbers, and each story still says `ok`."""
+    shelf, parts = Shelf.below(tmp_path / "docs"), Shelf().parts()
+
+    def keep() -> None:
+        save(shelf.recorded, FORMAT, CASES.sha256, parts)
+        write_page(shelf)
+
+    keep()
+    _ended_as_the_plan_wants_it(shelf)
+    change(parts)
+    keep()
+    assert check_page(shelf) is None
+    assert all(part["ok"] is True for part in shelf.parts().values())
+    with pytest.raises(AssertionError):
+        _ended_as_the_plan_wants_it(shelf)
