@@ -259,7 +259,7 @@ aside. A comparison begins only when all of it fits, and there has to be room fo
 all tasks, three times each, after the first measurement. Before each attempt the lab asks again: none begins that could go over the tokens or the money.
 Only the time can end a little later, because an attempt that has begun is not cut off. An attempt that was killed counts as the largest that a
 task may use, also in money. When nobody knows the price of a paid model, the search ends after three attempts (`ERR_PRICE`). A trial like this one takes its turn like the others: one a day for a model, none while a month has cost
-more than it saved, and none while the computer has other work. With 14 switches the first comparison alone is 16 times all tasks, three times each.
+more than it saved, and none while the computer has other work. With 16 switches the first comparison alone is 18 times all tasks, three times each.
 `--only a,b` tries fewer of them.
 
 **What it finds** stands in a part of its own, `flags.for-…`, and never in your settings. Your own word for this model goes before it, and it

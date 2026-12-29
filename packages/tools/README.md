@@ -45,8 +45,10 @@ out → a short result. The runtime keeps the whole result behind an `evidence:/
 `code` and `tool_search` are there only when the flags `tools.code_mode` and `tools.deferral` are on for the model. Both are
 off until a benefit is measured. Without deferral every tool is given in full.
 
-A loaded tool is called through `tool_search` (or in a script), not by its own name: providers take only calls of tools that
-the request lists, and that list is part of the prefix.
+A loaded tool is called through `tool_search` (or in a script): some providers take only calls of tools that the request
+lists, and that list is part of the prefix. A model that calls it by its own name all the same gets it done: the call goes on as
+the one of `tool_search`, and the conversation has it in that form. When the model has not seen the definition yet, it gets it as
+the answer.
 
 ## Edits and questions about code
 
