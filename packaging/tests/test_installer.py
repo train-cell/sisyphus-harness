@@ -164,7 +164,9 @@ def test_a_folder_below_one_that_others_can_write_into_is_refused(
         shared.chmod(0o777)
         done = life.install(release)
         assert done.code == 2 and "ERR_PLACE" in done.err, made
-        assert f"everybody can write into {shared.resolve()}" in done.err and "chmod o-w" in done.err
+        assert (
+            f"everybody can write into {shared.resolve()}" in done.err and "chmod o-w" in done.err
+        )
         assert life.place.exists() == made and not list(life.place.glob("*"))
 
 
@@ -172,7 +174,7 @@ def test_a_folder_below_one_that_others_can_write_into_is_refused(
 def test_a_folder_below_one_like_tmp_or_one_of_a_group_is_taken(
     life: Life, release: Archive, tmp_path: Path, right: int
 ) -> None:
-    """In `/tmp` only the owner of a thing can move it. The folders of Homebrew belong to a group."""
+    """In `/tmp` only the owner of a thing can move it, and those of Homebrew belong to a group."""
     shared = tmp_path / "shared"
     shared.mkdir()
     shared.chmod(right)

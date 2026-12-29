@@ -294,8 +294,8 @@ def _check_place(place: Path) -> None:
 
 def _check_above(place: Path) -> None:
     """Whoever can write into a folder above it can put another folder in its place. Where only the
-    owner of a thing may move it, as in `/tmp`, nobody else can. What a group may do is the choice of
-    this computer: the folders of Homebrew belong to its administrators."""
+    owner of a thing may move it, as in `/tmp`, nobody else can. What a group may do is the choice
+    of this computer: the folders of Homebrew belong to its administrators."""
     for above in place.parents:
         if not above.exists():
             continue
