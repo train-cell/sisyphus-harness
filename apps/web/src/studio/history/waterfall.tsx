@@ -4,6 +4,7 @@
  */
 
 import { type KeyboardEvent, useCallback, useEffect, useId, useMemo, useState } from "react";
+import { ApiFailed } from "../../api/client.ts";
 import { useRead } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
 import { isRunId, linkTo } from "../../ui/address.ts";
@@ -12,6 +13,8 @@ import { Empty, Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
 import { Button, Notice } from "../../ui/parts.tsx";
 import { plain } from "../../ui/text.ts";
+import { useWords } from "../../words/index.ts";
+import { ChooseRun } from "./choose-run.tsx";
 import { MonitorLink } from "./monitor.tsx";
 import { layoutOf, msOf, type Row, type Span } from "./spans.ts";
 import { useWaterfallWords } from "./words.ts";
@@ -35,6 +38,7 @@ const LAST_STEPS_MS = 10_000;
 
 export default function Waterfall({ rest }: PageProps) {
   const words = useWaterfallWords();
+  const common = useWords();
   const [id] = rest;
   const isValid = id !== undefined && isRunId(id);
   // A run that still goes on is read again, so its spans and its state keep up with it. A while after its end it changes no more.
@@ -42,6 +46,8 @@ export default function Waterfall({ rest }: PageProps) {
   const live = isRunning ? { every: LIVE_MS } : {};
   const trace = useRead<Trace>(isValid ? `/traces/${id}` : null, live);
   const run = useRead<Shown>(isValid ? `/runs/${id}` : null, live);
+  // The steps of a run that is not there are none, and that is not the same as a run without measured steps.
+  const isUnknown = run.error instanceof ApiFailed && run.error.status === 404;
   const isRunningNow = run.data !== undefined && !TERMINAL.includes(run.data.run.state);
   const { refetch } = trace;
   useEffect(() => {
@@ -57,10 +63,11 @@ export default function Waterfall({ rest }: PageProps) {
   return (
     <Page title={words.title} about={words.about}>
       <MonitorLink />
-      {!isValid ? (
-        <Empty sign="history" title={words.none}>
-          <p>{words.noneAbout}</p>
-        </Empty>
+      {!isValid || isUnknown ? (
+        <>
+          {id !== undefined && <Empty sign="find" title={common.wrong.codes.ERR_NOT_FOUND ?? ""} />}
+          <ChooseRun to="/history/trace" />
+        </>
       ) : (
         <Loaded found={trace}>
           {({ items }) => <Shape runId={id} spans={items} isRunning={isRunningNow} />}

@@ -25,6 +25,9 @@ export const useHistoryWords = wordsOf(
     listOfWords: "Places where the words were found",
     searched:
       "What is searched: the words said in the conversations, as they were written down. The output of the runs is not searched.",
+    choose: "Choose a run",
+    chooseAbout:
+      "This page shows one run. These are the newest ones, and the history has them all.",
     none: "No run matches these filters",
     noneAbout: "Change a filter, or clear them all and look at every run.",
     noWords: "No conversation has these words in the project you chose.",
@@ -67,6 +70,9 @@ export const useHistoryWords = wordsOf(
     listOfWords: "Σημεία όπου βρέθηκαν οι λέξεις",
     searched:
       "Τι ψάχνουμε: τα λόγια που ειπώθηκαν στις συνομιλίες, όπως γράφτηκαν. Η έξοδος των εκτελέσεων δεν ψάχνεται.",
+    choose: "Διάλεξε μια εκτέλεση",
+    chooseAbout:
+      "Αυτή η σελίδα δείχνει μία εκτέλεση. Αυτές είναι οι πιο νέες, και στο ιστορικό είναι όλες.",
     none: "Καμία εκτέλεση δεν ταιριάζει σε αυτά τα φίλτρα",
     noneAbout: "Άλλαξε ένα φίλτρο, ή καθάρισέ τα όλα και δες κάθε εκτέλεση.",
     noWords: "Καμία συνομιλία δεν έχει αυτές τις λέξεις στο έργο που διάλεξες.",
