@@ -175,10 +175,15 @@ describe("a server whose program gets a key", () => {
   });
 });
 
+/** Has the form of a variable, and nobody calls one so. */
+const ALIKE = `K${"9F2c".repeat(6)}`;
+
 describe("servers add with a key for a program", () => {
   it.each<[string, string[], string]>([
     ["a key without its variable", ["--key", "tickets"], "VARIABLE=NAME"],
     ["a key in the place of its name", ["--key", `TICKETS_KEY=${KEY}`], "TICKETS_KEY"],
+    ["a key in the place of its variable", ["--key", `${ALIKE}=tickets`], "none for a variable"],
+    ["two words that may be a key", ["--key", `${ALIKE}=tickets-2026-prod`], "key set NAME"],
     ["a variable that the kernel sets", ["--key", "PATH=tickets"], "PATH"],
     ["a variable that has a value", ["--key", "REGION=tickets"], "REGION"],
     ["a header", ["--key", "A=tickets", "--header", "X-API-Key"], "--header"],
@@ -188,6 +193,7 @@ describe("servers add with a key for a program", () => {
     expect(said.exit, flat(said)).toBe(2);
     expect(flat(said)).toContain(why);
     expect(flat(said)).not.toContain(KEY);
+    expect(flat(said)).not.toContain(ALIKE);
     expect(servers()).toBeUndefined();
   });
 });

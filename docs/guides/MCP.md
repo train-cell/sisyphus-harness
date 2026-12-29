@@ -136,6 +136,10 @@ sisyphus servers add tickets --address https://tickets.example.com/mcp --key tic
   has the key, and it is taken out of what the server answers.
 - **You are asked first**, and the question names the key, the header and the address. Only a person can answer it. Another key, another header or
   another address is another question. A run that asks for something else than your file says sends nothing.
+- **A key that was typed in the place of its name is not kept.** A word of twelve signs or more with a digit in it, or with sixteen letters and digits
+  in a row, may be the key itself. It counts as a name when a key is stored under it, so give such a key its name first with `key set`. Without one the
+  command writes nothing and does not repeat the word. In the file, twenty letters and digits in a row with a digit among them, or the groups of a UUID,
+  are never a name. A shorter password without a digit looks like a name, and nobody can tell the two apart.
 - When no key with this name is stored, you read that before anybody is asked and before anything is sent. When the server does not take it, you read
   that too, with the line that stores another one.
 - **Only your own file can name a key.** A server of a project (`.mcp.json`) that names one is left out, and `servers` says so.
