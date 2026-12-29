@@ -168,7 +168,9 @@ def charge(purse: KernelPurse, name: str, need: Need, used: Used) -> None:
     `retention.rs`), and no method tells the number of an entry that is there. So nothing is booked
     a second time, and nothing can be given back: the whole of it stays booked in the ledger for
     good, on the day on which it was set aside. No limit of a day counts that day any more, and the
-    one of a month only until the end of that month, which is less than one more day."""
+    one of a month only until the end of that month, which is less than one more day. The account of
+    what the changes cost does count it (`harness-ledger`, `accounts/costs.rs`), and so does the
+    pause of new trials, until the owner says that they go on."""
     try:
         if not purse.set_aside(name, need):
             purse.settle(name, used.tokens, used.cost_usd)
@@ -197,8 +199,14 @@ def settle_search(system: KernelClient, app_home: Path, asks: str) -> Amount:
 
 def set_aside(purse: KernelPurse, works: Json) -> str:
     """The whole comparison, as the contract of its run has it. Says why there is not enough, or
-    nothing when it was set aside."""
-    return purse.set_aside(_comparison(works), need_of(works))
+    nothing when it was set aside, also by an earlier call that the kernel has forgotten (`charge`):
+    it is there already, and whoever asks here needs no more of it."""
+    try:
+        return purse.set_aside(_comparison(works), need_of(works))
+    except KernelError as problem:
+        if problem.code != "ERR_COMMAND_CONFLICT":
+            raise
+        return ""
 
 
 def need_of(run: Json) -> Need:

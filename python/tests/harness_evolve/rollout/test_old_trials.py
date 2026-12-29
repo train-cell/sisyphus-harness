@@ -21,12 +21,17 @@ from typing import Any
 import pytest
 from harness_evolve.clock import utc_text
 from harness_evolve.economics.amounts import Amount
+from harness_evolve.errors import EvolveFailure
 from harness_evolve.grow.grow import Grown, NoGrowth
-from harness_evolve.propose import Proposal
+from harness_evolve.observe.cases import Case
+from harness_evolve.observe.reproduce import Reproduction
+from harness_evolve.propose import NoProposal, Proposal
 from harness_evolve.propose.part import POLICY, part_of
 from harness_evolve.propose.proposal import Searched
 from harness_evolve.propose.runs import asks_for
 from harness_evolve.propose.standing import switches_id
+from harness_evolve.prove import Prover, Tasks, Tried
+from tests.harness_eval.gate.own_tree import Tree
 from tests.harness_evolve.grow.brought_support import bringer, of_the_template
 from tests.harness_evolve.grow.grow_support import able, without_check
 from tests.harness_evolve.grow.job_support import asked, mornings
@@ -35,6 +40,13 @@ from tests.harness_evolve.grow.test_stop import again, killed
 from tests.harness_evolve.observe.evolve_support import Json
 from tests.harness_evolve.propose.propose_support import Desk, a_case, held_tokens, runs_of
 from tests.harness_evolve.propose.test_search_left import MODEL, Stopped, a_question
+from tests.harness_evolve.prove.prove_support import (
+    THREE_TURNS,
+    Bench,
+    a_bench,
+    a_setting,
+    tasks_at,
+)
 from tests.harness_evolve.rollout.rollout_support import GOOD, RULE, SETTING, Road, a_road
 from tests.harness_evolve.rollout.test_drift import CHECKS, PAIRS, PYTHON_FOLDER, Course, course
 from tests.harness_memory.memory_support import PATIENCE_S
@@ -144,6 +156,45 @@ def test_a_trial_that_the_kernel_has_forgotten_ends_and_nothing_is_booked_twice(
     # The next step of the way and the next change find nothing that stands in their way.
     assert road.way() == []
     assert road.proposed(RULE, a_case("wrong_tool")).candidate_id != made.candidate_id
+
+
+def may_last_longer(desk: Desk, case: Case, shown: Reproduction) -> Proposal | NoProposal:
+    """The owner gives a trial up to sixty days."""
+    desk.limits(max_days=60)
+    return a_setting(desk, case, shown)
+
+
+@pytest.fixture
+def bench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Bench]:
+    tree = Tree(tmp_path / "tree")
+    dev, frozen = tree.open_suites
+    tasks_at(dev, "open", 2)
+    tasks_at(frozen, "frozen", 1)
+    tree.freeze()
+    monkeypatch.setenv("HARNESS_KERNEL_BIN", str(tree.kernel()))
+    yield from a_bench(tmp_path, tree.open_suites, may_last_longer)
+
+
+def test_the_proof_goes_on_with_the_money_that_the_kernel_has_forgotten(
+    bench: Bench, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After thirty of its sixty days somebody goes on with a trial. The money is there, so the
+    proof comes as far as its first attempt. The arena has no moved clock, so none is made here."""
+    desk, later = bench.desk, Later(Road(bench.desk), tmp_path / "clock")
+    [(_, whole)] = later.booked()
+    monkeypatch.setenv("HARNESS_CLOCK", str(later.file))
+    later.days(FORGOTTEN)
+    later.begins_anew()
+    here = "this test ends before the first attempt"
+    tasks = Tasks(desk.home, THREE_TURNS, bench.open_suites)
+    arm = Tried(bench.arm())
+    prover = Prover(desk.system, desk.home, desk.clock, arm, tasks=tasks, pauses=lambda: here)
+
+    with pytest.raises(EvolveFailure, match=here):
+        prover.prove(bench.candidate_id)
+
+    assert set(runs_of(desk).values()) == {"accepted"}
+    assert later.booked() == [("uncertain", whole)]
 
 
 def test_a_search_that_the_kernel_has_forgotten_ends_too(later: Later) -> None:
