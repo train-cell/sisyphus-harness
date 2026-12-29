@@ -272,6 +272,8 @@ const CHECKS: readonly Check[] = [
       if (!kernel.hasHome) return ok("switches.off_first", "off until you switch it on");
       const switches = await (await kernel.system()).call("guards.killswitch_status", {});
       const { evolution_enabled, growth_enabled, fault } = switches;
+      // A home has no such file until somebody switches learning on for the first time. Nothing is broken then.
+      if (fault === "missing") return ok("switches.off_first", "off until you switch it on");
       if (fault !== null)
         return limited(
           "switches.fault",

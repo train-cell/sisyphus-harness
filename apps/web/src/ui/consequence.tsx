@@ -50,6 +50,7 @@ export function ConsequenceButton<Body extends object, T>({
   yes,
   done,
   said,
+  mayOpen,
   onOpen,
   onClose,
   children,
@@ -67,6 +68,8 @@ export function ConsequenceButton<Body extends object, T>({
   done?: ReactNode;
   /** For a page that says itself how it went, in the place of the usual words. */
   said?: ReactNode;
+  /** For a form: whether what stands in it can be asked about at all. The form says beside its fields what is wrong. */
+  mayOpen?: () => boolean;
   /** For a question about something that can change meanwhile: what the person sees now is what the answer is about. */
   onOpen?: () => void;
   onClose?: () => void;
@@ -84,6 +87,7 @@ export function ConsequenceButton<Body extends object, T>({
         {...(sign === undefined ? {} : { sign })}
         onClick={() => {
           reset();
+          if (mayOpen?.() === false) return;
           onOpen?.();
           setOpen(true);
         }}

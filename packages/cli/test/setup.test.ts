@@ -1,5 +1,5 @@
 /** `doctor`, `models` and `key`: what is there, what is missing, and what comes next (plan §7.7, §8.1, H12). */
-import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -116,6 +116,27 @@ describe("doctor", () => {
         next: "look again when this computer has less to do",
       });
   }, 60_000);
+
+  it("says that learning is off in a new home, and calls a file broken only when there is one", async () => {
+    const { kernel, home } = await kernelHome();
+    const at = { appHome: home, env: { PATH, APP_HOME: home, HARNESS_KERNEL_BIN: kernelBinary() } };
+    const file = join(home, "config", "killswitch.json");
+    try {
+      expect(existsSync(file)).toBe(false);
+      const { of } = await doctor(at);
+      expect(of("switches")).toMatchObject({ state: "ok", key: "switches.off_first" });
+      expect(of("switches")?.next).toBeUndefined();
+      mkdirSync(join(home, "config"), { recursive: true });
+      writeFileSync(file, "{", { mode: 0o600 });
+      expect((await doctor(at)).of("switches")).toMatchObject({
+        state: "limited",
+        key: "switches.fault",
+        next: "repair or remove config/killswitch.json",
+      });
+    } finally {
+      await killKernel(kernel);
+    }
+  });
 
   it("tells about a broken file and an open folder, and goes on", async () => {
     const at = emptyHome();

@@ -291,6 +291,17 @@ interface Wish {
   readonly timezone: string;
 }
 
+/** As the server asks: a name that the clock of this computer knows. */
+function isZone(timeZone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone });
+    return timeZone !== "";
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return false;
+  }
+}
+
 /** A new job: the wish is written, its next moments are looked at, and only the yes saves what was looked at. */
 function NewJob() {
   const words = useSettingsWords();
@@ -307,12 +318,14 @@ function NewJob() {
   const [refusal, setRefusal] = useState<unknown>(null);
   // The yes removes the look with its button, so the word that it was saved is kept here.
   const [isSaved, setSaved] = useState(false);
+  const [isTried, setTried] = useState(false);
   const save = useChange<Wish & { shown: string }, unknown>({
     method: "POST",
     path: "/cron/new",
     touches: [viewOf(language)],
     onDone: () => {
       setSaved(true);
+      setTried(false);
       setSeen(null);
       setName("");
       setWhen("");
@@ -327,6 +340,12 @@ function NewJob() {
   };
   // Another wish needs another look: the yes stands only under the moments of the wish that is on the page.
   const isSeen = seen !== null && JSON.stringify(seen.wish) === JSON.stringify(wish);
+  const wrong = {
+    name: wish.name === "" ? words.jobs.noName : null,
+    when: wish.when === "" ? words.jobs.noWhen : null,
+    what: wish.text === "" ? words.jobs.noWhat : null,
+    zone: isZone(wish.timezone) ? null : words.jobs.zoneWrong,
+  };
   return (
     <div className="space-y-3">
       <TextField
@@ -335,6 +354,7 @@ function NewJob() {
         value={name}
         onChange={setName}
         most={64}
+        problem={isTried ? wrong.name : null}
       />
       <TextField
         label={words.jobs.when}
@@ -342,6 +362,7 @@ function NewJob() {
         value={when}
         onChange={setWhen}
         most={300}
+        problem={isTried ? wrong.when : null}
       />
       <TextField
         label={words.jobs.what}
@@ -349,6 +370,7 @@ function NewJob() {
         value={what}
         onChange={setWhat}
         most={2000}
+        problem={isTried ? wrong.what : null}
       />
       <TextField
         label={words.jobs.zone}
@@ -357,6 +379,7 @@ function NewJob() {
         onChange={setZone}
         isCode
         most={64}
+        problem={isTried ? wrong.zone : null}
       />
       <Button
         look="main"
@@ -365,6 +388,8 @@ function NewJob() {
           setSeen(null);
           setSaved(false);
           setRefusal(null);
+          setTried(true);
+          if (Object.values(wrong).some((problem) => problem !== null)) return;
           setLooking(true);
           change<SiteJobProposal>("POST", "/cron/proposals", wish)
             .then((proposal) => setSeen({ wish, proposal }))
