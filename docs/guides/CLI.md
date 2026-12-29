@@ -1830,8 +1830,9 @@ limit, and a cancel or the end of the budget starts none of the calls that have 
 
 ### Commands in the sandbox
 
-A command of a run has no network, writes only in the project, and finds the programs of the system. Node.js, Rust or Python from
-another place have to be opened once:
+A command of a run has no network, writes only in the project, and finds the programs of the system. A yes does not change that: `npm install`,
+`git pull` or `git push` fail after it too, with the words of that program about a host that it cannot find. Run them in a terminal of your own, or on
+[another computer](BACKENDS.md). Node.js, Rust or Python from another place have to be opened once:
 
 <!-- check: help it asks about folders of your computer -->
 ```bash
