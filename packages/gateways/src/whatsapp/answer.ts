@@ -14,8 +14,15 @@ async function waitingApprovals(kernel: KernelClient): Promise<number> {
   return questions.length;
 }
 
+/** The names of the models that the owner has set up (`config/models.json`). Without it only the measured ones are known. */
+export type ModelNames = () => Promise<readonly string[]>;
+
 /** `/status`: the connections, the memory and the load of the machine, the disk, the sessions, the models and the questions that wait. */
-export async function statusText(kernel: KernelClient, language: Language): Promise<string> {
+export async function statusText(
+  kernel: KernelClient,
+  language: Language,
+  names?: ModelNames,
+): Promise<string> {
   const resources = await kernel.call("kernel.resource_status", {});
   const { machine } = resources;
   const disk =
@@ -30,9 +37,9 @@ export async function statusText(kernel: KernelClient, language: Language): Prom
     machine.load_per_core === null
       ? say("disk_unknown", language)
       : machine.load_per_core.toFixed(2);
-  // The sessions are the kernel's own list, up to 500; the models are the profiles that are set up.
+  // The kernel's own list, up to 500.
   const { sessions } = await kernel.call("ledger.session_list", { limit: 500 });
-  const { items } = await kernel.call("profiles.list", {});
+  const models = (await namesOf(kernel, names)).length;
   return say("status_line", language, {
     clients: String(resources.clients),
     max: String(resources.max_clients),
@@ -40,7 +47,7 @@ export async function statusText(kernel: KernelClient, language: Language): Prom
     load,
     disk,
     sessions: String(sessions.length),
-    models: String(items.length),
+    models: String(models),
     approvals: String(await waitingApprovals(kernel)),
   });
 }
@@ -60,18 +67,31 @@ export interface CallsPort {
   readonly nowMs: number;
 }
 
-/** `/models`: the model profiles that are set up, with their status, and how fast each model was that has worked lately (plan §13, function 6). */
+/** The models that are set up, each with the status of its profile when it was measured. */
+async function namesOf(kernel: KernelClient, names?: ModelNames): Promise<readonly string[]> {
+  const { items } = await kernel.call("profiles.list", {});
+  if (names === undefined) return items.map((item) => `${item.model_id} (${item.status})`);
+  // `PROVIDER/MODEL`, and the ID of a model can have a slash of its own.
+  const statusOf = (name: string) =>
+    items.find(({ model_id }) => model_id === name.slice(name.indexOf("/") + 1))?.status;
+  return (await names()).map((name) => {
+    const status = statusOf(name);
+    return status === undefined ? name : `${name} (${status})`;
+  });
+}
+
+/** `/models`: the models that are set up, and how fast each one was that has worked lately (plan §13, function 6). */
 export async function modelsText(
   kernel: KernelClient,
   language: Language,
   port?: CallsPort,
+  names?: ModelNames,
 ): Promise<string> {
-  const { items } = await kernel.call("profiles.list", {});
-  const names = items.map((item) => `${item.model_id} (${item.status})`).join(", ");
+  const models = await namesOf(kernel, names);
   const line =
-    items.length === 0
+    models.length === 0
       ? say("no_models", language)
-      : say("models_line", language, { models: names });
+      : say("models_line", language, { models: models.join(", ") });
   if (port === undefined) return line;
   const calls = await port.calls();
   if (calls === null) return `${line}\n${say("models_speed_later", language)}`;
@@ -181,12 +201,13 @@ export async function answerCommand(
     readonly names: readonly string[];
   },
   calls?: CallsPort,
+  models?: ModelNames,
 ): Promise<string> {
   switch (command.kind) {
     case "status":
-      return statusText(kernel, language);
+      return statusText(kernel, language, models);
     case "models":
-      return modelsText(kernel, language, calls);
+      return modelsText(kernel, language, calls, models);
     case "help":
       return helpText(language);
     case "unknown_slash":

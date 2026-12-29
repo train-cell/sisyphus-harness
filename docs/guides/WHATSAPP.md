@@ -33,7 +33,7 @@ Built in part. Two transports exist: the played one (`mock`), which tests and de
 - **Off by default.** The channel starts only when the owner turns on the flag `gateway.whatsapp`. Without the flag the start is refused, nothing is loaded, and no folder is made.
 - **Two modes.** `APP_GATEWAY_MODE=mock` is the played transport, used by tests and demos. `APP_GATEWAY_MODE=library` is the WhatsApp library through this plugin's socket. Without the variable the library mode is used when a session is paired on this computer, and the played one otherwise. The library mode needs the switch on and the library installed by the owner, and it never pairs by itself. Any other value is refused. A transport that is not on this computer (not a loopback address) is refused.
 - **What a phone sends besides a text.** A picture, a file, music, an edited message and a text of more than 20,000 characters get one sentence each and begin no task. A reaction, a message taken back, a vote and a pin are signals of the phone, and get no answer. A text of a chat with disappearing messages is read like any other.
-- **Owner's commands.** `/status` (connections, disk, waiting questions) and `/models` (model profiles, and the speed of the last call of each model) are answered from the kernel's own figures.
+- **Owner's commands.** `/status` (connections, disk, waiting questions) and `/models` (the models that are set up, and the speed of the last call of each) are answered from the kernel's own figures and from `config/models.json`.
 - **Approval cards.** When the kernel has an open question, the owner gets a card with a number (`SIS-n`) and the question's short code. Replies: `diff SIS-n`, `approve SIS-n CODE`, `reject SIS-n <reason>`. In Greek `δες`, `ενέκρινε` and `απέρριψε`, with or without the accent. A yes has nothing behind its code: with more words, for example a condition, it is refused, and the reply says why, because nobody would read them. Until the owner has paired the account (`gateway whatsapp allow-approvals`), the card says to answer at the computer, with the command, and an answer from WhatsApp is not sent on. The lines of a card, `diff` included, are shown only in the chat that has the card.
 - **Changes of the harness.** A change of the harness that waits for you gets a card too, with the ring, the kind and what the trial has measured. With a paired account you decide it in the chat, in two steps: `diff SIS-n` shows every line, and `approve SIS-n CODE` or `reject SIS-n <reason>` answers. The section "What the phone can do with a change of the harness" has the rest.
 - **Taking a change back.** `rollback SIS-n` (in Greek `αναίρεσε SIS-n`) names the change and what goes back with it, and asks. A `yes` or `ναι` in the same chat within ten minutes does it.
@@ -51,7 +51,7 @@ Each command has an English and a Greek name, and both work, with or without acc
 |---|---|---|
 | `/help` | `/βοήθεια` | this list |
 | `/status` | `/κατάσταση` | the computer: connections, memory, disk and waiting questions |
-| `/models` | `/μοντέλα` | the model profiles that are set up, and how fast each one was at its last call |
+| `/models` | `/μοντέλα` | the models that are set up, with the status of those that were measured, and how fast each one was at its last call |
 | `/away on\|off` | `/λείπω ναι\|όχι` | keeps the computer awake for ten hours while you are away, or ends that |
 | `/screenshot` | `/οθόνη` | a picture of this program's own page, when you have allowed it at the computer |
 | `/subscribe <number> <days>` | `/εγγραφή <αριθμός> <μέρες>` | alerts go to a number that the owner has allowed, for some days |
@@ -81,6 +81,7 @@ After a yes the change goes the same way as after a yes at the computer: it is w
 
 **Only at the computer.** The card then has no code and names the command. A no is taken from the phone all the same.
 
+- A lesson out of your own corrections. It gets no card at all: it waits at the computer, where `learn` shows it and `learn yes` takes it in.
 - A change of the core (Ring 1): you merge it yourself.
 - A change that asks for a new right.
 - A change whose lines cannot all be shown: more than 40 lines or 3,000 characters, a file that is not text, a private file or a stored secret in it, a sign that nobody can see in a chat, or a file that begins or stops being a program.

@@ -42,6 +42,7 @@ import { oneLine } from "@harness/tools/text";
 import { messageOf } from "../cause.ts";
 import { NotAvailable } from "../errors.ts";
 import type { Io } from "../io.ts";
+import { namesOf, readModels } from "../models/settings.ts";
 import { recordNumbers } from "../web/numbers.ts";
 import { projectsOfPhone } from "./phone-projects.ts";
 import { phoneTasks } from "./phone-task.ts";
@@ -184,6 +185,8 @@ export async function connectWhatsapp(
     (await numbers.read())?.last_calls.map(({ model_id, ended_ms, decode_tps }) => ({
       ...{ model_id, ended_ms, tokens_per_second: decode_tps },
     })) ?? null;
+  // Read anew each time: the owner can set up a model while the channel is open.
+  ports.models = async () => (await readModels(appHome)).providers.flatMap(namesOf);
   if (task.memory !== null) ports.memory = memoryPortOf(task.memory);
   const channel = await startWhatsapp({
     kernel: system,

@@ -208,7 +208,7 @@ export const WORDS = {
     help_title: "Commands. Each one has an English and a Greek name, and both work:",
     help_help: "this list",
     help_status: "the computer: connections, memory, disk and waiting questions",
-    help_models: "the model profiles that are set up, and how fast each one was at its last call",
+    help_models: "the models that are set up, and how fast each one was at its last call",
     help_away: "keeps the computer awake for ten hours while you are away, or ends that",
     help_screenshot:
       "a picture of this program's own page, when you have allowed it at the computer",

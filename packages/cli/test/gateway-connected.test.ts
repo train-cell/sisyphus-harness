@@ -3,7 +3,7 @@
  * the program as a process with a played transport on this computer and the real kernel, and gives it nothing else: a port that the
  * command does not connect shows here as nothing happening.
  */
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { VOICE_FLAGS } from "@harness/gateways";
 import { OPTIONAL_PORTS } from "@harness/gateways/whatsapp";
@@ -152,6 +152,14 @@ describe("the models of the owner, from the gateway command", () => {
         .toContainEqual(
           expect.stringMatching(/replay-model not measured \((?:just now|\d+ min ago)\)/u),
         );
+      // The model that has just worked was never measured, and it is set up all the same.
+      expect(asked.arrived().map((one) => one.text)).toContainEqual(
+        expect.stringContaining("Models set up: replay/replay-model."),
+      );
+      asked.push(ownerTextFrom("/status"));
+      await expect
+        .poll(() => asked.arrived().map((one) => one.text), { timeout: 30_000 })
+        .toContainEqual(expect.stringContaining("models set up 1,"));
       await gateway.stop();
     } finally {
       await asked.close();
@@ -641,6 +649,7 @@ const SIX_FUNCTIONS: readonly SixCase[] = [
   },
   {
     name: "6 · computer status, English: /models says which models are set up, or that none is yet",
+    prepare: noModel,
     input: from("/models"),
     words: "No model is set up yet.",
   },
@@ -667,6 +676,7 @@ const SIX_FUNCTIONS: readonly SixCase[] = [
   },
   {
     name: "6 · computer status, Greek: /ΜΟΝΤΕΛΑ says that no model is set up yet",
+    prepare: noModel,
     input: from("/ΜΟΝΤΕΛΑ"),
     words: "Δεν έχει ρυθμιστεί ακόμη μοντέλο.",
   },
@@ -722,6 +732,11 @@ async function voiceCase(phone: FakeChannel): Promise<void> {
     default_value: { kind: "switch", value: false },
     proven_benefit: false,
   });
+}
+
+/** A home in which the owner has set up no model yet. */
+async function noModel(): Promise<void> {
+  rmSync(join(shop.at.home, "config/models.json"), { force: true });
 }
 
 /** The owner's file with the destinations that alerts may go to, for at most two days. */

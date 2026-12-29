@@ -262,6 +262,10 @@ function routingIn(
   };
 }
 
+/** `provider/model` of each model of a provider. */
+export const namesOf = ({ id, models }: ProviderSettings): string[] =>
+  models.map((model) => `${id}/${model.id}`);
+
 /** Finds `provider/model`. The ID of a model may have a slash too. */
 export function findModel(
   providers: readonly ProviderSettings[],
