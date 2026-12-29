@@ -134,7 +134,9 @@ function Runs({ path, onGone }: { path: string; onGone?: () => void }) {
   const words = useFrameWords();
   const { states } = useWords();
   const asking = useAsking();
-  const { data } = useRead<RunList>(`/runs?limit=${ASKED_RUNS}`, { every: LOOK_AGAIN_MS });
+  const { data } = useRead<RunList>(`/runs?limit=${ASKED_RUNS}&origin_id=user`, {
+    every: LOOK_AGAIN_MS,
+  });
   if (data === undefined) return null;
   // A helper stands in the run that has asked for it, and not beside it.
   const own = data.runs.filter((run) => run.parent_run_id === null).slice(0, SHOWN_RUNS);
