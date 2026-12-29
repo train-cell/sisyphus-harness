@@ -1,6 +1,8 @@
 """Trials that are open for longer than thirty days (plan §10.6). So long the kernel knows a command
 again. After that it neither makes the reservation of the trial a second time nor says what the
-first one was. The kernel, its ledger and its store are the real ones, on a moved clock."""
+first one was. The kernel, its ledger and its store are the real ones, on a moved clock.
+
+And trials of others: whoever makes one change ends no trial of another one."""
 
 from __future__ import annotations
 
@@ -10,7 +12,7 @@ import sqlite3
 import subprocess
 import sys
 import textwrap
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
@@ -18,13 +20,19 @@ from typing import Any
 
 import pytest
 from harness_evolve.economics.amounts import Amount
+from harness_evolve.grow.grow import Grown, NoGrowth
+from harness_evolve.propose import Proposal
 from harness_evolve.propose.part import POLICY, part_of
 from harness_evolve.propose.proposal import Searched
+from harness_evolve.propose.runs import asks_for
 from harness_evolve.propose.standing import switches_id
+from tests.harness_evolve.grow.brought_support import bringer, of_the_template
+from tests.harness_evolve.grow.grow_support import able, without_check
+from tests.harness_evolve.grow.test_stop import again, killed
 from tests.harness_evolve.observe.evolve_support import Json
 from tests.harness_evolve.propose.propose_support import Desk, a_case, held_tokens, runs_of
 from tests.harness_evolve.propose.test_search_left import MODEL, Stopped, a_question
-from tests.harness_evolve.rollout.rollout_support import GOOD, RULE, Road, a_road
+from tests.harness_evolve.rollout.rollout_support import GOOD, RULE, SETTING, Road, a_road
 from tests.harness_evolve.rollout.test_drift import CHECKS, PAIRS, PYTHON_FOLDER, Course, course
 from tests.harness_memory.memory_support import PATIENCE_S
 
@@ -181,3 +189,59 @@ def test_a_comparison_of_a_month_that_the_kernel_has_forgotten_ends_too(
     assert course.check()["due"] is None
     assert course.runs() == {"cancelled"}
     assert held_tokens(road.desk) == (0, 0)
+
+
+# ---------- the trials of others ----------
+
+
+Waits = Callable[[], None]
+
+
+def grows(desk: Desk, folder: Path, waits: Waits) -> None:
+    waits()
+    able(desk)
+    made = again(desk, folder)
+    assert isinstance(made, Grown), made
+
+
+def grows_what_the_kit_refuses(desk: Desk, folder: Path, waits: Waits) -> None:
+    """After a stop, so that the next call has no trial in its hand."""
+    able(desk)
+    (folder / "entry.mjs").write_text(without_check("shape"))
+    killed(desk.home, folder, "promotion.check_part", "before")
+    waits()
+    made = again(desk, folder)
+    assert isinstance(made, NoGrowth) and made.code == "ERR_KIT", made
+
+
+def brings_what_the_kit_refuses(desk: Desk, _: Path, waits: Waits) -> None:
+    waits()
+    entry = of_the_template()["entry.mjs"].decode()
+    needed = 'if (args.numbers.length > 50) throw refuse("ERR_TOO_MANY");'
+    assert needed in entry
+    said = bringer(desk, of_the_template(entry=entry.replace(needed, ""))).bring()
+    assert said["passed"] is False and said["candidate_id"] is not None, said
+
+
+@pytest.mark.parametrize("does", [grows, grows_what_the_kit_refuses, brings_what_the_kit_refuses])
+def test_whoever_makes_one_change_ends_no_trial_of_another_one(
+    later: Later, tmp_path: Path, does: Callable[[Desk, Path, Waits], None]
+) -> None:
+    """The other one has the yes of the gate and waits for the one of the owner. Its time for the
+    comparison is over, and it is still in the hands of a person."""
+    road, desk = later.road, later.desk
+    other = road.proposed(SETTING)
+    assert isinstance(other, Proposal)
+    road.decided(other)
+    road.way()
+    asks = asks_for(desk.system, other.candidate_id)
+    assert asks is not None
+    before = {name: state for name, state in runs_of(desk).items() if name.startswith(asks)}
+    assert len(before) == 2 and set(before.values()) == {"accepted"}
+
+    does(desk, tmp_path, lambda: later.days(15))
+
+    after = runs_of(desk)
+    assert {name: after[name] for name in before} == before
+    [step] = road.way()
+    assert (step.candidate_id, step.status) == (other.candidate_id, "awaiting_approval")

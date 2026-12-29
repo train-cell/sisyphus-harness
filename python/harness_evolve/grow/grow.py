@@ -52,7 +52,7 @@ from harness_evolve.propose.answer import LostAnswer, answer_in, forget
 from harness_evolve.propose.operators import Draft, Say, say
 from harness_evolve.propose.part import Part
 from harness_evolve.propose.proposal import Proposer, none_for
-from harness_evolve.propose.runs import GONE, NOBODY, close, tidy, writes_of
+from harness_evolve.propose.runs import GONE, NOBODY, close, writes_of
 from harness_evolve.propose.stage import stage
 from harness_evolve.propose.trial import Refused, Trial, Writing
 from harness_evolve.propose.writer import UNFIT
@@ -221,7 +221,7 @@ class _Growth:
             cause=self._case.cause,
             kind=choice.kind,
         )
-        tidy(self._system, self._home, self._clock, self._candidates)
+        self._proposer.tidy()
         with self._trial(part, writing) as trial:
             try:
                 trial.begin(comparison)
@@ -397,7 +397,7 @@ class _Growth:
             self._over(asks, "ERR_KIT")
         else:
             # A call that was stopped has begun this trial. It is found by its candidate.
-            tidy(self._system, self._home, self._clock, self._candidates)
+            self._proposer.tidy()
         return self._none("ERR_KIT", words.FAILED, why=why)
 
     def _over(self, asks: str, why: str) -> None:
