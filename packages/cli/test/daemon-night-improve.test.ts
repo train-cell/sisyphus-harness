@@ -6,7 +6,7 @@
  * stands in: the model, which is outside of us. It answers everything with the same words, so it has forgotten what was agreed.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
@@ -21,6 +21,7 @@ import {
   programsOf,
   startDaemon,
 } from "./support/daemon-process.ts";
+import { namesBelow } from "./support/names-below.ts";
 import { Workshop } from "./support/workshop.ts";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
@@ -311,7 +312,7 @@ describe("a night of the lasting program", () => {
   /** Why attempts have failed, for the message of a test that fails. */
   const complaints = (): string => {
     const evals = join(shop.at.home, "evals");
-    const files = readdirSync(evals, { recursive: true, encoding: "utf8" });
+    const files = namesBelow(evals);
     const said = files
       .filter((name) => name.endsWith("/stderr"))
       .map((name) => readFileSync(join(evals, name), "utf8").trim());
@@ -324,7 +325,7 @@ describe("a night of the lasting program", () => {
   const ends = (): number => {
     const trials = join(shop.at.home, "evals", "trials");
     if (!existsSync(trials)) return 0;
-    const journals = readdirSync(trials, { recursive: true, encoding: "utf8" });
+    const journals = namesBelow(trials);
     return journals
       .filter((name) => name.endsWith("attempts.jsonl"))
       .flatMap((name) => readFileSync(join(trials, name), "utf8").split("\n"))
