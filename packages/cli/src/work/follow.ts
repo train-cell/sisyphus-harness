@@ -26,6 +26,8 @@ export interface Followed {
   /** The person has taken the right to change anything away. */
   readonly readOnly: boolean;
   readonly wantsChange: boolean;
+  /** A person was asked and took their time, so whatever was read of the project before is old. */
+  readonly wasAsked?: boolean;
 }
 
 export interface Going {
@@ -62,7 +64,7 @@ export async function follow(invocation: Invocation, going: Going): Promise<Foll
   if (found.action === "ask") {
     if (isNamed) return NOTHING;
     const goesTo = await chosenOf(invocation, found, active);
-    return goesTo === home ? NOTHING : { ...NOTHING, goesTo };
+    return { ...NOTHING, goesTo: goesTo === home ? null : goesTo, wasAsked: true };
   }
   const { readOnly, wantsChange } = found;
   return { goesTo: found.action === "switch" ? found.path : null, readOnly, wantsChange };

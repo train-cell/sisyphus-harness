@@ -184,3 +184,21 @@ The first program of each pair reads which filters a project names, so that none
 | Tokens and new tokens of all sessions | as in the baseline | no difference |
 
 **Kept if** a task that goes on starts no more programs `git` than a new one, no token changes, and a conversation in a copy still begins from the state of the copy. **Risk:** the state of the wrong folder, so that a task compares its changes with the commit of another place. **Way back:** `git revert` of the one commit.
+
+**Result** (mean of two counts of the finished change, every switch off).
+
+| | Before | Expected | Measured |
+|---|---|---|---|
+| Asked: programs `git` before the first request, mean of a task | 7.6 | 6.0 (−21 %) | 6.0 (**−21 %**) |
+| All questions to the kernel and all programs before the first request, mean | 113.2 | 111.6 (−1 %) | 111.5 (**−1.5 %**) |
+| Tokens: asked, full English, full Greek | 229,565, 136,472, 95,911 | no difference | 229,565, 136,545, 96,075 (at most 0.2 %) |
+
+The program of the counts gives only the mean. That every task that goes on asks git exactly what a new one asks, in the same order, is what a test says.
+
+**The risk, looked at.** A test lets a conversation work in a copy while the project gets a new commit: the next task still begins from the commit of the copy. While this was built, a second risk came up. With `context.follow_up_rules` on, a person can be asked between the two readings which project they mean, and can change something before they answer. So after such a question the project is read again, and a test makes a commit while the question stands there.
+
+**Verdict: kept** (D353). It is the smallest gain of the four in the whole count, but it is a whole `git status` less, and only for people who go on with a conversation.
+
+**Not measured:** the time. How long a `git status` takes depends on how many files the project has, and the projects of these counts have 15.
+
+**Seen and left alone.** Each question to git starts a second program, which reads the filters that a project names, so that none of them is started. That is half of all programs `git`. To ask it less often would mean that a filter which is set meanwhile is started. That is a guard, and a round does not weaken one.
