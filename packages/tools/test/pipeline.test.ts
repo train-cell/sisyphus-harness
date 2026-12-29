@@ -334,11 +334,13 @@ describe("a question", () => {
     expect(await at.call("bash", copy)).toMatchObject({ ok: true });
     expect([read(at.root, "b.txt"), given === undefined]).toEqual(["α\n", false]);
     expect(at.kernel.commands.at(-1)?.approvalId).toBe(given);
-    // It is for this command and for one time. A file that the kernel does not write has no such approval.
+    // It is for this command and for one time. A file needs an approval of its own (D240), and that of a command is none.
     approve = async () => given;
     expect((await at.call("bash", copy)).ok).toBe(false);
-    const instructions = await at.call("write", { path: "AGENTS.md", text: "x" });
-    expect(instructions.code).toBe("ERR_APPROVAL_REQUIRED");
+    const instructions = { path: "AGENTS.md", text: "x" };
+    expect((await at.call("write", instructions)).code).toBe("ERR_APPROVAL_DRIFT");
+    approve = async () => undefined;
+    expect((await at.call("write", instructions)).code).toBe("ERR_APPROVAL_REQUIRED");
     expect(existsSync(join(at.root, "AGENTS.md"))).toBe(false);
   });
 

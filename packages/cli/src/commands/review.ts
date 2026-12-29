@@ -1,8 +1,10 @@
 /** `review RUN`: what a person needs before a decision: contract, effects, open questions, answers and checks (plan H12). */
 import type { MethodResults } from "@harness/protocol";
+import { type FileAsked, filesAsked } from "@harness/tools";
 import type { Command } from "../command.ts";
 import { EXIT, exitOfRun } from "../exit.ts";
 import { findRun, openStateText, withoutLostAccounts } from "../runs.ts";
+import { FIRST_LINES } from "../show/asked-files.ts";
 import { contractText } from "../show/contract.ts";
 import { fit, type Look, localTime, table } from "../show/look.ts";
 import { questionText } from "../show/question.ts";
@@ -24,12 +26,19 @@ export const review: Command = {
     const system = await kernel.system();
     const [told] = await withoutLostAccounts(system, [{ is_lost, session_id: run.session_id }]);
     const found = { ...asked, is_lost: told?.is_lost === true };
-    output.result(found, () => reviewText(found, look));
+    const { questions } = found.approvals;
+    const files = await Promise.all(questions.map(({ approval }) => filesAsked(owner, approval)));
+    output.result(found, () => reviewText(found, files, look));
     return found.approvals.questions.length > 0 ? EXIT.personNeeded : exitOfRun(found.run);
   },
 };
 
-function reviewText({ run, is_lost, effects, approvals }: Review, look: Look): string {
+/** `files`: of each open question, those that it would change. */
+function reviewText(
+  { run, is_lost, effects, approvals }: Review,
+  files: readonly (readonly FileAsked[] | null)[],
+  look: Look,
+): string {
   const parts = [contractText(run.contract, look)];
   if (effects.length > 0) {
     const rows = effects.map(({ kind, state, target }) => [
@@ -54,7 +63,11 @@ function reviewText({ run, is_lost, effects, approvals }: Review, look: Look): s
     parts.push(look.bad(`! the questions cannot be read (${approvals.fault})`));
   if (approvals.questions.length > 0) {
     parts.push(look.strong(`Waits for you: ${approvals.questions.length}`));
-    parts.push(...approvals.questions.map((question) => questionText(question, look)));
+    parts.push(
+      ...approvals.questions.map((question, at) =>
+        questionText(question, look, files[at], FIRST_LINES),
+      ),
+    );
   }
   parts.push(
     run.receipt === undefined ? openStateText({ ...run, is_lost }) : receiptText(run.receipt, look),
