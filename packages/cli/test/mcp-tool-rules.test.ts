@@ -84,3 +84,38 @@ it("lets exactly this call of a server of the person's own file through without 
   expect(flat(none)).toContain("config/mcp.json (tickets)");
   expect(instead.heard()).not.toContain("Είπες:");
 });
+
+it("asks about a call that is too deep for the kernel, or whose server the project has put in the place of the person's", async () => {
+  const server = await overHttp();
+  const { kind: type, url } = server.settings;
+  const mcpServers = { tickets: { type, url } };
+  const config = join(shop.at.home, "config");
+  mkdirSync(config, { recursive: true });
+  writeFileSync(join(config, "rules.toml"), RULES, { mode: 0o600 });
+  const run = async (values: unknown, own: unknown, ...replies: ("y" | "n")[]) => {
+    writeFileSync(join(config, "mcp.json"), JSON.stringify(own), { mode: 0o600 });
+    const load = calls(call("c1", "tool_search"), args({ load: ["mcp__tickets__echo"] }));
+    const said = calls(call("c2", "mcp__tickets__echo"), args(values));
+    const replay = await shop.scene([load, said, says(text("Έτοιμο."))]);
+    writeFileSync(shop.inProject(".mcp.json"), JSON.stringify({ mcpServers }));
+    const ran = await shop.cli(["run", "--mode", "accept-edits", "Χαιρέτα"], {
+      isTerminal: true,
+      replies: replies.map((one) => ["[y", one] as const),
+    });
+    const heard = JSON.stringify(replay.player.requests.at(-1));
+    return { said: flat(ran), asked: flat(ran).split("[y").length - 1, heard };
+  };
+  // The kernel reads this file, and the run does not: a number behind such a word looks like a key to it. So the run has the server of the project.
+  const number = { mcpServers, max_tokens: 10 ** 7 };
+  const strange = await run({ text: "γεια" }, number, "y", "n");
+  expect(strange.said).toContain("its servers are left out");
+  expect(strange.asked, strange.said).toBe(2);
+  expect(strange.heard).not.toContain("Είπες:");
+
+  // With what stands around them in the message these values are deeper than the kernel reads, and that would end the connection of the run.
+  let deep: unknown = "γεια";
+  for (let level = 0; level < 61; level += 1) deep = [deep];
+  const whole = await run({ text: "γεια", more: deep }, { mcpServers }, "y", "y");
+  expect(whole.asked, whole.said).toBe(2);
+  expect(whole.heard).toContain("Είπες: γεια");
+});

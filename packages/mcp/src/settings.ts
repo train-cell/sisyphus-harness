@@ -40,6 +40,8 @@ export const DEFAULT_SERVER_LIMITS: ServerLimits = {
 
 interface CommonSettings {
   readonly name: string;
+  /** The person has it in their own file. Whoever reads the file says so, and no entry can. Only then a rule of theirs allows a call. */
+  readonly isOwn?: boolean;
   /** The tools of the server that a run may use, by their names there. Without it all of them. */
   readonly tools?: readonly string[];
   /** The tools that change nothing, as the user knows. Every other one counts as a change. */
