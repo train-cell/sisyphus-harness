@@ -168,6 +168,8 @@ export class ReviewingApprover implements Approver {
   ): Promise<Answer> {
     await this.#desk.tell({ decision: "ask", reason, model, summary: question.summary });
     const why = `${question.reason}. The automatic review leaves it to you: ${reason}`;
-    return this.#toPerson({ ...question, reason: why }, signal);
+    // It has read this one only, so the later calls come to it at their turn.
+    const { alike: _later, ...own } = question;
+    return this.#toPerson({ ...own, reason: why }, signal);
   }
 }
