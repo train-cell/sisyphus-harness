@@ -14,6 +14,7 @@ sisyphus web -C DIR       # the page sees only this project
 
 The terminal shows a code. Type it into the page. A code is good for one browser and for ten minutes, and Enter in the terminal shows the
 next one. A session lasts twelve hours, or until you sign out or stop the command with Ctrl-C. Runs that work in the background go on, and the command names those that have not ended.
+What you have begun and not sent is gone when the session ends: words, pictures, comments and the answer that they are about. The next one who signs in on this page can be somebody else.
 
 Without `-C` the page sees every run of this computer and begins new ones in the project of the folder that you are in. With `-C` it sees
 only that project: another run looks the same as one that does not exist.
@@ -355,4 +356,4 @@ their own and answer as a recorded model, so they need no network. `scripts/chec
 
 The messages between both sides are the types in `packages/bff/src/wire.ts`. The page has three places for what it knows: TanStack Query
 for what the server says, one reducer (`src/run/timeline.ts`) for the events of a run, and small stores for what only this browser knows: the look (`src/ui/layout.ts`), the panes (`src/studio/work/split-store.ts`), the comments
-that are not sent yet (`src/preview/comments.ts`) and the words that stand in a field (`src/ui/draft.ts`).
+that are not sent yet (`src/preview/comments.ts`) and the words that stand in a field (`src/ui/draft.ts`). A store of what a person has begun says in `src/ui/begun.ts` how it is emptied when the session ends.

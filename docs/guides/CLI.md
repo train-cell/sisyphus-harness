@@ -293,7 +293,7 @@ sisyphus run --mode accept-edits --until "τα τεστ περνάνε, και �
 ```
 
 Before anything begins you read how the words were understood. A file that has to exist is looked at, a command in backquotes and the
-tests of the project are run. Commands that are no sentence need no backquotes: `python3 -m unittest passes`, `npm run lint is clean`. What is left is judged by a model that has not done the work and may change nothing. It is asked only
+tests of the project are run. Commands that are no sentence need no backquotes: `python3 -m unittest passes`, `npm run lint is clean`, `cargo test must still pass`. With more of a sentence around it, as in `pytest for the parser passes`, a model reads it. What is left is judged by a model that has not done the work and may change nothing. It is asked only
 when everything else has passed, it cannot make up for a failed check, and the receipt calls its answer an opinion. What is missing goes
 back to the model that works, at most three times. The tests that were there when the task began have to stay as they were: a test that
 was changed, deleted or switched off counts as failed, also when it passes. New tests are welcome. When a test itself is wrong, open its
@@ -1168,7 +1168,7 @@ A flowchart or a sequence diagram that the model writes in a `mermaid` block is 
 - A flowchart that has no room to the right goes down, and the other way round. Lines that cross do not touch: `─│─`. A box with `<` and `>` at its sides
   is a question.
 - **What cannot be drawn clearly stays as the model has written it**: another kind of diagram, a `subgraph`, a node that leads to itself, a form that the
-  program does not know, more than 60 boxes, and one that is wider than your screen. Colors and the bars that show who is at work are not drawn.
+  program does not know, more than 60 boxes or 120 edges, a line of more than 2,000 letters, and one that is wider than your screen. Colors and the bars that show who is at work are not drawn.
 - `/details more` shows the words of the model again, and `/copy` and `/export` always give these words. `--plain` and `--reader` draw nothing. A diagram in
   a list or in a quotation stays as it is written ([source](../../packages/cli/src/tui/diagram/diagram.ts)).
 

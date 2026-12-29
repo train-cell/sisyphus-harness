@@ -4,7 +4,7 @@
  * the page forgets its token and says so.
  */
 import { API, type ApiFailure, CSRF_HEADER, type Envelope, type Retry } from "@harness/bff/wire";
-import { forgetPictures } from "../run/putting.ts";
+import { forgetBegun } from "../ui/begun.ts";
 
 export class PhoneFailed extends Error {
   readonly status: number;
@@ -91,6 +91,9 @@ export async function call<T>(
     });
     const envelope = (await response.json()) as Envelope<T>;
     if (envelope.ok) return envelope.data;
+    // A late no to whoever has left since is none to the one who is here now, and must not sign them out.
+    if (response.status === 401 && token !== tokenNow())
+      throw new Unreachable("the answer is for a session that has ended");
     throw new PhoneFailed(response.status, envelope.error);
   } catch (error) {
     if (error instanceof PhoneFailed || signal?.aborted === true) throw error;
@@ -102,7 +105,7 @@ export async function call<T>(
 
 /** The sign-in of a paired phone ends when the server says so: the page forgets the token, so a reload does not try it again. */
 export function forget(): void {
-  forgetPictures();
+  forgetBegun();
   atHand = "";
   try {
     sessionStorage.removeItem(KEY);

@@ -1,5 +1,6 @@
 /** The separate program that does the work of a job (plan H9: detached workers with a clean environment). */
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import type { Socket } from "node:net";
 import type { ContractTypes } from "@harness/protocol";
 
@@ -16,7 +17,14 @@ export interface Work {
 }
 
 /** Why a worker has begun no run. The scheduler has the words for a person. */
-export const WORKER_PROBLEMS = ["model", "key", "privacy", "owner_limit", "no_room"] as const;
+export const WORKER_PROBLEMS = [
+  "model",
+  "key",
+  "privacy",
+  "owner_limit",
+  "no_room",
+  "project",
+] as const;
 export type WorkerProblem = (typeof WORKER_PROBLEMS)[number];
 
 /** The exit code of a worker that was told that another one has its run. No command of a person ends with it. */
@@ -81,8 +89,9 @@ export class ProcessWorker implements Worker {
     const { command, env, stopGraceMs = STOP_GRACE_MS } = this.#options;
     const [program, ...args] = command;
     // Its own process group, so that whatever it started ends with it.
+    const cwd = work.worktree ?? work.contract.project.root;
     const child = spawn(program, args, {
-      cwd: work.worktree ?? work.contract.project.root,
+      cwd,
       detached: true,
       env: { ...cleanEnvironment(process.env), ...env, HARNESS_ORIGIN: "cron_run" },
       stdio: ["pipe", "pipe", "ignore"],
@@ -107,7 +116,10 @@ export class ProcessWorker implements Worker {
     };
     let timer: NodeJS.Timeout | undefined;
     const done = new Promise<WorkerEnd>((resolve) => {
-      child.once("error", () => resolve({ code: null }));
+      child.once("error", () =>
+        // A folder that was moved, or that lies on a disk that is not there now, is the same error as a program that is missing.
+        resolve({ code: null, ...(existsSync(cwd) ? {} : { problem: "project" }) }),
+      );
       // What the worker left behind goes with it. It could also hold the output open, so that no "close" would come.
       child.once("exit", () => signal("SIGKILL"));
       child.once("close", (code) => {
