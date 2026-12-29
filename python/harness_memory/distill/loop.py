@@ -197,7 +197,9 @@ class _Work:
                 if done.trial.cannot_work:
                     return NotReached(
                         "the student cannot work here: every attempt ended with an error, also"
-                        f" without the skill. It said: {done.trial.cannot_work[:300]}",
+                        f" without the skill. It said: {done.trial.cannot_work[:300]}."
+                        " When that is put right, take a new folder for --out: this one keeps"
+                        " the answer",
                         number, spent,
                     )  # fmt: skip
                 without = without or done.trial.without

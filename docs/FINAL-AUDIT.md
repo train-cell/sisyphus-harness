@@ -130,7 +130,7 @@ smaller ones, is in `docs/VERIFICATION.md`, and that page counts when the two sa
 | A stored key that a model writes by itself stood word for word in the terminal and in the record | `fae8b0be9` |
 | `key set NAME KEY` was refused, and the refusal showed the key | `1e4ca59ab` `55676b590` |
 | A task that waited with a question when the kernel was killed could never end after `resume` | `8557a78aa` |
-| With a mistake in the file of the own rules every call was refused, and the task ended as "succeeded" | not made yet |
+| With a mistake in the file of the own rules every call was refused, and the task ended as "succeeded" | `fa09af09f` `5ec68d21d`: the person hears what is wrong with the file before anything goes to a model, and such a task is no success |
 | An older kernel that still worked for the home stopped each task with a sentence for programmers, and `doctor` said that all is well | `4d97c9cf2`: both say what it is and when it ends |
 
 ## The nine chunks that the first look left out
@@ -147,7 +147,7 @@ played models. They took 24 and 16 rules away in a copy; a test noticed 21 and 1
 | M3.6 distillation | A Greek run up to the skill, a wrong digest, an unknown run, three distillations with this harness as the student | This harness as the student passed over the skill without a word, and 36 attempts proved nothing. The guide promised a gate that no command leads to · `e07ef893c`. A check had no test · `843c88842`. A student that could never start was tried 36 times, and any name went into the proposal as the teacher · `88b51ee13` | The proposal goes nowhere by itself |
 | M5.3 changes of the code | A change while another was left, a patch with a file that is not its own, a yes too early, a good repair up to its trial | The guide of a change left out the own branch of the person, which is the way of the plan · `882b8eef8`. One state had two names · `45839b3bd` | Nothing |
 | M5.4 what a plugin is worth | 100 days on the clock of the kernel, the list, a review, a plugin put away and brought back letter for letter | The head of its trace was old · `1274b02fa` | The money of a plugin is always unknown, also when prices are written down |
-| M5.6 the count of tokens | 241 requests (the plain guess is wrong by half, what was learned by less than 1 %), a small window, another tokenizer behind the same name | `flags set … --model near/played` said yes, and no run read it · `d3daf0796` | After the window of a model has changed, the advice whether the learned count is worth it can be wrong. The count is not |
+| M5.6 the count of tokens | 241 requests (the plain guess is wrong by half, what was learned by less than 1 %), a small window, another tokenizer behind the same name | `flags set … --model near/played` said yes, and no run read it · `d3daf0796` | After the window of a model has changed, the advice whether the learned count is worth it can be wrong. The count is not. How far the learned count is off is one number for all kinds of text, and the plan asks for one for each kind (D371) |
 | M6.3 voice | Notes in Greek, a sound file in a task, nothing set up, a wrong setting, a yes and a second task by voice, the voice of macOS itself | A spoken "ναι" brought no card, and a spoken task did not say that it waits. A switch that went off did not count for a gateway at work · `c97e0c799`. The guide promised that a spoken request only reads until a yes; on WhatsApp it begins at once, as the plan says · `a1264e899`. A wrong `config/voice.json` was explained to nobody · `4945a7d64`. The voice of macOS had no test · `45839b3bd` | No wake word and no Chatterbox (D370) |
 
 One of them also found the worst thing of this part, outside of his chunks: a task in parts whose rest failed threw the branch away on which its accepted work stood. The commits were
@@ -155,9 +155,10 @@ there, and no text named them · `de2b3cec4`.
 
 ## What is still open
 
-The open cases of the section above and of `docs/VERIFICATION.md` belong here too. These are the ones of the two looks. The last four come from the nine chunks.
+The open cases of the section above and of `docs/VERIFICATION.md` belong here too. These are the ones of the two looks. The last two were found by the reader of the second look, and the four before them in the nine chunks.
 
-None of the following loses work or allows something that needs a yes.
+None of the following loses work. One of them does without a yes what should ask for one: `evolve go-on`, the last row. It lets the harness try changes again within the limits that stand. It puts none
+of them into use itself; only where the person has switched on `evolve auto` does a harmless one that passed every test come into use without a question. No other one allows something that needs a yes.
 
 | What a person notices | Why it stays |
 | --- | --- |

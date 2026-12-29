@@ -177,6 +177,8 @@ def test_a_student_that_cannot_work_ends_it_after_one_round(tmp_path: Path) -> N
     assert (done.rounds, len(author.asked), done.spent.attempts) == (1, 1, 18)
     assert "ERR_ARM_NOT_READY: the settings name no model" in done.reason
     assert "still fails" not in done.reason
+    # The answer is kept, so the same command would only say it again.
+    assert "take a new folder for --out" in done.reason
 
 
 def test_a_student_that_has_asked_a_model_before_its_error_is_tried_again(tmp_path: Path) -> None:

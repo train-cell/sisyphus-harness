@@ -40,6 +40,7 @@ The students get the skill and their work folder below a folder in the temporary
 going up. It is no sandbox: what a program of yours can still read stands in docs/guides/ARENA.md ("What an arm can still do").
 
 A student that ends with an error in every attempt of the first round, also without the skill, and never prints a word, cannot work here. The work ends then, with what it said last.
+This answer stays in the folder: when you have put the student right, take a new folder for `--out`.
 There are at most three rounds. Before each one the largest possible cost is set aside; when that does not fit, the work ends with "not reached".
 Everything is kept in the folder `--out`, one process at a time works in it, and the same command goes on after a crash or Ctrl-C.
 What a stopped student or author used is unknown, so it stays charged with everything that was set aside for it.

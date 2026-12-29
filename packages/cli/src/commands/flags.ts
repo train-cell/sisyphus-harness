@@ -113,6 +113,7 @@ export const flagsSet: Command = {
     );
     const row = await storeFlag(owner, flag, value, model, before);
     const isEvery = model === EVERY_MODEL;
+    const shared = file === null ? [] : sharedText(file, model);
     const system = await kernel.system();
     const stored = await storedFlags(system);
     const others = stored.filter(
@@ -133,12 +134,14 @@ export const flagsSet: Command = {
       if (asked === undefined || reach === null)
         return [
           `✓ ${id} is ${worded(value.value)} for ${whom}, from the next run on`,
+          ...shared,
           ...ownLines,
         ].join("\n");
       return [
         isEvery
           ? `✓ ${id} is on, from the next run on, for every model whose profile allows it`
           : `✓ ${id} is on for ${model}, from the next run on, if its profile allows it`,
+        ...shared,
         ...ownLines,
         ...reachText(reach, asked, look),
       ].join("\n");
@@ -151,6 +154,17 @@ export const flagsSet: Command = {
 function ownNameIn(file: ModelsFile, name: string): string | null {
   const isOwn = file.providers.some(({ models }) => models.some(({ id }) => id === name));
   return isOwn ? name : (findModel(file.providers, namedIn(file, name))?.model.id ?? null);
+}
+
+/** A line has the name of the model alone, so it counts at every provider that has one of this name. */
+function sharedText({ providers }: ModelsFile, model: string): readonly string[] {
+  const having = providers.filter(({ models }) => models.some(({ id }) => id === model));
+  const names = having.map(({ id }) => `${id}/${model}`).join(", ");
+  return having.length < 2
+    ? []
+    : [
+        `  ${having.length} providers have a model of this name. It counts for each of them: ${names}`,
+      ];
 }
 
 /** The line is kept, because a model can be set up later. Until then it counts for nobody, and the person has to know that. */
