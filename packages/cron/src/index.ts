@@ -21,7 +21,7 @@ export type { Notice, SchedulerOptions } from "./options.ts";
 export { PhraseError, type PhraseReason } from "./propose/errors.ts";
 export { type Note, noteText } from "./propose/explain.ts";
 export { type Reading, readSchedule } from "./propose/read.ts";
-export { scheduleText } from "./propose/schedule-text.ts";
+export { momentsText, scheduleText } from "./propose/schedule-text.ts";
 export { rightsOf } from "./rights.ts";
 export { type FailureReason, type Language, languageOf, rightsText, statusText } from "./say.ts";
 export { parseExpression } from "./schedule/expression.ts";

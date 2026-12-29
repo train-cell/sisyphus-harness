@@ -23,6 +23,7 @@ export type PhraseReason =
   | "either"
   | "negated"
   | "zone"
+  | "event_name"
   | "unread";
 
 export class PhraseError extends CronError {

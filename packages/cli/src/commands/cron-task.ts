@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import {
   BLUEPRINT_FORMAT,
   CronError,
+  momentsText,
   type Proposal,
   rightsText,
   type TaskBlueprint,
@@ -104,7 +105,8 @@ async function make(invocation: Invocation): Promise<ExitCode> {
   const job = await calendar.save(proposal, `cron-task-${randomUUID()}`);
   output.result(
     job,
-    () => `${words.saved(job.name)}, ${words.next}: ${proposal.next[0] ?? words.noNext}`,
+    () =>
+      `${words.saved(job.name)}, ${words.next}: ${momentsText(proposal.job.trigger, proposal.next.slice(0, 1), language)}`,
   );
   return EXIT.success;
 }
@@ -209,7 +211,7 @@ function proposalText(
     `${words.limits}: ${most.join(", ")}`,
     `${words.schedule}: ${schedule}`,
     `${words.zone}: ${job.timezone}`,
-    `${words.next}: ${next.join(" · ")}`,
+    `${words.next}: ${momentsText(job.trigger, next, language)}`,
     `${words.channel}: ${job.delivery_channel ?? words.noChannel}`,
     ...(model.isLocal ? [] : [words.leaves]),
     ...notes,

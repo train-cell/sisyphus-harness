@@ -14,7 +14,6 @@ export interface CronWords {
   readonly says: string;
   readonly rights: string;
   readonly noRights: string;
-  readonly noNext: string;
   readonly noRuns: string;
   readonly needsWhen: string;
   readonly needsDoes: string;
@@ -40,7 +39,6 @@ const ENGLISH: CronWords = {
   says: "It says",
   rights: "Rights",
   noRights: "none: it only says its text",
-  noNext: "no moment is left",
   noRuns: "no runs yet",
   needsWhen: 'cron add needs WHEN: the schedule in words, such as "every day at 9"',
   needsDoes: "cron add needs --does TEXT: what the job says when it runs",
@@ -67,7 +65,6 @@ const GREEK: CronWords = {
   says: "Λέει",
   rights: "Δικαιώματα",
   noRights: "κανένα: μόνο λέει το κείμενό της",
-  noNext: "δεν μένει καμία στιγμή",
   noRuns: "δεν έχει τρέξει ακόμη",
   needsWhen: "η cron add χρειάζεται WHEN: το πρόγραμμα με λόγια, π.χ. «κάθε μέρα στις 9»",
   needsDoes: "η cron add χρειάζεται --does ΚΕΙΜΕΝΟ: τι λέει η δουλειά όταν τρέχει",
