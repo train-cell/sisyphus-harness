@@ -165,6 +165,11 @@ while its model thinks), because its parts ask at the same time and some have a 
 seven fill 64. Clients that find no place ask again until their time for connecting is over, five seconds. A run in the background that finds none in that
 time ends as `failed`, and its log says why.
 
+**Many at once.** One turn of the loop that takes clients in lets in everybody who waits, at most 64 (`take_in` in `server.rs`), and then looks after the
+commands in the sandbox, its socket and its end. Nothing is read from a client there. With one in each turn at most 200 came in during a second, and the queue
+of the system (128 on a Mac) was full. Whoever still finds it full hears from the system the same word as without a kernel, so the first connection of a
+client tries five times more.
+
 **Values that the ledger refuses** by a rule of its schema (CHECK, foreign key, length) are answered with `ERR_CONTRACT_RULE` and the name of the field, never
 with `ERR_INTERNAL` and never with SQL text.
 
