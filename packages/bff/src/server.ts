@@ -6,7 +6,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { createServer as createHttpsServer, type Server as HttpsServer } from "node:https";
 import type { AddressInfo } from "node:net";
 import { getRequestListener } from "@hono/node-server";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { Cleaner } from "./clean.ts";
 import { Commands } from "./commands.ts";
 import { type ApiError, apiErrorOf, notFound } from "./errors.ts";
@@ -315,9 +315,9 @@ function appOf(server: Server, page: Page): App {
   });
   // This computer serves the whole page. The home-network listener serves the phone's page and its files, and nothing else.
   app.get("*", (c) => {
-    if (server.home && !isPhonePath(c.req.path)) return c.text("There is no such page here.", 404);
-    const file = fileFor(page, c.req.path);
-    if (file === null) return c.text("There is no such page here.", 404);
+    const isElsewhere = server.home && !isPhonePath(c.req.path);
+    const file = isElsewhere ? null : fileFor(page, c.req.path);
+    if (file === null) return noPage(c, server.home ? "/m/" : "/");
     if (c.req.header("if-none-match") === file.etag) return c.body(null, 304);
     return c.body(new Uint8Array(file.bytes), 200, {
       "Content-Type": file.type,
@@ -331,6 +331,21 @@ function appOf(server: Server, page: Page): App {
   });
   app.notFound((c) => refuse(c, notFound()));
   return app;
+}
+
+/** What a person sees at an address that is no page. The page of the program is not here, so the browser says in which language. */
+function noPage(c: Context, start: string): Response {
+  if (!(c.req.header("accept") ?? "").includes("text/html"))
+    return c.text("There is no such page here.", 404);
+  const isGreek = /^\s*el\b/i.test(c.req.header("accept-language") ?? "");
+  const [language, said, back] = isGreek
+    ? ["el", "Εδώ δεν υπάρχει τέτοια σελίδα.", "Πήγαινε στην αρχή"]
+    : ["en", "There is no such page here.", "Go to the start"];
+  const head = `<meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${said}</title>`;
+  return c.html(
+    `<!doctype html><html lang="${language}"><head>${head}</head><body><h1>${said}</h1><p><a href="${start}">${back}</a></p></body></html>`,
+    404,
+  );
 }
 
 const paramsOf = (path: string): number =>
