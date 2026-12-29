@@ -8,10 +8,12 @@ import type { Brought } from "@harness/acp";
 import {
   buildPrefix,
   ContextFlags,
+  type ContextMessage,
   gitIn,
   KernelCounter,
   KernelEvidence,
   Notices,
+  readStateMessage,
   SharedLook,
   withEvidence,
   withFilters,
@@ -608,6 +610,9 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     type: "status",
     payload: { ...setupOf(options, thinks, tools, profile, adds, parts.used), phase: "setup" },
   });
+  const [oldest] = options.history?.messages ?? [];
+  if (readStateMessage(oldest as ContextMessage | undefined) !== null)
+    contextFlags.fired("kept_summary");
   const notices = new Notices();
   const look = new SharedLook(git);
   const kept = new Set<string>();

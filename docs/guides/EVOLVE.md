@@ -276,7 +276,8 @@ goes before your word for all models. `flags` in the command line shows it as "m
 
 **What is not tried:** switches that only you decide about (`trust.*`, `record.*`, `voice.*`, `learning.*`, `evolve.*`, `gateway.*`, hooks), those that bring other agents or models
 into a task (`orchestration.*`), the cache of the provider, which changes the price of a token and not their number, settings that are a number,
-and `tokenizer.calibrated`, because each task of the lab begins in an empty home, so there is nothing to learn from.
+`tokenizer.calibrated`, because each task of the lab begins in an empty home, so there is nothing to learn from,
+and `context.kept_summary`, because no task of the lab goes on with the conversation of another one.
 
 How sure is it? Searches with six switches against a truth that was made up, 60 of each kind, with 14 tasks. "Noise" is how much two attempts of the same task differ:
 

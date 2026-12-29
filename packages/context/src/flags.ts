@@ -21,6 +21,10 @@ export const CONTEXT_FLAGS = {
     flag_id: "context.model_summary",
     what: "Lets a model write the summary of a compaction, instead of the rules",
   },
+  kept_summary: {
+    flag_id: "context.kept_summary",
+    what: "Lets the next task go on with the shortened conversation, instead of beginning with every message again",
+  },
   evidence_lines: {
     flag_id: "context.evidence_lines",
     what: "Shows the lines of a long output that matter, instead of its beginning and its end",

@@ -2,7 +2,9 @@
  * What a session costs in things that can be counted (plan §19.9): the tokens of its requests, how many of them no cache can have, how often
  * its conversation is shortened, and what a turn asks of the kernel. The same code gives the same numbers, however busy the computer is.
  *
- *   node packages/cli/test/speed/counts.ts [--json]
+ *   node packages/cli/test/speed/counts.ts [--with FLAG] [--keep FOLDER]
+ *
+ * --with switches one flag on for all of it, and --keep writes the requests of each session into a folder.
  *
  * The runs, the kernel and the tokenizer are real. The tokenizer is the one of the tests and of no model that anybody uses, so its numbers
  * compare one state of the harness with another one, and say nothing about a bill.
@@ -12,6 +14,7 @@ import { ChildProcess } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { parseArgs } from "node:util";
 import { KernelClient } from "@harness/protocol";
 import { ShortenWishes } from "@harness/runtime";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
@@ -56,6 +59,8 @@ export interface SessionCounts {
   readonly first: readonly number[];
   /** How many of the tasks before it the last task still knows by the words of the person, in its first request. */
   readonly known: number;
+  /** The texts that were written into the store before the first request of each task. */
+  readonly stored: readonly number[];
 }
 
 export interface Counts {
@@ -227,6 +232,7 @@ async function session(
     shortened,
     first: first.map((at) => sizes[at] ?? 0),
     known: earlier.filter((goal) => last.includes(goal)).length,
+    stored: starts.map((done) => done.filter((act) => act === "store.put_blob").length),
   };
   return { counts, bodies, starts, turns };
 }
@@ -242,12 +248,17 @@ function meanOf(stretches: readonly (readonly string[])[]): Record<string, numbe
 }
 
 export async function count(
+  flag?: string,
   keep?: (name: string, bodies: readonly string[]) => void,
 ): Promise<Counts> {
   const folder = mkdtempSync(join(tmpdir(), "counts-"));
   watch();
   const counter = await Counter.open(folder);
   try {
+    if (flag !== undefined) {
+      const { exit, err } = await counter.shop.cli(["flags", "set", flag, "on"]);
+      if (exit !== 0) throw new Error(err);
+    }
     const en = await session(counter, "en", { window: SMALL });
     const el = await session(counter, "el", { window: SMALL });
     const asked = await session(counter, "en", { window: LARGE, isAsked: true });
@@ -270,9 +281,10 @@ export async function count(
 }
 
 if (import.meta.main) {
-  const [form, keep] = process.argv.slice(2);
-  const counts = await count((name, bodies) => {
+  const options = { with: { type: "string" }, keep: { type: "string" } } as const;
+  const { with: flag, keep } = parseArgs({ options }).values;
+  const counts = await count(flag, (name, bodies) => {
     if (keep !== undefined) writeFileSync(join(keep, `${name}.json`), JSON.stringify(bodies));
   });
-  console.log(JSON.stringify(counts, null, form === "--json" ? 0 : 2));
+  console.log(JSON.stringify(counts, null, 2));
 }

@@ -19,6 +19,12 @@ export const SWITCHES_PREFIX = "flags.for-";
 export const switchesId = (modelId: string): string => `${SWITCHES_PREFIX}${shortName(modelId)}`;
 const FILE = "flags.json";
 
+/** One needs what earlier runs have taught, and one a task that goes on with a conversation: a measurement runs each task alone. */
+const NOT_IN_ONE_RUN: ReadonlySet<object> = new Set([
+  CONTEXT_FLAGS.calibrated_counts,
+  CONTEXT_FLAGS.kept_summary,
+]);
+
 /**
  * The switches about which a measurement may decide: they change how one run of one model works, and nothing beyond it. The reason for each
  * other one stands in `python/harness_evolve/flaglab/catalogue.py`, and a test compares the two lists with all flags of the program.
@@ -26,7 +32,7 @@ const FILE = "flags.json";
 export const MEASURED_FLAGS: ReadonlySet<string> = new Set(
   [
     RUNTIME_FLAGS.input_check,
-    ...Object.values(CONTEXT_FLAGS).filter((flag) => flag !== CONTEXT_FLAGS.calibrated_counts),
+    ...Object.values(CONTEXT_FLAGS).filter((flag) => !NOT_IN_ONE_RUN.has(flag)),
     ...Object.values(TOOL_FLAGS),
     // The one tool of its own that asks nobody and opens nothing of the person: a list in the record of the run.
     OWN_TOOL_FLAGS.steps,

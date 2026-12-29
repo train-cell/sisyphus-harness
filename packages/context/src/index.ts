@@ -38,6 +38,7 @@ export {
   type NewHandoff,
 } from "./compaction/handoffs.ts";
 export { type Complete, modelWriter } from "./compaction/model-writer.ts";
+export { newTaskNote, type StateOfTask } from "./compaction/new-task.ts";
 export {
   type CompactionDiff,
   type HooksOfTurn,

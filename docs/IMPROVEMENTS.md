@@ -70,3 +70,20 @@ Times were not measured again. [SPEED.md](SPEED.md) has them from a quieter day:
 | Full: tokens | 136,599 and 96,210 | up to 5 % **more**: the conversation stays nearer to full instead of being cut again at each start |
 
 **Kept if** the tokens and the new tokens of "asked" fall by more than the noise band, the new tokens of both full sessions do not rise, nothing is shortened more often, and the last task still knows all four tasks. **Risk:** old limits in the state at the beginning, for example those of a plan, could be taken for the new ones. **Way back:** `git revert` of the one commit. The record is not changed: it keeps every message.
+
+**Result** (mean of two counts of the finished change, with the switch on: `node packages/cli/test/speed/counts.ts --with context.kept_summary`).
+
+| | Before | Expected | Measured |
+|---|---|---|---|
+| Asked: tokens | 229,480 | −10 % | 204,607 (**−10.8 %**) |
+| Asked: new tokens | 39,761 | −28 % | 27,626 (**−30.5 %**) |
+| Full, English: new tokens, shortened | 35,720, 4 times | −11 %, 3 times | 30,918 (**−13.4 %**), 3 times |
+| Full, Greek: new tokens, shortened | 36,185, 8 times | −9 %, 6 times | 30,710 (**−15.1 %**), 6 times |
+| Full: tokens, English and Greek | 136,599 and 96,210 | up to +5 % | 138,772 (+1.6 %) and 97,567 (+1.4 %) |
+| The last task knows the four before it | 4 of 4 | 4 of 4 | 4 of 4 in all three |
+
+Beside that, a task in "asked" reads 10.0 texts from the kernel before its first request instead of 20.0, because it no longer reads every message again.
+
+**Verdict: kept, as a switch that is off** (`context.kept_summary`, D350). Everything that was to fall has fallen by more than the noise band, as much as was expected or a little more. The price is small and was foreseen: in a full window the requests are 1.5 % longer. It is a switch because two tests and the guide promise that the task after the shortened one begins with every message, and a round does not change what judges it. Without the switch the counts are those of the baseline. Whether it is to be on from the beginning is for the owner to say.
+
+**Not measured:** whether a model answers better or worse from a summary that has been summarized again. In a session of five tasks the words of all tasks were still there. In a much longer one the oldest words go sooner than before, because an old summary gets a fifth of the room of the new one.

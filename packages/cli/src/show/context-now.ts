@@ -46,8 +46,8 @@ export async function contextNow(system: KernelClient, run: Run): Promise<Contex
   const [prompt, history] = [counted.system ?? 0, counted.history ?? 0];
   const answer = counted.output_reserve ?? 0;
   const window = story.setup?.context_window ?? null;
-  // It holds for the run in which it came true: the record keeps every message, and the next run of the conversation begins with all of them.
-  const was_shortened = story.turns.some((turn) => turn.was_shortened);
+  // In this run, or before it: the next task goes on with the shortened conversation.
+  const was_shortened = kept.has_summary || story.turns.some((turn) => turn.was_shortened);
   const { events } = await eventsOf(system, run_id);
   const asked = askedOf(events);
   // A miss is named only against the request before the newest one, and only when it read less from the cache.

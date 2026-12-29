@@ -28,6 +28,7 @@ import {
   rulesIn,
   type SharedLook,
   type StablePrefix,
+  type StateOfTask,
   type SummaryWriter,
   type TextClass,
 } from "@harness/context";
@@ -443,22 +444,27 @@ export function languageOf(message: string): Language {
   return languageAfter(text, greek * 2 >= latin && greek > 0 ? "el" : "en");
 }
 
+/** The part of the pinned state that a task brings with it, whatever the project looks like. */
+export const stateOfTask = (contract: TaskContract): StateOfTask => ({
+  active_contract: contract,
+  open_acs: contract.acceptance_checks.map(({ check_id }) => check_id),
+  language_preference: languageOf(contract.goal),
+  active_constraints: [
+    contract.mode === "plan"
+      ? "Nothing may be changed."
+      : `May change: ${contract.editable_scope.join(", ")}`,
+  ],
+});
+
 async function stateOf({ contract, look }: RunContextOptions): Promise<PinnedState> {
   const state = await look.read();
   return {
+    ...stateOfTask(contract),
     project_id: contract.project.project_id,
     repo_root: contract.project.root,
     git_branch: state?.branch ?? null,
     git_head_sha: state?.head ?? null,
-    active_contract: contract,
-    open_acs: contract.acceptance_checks.map(({ check_id }) => check_id),
     modified_files: [...(state?.changed ?? [])].slice(0, MOST_CHANGED),
     key_decisions: [],
-    language_preference: languageOf(contract.goal),
-    active_constraints: [
-      contract.mode === "plan"
-        ? "Nothing may be changed."
-        : `May change: ${contract.editable_scope.join(", ")}`,
-    ],
   };
 }

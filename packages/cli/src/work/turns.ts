@@ -43,6 +43,8 @@ export interface TurnContext {
   readonly commit: string | null;
   readonly changed_files: number;
   readonly messages: number;
+  /** A summary stood in the place of the oldest messages. */
+  readonly has_summary: boolean;
   readonly hooks: JsonValue;
   readonly compaction: JsonValue | null;
 }
@@ -67,7 +69,7 @@ export async function contextOf(
   // Two branches of one session count their turns alike. The snapshot is the one of the branch that came first.
   if (pinned.active_contract !== undefined && pinned.active_contract.run_id !== run.run_id)
     return null;
-  const refs = kept.messages_manifest as unknown as readonly { readonly position: number }[];
+  const refs = kept.messages_manifest as unknown as readonly ContractTypes["MessageRef"][];
   return {
     tokens: kept.context_budget,
     branch: pinned.git_branch,
@@ -75,6 +77,7 @@ export async function contextOf(
     changed_files: pinned.modified_files.length,
     // The first place is the prompt.
     messages: Math.max(0, new Set(refs.map(({ position }) => position)).size - 1),
+    has_summary: refs.some(({ role }) => role === "summary"),
     hooks: kept.hooks_executed,
     compaction: kept.compaction_diff,
   };

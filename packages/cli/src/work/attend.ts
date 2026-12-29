@@ -2,6 +2,7 @@
 import { basename } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type { Brought } from "@harness/acp";
+import { CONTEXT_FLAGS } from "@harness/context";
 import { readOwn, readProject } from "@harness/importers";
 import { Cancelled, type TaskContract } from "@harness/runtime";
 import { Person } from "../ask.ts";
@@ -31,6 +32,7 @@ import { writeAnswer } from "./answer-file.ts";
 import { PersonsWord, type Sitting } from "./approver.ts";
 import { type WorkOptions, type WorkResult, work } from "./assemble.ts";
 import type { AnswerFile, Job } from "./begin.ts";
+import { flagsFor, isOn } from "./flags.ts";
 import { askFolder, type FolderWord, folderWord, homeOf } from "./folder-gate.ts";
 import { folderWordsOf } from "./folder-words.ts";
 import { hookFoldersLive } from "./hook-places.ts";
@@ -296,7 +298,10 @@ export async function oneRun(
       ? []
       : await describedIn({ appHome, project: contract.project, file: await readModels(appHome) });
   for (const { path, text } of [...setup.notes, ...own.notes]) note(`${path}: ${text}`);
-  const history = await historyOf(system, job.grant.run, job);
+  const switches = await flagsFor(system, job);
+  const staysShort = isOn(CONTEXT_FLAGS.kept_summary.flag_id, model.info.id, switches);
+  const shortFor = staysShort ? { shortFor: job.model } : {};
+  const history = await historyOf(system, job.grant.run, { ...job, ...shortFor });
 
   const stop = new AbortController();
   const cancel = () => stop.abort(new Cancelled("user_cancelled"));

@@ -8,9 +8,10 @@ import type { Message } from "@earendil-works/pi-ai";
 import type { EntryNode, KernelClient } from "@harness/protocol";
 import { type Clock, systemClock } from "../clock.ts";
 import { RuntimeError } from "../errors.ts";
-import { digestIn } from "../kernel/run-store.ts";
+import { digestIn, followsIn, type RunEvent } from "../kernel/run-store.ts";
 import { saidByProgram, wholeUpTo } from "../loop/conversation.ts";
 import type { History } from "../loop/ports.ts";
+import { readRecorded } from "../loop/resume.ts";
 
 const PAGE = 500;
 /** A summary is short. The whole branch stays in the session. */
@@ -74,6 +75,9 @@ export class SessionTree {
     return this.path(from).filter(({ entry }) => !stays.has(entry.entry_id));
   }
 }
+
+const phaseOf = (payload: RunEvent["payload"]): unknown =>
+  (payload as { readonly phase?: unknown }).phase;
 
 /** The conversation up to an entry that is there. */
 type Placed = History & { readonly entry: string };
@@ -178,14 +182,61 @@ export class SessionTrees {
     return this.#message(tree.get(entryId), await this.#projectOf(tree.sessionId));
   }
 
+  /**
+   * The conversation up to this entry as the model of the last run on the way had it, with whatever took the place of older messages. What was
+   * added since then without a run, such as a command of the person, comes behind it. Null when only the entries say it: the run has given its
+   * conversation no other form, it went on behind this place, another run has written in between, or the beginning of its record is gone.
+   */
+  async asSent(tree: SessionTree, entryId: string): Promise<Placed | null> {
+    const path = tree.path(entryId);
+    const last = path.findLastIndex(({ run_id }) => run_id !== null);
+    const end = path[last];
+    if (end === undefined || end.run_id === null) return null;
+    const { run_id } = end;
+    const isOwn = (node: EntryNode) => node.run_id === run_id;
+    const first = path.findIndex(isOwn);
+    if (!path.slice(first, last + 1).every(isOwn)) return null;
+    if (tree.after(end.entry.entry_id).some(isOwn)) return null;
+    const events = await this.#eventsOf(run_id);
+    const from = events?.findLastIndex(({ payload }) => phaseOf(payload) === "context") ?? -1;
+    if (events === null || from < 0) return null;
+    // Its record begins where the way here does, so nothing that stands before it is missing.
+    const began = events.map(followsIn).find((follows) => follows !== null);
+    if ((began?.entry ?? null) !== (path[first - 1]?.entry.entry_id ?? null)) return null;
+    const project = await this.#projectOf(tree.sessionId);
+    const { messages } = await readRecorded(
+      { events: events.slice(from) },
+      { read: async (handles) => (await this.#kept(handles, project)).toString("utf8") },
+    );
+    const since: Message[] = [];
+    for (const node of path.slice(last + 1)) since.push(await this.#message(node, project));
+    return this.#placed(tree, entryId, [...messages, ...since]);
+  }
+
   async #place(tree: SessionTree, entryId: string): Promise<Placed> {
     const messages = (await this.said(tree, entryId)).map(({ message }) => message);
+    return this.#placed(tree, entryId, messages);
+  }
+
+  #placed(tree: SessionTree, entryId: string, messages: readonly Message[]): Placed {
     return {
       entry: entryId,
       // Behind the turns of every branch: the session has one snapshot for each turn (`ledger.save_turn_snapshot`).
       turn: tree.nodes.reduce((last, { entry }) => Math.max(last, entry.turn_index), 0),
       messages: wholeUpTo(messages, this.#clock.now()),
     };
+  }
+
+  /** The record of a run without the frames of text. Null when its beginning is gone. */
+  async #eventsOf(run_id: string): Promise<RunEvent[] | null> {
+    const events: RunEvent[] = [];
+    for (let after_seq = 0; ; ) {
+      const page = await this.#kernel.call("run.events", { run_id, after_seq, limit: PAGE });
+      if (page.reset !== undefined) return null;
+      events.push(...page.events.filter(({ event_type }) => event_type !== "token_delta"));
+      after_seq = page.last_seq;
+      if (page.events.length === 0 || after_seq >= page.head_seq) return events;
+    }
   }
 
   /** The message as the model had it, or the text of an entry that never was one. */
@@ -196,17 +247,20 @@ export class SessionTrees {
   }
 
   async #wordsOf({ entry, message }: EntryNode, project: string): Promise<Message> {
-    if (message !== null) {
-      const pieces = [];
-      for (const handle of message) pieces.push(await this.#blob(digestIn(handle), project));
-      return JSON.parse(Buffer.concat(pieces).toString("utf8")) as Message;
-    }
+    if (message !== null)
+      return JSON.parse((await this.#kept(message, project)).toString("utf8")) as Message;
     const text = (await this.#blob(entry.content_sha256, project)).toString("utf8");
     const content =
       entry.role === "summary"
         ? `The user went back to this point. What happened on the branch that was left:\n${text}`
         : text;
     return { role: "user", content, timestamp: Date.parse(entry.created_at) };
+  }
+
+  async #kept(handles: readonly string[], project: string): Promise<Buffer> {
+    const pieces: Buffer[] = [];
+    for (const handle of handles) pieces.push(await this.#blob(digestIn(handle), project));
+    return Buffer.concat(pieces);
   }
 
   async #blob(sha256: string, project_id: string): Promise<Buffer> {
