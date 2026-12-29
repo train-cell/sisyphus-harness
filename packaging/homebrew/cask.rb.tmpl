@@ -17,7 +17,8 @@ cask "@TOKEN@" do
   uninstall quit: "@BUNDLE_ID@"
 
   caveats <<~TEXT
-    The app starts the program that lies in ~/@HOME_DIR@/program, and brings none.
-    Install it there first: the page of the release says how. Your data in ~/@HOME_DIR@ stays when you remove the app.
+    The app starts the program of this computer, and brings none: the one in ~/@HOME_DIR@/program, else the one of the
+    formula @COMMAND@ beside this cask. Install one of them first: the page of the release says how.
+    Your data in ~/@HOME_DIR@ stays when you remove the app.
   TEXT
 end

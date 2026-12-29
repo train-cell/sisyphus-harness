@@ -73,6 +73,20 @@ and with which command somebody may send it. A name has small Latin letters, dig
 "When monday comes", "when sunset comes" and "each time it happens" are no events, because nobody sends one with such a name: you are asked for a time. When an event of
 yours has the name of a time, write it in quotation marks: `'when "monday" happens'`.
 
+## Ready jobs
+
+Three jobs come with the program, as words to begin with. None of them is there by itself: `cron task --ready NAME` shows it with your project, your model
+and your limits, and only your yes makes it a job. All three run in mode `plan`, so they read and answer and change nothing.
+
+| Name | When | What it tells you |
+|---|---|---|
+| `what-changed` | every day at 8 | what the commits of the last 24 hours have changed, and what looks unfinished |
+| `left-open` | every Friday at 16:00 | the ten TODOs, FIXMEs and skipped tests that matter most |
+| `old-texts` | every Monday at 9 | which sentences of the README and the guides are not true any more |
+
+`cron task "every sunday at 7" --ready left-open` takes another time. The words are in `defaults/cron`, in English and in Greek, and you get those of
+your language.
+
 ## A command without a model
 
 `cron command WHEN -- COMMAND` makes a job that runs one command at its times and asks no model. It costs nothing, and its end stands in the history:
