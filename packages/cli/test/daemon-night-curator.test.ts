@@ -13,7 +13,7 @@ import { type KernelHome, kernelHome } from "../../runtime/test/support/kernel-r
 import { nightPass, runEngine, type Start } from "../src/daemon/night.ts";
 import { nightLines } from "../src/daemon/night-lines.ts";
 import { readNights } from "../src/daemon/night-record.ts";
-import { HOMEOSTASIS, PROPOSE, WHATSAPP } from "../src/work/flags.ts";
+import { HOMEOSTASIS, OBSERVE, PROPOSE, WHATSAPP } from "../src/work/flags.ts";
 import { programEnded, removeOwnHome } from "./support/daemon-home.ts";
 
 let home: KernelHome;
@@ -85,6 +85,19 @@ describe("the steps of the curator", () => {
     expect(await pass(night(27, 4), start)).toBe("already_done");
   });
 
+  it("let the observation tell what was missing, below the same name", async () => {
+    const calls: string[][] = [];
+    // stands in: nothing. It writes down how the real engine is started, and starts it.
+    const start: Start = (words, signal) => {
+      calls.push([...words]);
+      return runEngine(home.home)(words, signal);
+    };
+    await switchOn(OBSERVE);
+    expect(await pass(night(27), start)).toBe("done");
+    expect(calls).toEqual([["observe", "--night", "2026-12-27"]]);
+    expect(recordOf("2026-12-27")).toMatchObject({ gaps: { open: [] }, said: { en: "", el: "" } });
+  });
+
   it("do not run as long as the person has switched nothing on", async () => {
     const calls: string[] = [];
     // stands in: the engine, which nobody may start here.
@@ -150,6 +163,26 @@ describe("what the person hears of it", () => {
     expect(found).toMatchObject({ night: "2026-12-27", said: SAID, steps: [] });
     if (found === undefined) return;
     expect([nightLines(found, "en"), nightLines(found, "el")]).toEqual([[SAID.en], [SAID.el]]);
+  });
+
+  it("comes also when only the observation is on: an ability that was missing again and again", async () => {
+    await switchOn(OBSERVE);
+    await switchOn(WHATSAPP.flag_id);
+    const said = { en: "Missing: “send_fax”.", el: "Έλειψε: «send_fax»." };
+    // stands in: the engine, by the record that it writes (`python/tests/harness_evolve/night/test_found.py`).
+    const observes: Start = async (words) => {
+      const day = words[words.indexOf("--night") + 1] ?? "";
+      const gaps = { at_utc: "2026-12-27T01:00:00.000Z", open: [] };
+      put("curator", day, {
+        ...{ format: "curator/1", night: day, skills: null, notes: null, gaps, said },
+      });
+      return { code: 0, out: "{}", err: "" };
+    };
+    expect(await pass(night(27), observes)).toBe("done");
+    expect(messages()).toEqual([said.en]);
+    expect(readNights(home.home, 7)[0]).toMatchObject({
+      ...{ said, began_utc: "2026-12-27T01:00:00.000Z" },
+    });
   });
 
   it("stands beside what the same night has tried", async () => {

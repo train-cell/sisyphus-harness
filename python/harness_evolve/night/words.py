@@ -36,6 +36,7 @@ ONE_A_NIGHT: Final = "one_a_night"
 OTHER_MODEL: Final = "other_model"
 WAITS: Final = "waits"
 ON_ITS_WAY: Final = "on_its_way"
+FILTER_HIDES: Final = "filter_hides"
 TOO_DEAR: Final = "too_dear"
 NO_EXAMPLES: Final = "no_examples"
 # What has become of a change.
@@ -145,6 +146,14 @@ _SAYS: Final[dict[str, Say]] = {
     NO_CASE: (
         "Nothing was tried: nothing went wrong again and again that a change could help.",
         "Δεν δοκιμάστηκε τίποτα: δεν πήγε κάτι στραβά ξανά και ξανά που το διορθώνει μια αλλαγή.",
+    ),
+    FILTER_HIDES: (
+        "The short form of an output ({form}) was not enough for {model}: in {count} tasks it has "
+        "read the whole one again and again. {command} flags set context.output_filters off "
+        "--model {model} switches the short forms off for it.",
+        "Η σύντομη μορφή μιας εξόδου ({form}) δεν έφτασε στο {model}: σε {count} εργασίες διάβασε "
+        "ξανά και ξανά ολόκληρη την έξοδο. Με {command} flags set context.output_filters off "
+        "--model {model} κλείνουν οι σύντομες μορφές για αυτό.",
     ),
     ON_ITS_WAY: (
         "Nothing new was tried: the change of {part} for the same weakness is not at its end yet. "

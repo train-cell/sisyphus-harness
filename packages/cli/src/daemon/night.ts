@@ -98,7 +98,8 @@ export interface NightStep {
 export const IMPROVE: NightStep = { name: "improve", switches: [PROPOSE], words: ["night"] };
 /** In this order. `prune` (the kernel's `ledger.prune_expired`) comes after them in every night, whatever their switches. */
 export const NIGHT_STEPS: readonly NightStep[] = [
-  { name: "observe", switches: [OBSERVE], words: ["observe"] },
+  // An ability that was missing in two tasks is told in the morning, once (plan §13, function 4).
+  { name: "observe", switches: [OBSERVE], words: ["observe"], isTold: true },
   { name: "learned", switches: [CORRECTIONS, PROPOSE], words: ["learned"] },
   { name: "rollout", switches: [PROPOSE], words: ["rollout"] },
   { name: "homeostasis", switches: [HOMEOSTASIS], words: ["homeostasis", "review"] },

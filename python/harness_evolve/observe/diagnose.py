@@ -52,6 +52,8 @@ OF_A_STEP: Final[dict[str, frozenset[str]]] = {
     UNKNOWN: frozenset(
         {
             *("ERR_INTERNAL", "ERR_TOOL_HOST", "ERR_TOOL_PLAN", "ERR_GATE", "ERR_SCRIPT_SANDBOX"),
+            # The kernel keeps no question in the form in which a tool of ours has written it.
+            "ERR_CONTRACT_RULE",
             # The memory program did not understand what a tool of ours has asked it.
             *("ERR_SCHEMA_ENUM", "ERR_SCHEMA_REQUIRED", "ERR_SCHEMA_TYPE"),
             *("ERR_SCHEMA_UNKNOWN_FIELD", "ERR_LINE_TOO_LARGE", "ERR_TIME"),
