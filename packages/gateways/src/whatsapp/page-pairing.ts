@@ -10,7 +10,7 @@ import { PAIRING_EXIT, WAIT } from "./pair-program.ts";
 import { PAIR_PROGRAM, pairingEnvOf } from "./pairing.ts";
 
 export interface PairingShown {
-  readonly state: "waiting" | "paired" | "refused" | "timeout" | "stopped" | "failed";
+  readonly state: "waiting" | "paired" | "refused" | "timeout" | "stopped" | "busy" | "failed";
   /** What the camera reads. Null before the first code, and as soon as the pairing has ended. */
   readonly code: string | null;
   readonly until_utc: string;
@@ -24,6 +24,7 @@ const ENDS: ReadonlyMap<number | null, PairingShown["state"]> = new Map([
   [PAIRING_EXIT.refused, "refused"],
   [PAIRING_EXIT.timeout, "timeout"],
   [PAIRING_EXIT.interrupted, "stopped"],
+  [PAIRING_EXIT.busy, "busy"],
 ]);
 
 export class PagePairing {

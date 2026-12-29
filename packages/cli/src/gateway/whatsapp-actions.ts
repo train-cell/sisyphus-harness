@@ -199,7 +199,7 @@ function exitOf(code: number | null): ExitCode {
   if (code === PAIRING_EXIT.paired) return EXIT.success;
   if (code === PAIRING_EXIT.interrupted) return EXIT.interrupted;
   if (code === PAIRING_EXIT.refused) return EXIT.denied;
-  if (code === PAIRING_EXIT.missing) return EXIT.unavailable;
+  if (code === PAIRING_EXIT.missing || code === PAIRING_EXIT.busy) return EXIT.unavailable;
   return EXIT.failedCheck;
 }
 

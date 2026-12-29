@@ -260,7 +260,7 @@ const WHOLE_LISTS = [
     data: (rows: number) => ({
       items: Array.from({ length: rows }, (_, at) => ({
         ...{ name: `hook-${at}`, event: "push", secret: `hook-${at}` },
-        ...{ has_secret: true, waiting: 0 },
+        ...{ has_secret: true, waiting: 0, starts: [] },
       })),
     }),
     last: "/hooks/hook-9999",

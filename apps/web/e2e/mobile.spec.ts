@@ -258,8 +258,9 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     ).toBeVisible();
     await expect(phone.getByText("may or may not have reached the server")).toHaveCount(0);
     expect(sent).toHaveLength(0);
-    // The line is back: the question is read again, and only then one press sends the answer.
-    await phone.unroute("**/api/v1/approvals");
+    // The line is back: the question is read again, and only then one press sends the answer. A look of the page can be in the middle of the
+    // line above, and a request that nobody holds any more cannot be sent on: so its end is waited for.
+    await phone.unrouteAll({ behavior: "wait" });
     await phone.getByRole("button", { name: "Approve", exact: true }).click();
     await phone.getByRole("button", { name: "Yes, approve" }).click();
     await expect(phone.getByText("Your answer was sent.")).toBeVisible();

@@ -55,6 +55,7 @@ function jobLines(jobs: SiteDaemon["scheduler"], words: DaemonWords): string[] {
     last === null ? words.noLastJob : words.lastJob(nameOf(last), last.status_text, last.at.local),
     next === null ? words.noNextJob : words.nextJob(nameOf(next), next.at.local),
     ...(next === null || next.waits_for.length === 0 ? [] : [words.nextWaits(next.waits_for)]),
+    ...jobs.said.map(({ text, at }) => words.said(oneLine(text, SUMMARY), at.local)),
     ...broken,
   ];
 }

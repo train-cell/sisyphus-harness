@@ -58,6 +58,19 @@ task, its next moments, its rights, its limits for one time and the commands tha
 rights, tokens or money than the run that proposes it, and a job never proposes a job. From your phone you can say yes to a reminder, and no to
 everything. A job that works by itself needs your yes at the computer, because the phone shows only the beginning of what it does.
 
+## When a job runs
+
+`cron add`, `cron task`, `cron command` and the page "Scheduled jobs" take the same three forms of WHEN:
+
+| Form | Example |
+|---|---|
+| words, in Greek or in English | `"κάθε Δευτέρα στις 9"`, `"every weekday at 8:30"`, `"in 20 minutes"` |
+| the five fields of cron: minute, hour, day, month, weekday | `"0 9 * * 1-5"` |
+| the name of an event | `"when calendar_changed happens"`, `"όταν συμβεί calendar_changed"` |
+
+A signed webhook brings an event ([GATEWAYS.md](GATEWAYS.md#webhooks)). Such a job has no next moment, so the proposal says "each time it happens"
+and with which command somebody may send it. A name has small Latin letters, digits and `_`. `gateway hooks` says which jobs a sender starts.
+
 ## A command without a model
 
 `cron command WHEN -- COMMAND` makes a job that runs one command at its times and asks no model. It costs nothing, and its end stands in the history:
@@ -92,7 +105,9 @@ $ sisyphus cron history JOB
 | σε 20 λεπτά, αύριο στις 9, την Παρασκευή στις 5 το απόγευμα | in 20 minutes, tomorrow at 9, on Friday at 5 pm | one moment |
 
 No model reads these words, so the same words always give the same schedule. What cannot be kept exactly is refused with a way on: "every
-45 minutes", "every other day", "the first Monday of the month", "except Sunday", "until Friday". What was guessed is a note, for example
+45 minutes", "every other day", "the first Monday of the month", "except Sunday", "until Friday", "for two weeks", "tomorrow or Friday", "never on
+Monday", "at 9 Tokyo time". In `cron add`, `cron task` and `cron command` the text says only when, so a word that nobody understands is named and refused too:
+"every day at 9 when it rains". What was guessed is a note, for example
 "You named no time, so I took 09:00" (the text is in [`explain.ts`](../../packages/cron/src/propose/explain.ts)).
 
 The other form has five fields: minute, hour, day of the month, month, weekday. Names (`MON`, `JAN`), ranges, lists and steps are read and
@@ -170,6 +185,8 @@ Whoever gets the results of the job also gets one message about everything that 
   event waits until they end. Results wait too: the outbox does not send them earlier. A run that a person asks for starts at once.
 - **No room:** under memory pressure, heat, a low battery, or while the user works, a job is held. After half an hour, or when its next
   moment comes, the moment is skipped as `skipped_pressure`, with what it waited for. A timer waits on, because nothing would come after it.
+  A reminder (`cron add`) starts no program and no model, so it goes out on time all the same, also beside two jobs that work. Only away mode
+  without jobs holds it.
 - **Too many at once:** two jobs run at the same time. The others keep their place in line, and that is not a missed moment.
 
 ## When a job fails

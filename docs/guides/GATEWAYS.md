@@ -46,7 +46,7 @@ Both are off in a fresh profile, only the owner can turn them, and the kernel is
 | `gateway tokens` | which programs have one |
 | `gateway revoke NAME` | takes it back. It opens nothing from the next request on |
 | `gateway hook NAME --event EVENT` | sets up a sender of webhooks |
-| `gateway hooks` | the senders, and how many of their messages wait |
+| `gateway hooks` | the senders, how many of their messages wait, and which jobs they start |
 | `gateway unhook NAME` | takes no messages of a sender any more and forgets its secret |
 | `gateway questions` | messages to you of which nobody knows whether they arrived |
 | `gateway answer ID ANSWER` | `arrived`, `again` or `drop` |
@@ -111,6 +111,13 @@ When a run was made and then failed, or nothing could begin to work on it, the a
 sisyphus flags set gateway.webhooks on
 sisyphus gateway hook calendar --event calendar_changed --new-secret
 sisyphus gateway
+```
+
+And the job that it starts:
+
+<!-- check: help it asks before it saves a job -->
+```bash
+sisyphus cron add "when calendar_changed happens" --does "Look at the calendar"
 ```
 
 A sender posts JSON to `http://127.0.0.1:7422/hooks/calendar` and signs it as [Standard Webhooks](https://www.standardwebhooks.com) describe it, with `webhook-id`, `webhook-timestamp` and `webhook-signature`. A signed message makes the jobs of the calendar due that wait for this event ([CRON.md](CRON.md)). The words of the message start nothing and are not given to the job: a job does what you have written into it, with the rights that you gave it.

@@ -59,7 +59,7 @@ it("says how many lines there are when the store does not give them, and no more
   // stands in: a kernel that has no such content any more, or that is gone.
   const refuses = (outcome: "answered" | "unknown_outcome") =>
     ({
-      // stands in: the same.
+      // stands in: a store without the content, or a line to it that is cut.
       call: async () => {
         throw new KernelError({ code: "ERR_NOT_FOUND", message: "no such blob", outcome });
       },

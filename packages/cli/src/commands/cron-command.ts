@@ -6,7 +6,13 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { BLUEPRINT_FORMAT, type CommandBlueprint, type Proposal, rightsText } from "@harness/cron";
+import {
+  BLUEPRINT_FORMAT,
+  type CommandBlueprint,
+  momentsText,
+  type Proposal,
+  rightsText,
+} from "@harness/cron";
 import { written } from "@harness/tools/text";
 import { numberOf, textOf, textsOf } from "../arguments.ts";
 import { askYes } from "../ask.ts";
@@ -87,7 +93,8 @@ async function make(invocation: Invocation): Promise<ExitCode> {
   const job = await calendar.save(proposal, `cron-command-${randomUUID()}`);
   output.result(
     job,
-    () => `${words.saved(job.name)}, ${words.next}: ${proposal.next[0] ?? words.noNext}`,
+    () =>
+      `${words.saved(job.name)}, ${words.next}: ${momentsText(proposal.job.trigger, proposal.next.slice(0, 1), words.language)}`,
   );
   return EXIT.success;
 }
@@ -163,7 +170,7 @@ function rowsOf(
     `${words.limits}: ${words.minutes(does.deadline_minutes)}`,
     `${words.schedule}: ${schedule}`,
     `${words.zone}: ${job.timezone}`,
-    `${words.next}: ${next.join(" · ")}`,
+    `${words.next}: ${momentsText(job.trigger, next, words.language)}`,
     `${words.channel}: ${job.delivery_channel ?? words.noChannel}`,
     ...notes,
   ];

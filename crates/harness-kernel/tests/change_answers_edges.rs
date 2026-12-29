@@ -49,8 +49,11 @@ fn says(device: &str, question: &Value, yes: bool) -> Value {
 
 /// Sends a call and does not wait for its answer.
 fn send(client: &mut Client, method: &str, params: &Value) {
-    let ask = json!({"jsonrpc": "2.0", "id": "sent", "method": method, "params": params});
-    client.send_raw(&ask.to_string());
+    client.send_raw(&call_of(method, params));
+}
+
+fn call_of(method: &str, params: &Value) -> String {
+    json!({"jsonrpc": "2.0", "id": "sent", "method": method, "params": params}).to_string()
 }
 
 /// The call has come in by then, and whoever has to wait waits.
@@ -80,14 +83,16 @@ fn hello(token: &str) -> Value {
         "capabilities": ["kernel"], "session_token": token})
 }
 
-/// The device comes in and answers. False when the kernel has died before one of its replies.
+/// The device comes in and answers. False when the kernel has died before one of its replies. It also writes what nobody has asked for, so on a
+/// busy computer it can be gone before the device comes.
 fn is_answered(lab: &Lab, token: &str, answer: &Value) -> bool {
-    let mut client = Client::connect(&lab.home.socket());
+    let Some(mut client) = Client::try_connect(&lab.home.socket()) else {
+        return false;
+    };
     [(HELLO, &hello(token)), (RESOLVE, answer)]
         .into_iter()
         .all(|(method, params)| {
-            send(&mut client, method, params);
-            client.read_raw().is_some()
+            client.try_send_raw(&call_of(method, params)) && client.read_raw().is_some()
         })
 }
 
@@ -126,6 +131,7 @@ fn cut_off_at_each(point: &str, yes: bool) {
             assert!(!marker.exists(), "{armed}");
             break;
         }
+        assert!(marker.exists(), "{armed}: it died of something else");
         deaths += 1;
         lab.next_kernel();
         let now = both(&lab, "cand-1");

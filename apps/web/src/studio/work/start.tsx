@@ -6,6 +6,7 @@ import type { RunList, RunView } from "@harness/bff/wire";
 import { useId, useState } from "react";
 import { useOpenApprovals } from "../../api/approvals.ts";
 import { isSignedOut } from "../../api/client.ts";
+import { useDaemon } from "../../api/daemon.ts";
 import { useRead } from "../../api/read.ts";
 import { useSession, useSigned } from "../../api/session.ts";
 import { endOf, proofOf } from "../../run/proof.ts";
@@ -51,6 +52,7 @@ export default function Start() {
       <FirstCard />
       <div className="grid gap-x-12 gap-y-10 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="min-w-0 space-y-10">
+          <Reminders />
           <Waiting />
           <Part title={words.start.now}>
             <Loaded found={runs}>{(list) => <Now list={list} />}</Loaded>
@@ -135,6 +137,25 @@ function Proof({ runs }: { runs: readonly Listed[] }) {
       <p className="text-sm text-secondary">{format.time(last.updated_at)}</p>
       <LinkButton to={runPath(last.run_id)}>{words.start.see}</LinkButton>
     </div>
+  );
+}
+
+/** What the reminders without a channel have said since yesterday. A page that cannot read it says nothing: the page of away mode does. */
+function Reminders() {
+  const words = useWords();
+  const said = useDaemon().data?.scheduler.said ?? [];
+  if (said.length === 0) return null;
+  return (
+    <Part title={words.start.reminders}>
+      <ul className="divide-y divide-subtle rounded-md border border-strong bg-surface">
+        {said.map(({ job_id, text, at }) => (
+          <li key={`${job_id} ${at.utc}`} className="space-y-1 p-4">
+            <p className="break-words font-medium">{exposed(text)}</p>
+            <p className="text-sm text-secondary">{at.local}</p>
+          </li>
+        ))}
+      </ul>
+    </Part>
   );
 }
 

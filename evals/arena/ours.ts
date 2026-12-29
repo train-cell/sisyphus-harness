@@ -20,11 +20,13 @@ import { learnedFor } from "../../packages/cli/src/parts/rules.ts";
 import { otherVersions } from "../../packages/cli/src/parts/skill.ts";
 import { measuredFor } from "../../packages/cli/src/parts/switches.ts";
 import { runsOfTask } from "../../packages/cli/src/runs.ts";
+import { ORIGIN } from "../../packages/cli/src/work/origin.ts";
 import { storyOf } from "../../packages/cli/src/work/story.ts";
 import { type ContractTypes, parseStrict } from "../../packages/protocol/src/index.ts";
 import { ExperimentError } from "../experiments/lib/errors.ts";
 import { type Home, openHome } from "../experiments/lib/home.ts";
 import { runCommand } from "../experiments/lib/product.ts";
+import { storePacks } from "./packs.ts";
 import { digestOfProgram } from "./program.ts";
 import { type ArmFile, envOfKernel, mustWork, readSwitches, setSwitches } from "./settings.ts";
 
@@ -91,7 +93,10 @@ async function main(words: readonly string[]): Promise<number> {
       await sayProgram();
       return 0;
     }
-    if (parts !== null) await mustRead(parts, arm.model);
+    if (parts !== null) {
+      await mustRead(parts, arm.model);
+      await storePacks(home, parts);
+    }
     return await work(home, name, { isLocal: arm.isLocal, allOff, parts });
   } finally {
     await home.close();
@@ -163,6 +168,9 @@ interface How {
   readonly parts: string | null;
 }
 
+/** A run with the version of a trial says that it is measured. The kernel starts the program of a part that nobody has accepted for no other one. */
+const asTrial = (parts: string | null) => (parts === null ? {} : { [ORIGIN]: "eval_run" });
+
 /** Its output and its end are those of the program. */
 async function work(home: Home, name: string, { isLocal, allOff, parts }: How): Promise<number> {
   const goal = await allOf(process.stdin);
@@ -173,7 +181,7 @@ async function work(home: Home, name: string, { isLocal, allOff, parts }: How): 
     ...(parts === null ? [] : ["--parts", parts]),
   ];
   const { out, notes, exit } = await runCommand(words, {
-    ...{ goal, env: { ...process.env, APP_HOME: home.path } },
+    ...{ goal, env: { ...process.env, APP_HOME: home.path, ...asTrial(parts) } },
     ...{ cwd: process.cwd(), signal: interrupt.signal },
   });
   process.stderr.write(notes);

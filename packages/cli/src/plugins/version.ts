@@ -43,8 +43,18 @@ export interface StoredVersion {
 
 export function storedVersion(plugin: Plugin, origin: Manifest["origin"]): StoredVersion {
   const organ = Buffer.from(`${JSON.stringify(plugin.manifest, null, 2)}\n`);
+  const { organ_id: artifact_id, ring, version } = plugin.manifest;
+  const about = { artifact_id, kind: kernelKindOf(plugin), ring, version, origin };
+  return versionOf([...plugin.files, { path: "organ.json", bytes: organ }], about);
+}
+
+/** These files as they are, and what the store is to know about them. */
+export function versionOf(
+  given: readonly { readonly path: string; readonly bytes: Uint8Array }[],
+  { artifact_id, kind, ring, version, origin }: Omit<Manifest, "files" | "sha256">,
+): StoredVersion {
   // Sorted by path, as the kernel sorts the list that its digest is taken over.
-  const files = [...plugin.files, { path: "organ.json", bytes: organ }]
+  const files = given
     .map(({ path, bytes }) => ({
       path,
       bytes,
@@ -57,9 +67,7 @@ export function storedVersion(plugin: Plugin, origin: Manifest["origin"]): Store
     bytes: bytes.length,
     executable: false,
   }));
-  const { organ_id: artifact_id, ring, version } = plugin.manifest;
   const sha256 = canonicalSha256(listed);
-  const kind = kernelKindOf(plugin);
   return { files, manifest: { artifact_id, kind, ring, version, sha256, origin, files: listed } };
 }
 

@@ -68,7 +68,8 @@ it("no mark of a whole task is in a raw row of otel_spans", async () => {
     says(text(`Τελείωσα το ${GREEK_MARK} με το ${ENGLISH_MARK}.`)),
   ]);
   const goal = `Γράψε το ${GREEK_MARK} και ${ENGLISH_MARK}`;
-  expect((await shop.cli(["run", goal])).exit).toBe(0);
+  // Nobody says yes to its file, so somebody is needed (D219). The trace is there all the same.
+  expect((await shop.cli(["run", goal])).exit).toBe(3);
   holdsNo(GREEK_MARK, ENGLISH_MARK);
 });
 

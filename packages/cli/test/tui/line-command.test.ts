@@ -82,17 +82,36 @@ describe("the command", () => {
     more: { env?: Record<string, string>; patienceMs?: number; seconds?: number } = {},
   ) => {
     const lines: (string | null)[] = [];
+    /** When each line came. Whoever waits for one can see it much later on a busy computer. */
+    const times: number[] = [];
     const faults: string[] = [];
     const one = new LineCommand({
       ...{ command, seconds: more.seconds ?? 1, patienceMs: more.patienceMs ?? 10_000 },
       env: { PATH: process.env.PATH, HOME: home, ...more.env },
       facts: () => ({ project: "/a b/έργο", model: "local/qwen", turns: 3 }),
-      onLine: (line) => lines.push(line),
+      onLine: (line) => {
+        lines.push(line);
+        times.push(performance.now());
+      },
       onFault: (why) => faults.push(why),
     });
     open.push(one);
     one.start();
-    return { one, lines, faults };
+    return { one, lines, times, faults };
+  };
+
+  /** The program that has written its number into `pid` is not there any more. */
+  const hasEnded = async () => {
+    const pid = Number(readFileSync(join(home, "pid"), "utf8"));
+    expect(pid).toBeGreaterThan(1);
+    await until(() => {
+      try {
+        process.kill(pid, 0);
+        return false;
+      } catch (error) {
+        return (error as NodeJS.ErrnoException).code === "ESRCH";
+      }
+    });
   };
 
   it("reads what the task stands at from its input, and is asked again", async () => {
@@ -144,30 +163,30 @@ describe("the command", () => {
   });
 
   it("what it leaves in the background holds nobody up, and ends with it", async () => {
-    const { one, lines, faults } = begins(`(sleep 3; touch "$HOME/late") & echo quick`, {
+    // Nobody lets go of it, so whoever waits for it gets no line, only the word that it has hung.
+    const { lines, faults } = begins(`sleep 600 & echo $! > "$HOME/pid"; echo quick`, {
       seconds: 60,
     });
-    await until(() => lines.length > 0, 2_500);
+    await until(() => lines.length > 0);
     expect([lines[0], faults]).toEqual(["quick", []]);
-    await new Promise((resolve) => setTimeout(resolve, 3_500));
-    expect(existsSync(join(home, "late"))).toBe(false);
-    await one.stop();
+    await hasEnded();
   });
 
   it("the next one begins only after the seconds that the person has named", async () => {
-    const { lines } = begins(`echo x >> "$HOME/count"; echo y`, { seconds: 2 });
-    await until(() => lines.length === 1);
-    const first = Date.now();
-    await until(() => lines.length === 2);
-    expect(Date.now() - first).toBeGreaterThan(1_800);
+    const { times } = begins("echo y", { seconds: 2 });
+    await until(() => times.length >= 2);
+    const [first = 0, second = 0] = times;
+    expect(second - first).toBeGreaterThan(1_900);
   });
 
   it("after the end nothing begins, and what was at work has ended", async () => {
-    const { one, lines } = begins(`touch "$HOME/begun"; sleep 3; touch "$HOME/late"`);
-    await until(() => existsSync(join(home, "begun")));
+    const { one, lines } = begins(`echo $$ > "$HOME/pid"; echo x >> "$HOME/count"; sleep 600`);
+    await until(() => existsSync(join(home, "count")));
     await one.stop();
-    await new Promise((resolve) => setTimeout(resolve, 3_500));
-    expect([lines, existsSync(join(home, "late"))]).toEqual([[], false]);
+    await hasEnded();
+    // The next one would have begun after a second.
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    expect([lines, readFileSync(join(home, "count"), "utf8")]).toEqual([[], "x\n"]);
   });
 });
 

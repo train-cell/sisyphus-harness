@@ -19,7 +19,12 @@ export type PhraseReason =
   | "date"
   | "date_order"
   | "past"
-  | "window";
+  | "window"
+  | "either"
+  | "negated"
+  | "zone"
+  | "event_name"
+  | "unread";
 
 export class PhraseError extends CronError {
   readonly reason: PhraseReason;

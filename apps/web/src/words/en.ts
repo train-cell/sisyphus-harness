@@ -77,6 +77,7 @@ export const en = {
     runHint: "The terminal shows it when a run begins.",
     open: "Open",
     noRun: "This is no ID of a run.",
+    reminders: "Reminders",
     questions: "Waiting for your answer",
     noQuestions: "Nothing waits for an answer.",
     look: "Look at it",

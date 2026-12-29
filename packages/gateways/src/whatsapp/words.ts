@@ -83,8 +83,6 @@ export const WORDS = {
     briefing_offer:
       "A briefing every day at {time} ({zone}), with the held alerts and the changes of the day. Say yes here to keep it.",
     briefing_kept: "Kept: a briefing every day at {time}.",
-    briefing_kept_unsubscribed:
-      "Kept. It reaches this chat only while the alerts are subscribed to it.",
     briefing_off: "The briefing is off.",
     briefing_off_none: "There is no briefing to switch off.",
     help_briefing: "a daily briefing at a time, or off",
@@ -100,8 +98,6 @@ export const WORDS = {
       "I could not tell the time. Say the time, for example: remind me tomorrow at 9 to …",
     reminder_past: "That moment has passed. Say a later time.",
     reminder_kept: "Kept. First: {first}.",
-    reminder_kept_unsubscribed:
-      "Kept. First: {first}. Reminders reach this chat only while it is subscribed to alerts: send /subscribe <number> <days>.",
     reminder_expired: "That answer is too old to keep. Ask again.",
     reminder_not_saved: "The reminder was not kept. Ask for it once more.",
     reminders_damaged:
@@ -141,6 +137,8 @@ export const WORDS = {
     pair_timeout: "The pairing took too long, so nothing is kept. Run it again when you are ready.",
     pair_refused: "The phone was not paired: the account refused it, so nothing is kept.",
     pair_interrupted: "The pairing was stopped, so nothing is kept.",
+    pair_busy:
+      "Another pairing is under way on this computer, from a terminal or from the page, so this one has not begun. Stop that one there, or wait: it ends by itself, after {most} minutes at the latest.",
     pair_session_there:
       "A session is there already, so nothing is paired again. To pair a phone again, take the device back first with `gateway whatsapp remove`.",
     pair_library_missing:
@@ -182,10 +180,12 @@ export const WORDS = {
       "This is a forwarded message, the words of someone else: say in your own words what should be done with it.",
     alerts_briefing: "The quiet hours are over. These {count} messages were held:",
     subscribe_off: "The owner has not set up alerts for other numbers, so nothing is subscribed.",
-    subscribe_destination: "This number is not one that the owner has allowed for alerts.",
+    subscribe_destination:
+      "This number is not one that the owner has allowed for alerts. The allowed ones stand on the computer, in gateways/whatsapp/owner.json under subscriptions.destinations. Your own reminders and your briefing need none of it: they come to this chat.",
     subscribe_days: "Write from 1 to {max} days, for example /subscribe 15555550101 2.",
     subscribe_done: "Alerts go to {destination} until {until}.",
-    unsubscribe_done: "Alerts are stopped. Nothing more is sent.",
+    unsubscribe_done:
+      "Alerts are stopped. What you have asked for here yourself, a reminder or the briefing, still comes.",
     help_title: "Commands. Each one has an English and a Greek name, and both work:",
     help_help: "this list",
     help_status: "the computer: connections, memory, disk and waiting questions",
@@ -276,8 +276,6 @@ export const WORDS = {
     briefing_offer:
       "Ενημέρωση κάθε μέρα στις {time} ({zone}), με τις κρατημένες ειδοποιήσεις και τις αλλαγές της ημέρας. Πες ναι εδώ για να την κρατήσω.",
     briefing_kept: "Κρατήθηκε: ενημέρωση κάθε μέρα στις {time}.",
-    briefing_kept_unsubscribed:
-      "Κρατήθηκε. Φτάνει σε αυτή τη συνομιλία μόνο όσο είναι εγγεγραμμένη στις ειδοποιήσεις.",
     briefing_off: "Η ενημέρωση είναι κλειστή.",
     briefing_off_none: "Δεν υπάρχει ενημέρωση να κλείσει.",
     help_briefing: "καθημερινή ενημέρωση σε μια ώρα, ή κλείσιμο",
@@ -293,8 +291,6 @@ export const WORDS = {
       "Δεν κατάλαβα την ώρα. Πες την ώρα, για παράδειγμα: θύμισέ μου αύριο στις 9 να …",
     reminder_past: "Αυτή η στιγμή πέρασε. Πες μια μεταγενέστερη ώρα.",
     reminder_kept: "Κρατήθηκε. Πρώτη φορά: {first}.",
-    reminder_kept_unsubscribed:
-      "Κρατήθηκε. Πρώτη φορά: {first}. Οι υπενθυμίσεις έρχονται σε αυτό το chat μόνο όταν είναι εγγεγραμμένο στις ειδοποιήσεις: στείλε /subscribe <αριθμός> <ημέρες>.",
     reminder_expired: "Αυτή η απάντηση είναι πολύ παλιά για να κρατηθεί. Ρώτα ξανά.",
     reminder_not_saved: "Η υπενθύμιση δεν κρατήθηκε. Ζήτησέ τη μία φορά ακόμη.",
     reminders_damaged:
@@ -337,6 +333,8 @@ export const WORDS = {
     pair_refused:
       "Το τηλέφωνο δεν συζεύχθηκε: ο λογαριασμός το απέρριψε, γι' αυτό δεν κρατήθηκε τίποτα.",
     pair_interrupted: "Η σύζευξη σταμάτησε, γι' αυτό δεν κρατήθηκε τίποτα.",
+    pair_busy:
+      "Μια άλλη σύζευξη είναι σε εξέλιξη σε αυτόν τον υπολογιστή, από ένα τερματικό ή από τη σελίδα, γι' αυτό αυτή δεν ξεκίνησε. Σταμάτησε εκείνη εκεί που ξεκίνησε, ή περίμενε: τελειώνει μόνη της, το πολύ σε {most} λεπτά.",
     pair_session_there:
       "Υπάρχει ήδη συνεδρία, γι' αυτό δεν συζεύγνυται ξανά τίποτα. Για νέα σύζευξη, πρώτα απόσυρε τη συσκευή με `gateway whatsapp remove`.",
     pair_library_missing:
@@ -381,10 +379,11 @@ export const WORDS = {
     subscribe_off:
       "Ο ιδιοκτήτης δεν έχει ρυθμίσει ειδοποιήσεις για άλλους αριθμούς, άρα δεν γίνεται καμία συνδρομή.",
     subscribe_destination:
-      "Αυτός ο αριθμός δεν είναι από αυτούς που έχει επιτρέψει ο ιδιοκτήτης για ειδοποιήσεις.",
+      "Αυτός ο αριθμός δεν είναι από αυτούς που έχει επιτρέψει ο ιδιοκτήτης για ειδοποιήσεις. Όσοι επιτρέπονται είναι γραμμένοι στον υπολογιστή, στο gateways/whatsapp/owner.json, στο subscriptions.destinations. Οι δικές σου υπενθυμίσεις και η ενημέρωσή σου δεν το χρειάζονται: έρχονται σε αυτό το chat.",
     subscribe_days: "Γράψε από 1 έως {max} μέρες, για παράδειγμα /subscribe 15555550101 2.",
     subscribe_done: "Οι ειδοποιήσεις πηγαίνουν στο {destination} έως {until}.",
-    unsubscribe_done: "Οι ειδοποιήσεις σταμάτησαν. Δεν στέλνεται άλλο τίποτα.",
+    unsubscribe_done:
+      "Οι ειδοποιήσεις σταμάτησαν. Όσα ζήτησες εδώ ο ίδιος, μια υπενθύμιση ή η ενημέρωση, έρχονται ακόμα.",
     help_title: "Εντολές. Κάθε μία έχει αγγλικό και ελληνικό όνομα, και δουλεύουν και τα δύο:",
     help_help: "αυτή η λίστα",
     help_status: "ο υπολογιστής: συνδέσεις, μνήμη, δίσκος και εκκρεμείς ερωτήσεις",
