@@ -535,6 +535,24 @@ fn what_a_judge_reads_wrongly_opens_nothing() {
     assert!(!place.project.join("new.txt").exists());
 }
 
+/// The git of Homebrew reads its settings in `/opt/homebrew/etc`, which is closed, and git ends when it may not read them.
+#[test]
+fn git_works_when_the_settings_of_the_system_lie_in_a_closed_folder() {
+    let place = place();
+    let folder = place.home.join("etc");
+    std::fs::create_dir_all(&folder).unwrap();
+    for name in ["gitconfig", "gitattributes"] {
+        std::fs::write(folder.join(name), "").unwrap();
+    }
+    let git = "/usr/bin/git init -q -b main tree 2>&1 && cd tree && echo x > a.txt && /usr/bin/git status --short 2>&1";
+    let done = place.shell(&format!(
+        "cd \"$TMPDIR\" && export GIT_CONFIG_SYSTEM='{}' GIT_ATTR_SYSTEM='{}' && {git}",
+        text(&folder.join("gitconfig")),
+        text(&folder.join("gitattributes")),
+    ));
+    assert_eq!(String::from_utf8_lossy(&done.stdout), "?? a.txt\n");
+}
+
 #[test]
 fn git_data_is_read_only() {
     let place = place();
@@ -818,9 +836,11 @@ fn the_environment_is_built_from_a_list() {
     for name in &names {
         let known = [
             "CARGO_TARGET_DIR",
+            "GIT_ATTR_NOSYSTEM",
             "GIT_CONFIG_COUNT",
             "GIT_CONFIG_KEY_0",
             "GIT_CONFIG_KEY_1",
+            "GIT_CONFIG_NOSYSTEM",
             "GIT_CONFIG_VALUE_0",
             "GIT_CONFIG_VALUE_1",
             "GIT_OPTIONAL_LOCKS",

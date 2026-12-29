@@ -196,6 +196,32 @@ describe("a task from the phone", () => {
     expect(reply().startsWith(REPLY_PREFIX)).toBe(true);
   });
 
+  it("a question is answered although the tests of the project were red before, and a change is not", async () => {
+    const answer = says(text("Ένα μικρό project."));
+    await shop.scene([answer, writes("b.txt", "δύο\n"), says(text("Έγινε."))]);
+    writeFileSync(shop.inProject("Makefile"), "test:\n\tfalse\n");
+    shop.git("add", "Makefile");
+    shop.git("commit", "--quiet", "-m", "tests");
+    await start(["harness"]);
+    channel.push(from("Τι κάνει αυτό το project;"));
+    await expect.poll(() => reply(), { timeout: 60_000 }).toContain("Ένα μικρό project.");
+    const runs = async () => (await shop.at.system.call("run.list", { limit: 5 })).runs;
+    const newest = async () => {
+      const [{ run_id } = { run_id: "" }] = await runs();
+      return shop.at.system.call("run.get", { run_id });
+    };
+    expect(await newest()).toMatchObject({
+      state: "succeeded",
+      contract: { acceptance_checks: [{ check_id: "tests", required: false }] },
+    });
+    channel.push(from("Γράψε το b.txt"));
+    // Its test asks the owner first, with a card, so the run waits there.
+    await expect.poll(async () => (await runs()).length, { timeout: 60_000 }).toBe(2);
+    expect(await newest()).toMatchObject({
+      contract: { acceptance_checks: [{ target: "make test", required: true }] },
+    });
+  });
+
   it("with two projects and no word about which one, the phone is asked, and no run starts", async () => {
     await shop.scene([says(text("unused"))]);
     await start(["harness", "other"]);

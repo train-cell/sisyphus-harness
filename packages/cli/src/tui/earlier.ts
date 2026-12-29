@@ -2,13 +2,14 @@
 import type { KernelClient } from "@harness/protocol";
 import { byForm } from "@harness/tools";
 import { isNoTask } from "../runs.ts";
+import { withoutMark } from "../work/reply.ts";
 
 const MOST = 500;
 
 /**
  * The goals of the project's tasks that a person has begun. What a model or the clock has asked for was typed by nobody. Words with a
  * credential in them do not come back to the screen, where somebody else can stand beside it. Neither do words with a bang before them, which
- * another surface takes: in this line they would run as a command.
+ * another surface takes: in this line they would run as a command. Which answer they were about counts only where they were said.
  */
 export async function typedBefore(
   system: Pick<KernelClient, "call">,
@@ -17,7 +18,7 @@ export async function typedBefore(
   const { runs } = await system.call("run.list", { project_id, origin_id: "user", limit: MOST });
   return runs
     .filter((run) => run.parent_run_id === null && !isNoTask(run))
-    .map(({ goal }) => goal)
+    .map(({ goal }) => withoutMark(goal))
     .filter((goal) => byForm(goal) === goal && !goal.startsWith("!"));
 }
 

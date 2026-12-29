@@ -58,6 +58,7 @@ import { decideNote } from "./memory.ts";
 import { retry, rewindHere } from "./once-again.ts";
 import { paste } from "./paste.ts";
 import { reload } from "./reload.ts";
+import { reply } from "./reply.ts";
 import { writeReport } from "./report.ts";
 import { ACTS, type Act, DEFAULTS, keyName } from "./settings.ts";
 import { style } from "./style.ts";
@@ -400,6 +401,13 @@ export const SLASH: readonly Slash[] = [
     summary:
       "the picture in the clipboard goes with the next message, for a model that sees. Deleting its mark takes it away",
     run: (desk, words) => paste(desk, words),
+  },
+  {
+    name: "reply",
+    takes: "[N|none]",
+    summary:
+      "the next message is about one answer of before: the last one, or the Nth from the end. The model gets its beginning and its number",
+    run: (desk, words) => reply(desk, words),
   },
   {
     name: "style",

@@ -46,6 +46,9 @@ MOST_OUTPUT: Final = 32 << 20
 TEST_LIMIT_S: Final = 60
 # After so many of these times without a word a whole program with tests hangs.
 QUIET: Final = 3
+# The same for a test that worked on the base and is asked once more: a busy computer lets the
+# programs that it starts wait, and a test that starts many of them is not one that hangs.
+PATIENT: Final = 10
 # A program that is being ended may start another one.
 MOST_LOOKS: Final = 5
 # The first program of a run ends the others when the time is over, and it needs a moment for that.
@@ -108,10 +111,12 @@ class Wall:
     # Where Linux has the program for it. On macOS every computer has the same one.
     bwrap: str | None = None
     test_limit_s: int = TEST_LIMIT_S
+    # No program behind the wall hears of it, so none can behave otherwise when it is asked again.
+    quiet: int = QUIET
 
     @property
     def quiet_s(self) -> float:
-        return QUIET * self.test_limit_s
+        return self.quiet * self.test_limit_s
 
     def run(self, words: Sequence[str], where: Path, limit_s: float, **more: str) -> Said:
         """Starts one program that may write everywhere in the folder. Nothing that it has started

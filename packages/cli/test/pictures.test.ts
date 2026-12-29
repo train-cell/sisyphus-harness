@@ -16,6 +16,7 @@ import {
   words,
 } from "../../runtime/test/support/responses-server.ts";
 import { writePng } from "../../tools/src/files/picture/png.ts";
+import { eventsOf } from "./support/record.ts";
 import { Workshop } from "./support/workshop.ts";
 
 let shop: Workshop;
@@ -55,6 +56,11 @@ describe("a picture of the project", () => {
     // A run that is shown later has the words and no bytes.
     const shown = await shop.cli(["inspect", "--json"]);
     expect(shown.out).not.toContain("iVBOR");
+    // Its record says which results have a picture to show, so nobody reads every message for it.
+    const listed = (await shop.cli(["history", "--json"])).json() as { runs: { run_id: string }[] };
+    const events = await eventsOf(shop, listed.runs[0]?.run_id ?? "");
+    const read = events.filter(({ tool, message }) => tool === "read" && message !== undefined);
+    expect(read.map(({ pictures }) => pictures)).toEqual([1, undefined]);
   });
 
   it("goes to /v1/responses as its own kind of part: in the result of the tool, and in the words of the person", async () => {

@@ -97,6 +97,9 @@ describe("a server that starts with npx", () => {
       ["npx", "--prefix=/work/project-tools", "weather"],
     ])
       expect(wordOf(...words), words.join(" ")).toBeNull();
+    // One with a key starts in a folder of its own, where no file of the project is.
+    const keyed = { ...of("npx", "-y", "server@1.0.0"), keys: { API_KEY: "web" } };
+    expect(npxWord(keyed, PROJECT)).toBe(null);
     expect(npxWord({ kind: "http", name: "web", url: "https://docs.example/mcp" }, PROJECT)).toBe(
       null,
     );

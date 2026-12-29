@@ -47,6 +47,7 @@ pub mod room;
 pub mod rules;
 pub mod secret_place;
 pub mod server;
+pub mod server_file;
 pub mod servers;
 pub mod session;
 pub mod store_ports;

@@ -113,16 +113,20 @@ interface About {
   readonly request: ActionRequest;
 }
 
-/** Whether something may happen that is no call of a tool, for example a connection. */
+/**
+ * Whether something may happen that is no call of a tool, for example a connection. `whom`: only this one may answer, also when the rules would
+ * ask nobody.
+ */
 export async function mayHappen(
   judges: Judges,
   about: About,
   signal: AbortSignal,
+  whom?: "person",
 ): Promise<Decision> {
   const answer = await judges.kernel.check(about.request, signal);
   if (answer.verdict === "deny") return denied(answer);
-  if (answer.verdict === "allow") return { allow: true };
-  return askNow(judges, about, answer, signal);
+  if (answer.verdict === "allow" && whom === undefined) return { allow: true };
+  return askNow(judges, about, answer, signal, whom);
 }
 
 /**
@@ -141,15 +145,30 @@ export async function mayStartOutside(
   return askNow(judges, { ...about, summary }, answer, signal, "person");
 }
 
+/**
+ * Whether the kernel may start a program outside of its sandbox that gets stored keys. The kernel writes the question and keeps the yes, and
+ * it uses that yes when it starts the program. `summary` stands where nobody can be asked.
+ */
+export async function mayStartWithKeys(
+  judges: Judges,
+  about: About,
+  signal: AbortSignal,
+): Promise<Decision> {
+  const answer = await judges.kernel.check(about.request, signal);
+  if (answer.verdict === "deny") return denied(answer);
+  return askNow(judges, about, answer, signal, "person", true);
+}
+
 async function askNow(
   judges: Judges,
   { tool, summary, request }: About,
   answer: PermissionAnswer,
   signal: AbortSignal,
   answeredBy?: "person",
+  inKernel = false,
 ): Promise<Decision> {
   const question = { tool, summary, request, answer, hookAsk: null };
-  const decision = await askSomebody(judges, question, false, signal, answeredBy);
+  const decision = await askSomebody(judges, question, inKernel, signal, answeredBy);
   if (!decision.allow) return decision;
   return (await rulesChanged(judges.kernel, [request], [question], signal)) ?? decision;
 }

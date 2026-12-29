@@ -12,7 +12,6 @@ import {
   KernelCounter,
   KernelEvidence,
   Notices,
-  readGit,
   SharedLook,
   withEvidence,
   withFilters,
@@ -125,6 +124,7 @@ import { scheduleDesk } from "./job-wish.ts";
 import type { LimitWaits } from "./limit-wait.ts";
 import { withLook } from "./look.ts";
 import { isCall } from "./named.ts";
+import { OwnChange } from "./own-change.ts";
 import { OwnTools } from "./own-tools.ts";
 import { readPasted, sweepPasted } from "./pasted.ts";
 import type { PersonaFile } from "./persona.ts";
@@ -137,7 +137,8 @@ import { PROMPT_VERSION } from "./route.ts";
 import { ruleWatch } from "./rules.ts";
 import { SCRATCH, sweepScratch } from "./scratch.ts";
 import type { SetOnce } from "./set-once.ts";
-import { wayOfRun } from "./signed-in.ts";
+import { programsOfRun, wayOfRun } from "./signed-in.ts";
+import { soundsOf } from "./sounds.ts";
 import { stepsDesk } from "./steps.ts";
 import { AT_HOME, type Setup, setupOfRun } from "./story.ts";
 import { mannerOf, type Style } from "./style.ts";
@@ -158,6 +159,8 @@ export interface WorkOptions {
   readonly servers?: TaskServers;
   readonly grant: RunGrant;
   readonly model: KnownModel;
+  /** The environment of the program, which can name the voice program that hears a sound file. Absent: no run hears one. */
+  readonly env?: Readonly<Record<string, string | undefined>>;
   /** What the project says to an agent. */
   readonly setup: ProjectSetup;
   /** What the person keeps for every project. */
@@ -250,6 +253,8 @@ interface RunHelpers extends HelperDesk, Beside {
 export interface WorkResult extends RunResult {
   /** Questions that nobody has answered, so the result may be another one than with a person. */
   readonly unanswered: number;
+  /** Questions had no answer, and no file of the project is another one because of this run. */
+  readonly didNothing: boolean;
   /** Why a hook has refused the goal, or null. */
   readonly refused: string | null;
 }
@@ -497,6 +502,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     ...{ git, known: setup.instructions, note },
   });
   const reader = documents();
+  const sounds = options.env === undefined ? null : soundsOf(appHome, options.env, rows);
+  if (sounds !== null) opened.add(sounds, close);
   const formatters = await formattersIn(appHome);
   // The words of the run wait in its session, and the lines that a job of the run has with its words come to it from the same place.
   const watches = messages.watchesOf(run.run_id);
@@ -513,6 +520,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     onFiles: (paths) => folderRules.saw(paths),
     ...(formatters === null ? {} : { formatters }),
     ...(reader === undefined ? {} : { documents: reader }),
+    ...(sounds === null ? {} : { sounds: sounds.read }),
     ...(sees ? { pictures: preparePicture } : {}),
     // In a trial nobody says yes. In a plan the kernel refuses a commit as every other change.
     ...(isTrial ? {} : { commits: new GitCommits(root) }),
@@ -606,13 +614,15 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   await sweepScratch(system, appHome);
   await sweepPasted(appHome);
   // The files before and after each change of the tools are kept, so that a rewind can bring them back: unless the person switched that off.
-  const recorded: ToolHost =
+  const changed = new OwnChange(contract, git, { isTakenOver: !isNew });
+  const recorded: ToolHost = changed.around(
     options.snapshots === false
       ? tools
       : opened.add(
           withSnapshots({ host: tools, store, scratch: join(appHome, SCRATCH, run.run_id) }),
           close,
-        );
+        ),
+  );
   const cached = withReadCache({
     host: withEvidence({
       host:
@@ -639,7 +649,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     kernel,
     approver,
     ...(options.folder === undefined ? {} : { folder: options.folder.gate }),
-    hasChanged: async () => ((await readGit(git))?.changed.length ?? 1) > 0,
+    hasChanged: () => changed.has(),
     goal: await goalFor(store, system, contract, options.goal),
   });
   const context = opened.add(
@@ -805,7 +815,13 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
           },
         });
   const flagsFired = Object.fromEntries(Object.entries(fired()).filter(([, times]) => times > 0));
-  return { ...result, flagsFired, unanswered: person.unanswered };
+  const { unanswered } = person;
+  return {
+    ...result,
+    flagsFired,
+    unanswered,
+    didNothing: unanswered > 0 && !(await changed.has()),
+  };
 }
 
 /** The question about a wait goes to the person who sits here, and to no reviewer: it is their time. */
@@ -939,6 +955,7 @@ async function startServers(
     ),
     homes: join(appHome, "run", "servers"),
     wayTo: wayOfRun({ system: judges.system, appHome, grant, note }),
+    held: programsOfRun({ system: judges.system, appHome, grant }),
     send: companyFetch(appHome),
     off,
   });

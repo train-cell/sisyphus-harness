@@ -20,7 +20,8 @@ const spansOfLastRun = () => lastSpans(shop);
 it("a run with one tool call writes one parentless harness.turn per model request", async () => {
   await shop.scene([writes("β.txt", "δύο\n"), says(text("Έγραψα το β.txt."))]);
   const done = await shop.cli(["run", "Γράψε το β.txt"]);
-  expect(done.exit).toBe(0);
+  // Nobody says yes to its file, so somebody is needed (D219). The trace is there all the same.
+  expect(done.exit).toBe(3);
 
   const turns = (await spansOfLastRun()).filter((span) => span.name === "harness.turn");
   // The numbers are those of the record: the first request is turn 1, as its status event says.

@@ -119,6 +119,7 @@ export {
   type Fewer,
   fewerPictures,
   type Picture,
+  picturesOf,
   type ShownPicture,
   sentOf,
 } from "./loop/pictures.ts";

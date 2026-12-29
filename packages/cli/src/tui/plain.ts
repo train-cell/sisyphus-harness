@@ -161,13 +161,16 @@ export class Plain implements Front {
         this.#question = null;
         signal.removeEventListener("abort", isOver);
         done(yes);
+        this.#offerHeard();
       };
       const isOver = () => {
         this.#line("The question is over, it needs no answer any more.");
         end(null);
       };
       signal.addEventListener("abort", isOver, { once: true });
-      this.#question = { shown, since: Date.now(), mayBeHalf: half === null, end };
+      // A yes on its way may also be the one for the words that were heard.
+      const mayBeHalf = half === null || this.#heard !== null;
+      this.#question = { shown, since: Date.now(), mayBeHalf, end };
     });
   }
 
@@ -191,10 +194,27 @@ export class Plain implements Front {
     this.#line(`note: not sent: ${text.split("\n").map(asSigns).join("\n  ")}`);
   }
 
-  /** They cannot go into the line, so the person hears them and says whether they are sent. */
+  /**
+   * They cannot go into the line, so the person hears them and says whether they are sent. While a question waits they are not offered, because
+   * the same word would allow what it asks: it is said again, and the words come after its answer.
+   */
   takeWords(text: string): void {
     this.#heard = text;
-    this.#line(`heard: ${asSigns(text)}`);
+    const question = this.#question;
+    if (question === null) {
+      this.#offerHeard();
+      return;
+    }
+    this.#line(
+      "note: what you said is understood, and it waits until this question has its answer.",
+    );
+    question.mayBeHalf = true;
+    this.#sayQuestion(question.shown, false);
+  }
+
+  #offerHeard(): void {
+    if (this.#heard === null) return;
+    this.#line(`heard: ${asSigns(this.#heard)}`);
     this.#line("Type yes and Enter to send it. Anything else drops it.");
   }
 
@@ -255,8 +275,8 @@ export class Plain implements Front {
       return true;
     }
     const heard = this.#heard;
+    if (heard === null || this.#question !== null) return false;
     this.#heard = null;
-    if (heard === null) return false;
     if (YES.test(said)) void desk.submit(heard);
     else if (said === "" || NO.test(said)) this.#line("It is dropped.");
     else return false;

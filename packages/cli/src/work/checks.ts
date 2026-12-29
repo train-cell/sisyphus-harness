@@ -5,6 +5,7 @@
 import { access, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { BRAND } from "@harness/protocol";
+import { kindOf } from "@harness/router";
 import type { AcceptanceCheck, CheckAnswer, CheckRunner, TaskContract } from "@harness/runtime";
 import type { Approver, CommandEnd, KernelAccess } from "@harness/tools";
 import { fileCheck, type GoalChecks } from "../review/goal.ts";
@@ -159,6 +160,27 @@ export function checksFor(
     },
   ];
 }
+
+/** The kinds of tasks that are there to change files. */
+const CHANGES: ReadonlySet<ReturnType<typeof kindOf>> = new Set([
+  ...(["small_edit", "bug_fix", "feature", "refactor", "bulk"] as const),
+]);
+
+/** Whether the words of the person ask for a change. What says nothing about it does. */
+export const wantsChange = (goal: string): boolean => CHANGES.has(kindOf(goal, true));
+
+/**
+ * The checks for this goal. Whoever only asks something hears no "failed" because the tests of the project were red before: they have to pass when
+ * the run is there to change something, or when it has changed something all the same (D219). The checks that the person has named always count.
+ */
+export const forGoal = (
+  checks: readonly AcceptanceCheck[],
+  mode: Mode,
+  goal: string,
+): AcceptanceCheck[] =>
+  checks.map((check) =>
+    check.check_id === TESTS ? { ...check, required: mode !== "ask" && wantsChange(goal) } : check,
+  );
 
 /** Where nobody has looked at what the person has said, the tests of the folder have no yes. */
 const noWord =
