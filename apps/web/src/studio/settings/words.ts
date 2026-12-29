@@ -335,7 +335,7 @@ export const useSettingsWords = wordsOf(
           home_network: {
             title: "Your phone, over the home network",
             sends:
-              "The pages for phones, encrypted, to a phone that you have paired. A phone can look, answer a question and stop a run.",
+              "The pages for phones, encrypted, to a phone that you have paired. It can look. Once you allow it to act for you, it can also answer questions, send messages and pictures, speak, and switch away mode.",
             off: "Start this page without --home-lan.",
           },
           studio_page: {
@@ -1495,7 +1495,7 @@ export const useSettingsWords = wordsOf(
           home_network: {
             title: "Το τηλέφωνό σου, από το δίκτυο του σπιτιού",
             sends:
-              "Τις σελίδες για τηλέφωνα, κρυπτογραφημένες, σε τηλέφωνο που έχεις συνδέσει εσύ. Από το τηλέφωνο βλέπεις, απαντάς σε μια ερώτηση και σταματάς μια εκτέλεση.",
+              "Τις σελίδες για τηλέφωνα, κρυπτογραφημένες, σε τηλέφωνο που έχεις συνδέσει εσύ. Από εκεί βλέπεις. Αν του επιτρέψεις να απαντά για σένα, από εκεί απαντάς και σε ερωτήσεις, στέλνεις μηνύματα και εικόνες, μιλάς, και ανοίγεις ή κλείνεις τη λειτουργία απουσίας.",
             off: "Ξεκίνα αυτή τη σελίδα χωρίς το --home-lan.",
           },
           studio_page: {
