@@ -44,6 +44,21 @@ describe("what finished tasks have cost", () => {
     expect(costReport([row({ usd: 0 })], 0).all.usdPerVerified).toBe(0);
   });
 
+  it("has no price for work of a model on this computer, and does not call it free", () => {
+    const local = row({ usd: 0, isUnpriced: true });
+    const { groups, all, allInUsdPerVerified } = costReport(
+      [local, row({ taskClass: "feature" })],
+      0,
+    );
+    expect([all.unpriced, all.usd]).toEqual([1, { sum: 0.1, unknown: 0 }]);
+    expect(groups.map(({ unpriced, usdPerVerified }) => [unpriced, usdPerVerified])).toEqual([
+      [1, null],
+      [0, 0.1],
+    ]);
+    // A part without a price makes no cheaper average.
+    expect([all.usdPerVerified, allInUsdPerVerified]).toEqual([null, null]);
+  });
+
   it("is empty for no tasks", () => {
     const { groups, all } = costReport([], 0);
     expect([groups, all.tries, all.cacheShare]).toEqual([[], 0, null]);

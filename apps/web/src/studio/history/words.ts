@@ -344,6 +344,10 @@ export const useAnalyticsWords = wordsOf(
     shared: "Work that belongs to no single task",
     none: "none",
     noPrice: "price not known",
+    unpriced: "no price",
+    withoutPrice: (tries: string) => `${tries} without a price`,
+    unpricedMeans:
+      "No price: a model on this computer did it. It takes power and time, and nobody bills that.",
     cache: (share: string) => `${share} of what was read came from the cache of the provider.`,
     noCache: "How much came from the cache of the provider is not known.",
     atMost: (tokens: string) =>
@@ -392,6 +396,10 @@ export const useAnalyticsWords = wordsOf(
     shared: "Δουλειά που δεν ανήκει σε καμία εργασία",
     none: "καμία",
     noPrice: "άγνωστη τιμή",
+    unpriced: "χωρίς τιμή",
+    withoutPrice: (tries: string) => `${tries} χωρίς τιμή`,
+    unpricedMeans:
+      "Χωρίς τιμή: τη δουλειά την έκανε μοντέλο αυτού του υπολογιστή. Παίρνει ρεύμα και χρόνο, και κανείς δεν τα χρεώνει.",
     cache: (share: string) => `Το ${share} όσων διαβάστηκαν ήρθε από την κρυφή μνήμη του παρόχου.`,
     noCache: "Δεν είναι γνωστό πόσα ήρθαν από την κρυφή μνήμη του παρόχου.",
     atMost: (tokens: string) =>

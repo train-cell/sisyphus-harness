@@ -33,6 +33,7 @@ interface Costs {
       readonly tries: number;
       readonly verified: number;
       readonly usd: Counted;
+      readonly unpriced: number;
       readonly inputFresh: Counted;
       readonly usdPerVerified: number | null;
     };
@@ -50,18 +51,22 @@ describe("costs", () => {
     expect([none.exit, none.out]).toEqual([0, "No task has begun in this month.\n"]);
   });
 
-  it("count every try and divide by the finished ones, and local work costs no money", async () => {
+  it("count every try and divide by the finished ones, and local work has no price and is never called free", async () => {
     await shop.scene([writes("β.txt", "δύο\n"), says(text("Έγινε.")), says(text("Τίποτα."))]);
     const check = ["-m", "accept-edits", "--check", "test -f β.txt"];
     expect((await shop.cli(["run", "Γράψε το β.txt", ...check])).exit).toBe(0);
     expect((await shop.cli(["run", "Τι κάνει το a.txt;"])).exit).toBe(0);
     const { report, shared, adds } = await costs();
     expect([report.all.tries, report.all.verified]).toEqual([2, 1]);
-    expect(report.all.usd).toEqual({ sum: 0, unknown: 0 });
+    expect([report.all.usd, report.all.unpriced]).toEqual([{ sum: 0, unknown: 0 }, 2]);
+    expect(report.all.usdPerVerified).toBeNull();
     expect(report.groups).toHaveLength(2);
     expect(shared).toEqual({ tokens: 0, usd: 0 });
     expect(adds.map(({ source }) => source)).toEqual(["core", "code_intel", "project words"]);
     const shown = await shop.cli(["costs"]);
+    expect(shown.out).toContain("no price");
+    expect(shown.out).toContain("a model on this computer did it. It takes power and time");
+    expect(shown.out).not.toContain("$0");
     // This model does not say what it has read, and that is not taken for nothing.
     expect(report.all.inputFresh).toEqual({ sum: 0, unknown: 2 });
     expect(shown.out).toContain("How much came from the cache of the provider is not known.");
