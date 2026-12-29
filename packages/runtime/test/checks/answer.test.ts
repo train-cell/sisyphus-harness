@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { checkAnswer, correctionFor } from "../../src/checks/answer.ts";
 import type { ToolShape } from "../../src/checks/arguments.ts";
 import { REFUSALS } from "../../src/checks/codes.ts";
+import { NOT_SIGNED } from "../../src/providers/habits.ts";
 import type { WireCall, WireReport } from "../../src/providers/types.ts";
 
 const edit: ToolShape = {
@@ -77,6 +78,60 @@ describe("an answer that may run", () => {
   it("may have arguments that look like one of our own defects", () => {
     const args = '{"code":"ERR_JSON_SYNTAX","detail":"from a log"}';
     expect(codeOf([callOf({ name: "report", args })])).toBeNull();
+  });
+});
+
+describe("a call under the name of a tool that another one calls", () => {
+  // stands in: `tool_search` of packages/tools, because the runtime does not know the tools.
+  const search: ToolShape = {
+    name: "search",
+    description: "finds and calls others",
+    parameters: {
+      type: "object",
+      properties: { call: { type: "string" }, arguments: { type: "object" } },
+      required: ["call"],
+      additionalProperties: false,
+    },
+    takes: (name, values) => (name === "weather" ? { call: name, arguments: values } : null),
+  };
+  const both = new Map([edit, search].map((tool) => [tool.name, tool]));
+  const callsOf = (...calls: WireCall[]) => checkAnswer(wireOf(calls), both, true).calls;
+  const weather = callOf({ name: "weather", args: '{"place":"Αθήνα"}' });
+
+  it("is a call of the tool that calls it, with the same arguments and the same ID", () => {
+    expect(callsOf(weather)).toEqual([
+      {
+        id: "c1",
+        name: "search",
+        raw: weather.args,
+        values: { call: "weather", arguments: { place: "Αθήνα" } },
+        defect: null,
+      },
+    ]);
+  });
+
+  it("is refused for what the model has written, and not for the other form of it", () => {
+    const [cut, unknown] = callsOf(
+      { ...weather, args: '{"place":' },
+      callOf({ id: "c2", name: "wether" }),
+    );
+    expect([cut?.name, cut?.defect?.code]).toEqual(["weather", "ERR_JSON_SYNTAX"]);
+    expect([unknown?.name, unknown?.defect?.code]).toEqual(["wether", "ERR_TOOL_UNKNOWN"]);
+  });
+
+  it("leaves the call of a tool that the model has as it is, also when both have the name", () => {
+    const own: ToolShape = { ...search, name: "weather", parameters: { type: "object" } };
+    const all = new Map([search, own].map((tool) => [tool.name, tool]));
+    const [mine] = checkAnswer(wireOf([weather]), all, true).calls;
+    expect([mine?.name, mine?.values]).toEqual(["weather", { place: "Αθήνα" }]);
+  });
+
+  it("does not go back with a signature that was made for the other form", () => {
+    const [signed, plain] = callsOf(
+      { ...weather, signature: "made-for-weather" },
+      callOf({ id: "c2", signature: "made-for-edit" }),
+    );
+    expect([signed?.signature, plain?.signature]).toEqual([NOT_SIGNED, "made-for-edit"]);
   });
 });
 
