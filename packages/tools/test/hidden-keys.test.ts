@@ -80,6 +80,17 @@ describe("a key that a reader was not shown", () => {
     expect([edited.ok, edited.text.includes(REMARK)], edited.text).toEqual([true, true]);
   });
 
+  it("is not in the record of a call that a script makes", async () => {
+    const { call, events } = await withKey();
+    const script = `await tools.write({ path: "${KEY}.txt", text: "1\\n" }); return 1`;
+    const done = await call("code", { script });
+    expect(done.ok, done.text).toBe(true);
+    const summaries = (await events("inside_call")).map(({ summary }) => String(summary));
+    expect(summaries).toHaveLength(1);
+    expect(summaries[0]).toContain("***.txt");
+    expect(summaries[0]).not.toContain(KEY);
+  });
+
   it("holds no other edit up, also in a file that has stars of its own", async () => {
     const own = `/*** settings ***/\nDB=***\n${FILE}`;
     const { call, root } = await withKey(own);

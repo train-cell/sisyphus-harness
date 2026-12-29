@@ -4,7 +4,7 @@
  */
 import { performance } from "node:perf_hooks";
 import type { EffectIntent } from "@harness/protocol";
-import type { RunStore, Values } from "@harness/runtime";
+import { type RunStore, type Values, withoutKeys } from "@harness/runtime";
 import { codeOf, ToolError } from "../errors.ts";
 import { oneLine } from "../text.ts";
 import type { InsideOptions, Outcome, Tool } from "../tool.ts";
@@ -167,7 +167,7 @@ export class InsideCalls {
         inside: number,
         tool: tool.name,
         tool_class: tool.toolClass,
-        summary: oneLine(prepared.action.summary, MAX_SUMMARY),
+        summary: oneLine(await withoutKeys(record, prepared.action.summary), MAX_SUMMARY),
       },
       effects: effects.length === 0 ? [unnamed] : effects,
     });
