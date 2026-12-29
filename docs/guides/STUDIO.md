@@ -130,6 +130,8 @@ the reason stands above: the computer, or the money of the month. It asks every 
   they are there. What is not shown is said: more than 2,000 lines
   ([source](../../crates/harness-kernel/src/changed_lines.rs)), a file that may hold keys, a covered key. When the file is another one by the time of your yes, nothing is
   written over it and the agent asks anew. A task that you began here needs no terminal for it.
+- Answer similar questions together. When the agent wants several like commands, or several files of one folder, in one answer, they are one card that shows each of them whole, and
+  one button allows exactly these, once each. A no is for all of them. The run goes on when each has an answer ([CLI.md](CLI.md)).
 - Allow all commands like one, from now on. Where the command has a kind that one line can say, a third button shows the rule that would be written into
   `config/rules.toml`, and only a second yes writes it ([CLI.md](CLI.md), "Always for commands like this"). A phone has no such button.
 - Say yes or no to what the folder of the project starts by itself: its tests and its servers. The list is the one of `folders allow` ([CLI.md](CLI.md)). It stands in the form of a

@@ -54,7 +54,7 @@ Each command has an English and a Greek name, and both work, with or without acc
 |---|---|---|
 | `/help` | `/βοήθεια` | this list |
 | `/status` | `/κατάσταση` | the computer: connections, memory, disk and waiting questions |
-| `/models` | `/μοντέλα` | the model profiles that are set up, and how fast each model was at its last call in the last 24 hours. A model that nobody called in that time is not in that line, and an answer in one piece has no speed |
+| `/models` | `/μοντέλα` | the model profiles that are set up, and how fast each one was at its last call |
 | `/away on\|off` | `/λείπω ναι\|όχι` | keeps the computer awake for ten hours while you are away, or ends that |
 | `/screenshot` | `/οθόνη` | a picture of this program's own page, when you have allowed it at the computer |
 | `/subscribe <number> <days>` | `/εγγραφή <αριθμός> <μέρες>` | alerts go to a number that the owner has allowed, for some days |
@@ -63,6 +63,8 @@ Each command has an English and a Greek name, and both work, with or without acc
 | `/recall <words>` | `/βρες <λέξεις>` | what the memory of the project has on these words |
 | `/remember <text>` | `/κράτησε <κείμενο>` | a note for the memory of the project, found after your yes |
 | `/voice auto\|text\|audio` | `/φωνή auto\|text\|audio` | how answers come: always text, always sound, or sound only for a voice note (auto) |
+
+The speeds of `/models` are those of the last 24 hours ([source](../../packages/gateways/src/whatsapp/words.ts)). A model that nobody called in that time is not in that line, and an answer in one piece has no speed.
 
 ## What the kernel decides
 

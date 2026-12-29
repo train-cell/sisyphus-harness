@@ -22,6 +22,8 @@ describe("words that no hook can read", () => {
   const words = (security: boolean) =>
     hooked([{ hook_id: "words", event: "UserPromptSubmit", security, act: allow() }], {
       turns: [read, END],
+      // Words that the model cannot take are not sent at all, and here only the hook is too small for them.
+      contextWindow: 4_000_000,
       deps: {
         steering: (
           (left) => async () =>

@@ -222,7 +222,7 @@ export const WORDS = {
     help_title: "Commands. Each one has an English and a Greek name, and both work:",
     help_help: "this list",
     help_status: "the computer: connections, memory, disk and waiting questions",
-    help_models: "the model profiles that are set up",
+    help_models: "the model profiles that are set up, and how fast each one was at its last call",
     help_away: "keeps the computer awake for ten hours while you are away, or ends that",
     help_screenshot:
       "a picture of this program's own page, when you have allowed it at the computer",
@@ -459,7 +459,8 @@ export const WORDS = {
     help_title: "Εντολές. Κάθε μία έχει αγγλικό και ελληνικό όνομα, και δουλεύουν και τα δύο:",
     help_help: "αυτή η λίστα",
     help_status: "ο υπολογιστής: συνδέσεις, μνήμη, δίσκος και εκκρεμείς ερωτήσεις",
-    help_models: "τα μοντέλα που έχουν ρυθμιστεί",
+    help_models:
+      "τα μοντέλα που έχουν ρυθμιστεί, και πόσο γρήγορο ήταν το καθένα στην τελευταία κλήση του",
     help_away: "κρατά τον υπολογιστή ξύπνιο για δέκα ώρες όσο λείπεις, ή το σταματά",
     help_screenshot: "εικόνα της σελίδας του προγράμματος, αν την επέτρεψες στον υπολογιστή",
     help_subscribe:

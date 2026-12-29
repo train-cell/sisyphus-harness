@@ -215,8 +215,8 @@ automatic scan reads everything first, and there is no folder when it finds a pe
 
 **A newer state of the clone.** Copy the folder `.sisyphus` first, while no task works. Then bring the clone up to date with git, and give the two lines of
 [chapter 1](#1-install-the-base) again. When the data gets a new form, the kernel first copies its database into `state/backups` of that folder. A program that is
-older than the data refuses to open it, and changes nothing ([source](../../crates/harness-ledger/src/migrate.rs)). To go back, take the older clone and the
-copy of the folder. Nobody has tried this with the data of a real person yet.
+older than the data refuses to open it, changes nothing, and says so: use the newer one again, or go back to the copy in `state/backups`
+([source](../../crates/harness-ledger/src/migrate.rs)). To go back with everything, take the older clone and the copy of the folder. Nobody has tried this with the data of a real person yet.
 
 **Taking it away.** A release has an uninstaller, and it keeps your data ([INSTALL](INSTALL.md)). For a clone, or to remove the data too, these steps are
 yours, in this order:
