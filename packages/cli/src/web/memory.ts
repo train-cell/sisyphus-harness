@@ -15,6 +15,7 @@ import type {
   SiteMemoryNote,
   SiteMemoryProblem,
   SiteRemembered,
+  SiteSkill,
   SiteSkills,
 } from "@harness/bff";
 import { MemoryProgram, RuntimeError } from "@harness/runtime";
@@ -59,13 +60,18 @@ export async function asked<T>(
   }
 }
 
+/** The program knows the skills. How often tasks got one, only the kernel knows. */
+type ListedSkills = Omit<SiteSkills, "counts_use" | "skills"> & {
+  readonly skills: readonly Omit<SiteSkill, "uses" | "last_used_utc">[];
+};
+
 /** The skills as the program lists them. Another shape is refused with its reason, and never shown. */
-export function skillsIn(value: unknown): SiteSkills {
+export function skillsIn(value: unknown): ListedSkills {
   if (isSkills(value)) return value;
   throw new RuntimeError("ERR_MEMORY_PROGRAM", "the memory answered skills in another form");
 }
 
-const isSkills = (value: unknown): value is SiteSkills =>
+const isSkills = (value: unknown): value is ListedSkills =>
   typeof value === "object" &&
   value !== null &&
   "listing" in value &&

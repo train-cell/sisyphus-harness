@@ -199,13 +199,11 @@ undecided today, because the checks of host code are not built.
 
 ## Built, but no command uses it yet
 
-These have code and tests, and a person cannot reach them through `sisyphus`:
+One part has code and tests, and a person cannot reach it through `sisyphus`: the teaching of a small model by a strong one, a program of its
+own ([DISTILLATION.md](docs/guides/DISTILLATION.md)).
 
-- learning from a recorded screen ([runtime/src/record](packages/runtime/src/record));
-- the teaching of a small model by a strong one, a program of its own ([DISTILLATION.md](docs/guides/DISTILLATION.md));
-
-WhatsApp ([WHATSAPP.md](docs/guides/WHATSAPP.md)), Docker, a distant computer and a foreign editor have commands and tests, and nobody has tried them with
-the real thing yet.
+WhatsApp ([WHATSAPP.md](docs/guides/WHATSAPP.md)), Docker, a distant computer, a foreign editor and the recording of the screen
+([`learn show`](docs/guides/CLI.md#show-it-once)) have commands and tests, and nobody has tried them with the real thing yet.
 
 Features that change how a run works are flags, and all of them are off by default (`sisyphus flags`).
 

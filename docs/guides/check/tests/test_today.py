@@ -209,7 +209,7 @@ PARTS = {
         },
     ),
     "a command that learns from a recorded screen": Part(
-        lambda: has_command(r"(?:record|learn (?:from|record))\b"),
+        lambda: has_command(r"(?:record|learn (?:from|record|show))\b"),
         {MAP: "learning from a recorded screen"},
     ),
     "a command that teaches a small model": Part(
@@ -305,6 +305,99 @@ def test_the_desktop_app_and_the_browser_are_named_as_there() -> None:
     assert (ROOT / "packages" / "browser" / "src" / "door.ts").is_file()
     for path in PLACES:
         assert re.search(r"desktop|εφαρμογή για|browser", missing_in(path)) is None, path
+
+
+def finished_cards() -> set[str]:
+    traces = sorted((ROOT / "docs" / "trace").glob("M[0-9].[0-9].md"))
+    return {one.stem for one in traces if "\nStatus: done\n" in one.read_text("utf-8")}
+
+
+# Where a person meets each card of the plan: a command, an address of the page, or a guide with
+# words that only this part has. PARTS above asks for what is missing, so a part that came and that
+# nobody put there was never asked for. Whoever marks a card done finds this test red until it has a
+# place here, and the place is asked for in the program.
+MEETS: dict[str, str | tuple[str, str]] = {
+    "M0.1": ("CONTRIBUTE.md", "scripts/setup.sh"),
+    "M0.2": ("../../ARCHITECTURE.md", "scripts/codegen.py"),
+    "M0.3": ("TESTKIT.md", "replay"),
+    "M0.4": ("ARENA.md", "receipt"),
+    "M0.5": ("TASKS.md", "grader"),
+    "M0.6": ("ARENA.md", "baseline"),
+    "M1.1": "restore",
+    "M1.2": "rules check",
+    "M1.3": "run",
+    "M1.4": "context",
+    "M1.5": "servers add",
+    "M1.6": ("CLI.md", "code_impact"),
+    "M1.7": "hooks approve",
+    "M1.8": "rewind",
+    "M1.9": "tui",
+    "M2.1": "bench model",
+    "M2.2": "costs",
+    "M2.3": ("CLI.md", "orchestration.parallel"),
+    "M2.4": "goal",
+    "M2.5": ("CLI.md", "context.background"),
+    "M2.6": "external on",
+    "M2.7": "web",
+    "M2.8": "eval experiment",
+    "M3.1": "memory",
+    "M3.2": "sessions find",
+    "M3.3": "learn",
+    "M3.4": "skills",
+    "M3.5": "learn show",
+    "M3.6": ("DISTILLATION.md", "harness_memory.distill"),
+    "M4.1": ("EVOLVE.md", "observe"),
+    "M4.2": "evolve show",
+    "M4.3": ("PROMOTION.md", "critic"),
+    "M4.4": "undo",
+    "M4.5": ("EVOLVE.md", "harness_evolve flags"),
+    "M4.6": "/learn/ideas",
+    "M4.7": "evolve costs",
+    "M4.8": "eval pilot",
+    "M5.1": "plugin add",
+    "M5.2": "grow",
+    "M5.3": ("CORE-CHANGES.md", "judge"),
+    "M5.4": "plugins review",
+    "M5.5": "overlay update",
+    "M5.6": ("CLI.md", "tokenizer.calibrated"),
+    "M6.1": "cron add",
+    "M6.2": "gateway hook",
+    "M6.3": ("VOICE.md", "ffmpeg"),
+    "M6.4": "gateway whatsapp",
+    "M6.5": "away on",
+    "M7.1": ("API.md", "/api/v1/runs"),
+    "M7.2": "/work/split",
+    "M7.3": "/history/trace",
+    "M7.4": "/learn/gaps",
+    "M7.5": "/settings/jobs",
+    "M7.6": ("MOBILE.md", "`/m/`"),
+    "M7.7": "app",
+    "M8.1": ("INSTALL.md", "uninstall"),
+    "M8.2": "places add",
+    "M8.3": "demo",
+    "M8.4": "report",
+    "M8.5": ("WINDOWS.md", "Windows"),
+    "M8.6": "plugin get",
+}
+
+
+def test_every_card_that_is_done_has_a_place_where_a_person_meets_it() -> None:
+    done = finished_cards()
+    assert len(done) > 40
+    assert done - MEETS.keys() == set()
+    assert {name for name in MEETS if f"**{name} " not in text("docs/PLAN.md")} == set()
+
+
+@pytest.mark.parametrize("card", MEETS)
+def test_the_place_of_a_card_is_there(card: str) -> None:
+    place = MEETS[card]
+    if isinstance(place, tuple):
+        guide, words = place
+        assert words in text(f"docs/guides/{guide}"), (guide, words)
+    elif place.startswith("/"):
+        assert place in page_paths(), place
+    else:
+        assert place in commands(), place
 
 
 # Sentences that were true once. Each one was in a guide on the day when the program had it already.
