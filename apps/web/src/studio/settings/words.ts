@@ -374,7 +374,7 @@ export const useSettingsWords = wordsOf(
             name: "Another model when the first one does not answer: only the ones you have listed for it",
             state: "built",
           },
-          { name: "Messages through a messenger", state: "notBuilt" },
+          { name: "Messages through a messenger (WhatsApp)", state: "built" },
           { name: "Work in the background: the switches of evolution and growth", state: "built" },
           { name: "Automatic promotion", state: "built" },
           { name: "Uploads to a public registry", state: "notBuilt" },
@@ -1504,7 +1504,7 @@ export const useSettingsWords = wordsOf(
             name: "Άλλο μοντέλο όταν το πρώτο δεν απαντά: μόνο όσα έχεις βάλει εσύ στη λίστα γι' αυτό",
             state: "built",
           },
-          { name: "Μηνύματα μέσα από εφαρμογή μηνυμάτων", state: "notBuilt" },
+          { name: "Μηνύματα μέσα από εφαρμογή μηνυμάτων (WhatsApp)", state: "built" },
           {
             name: "Δουλειά στο παρασκήνιο: οι διακόπτες της εξέλιξης και της ανάπτυξης",
             state: "built",

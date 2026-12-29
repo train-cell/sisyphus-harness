@@ -231,8 +231,8 @@ None yet. These rows wait, and nothing above stands in for them.
 
 | Comparison | State | What it needs |
 | --- | --- | --- |
-| This harness with a model of a provider | pending | the product (M1 and M2), an API key of the owner and a budget that the owner allows |
-| This harness with a local model | pending | the product (M1 and M2) and a model server on this computer |
+| This harness with a model of a provider | pending | an API key of the owner and a budget that the owner allows |
+| This harness with a local model | pending | a model server on this computer that is free for some hours |
 | Codex, Claude Code, Pi, Hermes and Antigravity as reference arms | pending | the program itself, terms that permit this use (`permitted_route`), and `--allow-live` from the owner for each of them |
 
 ## Repeat it

@@ -9,11 +9,6 @@ export const useLearnWords = wordsOf(
   {
     /** The head that the pages share (`head.tsx`). */
     ways: "Pages about learning",
-    notBuilt: {
-      title: "This page is not built yet",
-      nowhere: "Nothing in the terminal shows this today either.",
-      inTerminal: "Until then the terminal shows it:",
-    },
 
     /** A change in one line (`change-line.tsx`). */
     line: {
@@ -637,11 +632,6 @@ export const useLearnWords = wordsOf(
   },
   {
     ways: "Σελίδες για τη μάθηση",
-    notBuilt: {
-      title: "Αυτή η σελίδα δεν έχει φτιαχτεί ακόμη",
-      nowhere: "Σήμερα δεν το δείχνει ούτε το τερματικό.",
-      inTerminal: "Μέχρι τότε το δείχνει το τερματικό:",
-    },
 
     line: {
       size: (files, added, removed) =>

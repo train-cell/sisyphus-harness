@@ -319,12 +319,16 @@ OLD = {
     rf"`?{BRAND['command']} flags`? does not\s+know them": "flags",
     r"No review\s+begins by itself yet": "daemon start",
     r"no command calls (?:it|the service's list)\b": "cron",
+    r"no change of Ring 2B or Ring 1 can pass": "plugin add",
+    r"What the program itself cannot do yet": "web",
+    r"the product \(M1 and M2\)": "run",
 }
 
 
 def test_no_guide_has_a_sentence_that_was_true_once() -> None:
     old = []
-    for path in [README, README_EL, MAP, "CHANGELOG.md", "docs/NETWORK.md", *guides()]:
+    pages = [README, README_EL, MAP, "CHANGELOG.md", "docs/NETWORK.md", "docs/BENCHMARKS.md"]
+    for path in [*pages, *guides()]:
         for sentence, command in OLD.items():
             assert command in commands(), command
             old += [f"{path}: {found[0]}" for found in re.finditer(sentence, text(path))]
