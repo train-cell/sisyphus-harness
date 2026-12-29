@@ -134,7 +134,9 @@ describe("a command of the person in the terminal", () => {
       shop.inProject("lost.pl"),
       "print STDERR qq(npm error getaddrinfo ENOTFOUND registry.npmjs.org\\n);\nexit 1;\n",
     );
-    new OwnerRules(shop.at.home).command("allow", ["perl", "lost.pl"]);
+    new OwnerRules(shop.at.home)
+      .command("allow", ["perl", "say.pl"])
+      .command("allow", ["perl", "lost.pl"]);
     await at.desk.submit("! perl lost.pl");
     expect(at.lines.at(-2)).toMatch(
       /^output: \[exit 1, \d+\.\d s\]\nnpm error getaddrinfo ENOTFOUND/,
