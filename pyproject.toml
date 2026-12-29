@@ -32,7 +32,8 @@ required-version = ">=0.13"
 [tool.pytest.ini_options]
 testpaths = ["python/tests", "scripts/tests", "docs/guides/check/tests"]
 pythonpath = ["python", "scripts", "docs/guides/check"]
-addopts = "-q --strict-markers --strict-config -p no:cacheprovider"
+# `-rs` names each test that did not run with its reason.
+addopts = "-q -rs --strict-markers --strict-config -p no:cacheprovider"
 xfail_strict = true
 
 [tool.ruff]
