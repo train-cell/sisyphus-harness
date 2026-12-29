@@ -58,7 +58,7 @@ function newStars(now: string, next: string): readonly string[] {
 }
 
 /** Three stars where a value stands: no comment, no line of Markdown and no word in bold letters. */
-const AS_VALUE = /(?<=[\s=:"'`])\*{3}(?![\p{L}\p{N}*/])/u;
+const AS_VALUE = /(?<=[\s=:"'`>])\*{3}(?![\p{L}\p{N}*/])/u;
 /** Whether new stars can be all that their writer was shown of a key. Nobody can say it for certain without the text from which they came. */
 export const mayStandForKey = (now: string, next: string): boolean =>
   newStars(now, next).some((line) => line.trim() !== STARS && AS_VALUE.test(line));

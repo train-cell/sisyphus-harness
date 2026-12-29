@@ -72,6 +72,8 @@ describe("a key that a reader was not shown", () => {
     const moved = await call("write", { path: "moved.txt", text: "DB=***\nPORT=1\n" });
     expect([moved.ok, read(root, "moved.txt")]).toEqual([true, "DB=***\nPORT=1\n"]);
     expect(moved.text).toContain(REMARK);
+    const markup = { path: "moved.xml", text: "<password>***</password>\n" };
+    expect((await call("write", markup)).text).toContain(REMARK);
     const own = "/*** settings ***/\n***\n  ***\nso ***very*** big\n";
     const plain = await call("write", { path: "own.md", text: own });
     expect([plain.ok, plain.text.includes(REMARK)], plain.text).toEqual([true, false]);
