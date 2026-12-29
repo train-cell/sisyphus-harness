@@ -42,7 +42,7 @@ As long as the file is wrong every command is refused, so \`rules check FILE\` l
     const { output, look, kernel } = invocation;
     const file = await ownFile(kernel.appHome);
     const said = await askedOf(invocation, file, []);
-    // Of a file that nobody can read the problem says enough.
+    // intentionally ignored: of a file that nobody can read the problem above says enough
     const lines = file === null ? "" : await readFile(file, "utf8").catch(() => "");
     const own = rulesIn(lines);
     output.result(

@@ -2,21 +2,24 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { stopKernelAt } from "../../../protocol/test/client/support/real-kernel.ts";
-import type { RunStore } from "../../src/kernel/run-store.ts";
+import { KernelRunStore } from "../../src/kernel/kernel-store.ts";
 import { answerWithoutKeys, KeylessText, withoutKeys } from "../../src/loop/keyless.ts";
-import { type KernelHome, kernelHome } from "../support/kernel-run.ts";
+import { type KernelHome, kernelHome, submit } from "../support/kernel-run.ts";
 
 const KEY = ["demoZq81", "Lm3Rt5Yv".repeat(3)].join("");
 const STARS = /\*+/gu;
 let at: KernelHome;
-let keeper: Pick<RunStore, "withoutKeys">;
+/** The store of a run, as the loop has it. */
+let keeper: KernelRunStore;
 
 beforeAll(async () => {
   at = await kernelHome();
   await at.owner.call("trust.secret_set", { name: "demo-key", value: KEY });
-  keeper = { withoutKeys: (asked) => at.system.call("trust.redact_many", asked) };
+  const { grant } = await submit(at.system, "run-keyless");
+  keeper = await KernelRunStore.connect({ appHome: at.home, grant });
 });
 afterAll(async () => {
+  await keeper.close();
   at.system.close();
   at.owner.close();
   await stopKernelAt(at.home);
