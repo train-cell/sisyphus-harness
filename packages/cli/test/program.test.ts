@@ -64,6 +64,21 @@ describe("the program", () => {
     expect([said.out, said.err]).toEqual(["", expect.stringContaining("watch needs RUN")]);
   });
 
+  it.each(["SIGINT", "SIGTERM"] as const)(
+    "ends at %s while it waits for a pipe that nobody closes, and has changed nothing",
+    async (signal) => {
+      const { child, said, ended } = start(["key", "set", "far.key"]);
+      child.stdin.write("half of a k");
+      // The reading has begun when the program has taken the piece out of the pipe. It is asked again until it hears.
+      const again = setInterval(() => child.kill(signal), 1_000);
+      const { code } = await ended.finally(() => clearInterval(again));
+      expect([code, said.out]).toEqual([130, ""]);
+      expect(said.err).toContain("nothing has changed");
+      const { is_set } = await at.owner.call("trust.secret_status", { name: "far.key" });
+      expect(is_set).toBe(false);
+    },
+  );
+
   it("leaves a run alone at Ctrl-C, and says how to come back", async () => {
     await submit(at.system, "run-signal");
     const { child, said, ended } = start(["watch", "run-signal", "--jsonl"]);

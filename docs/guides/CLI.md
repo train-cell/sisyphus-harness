@@ -33,7 +33,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | Command | What it does |
 |---|---|
 | `tui` | the interface in this terminal. `sisyphus` without a command opens it too |
-| `run GOAL...` | does a task. With `-` the goal comes from standard input |
+| `run GOAL...` | does a task. With `-` the goal comes from standard input. With `-` behind your words what comes through the pipe goes along with them, as a text of somebody else and no order. Without the dash the pipe is not read, and one line says so |
 | `watch RUN` | follows a run live, or reads again what it did. Ctrl-C leaves the run alone |
 | `watch-files` | begins a task when you save a comment that ends in `AI!` in your own editor. Ctrl-C ends it |
 | `web [RUN]` | the page in the browser: follow, review and approve a run, on this computer only |
