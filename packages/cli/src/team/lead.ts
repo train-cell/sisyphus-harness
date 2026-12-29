@@ -32,6 +32,7 @@ import { changedIn } from "../work/changed.ts";
 import { CommandChecks } from "../work/checks.ts";
 import { flagsFor } from "../work/flags.ts";
 import { OwnChange, undoneBy } from "../work/own-change.ts";
+import { rulesMustCount } from "../work/own-rules.ts";
 import type { KnownModel } from "../work/provider.ts";
 import { type Setup, setupOfRun } from "../work/story.ts";
 import { Triage } from "../work/triage.ts";
@@ -77,6 +78,8 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   const { contract } = run;
   const close = (thing: { close(): unknown }) => thing.close();
   const system = opened.add(await KernelClient.connect({ appHome, as: "system" }), close);
+  // Before anybody gets a copy and a run for a part.
+  await rulesMustCount(system, { appHome, run_id: run.run_id, language: asking.look.language });
   const shelf = await shelfFor({
     ...{ system, appHome, folder: parts, allOff, runId: run.run_id, note },
   });

@@ -64,6 +64,19 @@ describe("a file of rules that the kernel does not take", () => {
     expect(inOne(away.err)).toContain("The run is cancelled");
   });
 
+  it("is said once before several agents share a task, and none of them begins", async () => {
+    const model = await shop.scene([says(text("Έγινε.")), says(text("Έγινε."))]);
+    expect((await shop.cli(["flags", "set", "orchestration.parallel", "on"])).exit).toBe(0);
+    breakIt();
+    const parts = ["--part", "one: ένα", "--part", "two: δύο"];
+    const refused = await shop.cli(["run", "Δύο φάκελοι", "-m", "accept-edits", ...parts]);
+    expect(refused.exit, refused.screen).toBe(2);
+    expect(inOne(refused.err)).toContain("your own file of rules is wrong");
+    expect(model.player.requests).toEqual([]);
+    const { runs } = await shop.at.system.call("run.list", { limit: 50 });
+    expect(runs.filter(({ parent_run_id }) => parent_run_id !== null)).toEqual([]);
+  });
+
   it("is said in the terminal too, and nothing is answered", async () => {
     const model = await shop.scene([says(text("Έγινε."))]);
     const at = new Opened(shop, {});
