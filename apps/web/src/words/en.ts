@@ -316,6 +316,11 @@ export const en = {
     waits:
       "The limit of the provider is reached. The run waits, and goes on by itself at this time:",
     queues: "Another task asks this model now, so this one waits for its turn.",
+    holds_back:
+      "Another model is in the memory of the model server. Work in the background puts none out, so this one waits. In memory:",
+    puts_out: "The model of this task is not in memory yet. Its server may put out what is there:",
+    loaded_unknown:
+      "The model server does not say what it has in memory, so nobody knows whether this puts another model out.",
     pictures_left:
       "The request was too large, so pictures have left the conversation, the oldest ones first. So many:",
     other_key: "One of your keys is at a limit of the provider, so another one goes on:",

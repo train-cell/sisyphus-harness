@@ -22,6 +22,7 @@ import { askedChange, type ContractTypes, type KernelClient } from "@harness/pro
 import { idOf } from "../history/about.ts";
 import { allChanges } from "../history/changes.ts";
 import type { Language } from "../history/language.ts";
+import { waitsForMemory } from "../team/in-memory.ts";
 import { WHATSAPP } from "../work/flags.ts";
 import { lastOf, momentOf, nextOf, runPathOf } from "../work/jobs.ts";
 import { HOME_LOCK, holderOf } from "./lock.ts";
@@ -87,7 +88,9 @@ export async function daemonViewOf(
               ...next.job,
               waits_for:
                 running && next.moment <= now.getTime()
-                  ? await reasonsFor(owner.call.bind(owner), next.whole, reasons)
+                  ? await reasonsFor(owner.call.bind(owner), next.whole, reasons, (profile) =>
+                      waitsForMemory(appHome, profile),
+                    )
                   : [],
             },
     },

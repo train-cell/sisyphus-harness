@@ -16,6 +16,9 @@ const TIMELINE = "../../../apps/web/src/run/timeline.ts";
 type Payload = { readonly [name: string]: JsonValue };
 const waits = { phase: "waits_for_turn" };
 const comes = { phase: "has_turn", waited_ms: 61_000 };
+const holds = { phase: "waits_for_turn", loaded: ["chat:30b"] };
+const putsOut = { phase: "puts_out", model: "here/night:4b", loaded: ["chat:30b"] };
+const unknown = { phase: "loaded_unknown", model: "here/night:4b" };
 const ofAgent = { ...waits, below: "run-2", asked_by: "τα κείμενα" };
 
 async function printed(language: Language, ...payloads: Payload[]): Promise<string[]> {
@@ -87,8 +90,38 @@ describe("a run that waits for its turn at the model", () => {
     expect(pageOf(request, waits)).toEqual([["queues"], "queues"]);
     expect(pageOf(request, waits, comes)).toEqual([["queues"], "thinks"]);
     expect(pageOf(request, waits, comes, request, waits)).toEqual([["queues"], "queues"]);
+    // Another model that is in memory has words of its own, and its name stands below them.
+    const batch = [putsOut, holds, holds, unknown].map((one) => ({
+      ...{ type: "event", event: events("status", one) },
+    }));
+    expect(reduce(NOTHING, batch).items).toMatchObject([
+      { remark: "puts_out", detail: "chat:30b" },
+      { remark: "holds_back", detail: "chat:30b" },
+      { remark: "loaded_unknown", detail: "" },
+    ]);
     // The row of the agent says it.
     expect(pageOf(request, ofAgent)).toEqual([[], "thinks"]);
     expect(pageOf(comes)).toEqual([[], "nothing"]);
+  });
+
+  it("tells another model in the memory of the server in other words, each of them once", async () => {
+    expect(await printed("en", putsOut, putsOut, waits, holds, comes, holds, unknown)).toEqual([
+      expect.stringMatching(/^· here\/night:4b is not in memory yet, /u),
+      "· another task asks this model now, so this one waits for its turn",
+      expect.stringMatching(/^· chat:30b is in the memory of the model server, /u),
+      expect.stringMatching(/^· the server of here\/night:4b does not say /u),
+    ]);
+    const view = new View(() => 0);
+    view.begins({ runId: "run-1", goal: "φτιάξε το", contextWindow: 10_000 });
+    const events = told();
+    const now = (payload: Payload) => {
+      view.show(events("status", payload));
+      return view.activity;
+    };
+    expect(now({ phase: "request", turn: 1 })).toBe("waits for the model");
+    expect(now(putsOut)).toBe("waits for the model");
+    expect(now(holds)).toBe("waits for its turn at the model");
+    expect(now(comes)).toBe("waits for the model");
+    expect(view.blocks.filter(({ kind }) => kind === "note")).toHaveLength(2);
   });
 });

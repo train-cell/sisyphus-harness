@@ -357,7 +357,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   // A measurement asks as often at once as it wants to know about, so it stands in no line.
   const rooms = options.around === undefined ? new Rooms(system) : null;
   const ofTask: Rooms["at"] | undefined =
-    options.lineOf ?? (rooms === null ? undefined : (one, onWait) => rooms.at(one, onWait));
+    options.lineOf ?? (rooms === null ? undefined : (one, onTurn) => rooms.at(one, onTurn));
   const lineOf = ofTask && ((one: KnownModel) => ofTask(one, turn));
   const line = await lineOf?.(model);
   const hosts = new RunHosts();

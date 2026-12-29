@@ -20,7 +20,7 @@ import { learnedFor } from "../../packages/cli/src/parts/rules.ts";
 import { otherVersions } from "../../packages/cli/src/parts/skill.ts";
 import { measuredFor } from "../../packages/cli/src/parts/switches.ts";
 import { runsOfTask } from "../../packages/cli/src/runs.ts";
-import { ORIGIN } from "../../packages/cli/src/work/origin.ts";
+import { NOBODY_WAITS, ORIGIN } from "../../packages/cli/src/work/origin.ts";
 import { storyOf } from "../../packages/cli/src/work/story.ts";
 import { type ContractTypes, parseStrict } from "../../packages/protocol/src/index.ts";
 import { ExperimentError } from "../experiments/lib/errors.ts";
@@ -181,7 +181,10 @@ async function work(home: Home, name: string, { isLocal, allOff, parts }: How): 
     ...(parts === null ? [] : ["--parts", parts]),
   ];
   const { out, notes, exit } = await runCommand(words, {
-    ...{ goal, env: { ...process.env, APP_HOME: home.path, ...asTrial(parts) } },
+    ...{
+      goal,
+      env: { ...process.env, APP_HOME: home.path, [NOBODY_WAITS]: "1", ...asTrial(parts) },
+    },
     ...{ cwd: process.cwd(), signal: interrupt.signal },
   });
   process.stderr.write(notes);

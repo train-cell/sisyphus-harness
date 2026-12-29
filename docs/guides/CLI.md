@@ -1561,6 +1561,11 @@ was. Ctrl-C ends it there as anywhere else, and a program that is killed gives i
 do each task in an empty home of its own, so they stand in no line with you either. They wait until the computer has nothing else to do.
 A provider on another computer has no line.
 
+A server with room for one model puts the one that you use elsewhere out of its memory when another one is asked for. Work that the program begins by itself (jobs,
+the night, trials) never does that: while the server says that only other models are in its memory, it waits, and `daemon status`, the monitor and the record of the
+run say why ([decision D303](../DECISIONS.md)). Your own task goes on, because you have asked for its model, and says in one line which model may have to leave. Only
+Ollama says what it has in memory. With any other server, for example oMLX, nobody can know it: work in the background goes on there, and writes that into its record.
+
 ### Several keys for one provider
 
 With `"keys": ["work", "own"]` a run always uses the first key that may be used. They do not take turns. The next one goes on at once, in the same

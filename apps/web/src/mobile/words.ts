@@ -403,6 +403,11 @@ export const en = {
     waits:
       "The limit of the provider is reached. The run waits, and goes on by itself at this time:",
     queues: "Another task asks this model now, so this one waits for its turn.",
+    holds_back:
+      "Another model is in the memory of the model server. Work in the background puts none out, so this one waits. In memory:",
+    puts_out: "The model of this task is not in memory yet. Its server may put out what is there:",
+    loaded_unknown:
+      "The model server does not say what it has in memory, so nobody knows whether this puts another model out.",
     pictures_left:
       "The request was too large, so pictures have left the conversation, the oldest ones first. So many:",
     other_key: "One of your keys is at a limit of the provider, so another one goes on:",
@@ -830,6 +835,12 @@ export const el: Words = {
     waits:
       "Το όριο του παρόχου εξαντλήθηκε. Η εκτέλεση περιμένει, και συνεχίζει μόνη της αυτή την ώρα:",
     queues: "Άλλη εργασία ρωτά τώρα αυτό το μοντέλο, οπότε αυτή περιμένει τη σειρά της.",
+    holds_back:
+      "Στη μνήμη του διακομιστή των μοντέλων είναι άλλο μοντέλο. Μια δουλειά στο παρασκήνιο δεν βγάζει κανένα, οπότε αυτή περιμένει. Στη μνήμη:",
+    puts_out:
+      "Το μοντέλο αυτής της εργασίας δεν είναι ακόμη στη μνήμη. Ο διακομιστής του ίσως βγάλει ό,τι είναι εκεί:",
+    loaded_unknown:
+      "Ο διακομιστής των μοντέλων δεν λέει τι έχει στη μνήμη, οπότε κανείς δεν ξέρει αν έτσι βγαίνει από εκεί άλλο μοντέλο.",
     pictures_left:
       "Το αίτημα ήταν πολύ μεγάλο, οπότε έφυγαν εικόνες από τη συνομιλία, πρώτα οι παλιότερες. Τόσες:",
     other_key: "Ένα κλειδί σου έφτασε σε όριο του παρόχου, οπότε συνεχίζει άλλο:",
