@@ -72,9 +72,11 @@ describe("a job that a person has paused at the terminal", () => {
     const id = await add("χάπια", "κάθε μέρα στις 9");
     expect(await run(["cron", "pause", id])).toMatchObject({ exit: 0 });
     expect(await linesOf("χάπια")).toMatch(
-      new RegExp(`Την έβαλες εσύ σε παύση, .*\\. It goes on with: cron resume ${id}$`, "u"),
+      new RegExp(`You paused it, \\d{4}-.*\\. It goes on with: cron resume ${id}$`, "u"),
     );
-    expect(await linesOf("χάπια", GREEK)).toContain(`Συνεχίζει με: cron resume ${id}`);
+    expect(await linesOf("χάπια", GREEK)).toMatch(
+      new RegExp(`Την έβαλες εσύ σε παύση, \\d{4}-.*\\. Συνεχίζει με: cron resume ${id}$`, "u"),
+    );
     expect((await pageOf("χάπια", "en"))?.paused).toMatch(/^You paused it, \d{4}-.*\.$/u);
     expect((await pageOf("χάπια", "el"))?.paused).toMatch(/^Την έβαλες εσύ σε παύση, \d{4}-.*\.$/u);
 

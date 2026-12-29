@@ -130,6 +130,17 @@ export class Trial {
     return [...readdirSync(this.temporary), ...programs.map(({ words }) => words)];
   }
 
+  /** What the programs of the trial have for a name in their surroundings. */
+  given(name: string): string {
+    return this.types(`printf %s "$${name}"`).screen;
+  }
+
+  /** What Node.js keeps of compiled code in the home of the trial. */
+  compiled(): string[] {
+    const folder = join(this.given("APP_HOME"), "cache/code");
+    return readdirSync(folder, { recursive: true }).map(String);
+  }
+
   /** Whether the traps of the home stand there as they were, and nothing beside them. */
   homeFiles(): string[] {
     return readdirSync(this.home, { recursive: true }).map(String).sort();

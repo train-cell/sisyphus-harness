@@ -212,10 +212,7 @@ async function nightWithLock(
       continue;
     }
     // A person goes first: before each step the pass asks again whether a run is at work.
-    // Whether another model is in memory is asked only before a step: in the middle of it that can be one of its own.
-    const inTheWay =
-      (await whyWait(kernel)) ??
-      (step === IMPROVE && (await waitsForMemory(appHome)).length > 0 ? "computer" : null);
+    const inTheWay = await whyWait(kernel);
     if (inTheWay === "person") return "not_idle";
     // Only this step keeps the computer busy for hours. The others and the pruning come also while memory is short.
     if (inTheWay === "computer" && step === IMPROVE) {
@@ -229,7 +226,14 @@ async function nightWithLock(
       continue;
     }
     const others = enabled.filter(({ name }) => name !== step.name && isOpen(book, name, key));
-    const begin = step === IMPROVE ? improving({ appHome, kernel, start, night: key }) : start;
+    // Whether another model is in memory is asked only before the work: in the middle of it that can be one of its own.
+    let isHeld = false;
+    const mustWait = async () => {
+      isHeld = (await waitsForMemory(appHome)).length > 0;
+      return isHeld;
+    };
+    const begin =
+      step === IMPROVE ? improving({ appHome, kernel, start, night: key, mustWait }) : start;
     const stepWords = step.isTold === true ? [...step.words, "--night", key] : step.words;
     const { answer, why, workedMs } = await work(kernel, begin, stepWords, {
       ...options,
@@ -239,6 +243,11 @@ async function nightWithLock(
     // A pass that is killed forgets only the time of the step that it was at.
     const used = Math.ceil(usedOf(book, key) + workedMs);
     await put(book, USED_FLAG, "the used time", JSON.stringify({ d: key, u: used }));
+    // Something is to be tried, and that is no try yet.
+    if (isHeld) {
+      waiting.push(step.name);
+      continue;
+    }
     // A step that has ended is kept before a stop is honoured, so that the next pass does not do it again.
     if (answer.code === 0) {
       await put(book, stepFlag(step.name), step.name, stepText(key, "done", tries, null, ""));
