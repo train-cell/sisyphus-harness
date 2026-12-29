@@ -27,6 +27,7 @@ fn the_environment_word_wins_when_it_names_an_executable_file() {
         env: Some(program.clone().into_os_string()),
         bundle_json: None,
         app_home: None,
+        homebrew: Vec::new(),
     };
     assert_eq!(resolve(&sources), Ok(program));
 }
@@ -50,6 +51,7 @@ fn an_environment_word_that_is_not_a_usable_program_is_refused_and_never_falls_b
             env: Some(value.clone().into()),
             bundle_json: None,
             app_home: Some(home.clone()),
+            homebrew: Vec::new(),
         };
         assert!(
             matches!(resolve(&sources), Err(ProgramError::EnvUnusable(_))),
@@ -69,6 +71,7 @@ fn the_package_file_names_the_program_when_no_environment_word_is_set() {
         env: None,
         bundle_json: Some(json),
         app_home: None,
+        homebrew: Vec::new(),
     };
     assert_eq!(resolve(&sources), Ok(program));
 }
@@ -92,6 +95,7 @@ fn a_broken_package_file_is_refused() {
             env: None,
             bundle_json: Some(json),
             app_home: None,
+            homebrew: Vec::new(),
         };
         assert!(
             matches!(resolve(&sources), Err(ProgramError::BundleUnusable(_))),
@@ -108,6 +112,7 @@ fn the_install_place_of_the_home_is_used_when_nothing_else_names_a_program() {
         env: None,
         bundle_json: None,
         app_home: Some(home.clone()),
+        homebrew: Vec::new(),
     };
     assert_eq!(
         resolve(&sources),
@@ -127,6 +132,7 @@ fn what_is_there_and_cannot_be_used_is_not_called_missing() {
         env: None,
         bundle_json: bundle_json.cloned(),
         app_home: Some(home.clone()),
+        homebrew: Vec::new(),
     };
     assert!(matches!(
         resolve(&of(Some(&gone))),
@@ -145,6 +151,63 @@ fn what_is_there_and_cannot_be_used_is_not_called_missing() {
     ));
 }
 
+/// A made-up Homebrew: the folder of the formula with its command, and the link to it in `opt`, as the real one lays them.
+fn homebrew_with_program(root: &Path, name: &str) -> PathBuf {
+    let prefix = root.join(name);
+    let keg = prefix.join("Cellar").join(COMMAND).join("1.0.0");
+    fs::create_dir_all(keg.join("bin")).expect("the folder of the formula");
+    file(&keg.join("bin"), COMMAND, 0o755);
+    fs::create_dir_all(prefix.join("opt")).expect("opt");
+    std::os::unix::fs::symlink(&keg, prefix.join("opt").join(COMMAND)).expect("a link");
+    prefix
+}
+
+#[test]
+fn the_formula_of_homebrew_is_found_in_both_of_its_places_and_after_every_other_one() {
+    let root = tempfile::tempdir().expect("a folder");
+    let silicon = homebrew_with_program(root.path(), "silicon");
+    let intel = homebrew_with_program(root.path(), "intel");
+    let empty = root.path().join("none");
+    let of = |app_home: Option<PathBuf>, homebrew: &[&PathBuf]| {
+        resolve(&Sources {
+            app_home,
+            homebrew: homebrew.iter().map(|one| (*one).clone()).collect(),
+            ..Sources::default()
+        })
+    };
+    let program = |prefix: &Path| prefix.join("opt").join(COMMAND).join("bin").join(COMMAND);
+    assert_eq!(of(None, &[&silicon, &intel]), Ok(program(&silicon)));
+    assert_eq!(of(None, &[&empty, &intel]), Ok(program(&intel)));
+    let home = home_with_program(root.path());
+    let installed = home.join("program/current/bin").join(COMMAND);
+    assert_eq!(of(Some(home), &[&silicon]), Ok(installed));
+    assert_eq!(of(None, &[&empty]), Err(ProgramError::NoneFound));
+}
+
+#[test]
+fn a_program_of_somebody_else_with_the_same_name_is_not_started_and_a_broken_formula_is_said() {
+    let root = tempfile::tempdir().expect("a folder");
+    let prefix = root.path().join("brew");
+    fs::create_dir_all(prefix.join("bin")).expect("bin");
+    file(&prefix.join("bin"), COMMAND, 0o755);
+    let sources = Sources {
+        homebrew: vec![prefix],
+        ..Sources::default()
+    };
+    assert_eq!(resolve(&sources), Err(ProgramError::NoneFound));
+    let broken = homebrew_with_program(root.path(), "broken");
+    let program = broken.join("opt").join(COMMAND).join("bin").join(COMMAND);
+    fs::remove_file(program).expect("it goes");
+    let sources = Sources {
+        homebrew: vec![broken, homebrew_with_program(root.path(), "whole")],
+        ..Sources::default()
+    };
+    assert!(matches!(
+        resolve(&sources),
+        Err(ProgramError::InstalledUnusable(_))
+    ));
+}
+
 #[test]
 fn nothing_found_is_said_as_nothing_found() {
     let root = tempfile::tempdir().expect("a folder");
@@ -152,6 +215,7 @@ fn nothing_found_is_said_as_nothing_found() {
         env: None,
         bundle_json: None,
         app_home: Some(root.path().join("empty")),
+        homebrew: Vec::new(),
     };
     assert_eq!(resolve(&sources), Err(ProgramError::NoneFound));
 }

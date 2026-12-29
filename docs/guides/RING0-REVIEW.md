@@ -629,3 +629,40 @@ start is asked about each time, as before, and the rule about its calls does not
 with the second one, as the second reader says above: they are landed together. A right gets wider on purpose. What an allowance needs was looked for in the code: the exact text at
 the top of the values, no other member of that name in any depth, the word of the run and the file of the owner, no question of a ring or of the owner about the server, and never
 the mode `ask`.
+
+**The whole list, made by a program (2026-12-29).** Each commit of `main..build/orch-next` and of `main..build/o-mcp-keys` was held against the rules
+of `policy/ring0.toml` as they are now: 1,624 commits, 276 of them change a protected file, and 40 of these 276 are joins. 160 of the other 236 lie in
+the range that both readers of 12-28 have read, as they say above. A third reader, who has written no line of any of the rest, has read the remaining
+76 whole, and what 16 of the joins say in a protected file that stands in neither of their two sides. So every commit of the list has two readers who
+have not written it, but for three: `551837347` (a reason in words), `fd3014fca` (tests alone) and `a5cfdd870` (several keys of a provider) had none
+before and need one more. `360988f5b` and `99d5f7e65` were written in this reading and need two. No commit got a no.
+
+**What this reader tried.** The commits that had one reader, against a real debug kernel in a home of its own where a kernel was needed:
+
+- `9c4a532ab` and `e2e06eae6` (whose server it is): in order. The word `is_own` is said by the one object that was read out of the file of the owner,
+  the kernel looks into that file too, and no request can write the answer of the kernel (`is_of_owner`). A lie of the run about its own server wins
+  nothing that the file does not say. That a line for a shell names no server had no test (`99d5f7e65`).
+- `e5334be83` (the line ends of a change): in order with `360988f5b`. All pairs of texts with up to five signs out of a small alphabet were put
+  through it, 1,861,860 of them. A last line that ends with CR alone after the change looked the same as one with a whole line end. Now no pair that
+  differs is shown without a difference; in 534 pairs a gone and a new line have equal words, each time because lines have changed their order.
+- `8b3b3745c` (everybody who waits comes in): in order. Eight threads opened about 90,000 connections in twelve seconds. 65 honest clients were served
+  meanwhile, the slowest after 0.6 seconds, 14 heard that the kernel is not there, because the queue of the system was full six times in a row, and
+  the word to stop ended the kernel in the middle of it after 0.1 seconds.
+- `992de6c88` (the word of Linux for a full queue): in order by reading. Linux itself is still not tried.
+- `f21bc59c6` (an act that was certainly never begun): in order, a third reader of it.
+- `a5cfdd870` (the run names a key out of the list of the owner): in order. Eleven values that are no listed name were sent to the kernel, among them
+  a list, a number, another spelling, a name with a sign behind it and the names of the kernel's own secrets: all refused, and nothing left the
+  computer. Neither can a run name a key where the settings have no list, and a worker cannot ask for the names (`guards.owner_budget`). An answer
+  that repeats two of the keys comes back without both. What is left: a listed key that nobody has stored takes the reservation with it, so the next
+  key needs another one, and the month counts one request of it although nothing was sent.
+
+20 rules of these commits were taken out by hand, one of them unnoticed and with a test now.
+
+**What was read and not tried again.** The keys and the sign-ins of servers of tools (`50aa9a901`, `0fe907b35`, `1e08eef59`, `ca60a2227`, `19d70656d`,
+`ecaa79086`, `3975f603c`), a program that prints a key (`e9a75939e`, `cafc91585`), the scan of a plugin (`b11a5f294`, `72a056b86`, `8e85d2a60`), the
+judge (`f727271da`, `467327daf`, `ae325e554`, `98ca7bbec`, `f119dd72e`, `c00aada6d`, `b9772113f`) and all the others: in order. Seen, and no reason
+for a no: a path behind an `@` in the words of a program is not looked at (`java @/project/args`), as one behind a quotation mark is not; the
+certificates that `config/network.json` names can lie in a project, where a model writes; `config/names.json` is written without a look at its length.
+
+**The joins.** In 16 of the 40 somebody had to write a word in a protected file. Each was held against its two sides. What stands there comes from one
+of the two or from both, and no rule was lost: where both sides had closed the same gap of a pattern in a command, both answers stay (`6cda32c78`).

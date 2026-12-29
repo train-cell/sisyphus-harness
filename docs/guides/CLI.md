@@ -149,7 +149,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `jobs stop JOB` | ends a running job. A job that has ended is left as it is |
 | `cron` | the jobs that start by themselves, each with its state and its next moment, and what the harness offers as a job ([CRON.md](CRON.md)) |
 | `cron add WHEN` | makes a job that tells you something at the times that WHEN says, such as "every Monday at 9", or after an event: "when calendar_changed happens" ([CRON.md](CRON.md#when-a-job-runs)), after your yes. With `--channel whatsapp` the words come as a message. Without a channel no message is sent: they stand in `cron history`, in `daemon status` and on the first page of the Studio for a day |
-| `cron task WHEN GOAL` | makes a job that works on a project at the times that WHEN says, such as "every day at 8", after your yes ([CRON.md](CRON.md)) |
+| `cron task WHEN GOAL` | makes a job that works on a project at the times that WHEN says, such as "every day at 8", after your yes ([CRON.md](CRON.md)). `--ready NAME` takes the words of a job that comes with the program ([CRON.md](CRON.md#ready-jobs)) |
 | `cron command WHEN -- COMMAND` | makes a job that runs one command at the times that WHEN says and asks no model, after your yes to the whole line ([CRON.md](CRON.md)) |
 | `cron run JOB` | asks for one run of a job now, when it is free |
 | `cron pause JOB` | stops a job until you resume it |
@@ -535,7 +535,7 @@ folder is better made anew in the copy, with the command in `config/worktrees.js
 **When a copy goes.** A copy in which a task has changed nothing is gone at the end of the task, with its branch, and the task says so. In `tui` it goes when
 you leave the conversation. You can go on with the conversation: whatever works in a copy gets a new one from the project as it is then. Every other copy stays
 until you take it away: one with a changed file, with a commit of its own, with a file that git ignores and that somebody has written since the copy was
-ready, or with one that git was told not to look at. It also stays while another conversation works in it. Only what a tool keeps for itself in its folder,
+ready, with a folder that was moved there since then, or with a file that git was told not to look at. It also stays while another conversation works in it. Only what a tool keeps for itself in its folder,
 such as `node_modules/.cache`, does not count. `copies` names them, with what is in each one and the words of git that take it away. This program never
 does that for you.
 
@@ -2042,7 +2042,7 @@ sisyphus learn show --from events.jsonl     # from a file with events: no screen
   have decided, `sisyphus learn show --go-on ID` goes on in that time.
 - **The skill then waits, and is in no use.** Nothing compares a workflow that was shown with and without its skill yet, so no assistant reads it. The command
   says where its text lies, and gives the line that takes it into a project as a skill of your own (`.agents/skills/NAME/`): you have read every line of it, and
-  from then on every task there has it in its list ([SKILLS.md](SKILLS.md)).
+  from then on every task there has it in its list. When you have a skill of that name there, the line asks before it writes over it ([SKILLS.md](SKILLS.md)).
 - Without a person at the terminal you get the list, exit code 3, and nothing is kept. A recording that you go on with stays there for its 24 hours.
 
 ## What the harness changes in itself

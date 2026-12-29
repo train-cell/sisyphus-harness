@@ -291,7 +291,9 @@ stored like before and waits, and you read that before you answer: ask whoever h
 `templates/organs/toolpack_template` has twelve.
 
 **What the yes does.** The most that the whole trial may use is set aside: some 2,300 attempts
-([how they are counted](../../python/harness_eval/gate/size.py)), on a model of your own computer without any money. For a model that costs money you read how many dollars, and what the night may spend (`flags set trust.night_dollars`). The yes also switches on `tools.grown` and
+([how they are counted](../../python/harness_eval/gate/size.py)), on a model of your own computer without any money. For a model that costs money you read how many dollars, and what the night may spend (`flags set trust.night_dollars`). Its price has to stand in
+`config/models.json` before your yes: without it no dollar is set aside, nothing begins with that model, and a price that comes later changes nothing. Then
+`undo CHANGE` and add the pack again. The yes also switches on `tools.grown` and
 `tools.deferral`, if they were off, and the question says so: without them no conversation has the tools of any plugin, and no attempt either.
 
 **Who begins it.** The night, while `daemon` runs, or you with `evolve prove CHANGE`. Both need a model that `bench model` has measured, because one has

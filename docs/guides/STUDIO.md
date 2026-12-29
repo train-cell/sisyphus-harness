@@ -46,7 +46,7 @@ keyboard alone.
 | Cost and gain (`/learn/money`) | Your limits with what is used, what is held back, why no experiment begins by itself, and the button that lets them go on after a month that has not paid |
 | Plugins in use (`/learn/parts`) | Which plugins are used, which are not, which are in the archive, and why |
 | Safety and limits (`/learn/safety`) | Ring 0, the kill switch, harmless changes without your yes, the limits of this computer, the level of each model, the brake, and the last good state |
-| Away mode (`/settings/away`) | Whether the computer is kept awake while you are not here, until when, what may begin and what it may cost, and the button that switches it. A phone sees it and cannot switch it. Below it, what works without you: the same as `daemon status` in the terminal |
+| Away mode (`/settings/away`) | Whether the computer is kept awake while you are not here, until when, what may begin and what it may cost, and the button that switches it. A phone that may act for you switches it too, from its Status tab or from your own WhatsApp chat. Below it, what works without you: the same as `daemon status` in the terminal |
 
 The notes stand under Learn and the pages for models, limits, logs and the rest under Settings; [below](#memory-and-settings-μνήμη-και-ρυθμίσεις)
 each one is told in both languages.
@@ -324,7 +324,7 @@ that cannot be read: neither takes a model away from the page.
 
 ### Persona (Περσόνα) — `/settings/persona`
 - **What it does** (Τι κάνει): Keeps your text on how the harness should speak to you. It is a wish and gives no right: the rules, the permissions and the tools stay the same. A run reads it once, when it starts. Scheduled jobs, helpers and tests do not get it. — Κρατά το κείμενό σου για το πώς θέλεις να σου μιλά το harness. Δεν δίνει κανένα δικαίωμα: οι κανόνες, οι άδειες και τα εργαλεία μένουν ίδια. Μια εκτέλεση το διαβάζει μία φορά, όταν αρχίζει. Οι προγραμματισμένες δουλειές, οι βοηθοί και οι δοκιμές δεν το παίρνουν.
-- **Default** (Προεπιλογή): There is none, and the harness speaks as always. — Δεν υπάρχει καμία, και το harness μιλά όπως πάντα.
+- **Default** (Προεπιλογή): There is none, and the harness speaks as always. A ready text to begin with goes into the field with one button, and only you save it (`defaults/persona/SOUL.md`). — Δεν υπάρχει καμία, και το harness μιλά όπως πάντα. Ένα έτοιμο κείμενο για αρχή μπαίνει στο πεδίο με ένα κουμπί, και το αποθηκεύεις μόνο εσύ (`defaults/persona/SOUL.el.md`).
 - **Cost** (Κόστος): It goes with every request of a run, so its tokens count each time. The most is 1,000 tokens. Without a tokenizer for your model the count is an estimate on the safe side: about 400 words in English or 140 in Greek always fit. — Πηγαίνει με κάθε αίτημα μιας εκτέλεσης, οπότε τα tokens της μετρούν κάθε φορά. Το πολύ είναι 1.000 tokens. Αν δεν υπάρχει tokenizer για το μοντέλο σου, το μέτρημα είναι μια προσεκτική εκτίμηση: περίπου 140 λέξεις στα ελληνικά ή 400 στα αγγλικά χωράνε πάντα.
 - **Way back** (Πώς γυρίζει πίσω): Go back to the version before with one button. The change counts from the next run. — Γύρνα στην προηγούμενη έκδοση με ένα κουμπί. Η αλλαγή μετρά από την επόμενη εκτέλεση.
 

@@ -70,6 +70,7 @@ export const en = {
     mode: "What it may do",
     begin: "Begin",
     beginning: "Beginning…",
+    search: "Look for models",
     uncertain: "No answer came. Nobody knows yet whether the run has begun.",
     onceMore: "Press Begin again. The same task does not begin twice by that.",
     openTitle: "Open a run",
@@ -596,6 +597,8 @@ export const en = {
     codes: {
       ERR_NOT_FOUND: "This is not here, or this page may not see it.",
       ERR_UNAVAILABLE: "This is not available here.",
+      ERR_EXISTS: "This name is taken already. Nothing was changed.",
+      ERR_NO_MODEL: "You have not chosen a model yet, and no task begins without one.",
       ERR_FILE_CLOSED:
         "A file of the app folder is closed for the program. `doctor` says which one, and how to open it.",
       ERR_UNREACHABLE: "The server does not answer.",

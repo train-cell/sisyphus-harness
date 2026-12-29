@@ -77,6 +77,7 @@ def test_the_cask_names_the_image_of_the_release(releases: list[dict[str, Path]]
     assert said["app"] == [APP] and {"arch": "arm64"} in said["depends_on"]
     # The app brings no program, and the data of the person is nothing that Homebrew removes.
     assert "/program" in said["caveats"][0] and "@" not in cask.read_text(encoding="utf-8")
+    assert f"formula {command_name()} beside" in " ".join(said["caveats"][0].split())
 
 
 def test_the_same_app_twice_differs_only_by_the_time_of_its_image(
