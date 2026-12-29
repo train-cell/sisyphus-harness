@@ -4,11 +4,19 @@
  * command with the task on its input and an empty home. stands in: the model, by a replay.
  */
 import { spawn } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
-import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { SKILLS_FLAG } from "../src/parts/skill.ts";
 import { MODEL, RULE, ruleOf, SETTING, SWITCHES } from "./support/changes.ts";
 import { Workshop } from "./support/workshop.ts";
@@ -31,11 +39,11 @@ afterEach(async () => {
 afterAll(() => shop.close());
 
 /** What the lasting program lays beside the arm: the model that it works with. */
-function settings(): string {
+function settings(more: Readonly<Record<string, boolean>> = {}): string {
   const place = join(folder, "settings");
   mkdirSync(place);
   copyFileSync(join(shop.at.home, "config/models.json"), join(place, "models.json"));
-  const flags = { "context.compaction": true, [SKILLS_FLAG.flag_id]: true };
+  const flags = { "context.compaction": true, [SKILLS_FLAG.flag_id]: true, ...more };
   writeFileSync(join(place, "flags.json"), JSON.stringify(flags));
   return place;
 }
@@ -91,6 +99,57 @@ it("one version of a part reaches the model, and each answer of the model is one
   // that says it come through a whole night in `daemon-night-improve.test.ts`.
   expect(usage).toEqual({});
 }, 120_000);
+
+/** The tools of a pack stand on the shelf where the model looks for them, so a person who uses packs has both switches on. */
+const WITH_PACKS = { "tools.deferral": true, "tools.grown": true };
+const ECHO = "organ__echo-pack__echo";
+/** The model reads the definition of the tool, and then it calls it. */
+const callEcho = () => [
+  calls(call("e-1", "tool_search"), args({ load: [ECHO] })),
+  calls(call("e-2", "tool_search"), args({ call: ECHO, arguments: { text: "Γεια σου" } })),
+  says(text("Τέλος.")),
+];
+function withPack(): string {
+  const place = join(folder, "part");
+  cpSync(resolve(import.meta.dirname, "parts/fixtures/echo-pack"), join(place, "echo-pack"), {
+    recursive: true,
+  });
+  return place;
+}
+
+it("the program of a tool pack that nobody has accepted answers the model, as it would in use", async () => {
+  const server = await shop.modelSays(callEcho());
+  const done = await attempt(["--settings", settings(WITH_PACKS), "--parts", withPack()]);
+  expect(done.exit, done.err).toBe(0);
+  const read = server.player.requests
+    .at(-1)
+    ?.request.messages.filter(({ role }) => role === "tool");
+  expect(read?.map((one) => one.text).join("\n")).toContain('{"echo":"Γεια σου"}');
+  expect(done.lines.at(-1)).toEqual({ final_text: "Τέλος." });
+}, 120_000);
+
+it.each([
+  // Then a run goes on without its tools, and says so to a person who is not there.
+  ["whose tools cannot be read", "tools.json", (text: string) => text.replace("[", "")],
+  [
+    "that the store does not take",
+    "organ.json",
+    (text: string) => text.replace("ring_2b", "ring_2a"),
+  ],
+])(
+  "a tool pack %s is an error of the arm",
+  async (_why, file, damaged) => {
+    const server = await shop.modelSays([says(text("Done without the version."))]);
+    const parts = withPack();
+    const place = join(parts, "echo-pack", file);
+    writeFileSync(place, damaged(readFileSync(place, "utf8")));
+    const done = await attempt(["--settings", settings(WITH_PACKS), "--parts", parts]);
+    expect(done.exit, JSON.stringify(done)).not.toBe(0);
+    expect(done.err).toContain("ERR_ARM_NOT_READY: echo-pack");
+    expect([done.lines, server.player.requests]).toEqual([[], []]);
+  },
+  120_000,
+);
 
 it("a model that does not answer is no answer of the arm", async () => {
   const server = await shop.modelSays([says(text("Nobody hears this."))]);
