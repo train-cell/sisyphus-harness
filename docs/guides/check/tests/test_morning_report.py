@@ -35,8 +35,10 @@ PRIVATE = {
     "an address of mail": r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\be-?mail|\bgmail",
     "a folder of the home": r"~/|/Users/|/home/|\$\{?HOME\b|C:\\Users|\bLibrary\b|Βιβλιοθήκη",
     "an account or its settings": (
-        r"Settings → |συνδρομής? σου|λογαριασμ(?:ό|ού) σου|pull request \{\{|\bPR \d"
+        r"Settings → |συνδρομής? σου|λογαριασμ(?:ό|ού) σου"
+        r"|pull requests? (?:\{\{|#?\d)|\bPR #?\d"
     ),
+    "a talk with an assistant": r"claude\.ai/|chatgpt\.com/|gemini\.google\.com/",
     "other work of the owner": r"άλλ(?:ο|α|ου|ων) έργ(?:ο|α|ου|ων) σου|GB\b",
 }
 OPEN = re.compile(r"\{\{(.*?)\}\}", re.DOTALL)
