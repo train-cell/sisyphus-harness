@@ -538,6 +538,7 @@ have used still counts, so a file whose budget is used up needs a larger one. `-
 
 **Several at once.** `--at-once N` (at most 8) divides the rest of the budget among the tasks that begin together. They must not change the same folder, so each needs `--mode plan` or
 `--mode worktree` ([source](../../packages/cli/src/work/batch.ts)). Nobody is asked at the terminal then; `--wait-minutes` leaves you the time to answer from another one.
+A model server on this computer still gets [one request at a time](#one-line-before-a-model-of-this-computer), so there the tasks share its time.
 
 When a provider takes nothing more, no other task is begun. With `--wait-for-limit` all tasks together wait at most so long. The exit code is 0 when every task has succeeded, 5 when the budget is used up,
 6 when something was not there, 3 when only a person was missing, 130 after Ctrl-C, and 1 for any other end ([source](../../packages/cli/src/work/batch.ts)). `--json` gives one value with `tasks` and `left`, `--jsonl` a line for each task as it ends. The answer
@@ -1513,6 +1514,18 @@ says how to set up a server on this computer, OpenAI, Anthropic, Gemini, OpenRou
   nobody could keep a limit without it. Some providers ask more for very long requests: then write the higher price.
 - The chosen model is never exchanged for another one, unless you give the program a list to choose from (`routing`, below). When it does
   not answer, the run stops and says so.
+
+### One line before a model of this computer
+
+A model server on this computer gets one request at a time from everything that works in this home: two terminals, the panes of the Studio, the agents of a team,
+a helper and a job stand in one line before it ([source](../../packages/cli/src/team/home-line.ts)). Most local servers become slower for everybody
+when several ask at once, and each request needs its own part of the memory. When [`bench model`](ABILITY.md) has measured that a model gives more words in all to two or
+four at once, it gets that many, and never more. A task that waits for more than two seconds says so in the terminal and on its page, and its record has how long each wait
+was. Ctrl-C ends it there as anywhere else, and a program that is killed gives its place back by itself. The wait counts as time of the task (`--max-minutes`).
+
+`bench model` and `models check` stand in no line, because they want to know what the server can do: start them when nothing else works. The trials of the night
+do each task in an empty home of its own, so they stand in no line with you either. They wait until the computer has nothing else to do.
+A provider on another computer has no line.
 
 ### Which model does a task
 

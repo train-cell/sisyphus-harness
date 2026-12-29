@@ -1,7 +1,9 @@
 /** How many requests a model gets at once, and how many agents are worth beginning (plan §8.3, Appendix J2). */
 import { MOST_WORKERS, Room } from "@harness/orchestrator";
 import type { KernelClient } from "@harness/protocol";
+import type { Line } from "@harness/runtime";
 import type { KnownModel } from "../work/provider.ts";
+import { HomeLine, type OnWait, serverOf } from "./home-line.ts";
 
 type System = Pick<KernelClient, "call">;
 
@@ -42,20 +44,43 @@ export function bestOf({ tokens_per_second, at_once }: Speed): number {
 /** While one agent waits for its model, another one runs its commands. More of them would only wait. */
 export const agentsFor = (places: number): number => Math.min(MOST_WORKERS, places * 2);
 
-/** One line for each model, whoever asks it. */
+/** One line for each model, whoever asks it. Before a server of this computer every run of this home stands in it (`HomeLine`). */
 export class Rooms {
   readonly #system: System;
-  readonly #known = new Map<string, Promise<Room>>();
+  readonly #known = new Map<string, Promise<{ readonly room: Room; readonly places: number }>>();
 
   constructor(system: System) {
     this.#system = system;
   }
 
-  at(model: KnownModel): Promise<Room> {
-    const known = this.#known.get(model.name);
-    if (known !== undefined) return known;
-    const room = placesAt(this.#system, model).then((places) => new Room(places));
-    this.#known.set(model.name, room);
-    return room;
+  /** `onWait` is for the one who asks: it hears when somebody outside of this task is before it. */
+  async at(model: KnownModel, onWait?: OnWait): Promise<Line> {
+    let known = this.#known.get(model.name);
+    if (known === undefined) {
+      known = placesAt(this.#system, model).then((places) => ({ room: new Room(places), places }));
+      this.#known.set(model.name, known);
+    }
+    const { room, places } = await known;
+    if (!model.isLocal) return room;
+    const home = new HomeLine({
+      ...{ system: this.#system, server: serverOf(model.provider.base_url), places },
+      ...(onWait === undefined ? {} : { onWait }),
+    });
+    return { enter: (signal) => throughBoth(room, home, signal) };
+  }
+}
+
+/** First among those of this program, who hear at once when a place is free, and then among all the others of the home. */
+async function throughBoth(room: Room, home: HomeLine, signal: AbortSignal): Promise<() => void> {
+  const out = await room.enter(signal);
+  try {
+    const leave = await home.enter(signal);
+    return () => {
+      leave();
+      out();
+    };
+  } catch (error) {
+    out();
+    throw error;
   }
 }

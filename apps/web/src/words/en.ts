@@ -268,6 +268,7 @@ export const en = {
     begins: "Begins",
     thinks: "Waits for the model",
     waits: "Waits for the limit of the provider to end",
+    queues: "Waits for its turn at the model",
     writes: "Writes",
     works: "Works",
     checks: "Runs the checks",
@@ -313,6 +314,7 @@ export const en = {
     retry: "The answer of the model did not come through, so it is asked again.",
     waits:
       "The limit of the provider is reached. The run waits, and goes on by itself at this time:",
+    queues: "Another task asks this model now, so this one waits for its turn.",
     pictures_left:
       "The request was too large, so pictures have left the conversation, the oldest ones first. So many:",
     attached: "This went to the model along with your words:",

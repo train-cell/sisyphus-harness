@@ -43,7 +43,21 @@ const CLOSED: ToolGate = {
 };
 
 export async function askAlone(
-  { appHome, system, above, model, line, signal }: Alone,
+  { line, ...alone }: Alone,
+  prompt: string,
+  text: string,
+): Promise<Said> {
+  // Its time begins with its turn: that somebody else asks the model for some minutes is no answer that did not come.
+  const leave = await line?.enter(alone.signal);
+  try {
+    return await asked(alone, prompt, text);
+  } finally {
+    leave?.();
+  }
+}
+
+async function asked(
+  { appHome, system, above, model, signal }: Omit<Alone, "line">,
   prompt: string,
   text: string,
 ): Promise<Said> {
@@ -86,7 +100,6 @@ export async function askAlone(
     const { receipt, answer } = await runTask(contract, {
       ...{ provider: adapterOf(model, { appHome, grant }), modelId: info.id, systemPrompt: prompt },
       ...{ host: NO_TOOLS, gate: CLOSED, store, signal: stop.signal },
-      ...(line === undefined ? {} : { line }),
       settings: {
         ...{ maxOutputTokens: MOST_OUTPUT, sharedRetries: 1 },
         ...(effort === undefined ? {} : { effort }),

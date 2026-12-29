@@ -288,6 +288,7 @@ const REMARKS: Partial<Record<Remark, readonly [Sign, Tone]>> = {
   resumed: ["warn", "quiet"],
   attached: ["files", "quiet"],
   waits: ["clock", "warn"],
+  queues: ["clock", "quiet"],
 };
 
 function RemarkLine({ item }: { item: Extract<Item, { kind: "remark" }> }) {

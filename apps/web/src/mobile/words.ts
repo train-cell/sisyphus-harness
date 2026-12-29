@@ -398,6 +398,7 @@ export const en = {
     retry: "The answer of the model did not come through, so it is asked again.",
     waits:
       "The limit of the provider is reached. The run waits, and goes on by itself at this time:",
+    queues: "Another task asks this model now, so this one waits for its turn.",
     pictures_left:
       "The request was too large, so pictures have left the conversation, the oldest ones first. So many:",
     attached: "This went to the model along with your words:",
@@ -818,6 +819,7 @@ export const el: Words = {
     retry: "Η απάντηση του μοντέλου δεν έφτασε, οπότε το ρωτά ξανά.",
     waits:
       "Το όριο του παρόχου εξαντλήθηκε. Η εκτέλεση περιμένει, και συνεχίζει μόνη της αυτή την ώρα:",
+    queues: "Άλλη εργασία ρωτά τώρα αυτό το μοντέλο, οπότε αυτή περιμένει τη σειρά της.",
     pictures_left:
       "Το αίτημα ήταν πολύ μεγάλο, οπότε έφυγαν εικόνες από τη συνομιλία, πρώτα οι παλιότερες. Τόσες:",
     attached: "Αυτά πήγαν στο μοντέλο μαζί με τα λόγια σου:",

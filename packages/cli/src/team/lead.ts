@@ -32,12 +32,14 @@ import { changedIn } from "../work/changed.ts";
 import { CommandChecks } from "../work/checks.ts";
 import { flagsFor } from "../work/flags.ts";
 import { OwnChange, undoneBy } from "../work/own-change.ts";
+import type { KnownModel } from "../work/provider.ts";
 import { type Setup, setupOfRun } from "../work/story.ts";
 import { Triage } from "../work/triage.ts";
 import { usedIn } from "../work/used.ts";
 import { ExternalHands } from "./external-hands.ts";
 import { HelperGuard } from "./guard.ts";
 import { KernelHands } from "./hands.ts";
+import { turnTold } from "./home-line.ts";
 import { agentsFor, placesAt, Rooms } from "./room-for.ts";
 import { inTurn } from "./sitting.ts";
 import { needsParts } from "./ways.ts";
@@ -86,9 +88,11 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   const tell = (event: Parameters<typeof store.append>[0]) => store.append(event);
   const person = new RunApprover({ ...asking, system, run, note, tell });
   const rooms = new Rooms(system);
+  const turn = turnTold(store, tell);
+  const lineOf = (one: KnownModel) => rooms.at(one, turn);
   const judge = reviewer === undefined ? {} : { reviewer };
   const approver = reviewedBy(
-    { ...{ appHome, system, run, rows, model, tell, ...judge }, lineOf: (one) => rooms.at(one) },
+    { appHome, system, run, rows, model, tell, ...judge, lineOf },
     person,
   );
   const changes = () => changedIn(contract);

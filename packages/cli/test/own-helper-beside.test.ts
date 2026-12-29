@@ -9,6 +9,7 @@ import type { HandsOptions } from "../src/team/hands.ts";
 import { Helpers, type HelpersRun } from "../src/team/helpers.ts";
 import { startRun } from "./support/cut-off.ts";
 import { hookAt } from "./support/guards.ts";
+import { roomForFour } from "./support/measured.ts";
 import { flat, runsIn } from "./support/team.ts";
 import { Workshop } from "./support/workshop.ts";
 
@@ -57,6 +58,12 @@ const phases = async (run_id: string) =>
   (await shop.at.system.call("run.events", { run_id, limit: 500 })).events.map(
     ({ payload }) => (payload as { phase?: string }).phase,
   );
+/** Here nobody waits for a turn at the model, because this is about who waits for whom. `home-line.test.ts` has the line before it. */
+const scene: Workshop["scene"] = async (...given) => {
+  const server = await shop.scene(...given);
+  await roomForFour(shop.at);
+  return server;
+};
 /** The helper answers only when the test lets it. */
 function gate() {
   const { promise, resolve } = Promise.withResolvers<void>();
@@ -67,7 +74,7 @@ const soon = { timeout: 30_000, interval: 20 };
 describe("a helper beside the run", () => {
   it("is begun at once, the run goes on, and its end waits for the answer", async () => {
     const held = gate();
-    const server = await shop.scene(
+    const server = await scene(
       [
         asks("Τι γράφει το a.txt;"),
         ofHelper(says(text("Γράφει «ένα» (a.txt:1).", 1))),
@@ -107,7 +114,7 @@ describe("a helper beside the run", () => {
 
   it("is heard between two calls, as soon as it has answered, and once", async () => {
     const held = gate();
-    const server = await shop.scene(
+    const server = await scene(
       [
         asks("Τι γράφει το a.txt;"),
         ofHelper(says(text("Γράφει ένα."))),
@@ -140,8 +147,7 @@ describe("a helper beside the run", () => {
   it("is no way around the limits: a fifth one is refused, and only two work at once", async () => {
     const held = gate();
     const five = ["ένα", "δύο", "τρία", "τέσσερα", "πέντε"];
-    const known = (await runsIn(shop)).length;
-    const server = await shop.scene(
+    const server = await scene(
       [
         asks(...five),
         ...five.map((word) => ofHelper(says(text(`Απάντηση ${word}.`, 1)))),
@@ -150,6 +156,7 @@ describe("a helper beside the run", () => {
       ],
       { sleep: held.sleep },
     );
+    const known = (await runsIn(shop)).length;
     const going = shop.cli(["run", "Ρώτα πολλούς", ...EDITS]);
     const isWaiting = async () => {
       expect(await runsIn(shop)).toHaveLength(known + 3);
@@ -194,7 +201,7 @@ describe("a helper beside the run", () => {
       { id: "no-helpers", event: "SubagentStart" },
       '({ goal }) => goal.includes("Απαγορευμένο") ? { action: "deny", reason: "όχι τέτοιοι βοηθοί" } : { action: "allow", reason: "ναι" }',
     );
-    const server = await shop.scene([
+    const server = await scene([
       asks("Απαγορευμένο"),
       says(text("Περιμένω.")),
       says(text("Εντάξει.")),
@@ -210,7 +217,7 @@ describe("the end of a run beside whom a helper works", () => {
   const never = () => new Promise<void>(() => undefined);
 
   it("does not wait at a limit, stops the helper and leaves no message behind", async () => {
-    await shop.scene(
+    await scene(
       [asks("Τι γράφει το a.txt;"), ofHelper(says(text("Ποτέ.", 1))), says(text("Τέλος."))],
       { sleep: never },
     );
@@ -233,7 +240,7 @@ describe("the end of a run beside whom a helper works", () => {
       isLate = done;
     });
     // The lead says its last word only when the helper is at work with its second request, which never ends.
-    const server = await shop.scene(
+    const server = await scene(
       [
         { ...asks("Τι γράφει το a.txt;"), ...usage(1_000) },
         { ...ofHelper(reads("r1")), ...usage(7_000) },
@@ -255,7 +262,7 @@ describe("the end of a run beside whom a helper works", () => {
   });
 
   it("takes it along when the person stops the run while it waits", async () => {
-    await shop.scene(
+    await scene(
       [asks("Τι γράφει το a.txt;"), ofHelper(says(text("Ποτέ.", 1))), says(text("Περιμένω."))],
       { sleep: never },
     );
@@ -275,7 +282,7 @@ describe("the end of a run beside whom a helper works", () => {
   });
 
   it("by a kill is no reason to wait for ever: whoever goes on hears once that the helper is gone", async () => {
-    await shop.scene(
+    await scene(
       [asks("Τι γράφει το a.txt;"), ofHelper(says(text("Ποτέ.", 1))), says(text("Περιμένω."))],
       { sleep: never },
     );
@@ -304,7 +311,7 @@ describe("the end of a run beside whom a helper works", () => {
   });
 
   it("by a kill does not bring an answer again that the run has heard", async () => {
-    await shop.scene(
+    await scene(
       [
         asks("Τι γράφει το a.txt;"),
         ofHelper(says(text("Γράφει ένα."))),

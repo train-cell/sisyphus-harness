@@ -46,7 +46,6 @@ import {
   type History,
   KernelRunStore,
   KernelTrace,
-  type Line,
   type NewEvent,
   type Observer,
   type ProviderAdapter,
@@ -94,6 +93,8 @@ import { reviewedBy, reviewIsOn } from "../review/desk.ts";
 import { asksForOpinion, type GoalAround, goalFor, isGoal, ROUNDS } from "../review/goal.ts";
 import { usesBelow, wishOf } from "../runs.ts";
 import type { HelpersRun } from "../team/helpers.ts";
+import { turnTold } from "../team/home-line.ts";
+import { Rooms } from "../team/room-for.ts";
 import { type Added, addedBy, skillLine } from "./adds.ts";
 import { type Aim, aimWords, readAim } from "./aim.ts";
 import { type AnswerSchema, formOf, schemaWords } from "./answer-schema.ts";
@@ -192,10 +193,8 @@ export interface WorkOptions {
   readonly seesOnlyItsGoal?: true;
   /** Tools beside the usual ones. */
   readonly tools?: readonly Tool[];
-  /** Where several runs wait for one model. */
-  readonly line?: Line;
-  /** The same for any model, when this run is one of several. */
-  readonly lineOf?: (model: KnownModel) => Promise<Line>;
+  /** Where the runs of one task wait for a model. Absent: this run is alone in it. */
+  readonly lineOf?: Rooms["at"];
   /** `provider/model` of whoever answers for the person. Absent when it is the model of the run. */
   readonly reviewer?: string;
   /** What the person has set for this run only (`--set`). */
@@ -355,7 +354,14 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   };
   const person = new RunApprover({ ...options.asking, system, run, note, tell });
   const messages = new SessionMessages(system, contract.session_id, byForm);
-  const { reviewer, lineOf } = options;
+  const { reviewer } = options;
+  const turn = turnTold(store, tell);
+  // A measurement asks as often at once as it wants to know about, so it stands in no line.
+  const rooms = options.around === undefined ? new Rooms(system) : null;
+  const ofTask: Rooms["at"] | undefined =
+    options.lineOf ?? (rooms === null ? undefined : (one, onWait) => rooms.at(one, onWait));
+  const lineOf = ofTask && ((one: KnownModel) => ofTask(one, turn));
+  const line = await lineOf?.(model);
   const hosts = new RunHosts();
   const around = { appHome, contract, note, hosts, hasPerson: mayAllow(options.asking.sitting) };
   const isSwitchedOn = (flag: string) => isOn(flag, model.info.id, rows);
@@ -744,7 +750,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     context: context.door,
     ...(watch === null ? {} : { watch }),
     signal,
-    ...(options.line === undefined ? {} : { line: options.line }),
+    ...(line === undefined ? {} : { line }),
     flags: isGoal(contract) ? flags.atLeast("check_repair", ROUNDS) : flags,
     // Whoever was at work on the run before may have had helpers that this one has not.
     ...(asksOthers || !isNew
