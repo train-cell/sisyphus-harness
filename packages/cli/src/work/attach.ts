@@ -21,8 +21,19 @@ import {
   type ToolOutcome,
   type Values,
 } from "@harness/runtime";
-import { byForm, type Outcome, oneLine, placeOf, ToolError, visible } from "@harness/tools";
+import {
+  byForm,
+  mayHaveOtherLetters,
+  OTHER_LETTERS,
+  type Outcome,
+  oneLine,
+  placeOf,
+  readHeadInside,
+  ToolError,
+  visible,
+} from "@harness/tools";
 import { messageOf } from "../cause.ts";
+import { UsageError } from "../errors.ts";
 import { lookAt } from "../look-at.ts";
 import { ownChanges, type Since, sinceIn, whatOf, wordOf } from "./own-changes.ts";
 import { type NamedPicture, pastedIn } from "./pasted.ts";
@@ -85,6 +96,8 @@ export interface AttachOptions {
   /** Whether `read` would show the file of the project without a question to anybody. */
   readonly mayShow: (path: string) => Promise<boolean>;
   readonly count: (text: string) => Promise<number>;
+  /** The text as a model may see it: with stars for each key that the kernel keeps. */
+  readonly asShown: (text: string) => Promise<string>;
   /** For all of one message. */
   readonly mostTokens: number;
   /** For one of them. */
@@ -116,6 +129,32 @@ const STARTED =
 /** Why it is not there stands in the words of the server, so only the person reads that. */
 const NOT_STARTED =
   "It is not there, and the person has been told why. Say in one sentence that nothing was done, and do nothing for it.";
+
+/** So much of a named file says whether it may be a text with other letters. */
+const HEAD_BYTES = 4_096;
+
+/**
+ * Throws for a file that the goal names and whose letters nobody can read: the task would begin without what it is about. Only `read` knows it for
+ * certain, and it is asked only about a file that begins like one: a picture, a document and a sound go along in another way.
+ */
+export async function lettersMustBeRead(
+  goal: string,
+  { root, shows, signal }: Pick<AttachOptions, "root" | "shows" | "signal">,
+): Promise<void> {
+  for (const { name } of mentionsIn(withoutMark(goal))) {
+    // intentionally ignored: a file that cannot be opened is told when it is to go along
+    const head = await readHeadInside(root, name, HEAD_BYTES).catch(() => null);
+    if (head === null || !mayHaveOtherLetters(head)) continue;
+    const { ok, text } = await shows({ path: name }, signal);
+    const [, after] = ok ? [] : text.split(`${OTHER_LETTERS}. `);
+    if (after === undefined) continue;
+    const [way = ""] = after.split("\n");
+    // The run is in the record already, so it says only what is true for it.
+    throw new UsageError(
+      `${name} has letters that are no UTF-8 and cannot be read, so no model was asked. ${way}. Or write its name without the @: then the task begins without its text and can work on the file itself`,
+    );
+  }
+}
 
 /** What goes along with the goal. `isPiped`: it came through the pipe of `run WORDS -`, and is no text of an editor. */
 export interface Along extends Brought {
@@ -238,7 +277,8 @@ export async function attachmentsOf(
       continue;
     }
     const { pictures = [], head = HEAD } = found;
-    const notice = noticeOf(`${head}\n${found.text}`);
+    // Here all of it comes by, wherever it is from: before it is in the record or on its way to a model.
+    const notice = noticeOf(await options.asShown(`${head}\n${found.text}`));
     const tokens = (await options.count(notice)) + pictures.length * (options.pictureTokens ?? 0);
     left -= tokens;
     notices.push(pictures.length === 0 ? notice : { text: notice, pictures });

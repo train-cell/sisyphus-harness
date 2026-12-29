@@ -19,7 +19,7 @@ import {
   startedBy,
 } from "../gateway/senders.ts";
 import { table } from "../show/look.ts";
-import { valueFrom } from "./key.ts";
+import { ASKED_FOR, valueFrom } from "./key.ts";
 
 const named = (jobs: readonly string[]): string => jobs.map((name) => oneLine(name, 64)).join(", ");
 
@@ -27,6 +27,7 @@ export const gatewayHook: Command = {
   name: "gateway hook",
   places: ["NAME"],
   options: { event: { type: "string" }, "new-secret": { type: "boolean" } },
+  aboutKeys: `The secret is typed when the command asks for it, or comes through a pipe: ${BRAND.command} gateway hook NAME --event EVENT < FILE`,
   summary: "set up a sender of webhooks, and the event that a message of it stands for",
   help: `The sender signs its messages as Standard Webhooks describe it, and sends them to /hooks/NAME of the gateway.
   --event EVENT   the jobs of the calendar that wait for this event run when a message comes: small letters, digits and _.
@@ -87,6 +88,7 @@ export const gatewayUnhook: Command = {
   name: "gateway unhook",
   places: ["NAME"],
   options: {},
+  aboutKeys: ASKED_FOR,
   summary: "take no webhooks of a sender any more, and forget its secret",
   help: "It counts from the next message on, also while the gateway is running. What came before stays in the outbox.",
   async run({ given, output, kernel, look }) {

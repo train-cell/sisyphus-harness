@@ -1,10 +1,12 @@
 /** `flags` and `flags set`: what is switched on, for every model or for one (plan §4 rule 6: everything has an off switch). */
 import { BRAND, type KernelClient } from "@harness/protocol";
 import { ASKS_PROFILE } from "@harness/tools";
+import { oneLine } from "@harness/tools/text";
 import { textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT } from "../exit.ts";
+import { findModel, type ModelsFile, namedIn, namesOf, readModels } from "../models/settings.ts";
 import { foldedWords } from "../names.ts";
 import { storedParts } from "../parts/in-use.ts";
 import { everyMeasured, MEASURED_FLAGS, type Switches, withSwitches } from "../parts/switches.ts";
@@ -89,7 +91,7 @@ export const flagsSet: Command = {
   options: { model: { type: "string" } },
   summary: "switch a feature on or off for the next runs",
   help: `VALUE is on, off or a number, as the flag wants it. A run that works keeps what it began with.
-      --model ID   only for this model, by the name that its provider gives it`,
+      --model MODEL   only for this model: PROVIDER/MODEL, or the name that its provider gives it`,
   async run({ given, io, output, kernel, look }) {
     const [id = "", word = ""] = given.places;
     const flag = KNOWN_FLAGS.find(({ flag_id }) => flag_id === id);
@@ -100,13 +102,18 @@ export const flagsSet: Command = {
     const value = valueIn(word);
     const problem = value === null ? "must be on, off or a number" : flag.problem(value);
     if (value === null || problem !== null) throw new UsageError(`${id} ${problem}`);
-    const model = textOf(given, "model") ?? EVERY_MODEL;
+    const named = textOf(given, "model");
+    const file = named === undefined ? null : await readModels(kernel.appHome);
+    const known = file === null || named === undefined ? null : ownNameIn(file, named);
+    const model = named === undefined ? EVERY_MODEL : (known ?? named);
+    if (file !== null && known === null) output.note(look.warn(unknownText(file, model)));
     const owner = await kernel.owner();
     const before = (await storedFlags(owner)).find(
       (row): row is FeatureFlag => row.flag_id === id && row.model_id === model,
     );
     const row = await storeFlag(owner, flag, value, model, before);
     const isEvery = model === EVERY_MODEL;
+    const shared = file === null ? [] : sharedText(file, model);
     const system = await kernel.system();
     const stored = await storedFlags(system);
     const others = stored.filter(
@@ -127,12 +134,14 @@ export const flagsSet: Command = {
       if (asked === undefined || reach === null)
         return [
           `✓ ${id} is ${worded(value.value)} for ${whom}, from the next run on`,
+          ...shared,
           ...ownLines,
         ].join("\n");
       return [
         isEvery
           ? `✓ ${id} is on, from the next run on, for every model whose profile allows it`
           : `✓ ${id} is on for ${model}, from the next run on, if its profile allows it`,
+        ...shared,
         ...ownLines,
         ...reachText(reach, asked, look),
       ].join("\n");
@@ -140,6 +149,30 @@ export const flagsSet: Command = {
     return EXIT.success;
   },
 };
+
+/** The name that the provider gives a model, which is the one of its line. A person may also write `provider/model` or a second name, as everywhere else. */
+function ownNameIn(file: ModelsFile, name: string): string | null {
+  const isOwn = file.providers.some(({ models }) => models.some(({ id }) => id === name));
+  return isOwn ? name : (findModel(file.providers, namedIn(file, name))?.model.id ?? null);
+}
+
+/** A line has the name of the model alone, so it counts at every provider that has one of this name. */
+function sharedText({ providers }: ModelsFile, model: string): readonly string[] {
+  const having = providers.filter(({ models }) => models.some(({ id }) => id === model));
+  const names = having.map(({ id }) => `${id}/${model}`).join(", ");
+  return having.length < 2
+    ? []
+    : [
+        `  ${having.length} providers have a model of this name. It counts for each of them: ${names}`,
+      ];
+}
+
+/** The line is kept, because a model can be set up later. Until then it counts for nobody, and the person has to know that. */
+function unknownText({ providers }: ModelsFile, name: string): string {
+  const names = providers.flatMap(namesOf);
+  const there = names.length === 0 ? "None is set up" : `There are: ${names.join(", ")}`;
+  return `no model that is set up has the name "${oneLine(name, 100)}", so this counts for none of them. ${there}`;
+}
 
 const measuredNow = async (
   system: KernelClient,

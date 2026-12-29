@@ -28,9 +28,10 @@ export function placesOf(tree: SessionTree): Place[] {
   });
 }
 
-/** One line for each place, with the way to go on from it. The text is English, as `sessions` is. */
-export function placeLines(places: readonly Place[]): string[] {
+/** One line for each place, with the way to go on from it. The text is English, as `sessions` is. `hasForks`: other lines say where it forked. */
+export function placeLines(places: readonly Place[], hasForks = false): string[] {
   if (places.length === 0) {
+    if (hasForks) return ["Inside this conversation nobody went back: it goes one way."];
     return ["No place where it forked or went back: the conversation goes one way."];
   }
   return places.map(({ turn, ways, summarized, run_id }) => {

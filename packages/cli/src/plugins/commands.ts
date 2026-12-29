@@ -4,8 +4,9 @@ import type { Command, Invocation } from "../command.ts";
 import { Refused, UsageError } from "../errors.ts";
 import { EXIT } from "../exit.ts";
 import { mustAgree, YES } from "../history/ask.ts";
-import { languageOf } from "../history/language.ts";
+import { type Language, languageOf } from "../history/language.ts";
 import { wordsIn } from "../history/words.ts";
+import { type MissingPart, missingParts, missingText } from "../parts/missing.ts";
 import { facts, type Look, wrapped } from "../show/look.ts";
 import { engineSays, type Moved, type Plugin, type Reviewed } from "./engine.ts";
 import { bringBack, putAway } from "./moves.ts";
@@ -29,7 +30,7 @@ export const plugins: Command = {
     const { output, look } = invocation;
     const words = wordsFor(invocation);
     const seen = await lookAt(invocation, "accounts");
-    output.result(seen, () => reviewedText(seen, words, look));
+    output.result(seen, () => reviewedText(seen, words, look, languageOf(invocation.io.env)));
     return EXIT.success;
   },
 };
@@ -48,7 +49,10 @@ While the lasting program runs, the night does the same (${BRAND.command} daemon
     const words = wordsFor(invocation);
     const seen = await lookAt(invocation, "review");
     output.result(seen, () =>
-      [reviewedText(seen, words, look), changedText(seen, words, look)].join("\n\n"),
+      [
+        reviewedText(seen, words, look, languageOf(invocation.io.env)),
+        changedText(seen, words, look),
+      ].join("\n\n"),
     );
     return EXIT.success;
   },
@@ -114,8 +118,14 @@ export const NOTHING: Reviewed = {
 };
 
 /** Nothing is known in a home that nobody has used, and a look does not make one. */
-const lookAt = async (invocation: Invocation, what: "accounts" | "review"): Promise<Reviewed> =>
-  invocation.kernel.hasHome ? await engineSays<Reviewed>(invocation, what) : NOTHING;
+async function lookAt(invocation: Invocation, what: "accounts" | "review"): Promise<Seen> {
+  const { kernel } = invocation;
+  if (!kernel.hasHome) return { ...NOTHING, missing: [] };
+  const seen = await engineSays<Reviewed>(invocation, what);
+  return { ...seen, missing: await missingParts(await kernel.system(), kernel.appHome) };
+}
+/** With the parts that are in use and have no files any more: the engine counts only what the store has. */
+type Seen = Reviewed & { readonly missing: readonly MissingPart[] };
 
 export const refusal = (code: string, id: string, words: Words): string =>
   words.refused[code]?.(id) ?? words.refused.ERR_NOT_FOUND?.(id) ?? code;
@@ -168,10 +178,13 @@ function saidOf(plugin: Plugin, words: Words): string {
   return [kind, state, reasonIn(plugin, words)].filter((part) => part !== "").join(" · ");
 }
 
-function reviewedText(seen: Reviewed, words: Words, look: Look): string {
-  const { accounts, proposals, problems } = seen;
-  const parts: string[] = [];
-  if (accounts.length === 0 && problems.length === 0) return wrapped(words.none, look.width);
+function reviewedText(seen: Seen, words: Words, look: Look, language: Language): string {
+  const { accounts, proposals, problems, missing } = seen;
+  const parts = missing.map((one) =>
+    look.warn(wrapped(`! ${missingText(one, language)}`, look.width)),
+  );
+  if (accounts.length + problems.length + missing.length === 0)
+    return wrapped(words.none, look.width);
   if (accounts.length > 0)
     parts.push(
       facts(

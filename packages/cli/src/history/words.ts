@@ -98,7 +98,7 @@ const EN = {
     `take it: ${run} evolve approve ${id}   refuse it: ${run} evolve reject ${id}`,
   sayUndo: (id: string) => `take it back: ${run} undo ${id}`,
   nameOne: (command: string) => `/${command} CHANGE. /history shows them`,
-  goesBack: (what: string) => `Taken back: ${what}`,
+  goesBack: (what: string) => `To be taken back: ${what}`,
   withLater: "These came after it and go with it:",
   moreLater: "another change has come after it meanwhile, so nothing was taken back. Ask again",
   askUndo: "Take this back?",
@@ -182,6 +182,12 @@ const EN = {
   needsSeal: "on, and it still asks you: Ring 0 is not sealed",
   broken: "off: the file with the switches cannot be read",
   brakeHolds: (who: string, failed: number) => `Stopped after ${failed} bad changes: ${who}`,
+  notYetHeld: (who: string, failed: number) =>
+    `Not stopped, after ${failed === 1 ? "1 bad change" : `${failed} bad changes`}: ${who}`,
+  newestBad: (ids: string) =>
+    `The newest of them: ${ids}. To look at one: ${run} evolve show CHANGE`,
+  countNoMore: "With your yes these count no more for the stop. None of them comes back.",
+  askRelease: "Let it go on?",
   everybody: "every model",
   brakeFree: "No model is stopped.",
   release: `let it go on: ${run} evolve release MODEL, or all`,
@@ -218,6 +224,12 @@ const EN = {
   paused:
     "No new trial begins by itself, because the last ones have cost more than they saved. This ends when they have paid for themselves.",
   letItTry: `let it try again: ${run} evolve go-on`,
+  trialsAgain:
+    "With your yes new trials begin by themselves again, within the limits of the day and the month. What was spent until now does not count any more.",
+  askGoOn: "Let it try again?",
+  goesOnOne: (id: string) =>
+    `The next trial for ${id} may begin, once, whatever the month has cost. For all others nothing changes.`,
+  askGoOnOne: "Let this one trial begin?",
   mayTry: "✓ The harness may try again. What it has spent until now does not count any more.",
   mayTryOne: (id: string) => `✓ One trial may begin for ${id}.`,
   notPaused: "It was not waiting: no month has cost more than it saved.",
@@ -315,7 +327,7 @@ const EL: Words = {
   sayYes: (id) => `ναι: ${run} evolve approve ${id}   όχι: ${run} evolve reject ${id}`,
   sayUndo: (id) => `αναίρεση: ${run} undo ${id}`,
   nameOne: (command) => `/${command} CHANGE. Το /history δείχνει τις αλλαγές`,
-  goesBack: (what) => `Αναιρείται: ${what}`,
+  goesBack: (what) => `Θα αναιρεθεί: ${what}`,
   withLater: "Αυτές ήρθαν μετά και φεύγουν μαζί της:",
   moreLater: "στο μεταξύ ήρθε κι άλλη αλλαγή μετά από αυτήν. Δεν αναιρέθηκε τίποτα, ξαναρώτησε",
   askUndo: "Να αναιρεθεί;",
@@ -398,6 +410,11 @@ const EL: Words = {
   needsSeal: "ναι, αλλά σε ρωτά ακόμη: δεν έχει σφραγιστεί το Ring 0",
   broken: "όχι: δεν διαβάζεται το αρχείο με τους διακόπτες",
   brakeHolds: (who, failed) => `Σταμάτησε μετά από ${failed} κακές αλλαγές: ${who}`,
+  notYetHeld: (who, failed) =>
+    `Δεν έχει σταματήσει, μετά από ${failed === 1 ? "1 κακή αλλαγή" : `${failed} κακές αλλαγές`}: ${who}`,
+  newestBad: (ids) => `Οι πιο πρόσφατες: ${ids}. Για να δεις μία: ${run} evolve show CHANGE`,
+  countNoMore: "Με το ναι σου δεν μετρούν πια για το σταμάτημα. Καμία από αυτές δεν επιστρέφει.",
+  askRelease: "Να συνεχίσει;",
   everybody: "κάθε μοντέλο",
   brakeFree: "Κανένα μοντέλο δεν έχει σταματήσει.",
   release: `να συνεχίσει: ${run} evolve release MODEL ή all`,
@@ -433,6 +450,12 @@ const EL: Words = {
   paused:
     "Καμία νέα δοκιμή δεν ξεκινά μόνη της, γιατί οι τελευταίες κόστισαν περισσότερο από όσο γλίτωσαν. Αυτό τελειώνει όταν βγάλουν το κόστος τους.",
   letItTry: `να ξαναδοκιμάσει: ${run} evolve go-on`,
+  trialsAgain:
+    "Με το ναι σου οι νέες δοκιμές ξεκινούν πάλι μόνες τους, μέσα στα όρια της ημέρας και του μήνα. Όσα ξόδεψε ως τώρα δεν μετράνε πια.",
+  askGoOn: "Να ξαναδοκιμάσει;",
+  goesOnOne: (id) =>
+    `Μπορεί να ξεκινήσει η επόμενη δοκιμή για ${id}, μία φορά, όσο κι αν κόστισε ο μήνας. Για τις άλλες δεν αλλάζει τίποτα.`,
+  askGoOnOne: "Να ξεκινήσει αυτή η μία δοκιμή;",
   mayTry: "✓ Μπορεί να ξαναδοκιμάσει. Όσα ξόδεψε ως τώρα δεν μετράνε πια.",
   mayTryOne: (id) => `✓ Μπορεί να ξεκινήσει μία δοκιμή για ${id}.`,
   notPaused: "Δεν περίμενε κάτι: κανένας μήνας δεν κόστισε περισσότερο από όσο γλίτωσε.",

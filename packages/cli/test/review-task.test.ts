@@ -57,6 +57,15 @@ describe("the task that a judge reads", () => {
     expect(tasks(large)).toEqual([GOAL]);
   });
 
+  it("is not done when the review has said no to its helper, and nothing was changed", async () => {
+    const denies = says(text('{"decision":"deny","reason":"όχι τώρα"}'));
+    const worker = [bash("mkdir δύο"), done, done];
+    await twoModels(shop, worker, [says(text("Φτιάξε τον φάκελο δύο.")), denies, GOOD], REVIEWER);
+    const ran = await shop.cli(["run", GOAL, ...EDITS, "--plan-first"]);
+    expect(ran.exit, flat(ran)).toBe(3);
+    expect(ran.out).toContain("? not done: a question had no yes");
+  });
+
   it("has no words of a tool after another model has taken the task over", async () => {
     await switchOff(shop, "planned");
     await twoModels(shop, [done], [done], REVIEWER);

@@ -132,7 +132,8 @@ function deciding(decision: Decision, summary: string, help: string): Command {
     },
     summary,
     help: `${help}
-NOTE is its ID or the beginning of it. The note is shown first and you are asked once. Where nobody sits, nothing happens without --yes.
+NOTE is its ID. The note is shown first and you are asked once: then the beginning of the ID is enough, too, because you read the whole one.
+Where nobody sits, nothing happens without --yes, and only the whole ID counts.
 ${PROJECT_HELP}
   -y, --yes           says yes to what is shown`,
     run: (invocation) => decided(invocation, decision),
@@ -147,7 +148,9 @@ async function decided(invocation: Invocation, decision: Decision): Promise<Exit
   return withMemory(
     kernel.appHome,
     async (owner) => {
-      const note = await noteNamed(system, owner, project_id, given.places[0] ?? "");
+      const note = await noteNamed(system, owner, project_id, given.places[0] ?? "", {
+        isWhole: given.options.yes === true || !hasPerson(io),
+      });
       const seen = await seeNote(owner, note);
       mustFit(decision, seen);
       output.note(noteText(seen, words, look));

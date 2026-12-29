@@ -250,6 +250,7 @@ describe("a whole task", () => {
           },
           dispatch: (id) => store.dispatch(id),
           settle: (id, outcome) => store.settle(id, outcome),
+          withoutKeys: (asked) => store.withoutKeys(asked),
         }),
       },
     );

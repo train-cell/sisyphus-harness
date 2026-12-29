@@ -246,18 +246,19 @@ describe("--fixed", () => {
         writeFileSync(place, content);
         const done = await add(folder, "y", ["--fixed", place]);
         expect([done.exit, content], done.out + done.err).toEqual([2, content]);
-        expect(done.out).toContain("is a list of cases as in cases.json");
+        expect(done.err).toContain("is a list of cases as in cases.json");
+        expect(done.out).toBe("");
         expect(done.screen).not.toContain(QUESTION);
       }
       const missing = await add(folder, "y", ["--fixed", `${place}.not`], GREEK);
-      expect([missing.exit, missing.out]).toEqual([
+      expect([missing.exit, missing.err]).toEqual([
         2,
         expect.stringContaining("είναι μια λίστα με περιπτώσεις"),
       ]);
       writeFileSync(place, JSON.stringify(good));
       const early = await add(folder, "y", ["--fixed", place]);
       expect(early.exit).toBe(2);
-      expect(inOne(early.out)).toContain("only with one whose ID is in use already");
+      expect(inOne(early.err)).toContain("only with one whose ID is in use already");
       expect(await isInStore(shop, "guest-fixed")).toBe(false);
     },
     LONG,

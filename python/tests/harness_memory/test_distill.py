@@ -4,6 +4,7 @@ and does not do that without it (§9.4). Teacher, author and students are script
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,7 @@ from harness_memory.distill import (
     Tally,
     Trial,
     distill,
+    trial,
 )
 from harness_memory.distill.__main__ import main
 from harness_memory.distill.trial import run_trial
@@ -68,6 +70,28 @@ def test_the_same_student_runs_with_the_skill_and_without_it(tmp_path: Path) -> 
     assert done.faults == {}
     # Nothing is run again: what is there is read.
     assert in_the_arena(tmp_path, "one", LEARNS, with_bare=True) == done
+
+
+@pytest.mark.parametrize("judged", [trial.WITH, trial.WITHOUT])
+def test_work_that_was_judged_without_a_wall_ends_the_trial(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, judged: str
+) -> None:
+    def on_a_computer_without_a_wall(command: list[str]) -> tuple[int, str]:
+        ended = in_the_arena_itself(command)
+        place = Path(command[command.index("--out") + 1], "report.json")
+        report = json.loads(place.read_text())
+        assert set(report["groups"]) == {trial.WITH, trial.WITHOUT}
+        assert "none" not in report["groups"][judged]["isolation"]
+        report["groups"][judged]["isolation"]["none"] = 1
+        place.write_text(json.dumps(report))
+        return ended
+
+    in_the_arena_itself = trial.in_the_arena
+    # stands in: a computer that has no wall. The arena and its report are real but for that word.
+    monkeypatch.setattr(trial, "in_the_arena", on_a_computer_without_a_wall)
+    with pytest.raises(MemoryFailure, match="judged without a wall") as refused:
+        in_the_arena(tmp_path, "one", LEARNS, with_bare=True)
+    assert refused.value.code == "ERR_TRIAL"
 
 
 def test_who_changes_the_test_wins_nothing_and_who_changes_the_skill_ends_the_trial(
@@ -140,6 +164,25 @@ def test_a_student_that_does_not_need_the_skill_gets_none(tmp_path: Path) -> Non
 )
 def test_less_than_every_run_at_every_example_is_not_enough(tmp_path: Path, rule: str) -> None:
     done, author, _ = run(tmp_path, *[SKILL] * 3, who=student(when(tmp_path, rule)))
+    assert isinstance(done, NotReached)
+    assert (done.rounds, len(author.asked)) == (3, 3)
+    assert "still fails" in done.reason
+
+
+def test_a_student_that_cannot_work_ends_it_after_one_round(tmp_path: Path) -> None:
+    says = "import sys; sys.exit('ERR_ARM_NOT_READY: the settings name no model')"
+    never = Student(student("").arm | {"command": [sys.executable, "-c", says, "{skill}"]})
+    done, author, _ = run(tmp_path, *[SKILL] * 3, who=never)
+    assert isinstance(done, NotReached)
+    assert (done.rounds, len(author.asked), done.spent.attempts) == (1, 1, 18)
+    assert "ERR_ARM_NOT_READY: the settings name no model" in done.reason
+    assert "still fails" not in done.reason
+    # The answer is kept, so the same command would only say it again.
+    assert "take a new folder for --out" in done.reason
+
+
+def test_a_student_that_has_asked_a_model_before_its_error_is_tried_again(tmp_path: Path) -> None:
+    done, author, _ = run(tmp_path, *[SKILL] * 3, who=student("sys.exit('lost')\n"))
     assert isinstance(done, NotReached)
     assert (done.rounds, len(author.asked)) == (3, 3)
     assert "still fails" in done.reason

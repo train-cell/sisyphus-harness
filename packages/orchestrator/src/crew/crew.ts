@@ -290,16 +290,32 @@ export class Crew {
   }
 
   async #back(now: CardNow, why: string): Promise<void> {
-    const { board, note } = this.#options;
+    const { board } = this.#options;
     const card = now.card.id;
     const isOver = now.failures + 1 >= MOST_TRIES;
     await board.write(
       isOver ? { change: "give_up", card, why } : { change: "return", card, why, failed: true },
     );
-    if (isOver && now.commit !== null)
-      note(`what was done of ${card} is on the branch ${copyOf(now).branch}`);
     // Its commit is what counts, and the next worker gets it from there.
     await this.#drop(now);
+    if (isOver) await this.#leave(now);
+  }
+
+  /** What nobody has taken stays on its branch, and the person reads the name. A branch with nothing on it goes. */
+  async #leave(now: CardNow): Promise<void> {
+    const { stage, note } = this.#options;
+    const { id } = now.card;
+    const branches: string[] = [];
+    for (const at of takesOf(now).toReversed()) {
+      const branch = await stage.workOn(id, at);
+      if (branch !== null) branches.push(branch);
+      // Git keeps the branch of a copy that is there, and the person has read where that one is.
+      else if (!existsSync(stage.placeFor(id, at).folder)) await stage.forget(id, [at]);
+    }
+    const [last, ...earlier] = branches;
+    if (last === undefined) return;
+    const more = earlier.length === 0 ? "" : `, and an earlier try on ${earlier.join(", ")}`;
+    note(`what was done of ${id} is on the branch ${last}${more}`);
   }
 
   /** An accepted part needs no copy and no branch any more. */

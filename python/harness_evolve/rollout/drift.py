@@ -32,16 +32,24 @@ from harness_eval.gate.trial import FILE as DECLARATION
 from harness_eval.stats import Claim
 from harness_eval.usage import PriceTable
 from harness_memory.distill.place import keep
-from harness_memory.distill.purse import KernelPurse, Need
+from harness_memory.distill.purse import KernelPurse
 from harness_protocol.canonical import canonical_sha256
 from harness_protocol.client import KernelClient, KernelError
 
 from harness_evolve.clock import Clock, utc_text
 from harness_evolve.economics.amounts import Amount
-from harness_evolve.economics.used import OPEN, Used, used_in
+from harness_evolve.economics.used import OPEN, used_in
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.observe.record import Json
-from harness_evolve.propose.runs import LAST_STATES, make_session, purse_for, run_of, submit
+from harness_evolve.propose.runs import (
+    LAST_STATES,
+    charge,
+    make_session,
+    need_of,
+    purse_for,
+    run_of,
+    submit,
+)
 from harness_evolve.prove import Tried
 from harness_evolve.prove.arm import FILE as ARMS_FILE
 from harness_evolve.prove.arm import PLACES, Places, below_all
@@ -354,21 +362,13 @@ class Drift:
         return purse_for(self._system, run["contract"]["run_id"], provider, None)
 
     def _set_aside(self, purse: KernelPurse, run: Json) -> str:
-        caps = run["contract"]["caps"]
-        return purse.set_aside(PAIR, Need(caps["max_tokens"], caps.get("max_cost_usd")))
+        return purse.set_aside(PAIR, need_of(run))
 
     def _charge(self, folder: Path, pair: Pair, why: str) -> None:
         """What was used up to now. It happens once, and the rest is free again."""
         run = run_of(self._system, pair.run_id)
         if run is None or run["state"] in LAST_STATES:
             return
-        purse = self._purse(run)
-        used: Used = used_in(folder)
-        if not self._set_aside(purse, run):
-            try:
-                purse.settle(PAIR, used.tokens, used.cost_usd)
-            except KernelError as problem:
-                if problem.code != "ERR_COMMAND_CONFLICT":
-                    raise
+        charge(self._purse(run), PAIR, need_of(run), used_in(folder))
         wish: Json = {"command_id": f"{pair.run_id}.end", "run_id": pair.run_id, "reason": why}
         self._system.call("run.cancel", wish)

@@ -2,7 +2,7 @@
 import type { KernelClient, RunSummary } from "@harness/protocol";
 import { SessionMessages } from "@harness/runtime";
 import { UsageError } from "../errors.ts";
-import { isCommandOfPerson, isNoTask } from "../runs.ts";
+import { isCommandOfPerson, isNoTask, meantBy } from "../runs.ts";
 import { earlier } from "../work/begin.ts";
 import type { Last } from "./choices.ts";
 import type { Waiting } from "./view.ts";
@@ -26,7 +26,7 @@ const MOST_LISTED = 500;
 
 export async function findConversation(system: KernelClient, typed: string): Promise<Conversation> {
   const { sessions } = await system.call("ledger.session_list", { limit: 500 });
-  const like = sessions.filter((one) => one.session_id.startsWith(typed));
+  const like = meantBy(sessions, typed);
   const [session] = like;
   if (session === undefined) throw new UsageError(`there is no session "${typed}"`);
   if (like.length > 1)

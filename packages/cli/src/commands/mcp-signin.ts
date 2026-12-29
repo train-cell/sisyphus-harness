@@ -14,6 +14,7 @@ import { EXIT, type ExitCode } from "../exit.ts";
 import { hasPerson } from "../io.ts";
 import { chooseProject } from "../work/choose.ts";
 import { httpServers } from "../work/signed-in.ts";
+import { ASKED_FOR } from "./key.ts";
 
 const NOTHING = "nobody was told anything, and nothing has changed";
 
@@ -26,6 +27,7 @@ export const mcpSignIn: Command = {
     scope: { type: "string" },
     port: { type: "string" },
   },
+  aboutKeys: ASKED_FOR,
   summary: "sign in at an MCP server that wants that, or see where you have signed in",
   help: `Shows who takes part, asks you, and gives you the address of a page. Open it in the browser of this computer and sign in there within five
 minutes. The kernel keeps the token, renews it, and adds it only to messages to this one address. No run and no file has it.
@@ -41,6 +43,7 @@ export const mcpSignOut: Command = {
   name: "mcp signout",
   places: ["NAME"],
   options: {},
+  aboutKeys: ASKED_FOR,
   summary: "forget the sign-in at an MCP server",
   help: "The kernel forgets the token. The place that gave it still knows it: end it there too, in the settings of your account.",
   async run({ given, output, kernel }) {

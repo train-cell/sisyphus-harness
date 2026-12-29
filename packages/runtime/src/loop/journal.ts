@@ -11,6 +11,7 @@ import type { Follows, NewEvent, RunStore, WrittenEvent } from "../kernel/run-st
 import type { Takeover } from "../retry/keys.ts";
 import type { AttemptFailure } from "../retry/policy.ts";
 import { withWholeLetters } from "../text.ts";
+import { KeylessText } from "./keyless.ts";
 import { picturesOf } from "./pictures.ts";
 import type { AttemptUse } from "./spend.ts";
 
@@ -42,6 +43,8 @@ export const STOPPED_BY_RULE = "triggered_rule";
 export class Journal {
   readonly #store: RunStore;
   readonly #observe: Observer | undefined;
+  /** The words of the model, as they may be kept and shown. */
+  readonly #words: KeylessText;
   #pending = "";
   #writing: Promise<void> | null = null;
   #failure: { readonly error: unknown } | null = null;
@@ -50,6 +53,7 @@ export class Journal {
   constructor(store: RunStore, observe?: Observer) {
     this.#store = store;
     this.#observe = observe;
+    this.#words = new KeylessText(store);
   }
 
   async event(given: NewEvent): Promise<WrittenEvent> {
@@ -76,8 +80,8 @@ export class Journal {
   async flush(): Promise<void> {
     if (this.#failure !== null) throw this.#failure.error;
     while (this.#writing !== null) await this.#writing;
-    // The other half of the last letter never came.
-    if (this.#pending !== "") await this.#write(true);
+    // The other half of the last letter never came, or the rest of what could have been a key.
+    if (this.#pending !== "" || this.#words.isHolding) await this.#write(true);
   }
 
   #write(last: boolean): Promise<void> {
@@ -280,14 +284,17 @@ export class Journal {
       const open = !last && HALF_LETTER.test(this.#pending) ? this.#pending.slice(-1) : "";
       const text = this.#pending.slice(0, this.#pending.length - open.length).toWellFormed();
       this.#pending = open;
-      if (text === "") return;
+      if (text === "" && !(last && this.#words.isHolding)) return;
+      let seen: string;
       try {
-        await this.#store.text(text);
+        seen = await this.#words.next(text, last);
+        if (seen === "") continue;
+        await this.#store.text(seen);
       } catch (error) {
         this.#failure ??= { error };
         throw error;
       }
-      this.#observe?.({ kind: "text", text });
+      this.#observe?.({ kind: "text", text: seen });
     }
   }
 }

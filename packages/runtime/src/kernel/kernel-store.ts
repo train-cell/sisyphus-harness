@@ -41,6 +41,8 @@ import {
   type RunAccount,
   type RunEvent,
   type RunStore,
+  type TextsWithKeys,
+  type TextsWithoutKeys,
   type WrittenEvent,
 } from "./run-store.ts";
 
@@ -270,6 +272,10 @@ export class KernelRunStore implements RunStore {
         options,
       ),
     );
+  }
+
+  async withoutKeys(asked: TextsWithKeys): Promise<TextsWithoutKeys> {
+    return this.#system.call("trust.redact_many", asked, this.#patience);
   }
 
   async dispatch(effectId: string): Promise<void> {

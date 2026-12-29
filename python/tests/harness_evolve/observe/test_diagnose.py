@@ -171,6 +171,12 @@ def ends(*steps: Step, reason: str = "repeated_failure", compactions: int = 0) -
             "external_no_work",
         ),
         (ends(reason="cost_limit"), "unknown", "cost_limit"),
+        # The file of rules of the person was wrong, so the refused call is no weakness.
+        (
+            ends(step("read", "ERR_FILE_MISSING"), reason="rules_invalid"),
+            "unknown",
+            "rules_invalid",
+        ),
         (ends(), "unknown", None),
         (ends(reason="a_reason_of_next_year"), "unknown", None),
         # A code that nobody has put into a group says nothing.

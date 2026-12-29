@@ -107,7 +107,7 @@ export const en = {
     reconciling: "Not known what became of a change",
     gone: "Its program has ended without a word",
     succeeded: "Done",
-    undone: "Not done: a question had no answer",
+    undone: "Not done: a question had no yes",
     failed: "Failed",
     cancelled: "Stopped",
     budget_exhausted: "A limit was reached",
@@ -394,6 +394,13 @@ export const en = {
     nameOf: (name: string, at: number, of: number) => `${name} ${at} of ${of}`,
     where: "Folder",
     may: "It gets",
+    network: "Network",
+    noNetwork: {
+      none: "None, also after a yes. In your own terminal nothing holds the command back, so read it first.",
+      no_server:
+        "None, also after a yes: a server on the internet cannot be reached. In your own terminal nothing holds the command back, so read it first.",
+      code: "None, also after a yes.",
+    },
     with: "It can also use",
     longest: "Longest time",
     changes: "It may change",

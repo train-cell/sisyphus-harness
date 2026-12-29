@@ -164,6 +164,7 @@ class HookedRun {
         this.#limitTime(opened.run.created_at);
         return opened;
       },
+      withoutKeys: (asked) => store.withoutKeys(asked),
       append: async (event) => {
         const written = await store.append(this.#isLost ? withoutMove(event) : event);
         const { phase, turn } = event.payload;

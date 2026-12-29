@@ -309,6 +309,21 @@ describe("a question in the plain interface", () => {
     expect(answers).toEqual([false]);
   });
 
+  it("says what would change before the record, for whoever looks closer", async () => {
+    const at = opened();
+    const answers = ask(at, question({ text: "the first line of the change" }));
+    await settle(1_500);
+    at.type("closer\n");
+    await settle();
+    const closer = at.text().slice(at.text().lastIndexOf("Question:"));
+    const places = ["command: rm", "the first line of the change", "digest: abc123", "Type yes"];
+    expect(places.map((words) => closer.indexOf(words))).not.toContain(-1);
+    expect(places.map((words) => closer.indexOf(words))).toEqual(
+      places.map((words) => closer.indexOf(words)).toSorted((a, b) => a - b),
+    );
+    expect(answers).toEqual([]);
+  });
+
   it.each(["always", "πάντα", "ΠΑΝΤΑ"])("takes %s only where that is an answer", async (word) => {
     const at = opened();
     const answers = ask(at, question({ always: true }));

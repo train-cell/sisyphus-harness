@@ -15,6 +15,7 @@ import { formText } from "../show/form.ts";
 import { jobLine } from "../show/job.ts";
 import { duration } from "../show/look.ts";
 import { lastNear, nearIn, nearText } from "../show/near.ts";
+import { whyIn } from "../show/network.ts";
 import { DARK, type Palette } from "../show/palette.ts";
 import type { Receipt } from "../show/receipt.ts";
 import { reviewLine } from "../show/reviewed.ts";
@@ -421,7 +422,7 @@ export class View {
         break;
       case "tool_result": {
         this.#stops(keyOf(payload), payload, event.ts_utc);
-        const why = oneLine(textOf(payload.why), 500);
+        const why = oneLine(whyIn(textOf(payload.why), this.language), 500);
         if (why !== "") this.#say("warn", why);
         break;
       }

@@ -8,8 +8,13 @@ import { isUnclear, unclearText } from "./status.ts";
 import { EDITED } from "./undo.ts";
 import type { Words } from "./words.ts";
 
-/** What there is, and what a way back would move. */
-export function goodText(found: LastGood, words: Words, look: Look): string {
+/** What there is, and what a way back would move. `missing`: a line for each part in use whose files are gone. With one, no state is good. */
+export function goodText(
+  found: LastGood,
+  words: Words,
+  look: Look,
+  missing: readonly string[] = [],
+): string {
   const { state, since, due, back } = found;
   const waits = isUnclear(found)
     ? [unclearText(words, look)]
@@ -17,12 +22,15 @@ export function goodText(found: LastGood, words: Words, look: Look): string {
       ? []
       : [look.warn(wrapped(words.due, look.width))];
   const inLines = (text: string) => wrapped(text, look.width);
-  if (state === null) return inLines(words.noGood);
+  const gone = missing.map((line) => look.warn(inLines(`! ${line}`)));
+  if (state === null) return [inLines(words.noGood), ...gone].join("\n");
+  const isAsGood = back !== null && back.parts.length + back.left.length === 0;
   return [
     look.strong(inLines(words.goodFrom(localTime(state.made_at), words.goodWhy[state.why]))),
     ...(since === null ? [] : [inLines(words.since(since.changes.length))]),
     ...waits,
-    ...(back === null ? [] : [backText(back, words, look)]),
+    ...(back === null || (isAsGood && gone.length > 0) ? [] : [backText(back, words, look)]),
+    ...gone,
   ].join("\n");
 }
 
@@ -50,6 +58,7 @@ export function restoredText(
   done: { readonly parts: readonly unknown[]; readonly left: readonly LeftPart[] },
   words: Words,
   look: Look,
+  missing: readonly string[] = [],
 ): string {
   const rows = done.left.map((one) => [`· ${one.artifact_id}`, whyLeft(one, words)] as const);
   return [
@@ -57,5 +66,6 @@ export function restoredText(
     ...(done.left.length === 0
       ? []
       : [look.warn(words.restoredLeft(done.left.length)), facts(rows, look.width)]),
+    ...missing.map((line) => look.warn(wrapped(`! ${line}`, look.width))),
   ].join("\n");
 }

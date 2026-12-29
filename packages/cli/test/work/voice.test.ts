@@ -47,7 +47,11 @@ describe("what the voice program says it has", () => {
   });
 
   it("refuses a settings file that is not right with the program's own words, not with an empty list", async () => {
-    await expect(voiceStatusAsked(homeWith('{"hearing": 5}'))).rejects.toThrow();
+    await expect(voiceStatusAsked(homeWith('{"hearing": 5}'))).rejects.toMatchObject({
+      code: "ERR_VOICE_SETTINGS",
+      el: expect.stringContaining("config/voice.json"),
+      en: expect.stringContaining("config/voice.json"),
+    });
   });
 
   it("refuses an answer that is not the form of the status", () => {

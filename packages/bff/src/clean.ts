@@ -5,6 +5,7 @@
  * cannot be asked, nothing is shown: an answer that nobody has looked at is no answer.
  */
 import type { MethodParams, MethodResults } from "@harness/protocol";
+import { STARS } from "@harness/tools/text";
 import { ApiError, apiErrorOf } from "./errors.ts";
 import { read } from "./kernel.ts";
 import type { KernelLine } from "./sessions.ts";
@@ -13,8 +14,6 @@ import { NEEDS } from "./table.ts";
 export type Piece = MethodParams["trust.redact_many"]["pieces"][number];
 export type PieceShown = MethodResults["trust.redact_many"]["pieces"][number];
 
-/** What stands where a secret was. */
-const MARK = "***";
 /** No secret has fewer bytes, so a shorter text has none. */
 const SMALLEST = 8;
 /** So many bytes go to the kernel in one question. It takes a line of 4 MiB, and the pieces of a stream come on top. */
@@ -129,14 +128,14 @@ const starsInPlace = () =>
   new ApiError(
     409,
     "ERR_HAS_SECRET",
-    `a secret is hidden in what you have seen (${MARK}), and saving this would put the stars in its place. Change the file at your computer, or write that part anew`,
+    `a secret is hidden in what you have seen (${STARS}), and saving this would put the stars in its place. Change the file at your computer, or write that part anew`,
   );
 
 /** Whether a text of this value has the mark of a hidden secret. */
 function hasMark(value: unknown): boolean {
   const texts = new Set<string>();
   gather(value, NO_NAMES, texts);
-  return [...texts].some((text) => text.includes(MARK));
+  return [...texts].some((text) => text.includes(STARS));
 }
 
 /** Every text of a value, each once. */

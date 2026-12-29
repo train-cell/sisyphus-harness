@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { BRAND } from "@harness/protocol";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { says, text } from "../../runtime/test/support/replay.ts";
+import { opened } from "../src/commands/app.ts";
 import type { Said } from "./support/terminal.ts";
 import { Workshop } from "./support/workshop.ts";
 
@@ -118,6 +119,13 @@ describe.runIf(process.platform === "darwin")("app", () => {
     expect(said.exit).toBe(6);
     expect(said.err).toContain("LSOpenURLs failed");
     expect(said.err).not.toContain("[31m");
+  });
+
+  it("says how long it has waited when the system gives no answer", async () => {
+    const program = executable(inShop("open-late"), "#!/bin/sh\nexec sleep 30\n");
+    expect(await opened(program, {}, [], 300)).toBe(
+      "it gave no answer in 0.3 seconds, and it may still open",
+    );
   });
 
   it("opens no window on another computer than the one of the person", async () => {

@@ -1,5 +1,5 @@
 /** `servers add` and `servers remove`: a server that the person names is written into their own file, checked as a run checks one that it reads (plan M1.9). */
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { folderWith, removeFolders } from "../../importers/test/support/folder.ts";
@@ -17,6 +17,21 @@ const serversIn = (appHome: string) => JSON.parse(readFileSync(fileOf(appHome), 
 // Made up at run time, as a key looks like: nothing here may be a real one.
 const KEY = ["sk-", "9f2c".repeat(4), "77ab"].join("");
 
+describe("servers", () => {
+  it("can be the first command of a person: there is nothing yet, and no fault is told", async () => {
+    const appHome = join(place().appHome, "not", "there yet");
+    const around = { env: { PATH, APP_HOME: appHome }, cwd: folderWith({}) };
+    const said = await cli(["servers", "--json"], around);
+    expect([said.exit, said.err]).toEqual([0, ""]);
+    expect(JSON.parse(said.out)).toMatchObject({ servers: [], notes: [] });
+    const shown = await cli(["servers"], around);
+    expect([shown.exit, shown.err]).toEqual([0, ""]);
+    expect(shown.out).not.toContain("not there");
+    // Whoever only looks makes nothing.
+    expect(existsSync(appHome)).toBe(false);
+  });
+});
+
 describe("servers add", () => {
   it("writes a program with the words after -- into the own file, in private mode", async () => {
     const at = place();
@@ -32,6 +47,18 @@ describe("servers add", () => {
     expect(said.out).toContain("config/mcp.json");
     // Nothing is started by writing it: a run asks before a program of the server starts.
     expect(said.out).toContain("Nothing is started");
+  });
+
+  it("can be the first command of a person: it begins the home, for this person alone", async () => {
+    const { appHome: beside } = place();
+    const appHome = join(beside, "not", "there yet");
+    const said = await cli(["servers", "add", "docs", "--", "x"], {
+      env: { PATH, APP_HOME: appHome },
+    });
+    expect(said.exit, said.err).toBe(0);
+    expect(serversIn(appHome)).toEqual({ mcpServers: { docs: { command: "x" } } });
+    for (const folder of [appHome, join(appHome, "config")])
+      expect(statSync(folder).mode & 0o777).toBe(0o700);
   });
 
   it("writes each variable of --env by its name, the value after the first =", async () => {

@@ -132,7 +132,7 @@ export const pluginOff: Command = {
   name: "plugin off",
   places: ["ID"],
   options: {},
-  summary: "turn a plugin off: no run is given it, and it is kept",
+  summary: "turn a plugin off: no new task is given it, and it is kept",
   help: `The kernel puts the plugin into the archive. Nothing is removed: \`${BRAND.command} plugin on ID\` brings it back.`,
   run: (invocation) => switchTo(invocation, "off"),
 };

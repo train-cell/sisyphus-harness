@@ -22,6 +22,12 @@ type RunEvent = ContractTypes["RunEvent"];
 type Usage = ContractTypes["Usage"];
 type Payload = { readonly [name: string]: JsonValue | undefined };
 
+/** What the files with rules said, as digests. Those of the project by their path; the ones of the person have no path here. */
+export interface RuleDigests {
+  readonly own: readonly string[];
+  readonly project: Readonly<Record<string, string>>;
+}
+
 /** What a run was given besides its contract. The run writes it down before it begins. */
 export interface Setup {
   /** `provider/model`. */
@@ -33,6 +39,8 @@ export interface Setup {
   /** The profile that the run worked with, and who made it. */
   readonly profile?: { readonly id: string; readonly source: string; readonly status: string };
   readonly is_local: boolean;
+  /** A price is written down for the model. Absent in the record of an older program. */
+  readonly has_price?: boolean;
   /** So many tokens the model reads at once. Null when nobody knows it, absent in the record of an older program. */
   readonly context_window?: number | null;
   /** How much the model worked on each answer. In a run that leads others what the person has said. Absent when nothing was said about it. */
@@ -46,6 +54,8 @@ export interface Setup {
   /** Files whose words the model gets, below the project. The ones of the person have no path here. */
   readonly instructions: readonly string[];
   readonly own_instructions: number;
+  /** What these files said then. Absent in the record of an older program. */
+  readonly instructions_sha256?: RuleDigests;
   readonly skills: readonly string[];
   readonly tools: readonly string[];
   /** Tools of which the model has only the names until it asks. */

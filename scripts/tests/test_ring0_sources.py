@@ -433,6 +433,8 @@ def test_what_the_judges_and_the_maker_of_unseen_tasks_really_open_is_ring0(
     words = [str(seed) if word == "SEED" else word for word in words]
     # The maker is started with the Python of the checkout, the judges without its list of folders.
     alone = [] if "generator" in script else ["-I", "-S"]
+    # Where another test has left a compiled copy, Python opens that one and never the source.
+    alone += ["-X", f"pycache_prefix={tmp_path / 'compiled'}"]
     done = subprocess.run(
         [sys.executable, *alone, "-B", "-c", TELL, str(told), str(REPO / script), *words],
         input="{}",

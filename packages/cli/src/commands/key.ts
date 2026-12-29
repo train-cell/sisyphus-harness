@@ -6,18 +6,21 @@
 import { isAbsolute } from "node:path";
 import { BRAND } from "@harness/protocol";
 import type { Command } from "../command.ts";
-import { Interrupted, PersonNeeded, UsageError } from "../errors.ts";
+import { Interrupted, KEY_IS_KNOWN, PersonNeeded, UsageError } from "../errors.ts";
 import { EXIT } from "../exit.ts";
 import { hasPerson, type Io, readAll } from "../io.ts";
 import { isSecretName, looksLikeKey } from "../models/settings.ts";
 import { readHidden } from "../read-hidden.ts";
 
 const MOST_BYTES = 16 << 10;
+/** For a word too many after a command that has to do with keys. */
+export const ASKED_FOR = `The key itself is typed when ${BRAND.command} key set NAME asks for it, or comes through a pipe: ${BRAND.command} key set NAME < FILE`;
 
 export const keySet: Command = {
   name: "key set",
   places: ["NAME"],
   options: {},
+  aboutKeys: ASKED_FOR,
   summary: "keep a key in the kernel, under a name",
   help: `Asks for the key without showing it, or reads it from a pipe: ${BRAND.command} key set NAME < FILE
 It can be used and replaced, never read again. NAME belongs in "secret" or "keys" of a provider in config/models.json.`,
@@ -66,11 +69,15 @@ export const keyDelete: Command = {
   name: "key delete",
   places: ["NAME"],
   options: {},
+  aboutKeys: ASKED_FOR,
   summary: "forget a key",
   help: "Takes the key out of the kernel. The provider that gave it to you still knows it: revoke it there too.",
   async run({ given, output, kernel }) {
     const name = nameIn(given.places);
-    await (await kernel.owner()).call("trust.secret_delete", { name });
+    const owner = await kernel.owner();
+    if (looksLikeKey(name) && !(await owner.call("trust.secret_status", { name })).is_set)
+      throw new UsageError(NO_NAME);
+    await owner.call("trust.secret_delete", { name });
     output.result({ name, is_set: false }, () => `✓ ${name} is gone`);
     return EXIT.success;
   },
@@ -80,6 +87,7 @@ export const keyStatus: Command = {
   name: "key status",
   places: ["NAME"],
   options: {},
+  aboutKeys: ASKED_FOR,
   summary: "whether a key is stored",
   help: "Says yes or no, and whether a program of yours prints it. It says nothing about the key and asks no program.",
   async run({ given, output, kernel }) {
@@ -87,6 +95,8 @@ export const keyStatus: Command = {
     const state = kernel.hasHome
       ? await (await kernel.system()).call("trust.secret_status", { name })
       : { name, is_set: false };
+    // A key can be stored under such a name since before it was refused.
+    if (!state.is_set && looksLikeKey(name)) throw new UsageError(NO_NAME);
     output.result(state, () => {
       if (state.from_command === true) return `✓ ${name} comes from a program of yours`;
       return state.is_set ? `✓ ${name} is stored` : `${name} is not stored`;
@@ -96,8 +106,7 @@ export const keyStatus: Command = {
 };
 
 /** The word may be the key itself, so it is not repeated. */
-const NO_NAME =
-  "NAME has small letters, digits, dots and dashes, 64 at most, like openai-key. It is never the key itself";
+const NO_NAME = `NAME has small letters, digits, dots and dashes, 64 at most, like openai-key. It is never the key itself: ${BRAND.command} key set NAME asks for that. ${KEY_IS_KNOWN}`;
 
 function nameIn([name = ""]: readonly string[]): string {
   if (isSecretName(name)) return name;

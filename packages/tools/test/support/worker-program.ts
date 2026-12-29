@@ -65,6 +65,7 @@ Object.assign(store, {
     await hold("settle", targets.get(id));
     return settle.call(store, id, outcome);
   },
+  withoutKeys: (asked) => store.withoutKeys(asked),
 } satisfies RunRecord);
 const tools = new RunTools({
   ...{ contract, kernel, record: store, registry: new ToolRegistry() },

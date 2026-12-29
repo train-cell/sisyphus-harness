@@ -5,7 +5,13 @@
  */
 
 import { isForOutside } from "@harness/orchestrator";
-import { type ApprovalQuestion, askedChange, BRAND, type KernelClient } from "@harness/protocol";
+import {
+  type ApprovalQuestion,
+  askedChange,
+  BRAND,
+  type KernelClient,
+  KernelError,
+} from "@harness/protocol";
 import { type FileAsked, filesAsked, togetherIn } from "@harness/tools";
 import { type Given, numberOf } from "../arguments.ts";
 import { askYes } from "../ask.ts";
@@ -15,6 +21,7 @@ import { EXIT, type ExitCode } from "../exit.ts";
 import { evolveApprove, evolveReject } from "../history/commands.ts";
 import { languageOf } from "../history/language.ts";
 import { hasPerson } from "../io.ts";
+import { endWords } from "../runs.ts";
 import { proposedJob } from "../show/proposed-job.ts";
 import { questionText } from "../show/question.ts";
 import { decisionOn } from "../work/decision.ts";
@@ -71,7 +78,11 @@ async function decide(invocation: Invocation, isYes: boolean): Promise<ExitCode>
     if (!(await isConfirmed(invocation, given, { question, files, isForPerson })))
       throw new PersonNeeded(UNDECIDED);
   }
-  const answer = await owner.call("trust.approval_resolve", decisionOn(approval, isYes));
+  const answer = await owner
+    .call("trust.approval_resolve", decisionOn(approval, isYes))
+    .catch(async (error: unknown) => {
+      throw await whyNoMore(owner, approval, error);
+    });
   const job = proposedJob(question);
   if (job !== null && isYes) {
     output.result(answer, () => look.good(taskWordsOf(languageOf(invocation.io.env)).saved(job)));
@@ -91,6 +102,33 @@ async function decide(invocation: Invocation, isYes: boolean): Promise<ExitCode>
       `the run goes on when these have an answer, too: ${left.map((one) => one.short_code).join(", ")}`,
     );
   return EXIT.success;
+}
+
+/**
+ * While the question stood here, another window may have answered it, or its run has ended. The kernel only says that this answer does not
+ * fit any more, and a person wants to know what became of the question.
+ */
+async function whyNoMore(
+  owner: KernelClient,
+  { approval_id, run_id }: ApprovalQuestion["approval"],
+  error: unknown,
+): Promise<unknown> {
+  if (!(error instanceof KernelError) || run_id === undefined || run_id === null) return error;
+  const { questions } = await owner.call("trust.approval_list", {});
+  if (questions.some(({ approval }) => approval.approval_id === approval_id)) return error;
+  const { run, approvals } = await owner.call("run.review", { run_id });
+  const given = approvals.answers.find((one) => one.approval_id === approval_id)?.status;
+  const became =
+    given === "denied"
+      ? "it was refused already"
+      : given === "approved"
+        ? "it was allowed already"
+        : run.receipt === undefined
+          ? null
+          : `its run has ended (${endWords(run)})`;
+  return became === null
+    ? error
+    : new UsageError(`this question waits no more: ${became}. Your answer changed nothing`);
 }
 
 interface ToConfirm {

@@ -136,7 +136,7 @@ describe("a job for what the person asks for each morning", () => {
     const to = join(shop.root, "..", "for-somebody");
     const named = ["plugin", "bundle", part, "--to", to, "--license", "MIT"];
     const refused = await shop.cli(named, { isTerminal: true, replies: [] });
-    expect([refused.exit, refused.out]).toEqual([2, expect.stringContaining("ERR_NOT_FOUND")]);
+    expect([refused.exit, refused.err]).toEqual([2, expect.stringContaining("ERR_NOT_FOUND")]);
     expect(existsSync(to)).toBe(false);
   });
 

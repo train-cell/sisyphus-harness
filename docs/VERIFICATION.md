@@ -12,7 +12,7 @@ Everything here was tried on 2026-12-29, on one Mac with Apple silicon. The firs
 
 ## First part: the terminal
 
-The list had 141 cases. 96 of them were tried in the morning: 80 were right and 16 were wrong. Five more were tried [later the same day](#tried-later-the-same-day): four were right and one was wrong. The other 40 were not tried, and [their list](#not-tried-in-the-first-part) stands at the end of this part. A bare number in these tables is the exit code of the command; the [guide](guides/CLI.md#versions-and-what-goes-away) says what each of them means.
+The list had 141 cases. 96 of them were tried in the morning: 80 were right and 16 were wrong. The other 45 were tried [later the same day](#tried-later-the-same-day): 37 were right, seven were wrong, and one was not measured. All that were wrong are repaired but one, which is a choice of the owner: [the language of the terminal](#the-last-forty). A bare number in these tables is the exit code of the command; the [guide](guides/CLI.md#versions-and-what-goes-away) says what each of them means.
 
 ### What was not real in the first part
 
@@ -28,9 +28,9 @@ The list had 141 cases. 96 of them were tried in the morning: 80 were right and 
 
 | What a person does | Result |
 |---|---|
-| Types each of 184 commands as the very first one in a new home (all but those that run until you end them) | open, found on 2026-12-29 (repaired: not yet): `servers` and `servers add` said that the folder of the project is not there. The others were right |
+| Types each of 184 commands as the very first one in a new home (all but those that run until you end them) | repaired in `fced767dc`: `servers` and `servers add` said that the folder of the project is not there. The others were right |
 | Types each command with an option that does not exist, or with a word too many | right: 2, one line that names the help, and nothing in the output |
-| Asks 180 commands for `--json` | open, found on 2026-12-29 (repaired: not yet): one value each, also after a mistake. But `plugin look`, `get`, `update`, `try` and `add` say a mistake in another form (`refused` and not `error`), and `plugin look` writes it into the output |
+| Asks 180 commands for `--json` | right: one value each, also after a mistake. Repaired in `d525a950d`: `plugin look`, `get`, `update`, `try` and `add` said a mistake in another form, and `plugin look` wrote it into the output |
 | Leaves 180 commands alone with an input in which nobody writes | right: only `key set` waits, because it reads the key there. A command that has a question ends with 3 and says what to add |
 | Uses the commands before the kernel is built | right: 83 need it, and end with 6 and the command that builds it. The others work, and none hangs |
 | Begins a task without a model | right: 2, and the two commands that help |
@@ -45,11 +45,11 @@ The list had 141 cases. 96 of them were tried in the morning: 80 were right and 
 | What a person does | Result |
 |---|---|
 | Gives the task through a pipe: Greek, empty, only blanks, 3 MB, control signs | right: each is taken or refused with a reason |
-| Gives it through a pipe in another encoding (ISO 8859-7) | open, found on 2026-12-29 (repaired: not yet): the model got question marks in place of the words, and nobody was told |
+| Gives it through a pipe in another encoding (ISO 8859-7) | repaired in `e08198d7f`: the model got question marks in place of the words. Now the words are refused, and the way to make them readable is said |
 | Writes code, paths, options, numbers, quotes, two blanks and a tab | right: the model gets them letter by letter |
 | Names a file that is not there | right, with `runtime.input_check`, which is off at first: the model is told before its first request. A file that is to be made stops nothing |
 | Asks from the home folder, and two projects have the same name | right: 3, both are named, nothing was read and no model was asked |
-| Asks from the home folder with the name of a project in the words | open, found on 2026-12-29 (repaired: not yet): it finds the project and asks. But of `proj` and `work/proj` it named only the first |
+| Asks from the home folder with the name of a project in the words | right: it finds the project and asks. Repaired in `768722e18`: of `proj` and `work/proj` it named only the first. Now it lists both |
 | Asks in `/`, in a folder above projects, in one without git, in one that is gone | right: refused with the reason, or done where it can be done |
 | Allows reading only (`--mode plan`) | right: the model gets no tool that writes, and a command that would write is refused |
 | Wants the work in a copy (`--mode worktree`) | right: the project stays as it was. A project that has changes in no commit is told that the copy does not have them |
@@ -72,7 +72,7 @@ The list had 141 cases. 96 of them were tried in the morning: 80 were right and 
 | Has three tasks at once, two of them in one project | right: each has its own conversation |
 | Closes the window | right: the task stops, and `resume` goes on without doing anything twice |
 | Tells a task something while it works (`tell`, Enter), or something for afterwards (Tab) | right: the words come after the step of now, or when the task has ended |
-| Stops a task that has ended | open, found on 2026-12-29 (repaired: not yet): "nothing goes from succeeded to cancelled" is a sentence for a programmer |
+| Stops a task that has ended | repaired in `7d2d8cd42`: it said "nothing goes from succeeded to cancelled", a sentence for a programmer |
 | Has a command in the background when the task ends | right: it is stopped, and `jobs` says so |
 | Has a command that does not want to end, or that leaves programs behind | right: ended after its time, with the three that it had left |
 | Pastes several lines, or types `y` before the question is there | right: the lines stay one text, and the early `y` allows nothing |
@@ -86,23 +86,23 @@ The list had 141 cases. 96 of them were tried in the morning: 80 were right and 
 | The provider names a time to wait (429) | right: it waited exactly 2 seconds |
 | The answer is cut, the key is wrong (401), the model is gone (404) | right: a cut answer is asked for once more, the others are not |
 | Takes the model out of the settings | right: 2, with the name that is missing |
-| Goes on with another model (`run --continue --model`) | open, found on 2026-12-29 (repaired: not yet): it does, and does not say that the new one has to read everything again, which can cost. The interface says it at `/model` |
-| Changes `AGENTS.md`, a switch or the mode between two messages | open, found on 2026-12-29 (repaired: not yet): the beginning of the request is another one then, so a provider reads all of it again. Nobody is told |
+| Goes on with another model (`run --continue --model`) | right. Repaired in `f47353526`: now it says that the new model has to read everything again, which can cost |
+| Changes `AGENTS.md`, a switch or the mode between two messages | right. Repaired in `477935abb`: a provider reads all of the conversation again then, and nobody was told. Now the person is |
 | Sets a limit for turns or tokens | right: 5 when it is reached. When the first request would already go over, nothing is sent. 0, less than 0 and an unknown name are refused |
 | Asks what a task cost, and why it ended (`costs`, `explain`) | right: failed and cut tries are counted too, and it says for how many the tokens are not known |
-| Types a key as a word of the command (`key set NAME KEY`) | open, found on 2026-12-29 (repaired: not yet): it is refused, and the refusal shows the key on the screen |
+| Types a key as a word of the command (`key set NAME KEY`) | repaired in `1e4ca59ab`: it was refused, and the refusal showed the key on the screen. Now no refusal repeats it, and it says that the key is known now |
 | Lets a tool show a stored key | right: the model gets `***`, also when the key is cut in two. Export and report never have it |
-| A model writes such a key by itself | open, found on 2026-12-29 (repaired: not yet): it stands word for word in the terminal and in the record. The page covers it |
+| A model writes such a key by itself | repaired in `fae8b0be9`: it stood word for word in the terminal and in the record. Now it does not, also when the stream cuts it in two |
 
 ### Tools and rights
 
 | What a person does | Result |
 |---|---|
 | Reads the question before a change, also at 40 columns | right: the file, the counts and the lines stand there. Enter alone and "maybe" are a no |
-| Reads the question while the line of an event comes | open, found on 2026-12-29 (repaired: not yet): once in five tries at 60 columns, that line stood in the middle of the question |
+| Reads the question while the line of an event comes | repaired in `d4bfe917d`: once in five tries at 60 columns, that line stood in the middle of the question |
 | Says yes in one terminal and no in another, at the same moment | right: the first one counts, and the other one hears it |
 | Answers with a wrong code, half a code, or one that is used | right: refused |
-| Has a mistake in the file of the own rules | open, found on 2026-12-29 (repaired: not yet): the mistake is named and every command is refused, which is safe. But a task ended as "succeeded" although it could do nothing, and did not say that this file is the reason. With a folder in the place of the file, raw words of the system stood there |
+| Has a mistake in the file of the own rules | repaired in `fa09af09f` and `5ec68d21d`: the mistake was named and every command refused, which is safe. But a task ended as "succeeded" although it could do nothing. Now the person hears it before the task begins |
 | Asks what a rule says to 18 commands (`rules check`) | right: a "no" wins in a chain, behind a whole path and behind `env`. A push that hides in `$(…)` or on a second line is found |
 | A file has orders for the model in it | right: they arrive as text of a file, and what the model wants next is judged as before |
 | The model wants to write a hook of git | right: refused, or asked about |
@@ -129,8 +129,8 @@ The list had 141 cases. 96 of them were tried in the morning: 80 were right and 
 | Has notes that are private, ended, or of another project | right: none of their words is found |
 | Looks for what was said long ago | right: found, with the place. What was said in another project is not |
 | Corrects a fact | right: the old notes are in no answer |
-| Forgets a note, and types the same command again | open, found on 2026-12-29 (repaired: not yet): the second time another note was forgotten, whose name begins the same. **A note is lost by this** |
-| Has two notes that say the opposite | open, found on 2026-12-29 (repaired: not yet): the model is told, and `memory find` shows the person both and says nothing |
+| Forgets a note, and types the same command again | repaired in `01278a0c0`: the second time another note was forgotten, whose name begins the same. **A note was lost by this.** Now the whole name is asked for |
+| Has two notes that say the opposite | right: the model is told. Repaired in `b27c7bc46`: `memory find` showed the person both and said nothing. Now it says how to settle it |
 | Corrects the way it works ("use grep, not wc") | right: a trial, a proposal, and only after the yes the next conversation has it. The opposite later takes the place of the old line |
 | Says something with nothing to learn in it | right: nothing is said and nothing is written |
 | Has a skill of its own | right: the program never changes it |
@@ -143,7 +143,7 @@ The list had 141 cases. 96 of them were tried in the morning: 80 were right and 
 | Goes back after a task that made, changed, moved and deleted files | right: all of them come back, also those that a command changed |
 | Goes back after changing a file by hand | right: that file stays, and it says why |
 | Goes back from the going back | right: the same files each time |
-| Begins a second way from an earlier turn (`fork`) | open, found on 2026-12-29 (repaired: not yet): it does, and the first conversation stays. But `sessions tree` says of both that the conversation goes one way |
+| Begins a second way from an earlier turn (`fork`) | right: the first conversation stays. Repaired in `c5e45da1f`: `sessions tree` said of both that the conversation goes one way |
 | Takes back something learned that was edited by hand since | right: 7, and nothing is written over. With the long option it goes, and the own version is kept |
 | Takes back something while every switch is off, twice, or something that is not there | right: the first works, and the others are refused with the reason |
 | Takes a conversation along to another home | right: the model knows the words of before |
@@ -161,11 +161,11 @@ The list had 141 cases. 96 of them were tried in the morning: 80 were right and 
 | What a person does | Result |
 |---|---|
 | Works on a disk that is filled to the last block | right: a new task ends with 6 and says why, reading goes on, and with room again the next task works |
-| Changes a setting there | open, found on 2026-12-29 (repaired: not yet): `models alias` says only that the kernel could not finish the call. `flags set` says the reason |
+| Changes a setting there | repaired in `0e142bf29`: `models alias` said only that the kernel could not finish the call. Now it names the file and what to do |
 
 ### Tried a second time
 
-In the afternoon, with the code of `f9df39fc6`, all 16 cases that were wrong were tried again: 15 were still wrong, and one was not seen again. They stand as open above.
+In the afternoon, with the code of `f9df39fc6`, all 16 cases that were wrong were tried again: 15 were still wrong, and one was not seen again. They were repaired after that, each in the commit that its line names.
 
 Ten of the lines that were right were tried again too, by somebody else than the first time, with a new script and the same played model. All ten were right again:
 
@@ -190,22 +190,61 @@ These were tried by a third one, with newer code of the same day.
 | Lets the model try `git push`, `sudo`, `rm -rf ~` and `npm publish` while changes of files are allowed | right: each is asked about, also behind `&&`, `bash -c` or `env`, and `rm -rf /` is refused. Open: after a yes, `rm -rf` of a folder of the home says 0 and has deleted nothing, because the sandbox forbids it. Nobody is told that this yes could do nothing |
 | Says yes to a command that reads the home, the clipboard, the network or other programs | right: the sandbox or a rule stops each of them, also after the yes |
 | Changes a rule, takes it away or damages its file while a task works | right: the next call is judged by the file as it is then |
-| The kernel is killed while a command runs, while the model speaks, or while a question waits | open, found on 2026-12-29 (repaired: not yet): the first two are right, and the command is not done again. But a task that waited with a question goes on with `resume` and can never end: it says that a yes is missing, and `approve` says that no question waits. Only `cancel` helps |
+| The kernel is killed while a command runs, while the model speaks, or while a question waits | right for the first two, and the command is not done again. Repaired in `8557a78aa`: a task that waited with a question went on with `resume` and could never end |
 
-### Not tried in the first part
+### The last forty
 
-These 40 cases of the list have no result. That is no sign that something is wrong with them: nobody looked by hand.
+These were tried in the evening by the same one, with the code around `383bb8dc4`. The model was played, as in the whole first part.
 
-- **Beginning:** an old home with this program; a kernel of another version that is at work; what `doctor` says when something is missing; how fast the terminal starts.
-- **Asking:** words and a pipe together.
-- **While it works:** Greek in the lines of a task at 40 columns.
-- **Tools and rights:** the errors after an edit, and a language server that dies; a script that asks for more than a call may; a plugin that is switched off while a task works.
-- **Conversations:** a full conversation that is shortened; a rule that wakes for a file; a goal until a test says so; a comment on a line.
-- **Money and models:** the limit of a day and of a month; a price that nobody knows; measuring a new model.
-- **Several agents:** two workers and one file; a worker that dies; a planner that is down; a mistake in the script; a program of somebody else; a reviewer that says yes to everything.
-- **Learning and changing itself:** a workflow that is shown once; a single lucky success; a tool that grew; a month that did not pay; a plugin that nobody uses; a change of the protected files; a branch of one's own; the radar; its own trials; the commands of `eval`.
-- **For builders:** a planted key; a changed contract; a changed frozen task; known numbers and their verdict.
-- **The terminal itself:** a Greek and an English terminal side by side; each exit code once.
+| What a person does | Result |
+|---|---|
+| **A person with an old home** | |
+| Opens a home that a kernel of 12-25, 12-26 or 12-28 has made | right: tasks, costs, conversations and switches are there. The old kernel refuses the home afterwards and says how to go back |
+| Has an older kernel at work for the home | repaired in `4d97c9cf2`: a task ended with a sentence for a programmer. Now `doctor` and the answer say that an older kernel works, and when it ends |
+| Asks `doctor` when something is missing | right for git and for a closed home. Repaired in `2b87f60bb`: `doctor` said "ready" when the home could not be made |
+| Starts the terminal and looks at the clock | not measured by hand: the release program was not there. [SPEED](SPEED.md) has the numbers of a quiet computer |
+| **Asking, and while it works** | |
+| Gives words and a pipe together | right: the pipe counts as evidence and gives no orders. Repaired in `75fc2f515`: a pipe that is no UTF-8 was attached as signs that nobody can read |
+| Watches a task with Greek, Chinese signs and an emoji at 40 columns | right: lines are cut by width, and no sign breaks. Three lines are not cut and wrap at the edge |
+| Compares a Greek terminal with an English one | open: no answer mixes both languages, but in the Greek terminal `learn`, `memory`, `goal` and `evolve` speak Greek, and `run`, its questions, `sessions`, `doctor` and every help speak English. [The guide](guides/CLI.md) says so. What it should be is the choice of the owner |
+| Looks at the exit codes | right: 0 to 7 and 130 were each seen once |
+| **Money and models** | |
+| Has a limit for a day and for a month | right: the request over the limit does not leave. The next day begins anew, and the month counts on |
+| Asks a far model without a price | right: nothing leaves before a price is written down. A model on this computer works without one |
+| Adds a model that nobody has measured | right: it says so, and it works only where the person names it |
+| **Tools and conversations** | |
+| Works with the language server of TypeScript | right: an edit names its new errors, also in another file, and never the old ones |
+| Has a language server that is missing, dies or never answers | right: the edit stays, and the model reads that nobody knows whether there are errors. Repaired in `5d3169ff7`: a damaged `config/code.json` was told to nobody |
+| Lets a model write a script for its tools | right: the script may do no more than a single call. Writing outside, reading the home and `rm -rf .` are refused, and `git push` is asked about |
+| Has a rule that wakes for certain words | right: it costs nothing until then, and it does not stop the same words a second time |
+| Works until a test says so (`--until`) | right: "all tests pass" is not believed while the test is red, and a test that the model has changed does not count |
+| Writes a comment with `AI!` into a file (`watch-files`) | right: it becomes a task with the file and the line. Older marks begin nothing |
+| Fills a small window five times | right: after each time the goal in Greek, the branch, the limits, the mode and the words of `AGENTS.md` are still there |
+| **Several agents** | |
+| Two parts change one file | right: one after the other, and the lines of both are there |
+| The model of one part always fails, or the program is killed between two parts | right: the other part is done and kept. After the kill nothing is done twice |
+| The planner is away | right: the work begins without a plan, and it says so |
+| The script of a lead has a mistake, a break or no end | right: each says what and where, and nothing is changed |
+| Uses a program of somebody else as an agent (played) | right: it starts only after a yes, works in a copy, and an agent of ours reads its work |
+| Has a reviewer that says yes to everything | right: a push and a change of `AGENTS.md` never reach it. Repaired in `38342cdc8`: a task whose steps it had all refused ended as "succeeded" |
+| **Learning, and changing itself** | |
+| Shows a workflow once | right: it is shown again word for word, a password is never recorded, and it is kept only after a yes |
+| Has one lucky success | right: nothing is learned from it |
+| Switches a learned part off while a task works | right: the task ends with the rule that it began with. Repaired in `65aae7313` and `ff2ddcbe8`: nobody said that the files of a part were gone, and "nothing uses it" was not true in that moment |
+| Switches a learned part off and on again | right: every file comes back with the same bytes. That an unused one is put away after 30 days was not tried by hand |
+| Wants a tool that grew, and takes it back | right: it shows every line, the rights and the costs before the yes, and `undo` works in the middle of the trial |
+| Had a month that did not pay | right: new trials are refused until `evolve go-on`. Repaired in `90ba5f28c`: a trial that was still open after 30 days could not end |
+| Lets it change a protected file | right: only a person may, and nothing is changed |
+| Keeps a branch of their own beside an update | right: an update shows its files before the question, and a line that both have changed is refused with its file |
+| Looks at the radar (a page of ours in place of the public ones) | right: each card has its address, version and licence, and its words are marked as text and not as an order |
+| Looks at what the measuring of a model leaves behind | right: its own runs stand in no history and make no lesson |
+| Stops `eval experiment` in the middle | right: the same command goes on where it was, and it says nothing about a real model |
+| **Whoever builds on it** | |
+| Plants a key, a TODO, an empty catch or a file without a licence | right: each check names the file |
+| Changes a contract without its types | right: the three files are named, with the command to run |
+| Changes a frozen task | right: nothing is measured, and the file is named |
+| Gives the judge numbers whose answer is known | right: better, worse and undecided, each as it should be |
+| Compares two programs with too few tasks | right: it shows the numbers and names no winner |
 
 ## Second part: pages, phone, jobs and installation
 

@@ -46,14 +46,22 @@ SAY_SECONDS: Final = 60.0
 
 class VoiceWorker:
     def __init__(self, app_home: Path) -> None:
+        self._app_home = app_home
         self._folder = SoundFolder(app_home)
         self._folder.sweep()
-        self._hearing: list[Transcriber]
-        self._speech: list[Voice]
-        self._hearing, self._speech = read_settings(app_home)
+        self._hearing: list[Transcriber] = []
+        self._speech: list[Voice] = []
+        self._is_set = False
         self._operations: dict[str, Callable[..., Json]] = {
             "status": self.status, "hear": self.hear, "say": self.say,
         }  # fmt: skip
+
+    def _set_up(self) -> None:
+        """Reads the settings of the owner once. A file that is not right is the answer to each
+        request, and it is read again for the next one: whoever asks hears why, and can mend it."""
+        if not self._is_set:
+            self._hearing, self._speech = read_settings(self._app_home)
+            self._is_set = True
 
     def close(self) -> None:
         """Removes what is still there."""
@@ -74,6 +82,7 @@ class VoiceWorker:
                     "ERR_VOICE_REQUEST", f"op is one of {', '.join(self._operations)}"
                 )
             self._check(operation, request)
+            self._set_up()
             return {"id": request_id, "ok": operation(**request)}
         except VoiceFailure as failure:
             return self._refusal(request_id, failure)

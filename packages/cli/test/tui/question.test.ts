@@ -3,7 +3,7 @@ import type { ApprovalQuestion } from "@harness/protocol";
 import { describe, expect, it } from "vitest";
 import { everySign } from "../../src/show/signs.ts";
 import { Answering, HOLD_MS, type Key, SETTLE_MS } from "../../src/tui/answering.ts";
-import { rowsOf, rowsOfAsk } from "../../src/tui/question.ts";
+import { rowsOf, rowsOfAsk, type Shown, withRow } from "../../src/tui/question.ts";
 import { QuestionBox } from "../../src/tui/screen/box.ts";
 import { asSigns, onlyColors } from "../../src/tui/signs.ts";
 import { themeOf } from "../../src/tui/theme.ts";
@@ -175,6 +175,37 @@ describe("the words of the question", () => {
     expect(textIn(rows, "why")).toBe("the rules ask about it");
   });
 
+  it("say that a command which lives from the network has none, in the language of the person, and only of such a one", () => {
+    const context = { reason: "", scope: ["."], now, isClose: false };
+    const install = { command: { shell: "npm install" } };
+    const asked = (request: object, more: object = {}) =>
+      question(null, {
+        payload: {
+          request: { permission: "process_exec", tool_class: "shell", ...request },
+          ...more,
+        },
+      });
+    expect(textIn(rowsOf(asked(install), context), "network")).toBe(
+      "none, also after a yes. In your own terminal nothing holds the command back, so read it first",
+    );
+    expect(textIn(rowsOf(asked(install), { ...context, language: "el" }), "δίκτυο")).toBe(
+      "κανένα, ούτε μετά από ναι. Στο δικό σου τερματικό τίποτα δεν κρατά την εντολή, γι' αυτό διάβασέ την πρώτα",
+    );
+    // A program of a server starts outside of the sandbox, and there it has one.
+    for (const other of [
+      asked({ command: { shell: "npm test" } }),
+      asked(install, { server: { name: "x" } }),
+      asked({ ...install, permission: "remote_shell", target: "box" }),
+    ])
+      expect(textIn(rowsOf(other, context), "network")).toBeUndefined();
+    const ofHook = {
+      ...{ tool: "bash", summary: "bash: npm install", reason: "", inKernel: false },
+      request: { permission: "process_exec", tool_class: "shell", ...install },
+    } as never;
+    expect(textIn(rowsOfAsk(ofHook, ["."]), "network")).toMatch(/^none, /);
+    expect(textIn(rowsOfAsk(ofHook, ["."], "el"), "δίκτυο")).toMatch(/^κανένα, /);
+  });
+
   it("show signs that nobody would see, and never let them act", () => {
     const rows = rowsOf(question({ shell: "echo hi\u001b[2K\r\u202erm\u200b x\nls\t-l" }), {
       reason: "",
@@ -230,6 +261,35 @@ describe("the words of the question", () => {
       box.render(80);
     }
     expect(box.isRead).toBe(true);
+  });
+
+  it("have the whole record and the offer of the third answer once, above what would change", () => {
+    const context = { reason: "", scope: ["."] };
+    // stands in: the task, which hands the rows of the kernel's question to the box with the moment of now.
+    const rows: Shown["rows"] = (now, isClose) =>
+      rowsOf(question({ argv: ["ls"] }), { ...context, now, isClose });
+    const offer = { name: "always", text: "may run ls here from now on" };
+    const box = new QuestionBox({
+      shown: {
+        ...{ runId: "run-1", change: null, text: "the first line of the change", always: true },
+        rows: withRow(rows, offer),
+      },
+      theme: (width) => themeOf({ width, colors: "none" }),
+      // stands in: the height of a terminal in which everything has room.
+      room: () => 200,
+      hasDraft: () => false,
+    });
+    box.render(100);
+    box.closer();
+    const seen = box.render(100).join("\n");
+    expect(seen.split(offer.text)).toHaveLength(2);
+    for (const { name, text } of rows(Date.now(), true)) {
+      expect(seen).toContain(name);
+      if (name === "asked by" || name === "digest") expect(seen).toContain(text);
+    }
+    const change = seen.indexOf("the first line of the change");
+    expect(seen.indexOf(offer.text)).toBeLessThan(change);
+    expect(change).toBeLessThan(seen.indexOf("asked by"));
   });
 });
 

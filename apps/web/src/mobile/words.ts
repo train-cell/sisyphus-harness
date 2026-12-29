@@ -94,6 +94,13 @@ export const en = {
   backToList: "Back to the list",
   kindLabel: "Kind",
   scopeLabel: "Asks for",
+  networkLabel: "Network",
+  noNetwork: {
+    none: "None, also after a yes. In a terminal of your computer nothing holds the command back, so read it first.",
+    no_server:
+      "None, also after a yes: a server on the internet cannot be reached. In a terminal of your computer nothing holds the command back, so read it first.",
+    code: "None, also after a yes.",
+  },
   expiresLabel: "Expires",
   detailsTooLong: "The details are too long to read on this phone. Decide on the computer.",
   approve: "Approve",
@@ -179,7 +186,7 @@ export const en = {
     reconciling: "nobody knows yet what became of a change",
     gone: "its program has ended without a word: go on with it at the computer",
     succeeded: "done",
-    undone: "not done: a question had no answer",
+    undone: "not done: a question had no yes",
     failed: "failed",
     cancelled: "stopped",
     budget_exhausted: "a limit was reached",
@@ -526,6 +533,13 @@ export const el: Words = {
   backToList: "Πίσω στη λίστα",
   kindLabel: "Είδος",
   scopeLabel: "Ζητά",
+  networkLabel: "Δίκτυο",
+  noNetwork: {
+    none: "Κανένα, ούτε μετά από ναι. Σε τερματικό του υπολογιστή σου τίποτα δεν κρατά την εντολή, γι' αυτό διάβασέ την πρώτα.",
+    no_server:
+      "Κανένα, ούτε μετά από ναι: η εντολή δεν φτάνει σε διακομιστή στο διαδίκτυο. Σε τερματικό του υπολογιστή σου τίποτα δεν την κρατά, γι' αυτό διάβασέ την πρώτα.",
+    code: "Κανένα, ούτε μετά από ναι.",
+  },
   expiresLabel: "Λήγει",
   detailsTooLong:
     "Οι λεπτομέρειες είναι πολύ μεγάλες για να διαβαστούν σε αυτό το τηλέφωνο. Απάντησε στον υπολογιστή.",
@@ -610,7 +624,7 @@ export const el: Words = {
     reconciling: "κανείς δεν ξέρει ακόμα τι έγινε με μια αλλαγή",
     gone: "το πρόγραμμά της έκλεισε απότομα: συνέχισέ την στον υπολογιστή",
     succeeded: "τελείωσε",
-    undone: "δεν έγινε: μια ερώτηση έμεινε χωρίς απάντηση",
+    undone: "δεν έγινε: μια ερώτηση έμεινε χωρίς «ναι»",
     failed: "απέτυχε",
     cancelled: "σταμάτησε",
     budget_exhausted: "έφτασε σε ένα όριο",

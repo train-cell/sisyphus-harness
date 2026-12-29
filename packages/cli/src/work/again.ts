@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContextMessage, newTaskNote, readStateMessage, rulesIn } from "@harness/context";
-import type { KernelClient } from "@harness/protocol";
+import { BRAND, type KernelClient } from "@harness/protocol";
 import {
   type History,
   type RunGrant,
@@ -11,6 +11,8 @@ import {
   type TaskContract,
 } from "@harness/runtime";
 import { codeOf } from "../cause.ts";
+import { Refused } from "../errors.ts";
+import { shortId } from "../runs.ts";
 import type { Job } from "./begin.ts";
 import { stateOfTask } from "./context.ts";
 import { type Story, setupOfRun } from "./story.ts";
@@ -82,6 +84,24 @@ export async function takeAgain(
   for (const { approval } of approvals.questions)
     note(`an old question is closed with a no: ${approval.summary}`);
   return grant;
+}
+
+/**
+ * Why a run that somebody has gone on with could not end. `takeAgain` closes its old questions. One whose seal this kernel did not make can be
+ * neither closed nor answered, and no run succeeds while it waits. "Somebody must approve" would send the person to a question that nobody can show.
+ */
+export async function whyOpen(
+  system: System,
+  { run_id, session_id }: { readonly run_id: string; readonly session_id: string },
+  error: unknown,
+): Promise<unknown> {
+  if (codeOf(error) !== "ERR_APPROVAL_REQUIRED") return error;
+  const { tampered } = await system.call("trust.approval_list", {});
+  if (tampered.length === 0) return error;
+  return new Refused(
+    "ERR_APPROVAL_REQUIRED",
+    `the run has done its work, and what it did stays, but it cannot end as done: an old question waits, and this kernel cannot read it any more. That is so when the key of the harness has gone from the keychain, or when its folder comes from another computer. End the run: ${BRAND.command} cancel ${shortId({ run_id })}. Then go on in its conversation: ${BRAND.command} run --session ${session_id} "…"`,
+  );
 }
 
 /**

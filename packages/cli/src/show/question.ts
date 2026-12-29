@@ -4,6 +4,7 @@ import type { FileAsked } from "@harness/tools";
 import type { Language } from "../history/language.ts";
 import { filesText } from "./asked-files.ts";
 import { duration, facts, type Look, localTime, wrapped } from "./look.ts";
+import { networkRow } from "./network.ts";
 import { linesOfJob, proposedJob } from "./proposed-job.ts";
 import { everySign, everySignInALine } from "./signs.ts";
 import { exact } from "./spoken.ts";
@@ -23,7 +24,8 @@ export function questionText(
 ): string {
   const { approval, short_code } = question;
   const isJob = proposedJob(question) !== null;
-  const lines = [...(isJob ? linesOfJob(approval, look.language ?? "en") : linesOfAct(approval))];
+  const language = look.language ?? "en";
+  const lines = [...(isJob ? linesOfJob(approval, language) : linesOfAct(approval, language))];
   for (const other of others) lines.push(["and", `${doneBy(other)}  (${other.short_code})`]);
   lines.push(["until", localTime(approval.expires_at_utc)]);
   if (approval.base_revision !== null) lines.push(["commit", approval.base_revision.slice(0, 12)]);
@@ -72,7 +74,7 @@ export const rowsText = (rows: readonly Line[], look: Look): string =>
   );
 
 /** What one act of a run would do. */
-function linesOfAct(approval: ApprovalQuestion["approval"]): Line[] {
+function linesOfAct(approval: ApprovalQuestion["approval"], language: Language): Line[] {
   const payload = approval.payload as Values;
   const request = (payload.request ?? {}) as Values;
   const server = payload.server as Values | undefined;
@@ -85,6 +87,7 @@ function linesOfAct(approval: ApprovalQuestion["approval"]): Line[] {
       ? [["where", folderOf(approval.target, request)] as const]
       : [["where", "a folder of its own, and not the project"] as const, ...variablesOf(server)]),
     ["may use", approval.scopes.map(textOfScope).join(", ")],
+    ...networkRow(payload, language),
     ...openedOf(payload.sandbox as Values | undefined),
     ...(typeof payload.wall_ms === "number"
       ? [["at most", duration(payload.wall_ms)] as const]

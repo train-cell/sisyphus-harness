@@ -205,6 +205,8 @@ whether there is a key with that name. They are kept in the keychain of macOS, o
 computer that has neither, the harness refuses to keep a key. An encrypted file can take that place, and today you have to start the
 kernel by hand for it, with `--secret-store vault`. A key never belongs into a file of a project or of this repository. A check looks for keys in
 the files of the repository before every commit ([source](../../scripts/scan_private.py)).
+The kernel takes every stored key out of what a model says and reads, so it reads all of them during a task. While the keychain is locked, a task
+ends, also with a model on your computer. It says so: unlock the keychain (`security unlock-keychain`) and go on with `sisyphus resume RUN`, with the ID that it names.
 
 **Changes of the program itself** are written as a folder with a patch, and nothing of them is used until you merge it. `.venv/bin/python -m harness_evolve core`,
 started from a checkout, makes such a folder ([CORE-CHANGES](CORE-CHANGES.md)). What you accept lives in your own clone, on a branch of its own, the overlay branch, and a new release comes

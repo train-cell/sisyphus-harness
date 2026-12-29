@@ -26,7 +26,7 @@ import { versionFiles } from "@harness/runtime";
 import { textOf } from "../arguments.ts";
 import { askYes } from "../ask.ts";
 import type { Invocation } from "../command.ts";
-import { PersonNeeded, UsageError } from "../errors.ts";
+import { PersonNeeded, PluginRefused, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { whatReads } from "../history/changes.ts";
 import { languageOf } from "../history/language.ts";
@@ -113,9 +113,7 @@ export async function makeBundle(invocation: Invocation): Promise<ExitCode> {
     return await written(invocation, words, { place, license, parts: named });
   } catch (error) {
     if (!(error instanceof NoBundle || error instanceof OrganError)) throw error;
-    const { code, message } = error;
-    output.result({ refused: code }, () => look.warn(everySignInALine(`${code}: ${message}`)));
-    return EXIT.invalidRequest;
+    throw new PluginRefused(error.code, everySignInALine(error.message));
   }
 }
 
