@@ -719,3 +719,8 @@ and which checks of the phases a gate has to prove once the others have passed. 
 and ten rules taken out by hand. No test noticed two of them, both about the state on `main`: that a gate which is `done` there counts, and that no
 other state does. The same line was asked about the real `main` instead, where gate-M4 has passed and gate-M5 has not, and it said so. A test for both
 came with `038bac109` (test only), written by this reader: YES of the orchestrator and of k-keys, who saw it red with three breaks.
+
+**The test of an older ledger.** `3f00f1b73` (tests alone, `crates/harness-ledger/tests/ability_exams.rs`), written by the orchestrator: YES of this
+reader, and the reader of the keys (k-keys) is asked as the other one. One line takes the column of `0026_key_names.sql` away again before the older
+ledger is opened. Every step of the list was held against the migrations 14 to 26, and the three other tests that go back before the newest one know
+the column already. No assertion is touched. Read, and not run by this reader.
