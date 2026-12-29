@@ -1832,7 +1832,7 @@ off  orchestration.external …
 | `record.screen` | lets `learn show` record what you click on this Mac, while you show a workflow ([below](#show-it-once)). It begins only with that command, and a red sign stands on the screen |
 | `tools.web` | gives the model the tool `web`: it reads a web page as text without a browser, and searches with the service that you have written down. You are asked about each host, so only a run at which you sit has it ([WEB.md](WEB.md)) |
 | `context.background_compaction` | writes the summary beside the conversation, so that you do not wait for it. You can type meanwhile |
-| `context.compaction` | makes room early, at the part of the window that the profile of the model names. Without it the conversation is shortened only when the window is full. When nothing in it can be made shorter, the run ends before the request and says so |
+| `context.compaction` | makes room early, at the part of the window that the profile of the model names. Without it the conversation is shortened only when the window is full: when it has no room any more for the answer that a request asks for. When nothing in it can be made shorter, the run ends before the request and says so |
 | `context.evidence_lines` | shows the lines of a long output that matter, instead of its beginning and its end |
 | `context.follow_up_rules` | asks, or changes the project, when a message says so |
 | `context.model_summary` | is meant to let a model write the summary of a compaction. The program has no such writer yet, so the rules write it also when this is on |
@@ -1966,7 +1966,7 @@ sisyphus learn show --from events.jsonl     # from a file with events: no screen
   have decided, `sisyphus learn show --go-on ID` goes on in that time.
 - **The skill then waits, and is in no use.** Nothing compares a workflow that was shown with and without its skill yet, so no assistant reads it. The command
   says where its text lies.
-- Without a person at the terminal you get the list, exit code 3, and nothing is kept.
+- Without a person at the terminal you get the list, exit code 3, and nothing is kept. A recording that you go on with stays there for its 24 hours.
 
 ## What the harness changes in itself
 
