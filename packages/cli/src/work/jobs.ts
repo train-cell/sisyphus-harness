@@ -18,11 +18,13 @@ import {
   type Clock,
   CronError,
   CronService,
+  isOver,
   type Language,
   localText,
   momentsAfter,
   parseBlueprint,
   quietUntil,
+  restOf,
   runIdOf,
   scheduleText,
   Zone,
@@ -132,11 +134,13 @@ async function jobViewOf(call: Call, job: Job, now: number, language: Language):
     limit: MISSED_LIMIT,
   });
   const last = await lastOf(call, job, rows);
+  const rest = restOf(job, await isOver(call, job, now), zone, language);
   const due = job.enabled ? job.next_run_utc : null;
   return {
     job_id,
     name: job.name,
     enabled: job.enabled,
+    ...rest,
     ...plan,
     timezone: zone.name,
     due_utc: due !== null && Date.parse(due) <= now ? due : null,
@@ -172,6 +176,8 @@ function brokenOf(job_id: string, name: string, enabled: boolean, problem: strin
     job_id,
     name,
     enabled,
+    paused: null,
+    over: null,
     schedule: null,
     timezone: null,
     next: [],

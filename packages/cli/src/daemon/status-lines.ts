@@ -78,8 +78,8 @@ function triedLines(
 
 function waitingLines(waiting: SiteDaemon["waiting"], words: DaemonWords): string[] {
   if (waiting.count === 0) return [words.noneWait];
-  const { questions, changes, deliveries } = waiting;
-  const asked = waiting.count - changes.length - deliveries;
+  const { questions, changes, deliveries, jobs } = waiting;
+  const asked = waiting.count - changes.length - deliveries - jobs.length;
   const shown = questions.slice(0, LINES);
   return [
     words.waiting(waiting.count),
@@ -89,5 +89,7 @@ function waitingLines(waiting: SiteDaemon["waiting"], words: DaemonWords): strin
     ...(asked > shown.length ? [words.moreQuestions(asked - shown.length)] : []),
     ...(changes.length === 0 ? [] : [words.changes(changes.length)]),
     ...(deliveries === 0 ? [] : [words.deliveries(deliveries)]),
+    ...jobs.slice(0, LINES).map(({ job_id, name }) => words.stuckJob(oneLine(name, NAME), job_id)),
+    ...(jobs.length > LINES ? [words.moreStuck(jobs.length - LINES)] : []),
   ];
 }
