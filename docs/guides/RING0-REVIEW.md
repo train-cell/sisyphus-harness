@@ -602,3 +602,7 @@ always say `confirmed`. After somebody has said that nobody knows, `not_applied`
 **Everybody who waits comes in.** `8b3b3745c` (one turn of the loop takes in all clients who wait, at most 64, and nobody after the word to stop) and `992de6c88` (the word of Linux
 for a full queue counts as a refusal too; not tried on Linux) were read by the orchestrator, who has written neither, and are in order. Nothing is read from a client in that turn,
 so a silent one holds nobody up. `e5334be83` (the lines of a change say that a file gets or loses the line ends of Windows) was read by the orchestrator too, and is in order.
+
+**Four small ones that no part above names.** `e218f388f` (the table of methods as a program writes it), `fc3ab4b0c` (a new test about what was taken from other projects), `82b648daf`
+(two lines of a test in another form) and `141432bd4` (a client that starts a kernel says at once why the kernel refuses; only after a start that has ended for another kernel does
+that one keep its ten seconds) were read by the orchestrator, who has written none of them, and are in order.
