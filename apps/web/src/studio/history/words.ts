@@ -13,6 +13,11 @@ export const useHistoryWords = wordsOf(
     branchHint: "The git branch the conversation worked on.",
     ends: "How it ended",
     endsAny: "Any way",
+    whose: "Whose work",
+    whoseMine: "What I asked for",
+    whoseAll: "Also the jobs and the harness's own",
+    whoseHint:
+      "The harness's own: its measurements, and what it tries before it proposes something.",
     from: "From",
     to: "To",
     dayHint: "A day of this computer's clock, for example 2026‑12‑23.",
@@ -54,6 +59,10 @@ export const useHistoryWords = wordsOf(
     branchHint: "Ο κλάδος του git πάνω στον οποίο δούλεψε η συνομιλία.",
     ends: "Πώς τελείωσε",
     endsAny: "Με όποιον τρόπο",
+    whose: "Ποιου δουλειά",
+    whoseMine: "Όσα ζήτησα εγώ",
+    whoseAll: "Και οι προγραμματισμένες, και του ίδιου του harness",
+    whoseHint: "Του ίδιου του harness: οι μετρήσεις του, και όσα δοκιμάζει πριν προτείνει κάτι.",
     from: "Από",
     to: "Έως",
     dayHint: "Μια μέρα του ρολογιού αυτού του υπολογιστή, για παράδειγμα 2026‑12‑23.",
@@ -335,6 +344,10 @@ export const useAnalyticsWords = wordsOf(
     shared: "Work that belongs to no single task",
     none: "none",
     noPrice: "price not known",
+    unpriced: "no price",
+    withoutPrice: (tries: string) => `${tries} without a price`,
+    unpricedMeans:
+      "No price: a model on this computer did it. It takes power and time, and nobody bills that.",
     cache: (share: string) => `${share} of what was read came from the cache of the provider.`,
     noCache: "How much came from the cache of the provider is not known.",
     atMost: (tokens: string) =>
@@ -383,6 +396,10 @@ export const useAnalyticsWords = wordsOf(
     shared: "Δουλειά που δεν ανήκει σε καμία εργασία",
     none: "καμία",
     noPrice: "άγνωστη τιμή",
+    unpriced: "χωρίς τιμή",
+    withoutPrice: (tries: string) => `${tries} χωρίς τιμή`,
+    unpricedMeans:
+      "Χωρίς τιμή: τη δουλειά την έκανε μοντέλο αυτού του υπολογιστή. Παίρνει ρεύμα και χρόνο, και κανείς δεν τα χρεώνει.",
     cache: (share: string) => `Το ${share} όσων διαβάστηκαν ήρθε από την κρυφή μνήμη του παρόχου.`,
     noCache: "Δεν είναι γνωστό πόσα ήρθαν από την κρυφή μνήμη του παρόχου.",
     atMost: (tokens: string) =>

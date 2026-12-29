@@ -2,6 +2,7 @@
 import { BRAND } from "@harness/protocol";
 import type { Counted } from "@harness/router";
 import type { Ends, Group, Summary } from "../work/stats.ts";
+import { NO_PRICE } from "./costs.ts";
 import { count, duration, facts, type Look, table, wrapped } from "./look.ts";
 
 /** So many days stand on the screen. */
@@ -28,7 +29,7 @@ export function statsText(told: StatsTold, look: Look): string {
         ["Ended", endsText(told.ends)],
         ["Time", shown(told.time_ms, duration, runs)],
         ["Tokens", shown(told.tokens, tokensText, runs)],
-        ["Money", shown(told.usd, usdText, runs)],
+        ["Money", moneyOf(told)],
       ],
       look.width,
     ),
@@ -48,9 +49,9 @@ function dayLines(days: readonly Group[], look: Look): string[] {
     look.speaks === true
       ? []
       : ["█".repeat(Math.max(1, Math.round((runs / most) * BAR))).padEnd(BAR)];
-  const rows = shownDays.map(({ label, runs, tokens, usd }) => [
+  const rows = shownDays.map(({ label, runs, tokens, usd, unpriced }) => [
     ...[label, ...bar(runs), count(runs, "run")],
-    `${atLeast(tokens, tokensText, "tokens", runs)}, ${atLeast(usd, usdText, "money", runs)}`,
+    `${atLeast(tokens, tokensText, "tokens", runs)}, ${unpriced === runs ? NO_PRICE : atLeast(usd, usdText, "money", runs)}`,
   ]);
   const earlier = days.length - shownDays.length;
   const more = `${count(earlier, "earlier day")} with runs: --json has them`;
@@ -77,7 +78,7 @@ const groupLines = (groups: readonly Group[], look: Look): string[] =>
       [
         [
           group.label,
-          `${count(group.runs, "run")} in ${count(group.conversations, "conversation")}. ${endsText(group.ends)}. Time ${shown(group.time_ms, duration, group.runs)}, tokens ${shown(group.tokens, tokensText, group.runs)}, money ${shown(group.usd, usdText, group.runs)}`,
+          `${count(group.runs, "run")} in ${count(group.conversations, "conversation")}. ${endsText(group.ends)}. Time ${shown(group.time_ms, duration, group.runs)}, tokens ${shown(group.tokens, tokensText, group.runs)}, money ${moneyOf(group)}`,
         ],
       ],
       look.width,
@@ -89,6 +90,13 @@ function shown(counted: Counted, of: (sum: number) => string, runs: number): str
   if (counted.unknown === 0) return of(counted.sum);
   if (counted.unknown >= runs) return "unknown";
   return `${of(counted.sum)}, unknown for ${count(counted.unknown, "run")}`;
+}
+
+/** Work of a model on this computer has no price, and that is said and never shown as $0. */
+function moneyOf({ usd, unpriced, runs }: Pick<Group, "usd" | "unpriced" | "runs">): string {
+  if (unpriced === 0) return shown(usd, usdText, runs);
+  if (unpriced === runs) return `${NO_PRICE}, a model on this computer`;
+  return `${shown(usd, usdText, runs - unpriced)}, no price for ${count(unpriced, "run")} on this computer`;
 }
 
 const tokensText = (sum: number): string => count(sum, "token");

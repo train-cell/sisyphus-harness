@@ -28,6 +28,8 @@ interface Group {
   readonly inputCached: Counted;
   readonly output: Counted;
   readonly usd: Counted;
+  /** So many tries have no price, because a model on this computer did them. */
+  readonly unpriced: number;
   readonly usdPerVerified: number | null;
 }
 interface CostsView {
@@ -96,6 +98,19 @@ function Known({ value, words }: { value: Counted; words: (sum: number) => strin
   );
 }
 
+/** The money that is known. Work of a model on this computer has no price, and that is said and never shown as 0 (plan §11.3). */
+function Money({ group: { usd, unpriced, tries } }: { group: Group }) {
+  const words = useAnalyticsWords();
+  const format = useFormat();
+  if (unpriced === tries) return <>{words.unpriced}</>;
+  return (
+    <>
+      <Known value={usd} words={(sum) => format.money(sum)} />
+      {unpriced === 0 ? null : `, ${words.withoutPrice(format.number(unpriced))}`}
+    </>
+  );
+}
+
 function Costs({ view }: { view: CostsView }) {
   const words = useAnalyticsWords();
   const format = useFormat();
@@ -104,6 +119,9 @@ function Costs({ view }: { view: CostsView }) {
   const most = Math.max(0, ...groups.map((group) => group.usd.sum));
   const number = (value: number) => format.number(value);
   const money = (value: number) => format.money(value);
+  // Tokens that nobody has billed are work of a model on this computer.
+  const sharedMoney = ({ tokens, usd }: CostsView["shared"]) =>
+    usd === null ? words.noPrice : usd === 0 && tokens !== 0 ? words.unpriced : money(usd);
   const read = (group: Group): Counted => ({
     sum: group.inputFresh.sum + group.inputCached.sum,
     unknown: Math.max(group.inputFresh.unknown, group.inputCached.unknown),
@@ -120,7 +138,7 @@ function Costs({ view }: { view: CostsView }) {
             <div className="flex flex-wrap items-baseline gap-x-3">
               <span className="font-semibold">{group.taskClass.replaceAll("_", " ")}</span>
               <span className="tabular-nums text-sm">
-                <Known value={group.usd} words={money} />
+                <Money group={group} />
               </span>
             </div>
             {group.usd.unknown > 0 || most === 0 ? null : (
@@ -160,17 +178,16 @@ function Costs({ view }: { view: CostsView }) {
           {
             name: words.column.cost,
             isNumber: true,
-            show: ({ usd }) => <Known value={usd} words={money} />,
+            show: (group) => <Money group={group} />,
           },
           {
             name: words.perPassed,
             isNumber: true,
-            show: ({ verified, usdPerVerified }) =>
-              verified === 0
-                ? words.none
-                : usdPerVerified === null
-                  ? words.notMeasured
-                  : money(usdPerVerified),
+            show: ({ verified, usdPerVerified, unpriced }) => {
+              if (verified === 0) return words.none;
+              if (unpriced > 0) return words.unpriced;
+              return usdPerVerified === null ? words.notMeasured : money(usdPerVerified);
+            },
           },
         ]}
       />
@@ -178,6 +195,7 @@ function Costs({ view }: { view: CostsView }) {
       <p className="text-sm text-secondary">
         {all.cacheShare === null ? words.noCache : words.cache(format.percent(all.cacheShare))}
       </p>
+      {all.unpriced > 0 && <p className="text-sm text-secondary">{words.unpricedMeans}</p>}
       {view.at_most_tokens > 0 && (
         <p className="text-sm text-secondary">{words.atMost(number(view.at_most_tokens))}</p>
       )}
@@ -188,7 +206,7 @@ function Costs({ view }: { view: CostsView }) {
         {words.shared}:{" "}
         {view.shared.tokens === null
           ? words.notMeasured
-          : `${number(view.shared.tokens)} tokens, ${view.shared.usd === null ? words.noPrice : money(view.shared.usd)}`}
+          : `${number(view.shared.tokens)} tokens, ${sharedMoney(view.shared)}`}
       </p>
     </div>
   );

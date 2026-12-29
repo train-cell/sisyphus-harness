@@ -608,7 +608,8 @@ always say `confirmed`. After somebody has said that nobody knows, `not_applied`
 A second reader, who has not written `f21bc59c6` either, finds the same: a run that waits for another effect goes on waiting, and of several files the runtime says it only before
 the first one is written.
 
-**Everybody who waits comes in.** `8b3b3745c` (one turn of the loop takes in all clients who wait, at most 64, and nobody after the word to stop) and `992de6c88` (the word of Linux
+**Everybody who waits comes in.** `8b3b3745c` (one turn of the loop takes in all clients who wait, at most 64
+([`server.rs`](../../crates/harness-kernel/src/server.rs)), and nobody after the word to stop) and `992de6c88` (the word of Linux
 for a full queue counts as a refusal too; not tried on Linux) were read by the orchestrator, who has written neither, and are in order. Nothing is read from a client in that turn,
 so a silent one holds nobody up. `e5334be83` (the lines of a change say that a file gets or loses the line ends of Windows) was read by the orchestrator too, and is in order.
 
@@ -623,3 +624,8 @@ the run had begun, and then the rule about the owner's server opened calls to it
 refusal, a question of the owner, a ring, and the modes `ask`, `plan` and `sandbox_eval` stay above an allowance; a value that stands twice, deeper, in another type or
 spelling opens nothing. What is left: a server that the owner starts by a name inside of the project (`node server.js`) is a program that a model can have written; its
 start is asked about each time, as before, and the rule about its calls does not ask again.
+
+**A rule about one value of a call.** `fc8af5a57`, `9c4a532ab` and `e2e06eae6` were read by the orchestrator, who has written none of them. The first one is in order only together
+with the second one, as the second reader says above: they are landed together. A right gets wider on purpose. What an allowance needs was looked for in the code: the exact text at
+the top of the values, no other member of that name in any depth, the word of the run and the file of the owner, no question of a ring or of the owner about the server, and never
+the mode `ask`.

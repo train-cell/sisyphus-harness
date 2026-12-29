@@ -160,6 +160,14 @@ describe("what real tasks have used", () => {
   });
 });
 
+it("the help of the review says who does it by itself, and what has to be on for it", async () => {
+  const { out } = await shop.cli(["plugins", "review", "--help"]);
+  const said = out.replace(/\s+/g, " ");
+  expect(said).toContain("needs the flag evolve.homeostasis");
+  expect(said).toContain("While the lasting program runs, the night does the same");
+  expect(said).not.toContain("by itself yet");
+});
+
 describe("what stops a review", () => {
   const list = () => join(shop.at.home, "config/homeostasis.json");
   afterEach(() => rmSync(list(), { force: true }));

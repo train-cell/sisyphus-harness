@@ -133,8 +133,7 @@ export async function copiesThere(home: string, around: Around): Promise<readonl
     const state = await readGit(gitIn(folder, { timeout: GIT_LIMIT_MS }));
     if (state?.head == null) continue;
     const count = await git(["rev-list", "--count", state.head, ...elsewhere(branch)]);
-    // A folder that nobody can look through is no empty one.
-    const unseen = await hasUnseen({ home, folder }, around).catch(() => true);
+    const unseen = await hasUnseen({ home, folder }, around).catch(() => true); // intentionally ignored: what nobody can look through is not empty
     kept.push({
       ...{ folder, branch, unseen },
       ...{ changed: state.changed.length, commits: Number(count.trim()) },

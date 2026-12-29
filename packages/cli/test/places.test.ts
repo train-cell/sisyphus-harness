@@ -63,6 +63,31 @@ describe("the owner", () => {
     expect(await listed()).toEqual({ places: [] });
   });
 
+  it("reads why a tag is no image for a place, with the command that shows the digest", async () => {
+    for (const image of ["alpine:latest", "alpine", "alpine@sha256:abc"]) {
+      const { exit, err } = await cli("places", "add", "box", "--image", image);
+      expect(exit).toBe(2);
+      const said = err.replace(/\s+/g, " ");
+      expect(said).toContain("--image takes an image by its digest: NAME@sha256: and 64 signs.");
+      expect(said).toContain("a tag can be another program tomorrow");
+      expect(said).toContain(
+        `docker image inspect --format '{{index .RepoDigests 0}}' ${image.split("@")[0]}`,
+      );
+    }
+    expect(await listed()).toEqual({ places: [] });
+  });
+
+  it("reads that a name is taken, with the command that frees it, and the place stays as it was", async () => {
+    expect((await cli(...container())).exit).toBe(0);
+    const before = await listed();
+    const { exit, err } = await cli(...container(), "--write");
+    expect(exit).toBe(2);
+    expect(err).toContain("a place called tests is stored already");
+    expect(err).toContain("places remove tests");
+    expect(await listed()).toEqual(before);
+    expect((await cli("places", "remove", "tests")).exit).toBe(0);
+  });
+
   it("stores another computer, and gets the public half of a key that the kernel has made", async () => {
     const added = await cli(
       ...["places", "add", "build-box", "--host", "build.example.com", "--user", "builder"],

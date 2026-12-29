@@ -84,7 +84,8 @@ describe("the text of a question", () => {
     expect(await line(request, "where")).toBe(`${ROOT}/s‹U+200B›rc`);
   });
 
-  it("does the same for a question that lives only in the program that works", async () => {
+  /** What a person at a plain terminal reads of a question that lives only in the program that works. They say no. */
+  async function readAtTerminal(reason: string): Promise<string> {
     const texts: string[] = [];
     // stands in: a person at the terminal, who reads the question and says no.
     const sitting: RunApproverOptions["sitting"] = {
@@ -99,13 +100,25 @@ describe("the text of a question", () => {
       ...{ note: () => undefined, tell: async () => undefined },
     });
     const asked: Question = {
-      ...{ contract: run.contract, tool: "write", summary: "write a\u3164.txt", reason: "" },
+      ...{ contract: run.contract, tool: "write", summary: "write a\u3164.txt", reason },
       request: { permission: "fs_write", tool_class: "write", paths: [`${ROOT}/a\u3164.txt`] },
       ...{ ring: null, inKernel: false, answeredBy: "person" },
     };
     const answer = await approver.ask(asked, new AbortController().signal);
     expect(answer.yes).toBe(false);
-    expect(texts.join()).toContain("write a‹U+3164›.txt");
-    expect(texts.join()).toContain(`${ROOT}/a‹U+3164›.txt`);
+    return texts.join();
+  }
+
+  it("does the same for a question that lives only in the program that works", async () => {
+    const read = await readAtTerminal("");
+    expect(read).toContain("write a‹U+3164›.txt");
+    expect(read).toContain(`${ROOT}/a‹U+3164›.txt`);
+  });
+
+  it("says at a plain terminal what is asked, where, why and by which tool, each in a line of its own", async () => {
+    const read = await readAtTerminal("the rule \u201cκλειδιά\u201d asks before each wri\u200bte");
+    const lines = read.split("\n").map((one) => one.trimEnd());
+    expect(lines).toContain("why      the rule “κλειδιά” asks before each wri‹U+200B›te");
+    expect(lines).toContain("asked by write");
   });
 });

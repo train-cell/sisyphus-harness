@@ -775,6 +775,8 @@ export interface SiteCostGroup {
   readonly inputCached: SiteCostCounted;
   readonly output: SiteCostCounted;
   readonly usd: SiteCostCounted;
+  /** So many tries have no price, because a model on this computer did them. */
+  readonly unpriced: number;
   readonly wallMs: SiteCostCounted;
   readonly cacheShare: number | null;
   readonly usdPerVerified: number | null;

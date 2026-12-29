@@ -34,7 +34,7 @@ keyboard alone.
 | Side by side (`/work/split`) | One to four runs in panes |
 | Files (`/work/files`) | The files of the project, or of the folder in which a run works (`/work/files/ID`). Only reading |
 | Review (`/review`) | Everything that waits for your decision, the larger consequence first, then what ends first |
-| History (`/history`) | Every run, by project, branch, end, time and words |
+| History (`/history`) | What you have asked for, by project, branch, end, time and words. "Whose work" adds the jobs, the measurements of a model and what the harness tries for itself. The first page, the list at the side, the palette and the panes show only your own runs too, and "Now" also a job that is running |
 | The turns of a run (`/history/run/ID`) | What the model had in each turn, what changed from the turn before, what the run used and for what, and what you can do with it |
 | The steps in time (`/history/trace/ID`) | The turns, requests and tools of a run as bars in time, with a table of the same numbers |
 | What changed (`/learn`) | What the harness changed in itself, the newest first: why, what it promised, what came of it, what it saves in tokens, money and minutes, and the button that takes it back |
