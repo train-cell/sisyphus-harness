@@ -20,7 +20,7 @@ export interface PhoneTask {
 export interface TaskDone {
   /**
    * How the run ended, as the kernel says it: `succeeded`, `failed`, `cancelled`, `budget_exhausted`. And `undone` when nothing has failed and
-   * nothing was done, because a question had no answer.
+   * nothing was done, because a question had no yes.
    */
   readonly state: string;
   /** The last words of the model. Empty when it said nothing. */

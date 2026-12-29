@@ -126,6 +126,20 @@ describe("an answer without a person", () => {
     expect([byReview, byPerson, asked]).toEqual([[], [], []]);
   });
 
+  it("is no success after its no, when the task was there to change something and nothing was changed", async () => {
+    await scene([bash(SCRIPT), done], [decides("deny", "Σβήνει τα δεδομένα")]);
+    const ran = await shop.cli(["run", "Φτιάξε το", "--mode", "accept-edits"]);
+    expect([ran.exit, isMade()], flat(ran)).toEqual([3, false]);
+    expect(ran.out).toContain("? not done: a question had no yes");
+    expect(flat(ran)).not.toContain("succeeded");
+    // Nobody was asked, so the end does not speak of a question that waited for somebody.
+    expect(flat(ran)).not.toContain("of this run had no answer");
+    // Whoever only wants to know something has it, also when a way to it was refused.
+    await scene([bash(SCRIPT), done], [decides("deny", "Σβήνει τα δεδομένα")]);
+    const asked = await shop.cli(["run", "Τι κάνει το φτιάξε.sh;", "--mode", "accept-edits"]);
+    expect(asked.exit, flat(asked)).toBe(0);
+  });
+
   it.each<[string, unknown]>([
     ["asks", decides("ask", "Δεν ξέρω τι κάνει")],
     ["says nothing", says(text(""))],

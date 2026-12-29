@@ -247,7 +247,7 @@ describe("a person who says no", () => {
     expect(story).toContain("the person said no");
   });
 
-  it("is missing: nobody starts anything, and the task says that a question had no answer", async () => {
+  it("is missing: nobody starts anything, and the task says that a question had no yes", async () => {
     await shop.scene([...OURS, ...REST]);
     willDo(shop, "mkdir -p one; echo καλό > one/x.txt");
     const ran = await shop.cli(["run", "Δύο φάκελοι", ...GIVEN, "--check", "true"]);
