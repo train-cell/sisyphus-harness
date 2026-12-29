@@ -208,7 +208,7 @@ const CHECKS: readonly Check[] = [
       const { major, minor } = protocol;
       // The socket is as old as the kernel that listens at it.
       const [socket, program] = await Promise.all(
-        [join(kernel.appHome, "run", "kernel.sock"), binary].map(lookAt),
+        [join(kernel.appHome, "run/kernel.sock"), binary].map(lookAt),
       );
       if (socket != null && program != null && socket.mtimeMs < program.mtimeMs)
         return limited(
