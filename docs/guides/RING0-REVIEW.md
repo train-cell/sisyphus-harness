@@ -542,3 +542,15 @@ come again among four right versions, so that this way gets through in about 1 o
 and takes an error for no "no" there, except in Rust, where nobody can tell the two apart. Both are in order together. 13 breaks by hand, one of them
 unnoticed and with a test now. The runs of the stories B1 to B4 were judged before these two commits, G2 after them.
 
+**A red check is no success.** `2da4cf741` (`crates/harness-ledger/src/runs/finish.rs`) has a second reader, who has not written it. In order. It only refuses more: a
+check that failed refuses the end `succeeded` also when the contract does not require it, and one that was left out does not. No rule was taken out by
+hand. The kernel knows only the results that stand in the receipt, so a red check that a worker does not name is not seen here.
+
+**The end of a run of the judge.** `d2ce959fb` (the judge ends what its runs leave behind) got no yes from its second reader: it sent the signal first and
+looked afterwards whether the two files that mark a run were still there, so in a very small window it could have ended a program of another tool.
+`b9772113f`, written by that reader, looks before each signal. The orchestrator has read it, who wrote neither of them, and both are in order together.
+
+**The Arena reads the runs of this harness again.** `ae5bf41f4` (one more name in the list of what `run --json` puts beside its receipt) and `54cb539cc` (a
+test that did not run says why) were read by the orchestrator, who has written neither. Both are in order: every unknown name is still refused, and a
+test lets the real reader read a real run, so the next new name cannot slip by. Between `1c15da13c` and `ae5bf41f4` no attempt of this harness could be read.
+

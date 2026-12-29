@@ -277,7 +277,8 @@ its check is red, or could not run because it got no yes, whatever its mode: exi
 and in every mode when you only ask something ("what does this do?"), the tests of the project are left out when the run has changed nothing, and the
 receipt says so. A check that you have named is never left out. What you had changed yourself before does not count as
 its work. Without any check the receipt says that only you can judge the answer: `succeeded` then means that the run came to its end, and not
-that somebody has measured it. A task that was there to change something, got no yes and changed nothing ends with 3 too.
+that somebody has measured it. A task that was there to change something, got no yes and changed nothing ends with 3 too
+([source](../../packages/cli/src/exit.ts)).
 
 **The answer in a file.** `--answer FILE` writes the last answer of the model into the file when the run ends, with a line break at the end, and says
 where it went. A file that is there stays as it is unless you add `--force`, and that is looked at before anything begins. The file comes to its place
@@ -1168,7 +1169,8 @@ A flowchart or a sequence diagram that the model writes in a `mermaid` block is 
 - A flowchart that has no room to the right goes down, and the other way round. Lines that cross do not touch: `─│─`. A box with `<` and `>` at its sides
   is a question.
 - **What cannot be drawn clearly stays as the model has written it**: another kind of diagram, a `subgraph`, a node that leads to itself, a form that the
-  program does not know, more than 60 boxes or 120 edges, a line of more than 2,000 letters, and one that is wider than your screen. Colors and the bars that show who is at work are not drawn.
+  program does not know, more than 60 boxes or 120 edges, a line of more than 2,000 letters, and one that is wider than your screen
+  ([boxes and edges](../../packages/cli/src/tui/diagram/flow-read.ts), [lines](../../packages/cli/src/tui/diagram/diagram.ts)). Colors and the bars that show who is at work are not drawn.
 - `/details more` shows the words of the model again, and `/copy` and `/export` always give these words. `--plain` and `--reader` draw nothing. A diagram in
   a list or in a quotation stays as it is written ([source](../../packages/cli/src/tui/diagram/diagram.ts)).
 
