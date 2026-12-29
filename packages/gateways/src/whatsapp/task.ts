@@ -4,6 +4,7 @@
  * part of the diff, the branch with the work and a local reference for the review. The run itself is made by the CLI, behind `TaskPort`.
  */
 import type { AnswerRequest } from "../core/gateway.ts";
+import { forPhone } from "./marks.ts";
 import { type Language, languageOf, say, type WORDS } from "./words.ts";
 
 export interface PhoneTask {
@@ -78,10 +79,11 @@ export function taskText(done: TaskDone, language: Language): string {
   if (done.state === "not_begun") return say("task_not_begun", language);
   const lines: string[] = [
     done.state === "succeeded"
-      ? say("task_done", language)
+      ? // Without a copy of the project there is no branch to name, and the line about it below says that nothing is changed.
+        say(done.branch === null ? "task_done_plain" : "task_done", language)
       : say("task_stopped", language, { why: say(whyOf(done.state), language) }),
   ];
-  if (done.summary !== "") lines.push(done.summary);
+  if (done.summary !== "") lines.push(forPhone(done.summary));
   lines.push(
     done.checks === null
       ? say("task_no_checks", language)

@@ -400,8 +400,11 @@ export const en = {
     retry: "The answer of the model did not come through, so it is asked again.",
     waits:
       "The limit of the provider is reached. The run waits, and goes on by itself at this time:",
+    queues: "Another task asks this model now, so this one waits for its turn.",
     pictures_left:
       "The request was too large, so pictures have left the conversation, the oldest ones first. So many:",
+    other_key: "One of your keys is at a limit of the provider, so another one goes on:",
+    no_key: "One of your keys is not there, so another one goes on:",
     attached: "This went to the model along with your words:",
     not_attached: "This did not go along with your words:",
     near_run: "This run has used most of its budget.",
@@ -822,8 +825,11 @@ export const el: Words = {
     retry: "Η απάντηση του μοντέλου δεν έφτασε, οπότε το ρωτά ξανά.",
     waits:
       "Το όριο του παρόχου εξαντλήθηκε. Η εκτέλεση περιμένει, και συνεχίζει μόνη της αυτή την ώρα:",
+    queues: "Άλλη εργασία ρωτά τώρα αυτό το μοντέλο, οπότε αυτή περιμένει τη σειρά της.",
     pictures_left:
       "Το αίτημα ήταν πολύ μεγάλο, οπότε έφυγαν εικόνες από τη συνομιλία, πρώτα οι παλιότερες. Τόσες:",
+    other_key: "Ένα κλειδί σου έφτασε σε όριο του παρόχου, οπότε συνεχίζει άλλο:",
+    no_key: "Ένα κλειδί σου δεν υπάρχει, οπότε συνεχίζει άλλο:",
     attached: "Αυτά πήγαν στο μοντέλο μαζί με τα λόγια σου:",
     not_attached: "Αυτό δεν πήγε μαζί με τα λόγια σου:",
     near_run: "Η εκτέλεση έχει χρησιμοποιήσει το μεγαλύτερο μέρος του ορίου της.",

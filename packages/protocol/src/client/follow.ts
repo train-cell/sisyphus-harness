@@ -7,6 +7,9 @@
  * It drops repeats, raises a typed reset when a sequence number is missing, and reconnects after a lost connection:
  * no message for `keepAliveMs` counts as lost. It never reconnects after ERR_STALE_LEASE, which ends the follow with
  * that error.
+ *
+ * A reader that is too slow gets a reset too, though its events are still in the ledger. Whoever draws from the snapshot
+ * says so with `onReset`. For everybody else the engine reads them there, so that nothing of a run is left out.
  */
 import type { ContractTypes } from "../contracts.generated.ts";
 import { KernelError } from "./errors.ts";
@@ -34,6 +37,8 @@ export type LiveMessage =
 /** One connection's subscription. `next` waits for the next message; it throws when the connection is lost. */
 export interface Subscription {
   next(signal: AbortSignal): Promise<LiveMessage>;
+  /** The next events after a sequence number, from the ledger. Empty: it has none there. */
+  read(afterSeq: number, signal: AbortSignal): Promise<readonly RunEvent[]>;
   close(): void;
 }
 
@@ -48,7 +53,10 @@ export interface FollowOptions {
   readonly reconnectAttempts?: number;
   /** A connection with no message for this long is lost. Default 90 seconds, the kernel sends one every 30. */
   readonly keepAliveMs?: number;
-  /** Called for each reset. The events between the last one the follow had and the reset are not delivered. */
+  /**
+   * Called for each reset. The events between the last one the follow had and the reset are then not delivered. Without it they are read from
+   * the ledger, and only events that are not there any more are left out.
+   */
   readonly onReset?: (reset: RunReset) => void;
 }
 
@@ -117,9 +125,19 @@ export async function* followEvents(
         if (message.kind === "alive") continue;
         if (message.kind === "ended") return;
         if (message.kind === "reset") {
-          last = Math.max(last, message.reset.cursor);
+          const { cursor, snapshot } = message.reset;
+          while (options.onReset === undefined && last < cursor) {
+            const missed = await subscription.read(last, signal);
+            if (missed[0]?.run_seq !== last + 1) break;
+            for (const event of missed) {
+              last = event.run_seq;
+              yield event;
+              if (endsRun(event)) return;
+            }
+          }
+          last = Math.max(last, cursor);
           options.onReset?.(message.reset);
-          if (endedAt(message.reset.snapshot, last)) return;
+          if (endedAt(snapshot, last)) return;
           continue;
         }
         const event = message.event;

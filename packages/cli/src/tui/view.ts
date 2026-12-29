@@ -8,7 +8,7 @@ import { type AskedWords, CALL_PROGRESS, type StepOfRun } from "@harness/tools";
 import { oneLine, visible } from "@harness/tools/text";
 import type { Language } from "../history/language.ts";
 import { ASKS, ASKS_OVER, askedIn } from "../show/asked.ts";
-import { leftLine, nextStep, refusalLine, waitLine } from "../show/ended.ts";
+import { leftLine, nextStep, refusalLine, takeoverLine, waitLine } from "../show/ended.ts";
 import { limitText, type RunEvent, textOf } from "../show/events.ts";
 import { farText } from "../show/far.ts";
 import { formText } from "../show/form.ts";
@@ -20,6 +20,7 @@ import type { Receipt } from "../show/receipt.ts";
 import { reviewLine } from "../show/reviewed.ts";
 import { changedSteps, STEPS, stepLine, stepsIn } from "../show/steps.ts";
 import { boardLine, helperLine } from "../show/team.ts";
+import { HAS_TURN, TurnLines, WAITS_FOR_TURN } from "../show/turn.ts";
 import type { FileChange } from "./changes.ts";
 import type { Drawing } from "./picture/drawing.ts";
 import type { Details } from "./settings.ts";
@@ -152,6 +153,7 @@ const nothingYet = (): Spent => ({
 
 /** What `activity` says from the request of a turn to the first word of its answer. */
 export const WAITS_FOR_MODEL = "waits for the model";
+const WAITS_FOR_ITS_TURN = "waits for its turn at the model";
 
 export class View {
   readonly blocks: Block[] = [];
@@ -176,6 +178,7 @@ export class View {
   #calls = new Map<string, Call>();
   #lastId = 0;
   #near: readonly NearLimit[] = [];
+  #turns = new TurnLines();
   /** The list of steps of this run as it stands. */
   steps: readonly StepOfRun[] = [];
   /** That another model goes on is said when it is known, and the record says it once more. */
@@ -199,6 +202,7 @@ export class View {
     this.startedAt = startedAt ?? this.#now();
     this.#endedAt = null;
     this.#near = [];
+    this.#turns = new TurnLines();
     this.steps = [];
     this.spent = nothingYet();
     this.context = { used: this.context.used, window: contextWindow };
@@ -486,7 +490,8 @@ export class View {
         }
         this.#say(
           "warn",
-          leftLine(payload, this.language) ??
+          takeoverLine(payload, this.language) ??
+            leftLine(payload, this.language) ??
             `the answer did not come through (${textOf(payload.reason).replaceAll("_", " ")}), once more${
               typeof payload.wait_ms === "number" ? ` in ${duration(payload.wait_ms)}` : ""
             }`,
@@ -508,6 +513,16 @@ export class View {
         if (payload.phase === "waits_for_helpers") this.#activity = "waits for a helper";
         break;
       }
+      case WAITS_FOR_TURN: {
+        const line = this.#turns.of(payload, this.language);
+        if (line !== null) this.#say("quiet", line);
+        // An agent of it waits then, and what the run itself does is something else.
+        if (payload.below === undefined) this.#activity = WAITS_FOR_ITS_TURN;
+        break;
+      }
+      case HAS_TURN:
+        if (this.#activity === WAITS_FOR_ITS_TURN) this.#activity = WAITS_FOR_MODEL;
+        break;
       case "review": {
         const line = reviewLine(payload);
         if (line !== null) this.#say(line.tone, line.text);

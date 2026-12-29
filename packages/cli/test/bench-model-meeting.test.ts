@@ -3,6 +3,7 @@
  * adapter over HTTP to a server of the test, which writes down what came to it.
  */
 import { setTimeout as sleep } from "node:timers/promises";
+import { ProviderKeys } from "@harness/runtime";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   closeReplays,
@@ -13,6 +14,7 @@ import {
   text,
 } from "../../runtime/test/support/replay.ts";
 import { Meeting } from "../src/bench/model/meeting.ts";
+import { Meter } from "../src/bench/model/meter.ts";
 
 afterEach(closeReplays);
 
@@ -21,6 +23,15 @@ const answers = (...words: string[]) =>
     "openai",
     words.map((word) => says(text(word))),
   );
+
+it("a measured run knows the keys of its provider, so the next one takes over there too", async () => {
+  const { adapter } = await answers("ένα");
+  const keys = new ProviderKeys(["work", "own"]);
+  for (const around of [new Meeting(1).around, new Meter().around]) {
+    expect(around({ ...adapter, keys }).keys).toBe(keys);
+    expect(around(adapter)).not.toHaveProperty("keys");
+  }
+});
 
 describe("a meeting of requests", () => {
   it("sends the first ones together, and the later ones as they come", async () => {

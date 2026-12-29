@@ -80,6 +80,8 @@ const PHASES: Readonly<Record<string, Names>> = {
   attached: ["went", "stayed"],
   // How near, and nothing of how much it is.
   near_limit: ["limit", "percent"],
+  // Whether it is the run itself that waits, or an agent of it.
+  waits_for_turn: ["below"],
   input: ["delivers", "role"],
   prompt_refused: ["delivers", "reason"],
   run_refused: ["reason"],

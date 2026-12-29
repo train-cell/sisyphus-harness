@@ -20,7 +20,7 @@ export const keySet: Command = {
   options: {},
   summary: "keep a key in the kernel, under a name",
   help: `Asks for the key without showing it, or reads it from a pipe: ${BRAND.command} key set NAME < FILE
-It can be used and replaced, never read again. NAME belongs in "secret" of a provider in config/models.json.`,
+It can be used and replaced, never read again. NAME belongs in "secret" or "keys" of a provider in config/models.json.`,
   async run({ given, io, output, kernel }) {
     const name = nameIn(given.places);
     if (looksLikeKey(name)) throw new UsageError(NO_NAME);

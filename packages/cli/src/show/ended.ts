@@ -3,6 +3,7 @@ import { BRAND, type JsonValue } from "@harness/protocol";
 import { oneLine } from "@harness/tools/text";
 import type { Language } from "../history/language.ts";
 import { holdsText } from "../work/limit-wait.ts";
+import { localTime } from "./look.ts";
 
 const C = BRAND.command;
 const LATER = {
@@ -55,12 +56,16 @@ export const nextStep = (
 
 const WAITS = { en: "The run waits.", el: "Η εκτέλεση περιμένει." };
 
-/** The event `retry` of a run that waits for the end of a limit. */
-export const waitLine = (
-  { until, wait_ms }: { readonly [name: string]: JsonValue | undefined },
+/** The event `retry` of a run that waits for the end of a limit. Before it stands which key is not there, when that is a reason for it. */
+export function waitLine(
+  payload: { readonly [name: string]: JsonValue | undefined },
   language: Language = "en",
-): string =>
-  `${holdsText(Date.parse(String(until)), Number(wait_ms), language)}. ${WAITS[language]}`;
+): string {
+  const { until, wait_ms } = payload;
+  const holds = holdsText(Date.parse(String(until)), Number(wait_ms), language);
+  const next = takeoverLine(payload, language);
+  return [...(next === null ? [] : [next]), holds, WAITS[language]].join(". ");
+}
 
 const LEAVE = {
   en: (count: number) =>
@@ -76,28 +81,68 @@ export const leftLine = (
 ): string | null =>
   typeof pictures_left === "number" && pictures_left > 0 ? LEAVE[language](pictures_left) : null;
 
+const LIMITS = {
+  en: {
+    until: (key: string, when: string) =>
+      `your key "${key}" is at a limit of the provider until ${when}`,
+    spent: (key: string) =>
+      `your key "${key}" is at a limit of the provider, and it does not say until when`,
+    gone: (key: string) => `your key "${key}" is not there (${C} key status ${key})`,
+    next: (key: string) => `"${key}" goes on`,
+  },
+  el: {
+    until: (key: string, when: string) =>
+      `το κλειδί σου "${key}" έφτασε σε όριο του παρόχου ως ${when}`,
+    spent: (key: string) =>
+      `το κλειδί σου "${key}" έφτασε σε όριο του παρόχου, χωρίς να λέει ως πότε`,
+    gone: (key: string) => `το κλειδί σου "${key}" δεν υπάρχει (${C} key status ${key})`,
+    next: (key: string) => `Συνεχίζει το "${key}"`,
+  },
+};
+
+/** A rule of ours or the kernel has kept the request here. */
+const isNotSent = (reason: unknown): boolean => reason === "provider_not_allowed";
+
+/** The event `retry` of a request that goes on with another key of the same provider. Null for any other one. */
+export function takeoverLine(
+  { key, instead_of, rests_until, reason }: { readonly [name: string]: JsonValue | undefined },
+  language: Language = "en",
+): string | null {
+  if (typeof key !== "string" || typeof instead_of !== "string") return null;
+  const words = LIMITS[language];
+  const why = isNotSent(reason)
+    ? words.gone(instead_of)
+    : typeof rests_until === "string"
+      ? words.until(instead_of, localTime(rests_until))
+      : words.spent(instead_of);
+  return `${why}. ${words.next(key)}`;
+}
+
 const MOST_LETTERS = 400;
 const SAID = {
   en: {
     provider: (number: string) => `the provider refuses${number}`,
     ours: "the request was not sent",
+    key: (name: string) => `, with your key "${name}"`,
   },
   el: {
     provider: (number: string) => `ο πάροχος αρνείται${number}`,
     ours: "το αίτημα δεν στάλθηκε",
+    key: (name: string) => `, με το κλειδί σου "${name}"`,
   },
 };
 
 /** The event `refused` of the record as one line. The words in it are those of a stranger, and the record has them without credentials. */
 export function refusalLine(
-  { reason, status, said }: { readonly [name: string]: JsonValue | undefined },
+  { reason, status, said, key }: { readonly [name: string]: JsonValue | undefined },
   language: Language = "en",
 ): string {
   const words = SAID[language];
   const number = typeof status === "number" && status >= 400 ? ` (HTTP ${status})` : "";
   // A request that is too large without an answer of the provider was held back here.
-  const isOurs =
-    reason === "provider_not_allowed" || (reason === "request_too_large" && number === "");
-  const head = isOurs ? words.ours : words.provider(number);
+  const isOurs = isNotSent(reason) || (reason === "request_too_large" && number === "");
+  const head =
+    (isOurs ? words.ours : words.provider(number)) +
+    (typeof key === "string" ? words.key(key) : "");
   return typeof said === "string" ? `${head}: ${oneLine(said, MOST_LETTERS)}` : head;
 }

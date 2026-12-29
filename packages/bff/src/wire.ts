@@ -537,9 +537,17 @@ export interface RebuildAnswer {
 /** One model of a provider as the page reads it (GET /api/v1/providers). Only whether a price is set, never the price. */
 export type ModelView = SiteModelView;
 
-/** One provider as the page reads it: the key is named and whether it is set, and its value is never given. */
-export interface ProviderView extends Omit<SiteProviderView, "secret"> {
-  readonly key: { readonly name: string; readonly is_set: boolean } | null;
+/** The name of a stored key and whether it is set. Its value is never given. */
+export interface KeyView {
+  readonly name: string;
+  readonly is_set: boolean;
+}
+
+/** One provider as the page reads it. */
+export interface ProviderView extends Omit<SiteProviderView, "secret" | "more_keys"> {
+  readonly key: KeyView | null;
+  /** The keys behind the first one, in the order in which they are used. */
+  readonly more_keys: readonly KeyView[];
 }
 
 /** The models of the person, the default and the providers (GET /api/v1/providers). The revision is what the next change names. */

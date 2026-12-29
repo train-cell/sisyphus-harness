@@ -2,7 +2,7 @@
 import type { CacheMiss, RunCosts, Tokens } from "@harness/bff";
 import { oneLine } from "@harness/tools/text";
 import { shortId } from "../runs.ts";
-import { count, duration, type Look, table, wrapped } from "./look.ts";
+import { count, duration, type Look, localTime, table, wrapped } from "./look.ts";
 
 const HEAD = ["for", "requests", "tokens", "time of the models"];
 const NAMES: Readonly<Record<keyof RunCosts["shares"], string>> = {
@@ -15,8 +15,8 @@ const NAMES: Readonly<Record<keyof RunCosts["shares"], string>> = {
 const NOT_MEASURED = "not measured";
 
 export function runCostsText(costs: RunCosts, look: Look): string {
-  const { shares, repeated, commands, first_word_ms, decisions, is_open, is_cut, runs, misses } =
-    costs;
+  const { shares, repeated, commands, first_word_ms, decisions } = costs;
+  const { is_open, is_cut, runs, misses, takeovers } = costs;
   const quiet = (text: string) => look.quiet(wrapped(text, look.width));
   const rows = Object.entries(NAMES).map(([duty, name]) => {
     const { requests, ms, ...tokens } = shares[duty as keyof typeof NAMES];
@@ -51,6 +51,11 @@ export function runCostsText(costs: RunCosts, look: Look): string {
           ),
         ]
       : []),
+    ...takeovers.map(({ key, instead_of, reason, until }) => {
+      const limit = `at a limit of the provider${until === null ? "" : ` until ${localTime(until)}`}`;
+      const why = reason === "provider_not_allowed" ? "not there" : limit;
+      return quiet(`The key "${key}" went on for "${instead_of}", which was ${why}.`);
+    }),
     ...decisions.map(({ duty, model, reason }) =>
       quiet(`${NAMES[duty]}: ${oneLine(model, 200)}. ${oneLine(reason, 400)}`),
     ),

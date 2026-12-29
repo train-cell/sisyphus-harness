@@ -635,7 +635,9 @@ of `policy/ring0.toml` as they are now: 1,624 commits, 276 of them change a prot
 the range that both readers of 12-28 have read, as they say above. A third reader, who has written no line of any of the rest, has read the remaining
 76 whole, and what 16 of the joins say in a protected file that stands in neither of their two sides. So every commit of the list has two readers who
 have not written it, but for three: `551837347` (a reason in words), `fd3014fca` (tests alone) and `a5cfdd870` (several keys of a provider) had none
-before and need one more. `360988f5b` and `99d5f7e65` were written in this reading and need two. No commit got a no.
+before. The orchestrator, who has written none of them, has read them after this reader: YES to all three. `360988f5b` and `99d5f7e65` were written in
+this reading. The orchestrator says YES to both, and they need one more reader. So does `eaf03938d` (tests alone), which needs two. No commit got a
+no.
 
 **What this reader tried.** The commits that had one reader, against a real debug kernel in a home of its own where a kernel was needed:
 
@@ -656,7 +658,10 @@ before and need one more. `360988f5b` and `99d5f7e65` were written in this readi
   that repeats two of the keys comes back without both. What is left: a listed key that nobody has stored takes the reservation with it, so the next
   key needs another one, and the month counts one request of it although nothing was sent.
 
-20 rules of these commits were taken out by hand, one of them unnoticed and with a test now.
+41 rules of the protected commits were taken out by hand, one after the other: 20 of the ones above, and 21 of the programs and servers with keys, the
+sign-ins and the judge. No test noticed five of them, and each of these has a test now (`99d5f7e65`, `eaf03938d`). One more was not noticed and stays
+without: when an old test takes a new case out of a table of the code and that case fails, nothing would notice if the judge counted it among the
+tests that say something (`NothingLost.judged`). It is not counted.
 
 **What was read and not tried again.** The keys and the sign-ins of servers of tools (`50aa9a901`, `0fe907b35`, `1e08eef59`, `ca60a2227`, `19d70656d`,
 `ecaa79086`, `3975f603c`), a program that prints a key (`e9a75939e`, `cafc91585`), the scan of a plugin (`b11a5f294`, `72a056b86`, `8e85d2a60`), the
@@ -666,3 +671,23 @@ certificates that `config/network.json` names can lie in a project, where a mode
 
 **The joins.** In 16 of the 40 somebody had to write a word in a protected file. Each was held against its two sides. What stands there comes from one
 of the two or from both, and no rule was lost: where both sides had closed the same gap of a pattern in a command, both answers stay (`6cda32c78`).
+
+**The exceptions for the archive of a release.** `e6947e28f` (Ring 0, 17 exceptions in `policy/private-scan.toml`) was read by somebody who has
+written none of it: YES, and it needs one more reader. The yes of the owner was given in a chat on 2026-12-29. This reader has it from the
+orchestrator and has not seen it. Tried on the archive of a real release of that day, unpacked, with 9,065 files: without the exceptions the scan
+names 524 places, with them none, and each exception is the only one for at least one of these places. Then something private of eight kinds was
+written into one file under each of them. Only the kinds that an exception names for this file stay silent there, and in a program addresses and
+telephone numbers, for which the scan never looks there. The name of the person who builds is found in every one. No file of the repository has such a
+path, so nothing changes for a commit. A pattern is wider than its reason in three places, and none of them hides more than an address or the name of
+a header:
+
+- Addresses in `node_modules/*js`: the pattern covers 4,940 files and ten need it. There the address stands in a comment, and once in the text of an
+  error.
+- Addresses in everything below `site-packages`: the reason names metadata, licences and the list of parts. Fourteen files of source need it too.
+- `assigned-secret` for the signer of AWS: the reason names examples in type files, and no type file ships. What is left are two files with the name
+  of a header.
+
+The kernel needs its exception because three words of its rules stand one behind the other in the program (`/Users`, `/home`, `/root`). The test that
+asks whether each exception is needed cannot say that: its kernel is one for tests, which names the folders of the computer that has built it. The
+exception is not the only guard there. `packaging/parts.py` refuses to pack a program that names a folder of its builder (`check_names_nobody`). Not
+run in this reading: the tests of the commit, which build a whole archive.

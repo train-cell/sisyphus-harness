@@ -4,6 +4,7 @@
  */
 import type { AssistantMessageEventStream, TranscriptContext } from "@earendil-works/pi-ai";
 import type { ContractTypes } from "@harness/protocol";
+import type { ProviderKeys } from "../retry/keys.ts";
 import type { Counts, UsageDialect } from "./usage.ts";
 import type { Weight } from "./weight.ts";
 
@@ -59,6 +60,8 @@ export interface ModelRequest {
    * then nothing is sent.
    */
   readonly admit: (weight: Weight) => Promise<Admitted | null>;
+  /** The name of the key that it takes, where the provider has several (`ProviderAdapter.keys`). */
+  readonly key?: string;
 }
 
 /** One tool call as it came over the wire, before anybody repaired or joined anything. */
@@ -120,6 +123,8 @@ export interface ProviderAdapter {
   /** How this provider says that a tool call is complete. */
   readonly toolCallSignal: string;
   readonly usageDialect: UsageDialect;
+  /** The names of its keys, when the person has given it several. */
+  readonly keys?: ProviderKeys;
   /** The model as it was configured, or null. */
   model(id: string): ModelInfo | null;
   /**

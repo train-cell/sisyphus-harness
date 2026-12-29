@@ -20,6 +20,8 @@ import type { Wire } from "./wire.ts";
 
 /** No message for this long is a lost connection. The kernel sends a keep-alive every 30 seconds. */
 export const KEEPALIVE_LOST_MS = 90_000;
+/** The most events that the kernel gives in one answer. */
+const PAGE = 500;
 
 export interface LiveOptions {
   readonly keepAliveMs: number;
@@ -233,6 +235,19 @@ export function liveSource(open: OpenWire, runId: string, options: LiveOptions):
             wire.close();
             throw error;
           }
+        },
+        async read(after, readSignal) {
+          const page = await wire.request(
+            "run.events",
+            { run_id: runId, after_seq: after, limit: PAGE },
+            {
+              deadlineMs: options.deadlineMs,
+              signal: readSignal,
+              repeat: "same_key",
+              decode: (value) => METHODS["run.events"].result(value, ""),
+            },
+          );
+          return page.events;
         },
         close: () => wire.close(),
       } satisfies Subscription;

@@ -5,7 +5,7 @@ import { CALL_PROGRESS } from "@harness/tools";
 import { oneLine, visible } from "@harness/tools/text";
 import type { Output } from "../output.ts";
 import { ASKS, askedIn, askedText } from "./asked.ts";
-import { leftLine, refusalLine, waitLine } from "./ended.ts";
+import { leftLine, refusalLine, takeoverLine, waitLine } from "./ended.ts";
 import { farText } from "./far.ts";
 import { formText } from "./form.ts";
 import { jobLine } from "./job.ts";
@@ -16,6 +16,7 @@ import { reviewLine } from "./reviewed.ts";
 import { exact } from "./spoken.ts";
 import { changedSteps, STEPS, stepLine, stepsIn } from "./steps.ts";
 import { boardLine, helperLine } from "./team.ts";
+import { TurnLines, WAITS_FOR_TURN } from "./turn.ts";
 
 export type RunEvent = ContractTypes["RunEvent"];
 type Payload = { readonly [name: string]: JsonValue | undefined };
@@ -47,6 +48,7 @@ export class EventLines {
 
   /** The list of steps as it was shown last. */
   #steps: readonly StepOfRun[] = [];
+  readonly #turns = new TurnLines();
 
   show(event: RunEvent): void {
     this.#output.event(event);
@@ -129,6 +131,8 @@ export class EventLines {
           return warn(fit(`· the answer was stopped for the rule ${rule}, once more`, width));
         if (typeof payload.until === "string")
           return warn(hung(`· ${waitLine(payload, this.#look.language)}`, width));
+        const next = takeoverLine(payload, this.#look.language);
+        if (next !== null) return warn(hung(`· ${next}`, width));
         const left = leftLine(payload, this.#look.language);
         if (left !== null) return warn(hung(`· ${left}`, width));
         const wait = typeof payload.wait_ms === "number" ? ` in ${duration(payload.wait_ms)}` : "";
@@ -153,6 +157,10 @@ export class EventLines {
         return line.tone === "warn"
           ? warn(hung(`· ${line.text}`, width))
           : quiet(fit(`· ${line.text}`, width));
+      }
+      case WAITS_FOR_TURN: {
+        const line = this.#turns.of(payload, this.#look.language ?? "en");
+        return line && quiet(hung(`· ${line}`, width));
       }
       case "review": {
         const line = reviewLine(payload);

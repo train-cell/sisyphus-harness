@@ -55,6 +55,7 @@ interface Payload {
   readonly phase?: unknown;
   readonly turn?: unknown;
   readonly refused?: unknown;
+  readonly reason?: unknown;
   readonly use?: { readonly usage?: Usage; readonly tokens?: number };
 }
 
@@ -69,8 +70,10 @@ const plus = (a: number | null | undefined, b: number | null | undefined): numbe
  * that leads others. There is no span for either.
  */
 const isIdle = ({ use }: Payload): boolean => use?.tokens === 0;
+/** A request that the kernel has kept here, for example because it does not have the key, was none. */
 const isRequest = (payload: Payload): boolean =>
-  payload.phase === "retry" || (payload.phase === "answer" && !isIdle(payload));
+  (payload.phase === "retry" && payload.reason !== "provider_not_allowed") ||
+  (payload.phase === "answer" && !isIdle(payload));
 
 /** The runs of one task, the oldest first. */
 export function splitOf(runs: readonly SplitRun[]): Split {

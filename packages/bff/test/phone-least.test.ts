@@ -229,11 +229,14 @@ describe("the events that a phone follows", () => {
     await status({ phase: "asks", question: "Which one?", choices: ["red"], by: "HIDDEN-by" });
     await status({ phase: "asks_over", answer: "HIDDEN-answer" });
     await status({ phase: "retry", reason: "rate_limit", drop_text: true, rule: "HIDDEN-rule" });
+    // The names of the keys of the person stay at the computer.
+    await status({ phase: "retry", reason: "limit", key: "HIDDEN-key", instead_of: "HIDDEN-old" });
     const until = "2026-12-28T14:30:00.000Z";
     await status({ phase: "retry", reason: "quota", until, pictures_left: 3, said: "HIDDEN-said" });
     const attached = { went: ["went.png"], stayed: ["stayed.txt: closed"], root: "HIDDEN-root" };
     await status({ phase: "attached", ...attached });
     await status({ phase: "near_limit", limit: "day", percent: 71, spent: 7.25, most: 4_321 });
+    await status({ phase: "waits_for_turn", below: "run-of-agent", asked_by: "HIDDEN-title" });
     const far = { turn: 1, call: "c", tool: "mcp__demo__far", done: 4, of: 10 };
     await status({ phase: "call_progress", ...far, text: "HIDDEN-folder" });
     await worker.event({
@@ -279,6 +282,8 @@ describe("the events that a phone follows", () => {
         expect(text).toContain('"pictures_left":3');
         // That a limit comes near, and how near, without what it is.
         expect(text).toMatch(/"limit":"day","percent":71|"percent":71,"limit":"day"/);
+        // An agent of the run waits for its turn, and not the run itself.
+        expect(text).toContain('"below":"run-of-agent"');
         expect(text).toContain('"terminal_state":"cancelled"');
       }
     }

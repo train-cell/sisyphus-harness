@@ -245,10 +245,13 @@ lines here: what it does, its default, its cost and the way back. A line with no
 - **What it does** (Τι κάνει): Shows the models and their providers, changes the default model, and saves or removes the key of a provider. A key is never shown again. — Δείχνει τα μοντέλα και τους παρόχους τους, αλλάζει το προεπιλεγμένο μοντέλο, και αποθηκεύει ή σβήνει το κλειδί ενός παρόχου. Ένα κλειδί δεν φαίνεται ποτέ ξανά.
 - **Default** (Προεπιλογή): The default model is the one of a run that names none. Without a default, each run has to name its model. — Το προεπιλεγμένο μοντέλο είναι για όποια εκτέλεση δεν λέει μοντέλο. Αν δεν έχεις διαλέξει κανένα, κάθε εκτέλεση πρέπει να λέει το δικό της.
 - **Cost** (Κόστος): A measurement of a model sends real requests, so with a paid model it costs money. The page starts none: it shows the command for the terminal. — Η μέτρηση ενός μοντέλου στέλνει πραγματικά αιτήματα, οπότε με ένα μοντέλο επί πληρωμή κοστίζει χρήματα. Η σελίδα δεν ξεκινά καμία: δείχνει την εντολή για το τερματικό.
-- **Way back** (Πώς γυρίζει πίσω): Make the model from before the default again. After a key is removed, its provider cannot be used until you save a new one. — Κάνε ξανά προεπιλογή το προηγούμενο μοντέλο. Αν σβήσεις ένα κλειδί, ο πάροχός του δεν χρησιμοποιείται ώσπου να αποθηκεύσεις άλλο.
+- **Way back** (Πώς γυρίζει πίσω): Make the model from before the default again. After the only key of a provider is removed, that provider cannot be used until you save a new one. — Κάνε ξανά προεπιλογή το προηγούμενο μοντέλο. Αν σβήσεις το μόνο κλειδί ενός παρόχου, αυτός δεν χρησιμοποιείται ώσπου να αποθηκεύσεις άλλο.
 
 Beside a model stand its second names, which you give it in the terminal with `models alias`. A name whose model is gone is said, and so is a file of names
 that cannot be read: neither takes a model away from the page.
+
+A provider with [several keys](CLI.md#several-keys-for-one-provider) has each of them here, in the order in which they are used, with its name and whether
+it is stored. You save or remove each one alone. Which ones belong to the list, and their order, is changed in `config/models.json`.
 
 ### Profiles (Προφίλ) — `/settings/profiles`
 - **What it does** (Τι κάνει): Shows the profile of each model: how the harness works best with it, and which run has proved that. — Δείχνει το προφίλ κάθε μοντέλου: πώς δουλεύει καλύτερα το harness μαζί του, και ποια εκτέλεση το απέδειξε.

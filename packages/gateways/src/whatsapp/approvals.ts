@@ -326,26 +326,54 @@ const sayAbout = (
     : say(key, language, { ...values, summary: summaryIn(language, summary) });
 
 /**
+ * The words of the card with this number: what is asked, and how it is answered. From WhatsApp when the kernel takes the answer of this device, the
+ * one that answers here, else at the computer with the command. The kernel takes it from no device for what leaves this computer. The card of a job
+ * that works goes to the computer always, because it shows only the beginning of what the job does. So does a change of files, whose lines are not
+ * here.
+ */
+export function cardText(
+  { approval, short_code: code, owner_devices }: ApprovalQuestion,
+  n: number,
+  device: string | null,
+  language: Language,
+): string {
+  const id = `SIS-${n}`;
+  return device !== null && owner_devices.includes(device) && !isForComputer(approval)
+    ? sayAbout("card", language, approval.summary, { id, code })
+    : sayAbout("card_at_computer", language, approval.summary, {
+        id,
+        command: `${BRAND.command} approve ${code}`,
+      });
+}
+
+/**
  * Sends a card for each question that has none yet, to the owner's chat. A change of the harness has a card of its own (`change-cards.ts`).
  * `device` is the device of the owner that answers here, or null.
  */
 export async function sendNewCards(desk: CardDesk, device: string | null): Promise<void> {
   const { kernel, book } = desk;
-  for (const { approval, short_code: code, owner_devices } of await openQuestions(kernel)) {
-    const { approval_id, summary } = approval;
-    if (askedChange(approval) !== null || book.byApproval(approval_id) !== undefined) continue;
+  for (const question of await openQuestions(kernel)) {
+    const { approval_id } = question.approval;
+    if (askedChange(question.approval) !== null || book.byApproval(approval_id) !== undefined)
+      continue;
     const n = book.next();
-    // A card says how to answer it: from WhatsApp when the kernel takes the answer of this device, else at the computer with the command. The
-    // kernel takes it from no device for what leaves this computer. The card of a job that works goes to the computer always, because it shows
-    // only the beginning of what the job does. So does a change of files, whose lines are not here.
-    const id = `SIS-${n}`;
-    const command = `${BRAND.command} approve ${code}`;
-    const text =
-      device !== null && owner_devices.includes(device) && !isForComputer(approval)
-        ? sayAbout("card", "both", summary, { id, code })
-        : sayAbout("card_at_computer", "both", summary, { id, command });
-    await makeCard(desk, { n, approval_id, text });
+    await makeCard(desk, { n, approval_id, text: cardText(question, n, device, "both") });
   }
+}
+
+/** The questions of runs that wait in this chat with a card, as their cards say them. A change of the harness holds no run up, so it is not one. */
+export async function openCards(
+  { kernel, book }: Pick<CardDesk, "kernel" | "book">,
+  chatId: string,
+  device: string | null,
+  language: Language,
+): Promise<readonly { readonly n: number; readonly text: string }[]> {
+  return (await openQuestions(kernel)).flatMap((question) => {
+    const card = book.byApproval(question.approval.approval_id);
+    return card === undefined || card.chat_id !== chatId || card.change !== undefined
+      ? []
+      : [{ n: card.n, text: cardText(question, card.n, device, language) }];
+  });
 }
 
 const timeOf = (text: string): number => Date.parse(text);

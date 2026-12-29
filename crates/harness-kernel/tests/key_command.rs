@@ -273,6 +273,24 @@ fn a_program_in_the_folder_of_a_project_is_not_started() {
     assert!(provider.got().is_empty());
 }
 
+/// A run can have been made in the home of a person, and no tool works there. If that closed everything below it, no program of the person
+/// would be left.
+#[test]
+fn a_run_in_the_home_of_the_person_closes_no_program_of_theirs() {
+    let provider = Provider::saying(answer("200 OK", "", "{}"));
+    let home = home_with(&provider.address());
+    let person = tempfile::tempdir().unwrap();
+    let person = person.path().canonicalize().unwrap();
+    let _kernel = start_with_vault(&home, &[("HOME", person.to_str().unwrap())]);
+    let token = submit_with(&home, "run-1", ("sess-1", "tui"), |contract| {
+        contract["project"]["root"] = json!(person);
+    });
+    let program = program_in(&person, &home, &prints_the_key());
+    ok(home.owner().call("trust.secret_command", wish(&program)));
+    ask(&home, &mut worker(&home, &token), "run-1");
+    assert_eq!(provider.got().len(), 1);
+}
+
 #[test]
 fn a_key_that_is_typed_takes_the_place_of_the_program_and_the_other_way_round() {
     let provider = Provider::saying(answer("200 OK", "", "{}"));

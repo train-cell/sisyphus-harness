@@ -201,7 +201,8 @@ export type ReminderAsk =
   | { readonly kind: "remind"; readonly text: string }
   | { readonly kind: "list" }
   | { readonly kind: "stop"; readonly name: string }
-  | { readonly kind: "yes" };
+  | { readonly kind: "yes" }
+  | { readonly kind: "no" };
 
 /** The words without their accents and in lower case, for reading a request whatever its spelling. */
 function plain(text: string): string {
@@ -212,6 +213,7 @@ export function askOf(text: string): ReminderAsk | undefined {
   const value = plain(text);
   const words = text.trim().split(/\s+/u);
   if (/^(ναι|yes|y|ν)$/u.test(value)) return { kind: "yes" };
+  if (/^(οχι|no|n)$/u.test(value)) return { kind: "no" };
   if (/^(θυμισε μου|remind me) /u.test(value))
     return { kind: "remind", text: words.slice(2).join(" ") };
   if (
@@ -242,14 +244,14 @@ export interface ReminderOptions {
 }
 
 /**
- * Whether a message of the owner is one for the reminders. A yes is one only when something waits for it, or when this very message was
- * answered here before: any other yes is a word of the owner for the core.
+ * Whether a message of the owner is one for the reminders. A yes or a no is one only when something waits for it, or when this very message was
+ * answered here before: any other is a word of the owner for the core.
  */
 export function isForReminders(options: ReminderOptions, text: string): boolean {
   if (briefingAskOf(text) !== undefined) return true;
   const ask = askOf(text);
   if (ask === undefined) return false;
-  if (ask.kind !== "yes") return true;
+  if (ask.kind !== "yes" && ask.kind !== "no") return true;
   const { book, chatId, messageKey } = options;
   return (
     book.pending.some((item) => item.chat_id === chatId) ||
@@ -283,6 +285,8 @@ async function settle(
   switch (ask?.kind) {
     case "yes":
       return yesOf(options, service, language);
+    case "no":
+      return { text: say("reminder_dropped", language), change: taken(options.chatId) };
     case "list": {
       const lines = (await activeOf(options, service)).map((line) => `${line.name} · ${line.next}`);
       return {
