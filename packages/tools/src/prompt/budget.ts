@@ -42,6 +42,7 @@ const NO_KERNEL: KernelAccess = {
   check: noKernel,
   named: noKernel,
   command: noKernel,
+  useFiles: noKernel,
   blob: noKernel,
   status: noKernel,
   job: noKernel,

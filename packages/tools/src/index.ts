@@ -102,6 +102,7 @@ export {
   mayStartOutside,
   mayStartWithKeys,
 } from "./run/ask.ts";
+export { type AskedLine, type FileAsked, filesAsked, isWhole } from "./run/asked-lines.ts";
 export type { HookDecision, HookInput, ToolHooks } from "./run/hooks.ts";
 export type { InsideLimits, RunRecord } from "./run/inside.ts";
 export { withoutRights, withPrepare } from "./run/pipeline.ts";

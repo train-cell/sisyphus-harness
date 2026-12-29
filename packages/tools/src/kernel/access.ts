@@ -15,6 +15,7 @@ import {
 import { isCommandRun, type NamedFiles, type RunGrant } from "@harness/runtime";
 import { codeOf, messageOf, ToolError } from "../errors.ts";
 import type { PermissionAnswer } from "../run/approver.ts";
+import { digestsOf, type FilesYes } from "../run/file-asks.ts";
 import { type ActionRequest, COMMANDS } from "../tool.ts";
 
 export type CommandEnd = MethodResults["trust.run_sandboxed"];
@@ -42,6 +43,11 @@ export interface KernelAccess {
    * signal: then the command is stopped first. An error says whether something may have happened.
    */
   command(ask: CommandAsk, signal: AbortSignal): Promise<CommandEnd>;
+  /**
+   * Uses the yes of a person to files, right before the tool acts. The kernel looks at the files again: when one of them is not what the person has
+   * seen, the yes is worth nothing, and this throws.
+   */
+  useFiles(yes: FilesYes): Promise<void>;
   /** A piece of stored content of this project. */
   blob(sha256: string, offset: number, length: number): Promise<Blob>;
   /** The run as the record has it, for the model. */
@@ -324,6 +330,24 @@ export class KernelTools implements KernelAccess {
     } catch {
       // intentionally ignored: not knowing is an answer here, and it counts as the worse one
       return null;
+    }
+  }
+
+  async useFiles({ request, change, approvalId }: FilesYes): Promise<void> {
+    const { run_id, lease_epoch } = this.#run;
+    try {
+      await this.#questions.call(
+        "trust.approval_use",
+        {
+          ...{ command_id: randomUUID(), run_id, lease_epoch, request, approval_id: approvalId },
+          ...(change === undefined ? {} : { change: digestsOf(change) }),
+        },
+        { deadlineMs: this.#deadlineMs },
+      );
+    } catch (error) {
+      // The tool has not begun, whatever became of the yes.
+      const text = `${messageOf(error)}. Nothing was done.`;
+      throw new ToolError(codeOf(error, "ERR_TOOL_FAILED"), text, "none");
     }
   }
 
