@@ -41,6 +41,7 @@ from harness_experiments.pilot.person import Json, Person, Talk, Work, node
 from harness_experiments.pilot.stories import E6
 
 AUTHOR: Final = FOLDER / "author.ts"
+CRITIC: Final = FOLDER / "critic.ts"
 MODEL: Final = "small-strays"
 MOST_TOKENS: Final = 200_000
 # A setting, a skill and some rules: there are never more smaller changes for one case.
@@ -264,7 +265,7 @@ class Repair:
 
     def _proves(self, person: Person, name: str) -> Json:
         critic = self._folder / "critic.json"
-        write_atomically(critic, json.dumps([node(), str(E6 / "critic.ts"), str(person.home)]))
+        write_atomically(critic, json.dumps([node(), str(CRITIC), str(person.home)]))
         words = ("prove", "--candidate", name, "--arm", str(self._arm("{part}")))
         self._bench.tell(f"{self._case.id}: the judge and the trial begin")
         return self._asks(person, (*words, "--critic", str(critic)), env=self._seed())
