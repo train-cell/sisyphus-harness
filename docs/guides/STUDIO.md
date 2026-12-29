@@ -76,6 +76,9 @@ this window until you send them. Then they are one instruction with the file, th
 written out in it (`⟨U+200B⟩`), so a file cannot say anything in your name. A run at work gets it after the step that it does, an ended one goes on with a new run in the same
 session, and comments on the files of the project become the goal of a new task.
 
+**An answer to one answer.** Press "Answer this" beside something that the agent has said. Its beginning stands above the field until you send your
+message or press "Not about this", and the agent gets it with your words. A file that only the answer names is not taken along.
+
 **What you can do with an old run.** Look at it, and nothing runs. Replay its recording: the page shows again what the run said and did, from the
 record, and sends nothing. Fork from a turn: a new conversation gets the words up to there, or the words and the files of that turn in a copy of the
 project. The page says before the button what the fork will not have. Run again: a new run with the same goal, after a question that names the mode,

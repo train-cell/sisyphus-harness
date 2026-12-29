@@ -745,7 +745,7 @@ terminal has a short code from a message, or nothing but "the thing I did yester
 
 A caller that says that it works for one project gets the runs of that project from `run.list`, and is refused for another one. `trust.approval_list` gives it the questions of that project.
 
-## Questions about files (D225)
+## Questions about files (D240)
 
 `edit`, `write` and the other tools that work with files run in the program that works on the run, not in the sandbox, and the kernel only judged
 them. So the question about a file could be answered in one place, the terminal of that program, and a run without a terminal could change nothing in

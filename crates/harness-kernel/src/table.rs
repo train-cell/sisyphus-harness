@@ -405,7 +405,7 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("ApprovalDecision"))
         .answers(Answer::Shape("ApprovalAnswer"))
         .repeats(Repeat::CommandId),
-    // Added to Appendix B (D225): a tool changes files outside of the sandbox, so it uses the yes to them here, right before it writes.
+    // Added to Appendix B (D240): a tool changes files outside of the sandbox, so it uses the yes to them here, right before it writes.
     row("trust.approval_use", SYSTEM, Run, true, Registered)
         .takes(Params::Shape("ApprovalUse"))
         .answers(Answer::Shape("ApprovalUsed"))

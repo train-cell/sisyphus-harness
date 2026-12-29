@@ -58,7 +58,7 @@ export interface ApprovalAsk {
   readonly wall_ms?: number;
   /** A question about a job (M1.8): its yes is a yes to a job, and to no command. */
   readonly background?: boolean;
-  /** What a tool is about to do to the files of the request (D225). */
+  /** What a tool is about to do to the files of the request (D240). */
   readonly change?: FilesChange;
   readonly life_ms?: number;
   readonly device_id?: string;

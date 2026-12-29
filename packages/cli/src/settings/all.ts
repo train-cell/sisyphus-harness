@@ -37,6 +37,7 @@ const TERMINAL_WORDS: Readonly<Record<keyof TerminalSettings, string>> = {
   reader: "Whole lines with words in the place of signs, for a screen reader: auto, on or off",
   theme: "The colors: dark, light, none, or a file of your own in config/themes",
   vim: "The keys of vim in the line for words",
+  pictures: "Pictures of a run are drawn in the interface, where the terminal can",
   guess: "One request more after each task: what you may want to say next, in the empty line",
 };
 

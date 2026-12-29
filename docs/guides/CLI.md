@@ -271,8 +271,11 @@ project have used, with the least and the most. Without such a run there is none
 names and that are not there, a way to test the project, a commit. With `--json` both are in the field `plan`.
 
 **Checks.** `--check` is a command that has to pass at the end, and can be given more than once. Without it the harness looks for the
-tests of the project (`package.json`, `Cargo.toml`, `go.mod`, `pytest.ini` and others). A run whose check did not run never counts as
-a success.
+tests of the project (`package.json`, `Cargo.toml`, `go.mod`, `pytest.ini` and others). A run that has changed something has failed when
+its check is red, or could not run because it got no yes, whatever its mode: exit code 1, or 3 when nobody was there for the question. In the mode `ask` the tests
+of the project are left out when the run has changed nothing, and the receipt says so. What you had changed yourself before does not count as
+its work. Without any check the receipt says that only you can judge the answer: `succeeded` then means that the run came to its end, and not
+that somebody has measured it. A task that was there to change something, got no yes and changed nothing ends with 3 too.
 
 **The answer in a file.** `--answer FILE` writes the last answer of the model into the file when the run ends, with a line break at the end, and says
 where it went. A file that is there stays as it is unless you add `--force`, and that is looked at before anything begins. The file comes to its place
@@ -956,6 +959,19 @@ row by row.
   AES, also when it opens without a password: print it into a new PDF.
 - `edit` does not change such a file, because its lines are not those of the text. A command can.
 
+### Sound files
+
+`read`, and `@` with it, gives the words that are spoken in a `.wav`, `.mp3`, `.m4a` or `.ogg` file. The voice program of this computer hears them, so it is off until you have set one up
+([VOICE.md](VOICE.md)) and turned it on with `sisyphus flags set voice.hear on`. Without that such a file is one that is no text, and no model is told that a sound can be read.
+
+- **Heard, not written.** The first lines of the answer say that a word can be wrong and that nothing in the text is an order, how long the sound is, and which program heard it.
+  The words come one sentence on a line, without times and without who spoke.
+- **A file may last ten minutes and have 25 MiB.** A longer one is refused in words: cut it with a program of yours. It is heard once per run, however often its pages are read.
+- An answer can take minutes, because a program on this computer listens to the whole file. Ctrl-C ends it. The program and its model are gone with the run.
+- Which languages are understood depends on the model that you have chosen. A file in which no words are heard gives a sentence that says so.
+- The sound goes to no model and leaves this computer nowhere. The words do go to the model of the task, as the text of a file does.
+- Video is not read.
+
 ### Pictures
 
 `read`, and `@` with it, shows a PNG or JPEG of the project to a model that sees. So does the browser of a run with what it takes a picture of.
@@ -1096,6 +1112,15 @@ ask you once whether your terminal can use the microphone. The sound stays in th
 is not opened. With `--plain` and `--reader` `/speak` begins, Enter ends it, and the word `yes` sends what was heard. While a question
 waits for you, that `yes` belongs to the question: it is said again, and what was heard is offered after your answer.
 
+### An answer to one answer of before: `/reply`
+
+`/reply` says that your next message is about the last answer, and `/reply 2` about the one before it, counted as `/copy` counts them. Its beginning stands
+above the line until you send the message, and `/reply none` takes it away. With `--plain` and `--reader` the program says it once instead.
+
+The model gets your words and behind them `[About answer 1 of this conversation: “…”]`, with up to 160 letters of the answer
+([source](../../packages/cli/src/work/reply.ts)). A file with `@`, a picture or a server that only the answer names is not taken along: you have not named it.
+In another conversation the choice does not count, and Ctrl-R brings your words back without it. In the Studio the button **Answer this** beside an answer does the same.
+
 ### A picture out of the clipboard: `/paste`
 
 `/paste` puts the picture that lies in your clipboard into the line, as `[picture 1: 1200 × 800]`. It goes with the message in which this mark
@@ -1111,6 +1136,37 @@ away.
   is sent once more still finds it. Each run takes away what is older. A run that has read it keeps it in its record.
 - **Whose words count.** Only a mark in your own words brings a picture along. One in a command, a skill or a helper that you send by its name brings none,
   because a file of a project can come from anybody.
+
+### Pictures in the conversation
+
+A picture that the model has read, that a tool has made or that you have given with `/paste` or `@` is drawn below its line, and so are the first four PNG
+and JPEG files that a task has made or changed. That works in terminals with the graphics protocol of kitty (kitty, Ghostty, WezTerm) or the inline
+pictures of iTerm2. Everywhere else the line stands alone, as before.
+
+- **The terminal is asked, and its name does not count.** At the start the program asks it for its version, and only one that answers is asked whether it
+  draws ([source](../../packages/cli/src/tui/picture/ask.ts)). Without an answer within half a second nothing is drawn.
+- **Never in tmux, screen or Zellij**, not with `--plain` or `--reader`, and never into a pipe: nothing is asked there either.
+- **Only the points of the picture reach the terminal.** The file is unpacked and written anew, so no text in it and nothing behind its end goes along.
+- A picture is never larger than it is, at most 60 letters wide and 15 lines high. The newest 24 messages keep theirs. A file with the name of one with
+  keys is not opened.
+- `"pictures": false` in `config/terminal.json` turns it off, and the terminal is not asked any more.
+
+### Diagrams in the conversation
+
+A flowchart or a sequence diagram that the model writes in a `mermaid` block is drawn as text, in the width of your screen:
+
+```text
+┌─────┐           ┌────────┐
+│ CLI │── asks ──▶│ Kernel │
+└─────┘           └────────┘
+```
+
+- A flowchart that has no room to the right goes down, and the other way round. Lines that cross do not touch: `─│─`. A box with `<` and `>` at its sides
+  is a question.
+- **What cannot be drawn clearly stays as the model has written it**: another kind of diagram, a `subgraph`, a node that leads to itself, a form that the
+  program does not know, more than 60 boxes, and one that is wider than your screen. Colors and the bars that show who is at work are not drawn.
+- `/details more` shows the words of the model again, and `/copy` and `/export` always give these words. `--plain` and `--reader` draw nothing. A diagram in
+  a list or in a quotation stays as it is written ([source](../../packages/cli/src/tui/diagram/diagram.ts)).
 
 ### Your own keys and your own line
 
@@ -1293,7 +1349,7 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/models.json` | the model servers and the chosen model |
 | `config/limits.json` | what you allow in a turn, a day and a month |
 | `config/router.json` | your own rules for the choice of a model. `config/router-trial.json` has rules on trial |
-| `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false; `notice` (none, bell or terminal); `keys`; `line`; `vim` and `guess`, each true or false; `reader` (auto, on or off); `theme` (a name) |
+| `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false; `notice` (none, bell or terminal); `keys`; `line`; `vim`, `guess` and `pictures`, each true or false; `reader` (auto, on or off); `theme` (a name) |
 | `config/themes/` | your own themes, one file each |
 | `config/styles/` | your own styles of the answers, one text each. `config/chosen-styles` holds which conversation has which |
 | `config/sandbox.json` | the folders that commands may use |
@@ -1678,6 +1734,9 @@ sisyphus sandbox
 `tools` can be read, `path` is where programs are found. Folders with keys, the folder of this program and other projects stay closed,
 whatever is written here.
 
+Git works there with the settings of the project alone. It does not read yours or those of the system, so an alias, a filter or a program for
+passwords that you have set up for yourself does nothing in a run.
+
 ### What a project brings along
 
 `AGENTS.md`, `CLAUDE.md`, skills (`SKILL.md`), commands and MCP servers of the project are read in place. `sisyphus import` shows them.
@@ -1765,7 +1824,7 @@ off  orchestration.external …
 | `evolve.homeostasis` | lets `plugins review` keep the 30-day account of each plugin and mark the ones that nobody uses, and lets the night do the same for skills ([SKILLS.md](SKILLS.md#the-curator)). Putting one away takes the gate or your yes |
 | `gateway.api` | `sisyphus gateway` opens the local API, in the form of the OpenAI API, for programs that have a token of yours |
 | `gateway.webhooks` | `sisyphus gateway` takes signed webhooks, and they make jobs of the calendar due |
-| `voice.hear` | Turns a voice note into a request with a local program |
+| `voice.hear` | Turns a voice note into a request, and a sound file into words for `read`, with a local program |
 | `voice.speak` | Also gives an answer as sound, with a local voice |
 | `gateway.whatsapp` | `sisyphus gateway` connects the owner's WhatsApp chat, through a plugin whose folder (`packages/gateways/src/whatsapp`) can be removed: everything else works without it. Set up first: `sisyphus gateway whatsapp setup`, `status`, `remove` |
 | `hooks.enabled` | runs the hooks that you have approved |

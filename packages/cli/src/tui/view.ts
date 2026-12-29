@@ -21,6 +21,7 @@ import { reviewLine } from "../show/reviewed.ts";
 import { changedSteps, STEPS, stepLine, stepsIn } from "../show/steps.ts";
 import { boardLine, helperLine } from "../show/team.ts";
 import type { FileChange } from "./changes.ts";
+import type { Drawing } from "./picture/drawing.ts";
 import type { Details } from "./settings.ts";
 
 export type Tone = "quiet" | "good" | "bad" | "warn";
@@ -38,6 +39,8 @@ export type Block = Base &
         readonly text: string;
         /** When the person wrote it, for `/details more`. */
         readonly at?: number;
+        /** The pictures that go with it, where the terminal draws them. */
+        pictures?: readonly Drawing[];
       }
     | { readonly kind: "text"; text: string; isOpen: boolean }
     | {
@@ -51,6 +54,8 @@ export type Block = Base &
         state: "running" | "done" | "failed" | "unknown";
         code: string | null;
         ms: number | null;
+        /** What the call has shown to the model, where the terminal draws it. */
+        pictures?: readonly Drawing[];
       }
     | { readonly kind: "note"; readonly tone: Tone; readonly text: string }
     | {
@@ -66,6 +71,8 @@ export type Block = Base &
         readonly runId: string;
         /** The project folder, when the file names are links to it. Nothing when they are not. */
         readonly root?: string | null;
+        /** The pictures among the files, by their path. */
+        pictures?: ReadonlyMap<string, Drawing>;
       }
     | {
         readonly kind: "receipt";
@@ -122,6 +129,16 @@ export interface NewRunInView {
   /** When it has begun, if that was before now. */
   readonly startedAt?: number;
 }
+
+/** Makes pictures ready for this terminal (`picture/gallery.ts`). A terminal that draws none has none of this. */
+export interface Draws {
+  /** Those that a message of a run has. */
+  ofMessage(runId: string, handles: readonly string[]): Promise<readonly Drawing[]>;
+  /** Those among the files of a folder that a run has made or changed. */
+  ofFiles(root: string, files: readonly FileChange[]): Promise<ReadonlyMap<string, Drawing>>;
+}
+/** So many blocks keep their pictures. An older one has its line again, as in a terminal that draws none. */
+const MOST_DRAWN = 24;
 
 type Outcome = Receipt["checks"][number]["outcome"];
 type Payload = { readonly [name: string]: JsonValue | undefined };
@@ -243,6 +260,31 @@ export class View {
   guess: string | null = null;
   /** Whether file names are links: see `linksOn` in settings.ts. */
   links = false;
+  /** Null where no picture is drawn: every line then stands as it always has. */
+  draws: Draws | null = null;
+  readonly #drawn: (Block & { readonly kind: "person" | "call" })[] = [];
+
+  /** The picture comes when it is ready. The line above it is there already, and stays alone when the picture cannot be read. */
+  #hangs(block: Block | undefined, { pictures, message }: Payload): void {
+    if (this.draws === null || typeof pictures !== "number" || pictures < 1) return;
+    if (block?.kind !== "call" && block?.kind !== "person") return;
+    if (this.runId === null || !Array.isArray(message)) return;
+    void this.draws.ofMessage(this.runId, message as readonly string[]).then(
+      (drawn) => {
+        if (drawn.length === 0) return;
+        block.pictures = [...(block.pictures ?? []), ...drawn];
+        block.rev += 1;
+        this.#drawn.push(block);
+        const oldest = this.#drawn.length > MOST_DRAWN ? this.#drawn.shift() : undefined;
+        if (oldest !== undefined && !this.#drawn.includes(oldest)) {
+          oldest.pictures = [];
+          oldest.rev += 1;
+        }
+        this.onChange();
+      },
+      () => undefined, // intentionally ignored: the line says what became of the call, and a picture is not worth another one
+    );
+  }
 
   note(text: string, tone: Tone = "quiet"): void {
     if (text.trim() === "") return;
@@ -300,10 +342,27 @@ export class View {
   changed(files: readonly FileChange[], root: string | null = null): void {
     const runId = this.runId ?? "";
     const old = this.blocks.findIndex((block) => block.kind === "changes" && block.runId === runId);
-    if (old >= 0) this.blocks.splice(old, 1);
+    const [before] = old >= 0 ? this.blocks.splice(old, 1) : [];
     // Only when the terminal can show links, and the file names of the run are links to its folder.
     const link = this.links ? root : null;
-    if (files.length > 0) this.#addBefore({ kind: "changes", files, runId, root: link });
+    if (files.length > 0) {
+      const { draws } = this;
+      const block = this.#addBefore({ kind: "changes", files, runId, root: link });
+      if (draws !== null && root !== null && block.kind === "changes") {
+        // The files are looked at every few seconds, and their pictures must not blink.
+        if (before?.kind === "changes" && before.pictures !== undefined)
+          block.pictures = before.pictures;
+        void draws.ofFiles(root, files).then(
+          (pictures) => {
+            if (pictures.size === 0 && block.pictures === undefined) return;
+            block.pictures = pictures;
+            block.rev += 1;
+            this.onChange();
+          },
+          () => undefined, // intentionally ignored: as above
+        );
+      }
+    }
     this.onChange();
   }
 
@@ -466,6 +525,10 @@ export class View {
         break;
       case "input":
         this.#read(payload);
+        this.#hangs(
+          this.blocks.findLast(({ kind }) => kind === "person"),
+          payload,
+        );
         break;
       case "prompt_refused":
         // Without a message that waited it was a note of the harness.
@@ -615,6 +678,7 @@ export class View {
     call.code = payload.ok === true ? null : oneLine(textOf(payload.code), 40) || "failed";
     call.ms = typeof payload.ms === "number" ? payload.ms : Math.max(0, Date.parse(at) - call.at);
     call.rev += 1;
+    this.#hangs(call, payload);
     this.#calls.delete(key);
     this.#activity = [...this.#calls.values()].at(-1)?.summary ?? "works";
   }
@@ -657,12 +721,13 @@ export class View {
   }
 
   /** What does not come from the run. The next piece of an open text belongs to it, so that stays the last one and in one piece. */
-  #addBefore(block: NewBlock): void {
+  #addBefore(block: NewBlock): Block {
     const last = this.blocks.at(-1);
     const isWriting = last?.kind === "text" && last.isOpen;
     if (isWriting) this.blocks.pop();
-    this.#add(block);
+    const added = this.#add(block);
     if (isWriting) this.blocks.push(last);
+    return added;
   }
 
   #add(block: NewBlock): Block {

@@ -536,6 +536,7 @@ export class Screen implements Front {
       line((theme) => this.#waiting(theme)),
       line((theme) => this.#activity(theme)),
       line((theme) => this.#speechLine(theme)),
+      line((theme) => this.#replyLine(theme)),
       { component: this.#line, shrink: 0 },
       line((theme) => [this.#foot(theme)]),
       line((theme) =>
@@ -598,6 +599,15 @@ export class Screen implements Front {
     });
     const more = waiting.length - lines.length;
     return more > 0 ? [...lines, theme.quiet(`  and ${more} more`)] : lines;
+  }
+
+  /** Right above the words that are about it. */
+  #replyLine(theme: Theme): string[] {
+    const desk = this.#desk;
+    const begins = desk?.replies?.aboutIn(desk.sessionId ?? null) ?? null;
+    if (begins === null) return [];
+    const about = this.#options.language === "el" ? "αφορά" : "about";
+    return [theme.quiet(fit(`↩ ${about}: “${begins}”`, theme.width))];
   }
 
   /** That it listens stands there as long as it does: nobody is recorded without seeing it. */

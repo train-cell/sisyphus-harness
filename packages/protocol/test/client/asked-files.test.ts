@@ -1,4 +1,4 @@
-/** Which question is about files that a tool is about to change (D225). The kernel writes the record; what stands in the payload is looked at. */
+/** Which question is about files that a tool is about to change (D240). The kernel writes the record; what stands in the payload is looked at. */
 import { expect, it } from "vitest";
 import { type ApprovalQuestion, askedFiles } from "../../src/index.ts";
 

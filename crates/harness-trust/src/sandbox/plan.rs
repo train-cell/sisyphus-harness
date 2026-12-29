@@ -379,6 +379,9 @@ fn environment(spec: &SandboxSpec) -> Result<BTreeMap<String, String>> {
         ("PATH".to_owned(), DEFAULT_PATH.to_owned()),
         // Reading commands of git would try to write their index, which is read-only here.
         ("GIT_OPTIONAL_LOCKS".to_owned(), "0".to_owned()),
+        // The settings of the system can lie in a closed folder, such as `/opt/homebrew/etc`, and git ends when it may not read them.
+        ("GIT_CONFIG_NOSYSTEM".to_owned(), "1".to_owned()),
+        ("GIT_ATTR_NOSYSTEM".to_owned(), "1".to_owned()),
     ]);
     // A folder of the project that looks like git data can name a program that git starts. These win over such a file.
     let settings = [
