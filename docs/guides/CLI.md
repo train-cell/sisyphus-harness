@@ -1164,7 +1164,7 @@ A flowchart or a sequence diagram that the model writes in a `mermaid` block is 
 - A flowchart that has no room to the right goes down, and the other way round. Lines that cross do not touch: `─│─`. A box with `<` and `>` at its sides
   is a question.
 - **What cannot be drawn clearly stays as the model has written it**: another kind of diagram, a `subgraph`, a node that leads to itself, a form that the
-  program does not know, more than 60 boxes, and one that is wider than your screen. Colors and the bars that show who is at work are not drawn.
+  program does not know, more than 60 boxes or 120 edges, a line of more than 2,000 letters, and one that is wider than your screen. Colors and the bars that show who is at work are not drawn.
 - `/details more` shows the words of the model again, and `/copy` and `/export` always give these words. `--plain` and `--reader` draw nothing. A diagram in
   a list or in a quotation stays as it is written ([source](../../packages/cli/src/tui/diagram/diagram.ts)).
 
