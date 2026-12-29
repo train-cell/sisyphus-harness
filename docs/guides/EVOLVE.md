@@ -232,6 +232,7 @@ What you have typed goes to the model and is written down nowhere: the contract 
 
 What helps one model can hurt another one, so switches belong to a model. `evolve switches` finds out which ones help, by trying:
 
+<!-- check: help each of these needs a model, and the last two can take a night -->
 ```bash
 sisyphus evolve switches --look                      # the model that you work with, and only the answer
 sisyphus evolve switches ollama/qwen3:8b             # another one, and the best set is proposed
