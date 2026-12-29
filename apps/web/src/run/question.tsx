@@ -9,6 +9,7 @@ import { exposed, exposedName } from "../ui/text.ts";
 import { useWords } from "../words/index.ts";
 import { Always } from "./always.tsx";
 import { Answers, type Quiet, useQuiet } from "./answers.tsx";
+import { AskedFiles, useAskedFiles } from "./asked-files.tsx";
 import type { Card, Deciding, Step } from "./decide.ts";
 import { yoursOf } from "./proof.ts";
 import { commandOf, exactOf, folderOf, openedOf, scopeOf } from "./record.ts";
@@ -100,6 +101,11 @@ function Asked(props: AskedProps) {
   const command = commandOf(question);
   const shown = exposed(command ?? question.summary);
   const isBusy = step.at === "sending" || step.at === "uncertain" || isTooOld;
+  const found = useAskedFiles(question);
+  const isForFiles = question.files !== undefined;
+  const isRead = question.scopes[0] === "fs_read";
+  // Nobody says yes to lines that have not come yet. A no needs none of them.
+  const isWaiting = isForFiles && found.data === undefined;
   const isAllowing = step.at === "sending" && step.word !== "deny";
   const kind = always[question.approval_id];
   const [isAlways, setAlways] = useState(false);
@@ -110,13 +116,24 @@ function Asked(props: AskedProps) {
     >
       <h3 id={id} className="flex items-baseline gap-2 font-semibold">
         <Icon sign="ask" className="translate-y-[0.15em] text-warn" />
-        {words.question.kinds[question.kind] ?? words.question.otherKind}
+        {isForFiles
+          ? words.question.files.change(question.files.length)
+          : isRead
+            ? words.question.files.read
+            : (words.question.kinds[question.kind] ?? words.question.otherKind)}
       </h3>
-      {/* As high as its text. A box that ends before the command does would hide the rest of what the yes allows. */}
-      <Box label={words.question.command} className="rounded-md border border-strong bg-canvas">
-        <pre className="p-3 font-mono whitespace-pre-wrap">{shown}</pre>
-      </Box>
-      {shown !== (command ?? question.summary) && (
+      {isForFiles ? (
+        <AskedFiles found={found} />
+      ) : (
+        // As high as its text. A box that ends before the command does would hide the rest of what the yes allows.
+        <Box
+          label={isRead ? words.question.files.name : words.question.command}
+          className="rounded-md border border-strong bg-canvas"
+        >
+          <pre className="p-3 font-mono whitespace-pre-wrap">{shown}</pre>
+        </Box>
+      )}
+      {!isForFiles && shown !== (command ?? question.summary) && (
         <p>
           <State sign="warn" tone="bad">
             {words.question.hidden}
@@ -137,11 +154,14 @@ function Asked(props: AskedProps) {
             </span>
           </Fact>
         )}
-        <Fact name={words.question.changes}>
-          {scopeOf(question)
-            .map((one) => (one === "." ? words.question.wholeProject : exposedName(one)))
-            .join(", ") || words.question.nothing}
-        </Fact>
+        {/* Of a command nobody knows which files it changes. The other questions name theirs. */}
+        {!isForFiles && !isRead && (
+          <Fact name={words.question.changes}>
+            {scopeOf(question)
+              .map((one) => (one === "." ? words.question.wholeProject : exposedName(one)))
+              .join(", ") || words.question.nothing}
+          </Fact>
+        )}
         {typeof question.payload.wall_ms === "number" && (
           <Fact name={words.question.longest}>{format.duration(question.payload.wall_ms)}</Fact>
         )}
@@ -179,7 +199,7 @@ function Asked(props: AskedProps) {
         id={question.approval_id}
         labelledBy={id}
         quiet={quiet}
-        isBusy={isBusy}
+        isBusy={isBusy || isWaiting}
         yes={isAllowing ? words.question.allowing : words.question.allow}
         onYes={() => void deciding.decide(question, "approve")}
       >

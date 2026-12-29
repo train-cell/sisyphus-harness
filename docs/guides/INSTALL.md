@@ -103,6 +103,11 @@ In the folder of a checkout that was set up ([README](../../README.md#start-from
 python3.12 packaging/compare.py FOLDER OTHER_FOLDER
 ```
 
+Two tests build the kernel of a release and start it. Such a kernel writes into the real keychain of whoever starts it. So your own computer leaves these
+two out: every check lists them as skipped, with this reason. A computer of GitHub is thrown away after the check, and there the file
+`.github/workflows/ci.yml` asks for them with `HARNESS_RELEASE_KERNEL=build`. GitHub Actions is off until the owner switches it on, so
+today nobody runs them. Each build of a release looks at its kernel itself, and refuses one that has a hook for tests in it.
+
 `FOLDER` is a new one, and the files that this page speaks of are in it afterwards. Built from the same commit with the same compilers, the archive is the same
 byte for byte, wherever it was built. So you can check a release of somebody else with one of your own: `compare.py` names each difference between
 two of them with its reason, such as the time in `provenance.intoto.json`, and says so when it knows none.

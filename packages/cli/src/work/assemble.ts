@@ -124,7 +124,7 @@ import { scheduleDesk } from "./job-wish.ts";
 import type { LimitWaits } from "./limit-wait.ts";
 import { withLook } from "./look.ts";
 import { isCall } from "./named.ts";
-import { OwnChange } from "./own-change.ts";
+import { OwnChange, undoneBy } from "./own-change.ts";
 import { OwnTools } from "./own-tools.ts";
 import { readPasted, sweepPasted } from "./pasted.ts";
 import type { PersonaFile } from "./persona.ts";
@@ -133,6 +133,7 @@ import { fitted, type RunProfile, runProfile } from "./profile.ts";
 import { adapterOf, type KnownModel } from "./provider.ts";
 import { scopeOfRead } from "./read-scope.ts";
 import { mostRefusedCalls } from "./refused-calls.ts";
+import { withoutMark } from "./reply.ts";
 import { PROMPT_VERSION } from "./route.ts";
 import { ruleWatch } from "./rules.ts";
 import { SCRATCH, sweepScratch } from "./scratch.ts";
@@ -253,8 +254,6 @@ interface RunHelpers extends HelperDesk, Beside {
 export interface WorkResult extends RunResult {
   /** Questions that nobody has answered, so the result may be another one than with a person. */
   readonly unanswered: number;
-  /** Questions had no answer, and no file of the project is another one because of this run. */
-  readonly didNothing: boolean;
   /** Why a hook has refused the goal, or null. */
   readonly refused: string | null;
 }
@@ -459,7 +458,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const effort = EFFORTS[options.preference ?? "balanced"];
   const usual = toolSettings(model.info.id, rows, profile.settings);
   const { effort: byKind } = profile.settings;
-  const wanted = options.effort ?? byKind[kindOf(contract.goal, contract.mode !== "plan")];
+  const wanted =
+    options.effort ?? byKind[kindOf(withoutMark(contract.goal), contract.mode !== "plan")];
   const thinks = effortFor(model.info.efforts, wanted);
   const settings = { ...usual, outputBytes: Math.min(usual.outputBytes, effort.toolOutputBytes) };
   const hooks = await connectHooks({
@@ -737,6 +737,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       ),
     ),
     inbox: messages.inboxOf(run.run_id, watches),
+    // An agent of a larger task answers to whoever leads it, and that run says it for all of them.
+    ...(isAlone ? { undone: undoneBy(contract, () => person.unanswered, changed) } : {}),
     context: context.door,
     ...(watch === null ? {} : { watch }),
     signal,
@@ -815,13 +817,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
           },
         });
   const flagsFired = Object.fromEntries(Object.entries(fired()).filter(([, times]) => times > 0));
-  const { unanswered } = person;
-  return {
-    ...result,
-    flagsFired,
-    unanswered,
-    didNothing: unanswered > 0 && !(await changed.has()),
-  };
+  return { ...result, flagsFired, unanswered: person.unanswered };
 }
 
 /** The question about a wait goes to the person who sits here, and to no reviewer: it is their time. */

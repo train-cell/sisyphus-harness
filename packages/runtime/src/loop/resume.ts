@@ -8,7 +8,7 @@ import type { JsonRecord, OpenedRun, RunEvent, RunStore } from "../kernel/run-st
 import type { ModelInfo } from "../providers/types.ts";
 import { estimateTokens } from "../providers/weight.ts";
 import { ANSWER_FORM } from "./answer-form.ts";
-import { type Journal, STOPPED_BY_RULE } from "./journal.ts";
+import { type Journal, STOPPED_BY_RULE, textOf } from "./journal.ts";
 import { type NearLimit, nearOf } from "./near-limits.ts";
 import type { TaskContract, ToolSpec } from "./ports.ts";
 import type { CountedAnswer, RefusedAnswers, RefusedCalls } from "./refused.ts";
@@ -58,6 +58,8 @@ export interface Recorded {
   readonly repairs: number;
   /** Times that an answer went back because of its form. */
   readonly formAsks: number;
+  /** What the person has said while the run worked, oldest first. */
+  readonly heard: readonly string[];
   /** What was said about limits that are near. */
   readonly nearLimits: readonly NearLimit[];
 }
@@ -77,6 +79,7 @@ export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<
   let stops = 0;
   let repairs = 0;
   let formAsks = 0;
+  const heard: string[] = [];
   const nearLimits: NearLimit[] = [];
   let answer: AssistantMessage | null = null;
   let answered = new Map<number, ToolResultMessage>();
@@ -113,7 +116,10 @@ export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<
       });
     } else if (payload.phase === "input") {
       closeAnswer();
-      messages.push(await kept<Message>(store, event));
+      const message = await kept<Message>(store, event);
+      messages.push(message);
+      // A record of an earlier version has this role for words of the program too, and nobody had sent those.
+      if (payload.role === "steer" && payload.delivers !== undefined) heard.push(textOf(message));
       hasGoal ||= payload.role === "user";
       answer = null;
     } else if (payload.phase === "context") {
@@ -176,6 +182,7 @@ export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<
     stops,
     repairs,
     formAsks,
+    heard,
     nearLimits,
   };
 }

@@ -32,6 +32,7 @@ interface Webhook {
   readonly event: string;
   readonly has_secret: boolean;
   readonly waiting: number;
+  readonly starts: readonly string[];
 }
 
 interface Added {
@@ -170,6 +171,11 @@ function WebhookRow({ hook, tell }: { hook: Webhook; tell: (text: string) => voi
           <code className="break-all">{`/hooks/${exposed(hook.name)}`}</code>
         </Fact>
         <Fact name={words.channels.event}>{exposed(hook.event)}</Fact>
+        <Fact name={words.channels.starts}>
+          {hook.starts.length === 0
+            ? words.channels.startsNone(exposed(hook.event))
+            : hook.starts.map(exposed).join(", ")}
+        </Fact>
         <Fact name={words.channels.secret}>
           {hook.has_secret ? words.channels.secretSet : words.channels.secretNotSet}
         </Fact>

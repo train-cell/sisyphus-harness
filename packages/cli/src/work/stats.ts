@@ -8,6 +8,7 @@ import type { Counted } from "@harness/router";
 import { ASIDE } from "@harness/runtime";
 import { localDayOf } from "../local-day.ts";
 import { everyRun, hasEnded, isNoTask } from "../runs.ts";
+import { isUndone } from "../undone.ts";
 import { chosenIn } from "./split.ts";
 
 type Receipt = ContractTypes["ResultReceipt"];
@@ -19,7 +20,8 @@ const RUNS_AT_ONCE = 500;
 const SESSIONS_AT_ONCE = 500;
 const ENDED = ["succeeded", "failed", "cancelled", "budget_exhausted"] as const;
 
-export type EndKey = (typeof ENDED)[number] | "open";
+/** `undone`: nothing has failed, and nothing was done, because a question had no answer. It is not counted as succeeded. */
+export type EndKey = (typeof ENDED)[number] | "undone" | "open";
 export type Ends = Readonly<Record<EndKey, number>>;
 
 /** What a receipt says of its tokens. Each count is null when nobody reported it. */
@@ -38,6 +40,7 @@ export interface StatsRun {
   readonly session_id: string;
   readonly project_id: string;
   readonly state: string;
+  readonly state_reason?: string | null;
   readonly model: string | null;
   /** When it began. Its receipt says it only at its end. */
   readonly created_at: string;
@@ -66,11 +69,15 @@ export interface Summary extends Omit<Group, "key" | "label"> {
   readonly by_day: readonly Group[];
 }
 
-const NO_ENDS: Ends = { succeeded: 0, failed: 0, cancelled: 0, budget_exhausted: 0, open: 0 };
+const NO_ENDS: Ends = {
+  ...{ succeeded: 0, undone: 0, failed: 0, cancelled: 0, budget_exhausted: 0, open: 0 },
+};
 const NONE: Counted = { sum: 0, unknown: 0 };
 
-const endOf = (state: string): EndKey =>
-  (ENDED as readonly string[]).includes(state) ? (state as EndKey) : "open";
+const endOf = (run: Pick<StatsRun, "state" | "state_reason">): EndKey => {
+  if (isUndone(run)) return "undone";
+  return (ENDED as readonly string[]).includes(run.state) ? (run.state as EndKey) : "open";
+};
 
 const add = (counted: Counted, value: number | null | undefined): Counted =>
   typeof value === "number"
@@ -97,7 +104,7 @@ function groupOf(key: string | null, label: string, runs: readonly StatsRun[]): 
   let tokens = NONE;
   let usd = NONE;
   for (const run of runs) {
-    ends[endOf(run.state)] += 1;
+    ends[endOf(run)] += 1;
     time = add(time, msOf(run));
     tokens = add(tokens, tokensOf(run.usage));
     usd = add(usd, run.usd);
@@ -216,6 +223,7 @@ export async function summaryOf(
       session_id: run.session_id,
       project_id: run.project_id,
       state: run.state,
+      state_reason: run.state_reason,
       model: modelOf.get(run.run_id) ?? null,
       created_at: run.created_at,
       started_utc: receipt?.started_utc ?? null,

@@ -19,6 +19,8 @@ import {
   type UsedInRun,
 } from "@harness/protocol";
 import { codeOf, RuntimeError } from "../errors.ts";
+import { isOfFiles } from "../interaction/file-log.ts";
+import { canRewind, type RunRecord } from "../interaction/rewind.ts";
 import {
   type AttemptEnd,
   type AttemptWish,
@@ -65,6 +67,8 @@ const MAX_ENTRY_CHARS = 200_000;
  */
 const MAX_JOINED_BYTES = PIECE_BYTES / 4;
 const EVENT_PAGE = 500;
+/** So many runs of a conversation a rewind reads. */
+const MOST_RUNS = 500;
 /**
  * A worker token lasts a day at most (the kernel gives it until the deadline of the run, or a day from its last change). The worker
  * asks for a new one every hour, so that it never presents an old one that has ended (plan §7.6, M1.8).
@@ -126,6 +130,8 @@ export class KernelRunStore implements RunStore {
   #firstTurn = 0;
   /** The digests of what the kernel has written to the disk for this run, and when. */
   readonly #kept = new Map<string, number>();
+  /** What the record of this run says of files, also what earlier workers have written. */
+  #ofFiles: Pick<RunEvent, "payload">[] = [];
 
   private constructor(options: KernelRunOptions, worker: KernelClient, system: KernelClient) {
     this.runId = options.grant.run.run_id;
@@ -158,31 +164,32 @@ export class KernelRunStore implements RunStore {
 
   async open(): Promise<OpenedRun> {
     const run = await this.#worker.call("run.get", { run_id: this.runId }, this.#patience);
+    const events = await this.#eventsOf(this.runId, this.#worker);
+    for (const event of events) {
+      this.#goOnFrom(followsIn(event));
+      const entry = (event.payload as { readonly entry_id?: unknown }).entry_id;
+      if (typeof entry === "string") this.#lastEntry = entry;
+    }
+    this.#ofFiles = events.filter(({ payload }) => isOfFiles(payload));
+    return { run, events, openEffects: (await this.account()).openEffects };
+  }
+
+  /** The whole record of a run without the frames of text. */
+  async #eventsOf(run_id: string, client: KernelClient): Promise<RunEvent[]> {
     const events: RunEvent[] = [];
-    let after = 0;
-    for (;;) {
-      const page = await this.#worker.call(
+    for (let after_seq = 0; ; ) {
+      const page = await client.call(
         "run.events",
-        {
-          run_id: this.runId,
-          after_seq: after,
-          limit: EVENT_PAGE,
-        },
+        { run_id, after_seq, limit: EVENT_PAGE },
         this.#patience,
       );
       if (page.reset !== undefined) {
         throw new RuntimeError("ERR_RECORD_GONE", "the first events of this run are gone");
       }
       events.push(...page.events.filter((event) => event.event_type !== "token_delta"));
-      after = page.last_seq;
-      if (page.events.length === 0 || after >= page.head_seq) break;
+      after_seq = page.last_seq;
+      if (page.events.length === 0 || after_seq >= page.head_seq) return events;
     }
-    for (const event of events) {
-      this.#goOnFrom(followsIn(event));
-      const entry = (event.payload as { readonly entry_id?: unknown }).entry_id;
-      if (typeof entry === "string") this.#lastEntry = entry;
-    }
-    return { run, events, openEffects: (await this.account()).openEffects };
   }
 
   async append(event: NewEvent): Promise<WrittenEvent> {
@@ -218,6 +225,7 @@ export class KernelRunStore implements RunStore {
         options,
       ),
     );
+    if (isOfFiles(event.payload)) this.#ofFiles.push({ payload: event.payload as never });
     this.#goOnFrom(event.follows ?? null);
     this.#lastEntry = written.entry_id ?? this.#lastEntry;
     return {
@@ -397,6 +405,35 @@ export class KernelRunStore implements RunStore {
       openEffects: effects.filter((effect) => OPEN.includes(effect.state)).map(refOf),
       approvals: [...new Set(used)],
     };
+  }
+
+  async canRewind(): Promise<boolean> {
+    const own = { runId: this.runId, events: this.#ofFiles };
+    try {
+      return await canRewind(this.#run.contract.project.root, [own, ...(await this.#since())]);
+    } catch {
+      // intentionally ignored: of a folder or a record that nobody can read nothing comes back
+      return false;
+    }
+  }
+
+  /** The agents that have worked for this run in its conversation and its folder, the oldest first. A rewind of this run takes them along. */
+  async #since(): Promise<RunRecord[]> {
+    const { session_id, project } = this.#run.contract;
+    const { runs } = await this.#system.call(
+      "run.list",
+      { session_id, limit: MOST_RUNS },
+      this.#patience,
+    );
+    const at = runs.findIndex(({ run_id }) => run_id === this.runId);
+    const found: RunRecord[] = [];
+    for (const { run_id } of runs.slice(0, Math.max(0, at)).reverse()) {
+      const { contract } = await this.#system.call("run.get", { run_id }, this.#patience);
+      if (contract.project.root !== project.root) continue;
+      const events = await this.#eventsOf(run_id, this.#system);
+      found.push({ runId: run_id, events: events.filter(({ payload }) => isOfFiles(payload)) });
+    }
+    return found;
   }
 
   /**

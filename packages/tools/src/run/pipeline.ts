@@ -19,6 +19,7 @@ import {
 } from "../tool.ts";
 import type { Approver } from "./approver.ts";
 import { type Asked, askSomebody, type Decision, denied, no, rulesChanged } from "./ask.ts";
+import { type FilesYes, questionsOf } from "./file-asks.ts";
 import { askHooks, hookInput, type ToolHooks } from "./hooks.ts";
 import { PrintedLines } from "./printed.ts";
 import { Pace, type Progress } from "./progress.ts";
@@ -82,6 +83,8 @@ export class Prepared {
   readonly hookAsk: string | null;
   readonly changedByHook: boolean;
   approvalId: string | undefined;
+  /** The yeses to its files. They are used right before it acts. */
+  files: readonly FilesYes[] = [];
   state: "waiting" | "allowed" | "over" = "waiting";
 
   constructor(
@@ -148,6 +151,7 @@ export class Pipeline {
       ...(planned.background === true ? { background: true } : {}),
       ...(planned.isAwaited === true ? { isAwaited: true } : {}),
       ...(planned.named === undefined ? {} : { named: planned.named }),
+      ...(planned.told === undefined ? {} : { told: planned.told }),
       run: (acting) => planned.run(acting),
     };
     if (!tool.changes && action.effects.length > 0) {
@@ -193,12 +197,30 @@ export class Pipeline {
     }
     if (prepared.hookAsk !== null && open.length === 0) open.push({ request: null, answer: null });
     const { hookAsk, tool, action } = prepared;
-    for (const { request, answer } of open) {
+    const yeses: FilesYes[] = [];
+    for (const { request, answer, files } of questionsOf(
+      tool.name,
+      prepared.asks,
+      open,
+      action.told,
+    )) {
       const { summary, wallMs, background } = action;
-      const about = { tool: tool.name, summary, request, answer, hookAsk, wallMs, background };
+      const about = {
+        tool: tool.name,
+        summary,
+        request,
+        answer,
+        hookAsk,
+        files,
+        wallMs,
+        background,
+      };
       const decision = await askSomebody(this.#options, about, tool.toolClass !== "mcp", signal);
       if (!decision.allow) return decision;
-      prepared.approvalId = decision.approvalId ?? prepared.approvalId;
+      const { approvalId } = decision;
+      if (approvalId === undefined) continue;
+      if (files === undefined || request === null) prepared.approvalId = approvalId;
+      else yeses.push({ request, approvalId, change: files.change });
     }
     if (open.length > 0) {
       const changed = await rulesChanged(this.#options.kernel, prepared.asks, open, signal);
@@ -207,6 +229,9 @@ export class Pipeline {
       // kernel takes none for it.
       if (prepared.approvalId !== undefined && (await this.#isAllowed(prepared.asks, signal)))
         prepared.approvalId = undefined;
+      const files: FilesYes[] = [];
+      for (const yes of yeses) if (!(await this.#isAllowed([yes.request], signal))) files.push(yes);
+      prepared.files = files;
     }
     prepared.state = "allowed";
     return { allow: true };
@@ -240,6 +265,8 @@ export class Pipeline {
     const printed = says && new PrintedLines((lines) => says(this.#redact(lines)));
     const pace = far && new Pace(this.#clock, (now) => far(this.#oneWord(now)));
     try {
+      // What the person has seen has to be what is there now. A refusal here has changed nothing.
+      for (const yes of prepared.files) await this.#options.kernel.useFiles(yes);
       const work = action.run({
         ...context,
         signal: both,

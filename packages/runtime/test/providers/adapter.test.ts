@@ -1,6 +1,7 @@
 /** The adapters against the replay server: streams, end signals, usage, model lists and limits (plan 5.4, H4, H8). */
 import { afterEach, describe, expect, it } from "vitest";
 import { anthropicCompatible, openAiCompatible } from "../../src/providers/adapter.ts";
+import { classify, mayHaveWorked, TOO_LARGE_REASON } from "../../src/retry/policy.ts";
 import {
   anthropicSse,
   closeRawServers,
@@ -111,6 +112,40 @@ describe.each(DIALECTS)("an answer through %s", (dialect) => {
     const attempt = adapter.stream(request("x", { signal: stop.signal }));
     for await (const event of attempt.events) if (event.type === "text_delta") stop.abort();
     expect((await attempt.events.result()).stopReason).toBe("aborted");
+  });
+
+  it("sends nothing when the conversation leaves no room for an answer, and says so in its type", async () => {
+    const model = { ...testModel, contextWindow: 8_192, maxOutputTokens: 1_000 };
+    let taken = 0;
+    const admit = async () => {
+      taken += 1;
+      return { chargeId: "charge-of-the-test", maxOutputTokens: 1_000 };
+    };
+    const { adapter, server } = await replay(dialect, [says(text("α")), says(text("β"))]);
+    const full = adapter.stream(request("word ".repeat(6_000), { model, admit }));
+    const { message } = await read(full);
+    expect(message.stopReason).toBe("error");
+    const failure = classify(full, message.errorMessage ?? "", false);
+    expect(failure).toMatchObject({ kind: null, reason: TOO_LARGE_REASON });
+    expect(failure.said).toContain("8192 tokens");
+    expect([server.player.requests.length, taken, mayHaveWorked(full)]).toEqual([0, 0, false]);
+    // A short answer that somebody has asked for is no full window.
+    const short = adapter.stream(request("x", { model, maxOutputTokens: 20, admit }));
+    expect((await read(short)).message.stopReason).toBe("stop");
+  });
+
+  it("asks a model with a small window for a whole answer, and lowers it only when the window fills up", async () => {
+    const model = { ...testModel, contextWindow: 6_000, maxOutputTokens: 1_000 };
+    const { adapter, server } = await replay(dialect, [says(text("α")), says(text("β"))]);
+    // The second one counts as about 4,400 tokens. With the margin of 750 there is room for less than what was asked for.
+    for (const words of [1, 3_100])
+      await read(adapter.stream(request("word ".repeat(words), { model })));
+    const [whole, lowered] = server.player.requests.map(({ request: { options } }) =>
+      Number(options.maxTokens),
+    );
+    expect(whole).toBe(1_000);
+    expect(lowered).toBeGreaterThanOrEqual(256);
+    expect(lowered).toBeLessThan(1_000);
   });
 
   it("lists the models that the server offers", async () => {

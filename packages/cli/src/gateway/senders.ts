@@ -3,6 +3,7 @@
  * the page do it with the same functions. The secret of a sender is in the kernel; the file has its name.
  */
 import { randomBytes } from "node:crypto";
+import { CronService, SystemClock } from "@harness/cron";
 import { roomOf, waitingRows } from "@harness/gateways";
 import type { KernelClient } from "@harness/protocol";
 import { UsageError } from "../errors.ts";
@@ -28,6 +29,8 @@ export interface SenderNow extends Sender {
   readonly has_secret: boolean;
   /** Its messages that no job has taken yet. */
   readonly waiting: number;
+  /** The active jobs that a message of it starts, by their names. */
+  readonly starts: readonly string[];
 }
 
 export const secretOf = (name: string): string => `webhook.${name}`;
@@ -60,14 +63,21 @@ export async function sendersOf(kernel: Door): Promise<SenderNow[]> {
 
 async function stateOf(
   system: KernelClient | null,
-  { name, secret }: Sender,
-): Promise<{ has_secret: boolean; waiting: number }> {
-  if (system === null) return { has_secret: false, waiting: 0 };
-  const [{ is_set }, rows] = await Promise.all([
+  { name, secret, event }: Sender,
+): Promise<Pick<SenderNow, "has_secret" | "waiting" | "starts">> {
+  if (system === null) return { has_secret: false, waiting: 0, starts: [] };
+  const [{ is_set }, rows, starts] = await Promise.all([
     system.call("trust.secret_status", { name: secret }),
     waitingRows(system, roomOf(name)),
+    startedBy(system, event),
   ]);
-  return { has_secret: is_set, waiting: rows.length };
+  return { has_secret: is_set, waiting: rows.length, starts };
+}
+
+/** The names of the active jobs that wait for this event. */
+export async function startedBy(system: KernelClient, event: string): Promise<string[]> {
+  const calendar = new CronService({ call: system.call.bind(system), clock: new SystemClock() });
+  return (await calendar.startedBy(event)).map((job) => job.name);
 }
 
 /** Sets a sender up. With `replaces` the one with this name gets another event and secret, and its old secret counts no more. */

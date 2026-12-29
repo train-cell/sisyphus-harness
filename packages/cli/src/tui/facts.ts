@@ -12,10 +12,12 @@ import type { Preference } from "@harness/router";
 import { type Persona, readPersona } from "../art/persona.ts";
 import { messageOf } from "../cause.ts";
 import { COMMANDS } from "../commands.ts";
+import type { Lasting } from "../daemon/view.ts";
 import { UsageError } from "../errors.ts";
 import type { Io } from "../io.ts";
 import type { KernelDoor } from "../kernel.ts";
 import { readModels } from "../models/settings.ts";
+import { isNameOfOurs, liveParts } from "../parts/in-use.ts";
 import { isNoTask } from "../runs.ts";
 import type { Receipt } from "../show/receipt.ts";
 import type { Caps } from "../work/budget.ts";
@@ -36,6 +38,10 @@ export interface KernelFacts {
   readonly last: { readonly run: RunSummary; readonly receipt: Receipt | null } | null;
   /** How far the counts were from what the server said, as a part of one. Null: nobody has compared them. */
   readonly countingError: number | null;
+  /** How many plugins are in use, without the rules and settings that the harness writes for itself. */
+  readonly plugins: number;
+  /** The jobs, the program that stays at work, and the channel. */
+  readonly lasting: Lasting;
 }
 
 export interface Facts {
@@ -121,18 +127,22 @@ async function orWhy<T>(act: () => Promise<T>): Promise<{ value: T | null; why: 
 }
 
 export async function kernelFacts(
-  kernel: Pick<KernelDoor, "owner" | "system">,
+  kernel: Pick<KernelDoor, "owner" | "system" | "appHome">,
   given: { readonly projectId: string | null; readonly modelId: string | null },
 ): Promise<KernelFacts> {
   const [system, owner] = await Promise.all([kernel.system(), kernel.owner()]);
+  // The screen is there already. What it needs for this is not loaded before that.
+  const { lastingOf } = await import("../daemon/view.ts");
   const of = given.projectId === null ? {} : { project_id: given.projectId };
-  const [health, switches, asked, open, recent, counting] = await Promise.all([
+  const [health, switches, asked, open, recent, counting, live, lasting] = await Promise.all([
     system.call("kernel.health", {}),
     owner.call("guards.killswitch_status", {}),
     owner.call("trust.approval_list", {}),
     system.call("run.list", { ...of, open: true, limit: 50 }),
     system.call("run.list", { ...of, limit: 50 }),
     given.modelId === null ? null : new KernelCounter(system, given.modelId).profile(),
+    liveParts(system),
+    lastingOf({ owner, system, appHome: kernel.appHome }),
   ]);
   return {
     version: health.server_version,
@@ -143,6 +153,8 @@ export async function kernelFacts(
     open: open.runs.filter(isOfPerson),
     last: await lastOf(system, recent.runs),
     countingError: counting?.profile.observed_drift_mape ?? null,
+    plugins: [...live.keys()].filter((id) => !isNameOfOurs(id)).length,
+    lasting,
   };
 }
 

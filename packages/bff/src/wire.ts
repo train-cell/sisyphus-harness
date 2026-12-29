@@ -129,6 +129,8 @@ export type Question = Omit<Approval, "nonce" | "receipt_mac"> & {
   readonly short_code: string;
   /** The change of the harness that it is about, or null. Such a question belongs to no run (D67). */
   readonly change_id: string | null;
+  /** The files of the project that a yes would let it change (D240). Their lines come with `FilesCard`. */
+  readonly files?: readonly string[];
 };
 
 export interface OpenApprovals {
@@ -260,6 +262,28 @@ export interface DiffLine {
   readonly old: number | null;
   readonly now: number | null;
   readonly text: string;
+}
+
+/** One file that a question would change (D240). The kernel has made the lines, and the yes is for exactly these. */
+export interface AskedFile {
+  readonly path: string;
+  readonly how: "new" | "changed";
+  /** Null when its lines are not shown. */
+  readonly added: number | null;
+  readonly removed: number | null;
+  readonly lines: readonly DiffLine[];
+  /** So many lines had no room, and so many of the shown ones have a covered key in them or are too long. */
+  readonly missing: number;
+  readonly partial: number;
+  readonly why: "too_large" | "private" | null;
+}
+
+export interface FilesCard {
+  readonly files: readonly AskedFile[];
+  /** Every line is here, and whole. A phone says yes only then. */
+  readonly is_whole: boolean;
+  /** Only for a phone: there are more lines than it shows, so it gets none of them. */
+  readonly is_too_long: boolean;
 }
 
 export interface FileChange {

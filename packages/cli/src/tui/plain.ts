@@ -174,7 +174,7 @@ export class Plain implements Front {
     });
   }
 
-  #sayQuestion({ rows, change, text, title, always }: Shown, isClose: boolean): void {
+  #sayQuestion({ rows, change, others = [], text, title, always }: Shown, isClose: boolean): void {
     this.#line("");
     this.#line(`Question: ${title ?? "may this happen once?"}`);
     // Letter by letter, also for the ear: it is what a yes allows.
@@ -182,7 +182,9 @@ export class Plain implements Front {
       this.#line(`${row.name}: ${row.text.replaceAll("\n", "\n  ")}`);
     const lines =
       change !== null
-        ? changesLines([change], this.#theme, () => true).map((line) => inWords(line, "changes"))
+        ? changesLines([change, ...others], this.#theme, () => true).map((line) =>
+            inWords(line, "changes"),
+          )
         : (text?.split("\n") ?? []);
     for (const line of lines) this.#line(line);
     const answers = always === undefined ? "yes, no or closer" : "yes, no, always or closer";

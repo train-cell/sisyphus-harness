@@ -38,7 +38,7 @@ await startWhatsapp({
     phoneTasks({
       io: { env: process.env as Record<string, string>, interrupted: new AbortController().signal },
       system,
-      projects: [{ project_id: projectId(config.root), root: config.root }],
+      projects: async () => [{ project_id: projectId(config.root), root: config.root }],
       words: config.words,
       localOnly: false,
       closing: new AbortController().signal,

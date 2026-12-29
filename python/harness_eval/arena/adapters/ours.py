@@ -45,7 +45,9 @@ PLACES = {
     "flags.json": "arm/flags.json",
 }
 MAX_BYTES = 256 * 1024
-BESIDE_THE_RECEIPT = ("answer", "task", "second_look")
+# What `run --json` puts beside the receipt (`tell` in `packages/cli/src/work/attend.ts`). One that
+# is missing here makes each attempt unreadable: `packages/cli/test/arena-reader.test.ts` looks.
+BESIDE_THE_RECEIPT = ("answer", "task", "near_limits", "second_look")
 TASK_FIELDS = frozenset({"runs", "turns", "tool_errors", "usage"})
 
 

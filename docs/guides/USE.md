@@ -20,10 +20,11 @@ Fetch the repository with `git clone` and its address, and go into its folder wi
 ```bash
 scripts/setup.sh
 (source scripts/env.sh && cargo build --locked --release --workspace)
+(source scripts/env.sh && pnpm --filter @harness/web build)
 ```
 
 The first command downloads the packages, in the versions that the repository names. The second one builds the kernel. That is the small program
-that keeps your data and asks before something happens. After these two commands the program needs the network only for a model that is not on
+that keeps your data and asks before something happens. The third one builds the page that `sisyphus web` opens. After these commands the program needs the network only for a model that is not on
 this computer. The caches of the tools stay in the folder `.cache` of the clone ([source](../../scripts/env.sh)).
 
 > **Keep the word `--release` and the brackets.** A kernel that is built without `--release` is for tests: it forgets every key when it
@@ -153,6 +154,9 @@ says so.
 | `may` | What the harness may do: whether it asks, which files, which model and where it runs, and the limits |
 | `now` | What it does, or what it waits for: a model, your answer to a question, a task that was cut off |
 | `last` | How the last task ended, and what proves it: its checks, and the command that shows them |
+
+Beside them stand the signs of life: the kernel and its seal, the model, the parts of the project, the plugins in use with your jobs and the next
+of them, and the lasting program (`daemon`) with the channel. A yellow line there names what waits for something that does not run.
 
 `sisyphus run` says the same in one line before it begins: the project, the branch, the mode, what may change, and the limits of turns, tokens,
 money and time. Then you see each step with its name. At the end you see each check with its result, the time, the tokens and the

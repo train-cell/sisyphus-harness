@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { broken } from "../art/card.ts";
 import { cells, count, duration, fit, type Look, lettersOf } from "../show/look.ts";
-import { usageText } from "../show/receipt.ts";
+import { UNDONE, usageText } from "../show/receipt.ts";
+import { isUndone } from "../undone.ts";
 import type { DiffLine, FileChange } from "./changes.ts";
 import type { Drawing } from "./picture/drawing.ts";
 import type { Details } from "./settings.ts";
@@ -146,11 +147,12 @@ function callLines(
 /** The same words as `receiptText`, and here a long line goes on below itself. */
 function receiptLines({ receipt, near = [] }: Of<"receipt">, theme: Theme): string[] {
   const { terminal_state, state_reason: reason, checks, approvals } = receipt;
-  const isGood = terminal_state === "succeeded";
+  const isLeft = isUndone({ state: terminal_state, state_reason: reason });
+  const isGood = terminal_state === "succeeded" && !isLeft;
   const why = reason === undefined ? "" : `: ${reason.replaceAll("_", " ")}`;
   const time = Date.parse(receipt.finished_utc) - Date.parse(receipt.started_utc);
   const used = approvals.length === 0 ? "" : ` · ${count(approvals.length, "approval")} used`;
-  const tone = isGood ? theme.good : theme.bad;
+  const tone = isLeft ? theme.warn : isGood ? theme.good : theme.bad;
   const below = { ...theme, width: theme.width - 2 };
   const more = [
     ...checks.flatMap((one) =>
@@ -166,8 +168,8 @@ function receiptLines({ receipt, near = [] }: Of<"receipt">, theme: Theme): stri
   ];
   return [
     ...hanging(
-      tone(isGood ? "✓ " : "✗ "),
-      `${terminal_state.replaceAll("_", " ")}${why}`,
+      tone(isLeft ? "? " : isGood ? "✓ " : "✗ "),
+      isLeft ? UNDONE : `${terminal_state.replaceAll("_", " ")}${why}`,
       theme,
       tone,
     ),

@@ -148,7 +148,8 @@ The code of a change works in the same programs as the tests that judge it. So t
   number, so whoever got the number since does not get it. What nobody can end is named, and the change is refused (`ERR_LEFT`).
 - **Also when somebody kills the judge with `kill -9`.** The first program sees that and ends the tests with their groups. What a test has moved out
   of its group is ended by a small program that waits beside the judge while a run works, in a session of its own (`core/after.py`). It looks in
-  the same way as the judge. When somebody kills that one too, such a program stays. No code behind the wall can kill either of them.
+  the same way as the judge, and both see before each signal that the two files are still there: without them nobody is ended. When somebody kills
+  that one too, such a program stays. No code behind the wall can kill either of them.
 - **Nothing to look up.** The frozen tasks, the open tasks with their answers and the experiments are not there where code of the change works. The
   steps that see them only read the change, and they load no line of it.
 

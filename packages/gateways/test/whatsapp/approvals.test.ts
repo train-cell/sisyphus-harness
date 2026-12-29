@@ -6,6 +6,7 @@
 
 import { writeFileSync } from "node:fs";
 import { SimClock } from "@harness/cron";
+import { BRAND } from "@harness/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { REPLY_PREFIX } from "../../src/core/echo.ts";
 import { summaryIn } from "../../src/whatsapp/approvals.ts";
@@ -16,7 +17,7 @@ import type { FakeChannel } from "../support/fake-channel.ts";
 import { startFakeChannel } from "../support/fake-channel.ts";
 import { openHome, type TestHome } from "../support/kernel.ts";
 import { playedTransport } from "../support/played-transport.ts";
-import { type MadeCard, makeCard } from "./cards.ts";
+import { askToWrite, type MadeCard, makeCard } from "./cards.ts";
 import { setWhatsApp } from "./support.ts";
 
 const ASSISTANT = "15555550199";
@@ -96,7 +97,7 @@ async function waitingIds(): Promise<string[]> {
   return questions.map((question) => question.approval.approval_id);
 }
 /** Lets the channel see the question and send its card, then waits until the card is out. */
-async function cardOut(card: MadeCard): Promise<string> {
+async function cardOut(card: Pick<MadeCard, "short_code">): Promise<string> {
   channel.push(owner(LOOK));
   await expect
     .poll(() => sentTexts().some((text) => text.includes(card.short_code)), {
@@ -148,6 +149,38 @@ describe("approvals", () => {
     for (const other of ["Τρέχει make", "Send a message", 'Run in "p'])
       expect(said(other)).toBe(other);
     expect(summaryIn("en", 'Run in "p": ["ls"]')).toBe('Run in "p": ["ls"]');
+  });
+
+  it("its words about files have their Greek ones, and no name of a file is taken for a word", () => {
+    const said = (summary: string) => summaryIn("el", summary);
+    expect(said('Change in "p" with edit: "src/(new.txt" (+2 -1), "b" (new, +60) and 3 more')).toBe(
+      'Αλλαγή στο "p" με edit: "src/(new.txt" (+2 -1), "b" (νέο, +60) και άλλα 3',
+    );
+    expect(
+      said(
+        'Change in "p" with write: "a" (new, +900), ".env" (its lines are not shown). 1 of these lines is not shown. 2 of the shown lines are not whole',
+      ),
+    ).toBe(
+      'Αλλαγή στο "p" με write: "a" (νέο, +900), ".env" (οι γραμμές του δεν φαίνονται). Γραμμές που δεν φαίνονται: 1. Γραμμές που δεν είναι ολόκληρες: 2',
+    );
+    expect(said('Read in "p": "notes.md"')).toBe('Ανάγνωση στο "p": "notes.md"');
+  });
+
+  it("the card of a change of files says where its lines are, a yes from here is refused, and a no counts", async () => {
+    const { approval_id, short_code } = await askToWrite(home, "νέο.txt", "δύο\nτρία\n");
+    const card = await cardOut({ short_code });
+    expect(card).toContain(`${BRAND.command} approve ${short_code}`);
+    expect(card).toContain('Change in "Δοκιμή" with write: "νέο.txt" (new, +2)');
+    expect(card).toContain('Αλλαγή στο "Δοκιμή" με write: "νέο.txt" (νέο, +2)');
+    channel.push(owner(`approve SIS-1 ${short_code}`));
+    await expect
+      .poll(() => sentTexts().some((line) => line.includes("This answer is not taken here")), {
+        timeout: 30_000,
+      })
+      .toBe(true);
+    expect(await waitingIds()).toContain(approval_id);
+    channel.push(owner("reject SIS-1"));
+    await expect.poll(waitingIds, { timeout: 30_000 }).not.toContain(approval_id);
   });
 
   it("a yes from the owner's account is decided by the kernel, and the question is closed", async () => {

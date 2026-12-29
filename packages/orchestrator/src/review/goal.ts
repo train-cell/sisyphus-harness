@@ -19,13 +19,22 @@ const PASSES =
 const COMMAND = new RegExp(`^(?:the command |η εντολή |το )?\`([^\`]+)\`(?: ${PASSES})?$`, "iu");
 /** Commands that nobody takes for a sentence, so they need no backquotes. `make`, `go` and `yarn` alone are words too. */
 const RUNS = [
-  "(?:pytest|tox)(?: [^\\n]+?)?",
+  "(?:pytest|tox)(?: [^\\n]+?)??",
   "(?:npm|pnpm|yarn|bun) (?:test|(?:run|exec) [^\\n]+?)",
   "(?:npx|uv run) [^\\n]+?",
-  "(?:cargo|go|dotnet) (?:test|build|check|vet|clippy)(?: [^\\n]+?)?",
-  "python3? (?:-m [^\\n]+?|[^\\s]+\\.py(?: [^\\n]+?)?)",
+  "(?:cargo|go|dotnet) (?:test|build|check|vet|clippy)(?: [^\\n]+?)??",
+  "python3? (?:-m [^\\n]+?|[^\\s]+\\.py(?: [^\\n]+?)??)",
 ].join("|");
-const PLAIN_COMMAND = new RegExp(`^(?:the command |η εντολή |το )?(${RUNS}) ${PASSES}$`, "u");
+/** Between the command and what it does. They are no arguments of it. */
+const FILLS =
+  "(?:still|now|also|again|always|finally|must|should|has to|will|ακόμα|ακόμη|πάλι|τώρα|πάντα|επίσης|πρέπει να)";
+const PLAIN_COMMAND = new RegExp(
+  `^(?:the command |η εντολή |το )?(${RUNS})(?: ${FILLS})* ${PASSES}$`,
+  "u",
+);
+/** With one of these among its words it is a sentence about a command, and the model reads that. In backquotes everything is the command. */
+const OF_A_SENTENCE =
+  /(?<=\s)(?:for|of|the|a|an|in|on|from|with|without|when|suite|does|do|not|never|no|για|του|της|των|τον|την|στο|στη|στην|στα|με|χωρίς|όταν|δεν)(?=\s|$)/u;
 const TESTS = new RegExp(
   `^(?:(?:all|the|all the|all of the|όλα τα|όλες οι|τα|οι) )?(?:tests?|test suite|τεστ|δοκιμές)(?: of the project| του έργου)? ${PASSES}$`,
   "iu",
@@ -74,8 +83,9 @@ export function partsOf(condition: string): GoalParts {
   const open: string[] = [];
   let wantsTests = false;
   for (const part of split(condition)) {
-    const plain = PLAIN_COMMAND.exec(part)?.[1];
-    const command = plain ?? COMMAND.exec(part)?.[1];
+    const plain = PLAIN_COMMAND.exec(part)?.[1] ?? "";
+    const isPlain = plain !== "" && !OF_A_SENTENCE.test(plain);
+    const command = isPlain ? plain : COMMAND.exec(part)?.[1];
     const file = (FILE.exec(part) ?? THERE_IS.exec(part))?.[1];
     if (TESTS.test(part) || PASSING_TESTS.test(part)) wantsTests = true;
     else if (file !== undefined) files.push(file);

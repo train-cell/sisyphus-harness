@@ -102,6 +102,13 @@ export {
   mayStartOutside,
   mayStartWithKeys,
 } from "./run/ask.ts";
+export {
+  type AskedLine,
+  type FileAsked,
+  filesAsked,
+  isWhole,
+  withoutKeysIn,
+} from "./run/asked-lines.ts";
 export type { HookDecision, HookInput, ToolHooks } from "./run/hooks.ts";
 export type { InsideLimits, RunRecord } from "./run/inside.ts";
 export { withoutRights, withPrepare } from "./run/pipeline.ts";
@@ -111,6 +118,7 @@ export { byForm, type Redact } from "./run/redact.ts";
 export { RunTools, type RunToolsOptions } from "./run/run-tools.ts";
 export {
   ALL_OFF,
+  ASKS_PROFILE,
   OWN_TOOL_FLAGS,
   type OwnTool,
   TOOL_FLAGS,

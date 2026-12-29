@@ -174,4 +174,46 @@ describe("servers add with a key", () => {
     expect(flat(said)).not.toContain(KEY);
     expect(servers()).toBeUndefined();
   });
+
+  /** Each has the form of a name: small letters, digits and dashes. Made up, and in pieces. */
+  const ALIKE = [
+    ["of 32 signs behind a prefix", `fc-${"9f2c".repeat(8)}`],
+    ["of 16 digits and letters", "7a1e".repeat(4)],
+    ["like a UUID", ["9f2c9f2c", "9f2c", "49f2", "89f2", "9f2c9f2c9f2c"].join("-")],
+    ["of 16 letters, as a password for one program is", "qzvx".repeat(4)],
+    ["in short groups", ["a7f3", "k9d2", "x8q1", "m4z6"].join("-")],
+  ] as const;
+  it.each(ALIKE)(
+    "takes a key %s for no name: it writes and says nothing of it",
+    async (_what, key) => {
+      await wanting();
+      const file = join(shop.root, "server.json");
+      const wants = { name: "SEARCH_KEY", isSecret: true, isRequired: true };
+      const npm = { registryType: "npm", identifier: "search-server", version: "1.2.3" };
+      const packages = [{ ...npm, transport: { type: "stdio" }, environmentVariables: [wants] }];
+      writeFileSync(file, JSON.stringify({ name: "x/tickets", version: "1.2.3", packages }));
+      for (const words of [
+        ["add", "tickets", "--address", "https://a.example", "--key", key],
+        ["add", "tickets", "--key", `SEARCH_KEY=${key}`, "--", "true"],
+        ["import", file, "--name", "tickets", "--key", `SEARCH_KEY=${key}`, "--yes"],
+      ]) {
+        const said = await shop.cli(["servers", ...words]);
+        expect(said.exit, flat(said)).toBe(2);
+        expect(flat(said)).toContain("key set NAME");
+        expect(said.screen).not.toContain(key);
+        expect(servers()).toBeUndefined();
+      }
+    },
+  );
+
+  it("takes such a word when a key is stored under it, for whoever names keys like that", async () => {
+    await wanting();
+    const name = "tickets-2026-prod";
+    const early = await add("--address", "https://a.example", "--key", name);
+    expect([early.exit, servers()]).toEqual([2, undefined]);
+    expect((await shop.cli(["key", "set", name], { input: KEY })).exit).toBe(0);
+    const said = await add("--address", "https://a.example", "--key", name);
+    expect(said.exit, flat(said)).toBe(0);
+    expect(servers().tickets.key).toEqual({ name });
+  });
 });

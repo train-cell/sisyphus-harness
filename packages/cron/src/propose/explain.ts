@@ -104,6 +104,12 @@ const REASONS: Record<PhraseReason, Say> = {
     en: (what) =>
       `"${what}": I read hours in the zone of the job. Write the hour as it is there, or choose another zone for the job.`,
   },
+  event_name: {
+    el: (what) =>
+      `«${what}»: το όνομα ενός συμβάντος έχει μικρά λατινικά γράμματα, ψηφία και _, για παράδειγμα «όταν συμβεί calendar_changed».`,
+    en: (what) =>
+      `"${what}": the name of an event has small letters, digits and _, for example "when calendar_changed happens".`,
+  },
   unread: {
     el: (what) =>
       `Δεν καταλαβαίνω το «${what}». Γράψε μόνο πότε να γίνει, για παράδειγμα «κάθε Δευτέρα στις 9».`,

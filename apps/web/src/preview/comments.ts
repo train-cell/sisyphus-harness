@@ -3,6 +3,7 @@
  * instruction: each with its file, its line, the line itself, and what should happen there.
  */
 import { create } from "zustand";
+import { endsWithSession } from "../ui/begun.ts";
 import { exposedInText, exposedName } from "../ui/text.ts";
 import type { PreviewWords } from "./texts.ts";
 
@@ -42,6 +43,8 @@ export const useAllComments = create<Comments>()((set) => ({
       of: { ...of, [topic]: (of[topic] ?? NONE).filter(({ id }) => !ids.has(id)) },
     })),
 }));
+
+endsWithSession(() => useAllComments.setState({ of: {} }));
 
 export const useComments = (topic: string): readonly Comment[] =>
   useAllComments(({ of }) => of[topic] ?? NONE);

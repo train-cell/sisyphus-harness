@@ -20,7 +20,14 @@ export const WORDS = {
     cannot_hear: "I cannot listen to voice messages yet. Please write it as text.",
     unknown_command:
       "I do not know that command. Free text is a task. Try /status to see the computer.",
-    screenshot_off: "Screenshots are off, and this build takes none.",
+    screenshot_off:
+      "Pictures of the program's page are off. You can allow them at the computer: {command}",
+    screenshot_sent: "The picture has been sent to your chat.",
+    screenshot_unsure: "I do not know whether the picture has arrived. If it has not, ask again.",
+    screenshot_failed: "I could not take or send the picture. Try /status.",
+    screenshot_no_browser:
+      "There is no browser for this on the computer. At the computer, `gateway whatsapp allow-screenshots` says how to get it.",
+    screenshot_caption: "What the harness does now. Private parts are hidden.",
     away_on: "Away mode is on until {until}.",
     away_awake: "The computer stays awake.",
     away_not_awake:
@@ -62,6 +69,15 @@ export const WORDS = {
     disk_unknown: "not measured",
     models_line: "Models set up: {models}.",
     no_models: "No model is set up yet.",
+    models_speed: "Speed in the last 24 hours, at the last call of each: {calls}.",
+    models_speed_later: "The speeds are still being read. Ask again in a minute.",
+    speed: "{speed} tokens a second",
+    speed_unknown: "not measured",
+    ago_now: "just now",
+    ago_minute: "1 min ago",
+    ago_minutes: "{count} min ago",
+    ago_hour: "1 h ago",
+    ago_hours: "{count} h ago",
     card_at_computer: "[{id}] {summary}. Answer this at your computer: `{command}`.",
     ...CHANGE_WORDS.en,
     review_off: "Changes cannot be shown here: the program is not connected to them.",
@@ -151,7 +167,9 @@ export const WORDS = {
     memory_waiting:
       "Saved. It waits for your confirmation before anyone can find it: \u201c{title}\u201d.",
     memory_refused: "This note is not kept.",
-    memory_which_project: "Which project? Write its name first, for example #harness.",
+    memory_which_project:
+      "Which project? Send it again with one of these in front, for example #name /recall …: {names}.",
+    memory_no_project: "There is no project here yet. Open one on the computer first.",
     voice_off: "Voice notes are off, so please write your message.",
     voice_long: "This voice note is too long: send a shorter one or write it.",
     voice_failed: "I could not hear this voice note, so please write it.",
@@ -162,6 +180,7 @@ export const WORDS = {
     task_stopped: "The task did not finish: {why}. Your project is not changed.",
     task_why_failed: "it failed",
     task_why_cancelled: "it was stopped",
+    task_why_undone: "a question had no answer",
     task_why_budget: "it has used all that it was given",
     task_why_other: "look at it on the computer",
     question_step: "a step of a task",
@@ -191,7 +210,8 @@ export const WORDS = {
     help_status: "the computer: connections, memory, disk and waiting questions",
     help_models: "the model profiles that are set up",
     help_away: "keeps the computer awake for ten hours while you are away, or ends that",
-    help_screenshot: "off in this build",
+    help_screenshot:
+      "a picture of this program's own page, when you have allowed it at the computer",
     help_subscribe: "alerts go to a number that the owner has allowed, for some days",
     help_unsubscribe: "alerts stop",
     help_other:
@@ -209,7 +229,14 @@ export const WORDS = {
     cannot_hear: "Δεν μπορώ ακόμη να ακούσω φωνητικά μηνύματα. Γράψε μου το σε κείμενο.",
     unknown_command:
       "Δεν ξέρω αυτή την εντολή. Το ελεύθερο κείμενο είναι εργασία. Δοκίμασε /status για να δεις τον υπολογιστή.",
-    screenshot_off: "Τα στιγμιότυπα οθόνης είναι κλειστά, και αυτή η έκδοση δεν παίρνει κανένα.",
+    screenshot_off:
+      "Οι εικόνες της σελίδας του προγράμματος είναι κλειστές. Τις επιτρέπεις στον υπολογιστή: {command}",
+    screenshot_sent: "Η εικόνα στάλθηκε στη συνομιλία σου.",
+    screenshot_unsure: "Δεν ξέρω αν έφτασε η εικόνα. Αν δεν τη βλέπεις, ζήτησέ την ξανά.",
+    screenshot_failed: "Δεν μπόρεσα να βγάλω ή να στείλω την εικόνα. Δοκίμασε /status.",
+    screenshot_no_browser:
+      "Δεν υπάρχει στον υπολογιστή browser για αυτό. Εκεί, η `gateway whatsapp allow-screenshots` λέει πώς τον βάζεις.",
+    screenshot_caption: "Τι κάνει τώρα το harness. Τα ιδιωτικά μέρη είναι κρυμμένα.",
     away_on: "Η λειτουργία απουσίας είναι ανοιχτή έως {until}.",
     away_awake: "Ο υπολογιστής μένει ξύπνιος.",
     away_not_awake:
@@ -255,6 +282,15 @@ export const WORDS = {
     disk_unknown: "δεν μετράται",
     models_line: "Μοντέλα που έχεις ρυθμίσει: {models}.",
     no_models: "Δεν έχει ρυθμιστεί ακόμη μοντέλο.",
+    models_speed: "Ταχύτητα το τελευταίο 24ωρο, στην τελευταία κλήση του καθενός: {calls}.",
+    models_speed_later: "Οι ταχύτητες διαβάζονται ακόμη. Ρώτα ξανά σε ένα λεπτό.",
+    speed: "{speed} tokens το δευτερόλεπτο",
+    speed_unknown: "δεν μετρήθηκε",
+    ago_now: "μόλις τώρα",
+    ago_minute: "πριν από ένα λεπτό",
+    ago_minutes: "πριν από {count} λεπτά",
+    ago_hour: "πριν από μία ώρα",
+    ago_hours: "πριν από {count} ώρες",
     card_at_computer: "[{id}] {summary}. Απάντησε σε αυτό στον υπολογιστή σου: `{command}`.",
     ...CHANGE_WORDS.el,
     review_off: "Οι αλλαγές δεν φαίνονται εδώ: το πρόγραμμα δεν συνδέεται σε αυτές.",
@@ -347,7 +383,9 @@ export const WORDS = {
     memory_waiting:
       "Αποθηκεύτηκε. Περιμένει την επιβεβαίωσή σου πριν μπορέσει να βρεθεί: \u201c{title}\u201d.",
     memory_refused: "Αυτή η σημείωση δεν κρατιέται.",
-    memory_which_project: "Ποιο έργο; Γράψε πρώτα το όνομά του, για παράδειγμα #harness.",
+    memory_which_project:
+      "Για ποιο έργο; Στείλε το ξανά και γράψε μπροστά ένα από αυτά, για παράδειγμα #όνομα /recall …: {names}.",
+    memory_no_project: "Δεν υπάρχει ακόμη κανένα έργο εδώ. Άνοιξε πρώτα ένα στον υπολογιστή.",
     voice_off: "Τα ηχητικά μηνύματα είναι κλειστά, γράψε το μήνυμά σου.",
     voice_long: "Αυτό το ηχητικό είναι πολύ μεγάλο: στείλε ένα μικρότερο ή γράψε το.",
     voice_failed: "Δεν μπόρεσα να ακούσω αυτό το ηχητικό, γράψε το μήνυμα.",
@@ -359,6 +397,7 @@ export const WORDS = {
     task_stopped: "Η εργασία δεν τελείωσε: {why}. Το έργο σου δεν άλλαξε.",
     task_why_failed: "απέτυχε",
     task_why_cancelled: "τη σταμάτησαν",
+    task_why_undone: "μια ερώτηση έμεινε χωρίς απάντηση",
     task_why_budget: "χρησιμοποίησε όλο το όριό της",
     task_why_other: "δες την στον υπολογιστή",
     question_step: "ένα βήμα μιας εργασίας",
@@ -389,7 +428,7 @@ export const WORDS = {
     help_status: "ο υπολογιστής: συνδέσεις, μνήμη, δίσκος και εκκρεμείς ερωτήσεις",
     help_models: "τα μοντέλα που έχουν ρυθμιστεί",
     help_away: "κρατά τον υπολογιστή ξύπνιο για δέκα ώρες όσο λείπεις, ή το σταματά",
-    help_screenshot: "κλειστό σε αυτή την έκδοση",
+    help_screenshot: "εικόνα της σελίδας του προγράμματος, αν την επέτρεψες στον υπολογιστή",
     help_subscribe:
       "οι ειδοποιήσεις πάνε σε αριθμό που έχει επιτρέψει ο ιδιοκτήτης, για μερικές μέρες",
     help_unsubscribe: "οι ειδοποιήσεις σταματούν",

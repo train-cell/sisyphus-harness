@@ -1,5 +1,6 @@
 """What fails again and again (plan §10.1 step 2, H10 "Rank"). Two independent failures with one
 cause open a case, and so do two missing abilities of one kind and three repeats of the same work.
+A short form of an output that was not enough for a model in two tasks opens one too (plan §8.4).
 
 Independent means another conversation and another request. A person who asks for the same thing
 five times has one problem, and so has a conversation in which everything goes wrong.
@@ -31,8 +32,11 @@ from harness_evolve.switches import OBSERVE, PROPOSE, is_on
 FAILURE: Final = "failure"
 GAP: Final = "gap"
 REPEAT: Final = "repeat"
+FILTER: Final = "filter"
 # From how many independent occasions on something is a case.
-ENOUGH: Final = {FAILURE: 2, GAP: 2, REPEAT: 3}
+ENOUGH: Final = {FAILURE: 2, GAP: 2, REPEAT: 3, FILTER: 2}
+# What stands in such a case as its cause, and as `at` the name of the short form.
+HIDDEN: Final = "hidden_output"
 # The learning was not sure that it was a correction (`packages/runtime/src/learning/learned.ts`).
 UNCLEAR: Final = "unclear_correction"
 
@@ -45,6 +49,8 @@ EXPLAIN: Final = "explain"
 GROW: Final = "grow"
 # The steps of the runs can become a skill (`/learn`).
 LEARN: Final = "learn"
+# A switch is measured with this model, or its person switches it off. No other text cures it.
+MEASURE: Final = "measure"
 AFTER_A_FAILURE: Final = {MISSING_INPUT: CHECK_INPUT, PERMISSION_DENIED: EXPLAIN}
 
 
@@ -120,6 +126,7 @@ class _Task:
     compactions: int
     is_own_fault: bool
     troubles: tuple[str, ...]
+    filters: tuple[str, ...]
     occasion: Occasion
 
 
@@ -232,6 +239,9 @@ def _lost(
 
 
 def _keys(task: _Task) -> Iterator[tuple[str | None, ...]]:
+    # It shows also in a task that ended well. Which form cuts too much depends on the model.
+    for name in task.filters:
+        yield (FILTER, HIDDEN, name, task.model_id, None, None)
     if task.gap is not None:
         yield (GAP, CAPABILITY_GAP, task.gap, None, None, None)
     elif task.kind == "task_fail":
@@ -247,18 +257,22 @@ def _case(key: tuple[str | None, ...], group: Sequence[_Task], ends: Sequence[_T
     kind, cause, at, model_id, project_type, language = key
     assert kind is not None and cause is not None
     about = (model_id, project_type, language)
-    alike = [
-        task
-        for task in ends
-        if kind != FAILURE or (task.model_id, task.project_type, task.language) == about
-    ]
+
+    def is_alike(task: _Task) -> bool:
+        if kind == FILTER:
+            return task.model_id == model_id
+        return kind != FAILURE or (task.model_id, task.project_type, task.language) == about
+
+    alike = [task for task in ends if is_alike(task)]
     occasions = sorted((task.occasion for task in group), key=lambda one: one.seq)
     if kind == REPEAT:
         # The same work is asked for in the same words, so only the conversations have to differ.
         independent = len({one.conversation for one in occasions})
     else:
         independent = _independent([(one.conversation, one.request_of) for one in occasions])
-    follows = {GAP: GROW, REPEAT: LEARN}.get(kind) or AFTER_A_FAILURE.get(cause, CHANGE)
+    follows = {GAP: GROW, REPEAT: LEARN, FILTER: MEASURE}.get(kind) or AFTER_A_FAILURE.get(
+        cause, CHANGE
+    )
     text = json.dumps(key, ensure_ascii=False)
     return Case(
         case_id=f"case-{hashlib.sha256(text.encode()).hexdigest()[:32]}",
@@ -314,6 +328,7 @@ def _read(event: Json) -> _Task | None:
             compactions=_must(facts.get("compactions", 0), int),
             is_own_fault=facts.get("is_own_fault") is True,
             troubles=tuple(_must(facts.get("troubles", []), list)),
+            filters=tuple(_named(facts.get("asked_filters", []))),
             occasion=Occasion(
                 task_id=_must(facts["task_id"], str),
                 run_id=_must(facts["run_id"], str),
@@ -331,6 +346,13 @@ def _read(event: Json) -> _Task | None:
     except (KeyError, TypeError):
         # intentionally ignored: the caller counts it as unreadable
         return None
+
+
+def _named(told: Any) -> Iterator[str]:
+    """A form that nobody can name is no case: nobody could look at it."""
+    for one in _must(told, list):
+        if (name := _must(one["filter"], str)) != "other":
+            yield name
 
 
 def _must(value: Any, kind: type) -> Any:

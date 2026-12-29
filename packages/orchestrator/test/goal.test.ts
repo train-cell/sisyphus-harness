@@ -70,7 +70,21 @@ describe("a condition", () => {
       commands: ["python3 -m unittest"],
       files: ["a.md"],
     });
+    // What stands around the command in a sentence is no argument of it.
+    for (const [text, command] of [
+      ["cargo test still passes", "cargo test"],
+      ["the command npm run lint is clean", "npm run lint"],
+      ["python3 -m unittest -q now succeeds", "python3 -m unittest -q"],
+      ["cargo clippy --locked must still pass", "cargo clippy --locked"],
+      ["το go build ακόμα δουλεύει", "go build"],
+      ["το pytest πρέπει να περνάει", "pytest"],
+    ] as const)
+      expect(partsOf(text), text).toEqual({ ...NONE, commands: [command] });
     const words = [
+      ...["pytest for the parser passes", "cargo build of the workspace works"],
+      ...["the pytest suite passes", "npm run lint without a warning passes"],
+      ...["npm run lint does not pass", "pytest never passes", "το pytest δεν περνάει"],
+      ...["το pytest για τον parser περνάει"],
       ...["python code works", "npm packages are green", "go runs", "make sure everything passes"],
       ...["pytest", "npm run lint", "python3 -m unittest passes on Windows", "yarn is green"],
     ];

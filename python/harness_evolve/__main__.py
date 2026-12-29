@@ -58,7 +58,13 @@ from harness_evolve.errors import EvolveFailure
 from harness_evolve.flaglab import Budget, Lab
 from harness_evolve.homeostasis.cli import main as homeostasis_main
 from harness_evolve.night import NO_HANDS, Night, hands_in
-from harness_evolve.night.curate import NOTES, SKILLS, look_at_skills, tidy_notes
+from harness_evolve.night.curate import (
+    NOTES,
+    SKILLS,
+    look_at_skills,
+    tell_missing,
+    tidy_notes,
+)
 from harness_evolve.observe import Case, Observer, Reproduction, open_cases, reproduce
 from harness_evolve.observe.cases import CHANGE
 from harness_evolve.propose import (
@@ -127,6 +133,9 @@ def _options(arguments: list[str] | None) -> argparse.Namespace:
             command.add_argument("--candidate", required=True)
         elif name in OF_THE_CURATOR:
             command.add_argument("--night", required=True, help=OF_WHICH_NIGHT)
+        elif name == "observe":
+            # Only the night tells the person in the morning what was missing.
+            command.add_argument("--night", help=OF_WHICH_NIGHT)
         elif name in OF_A_CASE:
             command.add_argument("--case", required=True)
         elif name == "ideas":
@@ -246,7 +255,10 @@ def _plain(value: object) -> object:
 def _found(system: KernelClient, given: argparse.Namespace) -> object:
     clock = SystemClock()
     if given.command == "observe":
-        return asdict(Observer(system, clock).look())
+        look = asdict(Observer(system, clock).look())
+        if given.night is not None:
+            tell_missing(system, given.app_home, clock, given.night)
+        return look
     if given.command == "learned":
         found = propose_learned(Proposer(system, given.app_home, clock), system, given.app_home)
         return [{"artifact_id": artifact_id, **_said(made)} for artifact_id, made in found]

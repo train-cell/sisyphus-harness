@@ -17,7 +17,13 @@ import {
   parseInbound,
 } from "../core/types.ts";
 import { canonicalId, chatKindOf } from "./identity.ts";
-import { markedText, markedVoice, type OutgoingContent, ownIdOf } from "./outgoing.ts";
+import {
+  markedPicture,
+  markedText,
+  markedVoice,
+  type OutgoingContent,
+  ownIdOf,
+} from "./outgoing.ts";
 
 /** The calls of the library that the plugin makes. */
 export interface WhatsAppSocket {
@@ -272,6 +278,20 @@ export class SocketTransport implements ChannelTransport {
     if (!mimetype.startsWith("audio/ogg")) return "refused";
     // The library takes the sound as a Buffer and as no other kind of bytes.
     const { content, messageId } = markedVoice(key, Buffer.from(audio), mimetype);
+    return this.#options.socket.sendMessage(jidOf(chatId), content, { messageId });
+  }
+
+  /** Sends a picture with its caption, under the ID of its own key. */
+  async sendPicture(
+    _channel: string,
+    chatId: string,
+    key: string,
+    { bytes, mimetype }: { readonly bytes: Uint8Array; readonly mimetype: string },
+    caption: string,
+  ): Promise<DeliveryResult> {
+    // The library takes the bytes as a Buffer and as no other kind of them.
+    const picture = { bytes: Buffer.from(bytes), mimetype };
+    const { content, messageId } = markedPicture(key, picture, caption);
     return this.#options.socket.sendMessage(jidOf(chatId), content, { messageId });
   }
 

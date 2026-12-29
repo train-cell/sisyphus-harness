@@ -14,6 +14,7 @@ import { Output } from "./output.ts";
 import { lookOf } from "./show/look.ts";
 import { hasTerminal, tui } from "./tui/command.ts";
 import { VERSION, versions } from "./version.ts";
+import { forgetOldRecordings } from "./work/old-recordings.ts";
 
 /** What a person can call. Only a list needs all of them. */
 const listed = async (): Promise<readonly Command[]> =>
@@ -63,9 +64,19 @@ export async function main(typed: readonly string[], io: Io): Promise<ExitCode> 
     const next = isStopped ? null : nextStepOf(error, io.env);
     if (next !== null) output.note(next);
   }
+  if (kernel !== null) await forgetOld(kernel, output);
   await kernel?.close();
   await output.flush();
   return exit;
+}
+
+/** What the person has shown on the screen goes after a day, whatever command they use then. It changes no result. */
+async function forgetOld({ appHome }: KernelDoor, output: Output): Promise<void> {
+  try {
+    await forgetOldRecordings(appHome);
+  } catch (error) {
+    output.note(`! an old recording could not be removed (${codeOf(error)})`);
+  }
 }
 
 /** What the person has chosen for lines on a terminal. What goes into a file or to a program stays as it is. */

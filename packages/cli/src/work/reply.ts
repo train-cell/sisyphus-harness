@@ -7,8 +7,9 @@ import { oneLine } from "@harness/tools/text";
 
 /** Enough to know an answer again. */
 const MOST_LETTERS = 160;
+/** Behind it can stand the marks of the pictures that the page has sent along. */
 const MARK =
-  /\n\n\[About (?:answer \d{1,5} of this conversation|your earlier words): “[^”\n]*”\]$/u;
+  /\n\n\[About (?:answer \d{1,5} of this conversation|your earlier words): “[^”\n]*”\](?=(?: \[picture [^\]\n]*\])*$)/u;
 
 /** The beginning of an answer in one line, and with no sign in it that would end the mark. */
 export const beginningOf = (answer: string): string =>
@@ -22,6 +23,6 @@ export const aboutAnswer = (words: string, answer: string, nth: number | null): 
 
 /**
  * What the person has written themselves. The beginning of the answer is from the model: a file, a picture or a server that is named in it was not
- * named by the person, so it brings nothing along.
+ * named by the person, so it brings nothing along, and it does not say what the person wants or in which language.
  */
 export const withoutMark = (message: string): string => message.replace(MARK, "");

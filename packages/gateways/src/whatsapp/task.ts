@@ -17,7 +17,10 @@ export interface PhoneTask {
 }
 
 export interface TaskDone {
-  /** How the run ended, as the kernel says it: `succeeded`, `failed`, `cancelled`, `budget_exhausted`. */
+  /**
+   * How the run ended, as the kernel says it: `succeeded`, `failed`, `cancelled`, `budget_exhausted`. And `undone` when nothing has failed and
+   * nothing was done, because a question had no answer.
+   */
   readonly state: string;
   /** The last words of the model. Empty when it said nothing. */
   readonly summary: string;
@@ -65,6 +68,7 @@ export function answerWithTask(port: TaskPort): (request: AnswerRequest) => Prom
 function whyOf(state: string): keyof typeof WORDS.en {
   if (state === "failed") return "task_why_failed";
   if (state === "cancelled") return "task_why_cancelled";
+  if (state === "undone") return "task_why_undone";
   return state === "budget_exhausted" ? "task_why_budget" : "task_why_other";
 }
 

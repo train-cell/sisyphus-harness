@@ -56,7 +56,7 @@ import type {
   ToolHost,
   ToolSpec,
 } from "./ports.ts";
-import { receiptOf } from "./receipt.ts";
+import { receiptOf, type Undone } from "./receipt.ts";
 import { RefusedAnswers, RefusedCalls } from "./refused.ts";
 import { Repeats } from "./repeats.ts";
 import { answerLeftCalls, countAgain, type Recorded, readRecorded, spentSoFar } from "./resume.ts";
@@ -106,6 +106,7 @@ export interface RunDeps {
   readonly line?: Line;
   /** What runs below this one have used, for example a review. It is asked once, before the receipt, which counts it too. */
   readonly usageBelow?: () => Promise<readonly Usage[]>;
+  readonly undone?: Undone;
   /** Reads along while the model answers. */
   readonly watch?: StreamWatch;
   /** Cancels the run. Abort it with `Cancelled` to say why. */
@@ -207,6 +208,8 @@ class TaskRun {
   #use: AttemptUse = { usage: NO_USE, tokens: 0, cost: 0 };
   /** What the runtime itself has to say to the model before the next request. */
   readonly #corrections: string[] = [];
+  /** What the person has said to this run while it worked, also to the workers before this one. */
+  readonly #heard: string[] = [];
   #repairs = 0;
   #formAsks = 0;
   readonly #nearLimits = new NearLimits();
@@ -322,6 +325,7 @@ class TaskRun {
 
   async #work(state: string, recorded: Recorded): Promise<void> {
     const { provider, modelId, host } = this.#deps;
+    this.#heard.push(...recorded.heard);
     if (state !== "reconciling") {
       const begun = recorded.turns > 0 || recorded.messages.length > 0;
       await this.#journal.event({
@@ -853,6 +857,7 @@ class TaskRun {
     for (const { id, text, holds, job } of await inbox()) {
       try {
         said.push(await this.#say(text, holds ? "steer" : "program", id));
+        if (holds) this.#heard.push(text);
       } catch (error) {
         // Somebody took it back, or another run of the session has it. When it still waits, the refusal had another reason.
         if (codeOf(error) !== "ERR_NOT_FOUND") throw error;
@@ -998,6 +1003,9 @@ class TaskRun {
         openEffects,
         approvals,
         usage: below.length === 0 ? own : totalUse([own, ...below]),
+        heard: this.#heard,
+        canRewind: await store.canRewind(),
+        undone: stop === null ? ((await this.#deps.undone?.(this.#results)) ?? null) : null,
         startedUtc,
         nowMs: this.#clock.now(),
       }),

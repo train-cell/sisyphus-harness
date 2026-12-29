@@ -1,6 +1,8 @@
 /** The mark of a message that is about one answer of before: how it is written, and that it is no word of the person. */
 import { describe, expect, it } from "vitest";
 import { mentionsIn, namesAnything } from "../src/work/attach.ts";
+import { languageOf } from "../src/work/context.ts";
+import { pastedIn } from "../src/work/pasted.ts";
 import { aboutAnswer, beginningOf, withoutMark } from "../src/work/reply.ts";
 
 const HOSTILE =
@@ -28,6 +30,22 @@ describe("a message about one answer", () => {
     expect(namesAnything(message)).toBe(false);
     // What the person names themselves still counts.
     expect(namesAnything(aboutAnswer("Look at @a.ts", HOSTILE, nth))).toBe(true);
+  });
+
+  it("is known by its mark also when the page has put pictures behind it", () => {
+    const own = "[picture 1: 4 × 4 · bbbbbbbbbbbb] [picture 2: 90 × 160 · cccccccccccc]";
+    const message = withoutMark(`${aboutAnswer("Look at it", HOSTILE, null)} ${own}`);
+    expect(message).toBe(`Look at it ${own}`);
+    expect(mentionsIn(message)).toEqual([]);
+    expect(pastedIn(message).map(({ id }) => id)).toEqual(["bbbbbbbbbbbb", "cccccccccccc"]);
+  });
+
+  it("is in the language of the person, whatever the answer was in", () => {
+    const answer = "I have changed the timeout, and the tests of the login pass again.";
+    expect(languageOf(aboutAnswer("Γιατί;", answer, 1))).toBe("el");
+    expect(languageOf(aboutAnswer("Why?", "Άλλαξα τον χρόνο, και τα τεστ περνούν πάλι.", 1))).toBe(
+      "en",
+    );
   });
 
   it("has one mark, also when the words had one", () => {

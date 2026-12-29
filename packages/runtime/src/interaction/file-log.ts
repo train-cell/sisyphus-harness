@@ -11,6 +11,12 @@ import type { KeyOf } from "./spelling.ts";
 export const BEGIN = "files_begin";
 export const END = "files_end";
 
+/** Whether an event tells of files, by its payload. */
+export const isOfFiles = (payload: unknown): boolean => {
+  const { phase } = payload as { readonly phase?: unknown };
+  return phase === BEGIN || phase === END;
+};
+
 /** The most entries of a change that one event holds, and the most JSON of them. The kernel takes no payload above 64 KiB. */
 const PART_ENTRIES = 200;
 const PART_BYTES = 48 * 1024;
@@ -102,7 +108,7 @@ export class FileLog {
   }
 
   /** Adds the events of one run, or of its end. Runs are added in the order in which they worked. */
-  add(runId: string, events: readonly RunEvent[]): void {
+  add(runId: string, events: readonly Pick<RunEvent, "payload">[]): void {
     const steps: Step[] = [];
     // Each begin with the number of changes that were done before it.
     const open = new Map<string, { readonly begin: Begin; readonly at: number }>();

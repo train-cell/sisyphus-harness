@@ -1,5 +1,6 @@
 /** `gateway hook`, `gateway hooks` and `gateway unhook`: who may send webhooks here, and which jobs of the calendar they start (plan H9). */
 import { BRAND } from "@harness/protocol";
+import { oneLine } from "@harness/tools/text";
 import { textOf } from "../arguments.ts";
 import type { Command } from "../command.ts";
 import { UsageError } from "../errors.ts";
@@ -15,9 +16,12 @@ import {
   senderName,
   sendersOf,
   setSender,
+  startedBy,
 } from "../gateway/senders.ts";
 import { table } from "../show/look.ts";
 import { valueFrom } from "./key.ts";
+
+const named = (jobs: readonly string[]): string => jobs.map((name) => oneLine(name, 64)).join(", ");
 
 export const gatewayHook: Command = {
   name: "gateway hook",
@@ -25,7 +29,8 @@ export const gatewayHook: Command = {
   options: { event: { type: "string" }, "new-secret": { type: "boolean" } },
   summary: "set up a sender of webhooks, and the event that a message of it stands for",
   help: `The sender signs its messages as Standard Webhooks describe it, and sends them to /hooks/NAME of the gateway.
-  --event EVENT   the jobs of the calendar that wait for this event run when a message comes: small letters, digits and _
+  --event EVENT   the jobs of the calendar that wait for this event run when a message comes: small letters, digits and _.
+                  Such a job is made with: cron add "when EVENT happens" --does TEXT (or cron task, cron command)
   --new-secret    make a secret and show it once, for a sender that takes one from you. Without it you are asked for the secret that the
                   sender has given to you (whsec_…), or it is read from a pipe
 While a sender changes its secret, give both with a space in between. The secret stays in the kernel. The words of a message start
@@ -40,6 +45,14 @@ nothing: they are kept in the outbox, and the job does what you have written int
       isNew ? secret : look.good(`✓ ${name} may send to /hooks/${name}`),
     );
     if (isNew) output.note(look.quiet(`· the secret of ${name}. It is not shown again`));
+    const starts = await startedBy(await kernel.system(), event);
+    output.note(
+      starts.length > 0
+        ? look.quiet(`· a message of it starts: ${named(starts)}`)
+        : look.warn(
+            `! no job waits for ${event} yet. Make one with: ${BRAND.command} cron add "when ${event} happens" --does TEXT`,
+          ),
+    );
     return EXIT.success;
   },
 };
@@ -56,11 +69,12 @@ export const gatewayHooks: Command = {
       listed.length === 0
         ? `no sender is set up. Begin with: ${BRAND.command} gateway hook NAME --event EVENT`
         : table(
-            listed.map(({ name, event, has_secret, waiting }) => [
+            listed.map(({ name, event, has_secret, waiting, starts }) => [
               `/hooks/${name}`,
               event,
               has_secret ? "has its secret" : "its secret is missing",
               waiting === 0 ? "nothing waits" : `${waiting} waiting`,
+              starts.length === 0 ? "no job waits for it" : `starts ${named(starts)}`,
             ]),
             look.width,
           ),

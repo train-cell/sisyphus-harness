@@ -255,6 +255,11 @@ export class MemoryRunStore implements RunStore {
     return { openEffects: this.#open(), approvals: [] };
   }
 
+  /** No rewind finds a run that only the memory has. */
+  async canRewind(): Promise<boolean> {
+    return false;
+  }
+
   async keep(content: string | Uint8Array): Promise<readonly string[]> {
     return this.#keep(content);
   }

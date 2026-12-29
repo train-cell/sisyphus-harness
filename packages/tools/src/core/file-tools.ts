@@ -33,6 +33,7 @@ import {
   type TextFile,
   withEndsOf,
 } from "../files/text-file.ts";
+import { toldOf } from "../files/told.ts";
 import { type KernelAccess, wholeBlob } from "../kernel/access.ts";
 import { withoutRights } from "../run/pipeline.ts";
 import { KEY_REMOVED, withoutKeys } from "../run/private-key.ts";
@@ -549,6 +550,14 @@ export function written(
       ...(old === null ? {} : { before_sha256: old.sha256 }),
       after_sha256: after,
     })),
+    told: () =>
+      toldOf(
+        versions.map(({ place, old, bytes, after }) => ({
+          path: place.absolute,
+          before: old === null ? null : { bytes: bytesOf(old, old.text), sha256: old.sha256 },
+          after: { bytes, sha256: after },
+        })),
+      ),
     async run({ signal }) {
       const done: Version[] = [];
       try {

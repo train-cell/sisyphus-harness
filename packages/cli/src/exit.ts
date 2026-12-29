@@ -1,6 +1,7 @@
 /** The published exit codes (plan H12). Scripts depend on them, so a number never gets another meaning. */
 import { KernelError } from "@harness/protocol";
 import { UsageError } from "./errors.ts";
+import { isUndone } from "./undone.ts";
 
 export const EXIT = {
   success: 0,
@@ -38,6 +39,8 @@ export function exitOfRun(run: {
   readonly state_reason?: string | null | undefined;
 }): ExitCode {
   switch (run.state) {
+    case "succeeded":
+      return isUndone(run) ? EXIT.personNeeded : EXIT.success;
     case "failed":
       return exitOfReason(run.state_reason ?? "");
     case "cancelled":

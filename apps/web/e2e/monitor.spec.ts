@@ -145,12 +145,29 @@ test("is read again every two seconds while it is open, and asks nothing while t
   page,
 }) => {
   let asked = 0;
+  let answered = 0;
+  const isOurs = (url: string) => url.endsWith("/hardware/status");
   page.on("request", (one) => {
-    if (one.url().endsWith("/hardware/status")) asked += 1;
+    if (isOurs(one.url())) asked += 1;
+  });
+  page.on("requestfinished", (one) => {
+    if (isOurs(one.url())) answered += 1;
   });
   await prefers(page.context(), { theme: "light", language: "el" });
+  // The clock of the page is ours, so a busy computer makes nothing slower: two seconds of it bring the next question, each time.
+  await page.clock.install();
   await openMonitor(page);
-  await expect.poll(() => asked).toBeGreaterThan(1);
+  await expect.poll(() => asked).toBeGreaterThan(0);
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
+  for (let round = 0; round < 3; round += 1) {
+    await expect.poll(() => answered).toBe(asked);
+    // The page has to hear the answer before it counts the two seconds to the next question.
+    await page.waitForTimeout(300);
+    const before = asked;
+    await page.clock.runFor(2_000);
+    await expect.poll(() => asked, { timeout: 5_000 }).toBe(before + 1);
+  }
+  await page.clock.resume();
   // A hidden page stops asking: the page is shown as hidden, and no question leaves it.
   await page.evaluate(() => {
     // stands in: a window that the person has covered, because no browser under test can be covered on order.

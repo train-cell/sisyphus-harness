@@ -90,6 +90,7 @@ The answer has a code and a sentence.
 | `learning_off`, `proposals_off` | the switch that this kind of lesson needs is off: `learning.corrections` for what you have said, `evolve.propose` for a skill from a hard task |
 | `check_input`, `explain` | a file or a right was missing. That is explained to the person, and nothing is changed for it |
 | `grow`, `learn` | a new part would help (`grow`, below), or a new skill |
+| `measure` | in two tasks of 30 days a model read the whole of a long output again and again, because its short form (`context.output_filters`) hid what it needed. No text cures that. The sentence of the night names the form and the command that switches the short forms off for this model, and [the search for switches](#which-switches-help-a-model) can measure it |
 | `not_shown` | the weakness did not show again on the examples, so it is only watched |
 | `waits` | the change would cost more than it saves in 30 days. The missing number is named |
 | `rests` | three trials for one case, one trial of a part in 24 hours, the trials of the day are used up, a month has cost more than it saved, or too many changes failed one after the other |

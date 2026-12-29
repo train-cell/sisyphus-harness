@@ -322,7 +322,12 @@ pub fn list_for_run(ledger: &Ledger, run_id: &str) -> Result<Vec<EffectRecord>> 
     })
 }
 
-fn set_state(tx: &Transaction<'_>, effect_id: &str, to: EffectState, now: &str) -> Result<()> {
+pub(crate) fn set_state(
+    tx: &Transaction<'_>,
+    effect_id: &str,
+    to: EffectState,
+    now: &str,
+) -> Result<()> {
     tx.execute(
         "UPDATE effects SET state = ?2, updated_at = ?3 WHERE effect_id = ?1",
         params![effect_id, text_of(&to)?, now],

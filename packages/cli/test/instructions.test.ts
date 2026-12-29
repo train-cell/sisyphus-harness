@@ -166,11 +166,21 @@ describe("instructions", () => {
       "- Greek",
       "Name the files in English.",
       "Name the folders in Greek.",
+      "Update the Greek guide.",
+      "Update the English guide.",
+      "Έλεγξε τα ελληνικά κείμενα.",
+      "Έλεγξε τα αγγλικά κείμενα.",
+      "Use tabs for the Makefile.",
+      "Use spaces for the Makefile.",
+      "Write English notes.",
+      "Write Greek notes.",
     );
     expect(found(await look(), "against")).toEqual([
       ["AGENTS.md:2", "AGENTS.md:1"],
       ["AGENTS.md:5", "AGENTS.md:3"],
       ["AGENTS.md:7", "AGENTS.md:6"],
+      ["AGENTS.md:19", "AGENTS.md:18"],
+      ["AGENTS.md:21", "AGENTS.md:20"],
     ]);
   });
 

@@ -50,6 +50,7 @@ it("lists every flag of the program, all off", async () => {
     "orchestration.parallel",
     "orchestration.planned",
     "orchestration.scripted",
+    "record.screen",
     "router.recipes",
     "run.refused_calls",
     "runtime.check_repair",

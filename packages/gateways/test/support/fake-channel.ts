@@ -33,6 +33,14 @@ export interface Sound {
   readonly bytes: Uint8Array;
 }
 
+export interface SentPicture {
+  readonly key: string;
+  readonly chat_id: string;
+  readonly mimetype: string;
+  readonly caption: string;
+  readonly bytes: Uint8Array;
+}
+
 export interface FakeChannel {
   readonly url: string;
   /** The next sends get these outcomes, in order. A send after the list is `ok`. */
@@ -47,6 +55,10 @@ export interface FakeChannel {
   arrived(): readonly Delivery[];
   /** Every sound that arrived, in order: its key, its chat, its form and its bytes. */
   sounds(): readonly Sound[];
+  /** Every picture that arrived, in order. */
+  pictures(): readonly SentPicture[];
+  /** What the next picture does: it arrives and the answer is lost, or it is refused. */
+  nextPicture(outcome: "answer-lost" | "refused"): void;
   /** Sounds are refused (the channel says `refused` to each one) when true. Text is not affected. */
   refuseSounds(on: boolean): void;
   /** The next sends of sound get these outcomes, in order. A sound after the list is `ok`. */
@@ -70,6 +82,8 @@ export interface FakeChannel {
 export async function startFakeChannel(): Promise<FakeChannel> {
   const arrivals: Delivery[] = [];
   const sounds: Sound[] = [];
+  const pictures: SentPicture[] = [];
+  let pictureOutcome: "ok" | "answer-lost" | "refused" = "ok";
   const mediaByRef = new Map<string, Uint8Array>();
   let refusingSounds = false;
   const soundOutcomes: SoundOutcome[] = [];
@@ -166,6 +180,22 @@ export async function startFakeChannel(): Promise<FakeChannel> {
       }
       return reply(response, 200, { result: "delivered" });
     }
+    if (request.method === "POST" && url.pathname === "/picture") {
+      const { image_base64, key, chat_id, mimetype, caption } = JSON.parse(
+        await readBody(request),
+      ) as Omit<SentPicture, "bytes"> & { image_base64: string };
+      const outcome = pictureOutcome;
+      pictureOutcome = "ok";
+      if (outcome === "refused" || pictures.some((item) => item.key === key))
+        return reply(response, 200, { result: "refused" });
+      const bytes = new Uint8Array(Buffer.from(image_base64, "base64"));
+      pictures.push({ key, chat_id, mimetype, caption, bytes });
+      if (outcome === "answer-lost") {
+        request.socket.destroy();
+        return;
+      }
+      return reply(response, 200, { result: "delivered" });
+    }
     if (request.method === "GET" && url.pathname === "/media") {
       const bytes = mediaByRef.get(url.searchParams.get("ref") ?? "");
       if (bytes === undefined) return reply(response, 404, { error: "no such media" });
@@ -177,7 +207,9 @@ export async function startFakeChannel(): Promise<FakeChannel> {
       const key = url.searchParams.get("key") ?? "";
       if (unknown) return reply(response, 200, { state: "unknown" });
       const here =
-        arrivals.some((item) => item.key === key) || sounds.some((item) => item.key === key);
+        arrivals.some((item) => item.key === key) ||
+        sounds.some((item) => item.key === key) ||
+        pictures.some((item) => item.key === key);
       const work = hold;
       hold = null;
       await work?.();
@@ -227,6 +259,12 @@ export async function startFakeChannel(): Promise<FakeChannel> {
     },
     sounds() {
       return sounds.map((item) => ({ ...item }));
+    },
+    pictures() {
+      return pictures.map((item) => ({ ...item }));
+    },
+    nextPicture(outcome) {
+      pictureOutcome = outcome;
     },
     refuseSounds(on) {
       refusingSounds = on;
