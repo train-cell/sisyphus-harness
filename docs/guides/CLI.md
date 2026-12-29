@@ -97,7 +97,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `plugin updates` | asks the address of each plugin in use whether there is something new. Only this command and the next one look, and only when you call them |
 | `plugin update NAME` | shows what a new version changes (files, rights, tools, words for the model), asks, and stores it as a candidate. It gives no new right |
 | `plugin bundle [NAME...] --to FOLDER` | your plugins, skills and profiles of models as a folder for somebody else, when nothing private is in it. It sends nothing |
-| `plugin off ID` | turns a plugin off: no run is given it |
+| `plugin off ID` | turns a plugin off: no new task is given it. In a task that is at work its tools stop at once, and the words that it was given stay until it ends |
 | `plugin on ID` | turns a plugin on again |
 | `external` | programs of others that may do a part of a task, and which of them are on |
 | `external on NAME` | shows what it means that such a program works for you, asks, and switches it on |

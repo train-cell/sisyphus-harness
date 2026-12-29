@@ -102,6 +102,9 @@ it("is not one that the person has turned off, or that went with a way back", as
   await changes.taught("lesson-off", RULE, ruleOf("Μέτρα πρώτα"));
   const off = await shop.cli(["plugin", "off", RULE]);
   expect(off.exit, off.err).toBe(0);
+  // A task that is at work keeps the words that it was given, so it is not true that nothing uses it.
+  expect(off.out).toMatch(/no new task is given it.*stay until it ends/su);
+  expect(off.out).not.toContain("nothing uses it");
   expect((await ownParts())?.key).toBe("own_parts.in_order");
   expect((await task()).told).not.toContain(RULE);
   expect((await shop.cli(["plugin", "on", RULE])).exit).toBe(0);
