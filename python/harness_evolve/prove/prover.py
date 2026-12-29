@@ -67,7 +67,7 @@ from harness_evolve.propose.runs import (
 from harness_evolve.prove.ability import are_named_in, drafts_of, fixed_by, with_cases
 from harness_evolve.prove.arm import FILE as ARMS_FILE
 from harness_evolve.prove.arm import PLACES, Places, Tried, below
-from harness_evolve.prove.critic import Critic
+from harness_evolve.prove.critic import Critic, why_unread
 from harness_evolve.prove.tasks import Tasks
 from harness_evolve.prove.told import REGISTERED, Told
 from harness_evolve.suites import protected_in, tasks_in
@@ -301,8 +301,7 @@ class Prover:
         candidate = one["candidate"]
         name, artifact_id = candidate["candidate_id"], candidate["artifact_id"]
         base = candidate["baseline_sha256"]
-        new_manifest = self._manifest(artifact_id, candidate["candidate_sha256"])
-        new_files = version_files(self._home, new_manifest)
+        old_files, new_files = self._versions(candidate)
         own = _examples_in(one, new_files) or _put_right_in(self._home, one, new_files)
         benefit = good_for(self._home, candidate["cluster_id"], one["economics"], bool(own))
         attempts, caps = self._attempts(benefit), works["contract"]["caps"]
@@ -311,12 +310,7 @@ class Prover:
         folder = folder_for(self._home, name) or trials / f"{OPEN}{name}"
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         new = below(artifact_id, new_files)
-        old = below(
-            artifact_id,
-            built_in(artifact_id, new_manifest["kind"]).files
-            if base is None
-            else version_files(self._home, self._manifest(artifact_id, base)),
-        )
+        old = below(artifact_id, old_files)
         places = Places.of(folder)
         places.open(old, new)
         self._tried.prepare(folder, places, old, new)
@@ -345,6 +339,18 @@ class Prover:
         self._told.register(folder, trial, one["contract"]["change"], margin)
         ground = self._ground(folder, places, candidate, trial.benefit, asks, own)
         return _Work(name, trial, ground, load_arms(folder / ARMS_FILE), places, old, new)
+
+    def _versions(self, candidate: Json) -> tuple[Mapping[str, bytes], Mapping[str, bytes]]:
+        """The files of the version in use and of the new one. A part that the store does not have
+        yet can be a part of the program."""
+        artifact_id, base = candidate["artifact_id"], candidate["baseline_sha256"]
+        manifest = self._manifest(artifact_id, candidate["candidate_sha256"])
+        old = (
+            built_in(artifact_id, manifest["kind"]).files
+            if base is None
+            else version_files(self._home, self._manifest(artifact_id, base))
+        )
+        return old, version_files(self._home, manifest)
 
     def _manifest(self, artifact_id: str, sha256: str) -> Json:
         wish: Json = {"artifact_id": artifact_id, "sha256": sha256}
@@ -392,7 +398,7 @@ class Prover:
         asks, works = self._money(candidate_id)
         if why := self._stops(one["candidate"], asks):
             raise EvolveFailure("ERR_RUN_STOPPED", why)
-        if why := self._fails_the_kit(one["candidate"]):
+        if why := self._is_unread(one["candidate"]) or self._fails_the_kit(one["candidate"]):
             self._give_up(candidate_id, why)
             return
         work = self._declared(one, asks, works)
@@ -413,6 +419,16 @@ class Prover:
             said = self._ask_gate(work)
         if said["decision"]["decision"] == "defer" and not waits_for_somebody(said):
             self._ask_gate(work, is_last=True)
+
+    def _is_unread(self, candidate: Json) -> str | None:
+        """A change that no critic can be asked about gets no yes, whatever its trial would show. A
+        person hears that before anything else is done, and not after hours of attempts."""
+
+        def hide(text: str) -> str:
+            return str(self._system.call("trust.redact", {"text": text})["text"])
+
+        old, new = self._versions(candidate)
+        return why_unread(candidate, old, new, self._policy, hide)
 
     def _fails_the_kit(self, candidate: Json) -> str | None:
         """A part with a program has to pass the kit for plugins, which costs no model anything, so

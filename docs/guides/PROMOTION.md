@@ -202,8 +202,12 @@ at the private tasks is still there. It waits until the time of its trial is ove
   again. It goes on where it was, and no attempt is made twice;
 - say no to the change with `sisyphus evolve reject`. Its trial ends, and what it has not used of its budget goes back.
 
-You cannot say yes in the place of the critic. So a change that is longer than its question may be (60,000 letters with everything around
-it), or that has a file which is no text, waits until its time is over. Then it has had its trial. The limit is set in [`policy/promotion.json`](../../policy/promotion.json) (`critic.most_letters`).
+You cannot say yes in the place of the critic. So nobody could ever say yes to a change that is longer than its question may be (60,000
+letters with everything around it), or that has a file which is no text. `prove` finds that before it checks or tries anything: the change
+is rejected, the reason says why, and its budget goes back. A smaller change can go this way. The limit is set in
+[`policy/promotion.json`](../../policy/promotion.json) (`critic.most_letters`), and the gate itself counts the letters. The numbers of the
+trial come into the question later, so a change that is just below the limit can still be too long at its end. Then it waits until its
+time is over.
 
 ## Who has the last word after an accept
 
