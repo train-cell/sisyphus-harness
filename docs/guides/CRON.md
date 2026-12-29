@@ -91,6 +91,7 @@ your language.
 
 `cron command WHEN -- COMMAND` makes a job that runs one command at its times and asks no model. It costs nothing, and its end stands in the history:
 
+<!-- check: reason JOB is yours, and the lasting program has to be there at that time -->
 ```console
 $ sisyphus cron command "every day at 7" -- "git log --oneline --since=yesterday | head -20"
 $ sisyphus cron history JOB
