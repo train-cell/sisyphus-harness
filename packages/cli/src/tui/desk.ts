@@ -900,8 +900,7 @@ export class Desk {
     const [session_id, folder] = [this.#sessionId, this.choices.last?.contract.project.root];
     if (session_id === null || folder === undefined || this.#task !== null) return;
     const { appHome } = this.kernel;
-    // A command of the person can have written there as well, so what git ignores counts.
-    const around = { appHome, env: this.#io.env, mayHaveWritten: true };
+    const around = { appHome, env: this.#io.env };
     await this.safely(async () => {
       await leaveCopyOf(await this.kernel.system(), { session_id, folder }, around);
     });

@@ -11,6 +11,8 @@ export interface ProjectSetup {
   readonly skills: readonly FoundSkill[];
   readonly commands: readonly FoundCommand[];
   readonly servers: readonly FoundServer[];
+  /** The names of servers that stand there and were left out, because something in their entry is wrong. Only of the file of the person. */
+  readonly unread?: readonly string[];
   /** What was left out or changed, and why. For the person. */
   readonly notes: readonly Note[];
 }

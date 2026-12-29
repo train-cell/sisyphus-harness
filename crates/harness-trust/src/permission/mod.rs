@@ -13,9 +13,10 @@ mod target;
 
 pub use engine::Engine;
 pub use saved::Saved;
+pub use target::host_and_port;
 
 use crate::error::{Code, Result, TrustError};
-use crate::rules::Verdict;
+use crate::rules::{ServerCall, Verdict};
 use harness_protocol::contracts_generated::organ_generated::{PermissionGrant, PermissionName};
 use harness_protocol::contracts_generated::run_generated::{RunMode, TaskContract, ToolClass};
 use saved::Touched;
@@ -217,6 +218,13 @@ pub struct Request {
     /// `mcp` can have the name of its server here: then its program gets keys, and the kernel asks and starts it itself.
     #[serde(default)]
     pub target: Option<String>,
+    /// For a call of a tool of a server. What stands beside it is how the server is started or reached, and a request for that has no call.
+    #[serde(default)]
+    pub tool: Option<ServerCall>,
+    /// Whether the file of the owner names this server, in this way. Only the kernel can say it, and no request does. A server of a project can
+    /// have the same name, and no rule allows its calls.
+    #[serde(skip)]
+    pub is_of_owner: bool,
 }
 
 impl Request {
@@ -242,7 +250,14 @@ impl Request {
         let fits = is_file != request.paths.is_empty()
             && (is_command || has_place) == request.command.is_some()
             && (is_command || has_place || request.folder.is_none())
-            && !(request.target.is_some() && (is_file || is_command && !is_of_server));
+            && !(request.target.is_some() && (is_file || is_command && !is_of_server))
+            && request.tool.as_ref().is_none_or(|call| {
+                let is_named = |target: &String| !is_command || *target == call.server;
+                let is_reached = request.permission == PermissionName::NetworkConnect;
+                is_of_server
+                    && (is_command || is_reached)
+                    && request.target.as_ref().is_none_or(is_named)
+            });
         if fits { Ok(request) } else { Err(unknown()) }
     }
 }

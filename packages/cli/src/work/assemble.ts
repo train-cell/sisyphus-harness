@@ -27,7 +27,7 @@ import {
   runWithHooks,
   toolHooks,
 } from "@harness/hooks";
-import { instructionText, type ProjectSetup, Source } from "@harness/importers";
+import { instructionText, type ProjectSetup, Source, serversTogether } from "@harness/importers";
 import { McpServers } from "@harness/mcp";
 import { REVIEW_FLAG } from "@harness/orchestrator";
 import { type JsonValue, KernelClient } from "@harness/protocol";
@@ -254,8 +254,6 @@ interface RunHelpers extends HelperDesk, Beside {
 export interface WorkResult extends RunResult {
   /** Questions that nobody has answered, so the result may be another one than with a person. */
   readonly unanswered: number;
-  /** Something has run that can change files, also when none is another one now. */
-  readonly mayHaveWritten: boolean;
   /** Why a hook has refused the goal, or null. */
   readonly refused: string | null;
 }
@@ -819,8 +817,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
           },
         });
   const flagsFired = Object.fromEntries(Object.entries(fired()).filter(([, times]) => times > 0));
-  const { mayHaveWritten } = changed;
-  return { ...result, flagsFired, unanswered: person.unanswered, mayHaveWritten };
+  return { ...result, flagsFired, unanswered: person.unanswered };
 }
 
 /** The question about a wait goes to the person who sits here, and to no reviewer: it is their time. */
@@ -927,11 +924,7 @@ async function startServers(
   opened: Opened,
 ): Promise<McpServers | null> {
   if (!contract.tool_classes.includes("mcp")) return null;
-  const names = new Set(own.servers.map(({ settings }) => settings.name));
-  const found = [
-    ...own.servers,
-    ...setup.servers.filter(({ settings }) => !names.has(settings.name)),
-  ];
+  const found = serversTogether(own, setup);
   // What the model gives to a tool goes to its server. A program on this computer starts with the yes of the person.
   const isAway = ({ settings }: (typeof found)[number]) =>
     staysHome === true && settings.kind === "http" && !isLoopback(new URL(settings.url));

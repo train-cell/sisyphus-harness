@@ -2,7 +2,7 @@
  * The MCP servers with an address at which the person has signed in (plan M8.2, H12), or for which they have named a stored key (D217), and
  * the programs that get one (D218). Their messages go through the kernel, which has the token and the key: this process never sees them.
  */
-import { readOwn, readProject } from "@harness/importers";
+import { readOwn, readProject, serversTogether } from "@harness/importers";
 import {
   type Fetch,
   type HeldPrograms,
@@ -18,8 +18,7 @@ import { codeOf } from "../cause.ts";
 /** Those with an address, as a run of this project has them: a server of the person hides the project's with the same name. */
 export async function httpServers(root: string, appHome: string): Promise<readonly HttpSettings[]> {
   const [project, own] = [await readProject(root), await readOwn(appHome)];
-  const mine = new Set(own.servers.map(({ settings }) => settings.name));
-  return [...own.servers, ...project.servers.filter(({ settings }) => !mine.has(settings.name))]
+  return serversTogether(own, project)
     .map(({ settings }) => settings)
     .filter((settings) => settings.kind === "http");
 }
