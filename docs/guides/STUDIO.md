@@ -142,8 +142,8 @@ What it cannot do yet:
 
 - **A question of a hook alone, about an address or about a tool of a server** is not kept by the kernel. Only the terminal in which the run was started can answer it, and for a
   run that has none the answer is no.
-- What the program itself cannot do yet answers `ERR_UNAVAILABLE` with status 501. The list is `packages/bff/src/table.ts`, and
-  [API.md](API.md) shows it with the reasons.
+- A route whose part of the program is not there answers `ERR_UNAVAILABLE` with status 501 and says what is missing
+  ([source](../../packages/bff/src/table.ts)). With the whole program there is none.
 
 ## A phone
 
