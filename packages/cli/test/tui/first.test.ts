@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { answersOf, vitalsOf } from "../../src/tui/first.ts";
+import { answersOf, hasPriceIn, vitalsOf } from "../../src/tui/first.ts";
 import { DEFAULTS, preferencesOf, readTerminalSettings } from "../../src/tui/settings.ts";
 import { receipt } from "./support/events.ts";
 import { facts, quiet } from "./support/facts.ts";
@@ -103,6 +103,25 @@ describe("the four answers", () => {
     const may = text(answersOf(facts({ model: far }), NOW), "may");
     expect(may).toContain("cloud/x, NOT only on this computer");
     expect(may).toContain("$1");
+  });
+
+  it("name the limit of money for a model of this computer with a price, because its server may ask somebody who takes money", () => {
+    const local = { name: "local/qwen", isLocal: true };
+    const price = { inputPerMtok: 1, outputPerMtok: 2 };
+    const place = { ...local, model: local.name } as never;
+    for (const [given, isCounted] of [
+      [null, false],
+      [price, true],
+    ] as const) {
+      const now = facts({ model: { ...local, info: { contextWindow: 1, price: given } } });
+      expect(text(answersOf(now, NOW), "may").includes("$1")).toBe(isCounted);
+      expect(hasPriceIn({ facts: now, place })).toBe(isCounted);
+    }
+    // The task on the screen can have another model than the next one gets. Nobody knows a price for it.
+    const other = facts({
+      model: { ...local, name: "local/b", info: { contextWindow: 1, price } },
+    });
+    expect(hasPriceIn({ facts: other, place })).toBe(false);
   });
 
   it("say that nobody has asked the kernel yet, not that nothing waits", () => {

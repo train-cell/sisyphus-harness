@@ -36,7 +36,7 @@ describe("the first line", () => {
 describe("the budget line", () => {
   const caps = { max_tokens: 1_000_000, max_turns: 60, max_wall_ms: 2_700_000, max_cost_usd: 1 };
   const spent = { turns: 3, tokens: 12_345, cost: 0.02, isCostKnown: true, isCounted: true };
-  const given = { spent, caps, elapsedMs: 125_000, isLocal: false, context: null };
+  const given = { spent, caps, elapsedMs: 125_000, hasPrice: true, context: null };
 
   it("has what is used and what is left of each limit", () => {
     const line = budgetLine(given, at(120));
@@ -54,15 +54,15 @@ describe("the budget line", () => {
   });
 
   it("does not write a small cost as zero", () => {
-    const small = { ...given, spent: { ...spent, cost: 0.0042 }, isLocal: false };
+    const small = { ...given, spent: { ...spent, cost: 0.0042 } };
     expect(budgetLine(small, at(120))).toContain("$0.0042, $0.9958 left");
   });
 
   it("never calls an unknown cost zero, and a local model has no price", () => {
     const unknown = { ...given, spent: { ...spent, isCostKnown: false } };
     expect(budgetLine(unknown, at(120))).toContain("cost unknown");
-    expect(budgetLine({ ...given, isLocal: true }, at(120))).toContain("no price");
-    expect(budgetLine({ ...given, isLocal: true }, at(120))).not.toContain("$");
+    expect(budgetLine({ ...given, hasPrice: false }, at(120))).toContain("no price");
+    expect(budgetLine({ ...given, hasPrice: false }, at(120))).not.toContain("$");
   });
 
   it("says how full the context is, when it is known", () => {

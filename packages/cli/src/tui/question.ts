@@ -29,6 +29,15 @@ export interface Shown {
 }
 
 /** What a person says to a question. `always`: they want to see what a yes to all commands like this would be. */
+/** What stands only there for whoever looks closer: the record, behind the rows that always stand there. */
+export const recordIn = (rows: Shown["rows"], now: number): Row[] =>
+  rows(now, true).slice(rows(now, false).length);
+
+/** One more row in front of the record, for example what the third answer would allow. */
+export const withRow =
+  (rows: Shown["rows"], row: Row): Shown["rows"] =>
+  (now, isClose) => [...rows(now, false), row, ...(isClose ? recordIn(rows, now) : [])];
+
 export type Said = boolean | "always" | null;
 
 export interface QuestionContext {

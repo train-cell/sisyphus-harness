@@ -888,6 +888,7 @@ function setupOf(
     model_quantization: model.facts.quantization,
     profile: { id: profile.id, source: profile.source, status: profile.status },
     is_local: model.isLocal,
+    has_price: model.info.price !== null,
     context_window: model.info.contextWindow,
     ...(thinks === undefined ? {} : { effort: thinks }),
     ...(reviewer === undefined ? {} : { reviewer }),
