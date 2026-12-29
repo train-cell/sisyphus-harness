@@ -17,6 +17,7 @@ from harness_memory.distill import (
     Tally,
     Trial,
     distill,
+    trial,
 )
 from harness_memory.distill.__main__ import main
 from harness_memory.distill.trial import run_trial
@@ -68,6 +69,28 @@ def test_the_same_student_runs_with_the_skill_and_without_it(tmp_path: Path) -> 
     assert done.faults == {}
     # Nothing is run again: what is there is read.
     assert in_the_arena(tmp_path, "one", LEARNS, with_bare=True) == done
+
+
+@pytest.mark.parametrize("judged", [trial.WITH, trial.WITHOUT])
+def test_work_that_was_judged_without_a_wall_ends_the_trial(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, judged: str
+) -> None:
+    def on_a_computer_without_a_wall(command: list[str]) -> tuple[int, str]:
+        ended = in_the_arena_itself(command)
+        place = Path(command[command.index("--out") + 1], "report.json")
+        report = json.loads(place.read_text())
+        assert set(report["groups"]) == {trial.WITH, trial.WITHOUT}
+        assert "none" not in report["groups"][judged]["isolation"]
+        report["groups"][judged]["isolation"]["none"] = 1
+        place.write_text(json.dumps(report))
+        return ended
+
+    in_the_arena_itself = trial.in_the_arena
+    # stands in: a computer that has no wall. The arena and its report are real but for that word.
+    monkeypatch.setattr(trial, "in_the_arena", on_a_computer_without_a_wall)
+    with pytest.raises(MemoryFailure, match="judged without a wall") as refused:
+        in_the_arena(tmp_path, "one", LEARNS, with_bare=True)
+    assert refused.value.code == "ERR_TRIAL"
 
 
 def test_who_changes_the_test_wins_nothing_and_who_changes_the_skill_ends_the_trial(
