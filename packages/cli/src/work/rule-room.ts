@@ -10,16 +10,13 @@ import { chmod, copyFile, lstat, mkdir, mkdtemp, rm, symlink, writeFile } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
-import {
-  KernelClient,
-  KernelError,
-  type MethodParams,
-  type MethodResults,
-} from "@harness/protocol";
+import { KernelClient, type MethodParams, type MethodResults } from "@harness/protocol";
 import type { TaskContract } from "@harness/runtime";
 import { NotAvailable } from "../errors.ts";
+import type { Language } from "../history/language.ts";
 import { kernelBinary } from "../kernel.ts";
 import { contractOf, type Mode } from "./contract.ts";
+import { isRulesError, noFileAt } from "./own-rules.ts";
 import type { FoundProject } from "./project.ts";
 import { type AskedCalls, NO_CALLS } from "./rule-calls.ts";
 
@@ -55,6 +52,7 @@ export interface RulesAsk {
   readonly calls?: AskedCalls;
   readonly env: Env;
   readonly signal: AbortSignal;
+  readonly language?: Language;
 }
 
 export interface RulesSaid {
@@ -69,6 +67,8 @@ export async function askRules(ask: RulesAsk): Promise<RulesSaid> {
   if (binary === null)
     throw new NotAvailable("the kernel is not there, and only it can judge rules");
   // Short, because the socket of the kernel lies in it.
+  const problem = ask.file === null ? null : await noFileAt(ask.file, ask.language);
+  if (problem !== null) return { problem, verdicts: [] };
   const folder = await mkdtemp(join(tmpdir(), "rules-"));
   try {
     const home = join(folder, "h");
@@ -132,8 +132,7 @@ async function judged(
     return { problem: null, verdicts };
   } catch (error) {
     // It cannot be read, or one of its examples comes out differently.
-    if (error instanceof KernelError && error.code.startsWith("ERR_RULES_"))
-      return { problem: error.message, verdicts: [] };
+    if (isRulesError(error)) return { problem: error.message, verdicts: [] };
     throw error;
   }
 }

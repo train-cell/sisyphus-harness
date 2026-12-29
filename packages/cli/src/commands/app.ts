@@ -136,17 +136,21 @@ async function programOf(appHome: string): Promise<string | undefined> {
 }
 
 /** Null when the system has opened it. Else why not. */
-function opened(
+export function opened(
   program: string,
   env: Invocation["io"]["env"],
   words: readonly string[],
+  patienceMs = PATIENCE_MS,
 ): Promise<string | null> {
   const mine = Object.fromEntries(
     HANDED_ON.flatMap((name) => (env[name] ? [[name, env[name]]] : [])),
   );
   return new Promise((done) => {
-    execFile(program, words, { env: mine, timeout: PATIENCE_MS }, (error, _out, said) => {
+    execFile(program, words, { env: mine, timeout: patienceMs }, (error, _out, said) => {
       if (error === null) return done(null);
+      // Only this program ends it, and only when the time is over.
+      if (error.killed === true)
+        return done(`it gave no answer in ${patienceMs / 1_000} seconds, and it may still open`);
       const last = stripVTControlCharacters(said).trim().split("\n").at(-1) ?? "";
       done(oneLine(last, 200) || oneLine(stripVTControlCharacters(error.message), 200));
     });

@@ -6,8 +6,9 @@
 import { BRAND } from "@harness/protocol";
 import { textOf, textsOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
-import { UsageError } from "../errors.ts";
+import { KEY_IS_KNOWN, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
+import { ASKED_FOR } from "./key.ts";
 
 const run = BRAND.command;
 
@@ -45,6 +46,7 @@ export const serversRemove: Command = {
   name: "servers remove",
   places: ["NAME"],
   options: {},
+  aboutKeys: ASKED_FOR,
   summary: "take one of your own MCP servers out of your file",
   help: `NAME is the name of the server. The others stay as they are.`,
   run: remove,
@@ -135,7 +137,7 @@ export async function mustBeNames(
     // The two can have been changed over, so the variable is looked at before it is repeated.
     const place = variable === "" || MAY_BE_A_KEY.test(variable) ? "--key" : `--key ${variable}=`;
     throw new UsageError(
-      `no key is stored under the name after ${place}, and it looks like a key itself, so it is neither kept nor repeated here. --key takes the NAME of a stored key: ${run} key set NAME`,
+      `no key is stored under the name after ${place}, and it looks like a key itself, so it is neither kept nor repeated here. --key takes the NAME of a stored key: ${run} key set NAME. ${KEY_IS_KNOWN}`,
     );
   }
 }

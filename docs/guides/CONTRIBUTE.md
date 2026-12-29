@@ -130,7 +130,7 @@ sisyphus demo --offline
 ## The papers of the build
 
 Some pages are notes of how this program was built, and no guide needs them: [HANDOFF](../HANDOFF.md) with the state and what comes next, the folder
-[docs/trace](../trace) with the proof of each demand of the plan, and the last report `docs/MORNING-REPORT.md`, which nobody has written yet. When they leave the
+[docs/trace](../trace) with the proof of each demand of the plan, and the report for the owner, `docs/MORNING-REPORT.md`, in Greek. When they leave the
 repository one day, only the links in `README.md`, `README.el.md`, `ARCHITECTURE.md` and this page break.
 
 ## Who needs what

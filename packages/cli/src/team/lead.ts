@@ -24,6 +24,7 @@ import { reviewedBy } from "../review/desk.ts";
 import { goalFor } from "../review/goal.ts";
 import { usesBelow } from "../runs.ts";
 import { readAim } from "../work/aim.ts";
+import { digestsOf } from "../work/anew.ts";
 import { RunApprover } from "../work/approver.ts";
 import { Opened, type WorkOptions, type WorkResult, withoutServers } from "../work/assemble.ts";
 import type { Job } from "../work/begin.ts";
@@ -31,7 +32,9 @@ import { fillerFor, readyIn } from "../work/bring.ts";
 import { changedIn } from "../work/changed.ts";
 import { CommandChecks } from "../work/checks.ts";
 import { flagsFor } from "../work/flags.ts";
+import { tellOfHome } from "../work/home-notes.ts";
 import { OwnChange, undoneBy } from "../work/own-change.ts";
+import { rulesMustCount } from "../work/own-rules.ts";
 import type { KnownModel } from "../work/provider.ts";
 import { type Setup, setupOfRun } from "../work/story.ts";
 import { Triage } from "../work/triage.ts";
@@ -77,6 +80,11 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   const { contract } = run;
   const close = (thing: { close(): unknown }) => thing.close();
   const system = opened.add(await KernelClient.connect({ appHome, as: "system" }), close);
+  // Before anybody gets a copy and a run for a part.
+  const { language } = asking.look;
+  await rulesMustCount(system, { appHome, run_id: run.run_id, language });
+  const hasOwnParts = parts !== undefined || allOff === true;
+  await tellOfHome(system, { appHome, hasOwnParts, language, note });
   const shelf = await shelfFor({
     ...{ system, appHome, folder: parts, allOff, runId: run.run_id, note },
   });
@@ -230,7 +238,8 @@ function setupOf(
     ...(effort === undefined ? {} : { effort }),
     ...(setOnce === undefined ? {} : { set_once: setOnce }),
     ...{ instructions: setup.instructions.map(({ path }) => path) },
-    ...{ own_instructions: own.instructions.length, skills: [], tools: [], on_the_shelf: [] },
+    ...{ own_instructions: own.instructions.length, instructions_sha256: digestsOf(own, setup) },
+    ...{ skills: [], tools: [], on_the_shelf: [] },
     ...(allOff === undefined ? {} : { all_off: allOff }),
     ...(staysHome === undefined ? {} : { stays_home: staysHome }),
     ...withoutServers(servers),

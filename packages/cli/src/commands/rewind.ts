@@ -28,7 +28,16 @@ import type { Command, Invocation } from "../command.ts";
 import { PersonNeeded, Refused, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { hasPerson } from "../io.ts";
-import { findRun, firstOf, hasEnded, isNoTask, isRewind, rewindGoal, shortId } from "../runs.ts";
+import {
+  findRun,
+  firstOf,
+  hasEnded,
+  isNoTask,
+  isRewind,
+  meantBy,
+  rewindGoal,
+  shortId,
+} from "../runs.ts";
 import { count, type Look, wrapped } from "../show/look.ts";
 import { everySign } from "../show/signs.ts";
 import { newRunId } from "../work/begin.ts";
@@ -292,9 +301,9 @@ async function whereOf(owner: Owner, system: KernelClient, typed: string): Promi
 async function sessionOf(system: KernelClient, typed: string): Promise<string> {
   if (!typed.startsWith(SESSION)) return typed;
   const { sessions } = await system.call("ledger.session_list", { limit: SESSION_RUNS });
-  const like = sessions.filter(({ session_id }) => session_id.startsWith(typed));
+  const like = meantBy(sessions, typed);
   const [only, second] = like;
-  if (only === undefined || like.some(({ session_id }) => session_id === typed)) return typed;
+  if (only === undefined) return typed;
   if (second !== undefined)
     throw new UsageError(`"${typed}" is the beginning of ${like.length} sessions. Type more of it`);
   return only.session_id;

@@ -148,7 +148,8 @@ describe("plugin get", () => {
         `https://u:p${AT}a.example/x`,
       ]) {
         const wrong = await shop.cli(["plugin", "get", typed], yes);
-        expect([wrong.exit, wrong.out]).toEqual([2, expect.stringContaining("no address")]);
+        expect([wrong.exit, wrong.err]).toEqual([2, expect.stringContaining("no address")]);
+        expect(wrong.out).toBe("");
       }
       const at = await get(["--at", "--upload-pack=x"], yes);
       expect(at.exit).toBe(2);
@@ -193,7 +194,7 @@ describe("plugin get", () => {
       expect(looked.exit, looked.err).toBe(0);
       place.asked.length = 0;
       const again = await get(["--to", to]);
-      expect([again.exit, again.out]).toEqual([2, expect.stringContaining("is there already")]);
+      expect([again.exit, again.err]).toEqual([2, expect.stringContaining("is there already")]);
       const inside = await get(["--to", join(shop.at.home, "mine")]);
       expect(inside.exit).toBe(2);
       expect(place.asked).toEqual([]);
@@ -228,7 +229,7 @@ describe("plugin get", () => {
       place.holds(pack("has-a-link"));
       place.link("/etc/hosts", "more.txt");
       const refused = await get(["--license", "MIT"]);
-      expect([refused.exit, refused.out]).toEqual([2, expect.stringContaining("ERR_LINK")]);
+      expect([refused.exit, refused.err]).toEqual([2, expect.stringContaining("ERR_LINK")]);
       expect(await isInStore(shop, "has-a-link")).toBe(false);
     },
     LONG,
@@ -337,8 +338,8 @@ describe("plugin updates and plugin update", () => {
       const no = await update();
       expect(no.exit, no.err).toBe(2);
       expect(no.screen).not.toContain(ADD);
-      expect(inOne(no.out)).toContain("this one has others: tools.json");
-      expect(no.out).toContain(`plugin off ${ID}`);
+      expect(inOne(no.err)).toContain("this one has others: tools.json");
+      expect(no.err).toContain(`plugin off ${ID}`);
       expect(await changesOf(shop, ID)).toHaveLength(1);
       const screen = inOne(no.screen);
       expect(screen).toContain("What is different from 1.0.0, which is in use:");
@@ -408,7 +409,7 @@ describe("plugin updates and plugin update", () => {
       // One change of a part at a time.
       place.holds(hub({ [ID]: pack(ID, versioned("3.1.0")) }));
       const second = await update();
-      expect([second.exit, second.out]).toEqual([2, expect.stringContaining("is open")]);
+      expect([second.exit, second.err]).toEqual([2, expect.stringContaining("is open")]);
     },
     LONG,
   );
@@ -424,12 +425,12 @@ describe("plugin updates and plugin update", () => {
       expect(added.exit, added.err).toBe(0);
       await inUse("from-here");
       const said = await shop.cli(["plugin", "update", "from-here"]);
-      expect([said.exit, said.out]).toEqual([
+      expect([said.exit, said.err]).toEqual([
         2,
         expect.stringContaining("did not come from an address"),
       ]);
       const none = await shop.cli(["plugin", "update", "nobody"]);
-      expect([none.exit, none.out]).toEqual([2, expect.stringContaining("No plugin nobody")]);
+      expect([none.exit, none.err]).toEqual([2, expect.stringContaining("No plugin nobody")]);
       expect((await updates()).plugins.map(({ id }) => id)).toEqual([ID]);
     },
     LONG,

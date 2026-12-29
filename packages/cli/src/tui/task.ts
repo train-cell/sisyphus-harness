@@ -393,7 +393,7 @@ export class Task {
     return {
       runId: contract.run_id,
       ...shownFiles(files, this.#options.view),
-      rows: () => rowsOfAsk(question, contract.editable_scope),
+      rows: () => rowsOfAsk(question, contract.editable_scope, this.#options.view.language),
     };
   }
 
@@ -548,7 +548,7 @@ const ofKernel = (
   change: null,
   text: null,
   rows: (now, isClose) => {
-    const context = { reason, scope: contract.editable_scope, now, isClose };
+    const context = { reason, scope: contract.editable_scope, now, isClose, language };
     const [what, ...rest] = rowsOf(kept, context);
     if (what === undefined || alike.length === 0) return rowsOf(kept, context);
     const others = alike.map((one) => ({ name: what.name, text: everySign(doneBy(one)) }));

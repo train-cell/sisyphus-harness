@@ -223,8 +223,8 @@ gate has accepted and that asks for no new right. A new part with rights, or mor
 tools), and everything of Ring 1 wait for you here. Such a phone may say no to every change that waits for you, and take back one of Ring 2.
 The page of the Studio shows a phone no line of a change, so there it can only say no ([STUDIO.md](STUDIO.md)).
 
-The kernel makes the checks of a part with a program itself (`promotion.check_part`, see `PLUGINS.md`). Host code (Ring 1) has no such
-checks yet, so a change of it stays undecided until that is built.
+The kernel makes the checks of a part with a program itself (`promotion.check_part`, see `PLUGINS.md`). A change of the program's own
+code (Ring 1) has a judge of its own, `harness_eval.core`, which the kernel starts in the same way ([CORE-CHANGES.md](CORE-CHANGES.md)).
 
 A lesson that you have taught with a correction is not compared, as long as it is a line for the model in its own project. It has one
 example, and one example proves nothing. You read its lines and decide. When a lesson becomes a part of a skill it goes the whole way of

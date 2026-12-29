@@ -128,6 +128,8 @@ NOBODYS_FAULT: Final = frozenset(
         *("provider_unreachable", "provider_stopped", "provider_quota", "provider_refused"),
         *("model_unknown", "cost_unknown", "cost_limit", "budget_limit", "deadline"),
         *("above_ended", "closed_by_reconcile"),
+        # The person has written a file of rules that the kernel does not take.
+        "rules_invalid",
         *("external_cut", "external_ended", "external_no_work", "external_not_found"),
         *("external_sign_in", "external_changed_checks"),
     }

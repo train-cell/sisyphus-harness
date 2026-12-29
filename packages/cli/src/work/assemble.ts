@@ -62,6 +62,7 @@ import {
   type TaskContract,
   type ToolHost,
   type Values,
+  withoutKeys,
   withSnapshots,
 } from "@harness/runtime";
 import {
@@ -98,6 +99,7 @@ import { turnTold } from "../team/home-line.ts";
 import { Rooms } from "../team/room-for.ts";
 import { type Added, addedBy, skillLine } from "./adds.ts";
 import { type Aim, aimWords, readAim } from "./aim.ts";
+import { digestsOf } from "./anew.ts";
 import { type AnswerSchema, formOf, schemaWords } from "./answer-schema.ts";
 import { mayAllow, RunApprover, type RunApproverOptions } from "./approver.ts";
 import { askerOf } from "./asker.ts";
@@ -106,6 +108,7 @@ import {
   ATTACHED_SHARE,
   attachedSteering,
   hasAttached,
+  lettersMustBeRead,
   namesAnything,
   withSteering,
 } from "./attach.ts";
@@ -121,6 +124,7 @@ import { EVERY_MODEL, flagsFor, isOn, WHATSAPP } from "./flags.ts";
 import type { FolderWord } from "./folder-gate.ts";
 import { FolderRules } from "./folder-rules.ts";
 import { formattersIn } from "./formatters.ts";
+import { tellOfHome } from "./home-notes.ts";
 import { RunHosts } from "./hosts.ts";
 import { inputCheck } from "./input-check.ts";
 import { scheduleDesk } from "./job-wish.ts";
@@ -128,6 +132,7 @@ import type { LimitWaits } from "./limit-wait.ts";
 import { withLook } from "./look.ts";
 import { isCall } from "./named.ts";
 import { OwnChange, undoneBy } from "./own-change.ts";
+import { rulesMustCount } from "./own-rules.ts";
 import { OwnTools } from "./own-tools.ts";
 import { readPasted, sweepPasted } from "./pasted.ts";
 import type { PersonaFile } from "./persona.ts";
@@ -311,6 +316,12 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const provider = options.around?.(plain) ?? plain;
   const close = (thing: { close(): unknown }) => thing.close();
   const system = opened.add(await KernelClient.connect({ appHome, as: "system" }), close);
+  const { language } = options.asking.look;
+  await rulesMustCount(system, { appHome, run_id: run.run_id, language });
+  const hasOwnParts = options.parts !== undefined || options.allOff === true;
+  // Once for a task: whoever leads the agents of a shared one has said it.
+  if (run.parent_run_id === undefined)
+    await tellOfHome(system, { appHome, hasOwnParts, language, note });
   const counter = new KernelCounter(system, model.info.id);
   // Read once, when the run starts: every request of the run carries the same persona, and a change counts from the next run.
   const { persona, style = null } = options;
@@ -555,6 +566,12 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     options.attachments !== false &&
     (brought.length > 0 || namesAnything(words, servers ?? undefined)) &&
     (isNew || !(await hasAttached(system, run)));
+  if (isAsked && isNew)
+    await lettersMustBeRead(words, {
+      root,
+      signal,
+      shows: (values, stop) => tools.shows(values, stop),
+    });
   const isWanted =
     isNew &&
     options.seesOnlyItsGoal !== true &&
@@ -740,6 +757,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
                 mayShow: (path) => tools.mayShow(path, signal),
                 mayRead,
                 count: (text) => sizeOf(counter, text),
+                asShown: (text) => withoutKeys(store, text),
                 mostTokens: Math.floor(model.info.contextWindow * ATTACHED_SHARE),
                 mostBytes: settings.outputBytes,
                 ...(sees ? { pictureTokens } : {}),
@@ -894,6 +912,7 @@ function setupOf(
     ...(reviewer === undefined ? {} : { reviewer }),
     instructions: setup.instructions.map(({ path }) => path),
     own_instructions: own.instructions.length,
+    instructions_sha256: digestsOf(own, setup),
     skills: setup.skills.filter(({ isOnlyByName }) => !isOnlyByName).map(({ name }) => name),
     tools: tools.tools.map(({ name }) => name),
     on_the_shelf: tools.shelf.deferred().map(({ name }) => name),

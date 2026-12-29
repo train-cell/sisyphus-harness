@@ -2,7 +2,13 @@
  * The record of a run, as the loop needs it (plan H1, H4). The loop writes here before anybody sees a thing, and a worker
  * that takes the run over reads here what the one before it did. There are two versions: over the kernel, and in memory.
  */
-import type { ContractTypes, EffectIntent, EffectOutcome } from "@harness/protocol";
+import type {
+  ContractTypes,
+  EffectIntent,
+  EffectOutcome,
+  MethodParams,
+  MethodResults,
+} from "@harness/protocol";
 
 export type Run = ContractTypes["Run"];
 export type RunEvent = ContractTypes["RunEvent"];
@@ -133,6 +139,11 @@ export type Interruption =
   /** This worker no longer holds the run, or cannot reach the record. It may write nothing more. */
   | { readonly kind: "lost"; readonly error: Error };
 
+/** Texts for the kernel, which takes the keys that it keeps out of them. The pieces are one text, in the order in which it comes. */
+export type TextsWithKeys = MethodParams["trust.redact_many"];
+export type TextsWithoutKeys = MethodResults["trust.redact_many"];
+export type TextPiece = TextsWithKeys["pieces"][number];
+
 export interface RunStore {
   readonly runId: string;
   /** Aborted with an `Interruption` as its reason. */
@@ -141,6 +152,8 @@ export interface RunStore {
   append(event: NewEvent): Promise<WrittenEvent>;
   /** Text of the model while it comes in. */
   text(text: string): Promise<void>;
+  /** What may be kept and shown of these texts. Only whoever keeps the keys knows them. Nothing is written. */
+  withoutKeys(asked: TextsWithKeys): Promise<TextsWithoutKeys>;
   dispatch(effectId: string): Promise<void>;
   settle(effectId: string, outcome: EffectOutcome): Promise<void>;
   /** After somebody has looked at the world and knows what became of an unknown effect. */

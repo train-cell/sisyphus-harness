@@ -411,6 +411,12 @@ function Detail({
         ) : null}
         <dt>{words.scopeLabel}</dt>
         <dd>{scopes}</dd>
+        {question.network === undefined ? null : (
+          <>
+            <dt>{words.networkLabel}</dt>
+            <dd>{words.noNetwork[question.network]}</dd>
+          </>
+        )}
         <dt>{words.expiresLabel}</dt>
         <dd>
           <time dateTime={question.expires_at_utc}>

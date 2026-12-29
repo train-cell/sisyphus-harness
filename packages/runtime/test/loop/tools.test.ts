@@ -379,7 +379,13 @@ describe("a change", () => {
 
   it("puts the reason of a failure into the event when only a person can change it, and else only its code", async () => {
     const text = "Docker is not running.\n  Start Docker.";
-    for (const more of [{ tellsPerson: true } as const, {}]) {
+    const own = "Type it in your own terminal.";
+    for (const [more, why] of [
+      [{ tellsPerson: true }, "Docker is not running. Start Docker."],
+      // Of a long output only this is for the person.
+      [{ tellsPerson: own }, own],
+      [{}, undefined],
+    ] as const) {
       const { adapter } = await replay("openai", [asks(), done]);
       const end = async () => ({
         ok: false,
@@ -392,9 +398,7 @@ describe("a change", () => {
       const { events } = await run(adapter, stranger({ changes: true, prepare }));
       const [result] = payloads(events, "tool_result");
       expect(result?.code).toBe("ERR_X");
-      expect(result?.why).toBe(
-        "tellsPerson" in more ? "Docker is not running. Start Docker." : undefined,
-      );
+      expect(result?.why).toBe(why);
     }
   });
 

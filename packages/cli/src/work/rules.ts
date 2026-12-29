@@ -24,7 +24,7 @@ export async function ruleWatch(options: RuleWatchOptions): Promise<RuleWatch | 
   if (!flags.isOn("triggered_rules")) return null;
   const places = [
     { origin: "program", source: new Source(WITH_THE_PROGRAM), place: RULES },
-    { origin: "person", source: new Source(appHome), place: RULES },
+    { origin: "person", source: new Source(appHome, { mayBeMissing: true }), place: RULES },
     { origin: "project", source: new Source(root), place: PROJECT_RULES },
   ] as const;
   const groups = await Promise.all(

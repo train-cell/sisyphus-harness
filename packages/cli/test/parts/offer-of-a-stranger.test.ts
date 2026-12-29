@@ -78,7 +78,8 @@ describe("a plugin of somebody else that says that its person has asked for it",
       ]) {
         const added = await plugin(...words);
         expect(added.exit, added.out + added.err).toBe(2);
-        expect(added.out).toContain("ERR_ONLY_OURS");
+        expect(added.err).toContain("ERR_ONLY_OURS");
+        expect(added.out).toBe("");
         expect(added.screen).not.toContain(QUESTION);
       }
       expect(await isInStore(shop, id)).toBe(false);

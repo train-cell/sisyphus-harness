@@ -37,8 +37,8 @@ import { toldOf } from "../files/told.ts";
 import { type KernelAccess, wholeBlob } from "../kernel/access.ts";
 import { withoutRights } from "../run/pipeline.ts";
 import { KEY_REMOVED, withoutKeys } from "../run/private-key.ts";
-import { removedIn } from "../run/redact.ts";
-import { firstBytes } from "../text.ts";
+import { type AsShown, losesKeys, mayStandForKey, removedIn } from "../run/redact.ts";
+import { firstBytes, STARS } from "../text.ts";
 import type {
   Action,
   ActionRequest,
@@ -337,6 +337,7 @@ function fitting(lines: readonly string[], room: number): number {
 /** `documents`: whether `read` shows the text of documents. Its lines are not those of the file then, which for a notebook is text too. */
 export function editTool(
   format: EditFormat,
+  asShown: AsShown,
   watch?: EditWatch,
   documents = false,
   reads: ShownLines = new ShownLines(),
@@ -364,7 +365,7 @@ export function editTool(
       const file = await readTextFile(place);
       if (file === null) throw missing(place);
       const { text, near, remarks = [] } = await format.apply(file, values, signal);
-      keepsCredentials(file, text);
+      await keepsCredentials(file, text, asShown);
       const version = versionOf(file, text);
       if (version.after === file.sha256) {
         const same = `${place.relative} has this content already. Nothing was written.`;
@@ -375,7 +376,8 @@ export function editTool(
       if (reads.whole(file.sha256)) reads.add(version.after, count, 1, count);
       else if (reads.partly(file.sha256)) reads.add(version.after, count, 1, 0);
       const gone = goneNote(file.text, text);
-      const notes = [...remarks, ...(gone === null ? [] : [gone])];
+      const lost = gone === null ? [] : [gone];
+      const notes = [...remarks, ...lost, ...starsNotes(file.text, text)];
       const answer = [
         `${place.relative} is changed. Around the change it is now:`,
         `digest ${shortDigest(version.after)}`,
@@ -388,7 +390,11 @@ export function editTool(
   };
 }
 
-export function writeTool(watch?: EditWatch, reads: ShownLines = new ShownLines()): Tool {
+export function writeTool(
+  asShown: AsShown,
+  watch?: EditWatch,
+  reads: ShownLines = new ShownLines(),
+): Tool {
   return {
     name: WRITE,
     source: CORE,
@@ -414,13 +420,17 @@ export function writeTool(watch?: EditWatch, reads: ShownLines = new ShownLines(
       if (file !== null && !isDigestOf(values.digest, file.sha256)) throw stale(place);
       if (file !== null && reads.partly(file.sha256)) throw partRead(place);
       const text = withEndsOf(file, String(values.text));
-      if (file !== null) keepsCredentials(file, text);
+      if (file !== null) await keepsCredentials(file, text, asShown);
       const version = file === null ? firstVersion(place, text) : versionOf(file, text);
       const count = linesOf(text).length;
       // The text that the model wrote is the whole of this version, so a next write over it needs no read.
       reads.add(version.after, count, 1, count);
-      const answer = `${place.relative} is written: ${count} lines, digest ${shortDigest(version.after)}`;
-      return written("write", [version], answer, watch);
+      const notes = starsNotes(file?.text ?? "", text);
+      const answer = [
+        `${place.relative} is written: ${count} lines, digest ${shortDigest(version.after)}`,
+        ...notes.map((remark) => `[${remark}]`),
+      ];
+      return written("write", [version], answer.join("\n"), watch, notes);
     },
     probe: look,
   };
@@ -433,6 +443,7 @@ export function writeTool(watch?: EditWatch, reads: ShownLines = new ShownLines(
  */
 export function formattedTool(
   format: EditFormat,
+  asShown: AsShown,
   watch?: EditWatch,
   reads: ShownLines = new ShownLines(),
 ): Tool {
@@ -458,7 +469,7 @@ export function formattedTool(
       const file = await readTextFile(place);
       if (file === null || file.sha256 !== values.digest) throw stale(place);
       const text = String(values.text);
-      keepsCredentials(file, text);
+      await keepsCredentials(file, text, asShown);
       const version = versionOf(file, text);
       const count = linesOf(text).length;
       if (reads.whole(file.sha256)) reads.add(version.after, count, 1, count);
@@ -654,11 +665,24 @@ export function request(
   return { permission, tool_class: toolClass, paths: [place.absolute] };
 }
 
-/** Whoever read the file got other words for a credential in it. Written back, they would take its place. */
-function keepsCredentials(file: TextFile, text: string): void {
-  if (removedIn(text) <= removedIn(file.text)) return;
-  const why = `Nothing was written: ${file.place.relative} has a credential that you were not shown, and the text has "removed" in its place. Edit only the other lines.`;
-  throw new ToolError("ERR_EDIT_INVALID", why, "none");
+/** For a file that got stars and lost no key itself: the key can have stood in another one, which goes away after this. It holds nobody up. */
+const starsNotes = (now: string, next: string): readonly string[] =>
+  mayStandForKey(now, next)
+    ? [
+        `if "${STARS}" stands here in place of a stored key, the real one is not in this file: move or copy such a file with a command`,
+      ]
+    : [];
+
+/** Whoever read the file got other words for a credential in it, or stars. Written back, they would take its place. */
+async function keepsCredentials(file: TextFile, text: string, asShown: AsShown): Promise<void> {
+  const lost = (what: string, sign: string) =>
+    new ToolError(
+      "ERR_EDIT_INVALID",
+      `Nothing was written: ${file.place.relative} has a ${what} that you were not shown, and the text has ${sign} in its place. Edit only the other lines.`,
+      "none",
+    );
+  if (removedIn(text) > removedIn(file.text)) throw lost("credential", '"removed"');
+  if (await losesKeys(file.text, text, asShown)) throw lost("key", `"${STARS}"`);
 }
 
 function missing(place: Place): ToolError {

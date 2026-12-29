@@ -27,6 +27,8 @@ const WORDS = {
     nobody: "no other agent has worked for this task",
     unknown: (word: string, count: number) =>
       `there is no helper "${word}". /helpers lists ${count === 1 ? "the only one" : `all ${count}`}`,
+    several: (word: string, count: number) =>
+      `"${word}" is the beginning of ${count} helpers. Type more of it, or the number in the list`,
     title: "helpers",
     name: (at: number) => `helper ${at}`,
     works: (time: string, now: string) => `works for ${time}: ${now}`,
@@ -42,6 +44,8 @@ const WORDS = {
     nobody: "κανένας άλλος πράκτορας δεν δούλεψε για αυτή την εργασία",
     unknown: (word: string, count: number) =>
       `δεν υπάρχει βοηθός «${word}». Το /helpers δείχνει ${count === 1 ? "τον μοναδικό" : `και τους ${count}`}`,
+    several: (word: string, count: number) =>
+      `με «${word}» αρχίζουν ${count} βοηθοί. Γράψε περισσότερα, ή τον αριθμό της λίστας`,
     title: "βοηθοί",
     name: (at: number) => `βοηθός ${at}`,
     works: (time: string, now: string) => `δουλεύει ${time}: ${now}`,
@@ -74,14 +78,17 @@ export async function helpers(desk: Desk, [word]: readonly string[]): Promise<vo
 }
 
 /** By its number in the list, which stays the same while others come, or by the beginning of its ID. */
-function chosen(
+export function chosen(
   all: readonly RunSummary[],
   word: string,
-  said: Said,
+  said: Said = WORDS.en,
 ): { readonly name: string; readonly run: RunSummary } {
-  const at = /^\d{1,3}$/.test(word)
-    ? Number(word) - 1
-    : all.findIndex((run) => shortId(run).startsWith(word) || run.run_id === word);
+  const isNumber = /^\d{1,3}$/.test(word);
+  const like = isNumber
+    ? []
+    : all.filter((run) => shortId(run).startsWith(word) || run.run_id === word);
+  if (like.length > 1) throw new UsageError(said.several(oneLine(visible(word), 40), like.length));
+  const at = isNumber ? Number(word) - 1 : all.findIndex((run) => run === like[0]);
   const run = all[at];
   if (run === undefined) throw new UsageError(said.unknown(oneLine(visible(word), 40), all.length));
   return { name: said.name(at + 1), run };

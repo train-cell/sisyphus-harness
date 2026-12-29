@@ -335,7 +335,7 @@ export const useSettingsWords = wordsOf(
           home_network: {
             title: "Your phone, over the home network",
             sends:
-              "The pages for phones, encrypted, to a phone that you have paired. A phone can look, answer a question and stop a run.",
+              "The pages for phones, encrypted, to a phone that you have paired. It can look. Once you allow it to act for you, it can also answer questions, send messages and pictures, speak, and switch away mode.",
             off: "Start this page without --home-lan.",
           },
           studio_page: {
@@ -739,6 +739,7 @@ export const useSettingsWords = wordsOf(
         measured: "Room for work",
         switches: "Learning",
         own_parts: "Its own parts",
+        code: "Language servers",
         servers: "Tool servers",
         network: "Network",
         tokens: "Count of tokens",
@@ -1495,7 +1496,7 @@ export const useSettingsWords = wordsOf(
           home_network: {
             title: "Το τηλέφωνό σου, από το δίκτυο του σπιτιού",
             sends:
-              "Τις σελίδες για τηλέφωνα, κρυπτογραφημένες, σε τηλέφωνο που έχεις συνδέσει εσύ. Από το τηλέφωνο βλέπεις, απαντάς σε μια ερώτηση και σταματάς μια εκτέλεση.",
+              "Τις σελίδες για τηλέφωνα, κρυπτογραφημένες, σε τηλέφωνο που έχεις συνδέσει εσύ. Από εκεί βλέπεις. Αν του επιτρέψεις να απαντά για σένα, από εκεί απαντάς και σε ερωτήσεις, στέλνεις μηνύματα και εικόνες, μιλάς, και ανοίγεις ή κλείνεις τη λειτουργία απουσίας.",
             off: "Ξεκίνα αυτή τη σελίδα χωρίς το --home-lan.",
           },
           studio_page: {
@@ -1905,6 +1906,7 @@ export const useSettingsWords = wordsOf(
         measured: "Τι αντέχει ο υπολογιστής",
         switches: "Μάθηση",
         own_parts: "Τα δικά του κομμάτια",
+        code: "Διακομιστές γλώσσας",
         servers: "Διακομιστές εργαλείων",
         network: "Δίκτυο",
         tokens: "Μέτρηση των tokens",
@@ -1930,6 +1932,9 @@ export const useSettingsWords = wordsOf(
         "kernel.not_start.next": "Χτίσε ή εγκατάστησέ τον ξανά.",
         "kernel.late": "Το πρόγραμμα του πυρήνα δεν απάντησε σε 10 δευτερόλεπτα.",
         "kernel.late.next": "Ξαναδοκίμασε όταν ο υπολογιστής έχει λιγότερη δουλειά.",
+        "kernel.older": "Απαντά ένας παλιότερος πυρήνας, από πριν ανανεωθεί το πρόγραμμα.",
+        "kernel.older.next":
+          "Κλείσε κάθε παράθυρο και τερματικό που δουλεύει μαζί του, και το μόνιμο πρόγραμμα. Κλείνει μόνος του μετά από μισή ώρα, και η επόμενη εντολή ξεκινά τον νέο.",
         "kernel.first_run": "Θα ξεκινήσει με την πρώτη εκτέλεση.",
         "kernel.answers": "Απαντά.",
         "sandbox.none": "Δεν υπάρχει για αυτό το σύστημα.",
@@ -1953,6 +1958,12 @@ export const useSettingsWords = wordsOf(
         "home.closed":
           "Ένα κομμάτι του είναι κλειστό για το πρόγραμμα, οπότε δεν κρατά τίποτα νέο.",
         "home.closed.next": "Άνοιξέ το με αυτή την εντολή.",
+        "home.above_closed":
+          "Δεν υπάρχει ακόμη, και το πρόγραμμα δεν μπορεί να τον φτιάξει: ο φάκελος από πάνω του είναι κλειστός.",
+        "home.above_closed.next": "Άνοιξε εκείνον τον φάκελο με αυτή την εντολή.",
+        "home.no_place":
+          "Δεν υπάρχει ακόμη, και το πρόγραμμα δεν μπορεί να τον φτιάξει εκεί: ο φάκελος από πάνω του δεν είναι δικός σου ή μόνο διαβάζεται.",
+        "home.no_place.next": "Δώσε έναν δικό σου φάκελο με το APP_HOME.",
         "home.only_reads": "Ο δίσκος του μόνο διαβάζεται, οπότε δεν κρατά τίποτα νέο.",
         "home.only_reads.next": "Κάνε τον δίσκο να γράφεται ξανά.",
         "home.private": "Είναι μόνο για σένα.",
@@ -1980,8 +1991,22 @@ export const useSettingsWords = wordsOf(
         "switches.on_off": "Αυτό λένε τώρα οι διακόπτες.",
         "own_parts.none": "Τίποτα δεν έχει αλλάξει ακόμη.",
         "own_parts.in_order": "Είναι σε τάξη.",
+        "own_parts.missing":
+          "Τα αρχεία κάποιου κομματιού που είναι σε χρήση έχουν χαθεί, οπότε οι εργασίες συνεχίζουν χωρίς αυτό.",
+        "own_parts.missing.next":
+          "Βάλε πίσω τον φάκελό του από δικό σου αντίγραφο, ή αναίρεσε την αλλαγή με αυτή την εντολή.",
+        "own_parts.kept":
+          "Τα αρχεία κάποιου κομματιού που είναι σε χρήση έχουν χαθεί, αλλά η αποθήκη έχει κρατήσει αντίγραφο.",
+        "own_parts.kept.next": "Φέρε τα πίσω με αυτή την εντολή.",
         "own_parts.trouble": "Κάποιο κομμάτι έχει πρόβλημα.",
         "own_parts.trouble.next": "Δες τις αλλαγές με αυτές τις εντολές.",
+        "code.wrong":
+          "Το config/code.json δεν μετράει, οπότε κανένας διακομιστής γλώσσας δεν κοιτά τις αλλαγές.",
+        "code.folder":
+          "Το config/code.json δεν μετράει, γιατί ο φάκελός του είναι σύνδεσμος, είναι άλλου ή τον αλλάζουν και άλλοι.",
+        "code.folder.next":
+          "Βάλε εκεί έναν δικό σου φάκελο που δεν τον αλλάζει κανείς άλλος (chmod go-w).",
+        "code.wrong.next": "Διόρθωσε αυτό το αρχείο στον φάκελο της εφαρμογής, ή βγάλ' το.",
         "servers.npx":
           "Το npx κοιτά πρώτα μέσα στο έργο, άρα αρχεία ενός έργου μπορούν να ορίσουν ποιο πρόγραμμα ξεκινά.",
         "servers.npx.next":

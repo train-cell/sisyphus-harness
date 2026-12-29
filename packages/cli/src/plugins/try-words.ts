@@ -13,7 +13,8 @@ const EN = {
   toolsOff: `the tools of plugins are switched off, so a conversation would have nothing of it. \`${switchOn}\` switches them on. No model was asked`,
   noTools: (id: string) =>
     `✓ ${id} passes the kit. It has no tools, so a conversation has nothing of it to try. No model was asked, and nothing is stored.`,
-  off: (id: string) => `✓ ${id} is turned off: no run is given it, and nothing uses it`,
+  off: (id: string) =>
+    `✓ ${id} is turned off: no new task is given it. In a task that is at work its tools stop now, and the words that it was given stay until it ends`,
   on: (id: string) => `✓ ${id} is turned on again`,
   noFolder: (folder: string) => `there is no folder ${folder}`,
   yesNotTaken: (id: string) =>
@@ -30,7 +31,7 @@ const EL: typeof EN = {
   noTools: (id) =>
     `✓ Το ${id} πέρασε τον έλεγχο. Δεν έχει εργαλεία, οπότε σε μια συνομιλία δεν υπάρχει κάτι να δοκιμαστεί. Δεν ρωτήθηκε κανένα μοντέλο και δεν αποθηκεύτηκε τίποτα.`,
   off: (id) =>
-    `✓ Το ${id} είναι κλειστό: καμία εργασία δεν το παίρνει, και τίποτα δεν το χρησιμοποιεί`,
+    `✓ Το ${id} είναι κλειστό: καμία νέα εργασία δεν το παίρνει. Σε εργασία που τρέχει τα εργαλεία του σταματούν τώρα, και τα λόγια που πήρε μένουν ώσπου να τελειώσει`,
   on: (id) => `✓ Το ${id} είναι ανοιχτό ξανά`,
   noFolder: (folder) => `δεν υπάρχει ο φάκελος ${folder}`,
   yesNotTaken: (id) =>

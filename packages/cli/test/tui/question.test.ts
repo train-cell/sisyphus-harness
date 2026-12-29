@@ -175,6 +175,37 @@ describe("the words of the question", () => {
     expect(textIn(rows, "why")).toBe("the rules ask about it");
   });
 
+  it("say that a command which lives from the network has none, in the language of the person, and only of such a one", () => {
+    const context = { reason: "", scope: ["."], now, isClose: false };
+    const install = { command: { shell: "npm install" } };
+    const asked = (request: object, more: object = {}) =>
+      question(null, {
+        payload: {
+          request: { permission: "process_exec", tool_class: "shell", ...request },
+          ...more,
+        },
+      });
+    expect(textIn(rowsOf(asked(install), context), "network")).toBe(
+      "none, also after a yes. In your own terminal nothing holds the command back, so read it first",
+    );
+    expect(textIn(rowsOf(asked(install), { ...context, language: "el" }), "δίκτυο")).toBe(
+      "κανένα, ούτε μετά από ναι. Στο δικό σου τερματικό τίποτα δεν κρατά την εντολή, γι' αυτό διάβασέ την πρώτα",
+    );
+    // A program of a server starts outside of the sandbox, and there it has one.
+    for (const other of [
+      asked({ command: { shell: "npm test" } }),
+      asked(install, { server: { name: "x" } }),
+      asked({ ...install, permission: "remote_shell", target: "box" }),
+    ])
+      expect(textIn(rowsOf(other, context), "network")).toBeUndefined();
+    const ofHook = {
+      ...{ tool: "bash", summary: "bash: npm install", reason: "", inKernel: false },
+      request: { permission: "process_exec", tool_class: "shell", ...install },
+    } as never;
+    expect(textIn(rowsOfAsk(ofHook, ["."]), "network")).toMatch(/^none, /);
+    expect(textIn(rowsOfAsk(ofHook, ["."], "el"), "δίκτυο")).toMatch(/^κανένα, /);
+  });
+
   it("show signs that nobody would see, and never let them act", () => {
     const rows = rowsOf(question({ shell: "echo hi\u001b[2K\r\u202erm\u200b x\nls\t-l" }), {
       reason: "",

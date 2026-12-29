@@ -14,10 +14,12 @@ import { run } from "../commands/run.ts";
 import { sessionsExport } from "../commands/sessions-export.ts";
 import { UsageError } from "../errors.ts";
 import { languageOf } from "../history/language.ts";
+import { readNames } from "../names.ts";
 import { isGoal } from "../review/goal.ts";
 import { oneMoreIn, statesText } from "../review/until.ts";
 import { shortId } from "../runs.ts";
 import { contractText } from "../show/contract.ts";
+import { familyLines, familyOf } from "../show/family.ts";
 import { proposedJob } from "../show/proposed-job.ts";
 import { answersOf, talkOf } from "../show/talk.ts";
 import { placeLines, placesOf } from "../show/tree.ts";
@@ -458,8 +460,12 @@ export async function tree(desk: Desk): Promise<void> {
   const session_id = desk.sessionId;
   if (session_id === null)
     throw new UsageError("there is no conversation here yet. Give a task first");
-  const places = placesOf(await new SessionTrees(await desk.kernel.system()).read(session_id));
-  for (const line of placeLines(places)) desk.say(line);
+  const system = await desk.kernel.system();
+  const places = placesOf(await new SessionTrees(system).read(session_id));
+  const family = await familyOf(system, session_id);
+  const about = { here: session_id, names: await readNames(desk.kernel.appHome) };
+  for (const line of familyLines(family, about)) desk.say(line);
+  for (const line of placeLines(places, family.kin.length > 0)) desk.say(line);
 }
 
 export async function goTo(desk: Desk, typed: string): Promise<void> {

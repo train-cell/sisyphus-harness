@@ -44,7 +44,14 @@ export { type PictureMaker, preparePicture, shownOf } from "./files/picture.ts";
 export { type Place, placeOf } from "./files/place.ts";
 export { type NewVersion, replaceFile } from "./files/replace.ts";
 export type { SoundReader } from "./files/sound.ts";
-export { readFileBytes, readTextFile, sha256Of, type TextFile } from "./files/text-file.ts";
+export {
+  mayHaveOtherLetters,
+  OTHER_LETTERS,
+  readFileBytes,
+  readTextFile,
+  sha256Of,
+  type TextFile,
+} from "./files/text-file.ts";
 export {
   type CommandAsk,
   type CommandEnd,
@@ -112,6 +119,7 @@ export {
 } from "./run/asked-lines.ts";
 export type { HookDecision, HookInput, ToolHooks } from "./run/hooks.ts";
 export type { InsideLimits, RunRecord } from "./run/inside.ts";
+export { FAILED_WITHOUT, lostNetwork, type NoNetwork, networkAsked } from "./run/network.ts";
 export { withoutRights, withPrepare } from "./run/pipeline.ts";
 export { plainWords } from "./run/plain-words.ts";
 export { readable } from "./run/printed.ts";
