@@ -369,7 +369,8 @@ class Draft {
         this.#say(id, "repair", `${Number(payload.round) || ""}`);
         break;
       case "reconciled":
-        this.#say(id, "reconciled");
+        // Without a new state nobody has looked: a call was never begun, and its line says so.
+        if (textOf(payload.state) !== "") this.#say(id, "reconciled");
         this.#to.files = cursor;
         this.#to.record = cursor;
         break;
