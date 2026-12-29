@@ -35,6 +35,7 @@ import type { Leaving } from "../overlay/engine.ts";
 import { explained } from "../overlay/export.ts";
 import { exportWords } from "../overlay/export-words.ts";
 import { asked, needsCheckout, notesText, wordsFor } from "../overlay/say.ts";
+import { isOwnPart } from "../parts/live-blueprints.ts";
 import { wrapped } from "../show/look.ts";
 import { everySignInALine } from "../show/signs.ts";
 import { aFact } from "./add-words.ts";
@@ -231,12 +232,17 @@ async function partsOf(
   const store = await inTheStore(system);
   const parts: Part[] = [];
   const damaged: string[] = [];
-  for (const id of [...store.live.keys()].sort()) {
+  const grown: string[] = [];
+  for (const [id, sha256] of [...store.live].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const kept = await whatReads(system.call("store.get_manifest", { artifact_id: id, sha256 }));
+    if (kept?.kind === "cron_blueprint" && (await isOwnPart(system, id))) {
+      grown.push(id);
+      continue;
+    }
     const standing = await standingIn(store, system, appHome, id);
     if (standing.is === "damaged") damaged.push(id);
-    if (standing.is !== "live") continue;
-    const { sha256, manifest } = standing;
-    const kept = await system.call("store.get_manifest", { artifact_id: id, sha256 });
+    if (standing.is !== "live" || kept === null) continue;
+    const { manifest } = standing;
     parts.push({
       ...{ id, sort: "plugin", about: manifest.version, license: kept.origin.license ?? null },
       files: async () => {
@@ -271,6 +277,7 @@ async function partsOf(
   const skills = own.notes.filter(({ path }) => path.startsWith("skills/"));
   const problems = [
     ...damaged.map((path) => ({ path, why: "its files in the store cannot be read" })),
+    ...grown.map((path) => ({ path, why: "the harness has made this job of your own words" })),
     ...skills.map(({ path, text }) => ({ path, why: text })),
     ...files.problems.map(({ path, why }) => ({ path, why })),
   ];
