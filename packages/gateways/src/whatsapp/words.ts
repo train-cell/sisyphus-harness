@@ -49,9 +49,10 @@ export const WORDS = {
     card: "[{id}] {summary}. Reply `approve {id} {code}`, `diff {id}` or `reject {id} <reason>`.",
     card_bare:
       "A yes or a no has to name its card, so nothing was decided. This waits for your answer:",
-    card_unclear: "This says neither yes nor no, so nothing was decided. The card once more:",
+    card_unclear:
+      "A card is answered with the words that stand on it, so nothing was decided. Once more:",
     card_use:
-      "This says neither yes nor no, so nothing was decided. [{id}] is answered with `diff {id}`, `approve {id} CODE` or `reject {id} <reason>`. The code is on its card.",
+      "A card is answered with its own words, so nothing was decided. [{id}] takes `diff {id}`, `approve {id} CODE` or `reject {id} <reason>`. The code is on its card.",
     diff_line: "[{id}] {summary}. It waits until {expires}.",
     approval_kernel_refused:
       "This answer was not taken, so nothing was approved. Look at the question on the computer.",
@@ -136,7 +137,7 @@ export const WORDS = {
     answer_at_computer: "This answer is not taken here. Answer it at your computer: `{command}`.",
     approval_allowed:
       "Your answer is recorded. The run that asked for it checks again before it goes on.",
-    approval_rejected: "Refused. The run that asked for it stops.",
+    approval_rejected: "Refused, so it is not done. The run that asked hears that.",
     refused_owner_only:
       "This is for the owner. Only the owner's own chat can answer a card or change a setting.",
     answer_failed: "Something went wrong on the computer, so this may not be done. Send it again.",
@@ -279,9 +280,9 @@ export const WORDS = {
     card_bare:
       "Ένα ναι ή ένα όχι πρέπει να λέει σε ποια κάρτα απαντά, γι' αυτό δεν αποφασίστηκε τίποτα. Αυτό περιμένει την απάντησή σου:",
     card_unclear:
-      "Αυτό δεν λέει ούτε ναι ούτε όχι, γι' αυτό δεν αποφασίστηκε τίποτα. Η κάρτα ξανά:",
+      "Στην κάρτα απαντάς με τις λέξεις που γράφει, γι' αυτό δεν αποφασίστηκε τίποτα. Ξανά:",
     card_use:
-      "Αυτό δεν λέει ούτε ναι ούτε όχι, γι' αυτό δεν αποφασίστηκε τίποτα. Στο [{id}] απαντάς με `δες {id}`, `ενέκρινε {id} ΚΩΔΙΚΟΣ` ή `απέρριψε {id} <αιτία>`. Ο κωδικός είναι στην κάρτα του.",
+      "Στην κάρτα απαντάς με τις δικές της λέξεις, γι' αυτό δεν αποφασίστηκε τίποτα. Στο [{id}] γράφεις `δες {id}`, `ενέκρινε {id} ΚΩΔΙΚΟΣ` ή `απέρριψε {id} <αιτία>`. Ο κωδικός είναι στην κάρτα του.",
     diff_line: "[{id}] {summary}. Περιμένει έως {expires}.",
     approval_kernel_refused:
       "Αυτή η απάντηση δεν έγινε δεκτή, οπότε δεν εγκρίθηκε τίποτα. Δες την ερώτηση στον υπολογιστή.",
@@ -369,7 +370,7 @@ export const WORDS = {
       "Αυτή η απάντηση δεν γίνεται δεκτή εδώ. Απάντησε στον υπολογιστή σου: `{command}`.",
     approval_allowed:
       "Η απάντησή σου καταγράφηκε. Η εκτέλεση που το ζήτησε ελέγχει ξανά πριν συνεχίσει.",
-    approval_rejected: "Απορρίφθηκε. Η εκτέλεση που το ζήτησε σταματά.",
+    approval_rejected: "Απορρίφθηκε, άρα δεν γίνεται. Η εκτέλεση που το ζήτησε το μαθαίνει.",
     refused_owner_only:
       "Αυτό είναι για τον ιδιοκτήτη. Μόνο η δική του συζήτηση μπορεί να απαντήσει σε κάρτα ή να αλλάξει ρύθμιση.",
     answer_failed: "Κάτι πήγε στραβά στον υπολογιστή και ίσως αυτό δεν έγινε. Στείλε το ξανά.",
