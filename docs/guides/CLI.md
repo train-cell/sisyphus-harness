@@ -2100,7 +2100,7 @@ sisyphus grow                 # for the tool that your runs have missed most oft
 sisyphus grow count the rows  # for what you need
 ```
 
-The model that you work with writes it, or the one of `--model`. `bench model` has to have shown that it can. It looks first whether a tool, a skill, a plugin, a switch, a command or a guide does it already, and names that with the command that helps.
+The model that you work with writes it, or the one of `--model`. `bench model` has to have shown that it can: until then nothing is asked, and the exit code is 6. It looks first whether a tool, a skill, a plugin, a switch, a command or a guide does it already, and names that with the command that helps.
 `grow --new WORDS` goes on when it is not what you mean. The tool is checked in the sandbox with at least ten wrong inputs that the
 model has written and with ours beside them, and then it waits: it comes into use only after a trial and your yes. The night begins that trial while
 `daemon` runs, or you do with `evolve prove CHANGE`. A run gets such
