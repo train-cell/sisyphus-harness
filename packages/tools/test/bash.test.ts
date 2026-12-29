@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ShortenOutput } from "../src/core/bash-tool.ts";
 import { sha256Of } from "../src/files/text-file.ts";
-import { NO_NETWORK } from "../src/index.ts";
+import { FAILED_WITHOUT } from "../src/index.ts";
 import { ALL_OFF } from "../src/settings.ts";
 import { read, removeFolders, type WorldOptions, world } from "./support/world.ts";
 
@@ -100,21 +100,23 @@ describe("bash", () => {
     ["a command of its own", {}],
     ["a job that it waits for", { commandsAsJobs: "to its end" }],
   ] as const)(
-    "says of %s that failed without a network that no yes gives it one, to the model and to the person",
+    "says of %s that failed and speaks of a missing network that no yes gives it one, to the model and to the person",
     async (_how, options) => {
       const words = "Could not resolve host: example.com";
       const lost = await (
         await withProgram(`print STDERR "${words}\\n"; exit 6;`, options)
       ).say();
-      expect([lost.ok, lost.code, lost.tellsPerson]).toEqual([false, "ERR_EXIT_CODE", NO_NETWORK]);
+      // Nobody knows that a program of the project lives from the network, so nobody calls it the reason.
+      const { other } = FAILED_WITHOUT;
+      expect([lost.ok, lost.code, lost.tellsPerson]).toEqual([false, "ERR_EXIT_CODE", other]);
       expect(took(lost.text)).toMatch(/^\[exit 6, N s\]\n/);
       expect(lost.text).toContain(words);
-      expect(lost.text).toMatch(/\n\[a command has no network here, also after a yes\. .*\]$/);
+      expect(lost.text.endsWith(`\n[${other}]`), lost.text).toBe(true);
       // Whoever only quotes such words, and comes to a good end, hears nothing of it. The same goes for every other failure.
       for (const program of [`print "${words}\\n";`, "print STDERR 'not found'; exit 6;"]) {
-        const other = await (await withProgram(program, options)).say();
-        expect(other.text).not.toContain("no network");
-        expect(other).not.toHaveProperty("tellsPerson");
+        const good = await (await withProgram(program, options)).say();
+        expect(good.text).not.toContain("missing network");
+        expect(good).not.toHaveProperty("tellsPerson");
       }
     },
     60_000,

@@ -396,9 +396,10 @@ export const en = {
     may: "It gets",
     network: "Network",
     noNetwork: {
-      none: "None, also after a yes. Type the command in your own terminal.",
+      none: "None, also after a yes. In your own terminal nothing holds the command back, so read it first.",
       no_server:
-        "None, also after a yes: a server on the internet cannot be reached. For one, type the command in your own terminal.",
+        "None, also after a yes: a server on the internet cannot be reached. In your own terminal nothing holds the command back, so read it first.",
+      code: "None, also after a yes.",
     },
     with: "It can also use",
     longest: "Longest time",

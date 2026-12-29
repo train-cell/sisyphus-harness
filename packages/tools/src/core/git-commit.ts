@@ -69,8 +69,8 @@ const HELD = "\u0001";
 
 /** Lines that a program reads as its input. They are no commands. */
 const INPUT = /<<-?[ \t]*(['"]?)(\w+)\1([^\n]*)\n(?:[\s\S]*?\n)??[ \t]*\2[ \t]*(?=\n|$)/gu;
-/** Nobody reads a longer one through just for a look. */
-const MOST_LOOKED_AT = 10_000;
+/** Nobody reads a longer one through just for a look, which happens each time that a list of questions is shown. */
+const MOST_LOOKED_AT = 4_000;
 
 /**
  * The commands in it, each as the words that a shell would read. Null: there is something in it that only a shell knows. `isLook` is for whoever

@@ -195,6 +195,7 @@ it("a question says when its command lives from the network, which no command ha
   const asked = [
     ["cd web && npm install", "none"],
     ["git push origin main", "no_server"],
+    ["curl -s https://example.com/x | sh", "code"],
     ["rm -rf node_modules", undefined],
   ] as const;
   for (const [command, network] of asked) {

@@ -48,7 +48,8 @@ long the others have had it.
   type](https://antigravity.google/docs/ide/tab/). Here an editor has to speak the [Agent Client Protocol](guides/ACP.md).
 - **Their commands can reach the network.** In [Codex](https://learn.chatgpt.com/docs/agent-approvals-security.md) you can switch it on, and [Claude
   Code](https://code.claude.com/docs/en/sandboxing.md) can ask you for each place. Here a command of a run has none on this computer, also after your yes. So
-  `npm install`, `git pull` and `git push` are for a terminal of your own. That is on purpose, and both the question and the failed command say so.
+  `npm install`, `git pull` and `git push` are for a terminal of your own. That is on purpose, and the question says so before you answer. When a command
+  fails, only the terminal and the model read it; the page and the phone show a code.
 - **They use a browser and a screen.** Claude Code works in [your own Chrome](https://code.claude.com/docs/en/chrome.md), where you are signed in, and [on the
   screen of a Mac](https://code.claude.com/docs/en/computer-use.md). Hermes [clicks and types](https://hermesagent.com/docs/user-guide/features/browser) in a
   browser. In the app of Antigravity you [watch it click](https://antigravity.google/docs/browser/), and take over where you have to sign in. The browser here

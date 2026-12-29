@@ -133,9 +133,10 @@ export type Question = Omit<Approval, "nonce" | "receipt_mac"> & {
   readonly files?: readonly string[];
   /**
    * Its command lives from the network, which no command of a run has, also after a yes. `no_server`: a command of git, and nobody can read in it
-   * whether it means a folder of this computer. Without it there is nothing to say.
+   * whether it means a folder of this computer. `code`: what it fetches could run at once, so nobody names another place for it. Without it there is
+   * nothing to say.
    */
-  readonly network?: "none" | "no_server";
+  readonly network?: "none" | "no_server" | "code";
   /**
    * Questions with one mark came with one answer of the model, and one yes says the same about them (D291). The run goes on when each has an answer.
    * Null for one that stands alone.

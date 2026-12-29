@@ -1,18 +1,28 @@
 /**
  * The network that no command of a run has, also after a yes (plan §6.2). Whoever is asked about `npm install` has to know that before the answer, and
- * whoever reads how it failed has to know that nothing in the project is wrong. Nothing is decided here: it is only said, on every surface from this one
- * place, and a command that cannot be read here for certain is asked about without a word more.
+ * not look for the mistake in the project after it. Nothing is decided here: it is only said, on every surface from this one place, and a command that
+ * cannot be read here for certain is asked about without a word more.
  */
 import { basename } from "node:path";
 import { commandsOf } from "../core/git-commit.ts";
 import type { ActionRequest } from "../tool.ts";
 
-/** `none`: the command cannot do its work. `no_server`: git, and only its settings know whether it means a folder of this computer. */
-export type NoNetwork = "none" | "no_server";
+/**
+ * `none`: the command cannot do its work. `no_server`: git, and only its settings know whether it means a folder of this computer. `code`: what it
+ * fetches could run at once, so nobody says a word of another place for it.
+ */
+export type NoNetwork = "none" | "no_server" | "code";
 
-/** For the person, below a command that has failed for it. */
-export const NO_NETWORK =
-  "a command has no network here, also after a yes. Type it in your own terminal";
+const FACT = "a command has no network here, also after a yes";
+/**
+ * What the person reads below a command that has failed. A command that a model wrote is held by the sandbox alone, so no word sends them out of it
+ * with one that they have not read. `other`: it is none of those that are known here, so nobody says that this was the reason.
+ */
+export const FAILED_WITHOUT = {
+  known: `${FACT}. In your own terminal nothing holds it back, so read it first`,
+  code: FACT,
+  other: "the output speaks of a missing network: a command has none here, also after a yes",
+} as const;
 
 /** They start what the words after them name. */
 const BEFORE: ReadonlySet<string> = new Set([
@@ -51,6 +61,9 @@ const WITH_VALUE: ReadonlySet<string> = new Set([
   ...["--filter", "--git-dir", "--jobs", "--manifest-path", "--origin", "--prefix", "--project"],
   "--work-tree",
 ]);
+/** Something that is fetched, and something that runs what it is given. */
+const FETCHES = /\b(?:curl|wget)\b/u;
+const RUNS = /\b(?:ba|da|z)?sh\b|\b(?:chmod|eval|source|python[\d.]*|node|perl|ruby|php)\b/u;
 const HELP = /^(?:--version|--help|-h|-V)$/u;
 /** Whoever writes one of these wants no network, or names a file of this computer. */
 const HERE = /^(?:--offline$|--no-index$|file:)/iu;
@@ -69,7 +82,10 @@ export function networkAsked({
   // A program of a server and a place that the person has named start elsewhere, and their own words say what they can reach.
   const isHere = permission === "process_exec" && tool_class === "shell" && server === undefined;
   if (!isHere || command === undefined) return null;
-  return command.shell === undefined ? ofWords(command.argv ?? [], 0) : ofText(command.shell, 0);
+  const { argv = [], shell } = command;
+  const found = shell === undefined ? ofWords(argv, 0) : ofText(shell, 0);
+  const text = shell ?? argv.join(" ");
+  return found !== null && FETCHES.test(text) && RUNS.test(text) ? "code" : found;
 }
 
 const ofText = (shell: string, deep: number): NoNetwork | null => {
@@ -142,6 +158,13 @@ const LOST =
 const REFUSED =
   /\bconnect(?:x|ion)?\b[^\n]{0,200}(?:operation not permitted|\bEPERM\b)|(?:operation not permitted|\bEPERM\b)[^\n]{0,200}\bconnect(?:x|ion)?\b/iu;
 
-/** Whether what a command has printed says that it found no network. It counts only for one that has failed: any other may quote such words. */
-export const lacksNetwork = (printed: string): boolean =>
-  LOST.test(printed) || REFUSED.test(printed);
+/** Of a command that has failed: what the model and the person read below it. Null when nothing that it printed speaks of a missing network. */
+export function lostNetwork(
+  request: ActionRequest,
+  printed: string,
+): { readonly toModel: string; readonly toPerson: string } | null {
+  if (!LOST.test(printed) && !REFUSED.test(printed)) return null;
+  const asked = networkAsked({ request });
+  if (asked === null) return { toModel: FAILED_WITHOUT.other, toPerson: FAILED_WITHOUT.other };
+  return { toModel: FACT, toPerson: asked === "code" ? FACT : FAILED_WITHOUT.known };
+}

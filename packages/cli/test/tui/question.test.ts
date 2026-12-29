@@ -183,10 +183,10 @@ describe("the words of the question", () => {
         payload: { request: { permission: "process_exec", tool_class: "shell", ...request }, ...more },
       });
     expect(textIn(rowsOf(asked(install), context), "network")).toBe(
-      "none, also after a yes. Type the command in your own terminal",
+      "none, also after a yes. In your own terminal nothing holds the command back, so read it first",
     );
     expect(textIn(rowsOf(asked(install), { ...context, language: "el" }), "δίκτυο")).toBe(
-      "κανένα, ούτε μετά από ναι. Γράψε την εντολή στο δικό σου τερματικό",
+      "κανένα, ούτε μετά από ναι. Στο δικό σου τερματικό τίποτα δεν κρατά την εντολή, γι' αυτό διάβασέ την πρώτα",
     );
     // A program of a server starts outside of the sandbox, and there it has one.
     for (const other of [
