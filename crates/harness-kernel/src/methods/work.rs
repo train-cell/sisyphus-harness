@@ -212,8 +212,8 @@ struct EffectOutcome {
     outcome: Outcome,
 }
 
-/// `run.settle_effect`: what the worker knows about an effect that it has dispatched: it is confirmed, or nobody knows,
-/// and the run then waits for reconciliation. It may use the reserve: an outcome is recorded also on low disk. What became of a command that
+/// `run.settle_effect`: what the worker knows about an effect that it has dispatched: it is confirmed, it was certainly never begun
+/// (`not_applied`), or nobody knows, and the run then waits for reconciliation. It may use the reserve: an outcome is recorded also on low disk. What became of a command that
 /// the kernel runs is known to the kernel alone, and not before it has ended.
 pub fn settle_effect(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let lease = lease(context)?;
