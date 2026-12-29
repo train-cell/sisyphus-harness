@@ -6,6 +6,7 @@
 
 import { isForOutside } from "@harness/orchestrator";
 import { type ApprovalQuestion, askedChange, BRAND, type KernelClient } from "@harness/protocol";
+import { type FileAsked, filesAsked } from "@harness/tools";
 import { type Given, numberOf } from "../arguments.ts";
 import { askYes } from "../ask.ts";
 import type { Command, Invocation } from "../command.ts";
@@ -64,8 +65,12 @@ async function decide(invocation: Invocation, isYes: boolean): Promise<ExitCode>
     const about = { ...invocation, given: { ...given, places: [change], options } };
     return (isYes ? evolveApprove : evolveReject).run(about);
   }
-  if (isYes && !(await isConfirmed(invocation, given, question, await isStrange(owner, question))))
-    throw new PersonNeeded(UNDECIDED);
+  if (isYes) {
+    const files = await filesAsked(owner, approval);
+    const isForPerson = await isStrange(owner, question);
+    if (!(await isConfirmed(invocation, given, { question, files, isForPerson })))
+      throw new PersonNeeded(UNDECIDED);
+  }
   const answer = await owner.call("trust.approval_resolve", decisionOn(approval, isYes));
   const job = proposedJob(question);
   if (job !== null && isYes) {
@@ -80,13 +85,19 @@ async function decide(invocation: Invocation, isYes: boolean): Promise<ExitCode>
   return EXIT.success;
 }
 
+interface ToConfirm {
+  readonly question: ApprovalQuestion;
+  /** Those that it would change, with every line. */
+  readonly files: readonly FileAsked[] | null;
+  readonly isForPerson: boolean;
+}
+
 async function isConfirmed(
   { io, output, look }: Invocation,
   given: Given,
-  question: ApprovalQuestion,
-  isForPerson: boolean,
+  { question, files, isForPerson }: ToConfirm,
 ): Promise<boolean> {
-  output.note(questionText(question, look));
+  output.note(questionText(question, look, files));
   if (given.options.yes === true && !isForPerson) return true;
   if (!hasPerson(io)) {
     throw new PersonNeeded(

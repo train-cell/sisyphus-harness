@@ -183,13 +183,16 @@ impl Action {
         self.ring >= Some(Ring::Ring3) || self.kind == ApprovalKind::ExternalAction
     }
 
-    /// The same command in the same folder of the same run, whatever stands in its files and however long it may take. An action without a
-    /// command is never the same.
+    /// The same command in the same folder of the same run, whatever stands in its files and however long it may take, or a question about the same
+    /// files. An action with neither is never the same.
     pub(super) fn is_same_command(&self, record: &ApprovalRecord) -> bool {
         let words = |payload: &Map<String, Value>| {
             let request = payload.get("request")?;
             Some((
-                request.get("command")?.clone(),
+                request
+                    .get("command")
+                    .or_else(|| request.get("paths"))?
+                    .clone(),
                 request.get("folder").cloned(),
             ))
         };

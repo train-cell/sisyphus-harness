@@ -12,6 +12,7 @@ import {
   type KernelClient,
 } from "@harness/protocol";
 import type { TaskContract } from "@harness/runtime";
+import { type FileAsked, filesAsked } from "@harness/tools";
 import { oneLine } from "@harness/tools/text";
 import { UsageError } from "../errors.ts";
 import type { Language } from "../history/language.ts";
@@ -19,6 +20,7 @@ import type { KernelDoor } from "../kernel.ts";
 import { readModels } from "../models/settings.ts";
 import { eventsOf, limitsOf, takenOver } from "../runs.ts";
 import { ASKS } from "../show/asked.ts";
+import { changeOf } from "../show/asked-files.ts";
 import type { RunEvent } from "../show/events.ts";
 import { proposedJob } from "../show/proposed-job.ts";
 import { everySign, everySignInALine } from "../show/signs.ts";
@@ -34,7 +36,6 @@ import { storyOf } from "../work/story.ts";
 import type { TaskServers } from "../work/task-servers.ts";
 import { Before } from "./changes.ts";
 import { onceMore, whyOf } from "./once-more.ts";
-import { LastAnswer } from "./proposal.ts";
 import { rowsOf, rowsOfAsk, rowsOfJob, type Said, type Shown } from "./question.ts";
 import type { View } from "./view.ts";
 
@@ -85,7 +86,6 @@ export class Task {
   readonly stop = new AbortController();
   readonly #options: TaskOptions;
   readonly #looking = new AbortController();
-  readonly #answer = new LastAnswer();
   readonly #begun = Promise.withResolvers<Begun | null>();
   readonly #ended = Promise.withResolvers<void>();
   #known: Begun | null = null;
@@ -226,7 +226,6 @@ export class Task {
   }
 
   #show(event: RunEvent): void {
-    this.#answer.take(event);
     this.#options.view.show(event);
     if (event.event_type === "tool_result") this.#changesSoon();
     const { phase } = event.payload as { readonly phase?: unknown };
@@ -343,36 +342,27 @@ export class Task {
     const { questions } = await owner.call("trust.approval_list", {});
     const kept = questions.find(({ approval }) => approval.approval_id === approvalId);
     if (kept === undefined || this.#known === null) return;
-    const shown = ofKernel(kept, this.#known.contract, reason);
+    const files = shownFiles(await filesAsked(owner, kept.approval), this.#options.view);
+    const shown = { ...ofKernel(kept, this.#known.contract, reason), ...files };
     const yes = yesOrNo(await this.#options.ask(shown, over));
     if (yes !== null && !over.aborted)
       await owner.call("trust.approval_resolve", decisionOn(kept.approval, yes));
   }
 
-  async #shown({ question, kept, always }: Asked): Promise<Shown> {
+  async #shown({ question, kept, files, always }: Asked): Promise<Shown> {
     const { contract } = question;
     if (kept !== null) {
-      const shown = ofKernel(kept, contract, question.reason);
+      const changes = shownFiles(files, this.#options.view);
+      const shown = { ...ofKernel(kept, contract, question.reason), ...changes };
       if (always === undefined) return shown;
       const { always: name, offer } = alwaysWordsOf(this.#options.view.language);
       const row = { name, text: everySignInALine(offer(always)) };
       const rows: Shown["rows"] = (now, isClose) => [...shown.rows(now, isClose), row];
       return { ...shown, rows, always: true };
     }
-    const { request, tool } = question;
-    const paths = request !== null && "paths" in request ? (request.paths ?? []) : [];
-    const { project, run_id: runId } = contract;
-    const system = await this.#options.kernel.system();
-    const about = { root: project.root, keep: await this.#folder(), tool, paths };
-    const { change, text } =
-      paths.length === 0
-        ? { change: null, text: null }
-        : await this.#answer.proposal(system, { runId, projectId: project.project_id }, about);
-    const isBlind = paths.length > 0 && change === null && text === null;
     return {
-      runId,
-      change,
-      text: isBlind ? "what it would write is not in the record yet, so it cannot be shown" : text,
+      runId: contract.run_id,
+      ...shownFiles(files, this.#options.view),
       rows: () => rowsOfAsk(question, contract.editable_scope),
     };
   }
@@ -482,7 +472,10 @@ async function shownOf(
 ): Promise<Shown | null> {
   const { run_id, payload } = kept.approval;
   if (run_id !== undefined)
-    return ofKernel(kept, (await owner.call("run.get", { run_id })).contract, "");
+    return {
+      ...ofKernel(kept, (await owner.call("run.get", { run_id })).contract, ""),
+      ...shownFiles(await filesAsked(owner, kept.approval), { language }),
+    };
   if (proposedJob(kept) === null) return null;
   return {
     runId: String(payload.run_id),
@@ -503,6 +496,15 @@ export function shownRows(title: string, rows: ToDecide["rows"]): Shown {
     text: text.split("\n").map(everySign).join("\n"),
   }));
   return { runId: "", title, rows: () => seen, change: null, text: null };
+}
+
+/** The files of a question with their lines, below what the question says. */
+function shownFiles(
+  files: readonly FileAsked[] | null,
+  view: { readonly language: Language },
+): Pick<Shown, "change" | "others" | "text"> {
+  const [change = null, ...others] = (files ?? []).map((file) => changeOf(file, view));
+  return { change, others, text: null };
 }
 
 const ofKernel = (kept: ApprovalQuestion, contract: Contract, reason: string): Shown => ({

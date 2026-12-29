@@ -378,6 +378,15 @@ sisyphus approve 8F3A-01BC
 sisyphus deny 8F3A-01BC
 ```
 
+**A change of files** (tools `edit` and `write` in the mode `ask`) is a question like the one about a command: it waits in the kernel, so another terminal, the
+page and a phone show the same lines and can answer. Whoever answers first counts. The question names each file, how many lines come and go, and the lines
+themselves, however the model has written its edit. `run` shows the first 40 and says how many more there are; `l` shows all of them and asks again. `approve`
+shows every line at once ([source](../../packages/cli/src/show/asked-files.ts)). At most 2,000 lines and 256 KiB are kept for a question, and it says what is missing. The lines
+of a file that may hold keys are not shown, and what has the form of a key is covered in every other file.
+
+The yes is for exactly these contents, once. When the file is another one by then, nothing is written over it, and the model has to ask anew. A question of a
+hook alone is not kept: only the terminal of the run can answer it, and it shows the same lines there.
+
 Only what you type after a question answers it. What was typed before is thrown away.
 
 An approval is for exactly one action: this command, these files, these settings. When anything of it changes, it is asked again.

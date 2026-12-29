@@ -218,6 +218,8 @@ def test_an_output_of_another_kind_is_incomplete_and_never_an_exception(
         ('"turns": 3', '"turns": 3, "requests": 3'),
         ('"turns": 3', '"turns": 3, "turns": 4'),
         ('"run_id": "run-1"', '"run_id": "run-1", "run_id": "run-2"'),
+        # A name that nobody here knows may change what the others mean.
+        ('"run_id": "run-1"', '"run_id": "run-1", "is_a_rehearsal": true'),
     ],
 )
 def test_an_output_of_ours_that_makes_no_sense_is_not_read_in_part(said: str, instead: str) -> None:

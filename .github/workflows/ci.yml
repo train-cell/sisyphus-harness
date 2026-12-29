@@ -57,6 +57,10 @@ jobs:
       - name: Install pinned dependencies
         run: scripts/setup.sh
       - name: Check
+        # A kernel of a release keeps its keys in the real keychain of whoever starts it. This computer
+        # is thrown away afterwards, so the two tests that build one and start it run here only.
+        env:
+          HARNESS_RELEASE_KERNEL: build
         run: scripts/check.sh --full
       - name: Keep the logs
         if: failure()
