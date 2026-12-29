@@ -101,5 +101,9 @@ describe("a key anywhere else in a command", () => {
       expect(said.message).toContain(`${LONG}/nothing is no folder`);
       expect(said.message).not.toContain(KNOWN);
     }
+    // Also in the middle of the words of a task, where a sentence and its signs stand around it.
+    const text = await refused([`look at "${join(shop.at.home, LONG)}/a.txt", please`]);
+    expect(text.message).toContain(`${LONG}/a.txt`);
+    expect(text.message).not.toContain(KNOWN);
   });
 });

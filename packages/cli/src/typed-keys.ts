@@ -31,8 +31,8 @@ function keysIn(typed: readonly string[], cwd: string): readonly string[] {
       return name === "" ? [word] : [name, value];
     })
     .filter((word) => !isPlace(word, cwd))
-    .flatMap((word) => word.split(/\s+/))
-    .filter((word) => canBeKey(word) && !OURS.test(word))
+    .flatMap((word) => word.split(/[\s"'`«»“”(),;]+/u))
+    .filter((word) => canBeKey(word) && !OURS.test(word) && !isPlace(word, cwd))
     .sort((a, b) => b.length - a.length);
 }
 
