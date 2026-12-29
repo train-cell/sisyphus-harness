@@ -12,7 +12,7 @@ Everything here was tried on 2026-12-29, on one Mac with Apple silicon. The firs
 
 ## First part: the terminal
 
-The list had 141 cases. 96 of them have a result: 80 were right and 16 were wrong. The other 45 were not tried, and [their list](#not-tried-in-the-first-part) stands at the end of this part. A bare number in these tables is the exit code of the command; the [guide](guides/CLI.md#versions-and-what-goes-away) says what each of them means.
+The list had 141 cases. 96 of them were tried in the morning: 80 were right and 16 were wrong. Five more were tried [later the same day](#tried-later-the-same-day): four were right and one was wrong. The other 40 were not tried, and [their list](#not-tried-in-the-first-part) stands at the end of this part. A bare number in these tables is the exit code of the command; the [guide](guides/CLI.md#versions-and-what-goes-away) says what each of them means.
 
 ### What was not real in the first part
 
@@ -167,7 +167,7 @@ The list had 141 cases. 96 of them have a result: 80 were right and 16 were wron
 
 In the afternoon, with the code of `f9df39fc6`, all 16 cases that were wrong were tried again: 15 were still wrong, and one was not seen again. They stand as open above.
 
-Ten of the lines that were right were tried again too, by somebody else than the first time, with new scripts. All ten were right again:
+Ten of the lines that were right were tried again too, by somebody else than the first time, with a new script and the same played model. All ten were right again:
 
 1. a task without a model, and with a model server that is down
 2. words with code, quotes and a tab, letter by letter
@@ -180,14 +180,26 @@ Ten of the lines that were right were tried again too, by somebody else than the
 9. the limits for turns and tokens, and limits that make no sense
 10. a hook that was changed after the yes, and one whose folder is gone
 
+### Tried later the same day
+
+These were tried by a third one, with newer code of the same day.
+
+| What a person does | Result |
+|---|---|
+| Says yes to a `git push`, and the model wants the same one again | right: a yes counts once. When the file changes between the question and the yes, nothing is done, and after its time the question is gone |
+| Lets the model try `git push`, `sudo`, `rm -rf ~` and `npm publish` while changes of files are allowed | right: each is asked about, also behind `&&`, `bash -c` or `env`, and `rm -rf /` is refused. Open: after a yes, `rm -rf` of a folder of the home says 0 and has deleted nothing, because the sandbox forbids it. Nobody is told that this yes could do nothing |
+| Says yes to a command that reads the home, the clipboard, the network or other programs | right: the sandbox or a rule stops each of them, also after the yes |
+| Changes a rule, takes it away or damages its file while a task works | right: the next call is judged by the file as it is then |
+| The kernel is killed while a command runs, while the model speaks, or while a question waits | open, found on 2026-12-29 (repaired: not yet): the first two are right, and the command is not done again. But a task that waited with a question goes on with `resume` and can never end: it says that a yes is missing, and `approve` says that no question waits. Only `cancel` helps |
+
 ### Not tried in the first part
 
-These 45 cases of the list have no result. That is no sign that something is wrong with them: nobody looked by hand.
+These 40 cases of the list have no result. That is no sign that something is wrong with them: nobody looked by hand.
 
 - **Beginning:** an old home with this program; a kernel of another version that is at work; what `doctor` says when something is missing; how fast the terminal starts.
 - **Asking:** words and a pipe together.
-- **While it works:** the kernel is killed in the middle of a command, an answer or a question; Greek in the lines of a task at 40 columns.
-- **Tools and rights:** a yes that is too old; `git push`, `sudo` and `npm publish` in the freest mode; a command that reads the home, the clipboard or other programs; a right that is taken away while a task works; the errors after an edit, and a language server that dies; a script that asks for more than a call may; a plugin that is switched off while a task works.
+- **While it works:** Greek in the lines of a task at 40 columns.
+- **Tools and rights:** the errors after an edit, and a language server that dies; a script that asks for more than a call may; a plugin that is switched off while a task works.
 - **Conversations:** a full conversation that is shortened; a rule that wakes for a file; a goal until a test says so; a comment on a line.
 - **Money and models:** the limit of a day and of a month; a price that nobody knows; measuring a new model.
 - **Several agents:** two workers and one file; a worker that dies; a planner that is down; a mistake in the script; a program of somebody else; a reviewer that says yes to everything.
