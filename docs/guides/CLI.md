@@ -30,8 +30,8 @@ and branch, what the run may do, what it is doing, and what proves the result.
 
 Where many projects lie, such as your home folder, nothing begins before you have said which one is meant. When a word of the task is the name of a
 project below that folder, every project of that name is listed, also one that lies right there beside another further down; a path such as `work/api` means
-that one place. Only names of folders are looked at: 4 folders deep, 5,000 folders at most, and not in hidden folders, Desktop, Documents, Downloads or
-Library ([source](../../packages/cli/src/work/choose.ts)). The list says so, and says when it had to stop. `--project` names any other one.
+that one place. Only names of folders are looked at: 4 folders deep, 5,000 folders at most, and not in hidden folders, inside another project, or in Desktop,
+Documents, Downloads, Library, Applications, Movies, Music, Pictures, Public and `node_modules` ([source](../../packages/cli/src/work/choose.ts)). The list says so, and says when it had to stop. `--project` names any other one.
 
 ## Commands
 
@@ -1357,6 +1357,7 @@ sisyphus history --json
   `rollback_available` is `true` when [`rewind`](#bring-back-what-the-harness-changed) could bring something back at the moment when the run ended, and `corrections` has what
   you said to the run while it worked. The receipt is written once, so what you say or change later is not in it.
 - Everything for people (progress, questions, warnings) goes to standard error, and so does every refusal: standard output is empty then.
+  When the kit finds a fault, that is what `plugin try` was asked for: it is the answer on standard output, with `passed: false`, and the exit code is 1.
 - `--plain` and `NO_COLOR` take colors and signs away. `--no-banner` takes the picture away. No picture is ever in machine output. A question is asked only when standard input and standard error are terminals and the variable `CI` is not set (`packages/cli/src/io.ts`).
   While it waits it stands whole and last: what is told meanwhile goes above it, and what you have typed so far stays (`packages/cli/src/open-question.ts`).
 - Ctrl-C asks the run to stop, also while a question is open, and the program waits until its commands have ended. In `watch` it only
