@@ -1,6 +1,7 @@
 /** Which command is a commit that the harness makes itself, and which one is not. Nothing is run here. */
 import { describe, expect, it } from "vitest";
 import { askedCommit, plainCommit } from "../src/core/git-commit.ts";
+import { firstUnread, mixedTexts, ODD } from "./support/read-through.ts";
 
 const plan = (command: string) => {
   const found = plainCommit(command);
@@ -107,6 +108,17 @@ describe("a command that commits", () => {
     expect(why("git add -p a && git commit -m x")).toContain("-p");
     expect(why("git commit -m ''")).toContain("empty");
   });
+
+  it("is read to its end, also with a backslash before its long words, and is then no plain one", () => {
+    const command = `git commit -m \\"$(cat <<'E'\nx\nE\n)"`;
+    expect(firstUnread("core/git-commit.ts", "read.plainCommit", [command])).toBeNull();
+    expect(plan(command)).toMatchObject({ why: expect.stringContaining("git add FILE") });
+  }, 60_000);
+
+  it("is read to its end whatever stands in it", () => {
+    const texts = mixedTexts(4_000, ODD).map((text) => `git commit -m ${text}`);
+    expect(firstUnread("core/git-commit.ts", "read.plainCommit", texts)).toBeNull();
+  }, 60_000);
 
   it("is none where git is only spoken about, or works in another place", () => {
     for (const other of [

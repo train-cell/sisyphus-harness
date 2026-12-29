@@ -104,6 +104,7 @@ export function commandsOf(command: string, isLook = false): string[][] | null {
     } else if (word === null && /^2>&1(?=[\s;&]|$)/u.test(text.slice(at))) at += 3;
     else if (sign === HELD) {
       const close = text.indexOf(HELD, at + 1);
+      if (close < 0) return null;
       word = `${word ?? ""}${held[Number(text.slice(at + 1, close))]}`;
       at = close;
     } else if (sign === "'") {
@@ -125,7 +126,8 @@ export function commandsOf(command: string, isLook = false): string[][] | null {
       word = `${word ?? ""}${inside}`;
     } else if (sign === "\\") {
       at += 1;
-      if (text[at] === undefined) return null;
+      // Behind it even a quote is a letter, so the long words that begin with one are none.
+      if (text[at] === undefined || text[at] === HELD) return null;
       if (text[at] !== "\n") word = `${word ?? ""}${text[at]}`;
     } else if (!isLook && /[$`*?[\]{}~!#()<>|&\r]/u.test(sign)) return null;
     else if (isLook && /[`()<>|&\r]/u.test(sign)) {
