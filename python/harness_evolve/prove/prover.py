@@ -61,7 +61,7 @@ from harness_evolve.propose.runs import (
     settle,
     works_of,
 )
-from harness_evolve.prove.ability import are_named_in, drafts_of
+from harness_evolve.prove.ability import are_named_in, drafts_of, fixed_by, with_cases
 from harness_evolve.prove.arm import FILE as ARMS_FILE
 from harness_evolve.prove.arm import PLACES, Places, Tried, below
 from harness_evolve.prove.critic import Critic
@@ -298,7 +298,7 @@ class Prover:
         base = candidate["baseline_sha256"]
         new_manifest = self._manifest(artifact_id, candidate["candidate_sha256"])
         new_files = version_files(self._home, new_manifest)
-        own = _examples_in(one, new_files)
+        own = _examples_in(one, new_files) or _put_right_in(self._home, one, new_files)
         is_repair = one["economics"].get("exempt_reason") in (SAFETY, CORRECTNESS)
         benefit = FIX if is_repair or own else str(Metric.TOKENS)
         attempts, caps = self._attempts(benefit), works["contract"]["caps"]
@@ -483,6 +483,16 @@ def _examples_in(one: Json, files: Mapping[str, bytes]) -> list[Draft]:
         if is_new and are_named_in(one["contract"], case_id, files)
         else []
     )
+
+
+def _put_right_in(app_home: Path, one: Json, files: Mapping[str, bytes]) -> list[Draft]:
+    """The examples of a newer version of a pack: what a person says it puts right. Its own cases
+    show nothing, because the version in use does them too."""
+    case_id, fixed = one["candidate"]["cluster_id"], fixed_by(app_home, one["candidate"])
+    if not fixed:
+        return []
+    shown = with_cases(files, fixed)
+    return drafts_of(case_id, shown) if are_named_in(one["contract"], case_id, shown) else []
 
 
 def _open_in(said: Json) -> dict[str, str]:
