@@ -5,7 +5,7 @@
 import { execFile } from "node:child_process";
 import { access, constants, statfs } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { BRAND, commandLine, PROTOCOL_VERSION } from "@harness/protocol";
 import { levelText } from "../bench/model/words.ts";
@@ -132,6 +132,31 @@ async function closedPart(around: Around, appHome: string): Promise<Answer | nul
   return null;
 }
 
+/** The app folder is not there yet, and the first command makes it. Null when the nearest folder above it lets this program do that. */
+async function closedAbove(around: Around, appHome: string): Promise<Answer | null> {
+  let above = dirname(appHome);
+  while ((await lookAt(above)) === null && above !== dirname(above)) above = dirname(above);
+  const found = await lookAt(above);
+  const [shown, place] = [placeIn(around, appHome), placeIn(around, above)];
+  if (found?.isDirectory() === false)
+    return missing("home.not_folder", `${place} is no folder`, "move that file away");
+  const code = await access(above, constants.W_OK | constants.X_OK).then(
+    () => null,
+    (error: NodeJS.ErrnoException) => error.code,
+  );
+  if (code === null) return null;
+  const says = `${shown} is not there, and this program may not make it: ${place} is closed`;
+  // Only its owner can open a folder.
+  if (code === "EROFS" || found?.uid !== process.getuid?.())
+    return missing("home.no_place", says, "name a folder of yours in APP_HOME");
+  return around.isReport
+    ? missing("home.above_closed", says, "open that folder: chmod u+rwx")
+    : {
+        ...missing("home.above_closed", says, `chmod u+rwx ${commandLine([above])}`),
+        isCommand: true,
+      };
+}
+
 /** What projects are built and tested with. */
 const TOOLS = ["node", "npm", "pnpm", "yarn", "python3", "uv", "cargo", "go", "make"];
 
@@ -232,7 +257,11 @@ const CHECKS: readonly Check[] = [
       const { appHome } = around.kernel;
       const shown = placeIn(around, appHome);
       const found = await lookAt(appHome);
-      if (found === null) return ok("home.first_run", `${shown} begins with the first run`);
+      if (found === null)
+        return (
+          (await closedAbove(around, appHome)) ??
+          ok("home.first_run", `${shown} begins with the first run`)
+        );
       if (!found.isDirectory())
         return missing("home.not_folder", `${shown} is no folder`, "move that file away");
       if ((found.mode & 0o077) === 0)
