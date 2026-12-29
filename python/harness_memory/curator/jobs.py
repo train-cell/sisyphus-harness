@@ -38,13 +38,13 @@ class Jobs:
         return any(name in text or skill_id in text for text in self.texts)
 
 
-def of_jobs(system: Caller) -> Jobs:
+def of_jobs(system: Caller, *, has_paused: bool = False) -> Jobs:
     """What every job that is switched on needs. When one of them cannot be read, that is said: then
-    no skill may be put away."""
+    no skill may be put away. `has_paused`: also the ones that their person has paused."""
     found = Jobs()
     try:
         for job in pages(system, "cron.list"):
-            if job["enabled"]:
+            if job["enabled"] or has_paused:
                 found.number += 1
                 _read(system, job["blueprint_sha256"], found)
     except (KernelError, MemoryFailure, ValueError) as problem:

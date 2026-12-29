@@ -4,12 +4,18 @@
  */
 import { createHash } from "node:crypto";
 import { type ApprovalQuestion, BRAND, type ContractTypes } from "@harness/protocol";
-import { blueprintText, type JobBlueprint, parseJobBlueprint } from "./blueprint.ts";
+import {
+  blueprintText,
+  type JobBlueprint,
+  type OfferedTask,
+  parseJobBlueprint,
+  type TaskBlueprint,
+} from "./blueprint.ts";
 import type { Clock } from "./clock.ts";
 import { CronError } from "./errors.ts";
-import { CRON_PROJECT } from "./execution.ts";
+import { CRON_PROJECT, readBlueprint } from "./execution.ts";
 import type { Call } from "./kernel.ts";
-import { readOffers } from "./offers.ts";
+import { type IsOwnPart, isOfferedTask, type Offer, readOffers } from "./offers.ts";
 import { noteText } from "./propose/explain.ts";
 import { readWhen } from "./propose/read.ts";
 import { scheduleText } from "./propose/schedule-text.ts";
@@ -101,6 +107,8 @@ export interface ServiceOptions {
   readonly onChange?: () => void;
   /** The version folders where the cron blueprints that the store has live are copied (offers.ts). list() offers them, and registers none. */
   readonly offersFolders?: readonly string[];
+  /** Whether this harness has made a part itself. Without it nobody knows, and no offer counts that says what its person asks for again and again. */
+  readonly isOwnPart?: IsOwnPart;
 }
 
 /** An offer is named `offer:<part>`. It is a blueprint that the store has live, and it is not a job: nothing can pause, resume or run it. */
@@ -119,6 +127,7 @@ export class CronService {
   readonly #isJob: boolean;
   readonly #onChange: () => void;
   readonly #offersFolders: readonly string[];
+  readonly #isOwnPart: IsOwnPart;
 
   constructor(options: ServiceOptions) {
     this.#call = options.call;
@@ -126,6 +135,7 @@ export class CronService {
     this.#isJob = (options.origin ?? process.env.HARNESS_ORIGIN) === JOB_ORIGIN;
     this.#onChange = options.onChange ?? (() => undefined);
     this.#offersFolders = options.offersFolders ?? [];
+    this.#isOwnPart = options.isOwnPart ?? (async () => false);
   }
 
   propose(wish: JobWish): Proposal {
@@ -135,8 +145,13 @@ export class CronService {
   /**
    * The yes of a person to what `propose` showed. When its first moment is not the next one any more, it has to be shown again.
    * `commandId` makes a second save of the same yes give back the job of the first one: the kernel repeats a command that has its ID.
+   * `origin` says whether the person has thought of the job or has taken an offer of the harness.
    */
-  async save(proposal: Proposal, commandId?: string): Promise<Job> {
+  async save(
+    proposal: Proposal,
+    commandId?: string,
+    origin: ContractTypes["CronOriginKind"] = "human",
+  ): Promise<Job> {
     this.#refuseJobs();
     let again: Proposal | undefined;
     try {
@@ -154,7 +169,7 @@ export class CronService {
     }
     const job = await this.#call("cron.register", {
       ...(await this.#stored(again, commandId)),
-      origin_kind: "human",
+      origin_kind: origin,
       ...(commandId === undefined ? {} : { command_id: commandId }),
     });
     this.#onChange();
@@ -213,23 +228,34 @@ export class CronService {
       return { job_id, name, state, ...none, problem };
     });
     // An offer is named by its part, and its job_id says that it is not a job yet: it can be neither paused nor run.
-    const offered = (await readOffers(this.#offersFolders)).map((offer): JobLine => {
-      const { blueprint } = offer;
-      const says = blueprint?.kind === "remind" ? blueprint.text : (blueprint?.goal ?? "");
-      const language = spoken ?? languageOf(says === "" ? offer.artifact_id : says);
-      return {
-        job_id: `offer:${offer.artifact_id}`,
-        name: offer.artifact_id,
-        job: null,
-        schedule: null,
-        state: offerText(language),
-        next: null,
-        is_over: false,
-        notes: blueprint === null ? [] : offerNotes(blueprint, language),
-        problem: offer.problem,
-      };
-    });
+    const taken = await this.#taken(jobs);
+    const offered = (await this.#offers())
+      .filter(({ blueprint }) => blueprint?.kind !== "task" || !taken.has(workOf(blueprint)))
+      .map((offer) => lineOf(offer, spoken));
     return [...lines, ...others, ...offered].sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** The work of the jobs that came of an offer. Such an offer has had its answer, so it is not listed a second time. */
+  async #taken(jobs: readonly Job[]): Promise<ReadonlySet<string>> {
+    const grown = jobs.filter(({ origin_kind }) => origin_kind === "grown_blueprint");
+    const found = await Promise.all(
+      // intentionally ignored: a job that cannot be read hides no offer, and the list says of the job what is wrong
+      grown.map((job) => readBlueprint(this.#call, job.blueprint_sha256).catch(() => null)),
+    );
+    return new Set(found.flatMap((does) => (does?.kind === "task" ? [workOf(does)] : [])));
+  }
+
+  #offers(): Promise<Offer[]> {
+    return readOffers(this.#offersFolders, this.#isOwnPart);
+  }
+
+  /** The offers that bring their own schedule, by the names of their parts. */
+  async offeredTasks(): Promise<ReadonlyMap<string, OfferedTask>> {
+    return new Map(
+      (await this.#offers()).flatMap(({ artifact_id, blueprint }) =>
+        blueprint !== null && isOfferedTask(blueprint) ? [[artifact_id, blueprint] as const] : [],
+      ),
+    );
   }
 
   /** The answer is null for a job that is paused now and cannot be read. */
@@ -364,6 +390,35 @@ export class CronService {
       "/job_id",
     );
   }
+}
+
+/** The same words in the same project. */
+const workOf = (does: TaskBlueprint | OfferedTask): string =>
+  JSON.stringify(["project" in does ? does.project.project_id : does.project_id, does.goal]);
+
+function lineOf({ artifact_id, blueprint, problem }: Offer, spoken?: Language): JobLine {
+  const says = blueprint?.kind === "remind" ? blueprint.text : (blueprint?.goal ?? "");
+  const language = spoken ?? languageOf(says === "" ? artifact_id : says);
+  const when = blueprint !== null && isOfferedTask(blueprint) ? blueprint.when : null;
+  return {
+    job_id: `offer:${artifact_id}`,
+    name: artifact_id,
+    job: null,
+    // It has no next moment: nothing counts the time for an offer.
+    schedule:
+      when === null
+        ? null
+        : scheduleText(
+            { kind: "cron_expression", expression: when.expression },
+            zoneOf(when.timezone),
+            language,
+          ),
+    state: offerText(language),
+    next: null,
+    is_over: false,
+    notes: blueprint === null ? [] : offerNotes(blueprint, language, artifact_id),
+    problem,
+  };
 }
 
 /** What a person sees of a wish at `now`, in milliseconds. A surface that shows a job which somebody else proposes asks here too. */

@@ -150,6 +150,9 @@ test.describe("the status on a phone", () => {
       "No model server answers now.",
     );
     await expect(block(phone, "Server")).toContainText("It answers this phone");
+    // A phone begins no conversation. Where there is none it says where one is begun.
+    await phone.getByRole("button", { name: "Chat" }).click();
+    await expect(phone.getByText(/^No sessions yet\. Begin one on the computer/)).toBeVisible();
     await phone.close();
   });
 

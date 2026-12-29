@@ -463,7 +463,8 @@ describe("the way back to a conversation, at the end", () => {
   it("says how to go on after Ctrl-D, with the name of the conversation", async () => {
     const at = await talked();
     at.type("/name Το σχέδιο", KEY.enter);
-    await at.sees("Το σχέδιο");
+    // The line that is typed has the name too, and that is before it is given.
+    await at.sees("this conversation is called Το σχέδιο");
     at.type(KEY.ctrlD);
     expect(await givenBack(at)).toBe(0);
     expect(at.text).toContain('tui --session "Το σχέδιο"');

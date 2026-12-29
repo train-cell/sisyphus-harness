@@ -1,6 +1,6 @@
 /** What a person reads about jobs, in Greek or in English. */
-import type { ContractTypes } from "@harness/protocol";
-import type { Blueprint } from "./blueprint.ts";
+import { BRAND, type ContractTypes } from "@harness/protocol";
+import { type Blueprint, OFFER_FORMAT, type OfferedTask } from "./blueprint.ts";
 import type { MissedSummary } from "./decide.ts";
 import { rightsOf } from "./rights.ts";
 import type { WorkerProblem } from "./worker.ts";
@@ -265,14 +265,24 @@ const offerNote = (language: Language): string =>
     ? "Αυτή την εργασία την προτείνει ένα πρόσθετο. Δεν έχει δικό της πρόγραμμα, ζώνη ώρας ή επόμενη φορά: τίποτα δεν τρέχει, ώσπου να τα ορίσεις εσύ."
     : "A blueprint of the store offers this job. It has no schedule, no zone and no next moment of its own: nothing runs until you choose them.";
 
+/** One that the harness has made of a habit has a schedule, so one command is enough for the rest. */
+const takenBy = (artifact_id: string, language: Language): string =>
+  language === "el"
+    ? `Το ζητούσες με τα ίδια λόγια περίπου αυτή την ώρα. Δεν τρέχει τίποτα, ώσπου να πεις ναι: ${BRAND.command} cron task --offer ${artifact_id}`
+    : `You asked for it in the same words at about this time. Nothing runs until you say yes: ${BRAND.command} cron task --offer ${artifact_id}`;
+
 /** What an offer would do and with which rights, so that a person can choose a schedule for it or leave it. */
-export const offerNotes = (does: Blueprint, language: Language): string[] => {
+export const offerNotes = (
+  does: Blueprint | OfferedTask,
+  language: Language,
+  artifact_id: string,
+): string[] => {
   const [reminds, works, rights] =
     language === "el" ? ["Θυμίζει", "Κάνει", "Δικαιώματα"] : ["Reminds of", "Does", "Rights"];
   return [
     does.kind === "remind" ? `${reminds}: ${does.text}` : `${works}: ${does.goal}`,
     `${rights}: ${rightsText(rightsOf(does), language)}`,
-    offerNote(language),
+    does.format === OFFER_FORMAT ? takenBy(artifact_id, language) : offerNote(language),
   ];
 };
 
