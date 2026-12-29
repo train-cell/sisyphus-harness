@@ -128,6 +128,8 @@ const ONE_OF = [
   "english greek german french spanish italian portuguese dutch turkish russian chinese japanese αγγλικα ελληνικα γερμανικα γαλλικα ισπανικα ιταλικα τουρκικα ρωσικα κινεζικα ιαπωνικα",
   "tabs spaces",
 ].map((kind) => new Set(kind.split(" ")));
+/** The word right before a choice. "The Greek guide" is a thing that is there, and the English one can stand beside it. */
+const CHOOSES = new Set("in with use using prefer only write speak στα με μονο γραφε γραφεις μιλα".split(" "));
 
 function againstIn(all: readonly Sentence[]): WordsFinding[] {
   const orders = new Map<string, { readonly one: Sentence; readonly isNo: boolean }>();
@@ -167,6 +169,7 @@ function choiceIn(
   for (const [at, kind] of ONE_OF.entries()) {
     const [chosen, ...more] = words.filter((word) => kind.has(word));
     if (chosen === undefined || more.length > 0) continue;
+    if (!CHOOSES.has(words[words.indexOf(chosen) - 1] ?? "")) continue;
     const rest = words.filter((word) => !kind.has(word) && !ROUND.has(word));
     if (rest.length > 0) return { about: `${at} ${rest.join(" ")}`, chosen };
   }
