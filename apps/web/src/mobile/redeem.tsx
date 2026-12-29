@@ -75,6 +75,7 @@ export function Redeem({
         ) : null}
         {brought !== null ? <State sign="ok">{words.broughtWords}</State> : null}
         {isHere ? <State sign="warn">{words.notHere}</State> : null}
+        {isHere || window.isSecureContext ? null : <State sign="warn">{words.needsHttps}</State>}
         {trusted ? null : (
           <State sign="fail" role="alert">
             {words.untrusted}
