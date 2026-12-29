@@ -4,6 +4,21 @@ import { describe, expect, it } from "vitest";
 import { ReplyLimit } from "../../src/core/limits.ts";
 
 describe("ReplyLimit", () => {
+  it("a word that nobody has to have takes no place of an answer: it goes only while three quarters of the minute are free", () => {
+    const clock = new SimClock("2026-12-25T07:00:00Z");
+    const limit = new ReplyLimit(8, clock);
+    expect([limit.takeSpare("a"), limit.takeSpare("a"), limit.takeSpare("a")]).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    // It counts like any other, and all the others are still there.
+    for (let count = 0; count < 6; count += 1) expect(limit.take("a")).toBe(true);
+    expect(limit.take("a")).toBe(false);
+    clock.advance(60_000);
+    expect(limit.takeSpare("a")).toBe(true);
+  });
+
   it("lets the limit of replies through in one minute and refuses the next, in Greek and in English", () => {
     const clock = new SimClock("2026-12-24T07:00:00Z");
     const limit = new ReplyLimit(3, clock);

@@ -12,7 +12,7 @@ import { type RunningChannel, startChannel } from "../core/channel.ts";
 import { isOwnEcho, REPLY_PREFIX } from "../core/echo.ts";
 import { GatewayError } from "../core/errors.ts";
 import { type AnswerRequest, Gateway, type GatewayEvent } from "../core/gateway.ts";
-import { messageKey } from "../core/inbound.ts";
+import { messageKey, waitingMessages } from "../core/inbound.ts";
 import { Lease } from "../core/lease.ts";
 import { ReplyLimit } from "../core/limits.ts";
 import type { MockTransport } from "../core/mock-transport.ts";
@@ -33,7 +33,7 @@ import {
 } from "../core/types.ts";
 import { OutboxWorker } from "../core/worker.ts";
 import { passAlerts } from "./alerts.ts";
-import { answerCommand, type CallsPort } from "./answer.ts";
+import { answerCommand, type CallsPort, type ModelsPort, unknownText } from "./answer.ts";
 import { awayText } from "./away-answer.ts";
 import { briefingLines } from "./briefing.ts";
 import { type Command, commandOf, memoryCommandOf } from "./commands.ts";
@@ -81,6 +81,7 @@ export const OPTIONAL_PORTS = [
   "bindings",
   "calls",
   "memory",
+  "models",
   "projects",
   "review",
   "screen",
@@ -129,6 +130,8 @@ export interface WhatsAppOptions {
   readonly bindings?: readonly Binding[];
   /** The last call of each model in the last 24 hours, for the speeds of `/models`. Null while they are read. Without it no speed is told. */
   readonly calls?: CallsPort["calls"];
+  /** The models that the owner has set up, for `/models` and `/status`. Without it only the profiles of the kernel are told. */
+  readonly models?: ModelsPort;
   /** The memory program, when one runs. Without it the memory commands say that they are not connected. */
   readonly memory?: MemoryPort;
   /** Voice notes (R2, R37): without it a voice note gets one sentence: voice is off. */
@@ -485,7 +488,8 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
         language,
       );
     if (command.kind === "voice")
-      return voiceModeAnswer(message.chat_id, message.text ?? "", language);
+      return voiceModeAnswer(message.chat_id, `/voice ${command.mode}`, language);
+    if (command.kind === "unknown_slash") return unknownText(message.text ?? "", language);
     if (command.kind === "away")
       return awayText(kernel, language, command.on, {
         key: messageKey(message),
@@ -510,6 +514,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
         options.calls === undefined
           ? undefined
           : { calls: options.calls, nowMs: clock.now().getTime() },
+        options.models,
       );
     // The memory of a chat is the memory of the project that the chat is bound to, of the only project there is, or of the one named in front.
     const route = routeOf(
@@ -640,7 +645,14 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
       }
     }
     const command = memoryCommandOf(text)?.command ?? commandOf(text);
-    if (command === undefined && !CODE_ALONE.test(text.toUpperCase())) return false;
+    if (command === undefined && !CODE_ALONE.test(text.toUpperCase())) {
+      const isOwners = message.chat_id === ownerChat && message.sender_id === ownerChat;
+      const hint = isOwners ? await decisions.hint(ownerChat, text, language) : undefined;
+      if (hint === undefined) return false;
+      takeSlot(message);
+      await replyTo(message, hint);
+      return true;
+    }
     takeSlot(message);
     await cards.run();
     const answer =
@@ -649,6 +661,26 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
         : await answerFor(message, keptMs, command, language);
     await replyTo(message, answer);
     return true;
+  };
+
+  /**
+   * Tells a new task that another message of its chat is still being worked on, and which question of the owner holds that one up. Only the first
+   * one that waits is told: the person knows it then for all that come after it. An answer never waits for this word: when the minute has many replies already, it is left out.
+   */
+  const tellOfTurn = async (message: InboundMessage): Promise<void> => {
+    const { chat_id, message_id: reply_to } = message;
+    const inWork = (await waitingMessages(kernel, CHANNEL, () => undefined)).filter(
+      (one) => one.message.chat_id === chat_id && one.message.message_id !== reply_to,
+    );
+    if (inWork.length !== 1 || !limit.takeSpare(CHANNEL)) return;
+    const language = languageOf(message.text ?? "");
+    const cards = chat_id === ownerChat ? await decisions.waiting(chat_id, language) : "";
+    const text = [
+      say("task_waits", language),
+      ...(cards === "" ? [] : [say("task_waits_for_you", language), cards]),
+    ].join("\n");
+    const key = replyKey(`w${messageKey(message)}`);
+    await replyOnce(kernel, { channel: CHANNEL, chat_id, reply_to, text, key }, TRAITS, clock);
   };
 
   /**
@@ -696,7 +728,9 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
       const heard = await answerVoice(message);
       return heard === undefined ? undefined : wrapped.passOn(heard);
     }
-    if (!(await answerCommandOf(message, keptMs))) await wrapped.passOn(message);
+    if (await answerCommandOf(message, keptMs)) return;
+    if (message.kind === "text") await tellOfTurn(message);
+    await wrapped.passOn(message);
   };
 
   const lane = new Lane({
