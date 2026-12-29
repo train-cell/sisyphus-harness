@@ -157,6 +157,31 @@ describe("a review", () => {
     expect([small.player.requests.length, large.player.requests.length]).toEqual([3, 0]);
   });
 
+  it("stays on this computer after a cut, when the reviewer that the run began with works on another one by now", async () => {
+    const asks = says(text('{"decision":"ask","reason":"δεν ξέρω"}'));
+    const first = [writes("α.md", "x\n"), bash("touch never", "q1")];
+    const { small, large } = await twoModels(shop, first, [asks], REVIEWER);
+    const until = ["--until", "α.md υπάρχει and γ.md υπάρχει"];
+    await cutOff(shop, "Δύο αρχεία", undefined, [...EDITS, ...until, "--local-only"]);
+    expect(large.player.requests).toHaveLength(1);
+    // The same name, and its server is another computer now. Nobody has asked the person about it.
+    const model = { id: "replay-model", context_window: 64_000, max_output_tokens: 4_096 };
+    const at = (id: string, base_url: string) => ({ id, dialect: "openai", base_url });
+    shop.models({
+      default: "small/replay-model",
+      providers: [
+        { ...at("small", `${small.url}/v1`), models: [model] },
+        { ...at("large", "https://models.invalid/v1"), models: [{ ...model, price: PRICE }] },
+      ],
+      routing: { models: ["small/replay-model", "large/replay-model"], ...REVIEWER.routing },
+    });
+    const own = await small.goOn(cassetteOf([bash("touch γ.md"), allows, done]));
+    const ran = await shop.cli(["resume", "last"]);
+    expect(ran.exit, flat(ran)).toBe(0);
+    expect(isMade("γ.md")).toBe(true);
+    expect(own.player.requests).toHaveLength(3);
+  });
+
   it("goes on after its program was killed, by the same model and with the same condition", async () => {
     // Nobody answers the first one, because the review leaves it to the person.
     const asks = says(text('{"decision":"ask","reason":"δεν ξέρω"}'));
