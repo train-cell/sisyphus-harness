@@ -42,11 +42,17 @@ export const reviewIsOn = (rows: readonly FeatureFlag[]): boolean =>
       flag_id === REVIEW_FLAG.flag_id && model_id === EVERY_MODEL && value.value === true,
   );
 
+export interface Reviewed {
+  readonly approver: Approver;
+  /** So many questions the review has answered with a no. No person has heard them. */
+  readonly denied: () => number;
+}
+
 /** Whoever answers the questions of a run. While the switch is off it is the person alone. */
-export function reviewedBy(options: ReviewOptions, person: PersonApprover): Approver {
-  return reviewIsOn(options.rows)
-    ? new ReviewingApprover(person, new KernelReviewDesk(options))
-    : person;
+export function reviewedBy(options: ReviewOptions, person: PersonApprover): Reviewed {
+  if (!reviewIsOn(options.rows)) return { approver: person, denied: () => 0 };
+  const approver = new ReviewingApprover(person, new KernelReviewDesk(options));
+  return { approver, denied: () => approver.denied };
 }
 
 export class KernelReviewDesk implements ReviewDesk {

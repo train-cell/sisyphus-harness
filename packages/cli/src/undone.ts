@@ -6,7 +6,7 @@ interface Ended {
   readonly state_reason?: string | null | undefined;
 }
 
-/** Nobody answered its question, and nothing was changed. The kernel keeps `succeeded`, because no check has failed. */
+/** Its question had no yes, and nothing was changed. The kernel keeps `succeeded`, because no check has failed. */
 export const isUndone = ({ state, state_reason }: Ended): boolean =>
   state === "succeeded" && state_reason === ANSWER_MISSING;
 

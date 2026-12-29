@@ -3,7 +3,7 @@ import { CronService, SystemClock } from "@harness/cron";
 import { type Trouble, takeWebhooks } from "@harness/gateways";
 import type { KernelClient } from "@harness/protocol";
 import { messageOf } from "../cause.ts";
-import { writeLiveBlueprints } from "../parts/live-blueprints.ts";
+import { isOwnPart, writeLiveBlueprints } from "../parts/live-blueprints.ts";
 import type { Hooks } from "./hooks-file.ts";
 
 /** What a stop or a kernel that was away has left is found without a new message. */
@@ -24,7 +24,10 @@ export const calendarOf = async (system: KernelClient, appHome: string): Promise
   serviceOf(system, await writeLiveBlueprints(system, appHome));
 
 const serviceOf = (kernel: KernelClient, offersFolders: string[]): CronService =>
-  new CronService({ call: kernel.call.bind(kernel), clock: new SystemClock(), offersFolders });
+  new CronService({
+    ...{ call: kernel.call.bind(kernel), clock: new SystemClock(), offersFolders },
+    isOwnPart: (artifact_id) => isOwnPart(kernel, artifact_id),
+  });
 
 export function startTaker(
   kernel: KernelClient,

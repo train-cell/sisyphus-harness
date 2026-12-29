@@ -84,7 +84,7 @@ export class Asking {
       ...{ sitting, patienceMs: 0, note: () => undefined },
     });
     const review = { appHome, system, run, rows: this.#rows, model: this.#model, tell };
-    return { approver: reviewedBy(review, person), person };
+    return { approver: reviewedBy(review, person).approver, person };
   }
 
   check(request: ActionRequest) {

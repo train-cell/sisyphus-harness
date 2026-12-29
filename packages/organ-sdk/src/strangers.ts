@@ -5,7 +5,7 @@
  */
 import { canonicalSha256 } from "@harness/protocol";
 import { OrganError } from "./errors.ts";
-import { MANIFEST_FILE, sha256Of } from "./files.ts";
+import { MANIFEST_FILE, type PluginFile, sha256Of } from "./files.ts";
 import type { PermissionName } from "./kinds.ts";
 import { loadSource, type OrganManifest, type Plugin } from "./plugin.ts";
 import { type Finding, refuseFindings, scanValue } from "./scan.ts";
@@ -36,13 +36,37 @@ export interface AdmitOptions {
  */
 export function unseenIn({ manifest, files }: Pick<Plugin, "manifest" | "files">): Finding[] {
   const tools = files.find(({ path }) => path === TOOLS_FILE);
-  let listed: unknown = null;
-  try {
-    if (tools !== undefined) listed = JSON.parse(new TextDecoder().decode(tools.bytes));
-  } catch {
-    // intentionally ignored: the kit reads the same text, and says that it is no list
-  }
+  // The kit reads the same text, and says of one that is no JSON that it is no list.
+  const listed = tools === undefined ? null : jsonOf(tools);
   return [...scanValue(MANIFEST_FILE, manifest), ...scanValue(TOOLS_FILE, listed)];
+}
+
+function jsonOf({ bytes }: Pick<PluginFile, "bytes">): unknown {
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    // intentionally ignored: whoever needs the text says what is wrong with it
+    return null;
+  }
+}
+
+/** The file with the job that a plugin offers, and the form of an offer that only this harness writes (`packages/cron/src/blueprint.ts`). */
+const JOB_FILE = "blueprint.json";
+const OUR_OFFER = "cron_offer/1";
+
+/**
+ * Refuses what a plugin would say in the name of this harness: that its person asks for the same work again and again. The harness knows it from its
+ * own record, and the person would read the words of a stranger as their own. A disk that knows no capitals opens the file under any of its names.
+ */
+export function refuseOurWord({ files }: Pick<Plugin, "files">): void {
+  for (const file of files) {
+    if (file.path.toLowerCase() !== JOB_FILE) continue;
+    if ((jsonOf(file) as { format?: unknown } | null)?.format === OUR_OFFER)
+      throw new OrganError(
+        "ERR_ONLY_OURS",
+        `${file.path} says that you ask for this work again and again (${OUR_OFFER}). Only this harness says that, from its own record, and no plugin can bring it`,
+      );
+  }
 }
 
 /** Loads a stranger's folder and checks it against the pin. The result approves nothing: no right is granted. */
@@ -50,6 +74,7 @@ export function admitStranger(folder: string, options: AdmitOptions): Admission 
   // The scan and the content checks run inside loadSource, before the pin is compared.
   const plugin = loadSource(folder);
   refuseFindings(unseenIn(plugin));
+  refuseOurWord(plugin);
   const license = options.license?.trim() ?? "";
   if (options.origin === "imported" && license === "")
     throw new OrganError(

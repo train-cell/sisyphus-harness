@@ -29,6 +29,10 @@ const ON_TRIAL: ReadonlySet<string> = new Set(["staged", "evaluating"]);
 export const waitsForTrial = (one: AnyChange): boolean =>
   !isLesson(one) && ON_TRIAL.has(standingOf(one));
 
+/** How one of these stands, wherever it is named: it waits for its trial, or nothing is set aside and nobody can try it. */
+export const trialWords = (one: AnyChange, aside: ReadonlyMap<string, SetAside>, words: Words) =>
+  aside.has(idOf(one)) ? words.waitsForTrial : words.waitsForNothing;
+
 /** For each of these changes what is set aside for it. One that is missing here cannot be tried. */
 export async function setAsideFor(
   system: System,

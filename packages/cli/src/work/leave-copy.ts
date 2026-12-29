@@ -142,11 +142,15 @@ export async function copiesThere(home: string, around: Around): Promise<readonl
   return kept;
 }
 
-/** Whatever stands in the project, on another branch or on a server. */
+/**
+ * Whatever stands in the project, on another branch or on a server. The branches of the helpers of a task do not count: each begins where the
+ * task stands then (`placeFor` in packages/orchestrator/src/stage/stage.ts), and the person is told only the name of the one of the task.
+ */
 const elsewhere = (branch: string): readonly string[] => [
   "--not",
   "HEAD",
   `--exclude=${branch}`,
+  `--exclude=${branch}-*`,
   "--branches",
   "--remotes",
   "--tags",

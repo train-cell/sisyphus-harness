@@ -123,7 +123,7 @@ describe("a run without --mode", () => {
     await project("true", writes("b.txt", "δύο\n"));
     const ran = await shop.cli(["run", "Γράψε μόνο δύο"]);
     expect(ran.exit, ran.err).toBe(3);
-    expect(ran.out).toContain("? not done: a question had no answer");
+    expect(ran.out).toContain("? not done: a question had no yes");
     expect(ran.out).not.toMatch(/succeeded|✓/u);
     const { runs } = (await shop.cli(["history", "--json"])).json() as {
       runs: { run_id: string; state: string; state_reason: string | null }[];

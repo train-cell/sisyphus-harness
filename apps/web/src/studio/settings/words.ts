@@ -868,6 +868,7 @@ export const useSettingsWords = wordsOf(
       listTitle: "Paired devices",
       none: "No device is paired with this computer.",
       acts: "It can answer for you",
+      noPhone: "It is allowed to answer for you, but no phone is paired with WhatsApp yet",
       reads: "It only reads",
       paired: (time: string) => `Paired ${time}`,
       withdraw: "Withdraw",
@@ -2170,6 +2171,8 @@ export const useSettingsWords = wordsOf(
       listTitle: "Συνδεδεμένες συσκευές",
       none: "Δεν είναι συνδεδεμένη συσκευή με αυτόν τον υπολογιστή.",
       acts: "Μπορεί να απαντά για σένα",
+      noPhone:
+        "Επιτρέπεται να απαντά για σένα, αλλά δεν έχει συνδεθεί ακόμη τηλέφωνο με το WhatsApp",
       reads: "Μόνο διαβάζει",
       paired: (time: string) => `Συνδέθηκε ${time}`,
       withdraw: "Ανάκληση",

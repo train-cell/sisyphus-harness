@@ -84,7 +84,7 @@ describe("the four answers", () => {
     const last = { run: run(left), receipt: receipt({ checks: [] }) };
     const row = answersOf(facts({ kernel: { ...quiet, last } }), NOW).at(-1);
     expect(row?.tone).toBe("warn");
-    expect(row?.text).toMatch(/^\? not done: a question had no answer 10 min ago: /u);
+    expect(row?.text).toMatch(/^\? not done: a question had no yes 10 min ago: /u);
   });
 
   it("say what is missing when no model is set up, and offer only what is there", () => {

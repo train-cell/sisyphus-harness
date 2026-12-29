@@ -164,6 +164,9 @@ test.describe("a task on the phone", () => {
     expect(shown.indexOf("Add a third line, please.")).toBeLessThan(
       shown.indexOf("The third line is there."),
     );
+    // What only the person can decide is said to them, and is no check with a name of the program that "did not run".
+    await expect(phone.getByText("Whether it is right, only you can say")).toHaveCount(2);
+    await expect(phone.getByText(/^Check person/)).toHaveCount(0);
     await phone.close();
   });
 

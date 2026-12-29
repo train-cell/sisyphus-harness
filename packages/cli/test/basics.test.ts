@@ -186,6 +186,16 @@ describe("the program", () => {
       ["login", "key set"],
     ] as const)
       expect((await cli([word])).err).toContain(`${BRAND.command} ${instead}`);
+    // A slip of the finger, or one letter too few: the answer names the command that is nearly the same, and no other word gets a guess.
+    for (const [word, near] of [
+      ["cost", "costs"],
+      ["session", "sessions"],
+      ["modles", "models"],
+      ["doctr", "doctor"],
+    ] as const)
+      expect((await cli([word])).err).toContain(`Did you mean ${BRAND.command} ${near}?`);
+    for (const word of ["dance", "ξ", "λογαριασμός"])
+      expect((await cli([word])).err).not.toContain("Did you mean");
     const json = await cli(["dance", "--json"]);
     expect([json.exit, json.json()]).toEqual([
       2,

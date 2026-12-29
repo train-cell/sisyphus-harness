@@ -305,7 +305,7 @@ export interface DiffView {
   readonly run_id: string;
   /** The commit that the files are compared with. */
   readonly base_revision: string | null;
-  /** `by_run`: the record of the run names this file. The others were changed by a command, or by somebody else. */
+  /** `by_run`: the record of the run names this file. The others were changed by a command, by somebody else, or before it began. */
   readonly files: readonly (FileChange & { readonly by_run: boolean })[];
   /** Another diff has another digest. */
   readonly revision: string;

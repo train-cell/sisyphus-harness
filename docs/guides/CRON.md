@@ -87,10 +87,26 @@ and your limits, and only your yes makes it a job. All three run in mode `plan`,
 `cron task "every sunday at 7" --ready left-open` takes another time. The words are in `defaults/cron`, in English and in Greek, and you get those of
 your language.
 
+## Offered jobs
+
+`cron` lists under your jobs what the harness offers as one. Nothing runs from an offer. Two kinds of them are there:
+
+- **One that you have earned by habit.** You asked for the same thing at about the same time, so `grow --job` has made an offer of it
+  ([EVOLVE.md](EVOLVE.md#a-job-for-what-you-ask-again-and-again)). It has a time and rights of its own, and `cron task --offer NAME` makes the job after a yes that shows its next moments.
+  It takes the folder of its project by itself, and your model of now. `--model`, `--check`, `--name`, `--channel` and lower limits are yours to choose, and a WHEN of
+  yours counts before its own. What it does and may do is fixed: with `--mode`, `--scope`, `--tools`, `--deadline` or a GOAL it is refused. A model that your runs
+  of this work kept their words from is refused too. When you have taken it, it is listed no more.
+- **A blueprint of a plugin.** It has no schedule, and no command takes it: make a job of your own with `cron add` or `cron task`.
+
+In the store the first kind is a `blueprint.json` of the format `cron_offer/1`. It has no folder, no model and no checks in it: the folder is private, and the others
+belong to the moment of your yes. The format counts only in a part that the harness has made itself. In a plugin of somebody else it is no offer: the list says so in its
+place and shows none of its words, and `plugin look` and `plugin add` refuse it (`ERR_ONLY_OURS`).
+
 ## A command without a model
 
 `cron command WHEN -- COMMAND` makes a job that runs one command at its times and asks no model. It costs nothing, and its end stands in the history:
 
+<!-- check: reason JOB is yours, and the lasting program has to be there at that time -->
 ```console
 $ sisyphus cron command "every day at 7" -- "git log --oneline --since=yesterday | head -20"
 $ sisyphus cron history JOB

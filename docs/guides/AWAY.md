@@ -124,7 +124,7 @@ them, and so does the page of away mode. When something was tried, the same sent
 morning and not at night. What `skills` and `notes` have done stands there too, in one message with it, and only when it is new.
 
 The same message names what the night has found and leaves to you ([source](../../python/harness_evolve/night/found.py)): a tool that was missing in two tasks of the last 30 days (with
-`evolve.observe`; `grow` makes one), and, with `evolve.homeostasis`, plugins that you may want to put away, plugins that say nearly the same, and learned
+`evolve.observe`; `grow` makes one), how many of the works that you ask for every day a job could do (counted, without their words; `grow --job` offers it), and, with `evolve.homeostasis`, plugins that you may want to put away, plugins that say nearly the same, and learned
 lines that never had room (`plugins` shows them all). You hear each of them once, and again only when it was gone and 30 days have passed. A plugin of
 somebody else is counted and not named: its name and its words stay at the computer.
 

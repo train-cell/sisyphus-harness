@@ -122,9 +122,11 @@ async function comingIn(
   });
 }
 
-/** `plugin add` names its cases so, and a tool pack is a plugin wherever it comes from. */
+/** `plugin add` names its cases so, and a tool pack or a job on offer is a plugin wherever it comes from. */
 const isPlugin = ({ cluster_id, artifact_type }: Proposal["candidate"]): boolean =>
-  cluster_id.startsWith(CASE_OF_A_PLUGIN) || artifact_type === "mcp_policy";
+  cluster_id.startsWith(CASE_OF_A_PLUGIN) || GROWN.has(artifact_type);
+
+const GROWN: ReadonlySet<string> = new Set(["mcp_policy", "cron_blueprint"]);
 
 /** When each plugin came back: until then its account says that it was in the archive or turned off. An account that does not know it is left out. */
 async function cameBack(system: KernelClient): Promise<ReadonlyMap<string, string>> {

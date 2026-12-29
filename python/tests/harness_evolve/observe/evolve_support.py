@@ -60,6 +60,8 @@ class Task:
     answered: int = 0
     # What the worker says that it used. None: it says nothing.
     used: Json | None = None
+    # The files that it changed for certain.
+    changed: Sequence[str] = ()
     # When it ended. A case counts for 30 days from here, so a test that moves its clock says it.
     ended_utc: str = ENDED_UTC
 
@@ -73,6 +75,7 @@ class Work:
         self.lab = lab
         self.clock = SimClock(datetime.now(UTC))
         self._tokens: dict[str, str] = {}
+        self._bases: dict[str, str | None] = {}
 
     def talk(self, project: str = PROJECT) -> str:
         return self.lab.session(project=project, says="")
@@ -85,17 +88,21 @@ class Work:
         origin: str | None = None,
         above: str | None = None,
         project: str = PROJECT,
+        contract: Json | None = None,
     ) -> str:
+        """`contract`: what is different from the usual contract of these runs."""
         run_id = f"run-{next(_numbers)}"
-        contract = TEMPLATE | {
+        whole = TEMPLATE | {
             "run_id": run_id,
             "session_id": talk or self.talk(project),
             "goal": goal,
             "mode": "ask",
             "project": TEMPLATE["project"] | {"project_id": project},
         }
+        whole |= contract or {}
+        self._bases[run_id] = whole["base_revision"]
         more = {"origin_id": origin, "parent_run_id": above}
-        params: Json = {"contract": contract} | {k: v for k, v in more.items() if v is not None}
+        params: Json = {"contract": whole} | {k: v for k, v in more.items() if v is not None}
         self._tokens[run_id] = self.lab.system.call("run.submit", params)["run_token"]
         return run_id
 
@@ -144,13 +151,25 @@ class Work:
                 event("tool_result", place | end)
             for payload in task.status:
                 event("status", payload)
+            for target in task.changed:
+                self._changes(worker, run_id, target)
             if task.state == "cancelled":
                 self.lab.owner.call("run.cancel", {"run_id": run_id, "reason": "user_cancelled"})
             else:
                 event("status", {"phase": "checks"}, "verifying")
-                last: Json = {"run_id": run_id, "receipt": receipt_of(run_id, task)}
+                receipt = receipt_of(run_id, task) | {"base_revision": self._bases[run_id]}
+                last: Json = {"run_id": run_id, "receipt": receipt}
                 worker.call("run.finish", last | ({} if task.used is None else {"used": task.used}))
         return run_id
+
+    def _changes(self, worker: KernelClient, run_id: str, target: str) -> None:
+        """One change of a file, from the plan to its certain end."""
+        plan: Json = {"run_id": run_id, "event_type": "status", "payload": {"tool": "write"}}
+        plan["effects"] = [{"kind": "file_write", "target": target}]
+        [effect_id] = worker.call("run.append_event", plan)["effect_ids"]
+        about: Json = {"run_id": run_id, "effect_id": effect_id}
+        worker.call("run.dispatch_effect", about)
+        worker.call("run.settle_effect", {**about, "outcome": "confirmed"})
 
     def run(self, goal: str, task: Task, **more: Any) -> str:
         return self.does(self.begin(goal, **more), task)
@@ -212,7 +231,7 @@ def receipt_of(run_id: str, task: Task) -> Json:
         "base_revision": TEMPLATE["base_revision"],
         "approvals": [],
         "outstanding_effects": [],
-        "started_utc": utc_text(ENDED - timedelta(seconds=1)),
+        "started_utc": utc_text(datetime.fromisoformat(task.ended_utc) - timedelta(seconds=1)),
         "finished_utc": task.ended_utc,
         "usage": {
             "input_uncached_tokens": task.tokens,
