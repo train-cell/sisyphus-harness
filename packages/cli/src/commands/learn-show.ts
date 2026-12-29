@@ -194,6 +194,12 @@ async function decide(
       "SKILL.md",
     );
     const own = join(".agents/skills", draft.name ?? artifact_id);
+    // `cp` asks before it takes away what the person has written there. The file of the store is one that nobody can write, and this one is theirs.
+    const takes = [
+      `mkdir -p ${commandLine([own])}`,
+      `cp -i ${commandLine([file, own])}`,
+      `chmod u+w ${commandLine([join(own, "SKILL.md")])}`,
+    ].join(" && ");
     output.result({ stored }, () =>
       [
         look.good(
@@ -202,7 +208,7 @@ async function decide(
         wrapped(words.waits, look.width),
         `  ${everySign(file)}`,
         wrapped(words.own, look.width),
-        `  ${everySign(`mkdir -p ${commandLine([own])} && cp ${commandLine([file, own])}`)}`,
+        `  ${everySign(takes)}`,
       ].join("\n"),
     );
     return EXIT.success;

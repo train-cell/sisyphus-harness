@@ -2016,7 +2016,7 @@ sisyphus learn show --from events.jsonl     # from a file with events: no screen
   have decided, `sisyphus learn show --go-on ID` goes on in that time.
 - **The skill then waits, and is in no use.** Nothing compares a workflow that was shown with and without its skill yet, so no assistant reads it. The command
   says where its text lies, and gives the line that takes it into a project as a skill of your own (`.agents/skills/NAME/`): you have read every line of it, and
-  from then on every task there has it in its list ([SKILLS.md](SKILLS.md)).
+  from then on every task there has it in its list. When you have a skill of that name there, the line asks before it writes over it ([SKILLS.md](SKILLS.md)).
 - Without a person at the terminal you get the list, exit code 3, and nothing is kept. A recording that you go on with stays there for its 24 hours.
 
 ## What the harness changes in itself
