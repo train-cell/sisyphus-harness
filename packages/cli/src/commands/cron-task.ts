@@ -7,7 +7,9 @@ import { randomUUID } from "node:crypto";
 import {
   BLUEPRINT_FORMAT,
   CronError,
+  type JobWish,
   momentsText,
+  type OfferedTask,
   type Proposal,
   rightsText,
   type TaskBlueprint,
@@ -32,6 +34,7 @@ import { askFolder, testsFor } from "../work/folder-gate.ts";
 import { folderWordsOf } from "../work/folder-words.ts";
 import { profileOf } from "../work/job-model.ts";
 import { type TaskWords, taskWordsOf } from "../work/job-words.ts";
+import { folderOf, lowerOf, mustFit, offeredJob } from "../work/offered-job.ts";
 import { chooseModel, type KnownModel, meet, mustBeUsable } from "../work/provider.ts";
 import { type ReadyJob, readyJob } from "../work/ready-jobs.ts";
 
@@ -54,6 +57,7 @@ export const cronTask: Command = {
     deadline: { type: "string" },
     name: { type: "string" },
     ready: { type: "string" },
+    offer: { type: "string" },
     tz: { type: "string" },
     channel: { type: "string" },
     yes: { type: "boolean" },
@@ -64,6 +68,8 @@ export const cronTask: Command = {
   cron task "κάθε μέρα στις 8" "Πες μου τι άλλαξε χθες"
   --ready NAME        a job that comes with the program and only reads: what-changed, left-open or old-texts. It brings its
                       WHEN and its GOAL. With a WHEN of yours, that one counts
+  --offer NAME        a job that is offered because you ask for it again and again (cron shows the names). It brings its WHEN,
+                      its GOAL, its project and what it may do, and nothing here gives it more. With a WHEN of yours, that one counts
   -C, --project DIR   the project (the folder you are in)
   --mode MODE         plan      it reads the project and answers (this is what you get without --mode)
                       worktree  it works in a copy of the last commit, and its changes wait for you as a patch
@@ -85,17 +91,23 @@ async function make(invocation: Invocation): Promise<ExitCode> {
   const { given, io, output, kernel } = invocation;
   const language = languageOf(io.env);
   const words = taskWordsOf(language);
-  const { when, goal, name } = await wishIn(invocation, language);
+  const calendar = await calendarOf(await kernel.system(), kernel.appHome);
+  const offer = await offeredJob(calendar, given, words);
+  const { when, goal, name } =
+    offer === null ? await wishIn(invocation, language) : wishOf(offer, given.places[0]);
   const file = await readModels(kernel.appHome);
   const model = await meet(chooseModel(file, textOf(given, "model")), io.interrupted);
   mustBeUsable(model);
-  const does = await blueprintFor(invocation, goal, model, words);
-  const calendar = await calendarOf(await kernel.system(), kernel.appHome);
+  if (offer !== null) mustFit(offer, model, words);
+  const does = await blueprintFor(invocation, { goal, model, offer }, words);
   const proposal = proposed(() =>
     calendar.propose({
       name: textOf(given, "name") ?? name,
-      text: when,
-      timezone: textOf(given, "tz") ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+      ...when,
+      timezone:
+        textOf(given, "tz") ??
+        (when.text === undefined ? offer?.when.timezone : undefined) ??
+        Intl.DateTimeFormat().resolvedOptions().timeZone,
       does,
       delivery_channel: textOf(given, "channel") ?? null,
     }),
@@ -108,7 +120,8 @@ async function make(invocation: Invocation): Promise<ExitCode> {
       return EXIT.success;
     }
   }
-  const job = await calendar.save(proposal, `cron-task-${randomUUID()}`);
+  const origin = offer === null ? "human" : "grown_blueprint";
+  const job = await calendar.save(proposal, `cron-task-${randomUUID()}`, origin);
   output.result(
     job,
     () =>
@@ -117,8 +130,21 @@ async function make(invocation: Invocation): Promise<ExitCode> {
   return EXIT.success;
 }
 
+/** What `cron task` makes a job of. A schedule is in words, or it is the one that an offer brings. */
+interface Wish extends Pick<ReadyJob, "goal" | "name"> {
+  readonly when: Pick<JobWish, "text" | "trigger">;
+}
+
+function wishOf({ goal, when: { expression } }: OfferedTask, when: string | undefined): Wish {
+  const own =
+    when === undefined
+      ? { trigger: { kind: "cron_expression", expression } as const }
+      : { text: when };
+  return { when: own, goal, name: nameFor(goal) };
+}
+
 /** The words of the person, or those of a ready job. */
-async function wishIn({ given }: Invocation, language: Language): Promise<ReadyJob> {
+async function wishIn({ given }: Invocation, language: Language): Promise<Wish> {
   const [when, typed] = given.places;
   const wanted = textOf(given, "ready");
   if (wanted === undefined) {
@@ -127,28 +153,33 @@ async function wishIn({ given }: Invocation, language: Language): Promise<ReadyJ
         `cron task needs ${when === undefined ? "WHEN" : "GOAL"}. See: cron task --help`,
       );
     const goal = goalIn(typed);
-    return { when, goal, name: nameFor(goal) };
+    return { when: { text: when }, goal, name: nameFor(goal) };
   }
   if (typed !== undefined)
     throw new UsageError("--ready brings a GOAL of its own. Leave out the one or the other");
   const ready = await readyJob(wanted, language);
-  return { ...ready, when: when ?? ready.when };
+  return { ...ready, when: { text: when ?? ready.when } };
 }
 
 async function blueprintFor(
   invocation: Invocation,
-  goal: string,
-  model: KnownModel,
+  { goal, model, offer }: { goal: string; model: KnownModel; offer: OfferedTask | null },
   words: TaskWords,
 ): Promise<TaskBlueprint> {
   const { given } = invocation;
-  const mode = textOf(given, "mode") ?? "plan";
+  const mode = offer?.mode ?? textOf(given, "mode") ?? "plan";
   if (mode !== "plan" && mode !== "worktree")
     throw new UsageError(`--mode of a job is plan or worktree, not "${mode}"`);
   const scope = wordsOf(given.options.scope);
   if (mode === "plan" && scope.length > 0)
     throw new UsageError("a plan changes nothing, so it cannot keep the places of --scope");
-  const found = await chooseProject(invocation, textOf(given, "project"), goal);
+  const found = await chooseProject(
+    invocation,
+    textOf(given, "project") ?? (await placeOf(invocation, offer)),
+    goal,
+  );
+  if (offer !== null && found.ref.project_id !== offer.project_id)
+    throw new UsageError(words.otherProject(found.ref.root));
   if (mode === "worktree" && found.base === null) throw new UsageError(words.noGit);
   const deadline = numberOf(given, "deadline") ?? DEADLINE_MINUTES;
   if (deadline < 1 || deadline > MOST_MINUTES)
@@ -180,14 +211,26 @@ async function blueprintFor(
     project: found.ref,
     mode,
     model_profile: profileOf(model.name),
-    editable_scope: mode === "plan" ? [] : scope.length === 0 ? ["."] : [...scope],
+    editable_scope:
+      offer?.editable_scope ?? (mode === "plan" ? [] : scope.length === 0 ? ["."] : [...scope]),
     // A server of a project can be a program, and nobody is there who could allow it.
-    tool_classes: classesFor(mode, { hasServers: false, kinds: kindsOf(given) }),
+    tool_classes: classesFor(mode, { hasServers: false, kinds: kindsOf(given) }).filter(
+      (one) => offer === null || offer.tool_classes.includes(one),
+    ),
     privacy: model.privacy,
-    caps: capsOf(given),
+    caps: offer === null ? capsOf(given) : lowerOf(offer.caps, capsOf(given)),
     acceptance_checks: checks,
-    deadline_minutes: deadline,
+    deadline_minutes: offer?.deadline_minutes ?? deadline,
   };
+}
+
+/** The folder that an offer is about. Without one that is known, the one of the person counts, when it is the same project. */
+async function placeOf(
+  { kernel, io }: Invocation,
+  offer: OfferedTask | null,
+): Promise<string | undefined> {
+  if (offer === null) return undefined;
+  return (await folderOf(await kernel.system(), offer, io.env)) ?? undefined;
 }
 
 const wordsOf = (value: string | boolean | readonly string[] | undefined): readonly string[] =>

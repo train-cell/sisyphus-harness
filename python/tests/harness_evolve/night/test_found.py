@@ -14,6 +14,7 @@ import pytest
 from harness_evolve.clock import SimClock, utc_text
 from harness_evolve.night.curate import look_at_skills, tell_missing
 from harness_evolve.observe import Observer
+from tests.harness_evolve.grow.job_support import mornings as at_nine
 from tests.harness_evolve.homeostasis.kernel_support import (
     TimeLine,
     a_kernel_on_a_clock,
@@ -78,6 +79,22 @@ def test_what_no_new_tool_closes_is_counted_and_not_named(lab: Lab) -> None:
     assert "cannot do was in the way in two tasks or more: 1." in said["en"]
     assert "δεν μπορεί" in said["el"]
     assert "ERR_" not in said["en"] + said["el"]
+
+
+def test_a_work_of_every_morning_is_counted_once_and_its_words_stay_here(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TZ", "Europe/Athens")
+    mornings = Mornings(lab)
+    lab.owner.call("guards.set_killswitch", {"evolution_enabled": True, "growth_enabled": True})
+    mornings.work.switch("evolve.propose")
+    for ended in at_nine(zone="Europe/Athens"):
+        mornings.work.run("Πες μου τι άλλαξε χθες", Task([Call("read")], ended_utc=ended))
+    said = mornings.of(0)
+    assert "that a job could do: 1. " in said["en"] and "grow --job" in said["en"]
+    assert "μόνες τους: 1. " in said["el"]
+    assert "άλλαξε" not in said["en"] + said["el"]
+    assert mornings.of(1) == NOTHING
 
 
 @pytest.fixture

@@ -121,8 +121,18 @@ def grow_for(
     return work.why_not() or work.look(inventory, is_new) or work.grow()
 
 
-class _Growth:
-    """One call for one case."""
+class Growing:
+    """What every growth does, whatever it makes: the switches and the words before it begins, and
+    the kit after it is proposed. `wish` are the words of the person that it is about."""
+
+    # Whatever the kit refuses is not tried again as it is.
+    NO_OF_THE_KIT: Json = {}  # noqa: RUF012
+    # What a person reads when it is a tool. Whatever else grows says it in its own words.
+    PROTECTED: Say = words.PROTECTED
+    PRIVATE: Say = words.PRIVATE
+    GOES_ON: Say = words.GOES_ON
+    LATER: Say = words.LATER
+    FAILED: Say = words.FAILED
 
     def __init__(
         self,
@@ -130,7 +140,7 @@ class _Growth:
         app_home: Path,
         clock: Clock,
         case: Case,
-        writer: ToolWriter,
+        artifact_id: str,
         wish: str,
         progress: Callable[[str], None] | None,
     ) -> None:
@@ -138,10 +148,9 @@ class _Growth:
         self._home = app_home
         self._clock = clock
         self._case = case
-        self._writer = writer
         self._wish = wish
         self._progress = progress
-        self._artifact_id = organ_id_of(case.case_id)
+        self._artifact_id = artifact_id
         self._proposer = Proposer(system, app_home, clock)
         self._looked: Looked | None = None
 
@@ -172,12 +181,89 @@ class _Growth:
         if at.startswith(_LANGUAGE):
             return self._none("language", words.LANGUAGE, name=at.removeprefix(_LANGUAGE))
         if (named := protected_in(self._wish)) is not None:
-            return self._none("protected", words.PROTECTED, named=named)
+            return self._none("protected", self.PROTECTED, named=named)
         if found := private_in(self._wish):
             if self._case.language == GREEK:
                 found = [words.PRIVATE_KINDS.get(kind, kind) for kind in found]
-            return self._none("private", words.PRIVATE, found=", ".join(found))
+            return self._none("private", self.PRIVATE, found=", ".join(found))
         return None
+
+    def _candidates(self) -> list[Json]:
+        return list(self._proposer.candidates_of(self._artifact_id))
+
+    def _made_before(self) -> Outcome | None:
+        """The same case is asked for once more. What a stop has left before the kit was done goes
+        on, and no model is asked. What has gone further waits for others."""
+        for one in self._candidates():
+            candidate = one["candidate"]
+            name, status = str(candidate["candidate_id"]), candidate["status"]
+            if status in (*GONE, "promoted"):
+                continue
+            decision = self._system.call("promotion.decision", {"candidate_id": name})
+            if status in _BEFORE_THE_GATE and decision is None:
+                self._tell(self.GOES_ON, candidate=name)
+                return self._checked(candidate, None)
+            return self._none("waits", words.WAITS, candidate=name)
+        return None
+
+    # ---------- the kit ----------
+
+    def _checked(self, candidate: Json, asks: str | None) -> Outcome:
+        """The kernel starts the kit itself and writes down what it has found, for the gate. A pack
+        that does not pass is rejected with its reasons."""
+        name = str(candidate["candidate_id"])
+        self._tell(words.CHECKING, candidate=name)
+        try:
+            receipt: Json = self._system.call("promotion.check_part", {"candidate_id": name})
+        except KernelError as problem:
+            if problem.code not in _LATER:
+                raise
+            return self._none("later", self.LATER, why=problem.message)
+        self._tell(
+            words.CHECKED,
+            refused=receipt["negative_refused"],
+            total=receipt["negative_total"],
+            passed=receipt["checks_passed"],
+            checks=receipt["checks_total"],
+        )
+        if receipt["passed"]:
+            [kept] = [x for x in self._candidates() if x["candidate"]["candidate_id"] == name]
+            digest, change = str(candidate["candidate_sha256"]), str(kept["contract"]["change"])
+            return Grown(name, str(candidate["artifact_id"]), digest, change, receipt)
+        why = "; ".join(f"{one['check_id']}: {one['detail']}" for one in receipt["failed"])
+        wish: Json = {"command_id": f"{name}.kit", "candidate_id": name, "reason": why[:1000]}
+        wish |= self.NO_OF_THE_KIT
+        self._system.call("promotion.reject", wish)
+        if asks is not None:
+            self._over(asks, "ERR_KIT")
+        else:
+            # A call that was stopped has begun this trial. It is found by its candidate.
+            tidy(self._system, self._home, self._clock, self._candidates)
+        return self._none("ERR_KIT", self.FAILED, why=why)
+
+    def _over(self, asks: str, why: str) -> None:
+        """No candidate comes of this trial, and its money goes back."""
+        if asks:
+            close(self._system, self._home, asks, why)
+            forget(self._home, writes_of(asks))
+
+
+class _Growth(Growing):
+    """One tool pack for one case."""
+
+    def __init__(
+        self,
+        system: KernelClient,
+        app_home: Path,
+        clock: Clock,
+        case: Case,
+        writer: ToolWriter,
+        wish: str,
+        progress: Callable[[str], None] | None,
+    ) -> None:
+        name = organ_id_of(case.case_id)
+        super().__init__(system, app_home, clock, case, name, wish, progress)
+        self._writer = writer
 
     def look(self, inventory: Inventory, is_new: bool) -> NoGrowth | None:
         """What the program has already comes before anything new."""
@@ -277,24 +363,6 @@ class _Growth:
             return replace(whole, dollars=Amount.of(0.0, 0, 0.0).dollars)
         return whole
 
-    def _candidates(self) -> list[Json]:
-        return list(self._proposer.candidates_of(self._artifact_id))
-
-    def _made_before(self) -> Outcome | None:
-        """The same case is asked for once more. What a stop has left before the kit was done goes
-        on, and no model is asked. What has gone further waits for others."""
-        for one in self._candidates():
-            candidate = one["candidate"]
-            name, status = str(candidate["candidate_id"]), candidate["status"]
-            if status in (*GONE, "promoted"):
-                continue
-            decision = self._system.call("promotion.decision", {"candidate_id": name})
-            if status in _BEFORE_THE_GATE and decision is None:
-                self._tell(words.GOES_ON, candidate=name)
-                return self._checked(candidate, None)
-            return self._none("waits", words.WAITS, candidate=name)
-        return None
-
     # ---------- what the model writes ----------
 
     def _written(self, part: Part, trial: Trial, ask: ToolWish) -> Json:
@@ -366,46 +434,6 @@ class _Growth:
         trial.wrote(Amount.of(dollars, tokens, 0.0))
         return written.text
 
-    # ---------- the kit ----------
-
-    def _checked(self, candidate: Json, asks: str | None) -> Outcome:
-        """The kernel starts the kit itself and writes down what it has found, for the gate. A pack
-        that does not pass is rejected with its reasons."""
-        name = str(candidate["candidate_id"])
-        self._tell(words.CHECKING, candidate=name)
-        try:
-            receipt: Json = self._system.call("promotion.check_part", {"candidate_id": name})
-        except KernelError as problem:
-            if problem.code not in _LATER:
-                raise
-            return self._none("later", words.LATER, why=problem.message)
-        self._tell(
-            words.CHECKED,
-            refused=receipt["negative_refused"],
-            total=receipt["negative_total"],
-            passed=receipt["checks_passed"],
-            checks=receipt["checks_total"],
-        )
-        if receipt["passed"]:
-            [kept] = [x for x in self._candidates() if x["candidate"]["candidate_id"] == name]
-            digest, change = str(candidate["candidate_sha256"]), str(kept["contract"]["change"])
-            return Grown(name, str(candidate["artifact_id"]), digest, change, receipt)
-        why = "; ".join(f"{one['check_id']}: {one['detail']}" for one in receipt["failed"])
-        wish: Json = {"command_id": f"{name}.kit", "candidate_id": name, "reason": why[:1000]}
-        self._system.call("promotion.reject", wish)
-        if asks is not None:
-            self._over(asks, "ERR_KIT")
-        else:
-            # A call that was stopped has begun this trial. It is found by its candidate.
-            tidy(self._system, self._home, self._clock, self._candidates)
-        return self._none("ERR_KIT", words.FAILED, why=why)
-
-    def _over(self, asks: str, why: str) -> None:
-        """No candidate comes of this trial, and its money goes back."""
-        if asks:
-            close(self._system, self._home, asks, why)
-            forget(self._home, writes_of(asks))
-
 
 def case_of_wish(found: Wish) -> Case:
     """The wish is the task that is put right. It has no failed run, so nothing about it is known
@@ -427,4 +455,4 @@ def case_of_wish(found: Wish) -> Case:
     )
 
 
-__all__ = ["NO_TEXT", "Grown", "NoGrowth", "Outcome", "case_of_wish", "grow_for"]
+__all__ = ["NO_TEXT", "Growing", "Grown", "NoGrowth", "Outcome", "case_of_wish", "grow_for"]

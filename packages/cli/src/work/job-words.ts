@@ -21,6 +21,11 @@ export interface TaskWords {
   readonly leaves: string;
   readonly saved: (name: string) => string;
   readonly noGit: string;
+  readonly noOffer: (name: string, names: readonly string[]) => string;
+  /** `what` is an option, or GOAL. */
+  readonly offerIsFixed: (what: string) => string;
+  readonly otherProject: (root: string) => string;
+  readonly modelIsAway: (model: string) => string;
 }
 
 const ENGLISH: TaskWords = {
@@ -47,6 +52,16 @@ const ENGLISH: TaskWords = {
   saved: (name) => `✓ ${name} is saved`,
   noGit:
     "a job that changes files works in a copy of the last commit, and this project has no commit. Use --mode plan, or commit first",
+  noOffer: (name, names) =>
+    names.length === 0
+      ? `there is no offer "${name}", and none that brings its own schedule`
+      : `there is no offer "${name}". There are: ${names.join(", ")}`,
+  offerIsFixed: (what) =>
+    `--offer brings what it does and what it may do, so ${what} goes not with it. A job of your own is made without --offer`,
+  otherProject: (root) =>
+    `this offer is about another project than ${root}. Name its folder with --project`,
+  modelIsAway: (model) =>
+    `the runs of this work kept its words from ${model}, so its job does too. Choose another model with --model`,
 };
 
 const GREEK: TaskWords = {
@@ -74,6 +89,16 @@ const GREEK: TaskWords = {
   saved: (name) => `✓ Η δουλειά «${name}» αποθηκεύτηκε`,
   noGit:
     "μια δουλειά που αλλάζει αρχεία δουλεύει σε αντίγραφο του τελευταίου commit, και αυτό το έργο δεν έχει commit. Βάλε --mode plan, ή κάνε πρώτα commit",
+  noOffer: (name, names) =>
+    names.length === 0
+      ? `δεν υπάρχει πρόταση «${name}», ούτε άλλη με δικό της πρόγραμμα`
+      : `δεν υπάρχει πρόταση «${name}». Υπάρχουν: ${names.join(", ")}`,
+  offerIsFixed: (what) =>
+    `Η πρόταση ορίζει ήδη τι κάνει και τι επιτρέπεται, οπότε το ${what} δεν πάει μαζί με το --offer. Δική σου δουλειά φτιάχνεις χωρίς --offer`,
+  otherProject: (root) =>
+    `αυτή η πρόταση αφορά άλλο έργο, όχι το ${root}. Δώσε τον φάκελό του με --project`,
+  modelIsAway: (model) =>
+    `όσες φορές έγινε αυτή η δουλειά, τα λόγια της δεν πήγαιναν στο ${model}. Διάλεξε άλλο μοντέλο με --model`,
 };
 
 export const taskWordsOf = (language: Language): TaskWords => (language === "el" ? GREEK : ENGLISH);

@@ -52,8 +52,8 @@ export interface Wish {
   readonly words: readonly string[];
   /** What was found is not what the person means. */
   readonly isNew: boolean;
-  /** The file about the program that writes. */
-  readonly writer: string;
+  /** The file about the program that writes. null: a job for what the person asks for each day, which no model writes. */
+  readonly writer: string | null;
   readonly language: Language;
   readonly signal: AbortSignal;
   readonly onStep: (step: string) => void;
@@ -94,15 +94,11 @@ const inCommand = (dollars: number): string => (Math.ceil(dollars * 10_000) / 10
 export async function make(wish: Wish): Promise<Done> {
   const { appHome, language, signal } = wish;
   const words = growWords(language);
-  const { COMMANDS } = await import("../commands.ts");
-  const inventory = inventoryOf(COMMANDS, KNOWN_FLAGS);
   const args = [
-    ...["-m", "harness_evolve.grow", "grow", "--app-home", appHome],
-    ...["--writer", wish.writer, "--language", language],
-    ...["--inventory", writeInventory(join(appHome, "grow"), inventory)],
-    ...(wish.isNew ? ["--new"] : []),
-    // A word that begins with a dash is a word all the same.
-    ...["--", ...wish.words],
+    ...["-m", "harness_evolve.grow", wish.writer === null ? "job" : "grow"],
+    ...["--app-home", appHome, "--language", language],
+    ...["--timezone", Intl.DateTimeFormat().resolvedOptions().timeZone],
+    ...(wish.writer === null ? [] : await forTool(wish, wish.writer)),
   ];
   // The steps come as they happen. The last line of a refusal is told below, in words for a person.
   const onLine = (line: string) => {
@@ -114,6 +110,17 @@ export async function make(wish: Wish): Promise<Done> {
   if (signal.aborted) throw new Interrupted(words.stopped);
   if (said.code !== 0) throw whyNot(words, said);
   return JSON.parse(said.out) as Done;
+}
+
+async function forTool({ appHome, isNew, words }: Wish, writer: string): Promise<string[]> {
+  const { COMMANDS } = await import("../commands.ts");
+  const inventory = inventoryOf(COMMANDS, KNOWN_FLAGS);
+  return [
+    ...["--writer", writer, "--inventory", writeInventory(join(appHome, "grow"), inventory)],
+    ...(isNew ? ["--new"] : []),
+    // A word that begins with a dash is a word all the same.
+    ...["--", ...words],
+  ];
 }
 
 const USAGE = /^ERR_(?:WRITER|INVENTORY)$/;
