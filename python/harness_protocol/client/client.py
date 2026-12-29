@@ -6,6 +6,7 @@ nothing else is repeated (packages/protocol/README.md)."""
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import random
@@ -53,6 +54,9 @@ _FIRST_PAUSE_S: Final = 0.02
 _LONGEST_PAUSE_S: Final = 0.25
 # So often in a row the system may refuse one client before the kernel counts as gone.
 _MOST_REFUSED: Final = 5
+# What the system says when its queue is full: the same as for a socket that nobody has, and on
+# Linux a word of its own.
+_REFUSALS: Final = ("ECONNREFUSED", "EAGAIN")
 
 
 class KernelClient:
@@ -162,7 +166,7 @@ class KernelClient:
                     raise refusal from None
                 pause = longest * random.uniform(0.5, 1)
                 is_full = failure.code == "ERR_TOO_MANY_CLIENTS"
-                is_refused = failure.details.get("errno") == "ECONNREFUSED"
+                is_refused = failure.details.get("errno") in _REFUSALS
                 # Any other answer comes from a kernel that lives.
                 refused = refused + 1 if is_refused else 0
                 may_go_on = is_full or (is_refused and refused <= most_refused)
@@ -196,10 +200,13 @@ class KernelClient:
                 f"the connection was not made within {deadline_ms} ms",
                 outcome="not_sent",
             ) from None
-        except OSError:
+        except OSError as failure:
             sock.close()
             raise KernelError(
-                "ERR_CONNECT", "the socket could not be opened", outcome="not_sent"
+                "ERR_CONNECT",
+                "the socket could not be opened",
+                outcome="not_sent",
+                details={"errno": errno.errorcode.get(failure.errno or 0, "unknown")},
             ) from None
         sock.settimeout(None)
         client = cls(sock)

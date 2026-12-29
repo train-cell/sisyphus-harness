@@ -37,6 +37,8 @@ const [FIRST_PAUSE_MS, LONGEST_PAUSE_MS] = [20, 250];
 const MOST_LOST = 3;
 /** So often in a row the system may refuse one client before the kernel counts as gone. Together the pauses are less than half a second. */
 const MOST_REFUSED = 5;
+/** What the system says when its queue is full: the same as for a socket that nobody has, and on Linux a word of its own. */
+const REFUSALS: ReadonlySet<string> = new Set(["ECONNREFUSED", "EAGAIN"]);
 /** A blob is read in ranges of this size; its hexadecimal form stays far below the 4 MiB line limit. */
 export const BLOB_RANGE_BYTES = 1 << 20;
 
@@ -108,7 +110,7 @@ async function openHandshaken(
       if (error.code === "ERR_TOO_MANY_CLIENTS") refusal = error;
       const isLost = error.code === "ERR_CONNECTION_LOST";
       if (isLost) lost += 1;
-      const isRefused = error.details.errno === "ECONNREFUSED";
+      const isRefused = REFUSALS.has(String(error.details.errno));
       // Any other answer comes from a kernel that lives.
       refused = isRefused ? refused + 1 : 0;
       const mayGoOn =

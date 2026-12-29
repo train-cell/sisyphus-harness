@@ -106,9 +106,11 @@ def test_a_full_queue_of_the_system_is_not_told_as_no_kernel() -> None:
         busy.bind(str(place))
         busy.listen(1)
         busy.settimeout(5)
-        with pytest.raises(ConnectionRefusedError):
+        # Linux keeps whoever waits without a limit until there is room, so nobody here waits.
+        with pytest.raises((ConnectionRefusedError, BlockingIOError)):
             while True:
                 before.append(socket.socket(socket.AF_UNIX, socket.SOCK_STREAM))
+                before[-1].setblocking(False)
                 before[-1].connect(str(place))
         waited: list[socket.socket] = []
 
@@ -129,7 +131,7 @@ def test_a_full_queue_of_the_system_is_not_told_as_no_kernel() -> None:
             for one in (*before, *waited):
                 one.close()
             remove_homes()
-    assert caught.value.code != "ERR_KERNEL_NOT_RUNNING"
+    assert caught.value.code == "ERR_DEADLINE"
 
 
 def test_a_socket_that_nobody_has_any_more_is_told_long_before_the_time_is_over() -> None:
