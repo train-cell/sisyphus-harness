@@ -154,6 +154,9 @@ says so.
 | `now` | What it does, or what it waits for: a model, your answer to a question, a task that was cut off |
 | `last` | How the last task ended, and what proves it: its checks, and the command that shows them |
 
+Beside them stand the signs of life: the kernel and its seal, the model, the parts of the project, the plugins in use with your jobs and the next
+of them, and the lasting program (`daemon`) with the channel. A yellow line there names what waits for something that does not run.
+
 `sisyphus run` says the same in one line before it begins: the project, the branch, the mode, what may change, and the limits of turns, tokens,
 money and time. Then you see each step with its name. At the end you see each check with its result, the time, the tokens and the
 cost.

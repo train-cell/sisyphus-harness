@@ -1,4 +1,5 @@
 /** The words of the first screen (plan §14). It says only what a source has said. What nobody knows is not there, or it is called unknown. */
+import { BRAND } from "@harness/protocol";
 import { oneLine } from "@harness/tools/text";
 import type { Row } from "../art/card.ts";
 import { shortId } from "../runs.ts";
@@ -138,7 +139,7 @@ function since(ms: number): string {
   return `${Math.max(0, Math.floor(ms / 1000))} s`;
 }
 
-/** The signs of life of plan §14, the ones that something tells. Plugins, cron jobs and channels are not there yet. */
+/** The signs of life of plan §14 and H15, the ones that something tells. */
 export function vitalsOf(facts: Facts): Row[] {
   const { kernel, model, skills, commands, hooks } = facts;
   const parts = [
@@ -159,6 +160,7 @@ export function vitalsOf(facts: Facts): Row[] {
     ...(known === null ? [] : [ringRow(known)]),
     ...modelRows,
     { name: "parts", text: parts.join(" · ") },
+    ...(known === null ? [] : [pluginsRow(known), lastingRow(known)]),
   ].map(seen);
 }
 
@@ -181,6 +183,41 @@ function ringRow({ unsealed, isEvolving, isGrowing }: KernelFacts): Row {
   return unsealed === null
     ? { name: "ring 0", text: `sealed · ${changes}`, tone: "good" }
     : { name: "ring 0", text: `NOT sealed (${oneLine(unsealed, 80)}) · ${changes}`, tone: "warn" };
+}
+
+function pluginsRow({ plugins, lasting: { jobs, on, next } }: KernelFacts): Row {
+  const inUse = plugins === 0 ? "none in use" : `${plugins} in use`;
+  if (jobs === 0) return { name: "plugins", text: `${inUse} · no job` };
+  const off = on === jobs ? "" : `, ${jobs - on} off`;
+  const first = next === null ? "" : `, next: ${oneLine(next.name, 40)} at ${next.at}`;
+  return { name: "plugins", text: `${inUse} · ${count(jobs, "job")}${off}${first}` };
+}
+
+/** The program that stays at work. Without it no job begins and no channel is kept, so a person who has one of them has to see it. */
+function lastingRow({ lasting }: KernelFacts): Row {
+  const { isRunning, next, channel } = lasting;
+  const works = isRunning
+    ? "works"
+    : next === null
+      ? "does not run"
+      : `does not run, so no job begins by itself: ${BRAND.command} daemon start`;
+  const isGood = (isRunning || next === null) && (!channel.isOn || channelWorks(channel));
+  return {
+    name: "daemon",
+    text: `${works} · ${channelText(channel)}`,
+    ...(isGood ? {} : { tone: "warn" as const }),
+  };
+}
+
+type Channel = KernelFacts["lasting"]["channel"];
+
+const channelWorks = ({ hasPhone, isRunning }: Channel): boolean => hasPhone === true && isRunning;
+
+function channelText(channel: Channel): string {
+  if (!channel.isOn) return "WhatsApp is off";
+  if (channel.hasPhone === null) return "WhatsApp is on, and its plugin is not here";
+  if (!channel.hasPhone) return "WhatsApp is on, and no phone is paired";
+  return channel.isRunning ? "WhatsApp works" : "WhatsApp is on, and the daemon does not keep it";
 }
 
 function contextText(window: number, kernel: KernelFacts | null): string {

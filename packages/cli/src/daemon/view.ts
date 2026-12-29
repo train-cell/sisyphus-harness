@@ -104,6 +104,50 @@ export async function daemonViewOf(
   };
 }
 
+/** What the first screen says of the lasting program: whether it works, the jobs and the next of them, and the channel. */
+export interface Lasting {
+  readonly isRunning: boolean;
+  readonly jobs: number;
+  /** The jobs that are not paused. */
+  readonly on: number;
+  readonly next: { readonly name: string; readonly at: string } | null;
+  readonly channel: {
+    readonly isOn: boolean;
+    /** Null: the channel is off, or its plugin is not here. */
+    readonly hasPhone: boolean | null;
+    readonly isRunning: boolean;
+  };
+}
+
+/** The short form of the view: few questions to the kernel, and none about the past of a job. */
+export async function lastingOf(
+  { owner, system, appHome }: ViewSources,
+  now: Date = new Date(),
+): Promise<Lasting> {
+  const [holder, isOnNow, { items }] = await Promise.all([
+    holderOf(system, HOME_LOCK),
+    isOn(system, WHATSAPP),
+    everyJob(owner.call.bind(owner)),
+  ]);
+  const isRunning = holder !== null;
+  const next = nextAmong(items, now.getTime());
+  return {
+    isRunning,
+    jobs: items.length,
+    on: items.filter(({ enabled }) => enabled).length,
+    next:
+      next === null
+        ? null
+        : { name: next.job.name, at: momentOf(next.moment, zoneOfJob(next.job)).local },
+    channel: {
+      isOn: isOnNow,
+      hasPhone: isOnNow ? await hasPhone(appHome) : null,
+      // A program that was killed has written nothing since, so its file alone says nothing.
+      isRunning: isRunning && readState(appHome)?.channels?.whatsapp?.running === true,
+    },
+  };
+}
+
 /** A channel without a phone runs and brings nobody anything, so "on, running" alone would say too much. */
 async function hasPhone(appHome: string): Promise<boolean | null> {
   try {
@@ -145,7 +189,6 @@ async function jobsOf(
   const { items, unreadable } = await everyJob(call);
   const at_work: SiteDaemonJob[] = [];
   let last: { readonly job: Job; readonly execution: Execution } | null = null;
-  let next: { readonly job: Job; readonly moment: number } | null = null;
   for (const job of items) {
     const rows = await call("cron.history", { job_id: job.job_id, limit: ROWS });
     const working = rows.find(({ status }) => status === "running");
@@ -157,10 +200,8 @@ async function jobsOf(
     );
     if (ended !== null && endOf(ended) > (last === null ? "" : endOf(last.execution)))
       last = { job, execution: ended };
-    const moment = job.enabled ? momentAfter(job, now) : null;
-    if (moment !== null && moment < (next?.moment ?? Number.POSITIVE_INFINITY))
-      next = { job, moment };
   }
+  const next = nextAmong(items, now);
   return {
     jobs: items.length,
     unreadable,
@@ -185,6 +226,20 @@ const lastJob = async (call: Call, job: Job, execution: Execution, language: Cro
   ended_utc: execution.finished_utc ?? null,
   run_path: await runPathOf(call, execution),
 });
+
+/** The job that begins first, and when. */
+function nextAmong(
+  items: readonly Job[],
+  now: number,
+): { readonly job: Job; readonly moment: number } | null {
+  let next: { readonly job: Job; readonly moment: number } | null = null;
+  for (const job of items) {
+    const moment = job.enabled ? momentAfter(job, now) : null;
+    if (moment !== null && moment < (next?.moment ?? Number.POSITIVE_INFINITY))
+      next = { job, moment };
+  }
+  return next;
+}
 
 /** When the job begins next: now, when a run was asked for or a moment is due; else the first moment that is not in its quiet hours. */
 function momentAfter(job: Job, now: number): number | null {

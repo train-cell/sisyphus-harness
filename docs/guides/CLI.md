@@ -1025,7 +1025,8 @@ and minute before each message that you write (the first one and each steer). `/
 ### Where you are: `/status`, `/name`, `/session`
 
 `/status` says on one page what the first screen says, as it is now: the project and its branch, the conversation, what the next task may do, what
-waits for you, how the last task ended, what the task on the screen has used of its limits, the model, the parts and the version.
+waits for you, how the last task ended, what the task on the screen has used of its limits, the model, the parts, the plugins in use, the jobs with the next one, whether the lasting
+program and the channel work, and the version.
 
 `/name Holiday plan` gives the conversation a name of at most 60 letters ([source](../../packages/cli/src/names.ts)). It stands at the beginning of the first line and in `sessions`, and a
 conversation is found by it also in other case and without accents. No model reads it. `/name --remove` takes it away. A name belongs to one conversation, and it is
