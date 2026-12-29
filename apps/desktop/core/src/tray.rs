@@ -188,22 +188,22 @@ pub fn goes_on(open: Option<usize>, language: Language) -> Option<String> {
     match (open, language) {
         (Some(0), _) => None,
         (None, Language::En) => Some(format!(
-            "Nobody knows now whether a task goes on without the window. In a terminal, \"{COMMAND} runs\" shows it."
+            "Nobody knows now whether a task goes on without the window. In a terminal, \"{COMMAND} history\" shows it."
         )),
         (None, Language::El) => Some(format!(
-            "Κανείς δεν ξέρει τώρα αν κάποια δουλειά συνεχίζει χωρίς το παράθυρο. Στο τερματικό, η εντολή «{COMMAND} runs» το δείχνει."
+            "Κανείς δεν ξέρει τώρα αν κάποια δουλειά συνεχίζει χωρίς το παράθυρο. Στο τερματικό, η εντολή «{COMMAND} history» το δείχνει."
         )),
         (Some(1), Language::En) => Some(format!(
-            "One task goes on without the window. In a terminal, \"{COMMAND} runs\" shows it."
+            "One task goes on without the window. In a terminal, \"{COMMAND} history\" shows it."
         )),
         (Some(1), Language::El) => Some(format!(
-            "Μία δουλειά συνεχίζει χωρίς το παράθυρο. Στο τερματικό, η εντολή «{COMMAND} runs» τη δείχνει."
+            "Μία δουλειά συνεχίζει χωρίς το παράθυρο. Στο τερματικό, η εντολή «{COMMAND} history» τη δείχνει."
         )),
         (Some(count), Language::En) => Some(format!(
-            "{count} tasks go on without the window. In a terminal, \"{COMMAND} runs\" shows them."
+            "{count} tasks go on without the window. In a terminal, \"{COMMAND} history\" shows them."
         )),
         (Some(count), Language::El) => Some(format!(
-            "{count} δουλειές συνεχίζουν χωρίς το παράθυρο. Στο τερματικό, η εντολή «{COMMAND} runs» τις δείχνει."
+            "{count} δουλειές συνεχίζουν χωρίς το παράθυρο. Στο τερματικό, η εντολή «{COMMAND} history» τις δείχνει."
         )),
     }
 }
