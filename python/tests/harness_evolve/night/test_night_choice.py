@@ -6,7 +6,8 @@ import json
 import signal
 from pathlib import Path
 
-from tests.harness_evolve.night.night_support import DAY, Nights, nights
+from tests.harness_evolve.night.night_support import DAY, Nights, day_after, nights
+from tests.harness_evolve.observe.evolve_support import Call, Task
 from tests.harness_evolve.propose.propose_support import taught
 
 __all__ = ["nights"]
@@ -22,6 +23,22 @@ def test_a_night_without_a_case_asks_nobody_and_says_so(nights: Nights) -> None:
     assert nights.works()["code"] == "no_case"
     assert nights.requests() == 0
     assert nights.record()["code"] == "no_case"
+
+
+def test_a_short_form_that_was_not_enough_is_told_until_the_person_switches_it_off(
+    nights: Nights,
+) -> None:
+    asked = {"phase": "filter_asked", "filter": "log", "asked": 3, "outputs": 1}
+    nights.went_wrong(task=Task([Call("bash", tool_class="shell")], status=[asked]))
+    nights.desk.work.switch("context.output_filters")
+    told = nights.works()
+    assert (told["code"], told["steps"]) == ("filter_hides", [])
+    for language in ("en", "el"):
+        assert "context.output_filters off --model small" in told["said"][language]
+    nights.desk.work.switch("context.output_filters", False)
+    assert nights.works(day=day_after(1))["code"] == "no_case"
+    # No change of the harness is made of it, so no model is asked.
+    assert nights.requests() == 0
 
 
 def test_a_weakness_becomes_a_proposal_and_a_word_of_the_gate_without_a_person(
