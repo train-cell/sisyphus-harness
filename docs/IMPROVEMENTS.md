@@ -1,0 +1,72 @@
+# Improvement rounds
+
+The finished harness is improved in rounds (plan §19.9). One round is one change: first what is measured, then what the change should bring, then the change, then the verdict. A change without a measured gain is taken back, and it stays on this page.
+
+These rounds are decided by **counts and not by times**. The computer was busy on every day of this work, and a count is the same on a busy computer and on a quiet one. What a count cannot show stands at the end of each round.
+
+## How it is counted
+
+<!-- check: reason it starts a kernel of its own and three sessions of five tasks, which takes one to two minutes -->
+```bash
+node packages/cli/test/speed/counts.ts          # everything on this page that is counted, as JSON
+node packages/tools/src/prompt-budget-cli.ts    # the size of the prompt and of the tools, by the estimate of the harness
+```
+
+The first program plays three sessions of five tasks. In each task the model reads three files of 40 lines and then says one sentence, so a task has four requests. The runs, the kernel and the record are real, and the model is played ([`counts.ts`](../packages/cli/test/speed/counts.ts)).
+
+- **Full, English** and **full, Greek**: a model that reads 16,384 tokens at once. The conversation fills that in the third task (in Greek in the second), so the harness shortens it. The words of both languages mean the same.
+- **Asked**: a model that reads 128,000 tokens at once, which never fill. After the second task the person asks for a shorter conversation, as `/compact` does.
+
+What the numbers mean:
+
+- **Tokens**: all requests of a session together. They are counted with the tokenizer of the tests, which belongs to no model that anybody uses. So they compare one state of the harness with another one, and they are no bill.
+- **New tokens**: the part of each request that did not stand at the same place in the request before it. No provider and no local server can have it in its cache, so this is what has to be read again.
+- **Shortened**: how often a summary took the place of old messages. Each time something is lost.
+- **Known**: how many of the four tasks before it the last task still finds in its first request, in the words of the person.
+
+**Noise band.** The same code was counted three times. The largest difference between two of them was 0.4 % for the tokens and 0.5 % for the new tokens (names of folders and numbers of commits differ), and none for the other counts. Whatever is smaller than 1 % is therefore called no difference.
+
+## The baseline
+
+Commit 32fa19292, on 2026-12-29. Mean of three.
+
+| What | English | Greek | |
+|---|---|---|---|
+| First request of a new conversation, tokens | 1,851 | 1,854 | tools 1,343, rules 394, the rest is the task, the date and the state of git |
+| The same by the estimate of the harness | 1,605 | 1,605 | prompt 480 and six tools 1,125, without the list of skills |
+
+| Session | Requests | Tokens | New tokens | Shortened | Known |
+|---|---|---|---|---|---|
+| Full, English | 20 | 136,599 | 35,720 | 4 | 4 of 4 |
+| Full, Greek | 20 | 96,210 | 36,185 | 8 | 4 of 4 |
+| Asked | 20 | 229,480 | 39,761 | 1 | 4 of 4 |
+
+The Greek session has fewer tokens because it is shortened twice as often: without a tokenizer file the harness counts Greek higher than English, to be on the safe side.
+
+| Questions to the kernel, session "asked" | Before the first request of a task | In each turn after it |
+|---|---|---|
+| about the count of tokens | 65.3 | 8.1 |
+| texts read | 20.0 | 0 |
+| texts written | 19.4 | 0 |
+| everything else | 49.0 | 26.0 |
+| programs started (all of them `git`) | 7.7 | 2.3 |
+
+Times were not measured again. [SPEED.md](SPEED.md) has them from a quieter day: 58 ms (p50) for the overhead of a turn, with a budget of 50 ms. The time of the tests and how many tasks fail when faults are put in were not measured for this page either.
+
+## Round 1: a conversation that was shortened stays short
+
+**What is weak.** A shortened conversation is short only until its task ends. The next task begins with every message again. If the window is small, it is shortened once more before the first request, with another summary. If the person has asked for it with `/compact`, the next task is as long as if they had not.
+
+**The change.** The next task of the same conversation goes on with the messages that the last request had. The state at the beginning is then of the task before, so a short message says what is different in the contract now. Another model, a fork, and a task after a rewind get every message, as before.
+
+**Prediction** (written before the change was built).
+
+| | Before | Expected |
+|---|---|---|
+| Asked: tokens | 229,480 | 206,000 (−10 %) |
+| Asked: new tokens | 39,761 | 28,500 (−28 %) |
+| Full, English: new tokens, shortened | 35,720, 4 times | 31,800 (−11 %), 3 times |
+| Full, Greek: new tokens, shortened | 36,185, 8 times | 33,000 (−9 %), 6 times |
+| Full: tokens | 136,599 and 96,210 | up to 5 % **more**: the conversation stays nearer to full instead of being cut again at each start |
+
+**Kept if** the tokens and the new tokens of "asked" fall by more than the noise band, the new tokens of both full sessions do not rise, nothing is shortened more often, and the last task still knows all four tasks. **Risk:** old limits in the state at the beginning, for example those of a plan, could be taken for the new ones. **Way back:** `git revert` of the one commit. The record is not changed: it keeps every message.
