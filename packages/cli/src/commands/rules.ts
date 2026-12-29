@@ -26,7 +26,8 @@ import {
 import { alwaysWordsOf } from "../work/always-words.ts";
 import { modeOf } from "../work/contract.ts";
 import { projectAt } from "../work/project.ts";
-import { askRules, type RulesSaid, type Verdict } from "../work/rule-room.ts";
+import { type AskedCalls, askedCalls } from "../work/rule-calls.ts";
+import { askRules, type Judged, type RulesSaid, type Verdict } from "../work/rule-room.ts";
 
 export const rules: Command = {
   name: "rules",
@@ -55,42 +56,45 @@ export const rulesCheck: Command = {
   places: ["FILE?"],
   options: {
     command: { type: "string", multiple: true },
+    call: { type: "string", multiple: true },
     mode: { type: "string", short: "m" },
     project: { type: "string", short: "C" },
   },
-  summary: "whether a file of permission rules is right, and which rule a command would meet",
+  summary:
+    "whether a file of permission rules is right, and which rule a command or a call would meet",
   help: `FILE is a draft. Without it your own ${FILE} is asked, and when there is none the rules of the program alone. The kernel itself judges:
-it runs the examples of the file as it does when the file counts. No command is run, and nothing is written.
+it runs the examples of the file as it does when the file counts. No command is run, no server is asked, and nothing is written.
 
   --command TEXT      which rule this command would meet, and what it says. Can be given more than once
+  --call TEXT         the same for a call of a tool of a server in your config/mcp.json: SERVER/TOOL and its values as JSON
   -m, --mode MODE     in this mode (ask). A plan may only run what reads
   -C, --project DIR   in this project (the folder you are in)
 
-The exit code is 0 when the file is right, whatever it says about a command, and 1 when it is not.`,
+The exit code is 0 when the file is right, whatever it says about a command or a call, and 1 when it is not.`,
   async run(invocation) {
     const { given, io, output, kernel, look } = invocation;
     const [typed] = given.places;
     const file = typed === undefined ? await ownFile(kernel.appHome) : resolve(io.cwd, typed);
     const commands = (given.options.command ?? []) as readonly string[];
     if (commands.some((one) => one.trim() === "")) throw new UsageError("--command is a command");
-    const said = await askedOf(invocation, file, commands);
-    const answers = said.verdicts.map((verdict, at) => ({
-      command: commands[at] ?? "",
-      ...verdict,
-    }));
+    const calls = (given.options.call ?? []) as readonly string[];
+    const about = await askedCalls(calls, kernel.appHome);
+    const said = await askedOf(invocation, file, commands, about);
+    const answers = said.verdicts.slice(0, commands.length);
+    const about_calls = said.verdicts.slice(commands.length);
     output.result(
-      { file, is_right: said.problem === null, problem: said.problem, commands: answers },
+      {
+        ...{ file, is_right: said.problem === null, problem: said.problem },
+        commands: answers.map((one, at) => ({ command: commands[at] ?? "", ...one })),
+        ...(calls.length === 0
+          ? {}
+          : { calls: about_calls.map((one, at) => ({ call: calls[at] ?? "", ...one })) }),
+      },
       () =>
         [
           headOf(file, said, look),
-          ...answers.map(({ command, accept_edits: other, ...here }) =>
-            [
-              hung(oneLine(command, 400), look.width),
-              ...verdictText(here, look),
-              ...(other === undefined
-                ? []
-                : [hung("  with --mode accept-edits:", look.width), ...verdictText(other, look)]),
-            ].join("\n"),
+          ...said.verdicts.map((one, at) =>
+            judgedText([...commands, ...calls][at] ?? "", one, look),
           ),
         ].join("\n"),
     );
@@ -144,6 +148,13 @@ const placeOf = ({ io, kernel, look }: Invocation, project: string | undefined):
   ...{ language: look.language, signal: io.interrupted },
 });
 
+function judgedText(what: string, { accept_edits: other, ...here }: Judged, look: Look): string {
+  const lines = [hung(oneLine(what, 400), look.width), ...verdictText(here, look)];
+  if (other !== undefined)
+    lines.push(hung("  with --mode accept-edits:", look.width), ...verdictText(other, look));
+  return lines.join("\n");
+}
+
 const WORDS = { allow: "allowed", ask: "asked about", deny: "refused" } as const;
 
 function verdictText({ verdict, rule_id, reason, ring }: Verdict, look: Look): string[] {
@@ -159,12 +170,14 @@ async function askedOf(
   { given, io }: Invocation,
   file: string | null,
   commands: readonly string[],
+  calls?: AskedCalls,
 ): Promise<RulesSaid> {
   const project = await projectAt(resolve(io.cwd, textOf(given, "project") ?? "."), io.env);
   const mode = modeOf(given);
   try {
     const { env, interrupted: signal } = io;
-    return await askRules({ file, project, mode, commands, env, signal });
+    const about = { file, project, mode, commands, env, signal };
+    return await askRules(calls === undefined ? about : { ...about, calls });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT" && file !== null)
       throw new UsageError(`there is no file ${file}`);

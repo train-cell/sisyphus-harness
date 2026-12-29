@@ -209,7 +209,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `rules` | your own permission rules in `config/rules.toml`, and whether the kernel takes the file |
 | `rules allow COMMAND` | allows commands like this one from now on, after you have seen the rule. Only at a terminal |
 | `rules withdraw ID` | takes such a yes back. A rule that you have written yourself stays |
-| `rules check [FILE]` | whether a draft of such a file is right, and with `--command TEXT` which rule a command would meet. The kernel judges, no command is run and nothing is written. 0 when the file is right, 1 when it is not |
+| `rules check [FILE]` | whether a draft of such a file is right, and which rule a command (`--command TEXT`) or a call of a server's tool (`--call 'SERVER/TOOL {"NAME": "TEXT"}'`) would meet. The kernel judges, no command is run, no server is asked and nothing is written. 0 when the file is right, 1 when it is not |
 | `config [WORDS]` | every setting: the switches, the model, the limits, the interface and the files, or only the ones with these words. Each with its value, where that is written, and what changes it. A file that can have an address or the name of a key in it is only named |
 | `config set KEY VALUE` | changes a switch or the model of the next runs, as `flags set` and `models use` do. For any other setting it says in which file it stands and writes nothing |
 | `config export FILE` | your settings, instructions, skills, commands and notes as one file. See [To another computer](#to-another-computer) |
@@ -397,6 +397,33 @@ command or files, says `allow`, `ask` or `deny`, and brings examples, which run 
 command is refused, so look at a draft first: `rules check draft.toml --command "make docs"` says whether it is right, which rule the command
 would meet and what it says. The kernel judges it in a folder that goes away: nothing is run and nothing counts yet. In the mode `ask`
 everything that changes something is asked about, whatever a rule allows, and then the answer shows both.
+
+**One value of a tool.** A rule can also be about one value that a tool of a [server](MCP.md) gets, for example issues in one repository alone:
+
+<!-- check: reason it is a file of yours; the test packages/cli/test/rules-check.test.ts has one like it judged -->
+```toml
+[[tool]]
+id = "issues-of-mine"
+decision = "allow"
+server = "github"
+tool = "create_issue"
+when = { repo = ["me/mine", "me/other"] }
+reason = "Issues in my own repositories."
+match = [{ repo = "me/mine" }]
+not_match = [{ repo = "you/yours" }]
+```
+
+`tool` is the name that the server gives it, and `when` names members of the call with one text or a list of texts. Every member has to fit. There are
+no patterns, and a number is no text. What the rule does depends on what it says:
+
+- `allow` holds only for exactly this text, at the top of the call. Another spelling, a missing member, a list, or the same name once more inside of the
+  call: then you are asked as before. It holds only for a server in your own `config/mcp.json`, and never for one of a project with the same name. In the
+  modes `accept-edits` and `worktree` the call then goes without a question; in the mode `ask` you are asked all the same.
+- `deny` and `ask` hold for every server of this name. When the text is only like the one you wrote, stands deeper, is no text, or the call is
+  longer than 64 KiB, you are asked. A call without the member does not meet the rule.
+
+A text that itself holds JSON or an address is not taken apart, and a server can understand another member as the same thing. So an `allow` for what you know
+is safer than a `deny` for what you fear. `rules check draft.toml --call 'github/create_issue {"repo": "me/mine"}'` shows what such a call would meet.
 
 **Always for commands like this.** At a question about a command there can be a third answer: `a` (`always`, or `πάντα`). It gives no yes yet. It shows
 the rule that it would write into `config/rules.toml`, line by line, and asks once more. After that the task goes on, and such a command asks no
