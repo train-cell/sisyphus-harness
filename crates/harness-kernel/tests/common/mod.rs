@@ -88,6 +88,15 @@ pub fn kernel_binary() -> &'static str {
     env!("CARGO_BIN_EXE_harness-kernel")
 }
 
+/// Puts this kernel at another place, for a test in which it has to find another checkout: it looks for that beside its program. A second name of
+/// the same file is no new program for macOS, which looks through each new one before its first start, one after the other. The temporary folder
+/// can lie on another disk, where no second name is possible.
+pub fn kernel_goes_to(place: &Path) {
+    if std::fs::hard_link(kernel_binary(), place).is_err() {
+        std::fs::copy(kernel_binary(), place).expect("a copy of the kernel");
+    }
+}
+
 /// A running kernel. It is stopped with SIGTERM when it is dropped. Its standard input is a pipe that this process
 /// holds, and the kernel stops when that pipe closes, so a kernel also ends when its test program is killed hard.
 pub struct Kernel {

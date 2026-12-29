@@ -7,7 +7,7 @@ mod common;
 
 use common::machine::{ask, decision, ok, refused, run_in, shell, start_calm, start_on_machine};
 use common::models::{Ran, ran, suite};
-use common::{Client, Home, Kernel, kernel_binary, spawn_program, wait_for_socket};
+use common::{Client, Home, Kernel, spawn_program, wait_for_socket};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -259,11 +259,11 @@ fn installed(home: &Home, script: Option<&str>) -> Kernel {
     kernel_at(home, &root.join("bin/harness-kernel"))
 }
 
-/// Starts a copy of the kernel in this place.
+/// Starts this kernel in this place.
 fn kernel_at(home: &Home, kernel: &Path) -> Kernel {
     home.calm();
     std::fs::create_dir_all(kernel.parent().unwrap()).unwrap();
-    std::fs::copy(kernel_binary(), kernel).unwrap();
+    common::kernel_goes_to(kernel);
     let machine = home.machine_folder();
     let env = [
         ("HARNESS_SENSORS", machine.to_str().unwrap()),
