@@ -12,6 +12,7 @@ import { readModels } from "../models/settings.ts";
 import type { GoalAround } from "../review/goal.ts";
 import { shortId } from "../runs.ts";
 import { askedText, choiceOf } from "../show/asked.ts";
+import { filesText, hasMore } from "../show/asked-files.ts";
 import { EventLines } from "../show/events.ts";
 import { rowsText } from "../show/question.ts";
 import { receiptText } from "../show/receipt.ts";
@@ -30,7 +31,6 @@ import { writeAnswer } from "./answer-file.ts";
 import { PersonsWord, type Sitting } from "./approver.ts";
 import { type WorkOptions, type WorkResult, work } from "./assemble.ts";
 import type { AnswerFile, Job } from "./begin.ts";
-import { wantsChange } from "./checks.ts";
 import { askFolder, type FolderWord, folderWord, homeOf } from "./folder-gate.ts";
 import { folderWordsOf } from "./folder-words.ts";
 import { hookFoldersLive } from "./hook-places.ts";
@@ -40,7 +40,6 @@ import { leaveCopyOf } from "./leave-copy.ts";
 import { LimitWaits } from "./limit-wait.ts";
 import { personaFileFor } from "./persona.ts";
 import { chooseModel, type KnownModel, meet } from "./provider.ts";
-import { withoutMark } from "./reply.ts";
 import { tellOfRise } from "./rise.ts";
 import { styleFor } from "./style.ts";
 import { goesOverAtLimit, takeoverAfter } from "./takeover.ts";
@@ -366,15 +365,26 @@ export function sittingIn(surface: Surface, lines: Pick<Lines, "endText">): Sitt
   return surface.stage?.sitting ?? (hasPerson(surface.io) ? sittingAt(surface, lines) : null);
 }
 
+const allLines = {
+  en: "l shows every line, and then you are asked again",
+  el: "το l δείχνει όλες τις γραμμές, και μετά ρωτάει ξανά",
+} as const;
+
 /** One question after the other at this terminal. Between them the keyboard belongs to the terminal, so Ctrl-C stops the run. */
 function sittingAt({ io, output, look }: Surface, lines: Pick<Lines, "endText">): Sitting {
   const words = alwaysWordsOf(look.language);
   return {
-    async ask(text, signal, { always }) {
+    async ask(text, signal, { always, files }) {
       const person = new Person(io);
       try {
         lines.endText();
         output.note(text);
+        while (files !== null && hasMore(files)) {
+          output.note(look.quiet(allLines[look.language ?? "en"]));
+          const said = await person.yesOrAll("Allow this once?", signal);
+          if (said !== "all") return said;
+          output.note(filesText(files, look));
+        }
         if (always === undefined) return await person.yesToThis("Allow this once?", signal);
         output.note(rowsText([[words.always, words.offer(always)]], look));
         return await person.yesOrAlways("Allow this once?", signal);
@@ -416,7 +426,7 @@ async function tell(
     answerTo,
   }: { readonly timeoutMs: number | undefined; readonly answerTo: AnswerFile | undefined },
 ): Promise<ExitCode> {
-  const { receipt, unanswered, didNothing, refused, answer, nearLimits } = result;
+  const { receipt, unanswered, refused, answer, nearLimits } = result;
   const system = await kernel.system();
   const run = await system.call("run.get", { run_id });
   if (output.form !== "jsonl") {
@@ -441,12 +451,8 @@ async function tell(
         `? ${unanswered === 1 ? "one question" : `${unanswered} questions`} of this run had no answer, so it did less than it wanted. A rule in config/rules.toml allows a command from now on, and with --wait-minutes N a run waits for your answer from another terminal`,
       ),
     );
-    // The task was to change something, and without a yes nothing was changed. Whatever the model says, a program must not read "done" (H12).
-    const { mode } = run.contract;
-    const goal = withoutMark(run.contract.goal);
-    const isProven = receipt.checks.some(({ outcome }) => outcome === "passed");
-    const isLeftUndone = didNothing && !isProven && mode !== "plan" && wantsChange(goal);
-    if (exit !== EXIT.success || isLeftUndone) return EXIT.personNeeded;
+    // A run that has left its work undone for this has the same number, and says so in its record (`undoneBy`).
+    if (exit !== EXIT.success) return EXIT.personNeeded;
   }
   // A program would read a file that is not the answer, or none.
   return exit === EXIT.success && !isKept ? EXIT.unavailable : exit;

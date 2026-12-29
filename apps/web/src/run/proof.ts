@@ -6,7 +6,7 @@ import type { PhoneRun } from "@harness/bff/wire";
 import type { Sign } from "../ui/icons.tsx";
 import type { Tone } from "../ui/parts.tsx";
 import type { Words } from "../words/en.ts";
-import { STATES } from "./states.ts";
+import { nowOf, STATES } from "./states.ts";
 
 /** The parts of a run that say what proves it. The page of the phone is given these and no other, so both pages count the same way. */
 type Checked = Pick<PhoneRun, "contract"> & { readonly receipt?: PhoneRun["receipt"] | undefined };
@@ -42,8 +42,11 @@ export function endOfState(state: string, words: Words): End {
 }
 
 /** The state of a run in words. Of one that has ended well it also says what proves it. */
-export function endOf(run: Checked & { readonly state: string }, words: Words): End {
-  const { state } = run;
+export function endOf(
+  run: Checked & { readonly state: string; readonly state_reason?: string | undefined },
+  words: Words,
+): End {
+  const state = nowOf({ ...run, is_lost: false });
   const [sign, tone] = STATES[state] ?? (["dot", "quiet"] as const);
   if (state !== "succeeded" || run.receipt === undefined) return endOfState(state, words);
   const { passed, all } = proofOf(run);

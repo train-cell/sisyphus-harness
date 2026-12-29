@@ -44,6 +44,8 @@ describe("tool_search", () => {
     const found = await call("tool_search", { query: "καιρός weather" });
     expect(found.text).toBe("weather: Λέει τον καιρό\nLoad the ones you need.");
     const shown = await call("tool_search", { load: ["weather"] });
+    // A provider may take no call but one of a tool of the list, so the words name the way that always works.
+    expect(shown.text).toMatch(/\nLoaded\. Run it through tool_search, with call and arguments\.$/);
     const { name, description, parameters } = weather;
     expect(shown.text.split("\n")[0]).toBe(JSON.stringify({ name, description, parameters }));
     expect(shown.text).toContain("(only reads, by mcp:test, at most 120 s)");
@@ -208,6 +210,74 @@ describe("what the model gets at the beginning", () => {
       script: 'return await tools.write({ path: "a", text: "" })',
     });
     expect(inside.code).toBe("ERR_TOOL_UNKNOWN");
+  });
+});
+
+describe("a model that calls a tool of the shelf by its own name", () => {
+  /** One run with these answers of the model: what each call came to, and what was sent. */
+  async function runs(dialect: "openai" | "anthropic", turns: Parameters<typeof replay>[1]) {
+    const agent = toolOf("agent_start", { toolClass: "agent" });
+    const at = await kernelWorld({}, {}, { more: [weather, agent] });
+    const { adapter, bodies } = await replay(dialect, [...turns, says(text("Έτοιμο."))]);
+    const { contract, store } = at;
+    const result = await runTask(contract, {
+      provider: adapter,
+      modelId: "replay-model",
+      systemPrompt: systemPrompt({ contract, deferred: at.tools.shelf.deferred() }),
+      host: at.tools,
+      gate: at.tools,
+      store,
+    });
+    expect(result.answer).toBe("Έτοιμο.");
+    const events = await eventsOf(at.system, contract.run_id);
+    const results = events
+      .filter(({ event_type }) => event_type === "tool_result")
+      .map(({ payload }) => payload as { ok: boolean; tool: string; code?: string });
+    return { bodies, results, inside: await at.events("inside_result") };
+  }
+  const asked = (id: string, name: string, values: object) =>
+    calls(callPart(id, name), args(values));
+
+  it.each(["openai", "anthropic"] as const)(
+    "gets it done at once when it was loaded, and the list of tools stays as it was (%s)",
+    async (dialect) => {
+      const { bodies, results, inside } = await runs(dialect, [
+        asked("a", "tool_search", { load: ["weather"] }),
+        asked("b", "weather", { place: "Αθήνα" }),
+      ]);
+      expect(results.map(({ ok }) => ok)).toEqual([true, true]);
+      expect(inside).toMatchObject([{ tool: "weather", ok: true }]);
+      const last = JSON.parse(bodies.at(-1) ?? "") as { messages: unknown[]; tools: unknown };
+      expect(JSON.stringify(last.messages.at(-1))).toContain("Ήλιος, Αθήνα");
+      const front = bodies.map((body) => {
+        const { messages: _all, ...rest } = JSON.parse(body) as { messages: unknown[] };
+        return JSON.stringify(rest);
+      });
+      expect(new Set(front).size).toBe(1);
+      // What was sent stays: the next request only has more behind it.
+      const before = (JSON.parse(bodies.at(-2) ?? "") as { messages: unknown[] }).messages;
+      expect(last.messages.slice(0, before.length)).toEqual(before);
+      // The conversation has it as a call of a tool that the request lists. A provider can refuse another one.
+      expect(JSON.stringify(last.messages.at(-2))).toContain("tool_search");
+    },
+  );
+
+  it("gets its definition first when it was not loaded, and the same call works then", async () => {
+    const { bodies, results } = await runs("openai", [
+      asked("a", "weather", { city: "Αθήνα" }),
+      asked("b", "weather", { place: "Αθήνα" }),
+    ]);
+    expect(results.map(({ ok, code }) => code ?? ok)).toEqual(["ERR_TOOL_NOT_LOADED", true]);
+    expect(bodies[1]).toContain("place");
+    expect(bodies[1]).toContain("Here it is");
+  });
+
+  it("hears of a wrong name, and of a tool that this run may not have, that there is none", async () => {
+    const { results } = await runs("openai", [
+      asked("a", "wether", { place: "x" }),
+      asked("b", "agent_start", {}),
+    ]);
+    expect(results.map(({ code }) => code)).toEqual(["ERR_TOOL_UNKNOWN", "ERR_TOOL_UNKNOWN"]);
   });
 });
 

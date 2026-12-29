@@ -42,7 +42,7 @@ from harness_evolve.grow.plugin import (
     priced_text,
     texts_for,
 )
-from harness_evolve.grow.proposing import propose
+from harness_evolve.grow.proposing import propose, weakness_of
 from harness_evolve.grow.trigger import Wish, shown
 from harness_evolve.observe.cases import GROW, Case
 from harness_evolve.observe.diagnose import CAPABILITY_GAP
@@ -317,7 +317,8 @@ class _Growth:
         draft = Draft(part, files, what)
         stage(self._system, self._home, draft, self._case.case_id)
         cost = self._proposer.expected_for(self._case, FIX).plus(trial.spent)
-        propose(self._system, self._case, draft, trial, self._writer.model, cost)
+        authors, weakness = [self._writer.model.named()], weakness_of(self._case)
+        propose(self._system, self._case, draft, trial, authors, cost, weakness=weakness)
         forget(self._home, writes_of(trial.asks))
         return {
             "candidate_id": trial.candidate_id,

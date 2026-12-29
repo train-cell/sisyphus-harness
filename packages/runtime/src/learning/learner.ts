@@ -174,12 +174,12 @@ export class Learner {
         }
       }
       const last = rounds.at(-1);
+      const told = { way: "learn", taught: last?.source ?? null } as const;
+      // Whoever has said the rule itself hears why it was not taken, and what they can do.
+      if (read(focus).wishes.length > 0)
+        return this.#ended("nothing_against_it", { ...told, language: languageOf(focus) });
       const language = languageOf(`${focus} ${last?.said ?? ""}`);
-      return this.#ended("nothing_to_learn", {
-        way: "learn",
-        language,
-        taught: last?.source ?? null,
-      });
+      return this.#ended("nothing_to_learn", { ...told, language });
     });
   }
 

@@ -92,6 +92,7 @@ const ADDED: &[(&str, &str)] = &[
     ("run.list", "M1.9"),
     ("trust.approval_list", "M1.9"),
     ("trust.review_allow", "M2.4"),
+    ("trust.approval_use", "M1.2"),
     ("trust.secret_command", "M2.1"),
     ("mcp.sign_in", "M8.2"),
     ("mcp.sign_out", "M8.2"),

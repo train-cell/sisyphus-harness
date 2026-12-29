@@ -1,5 +1,7 @@
 /** A question of the kernel to a person: exactly what would happen after a yes (plan H12). */
-import type { ApprovalQuestion } from "@harness/protocol";
+import { type ApprovalQuestion, askedFiles } from "@harness/protocol";
+import type { FileAsked } from "@harness/tools";
+import { filesText } from "./asked-files.ts";
 import { duration, facts, type Look, localTime, wrapped } from "./look.ts";
 import { linesOfJob, proposedJob } from "./proposed-job.ts";
 import { everySign, everySignInALine } from "./signs.ts";
@@ -7,7 +9,13 @@ import { exact } from "./spoken.ts";
 
 type Values = { readonly [name: string]: unknown };
 
-export function questionText(question: ApprovalQuestion, look: Look): string {
+/** `files`: those that it would change. `most`: so many of their lines, and how many more there are. */
+export function questionText(
+  question: ApprovalQuestion,
+  look: Look,
+  files: readonly FileAsked[] | null = null,
+  most = Infinity,
+): string {
   const { approval, short_code } = question;
   const isJob = proposedJob(question) !== null;
   const lines = [...(isJob ? linesOfJob(approval, look.language ?? "en") : linesOfAct(approval))];
@@ -20,9 +28,11 @@ export function questionText(question: ApprovalQuestion, look: Look): string {
       ...rest.map((line) => `         ${line}`),
     ].join("\n");
   });
-  const kind = isJob ? "new job" : approval.kind.replaceAll("_", " ");
+  const isChange = askedFiles(approval) !== null;
+  const kind = isJob ? "new job" : isChange ? "file change" : approval.kind.replaceAll("_", " ");
   const whole = [look.strong(`${short_code}  ${kind}`), ...body].join("\n");
-  return look.speaks === true ? exact(whole) : whole;
+  const facts = look.speaks === true ? exact(whole) : whole;
+  return files === null ? facts : `${facts}\n${filesText(files, look, most)}`;
 }
 
 type Line = readonly [name: string, text: string];

@@ -23,7 +23,10 @@ const EN = {
   checked: ({ checks_passed, checks_total, negative_refused, negative_total }: Kit) =>
     `It has passed ${checks_passed} of ${checks_total} checks in the sandbox, and refused ${negative_refused} of ${negative_total} wrong inputs.`,
   waits:
-    "It is NOT in use. It comes into use only when it has won a trial against the program as it is now, and you have said yes to it. Nothing begins that trial by itself yet, so for now it only waits.",
+    "It is NOT in use. It comes into use only when it has won a trial against the program as it is now, and you have said yes to it. The night begins that trial while the daemon runs, or you do.",
+  switchesOff: (names: readonly string[]) =>
+    `No trial begins and no conversation has the tool while ${names.join(" and ")} ${names.length === 1 ? "is" : "are"} off: ${names.map((name) => `${run} flags set ${name} on`).join(" and ")}.`,
+  beginIt: (id: string) => `  begin now:    ${run} evolve prove ${id}`,
   tryIt: (folder: string) => `  try it:       ${run} plugin try ${folder} "goal"`,
   lookAtIt: (id: string) => `  look at it:   ${run} evolve show ${id}`,
   takeItBack: (id: string) => `  take it back: ${run} undo ${id}`,
@@ -45,7 +48,10 @@ const EL: typeof EN = {
   checked: ({ checks_passed, checks_total, negative_refused, negative_total }) =>
     `Πέρασε ${checks_passed} από τους ${checks_total} ελέγχους, κλεισμένο στο sandbox, και απέρριψε ${negative_refused} από τις ${negative_total} λάθος εισόδους.`,
   waits:
-    "ΔΕΝ είναι σε χρήση. Για να μπει, πρέπει πρώτα να κερδίσει μια δοκιμή απέναντι στο πρόγραμμα όπως είναι σήμερα, και μετά να πεις ναι. Αυτή τη δοκιμή δεν την ξεκινά ακόμη τίποτα μόνο του, οπότε προς το παρόν περιμένει.",
+    "ΔΕΝ είναι σε χρήση. Για να μπει, πρέπει πρώτα να κερδίσει μια δοκιμή απέναντι στο πρόγραμμα όπως είναι σήμερα, και μετά να πεις ναι. Αυτή τη δοκιμή την ξεκινά η νύχτα, όσο δουλεύει ο daemon, ή την ξεκινάς εσύ.",
+  switchesOff: (names) =>
+    `Όσο ${names.length === 1 ? "είναι κλειστό το" : "είναι κλειστά τα"} ${names.join(" και ")}, δεν ξεκινά καμία δοκιμή και καμία συνομιλία δεν έχει το εργαλείο: ${names.map((name) => `${run} flags set ${name} on`).join(" και ")}.`,
+  beginIt: (id) => `  ξεκίνα τώρα:  ${run} evolve prove ${id}`,
   tryIt: (folder) => `  δοκίμασέ το:  ${run} plugin try ${folder} "στόχος"`,
   lookAtIt: (id) => `  δες το:       ${run} evolve show ${id}`,
   takeItBack: (id) => `  πάρ' το πίσω: ${run} undo ${id}`,

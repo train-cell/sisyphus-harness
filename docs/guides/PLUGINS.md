@@ -257,12 +257,12 @@ no purpose can paint over the rights below it. One question follows (`[y/N]`). A
 nothing is stored.
 
 A yes stores the version as the owner's rights allow it: its `organ.json` holds only the rights that were allowed. The kit has checked that
-version, and the command proposes it to the promotion gate as the system, with the pin and the licence in the text of the change. The command
-then says that the version is stored and checked and NOT in use, and that nothing begins its trial yet. `plugin try FOLDER "goal"` tries it. It
-comes into use only after a trial that it wins and the owner's yes at the gate; this command writes no word of the gate and gets around none of it.
+version, and the command proposes it to the promotion gate as the system, with the pin and the licence in the text of the change. The version
+is NOT in use then. `plugin try FOLDER "goal"` tries it. It comes into use only after a trial that it wins and the owner's yes at the gate; this
+command writes no word of the gate and gets around none of it. The next section says who begins that trial.
 
-The kernel counts a trial for a run, so the command has one. It stands in the session `plugin-add`, never in your project, it is cancelled before
-the kit begins, and no account counts it as work. After a `kill -9` the same command goes on where the killed one was, and the next command for
+The kernel counts a trial for a run, so the command has one. For a plugin without a trial it stands in the session `plugin-add`, never in your
+project, it is cancelled before the kit begins, and no account counts it as work. After a `kill -9` the same command goes on where the killed one was, and the next command for
 another plugin ends the run that was left open.
 
 A second version of a plugin that is in use keeps its ID and comes in its place when it has the same owner, kind, ring and rights, each
@@ -272,6 +272,42 @@ after you have put the old one away (`plugin off ID`). The kernel looks again, a
 same, another `tools.json` or `cases.json`, another file of settings, and an address that no file of the old version names are refused by
 the gate (`ERR_MORE_RIGHTS`), and that version is a new part too. While a part is in the archive, no version of it is taken: bring it back
 first (`plugin on ID`, or `plugins restore ID`).
+
+### How it comes into use
+
+The command says it before the question, because a yes is for the rights and proves nothing.
+
+| Kind | How it comes into use |
+| --- | --- |
+| Tool pack | It wins a trial, and then you say yes once more (`evolve approve`). See below |
+| Hook | No trial can show what a hook is worth. It works like one of your own: read it, copy its folder below `hooks` in the app home, and say yes to exactly its text with `hooks approve` ([HOOKS.md](HOOKS.md)) |
+| Automation | No trial either. Make a job of your own with the same times (`cron add`) |
+| Gateway, backend, surface, tokenizer, search | A person merges it into the program. The gate only keeps the version |
+
+**The trial of a tool pack.** The cases that the pack must accept (`positive` in `cases.json`) are its examples. Twelve of them become tasks, which
+your model does with the pack and without it, and the usual tasks are done with both as well, so that nothing else gets worse. A case counts as an
+example when it has its answer, when no other one has the same input, and when another case of the same tool has another answer. A pack with fewer than twelve is
+stored like before and waits, and you read that before you answer: ask whoever has written it for more. The template
+`templates/organs/toolpack_template` has twelve.
+
+**What the yes does.** The most that the whole trial may use is set aside: some 2,300 attempts, on a model of your own computer without any money. For a model that costs
+money you read how many dollars, and what the night may spend (`flags set trust.night_dollars`). The yes also switches on `tools.grown` and
+`tools.deferral`, if they were off, and the question says so: without them no conversation has the tools of any plugin, and no attempt either.
+
+**Who begins it.** The night, while `daemon` runs, or you with `evolve prove CHANGE`. Both need a model that `bench model` has measured, because one has
+to judge ([EVOLVE.md](EVOLVE.md#what-the-harness-tries-at-night)). `evolve` and the page "Plugins in use" say what waits for its trial. When it has won, `evolve
+approve CHANGE` is your last yes. `plugin off` switches it off, and `undo CHANGE` takes it away again.
+
+**A newer version** may change neither its tools nor its cases, so its own cases say nothing about what it puts right. Name that yourself, or let whoever has
+written it do it: `plugin add FOLDER --fixed FILE`, or `plugin update NAME --fixed FILE`. The file is a list of at least twelve cases as in `cases.json`:
+
+<!-- check: parse -->
+```json
+[{ "input": { "tool": "count_words", "args": { "text": "two\nlines" } }, "answer": { "result": 2 } }]
+```
+
+Nobody believes the file. The trial does these tasks with the version in use and with the new one, and when the old one is right about them too, the new
+one is rejected. Without the file the version is stored, and nothing brings it into use.
 
 A folder with many plugins and an index is a hub: [HUB.md](HUB.md) says how you look at it before you add one (`plugin look PLACE`), how
 `plugin add PLACE NAME` goes this same way, and how you give your own setup to somebody (`plugin bundle`).
@@ -356,7 +392,7 @@ that means for you who write one:
 | What | Today |
 | --- | --- |
 | The program of a plugin in a conversation | With the flag `tools.grown` on (off by default), a model finds the tools of a live tool pack with `tool_search`, and each call goes to the kernel (see above). Shown from start to end in `packages/cli/test/parts/grown-tools.test.ts`, where the word of the gate is written by a stand-in (`Changes`) and no trial of the arena runs. `sisyphus grow` makes such a pack ([EVOLVE.md](EVOLVE.md)), and `packages/cli/test/grow/story.test.ts` shows its whole way. Not shown: a run that has no `shell` class, and a version that goes live while a run is open (the kernel refuses it until the run ends) |
-| A plugin of a stranger in use | `plugin add FOLDER` stores and checks it as a candidate, and says it is NOT in use. It comes into use when it has won a trial and you have said yes, and no command begins the trial of such a candidate yet: the engine tries only what it has proposed itself. What comes after the word of the gate is shown in `packages/cli/test/parts/plugin-add-second.test.ts`, where a stand-in writes that word (`Changes`) |
+| A plugin of a stranger in use | Only a tool pack has a trial ("How it comes into use"). A pack with fewer than twelve examples, and a newer version without `--fixed`, is stored and only waits. The whole way of the template, from the folder until it is gone again, is shown in `packages/cli/test/parts/brought-story.test.ts`. There the trial begins and is stopped, and a stand-in writes the word at its end (`Changes`); `python/tests/harness_evolve/grow/test_brought_trial.py` has a small trial from its beginning to its end. Not shown: a trial of the full size with a real model |
 | Install a plugin as one piece | There is no command for it. A hook lies in `hooks/`, or is live in the store, and needs your yes (`hooks approve`) and the flag `hooks.enabled`, and a skill goes through the gate. Both work from the next run on, without a restart |
 | Archive and remove a plugin | Withdraw the hook, bring the old version of the skill back (`rollback`), and delete the folder. `uninstall` in the manifest is text for a person |
 | The rights other than files and programs | They can be declared and give nothing (see "Rights") |

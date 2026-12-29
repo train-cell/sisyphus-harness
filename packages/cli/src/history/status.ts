@@ -20,6 +20,7 @@ import { idOf, shortChange, whatOf } from "./about.ts";
 import { allChanges, changesText } from "./changes.ts";
 import { pauseText } from "./costs.ts";
 import type { Language } from "./language.ts";
+import { type SetAside, setAsideFor } from "./trial.ts";
 import { type Words, wordsIn } from "./words.ts";
 
 export interface EvolveStatus {
@@ -37,6 +38,8 @@ export interface EvolveStatus {
   readonly drift: Pick<MethodResults["store.last_good"], "due" | "compared">;
   /** Changes on their way, the newest first. */
   readonly open: readonly AnyChange[];
+  /** For each of them that waits for its trial, whether somebody can begin it: what is set aside for it. */
+  readonly set_aside: Readonly<Record<string, SetAside>>;
   /** Those of them that real conversations try. */
   readonly trials: readonly Trial[];
 }
@@ -79,7 +82,8 @@ export async function statusOf(system: KernelClient): Promise<EvolveStatus> {
     const goes_on = isLetOn && !brake.everybody.holds;
     trials.push({ change, goes_on, ended: way?.look?.new.sessions ?? 0 });
   }
-  return { switches, features, brake, pause, drift: { due, compared }, open, trials };
+  const set_aside = Object.fromEntries(await setAsideFor(system, open));
+  return { switches, features, brake, pause, drift: { due, compared }, open, set_aside, trials };
 }
 
 /**
@@ -95,24 +99,25 @@ export async function switchAll(owner: KernelClient, on: boolean): Promise<void>
   if (!on) await setFlagsAll(owner, flags, on);
 }
 
-/** Stores one value for every model for each of these switches that does not have it yet. Shared by `evolve` and `learn`. */
+/** Stores one value for every model, or for one, for each of these switches that does not have it yet. Shared by `evolve` and `learn`. */
 export async function setFlagsAll(
   owner: KernelClient,
   flags: readonly KnownFlag[],
   on: boolean,
+  model: string = EVERY_MODEL,
 ): Promise<void> {
   const rows = await storedFlags(owner);
   for (const flag of flags) {
     const before = rows.find(
-      ({ flag_id, model_id }) => flag_id === flag.flag_id && model_id === EVERY_MODEL,
+      ({ flag_id, model_id }) => flag_id === flag.flag_id && model_id === model,
     );
-    if (isOn(flag.flag_id, EVERY_MODEL, rows) !== on)
-      await storeFlag(owner, flag, { kind: "switch", value: on }, EVERY_MODEL, before);
+    if (isOn(flag.flag_id, model, rows) !== on)
+      await storeFlag(owner, flag, { kind: "switch", value: on }, model, before);
   }
 }
 
 export function statusText(
-  { switches, features, brake, pause, drift, open, trials }: EvolveStatus,
+  { switches, features, brake, pause, drift, open, set_aside, trials }: EvolveStatus,
   language: Language,
   look: Look,
 ) {
@@ -150,7 +155,10 @@ export function statusText(
     ...(isUnclear(drift) ? [unclearText(words, look)] : []),
     open.length === 0
       ? words.noneOpen
-      : [look.strong(wrapped(title, look.width)), changesText(open, language, look)].join("\n"),
+      : [
+          look.strong(wrapped(title, look.width)),
+          changesText(open, language, look, new Map(Object.entries(set_aside))),
+        ].join("\n"),
     ...trials.map((one) => trialText(one, words, look)),
   ].join("\n\n");
 }

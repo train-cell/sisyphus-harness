@@ -30,6 +30,14 @@ export const TOOL_FLAGS = {
 
 export type ToolFlag = keyof typeof TOOL_FLAGS;
 
+/**
+ * What in the profile of a model has to say yes before a switch counts for it. A switch that is not here works whatever a profile says.
+ * `toolSettings` goes by this list, and so does whoever tells the person which models a switch leaves out.
+ */
+export const ASKS_PROFILE: ReadonlyMap<string, "code_mode"> = new Map([
+  [TOOL_FLAGS.code_mode.flag_id, "code_mode"],
+]);
+
 /** The tools of the harness itself beyond the six (plan §7.2 "Deferred tools"). Each one is there only when its flag is on. */
 export const OWN_TOOL_FLAGS = {
   ask: {
@@ -113,10 +121,11 @@ export function toolSettings(
     if (row.value.kind !== "switch") {
       throw new ToolError("ERR_FLAG_VALUE", `the flag ${flag_id} must be on or off`, "none");
     }
-    return row.value.value;
+    const asked = ASKS_PROFILE.get(flag_id);
+    return row.value.value && (asked === undefined || (profile?.[asked] ?? true));
   };
   return {
-    codeMode: isOn("code_mode") && (profile?.code_mode ?? true),
+    codeMode: isOn("code_mode"),
     deferral: isOn("deferral"),
     shortlist: isOn("shortlist"),
     longCommands: isOn("long_commands"),

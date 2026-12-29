@@ -255,11 +255,7 @@ class Trial:
             self._submit(writes_of(self.asks), writing.most, [writing.provider_id], ends)
 
     def _lasts(self) -> timedelta:
-        """The kernel reads the file of the owner, and it stops when that cannot be used."""
-        wish: Json = {"provider_id": self._provider, "tokens_high": 0}
-        limits = self._system.call("guards.owner_budget", wish)["limits"]
-        [days] = [one["value"] for one in limits if one["path"] == MAX_DAYS]
-        return timedelta(days=days)
+        return timedelta(days=days_of(self._system, self._provider))
 
     def _name(self, number: int) -> Json | None:
         """Gives the runs the names of this number, and says what is there already."""
@@ -277,6 +273,15 @@ class Trial:
         submit(
             self._system, SESSION, run_id, goal, most, providers, ends, above=above, origin=origin
         )
+
+
+def days_of(system: KernelClient, provider_id: str) -> float:
+    """How long a trial may take. The kernel reads the file of the owner, and it stops when that
+    cannot be used."""
+    wish: Json = {"provider_id": provider_id, "tokens_high": 0}
+    limits = system.call("guards.owner_budget", wish)["limits"]
+    [days] = [float(one["value"]) for one in limits if one["path"] == MAX_DAYS]
+    return days
 
 
 def _left_for(caps: Json, writing: Amount, wanted: Amount) -> Amount:

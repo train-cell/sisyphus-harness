@@ -79,6 +79,8 @@ async function add(invocation: Invocation): Promise<ExitCode> {
   const key = address === undefined ? undefined : keys[0];
   if (address !== undefined && key === undefined && header !== undefined)
     throw new UsageError("--header is for a key, so it goes with --key NAME");
+  const names = key === undefined ? Object.values(ofProgram) : [key];
+  await mustBeNames(kernel, key === undefined ? Object.entries(ofProgram) : [["", key]]);
   const settings: Record<string, unknown> =
     address === undefined
       ? {
@@ -99,7 +101,7 @@ async function add(invocation: Invocation): Promise<ExitCode> {
   } catch (error) {
     throw asRequest(error, name, OWN.servers);
   }
-  await noteMissing(invocation, key === undefined ? Object.values(ofProgram) : [key]);
+  await noteMissing(invocation, names);
   output.result(
     {
       ...{ name, kind: address === undefined ? "stdio" : "http", path: OWN.servers },
@@ -116,6 +118,28 @@ async function add(invocation: Invocation): Promise<ExitCode> {
   return EXIT.success;
 }
 
+/** So may a key look that was typed in the place of its name: twelve signs and a digit among them, or sixteen without a break. */
+const MAY_BE_A_KEY = /^(?=.*\d).{12,}$|[a-z0-9]{16}/i;
+
+/**
+ * Before anything is written or shown: a word that may be the key itself counts as a name only when a key is stored under it. A plain name can come
+ * before its key.
+ */
+export async function mustBeNames(
+  kernel: Invocation["kernel"],
+  /** What each name is for, or nothing for an address. */
+  names: Iterable<readonly [variable: string, name: string]>,
+): Promise<void> {
+  for (const [variable, name] of names) {
+    if (!MAY_BE_A_KEY.test(name) || (await isStored(kernel, name))) continue;
+    // The two can have been changed over, so the variable is looked at before it is repeated.
+    const place = variable === "" || MAY_BE_A_KEY.test(variable) ? "--key" : `--key ${variable}=`;
+    throw new UsageError(
+      `no key is stored under the name after ${place}, and it looks like a key itself, so it is neither kept nor repeated here. --key takes the NAME of a stored key: ${run} key set NAME`,
+    );
+  }
+}
+
 /** Says which of these keys are not there yet. The file has taken them, so each has the form of a name and can be repeated. */
 export async function noteMissing(
   { kernel, output }: Pick<Invocation, "kernel" | "output">,
@@ -128,8 +152,11 @@ export async function noteMissing(
 }
 
 /** Without a home there is no kernel to ask, and nothing is stored. */
-const isStored = async (kernel: Invocation["kernel"], name: string): Promise<boolean> =>
-  kernel.hasHome && (await (await kernel.system()).call("trust.secret_status", { name })).is_set;
+async function isStored(kernel: Invocation["kernel"], name: string): Promise<boolean> {
+  // The kernel takes no other form, and it is not asked about one.
+  if (!kernel.hasHome || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(name)) return false;
+  return (await (await kernel.system()).call("trust.secret_status", { name })).is_set;
+}
 
 async function remove({ given, output, kernel }: Invocation): Promise<ExitCode> {
   const [name = ""] = given.places;

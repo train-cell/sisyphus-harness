@@ -10,6 +10,7 @@ import type { AcceptanceCheck, CheckAnswer, CheckRunner, TaskContract } from "@h
 import type { Approver, CommandEnd, KernelAccess } from "@harness/tools";
 import { fileCheck, type GoalChecks } from "../review/goal.ts";
 import type { FolderGate } from "./folder-gate.ts";
+import { withoutMark } from "./reply.ts";
 import type { Triage } from "./triage.ts";
 
 type Mode = TaskContract["mode"];
@@ -166,8 +167,8 @@ const CHANGES: ReadonlySet<ReturnType<typeof kindOf>> = new Set([
   ...(["small_edit", "bug_fix", "feature", "refactor", "bulk"] as const),
 ]);
 
-/** Whether the words of the person ask for a change. What says nothing about it does. */
-export const wantsChange = (goal: string): boolean => CHANGES.has(kindOf(goal, true));
+/** Whether the words of the person ask for a change. What says nothing about it does. An answer that they are about says nothing of it. */
+export const wantsChange = (goal: string): boolean => CHANGES.has(kindOf(withoutMark(goal), true));
 
 /**
  * The checks for this goal. Whoever only asks something hears no "failed" because the tests of the project were red before: they have to pass when

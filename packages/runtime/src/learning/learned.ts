@@ -16,6 +16,8 @@ export type LearnedCode =
   /** Noted, and nothing is written. */
   | "unclear_correction"
   | "nothing_to_learn"
+  /** The person has said the lesson itself, and nothing that was done went against it: no try could show that it helps. */
+  | "nothing_against_it"
   | `not_reusable_${Refusal}`
   | "no_clean_example"
   | "already_known"
@@ -141,6 +143,10 @@ const SENTENCES: { readonly [code in LearnedCode]: readonly [en: string, el: str
   nothing_to_learn: [
     "I found nothing that could be used again, so I wrote nothing.",
     "Δεν βρήκα κάτι που να ξαναχρησιμεύει, οπότε δεν έγραψα τίποτα.",
+  ],
+  nothing_against_it: [
+    "Nothing that I did in this conversation went against this, so no try can show that a rule helps, and I wrote none. You can write it yourself: a line in AGENTS.md of the project counts from the next task on.",
+    "Τίποτα από όσα έκανα σε αυτή τη συζήτηση δεν πήγε κόντρα σε αυτό, οπότε καμία δοκιμή δεν μπορεί να δείξει ότι ένας κανόνας βοηθά, και δεν έγραψα κανέναν. Μπορείς να το γράψεις εσύ: μια γραμμή στο AGENTS.md του έργου ισχύει από την επόμενη εργασία.",
   ],
   not_reusable_one_time: [
     "This counts for one time only, so I wrote nothing.",

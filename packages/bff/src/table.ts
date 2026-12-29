@@ -554,6 +554,14 @@ export const TABLE: readonly Entry[] = [
     needs: ["review"],
     via: ["trust.approval_list"],
   }),
+  // The files that a question would change, with the lines that the kernel has made for it (D240).
+  row("GET", "/api/v1/approvals/:id/files", "approvals", "session", {
+    scope: "project",
+    mobile: true,
+    answer: "FilesCard: a phone that does not get every line cannot say yes",
+    inPlan: false,
+    via: ["trust.approval_list", "store.get_blob"],
+  }),
   // A yes to all commands like this one is a rule of the person. They read it first, and only at this computer.
   row("GET", "/api/v1/approvals/:id/always", "approvals", "local", {
     scope: "project",
@@ -705,7 +713,7 @@ export const TABLE: readonly Entry[] = [
     query: [...PAGE, "language"],
     scope: "person",
     answer:
-      "Page of organ IDs, with the IDs that are off in disabled; and `plugins`: the plugins as the terminal's `plugins` command accounts them, with the eight kinds of organ, the numbers of each plugin, what waits for the person, and why a plugin cannot be put away now. It takes about a second: the engine of the terminal is started for each read, so a page reads it once and does not ask again by time or focus",
+      "Page of organ IDs, with the IDs that are off in disabled; and `plugins`: the plugins as the terminal's `plugins` command accounts them, with the eight kinds of organ, the numbers of each plugin, what is on its way into use and waits for its trial (`coming`), what waits for the person, and why a plugin cannot be put away now. It takes about a second: the engine of the terminal is started for each read, so a page reads it once and does not ask again by time or focus",
     via: ["store.list_organs"],
   }),
   row("POST", "/api/v1/organs/:id/enable", "organs", "local", {

@@ -177,6 +177,7 @@ export const en = {
     reconciling: "nobody knows yet what became of a change",
     gone: "its program has ended without a word: go on with it at the computer",
     succeeded: "done",
+    undone: "not done: a question had no answer",
     failed: "failed",
     cancelled: "stopped",
     budget_exhausted: "a limit was reached",
@@ -242,6 +243,30 @@ export const en = {
     consequence: "This is saved with your jobs:",
     confirmApprove: "Save this job? It runs by itself at its times.",
     confirmDeny: "Deny this job? It is not saved.",
+  },
+  files: {
+    title: "Change",
+    kind: "A change of files of the project",
+    read: "Reading something that you keep for yourself",
+    consequence: "These files are changed once, exactly as you have read:",
+    confirmApprove: "Allow this change? The run goes on with it.",
+    confirmDeny: "Deny this change? The files stay as they are.",
+    how: { new: "new", changed: "changed" },
+    loading: "Reading the lines of the change.",
+    failed: "The lines cannot be read now, so you cannot say yes here.",
+    why: {
+      too_large: "It is too large to be shown.",
+      private: "It may hold keys, so its lines are not shown.",
+    },
+    missing: (n: number) =>
+      n === 1 ? "1 more line is not shown." : `${n} more lines are not shown.`,
+    partial: (n: number) =>
+      n === 1
+        ? "1 line is not whole: a key is covered in it, or it is too long."
+        : `${n} lines are not whole: a key is covered in them, or they are too long.`,
+    tooLong: "The change is too long to read on this phone.",
+    notWhole: "Not every line can be read here.",
+    atComputer: "Say yes on the computer. You can say no here.",
   },
   change: {
     kind: "A change of the harness itself",
@@ -570,6 +595,7 @@ export const el: Words = {
     reconciling: "κανείς δεν ξέρει ακόμα τι έγινε με μια αλλαγή",
     gone: "το πρόγραμμά της έκλεισε απότομα: συνέχισέ την στον υπολογιστή",
     succeeded: "τελείωσε",
+    undone: "δεν έγινε: μια ερώτηση έμεινε χωρίς απάντηση",
     failed: "απέτυχε",
     cancelled: "σταμάτησε",
     budget_exhausted: "έφτασε σε ένα όριο",
@@ -636,6 +662,30 @@ export const el: Words = {
     consequence: "Αυτό σώζεται με τις δουλειές σου:",
     confirmApprove: "Να σωθεί αυτή η δουλειά; Τρέχει μόνη της στις ώρες της.",
     confirmDeny: "Να απορριφθεί αυτή η δουλειά; Δεν σώζεται.",
+  },
+  files: {
+    title: "Αλλαγή",
+    kind: "Μια αλλαγή αρχείων του έργου",
+    read: "Διάβασμα κάποιου που κρατάς για σένα",
+    consequence: "Αυτά τα αρχεία αλλάζουν μία φορά, ακριβώς όπως τα διάβασες:",
+    confirmApprove: "Να γίνει αυτή η αλλαγή; Η εκτέλεση συνεχίζει με αυτήν.",
+    confirmDeny: "Να απορριφθεί αυτή η αλλαγή; Τα αρχεία μένουν όπως είναι.",
+    how: { new: "νέο", changed: "αλλάζει" },
+    loading: "Διαβάζονται οι γραμμές της αλλαγής.",
+    failed: "Οι γραμμές δεν διαβάζονται τώρα, γι' αυτό δεν λες ναι εδώ.",
+    why: {
+      too_large: "Είναι πολύ μεγάλο για να φανεί.",
+      private: "Μπορεί να έχει κλειδιά, γι' αυτό οι γραμμές του δεν φαίνονται.",
+    },
+    missing: (n) =>
+      n === 1 ? "1 γραμμή ακόμα δεν φαίνεται." : `${n} γραμμές ακόμα δεν φαίνονται.`,
+    partial: (n) =>
+      n === 1
+        ? "1 γραμμή δεν είναι ολόκληρη: καλύπτεται ένα κλειδί ή είναι πολύ μεγάλη."
+        : `${n} γραμμές δεν είναι ολόκληρες: καλύπτεται κλειδί ή είναι πολύ μεγάλες.`,
+    tooLong: "Η αλλαγή είναι πολύ μεγάλη για να διαβαστεί σε αυτό το τηλέφωνο.",
+    notWhole: "Δεν διαβάζεται κάθε γραμμή εδώ.",
+    atComputer: "Πες ναι στον υπολογιστή. Εδώ μπορείς να πεις όχι.",
   },
   change: {
     kind: "Μια αλλαγή του ίδιου του harness",

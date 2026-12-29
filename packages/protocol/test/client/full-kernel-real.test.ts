@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { KernelClient } from "../../src/client/client.ts";
 import { ensureKernel } from "../../src/client/ensure.ts";
 import { KernelError } from "../../src/client/errors.ts";
+import { readToken } from "../../src/client/token.ts";
 import {
   kernelBinary,
   killKernel,
@@ -142,4 +143,24 @@ it("whoever looks for a kernel waits for a place at a full one as every client d
   } finally {
     clearTimeout(goes);
   }
+});
+
+it("so many in one moment that the queue of the system is full all get a place, and none hears that no kernel runs", async () => {
+  for (const client of held.splice(0)) client.close();
+  const token = await readToken(home, "system.token");
+  const socketPath = join(home, "run", "kernel.sock");
+  const come = async () => {
+    const client = await KernelClient.connectWith({ socketPath, token, deadlineMs: 60_000 });
+    client.close();
+  };
+  await Promise.all(Array.from({ length: 150 }, come));
+}, 90_000);
+
+it("a socket that a killed kernel has left behind is tried a few times and then told, long before the time is over", async () => {
+  await killKernel(kernel);
+  const began = performance.now();
+  expect(await refusalOf(KernelClient.connect({ appHome: home, ...PATIENT }))).toBe(
+    "ERR_KERNEL_NOT_RUNNING",
+  );
+  expect(performance.now() - began).toBeLessThan(5_000);
 });

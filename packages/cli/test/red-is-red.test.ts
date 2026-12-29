@@ -1,5 +1,5 @@
 /** A red test is no success, in no mode (plan §4.13 "Success needs proof", H1, H12; D219). Real runs with the tests of a project. */
-import { existsSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { cutOff } from "./support/cut-off.ts";
@@ -72,24 +72,6 @@ describe("a run without --mode", () => {
     expect(ran.out).toContain("✗ tests: exit 2");
   });
 
-  it("has failed too when its change was committed before its program was gone", async () => {
-    await project("false", writes("b.txt", "δύο\n"), bash("date -u", "c2"));
-    const runId = await cutOff(shop, "Γράψε το b.txt", async () => {
-      const first = await shop.questionCode();
-      expect((await shop.cli(["approve", first, "--yes"])).exit).toBe(0);
-      // It asks about its second step now, so the file is written.
-      await expect.poll(() => shop.questionCode(), { timeout: 60_000 }).not.toBe(first);
-      expect(existsSync(shop.inProject("b.txt"))).toBe(true);
-      shop.git("add", "--all");
-      shop.git("commit", "--quiet", "-m", "two");
-    });
-    await shop.modelSays(Array(4).fill(says(text("Έγινε."))));
-    const around = { isTerminal: true, replies: Array(8).fill(yes) };
-    const ran = await shop.cli(["resume", runId], around);
-    expect(ran.exit, ran.err).toBe(1);
-    expect(ran.out).toContain("✗ tests: exit 2");
-  });
-
   it("has not succeeded when the person does not let the tests run after its change", async () => {
     await project("true", writes("b.txt", "δύο\n"));
     const ran = await shop.cli(["run", "Γράψε το b.txt"], { isTerminal: true, replies: [yes, no] });
@@ -106,14 +88,74 @@ describe("a run without --mode", () => {
     expect(ran.exit).toBe(3);
   });
 
+  it("is called undone in every place that says how it ended, and not a success", async () => {
+    await project("true", writes("b.txt", "δύο\n"));
+    const ran = await shop.cli(["run", "Γράψε μόνο δύο"]);
+    expect(ran.exit, ran.err).toBe(3);
+    expect(ran.out).toContain("? not done: a question had no answer");
+    expect(ran.out).not.toMatch(/succeeded|✓/u);
+    const { runs } = (await shop.cli(["history", "--json"])).json() as {
+      runs: { run_id: string; state: string; state_reason: string | null }[];
+    };
+    // The receipt keeps its state, because no check has failed, and says beside it what is missing.
+    expect(runs[0]).toMatchObject({ state: "succeeded", state_reason: "answer_missing" });
+    const list = await shop.cli(["history"]);
+    expect(list.out).toMatch(/\? not done: no answer +Γράψε μόνο δύο/u);
+    const sessions = await shop.cli(["sessions"]);
+    expect(sessions.out).toMatch(/\? not done: no answer [^\n]*\n +Γράψε μόνο δύο/u);
+    const id = runs[0]?.run_id ?? "";
+    // Whoever asks for the end of this run later gets the same number.
+    expect((await shop.cli(["watch", id])).exit).toBe(3);
+  });
+
+  it("says it in its receipt for a program", async () => {
+    await project("true", writes("b.txt", "δύο\n"));
+    const ran = await shop.cli(["run", "Γράψε το b.txt", "--json"]);
+    expect(ran.json()).toMatchObject({
+      ...{ terminal_state: "succeeded", state_reason: "answer_missing" },
+    });
+    expect(ran.exit).toBe(3);
+  });
+
   it("ends with 0 when it was only asked something, or when a check of the person has passed", async () => {
     await project("true", bash("date -u"));
     const asked = await shop.cli(["run", "Τι λέει το a.txt;"]);
     expect(asked.err).toContain("one question of this run had no answer");
     expect(asked.exit).toBe(0);
+    expect(asked.out).toContain("✓ succeeded");
     await project("true", writes("b.txt", "δύο\n"));
     const ran = await shop.cli(["run", "Γράψε το b.txt", "--check", "true"]);
     expect(ran.exit, ran.err).toBe(0);
+  });
+
+  it("is no undone task when it has changed something and only another step had no answer", async () => {
+    await project("true", writes("b.txt", "δύο\n"), bash("date -u"));
+    // A project without a check: nothing measures the change, and it is there all the same.
+    shop.git("rm", "--quiet", "Makefile");
+    shop.git("commit", "--quiet", "-m", "no tests");
+    const ran = await shop.cli(["run", "Γράψε το b.txt", "--mode", "accept-edits"]);
+    expect(ran.err).toContain("one question of this run had no answer");
+    expect(ran.exit, ran.err).toBe(0);
+    expect(ran.out).not.toContain("not done");
+  });
+});
+
+describe("a run that goes on after its program was gone", () => {
+  it("has failed over red tests also when its change is in a commit by then", async () => {
+    await project("false", writes("b.txt", "δύο\n"), bash("date -u", "c2"));
+    const around = { isTerminal: true, replies: Array(8).fill(yes) };
+    const commit = async () => {
+      // It asks about its second step, so the file is written. Without one there would be nothing for a commit.
+      shop.git("add", "--all");
+      shop.git("commit", "--quiet", "-m", "two");
+    };
+    const mode = ["--mode", "accept-edits"];
+    // It was only asked something, so its tests count for nothing but what it has changed.
+    const runId = await cutOff(shop, "Τι κάνει αυτό;", commit, mode);
+    await shop.modelSays(Array(4).fill(says(text("Έγινε."))));
+    const ran = await shop.cli(["resume", runId], around);
+    expect(ran.exit, ran.err).toBe(1);
+    expect(ran.out).toContain("✗ tests: exit 2");
   });
 });
 

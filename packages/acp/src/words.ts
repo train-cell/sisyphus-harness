@@ -47,7 +47,7 @@ export const WORDS: Readonly<Record<Language, Words>> = {
       ask: {
         name: "Ask first",
         about:
-          "It reads and answers. A change of a file needs a yes, and an editor cannot give one.",
+          "Before each change of a file you see its lines. No is said here, and a yes in a terminal or on the page.",
       },
       "accept-edits": {
         name: "Accept edits",
@@ -78,7 +78,7 @@ export const WORDS: Readonly<Record<Language, Words>> = {
       ask: {
         name: "Ρωτά πρώτα",
         about:
-          "Διαβάζει και απαντά. Για να αλλάξει αρχείο χρειάζεται ναι, και ο επεξεργαστής δεν μπορεί να το δώσει.",
+          "Πριν από κάθε αλλαγή αρχείου βλέπεις τις γραμμές της. Εδώ λες όχι, και ναι σε ένα τερματικό ή στη σελίδα.",
       },
       "accept-edits": {
         name: "Αλλάζει αρχεία",

@@ -23,7 +23,7 @@ _YOUR_MEMORY: Final[Say] = (
 # Every other flag, by its name or by the first part of it.
 LEFT_OUT: Final[Mapping[str, Say]] = {
     **dict.fromkeys(
-        ("daemon", "runtime.check_repair"),
+        ("daemon", "run.refused_calls", "runtime.check_repair"),
         ("it is a number and no switch", "είναι αριθμός και όχι διακόπτης"),
     ),
     "tools.ask": (

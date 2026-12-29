@@ -8,6 +8,7 @@ export interface CronWords {
   readonly none: string;
   readonly question: string;
   readonly unchanged: string;
+  readonly nobody: string;
   readonly schedule: string;
   readonly zone: string;
   readonly next: string;
@@ -35,6 +36,7 @@ const ENGLISH: CronWords = {
   none: "no jobs",
   question: "Save this job?",
   unchanged: "nothing was saved",
+  nobody: "nobody can be asked here. Look at the job above and add --yes",
   schedule: "Schedule",
   zone: "Zone",
   next: "Next",
@@ -64,6 +66,7 @@ const GREEK: CronWords = {
   none: "καμία δουλειά",
   question: "Να αποθηκευτεί η δουλειά;",
   unchanged: "δεν αποθηκεύτηκε τίποτα",
+  nobody: "εδώ δεν μπορεί να ρωτηθεί κανείς. Κοίτα τη δουλειά πιο πάνω και βάλε --yes",
   schedule: "Πρόγραμμα",
   zone: "Ζώνη",
   next: "Επόμενα",

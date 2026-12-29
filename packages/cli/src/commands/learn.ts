@@ -37,7 +37,8 @@ export const learn: Command = {
   summary: "say whether learning is on, or keep a lesson from your last correction",
   help: `Without FOCUS it says whether learning is on: ${BRAND.command} learn on, or off with ${BRAND.command} learn off.
 With FOCUS, the lesson is taken from the last correction of the conversation. FOCUS is the lesson itself
-("use pnpm, not npm"), or the words that say what the lesson is about ("installs").
+("use pnpm, not npm"), or the words that say what the lesson is about ("installs"). Each lesson is tried on what went wrong, so a rule
+that nothing in the conversation went against is not taken. Write that one into AGENTS.md yourself.
 A lesson is only proposed. It counts from the next run on once you say yes: ${BRAND.command} learn yes ARTIFACT DIGEST`,
   async run(invocation) {
     if (invocation.given.places.length === 0)

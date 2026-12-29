@@ -24,7 +24,10 @@ export interface PhoneSessions {
 
 /** Where a run stands and what proves its result: no folder, no command, no cost. */
 export interface PhoneRun
-  extends Pick<Run, "run_id" | "session_id" | "state" | "created_at" | "updated_at"> {
+  extends Pick<
+    Run,
+    "run_id" | "session_id" | "state" | "state_reason" | "created_at" | "updated_at"
+  > {
   readonly contract: {
     readonly acceptance_checks: readonly Pick<
       Run["contract"]["acceptance_checks"][number],

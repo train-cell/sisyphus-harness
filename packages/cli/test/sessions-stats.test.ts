@@ -30,6 +30,7 @@ interface Ends {
   readonly failed: number;
   readonly cancelled: number;
   readonly budget_exhausted: number;
+  readonly undone: number;
   readonly open: number;
 }
 interface Group {
@@ -98,6 +99,17 @@ describe("sessions stats", () => {
     // The played model says nothing of what it has read: the tokens are unknown, and a model on this computer bills nothing.
     expect(after.tokens.unknown - before.tokens.unknown).toBe(2);
     expect(after.usd).toEqual({ sum: 0, unknown: 0 });
+  });
+
+  it("does not count a run as succeeded that did nothing because nobody answered it", async () => {
+    const before = await stats();
+    await shop.scene([bash("touch x"), says(text("Έτοιμο!"))]);
+    expect((await shop.cli(["run", "Φτιάξε το x"])).exit).toBe(3);
+    const after = await stats();
+    expect(after.ends).toEqual({ ...before.ends, undone: before.ends.undone + 1 });
+    expect((await shop.cli(["sessions", "stats"])).out).toContain(
+      "1 not done for want of an answer",
+    );
   });
 
   it("adds up the tokens and the money of a model with a price, exactly", async () => {

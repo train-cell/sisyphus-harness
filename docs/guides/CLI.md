@@ -104,14 +104,14 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `external off NAME` | lets it do nothing more |
 | `flags` | the features that can be switched on and off |
 | `flags WORDS` | only the switches that have every one of these words in their name or in what they do, and where each stands: stored, or default |
-| `flags set FLAG VALUE` | switches one |
+| `flags set FLAG VALUE` | switches one, and names the models whose profile holds it back |
 | `mcp signin NAME` | signs you in at an MCP server that wants that, on a page of your browser. Without NAME: where you have signed in ([MCP.md](MCP.md#sign-in-at-a-server)) |
 | `mcp signout NAME` | forgets that sign-in |
 | `servers` | the MCP servers that a run of this project would start, where each one is set up, and why one of a file does not start ([MCP.md](MCP.md)). It starts nothing, shows an address by its origin only, and says of one with `npx` when files of the project decide which program it is |
 | `learn` | says whether learning from your words is on, and what it may write |
 | `learn on` | turns learning on: the two learning flags, and the two switches of the kernel, which count for `evolve` too. A lesson may then change a rule or a skill that is in use, and make a new one. Everything is off at the beginning |
 | `learn off` | switches the two learning flags off and nothing else. What you have said yes to stays, and undo takes it back |
-| `learn FOCUS...` | keeps a lesson from the last correction of the conversation, or from the words of FOCUS. It is only proposed |
+| `learn FOCUS...` | keeps a lesson from the last correction of the conversation, or from the words of FOCUS. It is only proposed. A rule that nothing in the conversation went against cannot be tried: the answer says so, with exit code 1, and what you can do instead |
 | `learn yes ARTIFACT DIGEST` | says yes to a proposed lesson, so that it counts from the next run on |
 | `learn show TITLE...` | you show a workflow once, change the list of its steps, and say yes to the text that is kept as a skill (below) |
 | `away` | whether this computer is kept awake while you are not here, until when, and what the battery says ([AWAY.md](AWAY.md)) |
@@ -176,6 +176,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `memory refuse NOTE` | your no to a note that waits. No answer uses it |
 | `memory forget NOTE` | takes a note away with its file, after one question |
 | `evolve show CHANGE` | what a change does line by line, why, how it was tested, and how it goes |
+| `evolve prove CHANGE` | begins the trial of a change now, or goes on with it, and does not wait for the night |
 | `evolve approve CHANGE` | your yes to a change that waits for you |
 | `evolve reject CHANGE` | your no, also to a change that nobody has tried yet or whose trial is at work |
 | `evolve keep` | keeps the present state as the last good one |
@@ -278,7 +279,8 @@ and in every mode when you only ask something ("what does this do?"), the tests 
 receipt says so. A check that you have named is never left out. What you had changed yourself before does not count as
 its work. Without any check the receipt says that only you can judge the answer: `succeeded` then means that the run came to its end, and not
 that somebody has measured it. A task that was there to change something, got no yes and changed nothing ends with 3 too
-([source](../../packages/cli/src/exit.ts)).
+([source](../../packages/cli/src/exit.ts)). No place calls it a success: the receipt, `history`, `sessions` and the page say `not done`. For a program
+`terminal_state` is still `succeeded`, because no check has failed, and `state_reason` is `answer_missing`.
 
 **The answer in a file.** `--answer FILE` writes the last answer of the model into the file when the run ends, with a line break at the end, and says
 where it went. A file that is there stays as it is unless you add `--force`, and that is looked at before anything begins. The file comes to its place
@@ -376,6 +378,15 @@ sisyphus review last
 sisyphus approve 8F3A-01BC
 sisyphus deny 8F3A-01BC
 ```
+
+**A change of files** (tools `edit` and `write` in the mode `ask`) is a question like the one about a command: it waits in the kernel, so another terminal, the
+page and a phone show the same lines and can answer. Whoever answers first counts. The question names each file, how many lines come and go, and the lines
+themselves, however the model has written its edit. `run` shows the first 40 and says how many more there are; `l` shows all of them and asks again. `approve`
+shows every line at once ([source](../../packages/cli/src/show/asked-files.ts)). At most 2,000 lines and 256 KiB are kept for a question, and it says what is missing. The lines
+of a file that may hold keys are not shown, and what has the form of a key is covered in every other file.
+
+The yes is for exactly these contents, once. When the file is another one by then, nothing is written over it, and the model has to ask anew. A question of a
+hook alone is not kept: only the terminal of the run can answer it, and it shows the same lines there.
 
 Only what you type after a question answers it. What was typed before is thrown away.
 
@@ -1350,6 +1361,7 @@ in time. The rule for these versions is in [version.ts](../../packages/cli/src/v
 | 7 | a person must look at what happened before it goes on |
 | 130 | interrupted |
 
+A command that has to ask and finds nobody at the terminal ends with 3 at once: it waits for no answer, and says what to add, such as `--yes`.
 A number never gets another meaning. 7 means that nobody knows whether an action has happened. Look with `review`, then `resume`. The meanings are in [`exit.ts`](../../packages/cli/src/exit.ts).
 On a full disk the command ends with 6 and says the words of the kernel with its code, `ERR_LOW_DISK`; nothing new begins. A ledger, or another part of the app folder, that the system does not let it write ends with 6 as well: `ERR_FILE_CLOSED`, or `ERR_KERNEL_START` when the kernel cannot start for it. The words name the part, and `doctor` gives the command that opens it. Reading goes on over a ledger that is only closed for writing.
 
@@ -1799,6 +1811,11 @@ Everything that a run can do without is off until you switch it on. `sisyphus fl
 `sisyphus flags` says next to each one how often it changed something in your tasks of the last 30 days ([source](../../crates/harness-ledger/src/flags.rs)). One that stays without a
 number is a candidate for going away.
 
+The profile of a model can hold back `tools.code_mode`, also when you have switched it on. `flags set` says then which of your models get
+it, and of each other one why not and what a profile of yours has to say to allow it. `flags` has a line "not for" for each of them, as
+long as the switch is on, and `--json` names them in `held_back`. Servers on this computer are asked for the version of
+their models for that, and nobody else is.
+
 <!-- check: run -->
 ```bash
 sisyphus flags
@@ -1828,7 +1845,7 @@ off  orchestration.external …
 | `record.screen` | lets `learn show` record what you click on this Mac, while you show a workflow ([below](#show-it-once)). It begins only with that command, and a red sign stands on the screen |
 | `tools.web` | gives the model the tool `web`: it reads a web page as text without a browser, and searches with the service that you have written down. You are asked about each host, so only a run at which you sit has it ([WEB.md](WEB.md)) |
 | `context.background_compaction` | writes the summary beside the conversation, so that you do not wait for it. You can type meanwhile |
-| `context.compaction` | makes room early, at the part of the window that the profile of the model names. Without it the conversation is shortened only when the window is full. When nothing in it can be made shorter, the run ends before the request and says so |
+| `context.compaction` | makes room early, at the part of the window that the profile of the model names. Without it the conversation is shortened only when the window is full: when it has no room any more for the answer that a request asks for. When nothing in it can be made shorter, the run ends before the request and says so |
 | `context.evidence_lines` | shows the lines of a long output that matter, instead of its beginning and its end |
 | `context.follow_up_rules` | asks, or changes the project, when a message says so |
 | `context.model_summary` | is meant to let a model write the summary of a compaction. The program has no such writer yet, so the rules write it also when this is on |
@@ -1860,8 +1877,8 @@ off  orchestration.external …
 | `skills.fitting` | picks the skill that fits a task by its words, and sends its text along with the goal |
 | `tokenizer.calibrated` | counts for a model without a tokenizer file with what its provider has counted before, instead of from the letters alone. `sisyphus models tokens` says whether enough was learned |
 | `tools.grown` | lets a run use the tools of the tool packs that the harness has grown; the model finds them with `tool_search`, and each call asks the kernel |
-| `tools.code_mode` | gives the model one tool that runs a short script over the other tools |
-| `tools.deferral` | shows rare tools with one line only, until the model asks for them |
+| `tools.code_mode` | gives the model one tool that runs a short script over the other tools. Only a model whose [profile](#profiles) says `"code_mode": true` gets it, so never one that nobody has measured |
+| `tools.deferral` | shows rare tools with one line only, until the model asks for them. It can then call them by their name or with `tool_search` |
 | `tools.shortlist` | with `tools.deferral`: gives the few tools whose words fit the task at once |
 | `tools.long_commands` | a command that takes longer than its call waits (120 seconds, or what the model says, up to 600) goes on in the background as a job, for 30 minutes at most, instead of being ended. The model hears its end once. What a command prints and its errors stand together then, in their order |
 | `learning.corrections` | makes a test and a proposal of a correction you make in a conversation, and waits for your yes |
@@ -1962,7 +1979,7 @@ sisyphus learn show --from events.jsonl     # from a file with events: no screen
   have decided, `sisyphus learn show --go-on ID` goes on in that time.
 - **The skill then waits, and is in no use.** Nothing compares a workflow that was shown with and without its skill yet, so no assistant reads it. The command
   says where its text lies.
-- Without a person at the terminal you get the list, exit code 3, and nothing is kept.
+- Without a person at the terminal you get the list, exit code 3, and nothing is kept. A recording that you go on with stays there for its 24 hours.
 
 ## What the harness changes in itself
 
@@ -1986,6 +2003,7 @@ Each change has an ID, here `0a1b`:
 <!-- check: help the ID is made up: a new home has no change -->
 ```bash
 sisyphus evolve show 0a1b          # the lines that would change, why, and how it was tested
+sisyphus evolve prove 0a1b         # try it now. Else the night does. Ctrl-C stops it, and nothing is lost
 sisyphus evolve approve 0a1b       # yes to exactly these lines. Or: evolve reject 0a1b
 sisyphus undo 0a1b                 # back to the version before
 ```
@@ -2029,8 +2047,9 @@ sisyphus grow count the rows  # for what you need
 
 The model that you work with writes it, or the one of `--model`. `bench model` has to have shown that it can. It looks first whether a tool, a skill, a plugin, a switch, a command or a guide does it already, and names that with the command that helps.
 `grow --new WORDS` goes on when it is not what you mean. The tool is checked in the sandbox with at least ten wrong inputs that the
-model has written and with ours beside them, and then it waits: it comes into use only after a trial and your yes, and nothing begins that trial by itself yet. A run gets such
-tools only with the flags `tools.grown` and `tools.deferral` on. How it works stands in [EVOLVE.md](EVOLVE.md).
+model has written and with ours beside them, and then it waits: it comes into use only after a trial and your yes. The night begins that trial while
+`daemon` runs, or you do with `evolve prove CHANGE`. A run gets such
+tools only with the flags `tools.grown` and `tools.deferral` on, and without them no trial begins either. How it works stands in [EVOLVE.md](EVOLVE.md).
 
 In the interface the same things are `/evolve`, `/evolve show`, `/evolve approve`, `/evolve reject`, `/grow`, `/history` and `/undo`, with one key
 for the answer, and with a whole word (`yes`, `no`, `ναι`, `όχι`) in the plain mode. What is said about the changes comes in Greek when the

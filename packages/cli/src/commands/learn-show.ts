@@ -86,11 +86,12 @@ async function show(invocation: Invocation): Promise<ExitCode> {
     try {
       return await decide(invocation, once, recorded.recording_id, words);
     } catch (error) {
-      // The file is still there. Of the screen nobody has another copy, so the person can come back to it for a day.
-      if (file !== null) await once.refuse(recorded.recording_id);
-      else if (codeOf(error) !== "ERR_RECORD_EMPTY")
+      if (file === null && codeOf(error) !== "ERR_RECORD_EMPTY")
         output.note(wrapped(words.kept(recorded.recording_id), look.width));
       throw error;
+    } finally {
+      // The file is still there. Of the screen nobody has another copy, so the person can come back to it for a day.
+      if (file !== null) await once.refuse(recorded.recording_id);
     }
   } finally {
     recordings.close();
@@ -146,7 +147,6 @@ async function decide(
   const isAlone = !hasPerson(io);
   if (isAlone && output.form !== "human") {
     output.result({ stored: null, review }, () => "");
-    await once.refuse(recording_id);
     return EXIT.personNeeded;
   }
   if (review.kind === "mixed") {

@@ -4,6 +4,7 @@ rules 6 and 7, D43)."""
 from __future__ import annotations
 
 import json
+import re
 import shlex
 import subprocess
 from pathlib import Path
@@ -14,7 +15,7 @@ from harness_evolve.errors import EvolveFailure
 from harness_evolve.flaglab.bench import Spent
 from harness_evolve.flaglab.catalogue import file_of, why_left_out
 from harness_evolve.flaglab.report import Report
-from harness_evolve.flaglab.search import HELPS, Seen
+from harness_evolve.flaglab.search import HELPS, TWICE, Seen
 from harness_evolve.propose.part import POLICY, built_in, of_model
 from harness_evolve.propose.standing import (
     FILE,
@@ -75,6 +76,15 @@ def test_somebody_has_decided_about_every_flag_of_the_program() -> None:
         assert flag not in TRIED
         assert why_left_out(flag) is not None
     assert why_left_out("nobody.knows") is None
+
+
+def test_the_guide_says_how_many_switches_there_are_and_what_they_cost_at_first() -> None:
+    """A new switch makes the first comparison larger, and a person reads the size there."""
+    guide = (REPO / "docs/guides/EVOLVE.md").read_text(encoding="utf-8")
+    [switches, times] = re.findall(
+        r"With (\d+) switches the first comparison alone is (\d+) times all tasks", guide
+    )[0]
+    assert (int(switches), int(times)) == (len(TRIED), TWICE + len(TRIED))
 
 
 def test_what_was_learned_about_the_tokens_of_a_model_is_not_tried() -> None:
