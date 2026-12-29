@@ -58,9 +58,9 @@ export function checkAnswer(
       whole ?? shapeOf(call, times.get(call.id) ?? 0) ?? read.defect ?? fitOf(name, values, tools);
     const { id, args: raw, signature } = call;
     const checked = { id, name, raw, values, defect };
+    if (signature === undefined) return checked;
     // A signature is for the call as the model has sent it.
-    const signed = taken === null ? signature : NOT_SIGNED;
-    return signature === undefined ? checked : { ...checked, signature: signed };
+    return { ...checked, signature: taken === null ? signature : NOT_SIGNED };
   });
   return { defect: whole ?? firstOf(calls), calls };
 }
