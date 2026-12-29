@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import {
   BLUEPRINT_FORMAT,
   CronError,
+  momentsText,
   type Proposal,
   rightsText,
   type TaskBlueprint,
@@ -22,7 +23,7 @@ import { readModels } from "../models/settings.ts";
 import { hung } from "../show/look.ts";
 import { sittingIn } from "../work/attend.ts";
 import { BUDGET_HELP, BUDGET_OPTIONS, capsOf } from "../work/budget.ts";
-import { checksFor } from "../work/checks.ts";
+import { checksFor, forGoal } from "../work/checks.ts";
 import { chooseProject } from "../work/choose.ts";
 import { classesFor, goalIn, kindsOf, TOOLS_HELP } from "../work/contract.ts";
 import { askFolder, testsFor } from "../work/folder-gate.ts";
@@ -104,7 +105,8 @@ async function make(invocation: Invocation): Promise<ExitCode> {
   const job = await calendar.save(proposal, `cron-task-${randomUUID()}`);
   output.result(
     job,
-    () => `${words.saved(job.name)}, ${words.next}: ${proposal.next[0] ?? words.noNext}`,
+    () =>
+      `${words.saved(job.name)}, ${words.next}: ${momentsText(proposal.job.trigger, proposal.next.slice(0, 1), language)}`,
   );
   return EXIT.success;
 }
@@ -130,7 +132,11 @@ async function blueprintFor(
   const { appHome } = invocation.kernel;
   const { root } = found.ref;
   const checksNow = async () =>
-    checksFor(mode, wordsOf(given.options.check), await testsFor(appHome, root));
+    forGoal(
+      checksFor(mode, wordsOf(given.options.check), await testsFor(appHome, root)),
+      mode,
+      goal,
+    );
   const { io, look, output } = invocation;
   const asked = await askFolder({
     ...{ appHome, root, mode, checks: await checksNow() },
@@ -209,7 +215,7 @@ function proposalText(
     `${words.limits}: ${most.join(", ")}`,
     `${words.schedule}: ${schedule}`,
     `${words.zone}: ${job.timezone}`,
-    `${words.next}: ${next.join(" · ")}`,
+    `${words.next}: ${momentsText(job.trigger, next, language)}`,
     `${words.channel}: ${job.delivery_channel ?? words.noChannel}`,
     ...(model.isLocal ? [] : [words.leaves]),
     ...notes,

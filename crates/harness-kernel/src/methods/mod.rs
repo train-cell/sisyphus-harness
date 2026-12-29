@@ -8,6 +8,7 @@ pub mod artifacts;
 pub mod code;
 pub mod cron;
 pub mod entries;
+mod file_questions;
 pub mod gate;
 pub mod goods;
 pub mod guarded;
@@ -364,6 +365,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "trust.review_allow" => Some(trust_approvals::review_allow),
         "trust.approval_list" => Some(trust_approvals::approval_list),
         "trust.approval_resolve" => Some(trust_approvals::approval_resolve),
+        "trust.approval_use" => Some(file_questions::approval_use),
         "trust.device_pair" => Some(trust_approvals::device_pair),
         "trust.device_verify" => Some(trust_approvals::device_verify),
         "trust.device_list" => Some(trust_approvals::device_list),

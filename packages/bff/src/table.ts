@@ -554,6 +554,14 @@ export const TABLE: readonly Entry[] = [
     needs: ["review"],
     via: ["trust.approval_list"],
   }),
+  // The files that a question would change, with the lines that the kernel has made for it (D240).
+  row("GET", "/api/v1/approvals/:id/files", "approvals", "session", {
+    scope: "project",
+    mobile: true,
+    answer: "FilesCard: a phone that does not get every line cannot say yes",
+    inPlan: false,
+    via: ["trust.approval_list", "store.get_blob"],
+  }),
   // A yes to all commands like this one is a rule of the person. They read it first, and only at this computer.
   row("GET", "/api/v1/approvals/:id/always", "approvals", "local", {
     scope: "project",

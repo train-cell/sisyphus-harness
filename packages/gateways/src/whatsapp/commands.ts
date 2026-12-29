@@ -81,6 +81,20 @@ for (const row of COMMAND_NAMES) {
 }
 for (const name of ENGLISH_ONLY) SLASH_BY_WORD.set(`/${name}`, name);
 
+/** A project in front of a question to its memory: `#shop /recall the opening hours`. */
+const TAG_BEFORE = /^(#\S+)\s+(\/[\s\S]*)$/u;
+
+/** The name of the project that stands before `/recall` or `/remember`, and the command behind it. Every other command is about no project. */
+export function memoryCommandOf(
+  text: string,
+): { readonly tag: string; readonly command: Command } | undefined {
+  const [, tag, rest] = TAG_BEFORE.exec(text.normalize("NFC").trim()) ?? [];
+  const command = rest === undefined ? undefined : commandOf(rest);
+  return tag !== undefined && (command?.kind === "recall" || command?.kind === "remember")
+    ? { tag, command }
+    : undefined;
+}
+
 /** The command of a text, or undefined when the text is free text. */
 export function commandOf(text: string): Command | undefined {
   const value = text.normalize("NFC").trim();

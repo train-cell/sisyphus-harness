@@ -10,7 +10,7 @@ import { testCertificate } from "../../../packages/bff/test/support/home.ts";
 import { Lab } from "../../../packages/bff/test/support/lab.ts";
 import { closeServers, dataOf, Browser as Signed } from "../../../packages/bff/test/support/web.ts";
 import { proposeJob } from "../../../packages/gateways/test/whatsapp/cards.ts";
-import { expect, fitsIn, isAccessible, prefers, test } from "./support/pages.ts";
+import { expect, fitsIn, isAccessible, picture, prefers, test } from "./support/pages.ts";
 import { phoneIn, smallControls, TRUSTING } from "./support/phone.ts";
 
 const SECRET = "kept-only-by-the-kernel-4471";
@@ -187,6 +187,41 @@ test.describe("the questions on a phone", () => {
     await expect(phone.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
     await expect(phone.getByRole("button", { name: "Deny", exact: true })).toHaveCount(0);
     await deny(question);
+    await phone.close();
+  });
+
+  test("a change of files is read whole and allowed, and one that is too long only refused", async ({
+    context,
+  }) => {
+    const phone = await open(context, "File phone");
+    await lab.run("run-files");
+    const short = await lab.fileQuestion("run-files", { "νέο.txt": "καλή\nμέρα\n" });
+    await expect(phone.locator(".card", { hasText: "Change: νέο.txt" })).toBeVisible(IN_TIME);
+    await phone.getByRole("button", { name: "Open details" }).click();
+    await expect(phone.getByText("A change of files of the project")).toBeVisible();
+    await expect(phone.getByRole("region", { name: "νέο.txt", exact: true })).toContainText(
+      "+ καλή\n+ μέρα",
+    );
+    await fitsIn(phone);
+    await picture(phone, "file-question-phone");
+    await phone.getByRole("button", { name: "Approve", exact: true }).click();
+    const sure = phone.getByRole("group", { name: "Approve" });
+    await expect(sure).toContainText("These files are changed once, exactly as you have read:");
+    await expect(sure).toContainText("νέο.txt");
+    await isAccessible(phone);
+    await phone.getByRole("button", { name: "Yes, approve" }).click();
+    await expect(phone.getByText("Your answer was sent.")).toBeVisible(IN_TIME);
+    expect(await isOpen(short)).toBe(false);
+
+    await lab.run("run-files-long");
+    const long = await lab.fileQuestion("run-files-long", { "long.txt": "x\n".repeat(401) });
+    await phone.getByRole("button", { name: "Open details" }).click(IN_TIME);
+    await expect(phone.getByText("The change is too long to read on this phone.")).toBeVisible();
+    await expect(phone.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
+    await phone.getByRole("button", { name: "Deny", exact: true }).click();
+    await phone.getByRole("button", { name: "Yes, deny" }).click();
+    await expect(phone.getByText("Your answer was sent.")).toBeVisible(IN_TIME);
+    expect(await isOpen(long)).toBe(false);
     await phone.close();
   });
 

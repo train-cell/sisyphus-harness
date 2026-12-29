@@ -13,6 +13,7 @@ use crate::error::{LedgerError, Result};
 use crate::ledger::{Ledger, Space};
 use crate::runs;
 use harness_protocol::contracts_generated::eval_generated::{ApprovalRecord, ApprovalStatus};
+use harness_protocol::contracts_generated::run_generated::EffectState;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -200,8 +201,17 @@ pub fn swap(ledger: &Ledger, from: &Row, to: &Row, used: Option<&Use<'_>>) -> Re
         Space::Reserve
     };
     swap_with(ledger, space, from, to, |tx| match used {
-        Some(used) => prepare(ledger, tx, &to.record, used),
+        Some(used) => prepare(ledger, tx, &to.record, used).map(|_| ()),
         None => Ok(()),
+    })
+}
+
+/// The same for a yes that only opens the way: what it allows has effects of its own. So the one of the approval is done with its use, and no run
+/// waits because of it.
+pub fn swap_done(ledger: &Ledger, from: &Row, to: &Row, used: &Use<'_>) -> Result<bool> {
+    swap_with(ledger, Space::Normal, from, to, |tx| {
+        let effect_id = prepare(ledger, tx, &to.record, used)?;
+        effects::set_state(tx, &effect_id, EffectState::Confirmed, &ledger.now())
     })
 }
 
@@ -270,7 +280,7 @@ fn prepare(
     tx: &Transaction<'_>,
     to: &ApprovalRecord,
     used: &Use<'_>,
-) -> Result<()> {
+) -> Result<String> {
     let run = to
         .run_id
         .as_ref()
@@ -290,7 +300,7 @@ fn prepare(
     effects::check_may_act(runs::load(tx, &run.0)?.state)?;
     let mut effect = used.effect.clone();
     effect.approval_id = Some(to.approval_id.0.clone());
-    effects::insert_prepared(ledger, tx, &run.0, &effect, &ledger.now()).map(|_| ())
+    effects::insert_prepared(ledger, tx, &run.0, &effect, &ledger.now())
 }
 
 /// The effect that an approval was used for.

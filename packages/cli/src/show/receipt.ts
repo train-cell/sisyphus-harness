@@ -38,6 +38,14 @@ export function receiptText(
   if (receipt.approvals.length > 0) {
     lines.push(look.quiet(`  ${count(receipt.approvals.length, "approval")} used`));
   }
+  if (receipt.corrections.length > 0) {
+    const heard = count(receipt.corrections.length, "message");
+    lines.push(look.quiet(`  ${heard} of yours while it worked`));
+  }
+  if (receipt.rollback_available) {
+    const back = `to take back what it changed: ${BRAND.command} rewind ${shortId(receipt)}`;
+    lines.push(look.quiet(`  ${hung(back, look.width - 2)}`));
+  }
   return lines.join("\n");
 }
 

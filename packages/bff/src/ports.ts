@@ -532,6 +532,8 @@ export interface SiteSender {
   readonly has_secret: boolean;
   /** Messages of it that no job has taken yet. */
   readonly waiting: number;
+  /** The active jobs that a message of it starts, by their names. */
+  readonly starts: readonly string[];
 }
 
 /** A server of MCP tools. Its variables and headers are named, and their values stay in the file. */

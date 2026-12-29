@@ -2,8 +2,8 @@
 
 They run on the new code as they were, and so does the base itself wherever one of them did not
 pass. A test that cannot work behind the wall fails there too. It says nothing, and its name stands
-in the answer. What works on the base is tried on the new code once more, because a busy computer
-makes a test fail too.
+in the answer. What works on the base is tried on the new code once more and with more patience,
+because a busy computer makes a test fail too. The answer says when nothing came from a test.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable, Collection, Iterable
+from dataclasses import replace
 from typing import Final
 
 from harness_eval.core.errors import CoreError
@@ -23,14 +24,17 @@ from harness_eval.core.tests import (
     RUST,
     SCRIPT,
     Results,
+    Why,
+    because,
     elsewhere,
     file_of,
     language_of,
     names_in,
     run_tests,
 )
+from harness_eval.core.wall import PATIENT
 
-type Judged = Callable[[Stand, Collection[str]], Results]
+type Judged = Callable[[Stand, Collection[str], Why], Results]
 
 # The tests of a page need a browser and a server.
 PAGES: Final = "apps/"
@@ -68,7 +72,7 @@ class NothingLost:
                 self.not_run[known] = self.not_run.get(known, 0) + 1
             else:
                 (asked if language is not None else apart).add(path)
-        now = self._judged(self._kept, asked)
+        now = self._judged(self._kept, asked, {})
         # Some take their cases out of a table of the code, and whoever takes a line out of it
         # takes the test with it.
         gone = self._names(asked) - now.keys()
@@ -80,8 +84,11 @@ class NothingLost:
         # What works on the base says something, also when it says no.
         self.judged = {name for name, how in now.items() if how == PASSED} - self.not_judged
         self.judged |= {name for name in lost if before.get(name) == PASSED}
-        again = self._judged(self._kept, {file_of(name) for name in lost})
-        return sorted(name for name in lost_ones(before, again) if name in lost)
+        why: Why = {}
+        patient = replace(self._kept, wall=replace(self._kept.wall, quiet=PATIENT))
+        again = self._judged(patient, {file_of(name) for name in lost}, why)
+        still = sorted(name for name in lost_ones(before, again) if name in lost)
+        return [f"{name}{because(why, name)}" for name in still]
 
     def _languages(self) -> set[str]:
         words = [str(self._base.wall.tools.python), "-P", "-c", _ASK, *sorted(self._code)]

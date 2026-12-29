@@ -2,7 +2,6 @@
 import { stripVTControlCharacters } from "node:util";
 import type { Brought } from "@harness/acp";
 import { readOwn, readProject } from "@harness/importers";
-import { kindOf } from "@harness/router";
 import { Cancelled } from "@harness/runtime";
 import { Person } from "../ask.ts";
 import type { Invocation } from "../command.ts";
@@ -11,6 +10,7 @@ import { hasPerson } from "../io.ts";
 import { readModels } from "../models/settings.ts";
 import type { GoalAround } from "../review/goal.ts";
 import { askedText, choiceOf } from "../show/asked.ts";
+import { filesText, hasMore } from "../show/asked-files.ts";
 import { EventLines } from "../show/events.ts";
 import { rowsText } from "../show/question.ts";
 import { receiptText } from "../show/receipt.ts";
@@ -29,6 +29,7 @@ import { writeAnswer } from "./answer-file.ts";
 import { PersonsWord, type Sitting } from "./approver.ts";
 import { type WorkOptions, type WorkResult, work } from "./assemble.ts";
 import type { AnswerFile, Job } from "./begin.ts";
+import { wantsChange } from "./checks.ts";
 import { askFolder, type FolderWord, folderWord, homeOf } from "./folder-gate.ts";
 import { folderWordsOf } from "./folder-words.ts";
 import { hookFoldersLive } from "./hook-places.ts";
@@ -37,6 +38,7 @@ import { quietly } from "./learn-lines.ts";
 import { LimitWaits } from "./limit-wait.ts";
 import { personaFileFor } from "./persona.ts";
 import { chooseModel, type KnownModel, meet } from "./provider.ts";
+import { withoutMark } from "./reply.ts";
 import { tellOfRise } from "./rise.ts";
 import { styleFor } from "./style.ts";
 import { goesOverAtLimit, takeoverAfter } from "./takeover.ts";
@@ -343,15 +345,26 @@ export function sittingIn(surface: Surface, lines: Pick<Lines, "endText">): Sitt
   return surface.stage?.sitting ?? (hasPerson(surface.io) ? sittingAt(surface, lines) : null);
 }
 
+const allLines = {
+  en: "l shows every line, and then you are asked again",
+  el: "το l δείχνει όλες τις γραμμές, και μετά ρωτάει ξανά",
+} as const;
+
 /** One question after the other at this terminal. Between them the keyboard belongs to the terminal, so Ctrl-C stops the run. */
 function sittingAt({ io, output, look }: Surface, lines: Pick<Lines, "endText">): Sitting {
   const words = alwaysWordsOf(look.language);
   return {
-    async ask(text, signal, { always }) {
+    async ask(text, signal, { always, files }) {
       const person = new Person(io);
       try {
         lines.endText();
         output.note(text);
+        while (files !== null && hasMore(files)) {
+          output.note(look.quiet(allLines[look.language ?? "en"]));
+          const said = await person.yesOrAll("Allow this once?", signal);
+          if (said !== "all") return said;
+          output.note(filesText(files, look));
+        }
         if (always === undefined) return await person.yesToThis("Allow this once?", signal);
         output.note(rowsText([[words.always, words.offer(always)]], look));
         return await person.yesOrAlways("Allow this once?", signal);
@@ -382,11 +395,6 @@ function sittingAt({ io, output, look }: Surface, lines: Pick<Lines, "endText">)
     },
   };
 }
-
-/** The kinds of tasks that are there to change files. */
-const CHANGES: ReadonlySet<string> = new Set([
-  ...["small_edit", "bug_fix", "feature", "refactor", "bulk"],
-]);
 
 async function tell(
   { output, kernel, look, io, more }: Surface,
@@ -424,9 +432,10 @@ async function tell(
       ),
     );
     // The task was to change something, and without a yes nothing was changed. Whatever the model says, a program must not read "done" (H12).
-    const { goal, mode } = run.contract;
+    const { mode } = run.contract;
+    const goal = withoutMark(run.contract.goal);
     const isProven = receipt.checks.some(({ outcome }) => outcome === "passed");
-    const isLeftUndone = didNothing && !isProven && CHANGES.has(kindOf(goal, mode !== "plan"));
+    const isLeftUndone = didNothing && !isProven && mode !== "plan" && wantsChange(goal);
     if (exit !== EXIT.success || isLeftUndone) return EXIT.personNeeded;
   }
   // A program would read a file that is not the answer, or none.

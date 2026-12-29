@@ -19,7 +19,7 @@ import { writePng } from "../../../tools/src/files/picture/png.ts";
 import { NIGHT } from "../support/changes.ts";
 import { FINDS, NOTES, type Placed, putEverywhere, TRACE, TURN } from "../support/everywhere.ts";
 import { type PageInside, pageInside } from "../support/page-inside.ts";
-import { bash, Workshop } from "../support/workshop.ts";
+import { bash, Workshop, writes } from "../support/workshop.ts";
 
 // It fits into a name, an ID, a branch, an event and a file, so every one of them can have it.
 const WORD = "korydallos_7741_amvrosia_93";
@@ -86,6 +86,7 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   "/approvals/:id/always": () =>
     "a question has a life of minutes: the test of the questions below",
   "/approvals/:id/change": () => "a question about a change: phone-changes.test.ts",
+  "/approvals/:id/files": () => "a question has a life of minutes: the test of the questions below",
   "/sessions/:id/snapshots": () =>
     never("IDs, digests and times", `/sessions/${placed.session_id}/snapshots`),
   "/sessions/:id/snapshots/:turn": () => shows(`/sessions/${placed.session_id}/snapshots/${TURN}`),
@@ -696,6 +697,39 @@ describe("a question about a command", () => {
     });
     expect(yes.status, yes.text).toBe(200);
     expect(yes.text).not.toContain(later);
+    await othersEnd();
+  }, 120_000);
+});
+
+describe("a question about a change of files", () => {
+  it("hides a word that has become a secret since, in the name of the file and in its lines, and can be answered", async () => {
+    const later = "kalliopi_3308_polymnia_41";
+    await othersEnd();
+    await page.owner.post("/away", { command_id: command_id(), enabled: false });
+    await shop.modelSays([writes(`${later}.txt`, `Το ${later} εδώ\n`), says(text("Έτοιμο."))]);
+    const wish = { command_id: command_id(), goal: "Γράψε το", mode: "ask" };
+    const begun = await page.owner.post("/runs", wish);
+    expect(begun.status, begun.text).toBe(201);
+    type Listed = {
+      questions: { approval_id: string; decision_revision: number; payload_sha256: string }[];
+    };
+    const list = () => page.owner.get("/approvals");
+    await expect.poll(async () => (await list()).text, SLOWLY).toContain(later);
+    const [question] = dataOf<Listed>(await list()).questions;
+    const at = `/approvals/${question?.approval_id}`;
+    const before = await page.owner.get(`${at}/files`);
+    expect([before.status, before.text.includes(`Το ${later} εδώ`)]).toEqual([200, true]);
+    await shop.at.owner.call("trust.secret_set", { name: "line", value: later });
+    for (const answer of [await list(), await page.owner.get(`${at}/files`)]) {
+      expect([answer.status, answer.text.includes(later)], answer.text).toEqual([200, false]);
+      expect(answer.text).toContain("***");
+    }
+    const no = await page.owner.post(`${at}/deny`, {
+      command_id: command_id(),
+      expected_revision: question?.decision_revision,
+      payload_sha256: question?.payload_sha256,
+    });
+    expect([no.status, no.text.includes(later)], no.text).toEqual([200, false]);
     await othersEnd();
   }, 120_000);
 });

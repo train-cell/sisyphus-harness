@@ -136,6 +136,7 @@ and the address where you read this, and go into its folder with `cd`. These lin
 ```bash
 scripts/setup.sh                    # installs the packages inside this folder. Only this needs the network
 (source scripts/env.sh && cargo build --locked --release --workspace)      # builds the kernel
+(source scripts/env.sh && pnpm --filter @harness/web build)               # builds the page that `sisyphus web` opens
 alias sisyphus="node $PWD/packages/cli/src/bin.ts"
 ```
 
@@ -246,7 +247,7 @@ and [the teaching of a small model by a strong one](docs/guides/DISTILLATION.md)
 looked at it on a screen yet.
 
 <!-- What stands here is compared with the program by docs/guides/check/tests/test_today.py. -->
-**Not there yet:** a public list of plugins, and a seal of the protected core. [The rules for Windows](docs/guides/WINDOWS.md) are written, and nothing of them has run there.
+**Not there yet:** a public list of plugins, a seal of the protected core, and a comparison that brings a skill from [`learn show`](docs/guides/CLI.md#show-it-once) into use. Its recording of the screen has not been tried on a real one. [The rules for Windows](docs/guides/WINDOWS.md) are written, and nothing of them has run there.
 
 ## Numbers, and where they come from
 

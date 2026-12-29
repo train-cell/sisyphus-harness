@@ -1,9 +1,11 @@
 /**
  * `/status`, `/models` and `/screenshot` from the owner's chat (plan §13, function 6, R6, R38). The answers are what the kernel says at the
  * time it is asked: the connections, the memory and the load of the machine, the disk, the sessions, the models that are set up, and the
- * approvals that wait. `/screenshot` is refused in this build. Real kernel and real channel; nothing of ours is mocked.
+ * approvals that wait. `/screenshot` is refused until the owner allows it (`screen.test.ts` has the rest). Real kernel and real channel; nothing of ours is mocked.
  */
+
 import { SimClock } from "@harness/cron";
+import { BRAND } from "@harness/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { REPLY_PREFIX } from "../../src/core/echo.ts";
 import type { ModelCall } from "../../src/whatsapp/answer.ts";
@@ -133,8 +135,12 @@ describe("status, models and screenshot from the chat", () => {
       );
   });
 
-  it("/screenshot is refused in this build", async () => {
+  it("/screenshot is refused until the owner allows it at the computer", async () => {
     channel.push(from("/screenshot"));
-    await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}${say("screenshot_off", "en")}`);
+    await expect
+      .poll(() => texts())
+      .toContain(
+        `${REPLY_PREFIX}${say("screenshot_off", "en", { command: `${BRAND.command} gateway whatsapp allow-screenshots` })}`,
+      );
   });
 });

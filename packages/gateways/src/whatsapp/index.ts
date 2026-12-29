@@ -39,7 +39,12 @@ export {
 } from "./memory.ts";
 export { assertZeroExternalEgress } from "./mock-mode.ts";
 export { TRAITS } from "./outgoing.ts";
-export { computerZone, type OwnerRules, ownerRulesOf } from "./owner-rules.ts";
+export {
+  computerZone,
+  type OwnerRules,
+  ownerFileWith,
+  ownerRulesOf,
+} from "./owner-rules.ts";
 export { PagePairing, type PairingShown } from "./page-pairing.ts";
 export {
   PAIRING_EXIT,
@@ -65,6 +70,7 @@ export type {
   Ring,
   UndoView,
 } from "./review.ts";
+export type { Picture, ScreenPort } from "./screen.ts";
 export {
   type PairingAsk,
   type PairingNext,

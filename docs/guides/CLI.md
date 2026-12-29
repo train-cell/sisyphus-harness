@@ -53,7 +53,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `gateway unhook NAME` | takes no webhooks of a sender any more |
 | `gateway questions` | messages to you of which nobody knows whether they arrived |
 | `gateway answer ID ANSWER` | says whether such a message arrived, or what to do with it |
-| `gateway whatsapp ACTION` | the WhatsApp channel: `status`, `setup`, `remove`, and `allow-approvals` or `deny-approvals` for your account ([WHATSAPP.md](WHATSAPP.md)) |
+| `gateway whatsapp ACTION` | the WhatsApp channel: `status`, `setup`, `remove`, `allow-approvals` or `deny-approvals` for your account, `add-project` or `remove-project` with a FOLDER for the projects of your phone, and `allow-screenshots` or `deny-screenshots` for `/screenshot` ([WHATSAPP.md](WHATSAPP.md)) |
 | `review RUN` | what a run may do, what it has changed, and what waits for you |
 | `check-changes [BASE]` | lets a model that has not seen the work read what you have changed, before others do. It changes nothing |
 | `commit-words [BASE]` | proposes the words of a commit from what is staged, or with BASE those of a pull request. It commits nothing |
@@ -113,6 +113,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `learn off` | switches the two learning flags off and nothing else. What you have said yes to stays, and undo takes it back |
 | `learn FOCUS...` | keeps a lesson from the last correction of the conversation, or from the words of FOCUS. It is only proposed |
 | `learn yes ARTIFACT DIGEST` | says yes to a proposed lesson, so that it counts from the next run on |
+| `learn show TITLE...` | you show a workflow once, change the list of its steps, and say yes to the text that is kept as a skill (below) |
 | `away` | whether this computer is kept awake while you are not here, until when, and what the battery says ([AWAY.md](AWAY.md)) |
 | `away on` | keeps it awake: `--until 18:30` or `--until 3h`, `--reason TEXT`. It ends by itself, also below 20 % of battery, and gives no right to anything |
 | `away off` | you are back |
@@ -147,7 +148,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `jobs read JOB` | what a job has printed so far. `--offset N` and `--bytes N` choose the part |
 | `jobs stop JOB` | ends a running job. A job that has ended is left as it is |
 | `cron` | the jobs that start by themselves, each with its state and its next moment, and what the harness offers as a job ([CRON.md](CRON.md)) |
-| `cron add WHEN` | makes a job that tells you something at the times that WHEN says, such as "every Monday at 9", after your yes. With `--channel whatsapp` the words come as a message. Without a channel no message is sent: they stand in `cron history`, in `daemon status` and on the first page of the Studio for a day |
+| `cron add WHEN` | makes a job that tells you something at the times that WHEN says, such as "every Monday at 9", or after an event: "when calendar_changed happens" ([CRON.md](CRON.md#when-a-job-runs)), after your yes. With `--channel whatsapp` the words come as a message. Without a channel no message is sent: they stand in `cron history`, in `daemon status` and on the first page of the Studio for a day |
 | `cron task WHEN GOAL` | makes a job that works on a project at the times that WHEN says, such as "every day at 8", after your yes ([CRON.md](CRON.md)) |
 | `cron command WHEN -- COMMAND` | makes a job that runs one command at the times that WHEN says and asks no model, after your yes to the whole line ([CRON.md](CRON.md)) |
 | `cron run JOB` | asks for one run of a job now, when it is free |
@@ -272,10 +273,12 @@ names and that are not there, a way to test the project, a commit. With `--json`
 
 **Checks.** `--check` is a command that has to pass at the end, and can be given more than once. Without it the harness looks for the
 tests of the project (`package.json`, `Cargo.toml`, `go.mod`, `pytest.ini` and others). A run that has changed something has failed when
-its check is red, or could not run because it got no yes, whatever its mode: exit code 1, or 3 when nobody was there for the question. In the mode `ask` the tests
-of the project are left out when the run has changed nothing, and the receipt says so. What you had changed yourself before does not count as
+its check is red, or could not run because it got no yes, whatever its mode: exit code 1, or 3 when nobody was there for the question. In the mode `ask`,
+and in every mode when you only ask something ("what does this do?"), the tests of the project are left out when the run has changed nothing, and the
+receipt says so. A check that you have named is never left out. What you had changed yourself before does not count as
 its work. Without any check the receipt says that only you can judge the answer: `succeeded` then means that the run came to its end, and not
-that somebody has measured it. A task that was there to change something, got no yes and changed nothing ends with 3 too.
+that somebody has measured it. A task that was there to change something, got no yes and changed nothing ends with 3 too
+([source](../../packages/cli/src/exit.ts)).
 
 **The answer in a file.** `--answer FILE` writes the last answer of the model into the file when the run ends, with a line break at the end, and says
 where it went. A file that is there stays as it is unless you add `--force`, and that is looked at before anything begins. The file comes to its place
@@ -291,7 +294,7 @@ sisyphus run --mode accept-edits --until "τα τεστ περνάνε, και �
 ```
 
 Before anything begins you read how the words were understood. A file that has to exist is looked at, a command in backquotes and the
-tests of the project are run. Commands that are no sentence need no backquotes: `python3 -m unittest passes`, `npm run lint is clean`. What is left is judged by a model that has not done the work and may change nothing. It is asked only
+tests of the project are run. Commands that are no sentence need no backquotes: `python3 -m unittest passes`, `npm run lint is clean`, `cargo test must still pass`. With more of a sentence around it, as in `pytest for the parser passes`, a model reads it. What is left is judged by a model that has not done the work and may change nothing. It is asked only
 when everything else has passed, it cannot make up for a failed check, and the receipt calls its answer an opinion. What is missing goes
 back to the model that works, at most three times. The tests that were there when the task began have to stay as they were: a test that
 was changed, deleted or switched off counts as failed, also when it passes. New tests are welcome. When a test itself is wrong, open its
@@ -373,6 +376,15 @@ sisyphus review last
 sisyphus approve 8F3A-01BC
 sisyphus deny 8F3A-01BC
 ```
+
+**A change of files** (tools `edit` and `write` in the mode `ask`) is a question like the one about a command: it waits in the kernel, so another terminal, the
+page and a phone show the same lines and can answer. Whoever answers first counts. The question names each file, how many lines come and go, and the lines
+themselves, however the model has written its edit. `run` shows the first 40 and says how many more there are; `l` shows all of them and asks again. `approve`
+shows every line at once ([source](../../packages/cli/src/show/asked-files.ts)). At most 2,000 lines and 256 KiB are kept for a question, and it says what is missing. The lines
+of a file that may hold keys are not shown, and what has the form of a key is covered in every other file.
+
+The yes is for exactly these contents, once. When the file is another one by then, nothing is written over it, and the model has to ask anew. A question of a
+hook alone is not kept: only the terminal of the run can answer it, and it shows the same lines there.
 
 Only what you type after a question answers it. What was typed before is thrown away.
 
@@ -1024,7 +1036,8 @@ A model reads only so much at once. `/context` shows for this conversation how m
 what the tools have answered, what is kept for the next answer, and what is free. The sizes of the prompt and of the conversation were counted
 for the newest request; the shares inside the conversation are about right. It also says how many tokens of the newest request the provider read from its cache. When it read less than the request before, it names that request and what the record knows of the change in front of it, as `costs --run` does; when the provider did not say, it says so.
 
-The harness shortens a conversation by itself when it is nearly full. `/compact` does it before the next request, however full it is: a summary
+The harness shortens a conversation by itself when it is full: the next request would leave no room for its answer. With the switch
+`context.compaction` it does so earlier. `/compact` does it before the next request, however full it is: a summary
 takes the place of the oldest messages, and the task, its limits and your decisions stay word for word. Of what you wrote before, the summary
 has the newest messages, each with its first 400 letters ([`summary.ts`](../../packages/context/src/compaction/summary.ts)). It holds for the task that works or comes next: the record keeps every message, and
 the task after that begins with all of them again. The page has the same button.
@@ -1041,7 +1054,8 @@ and minute before each message that you write (the first one and each steer). `/
 ### Where you are: `/status`, `/name`, `/session`
 
 `/status` says on one page what the first screen says, as it is now: the project and its branch, the conversation, what the next task may do, what
-waits for you, how the last task ended, what the task on the screen has used of its limits, the model, the parts and the version.
+waits for you, how the last task ended, what the task on the screen has used of its limits, the model, the parts, the plugins in use, the jobs with the next one, whether the lasting
+program and the channel work, and the version.
 
 `/name Holiday plan` gives the conversation a name of at most 60 letters ([source](../../packages/cli/src/names.ts)). It stands at the beginning of the first line and in `sessions`, and a
 conversation is found by it also in other case and without accents. No model reads it. `/name --remove` takes it away. A name belongs to one conversation, and it is
@@ -1164,7 +1178,8 @@ A flowchart or a sequence diagram that the model writes in a `mermaid` block is 
 - A flowchart that has no room to the right goes down, and the other way round. Lines that cross do not touch: `─│─`. A box with `<` and `>` at its sides
   is a question.
 - **What cannot be drawn clearly stays as the model has written it**: another kind of diagram, a `subgraph`, a node that leads to itself, a form that the
-  program does not know, more than 60 boxes, and one that is wider than your screen. Colors and the bars that show who is at work are not drawn.
+  program does not know, more than 60 boxes or 120 edges, a line of more than 2,000 letters, and one that is wider than your screen
+  ([boxes and edges](../../packages/cli/src/tui/diagram/flow-read.ts), [lines](../../packages/cli/src/tui/diagram/diagram.ts)). Colors and the bars that show who is at work are not drawn.
 - `/details more` shows the words of the model again, and `/copy` and `/export` always give these words. `--plain` and `--reader` draw nothing. A diagram in
   a list or in a quotation stays as it is written ([source](../../packages/cli/src/tui/diagram/diagram.ts)).
 
@@ -1285,6 +1300,8 @@ sisyphus history --json
 - `run --json` gives the receipt of the run that ended the task, with `answer`, the last words of the model, and `task`, what everybody
   has taken who worked for it: `runs`, `turns` (answers of a model), `tool_errors` and `usage`. The receipt alone does not have the run that
   failed before another model took the task over, nor whoever looked at the change afterwards. What nobody knows is `null`, never zero.
+  `rollback_available` is `true` when [`rewind`](#bring-back-what-the-harness-changed) could bring something back at the moment when the run ended, and `corrections` has what
+  you said to the run while it worked. The receipt is written once, so what you say or change later is not in it.
 - Everything for people (progress, questions, warnings) goes to standard error.
 - `--plain` and `NO_COLOR` take colors and signs away. `--no-banner` takes the picture away. No picture is ever in machine output. A question is asked only when standard input and standard error are terminals and the variable `CI` is not set (`packages/cli/src/io.ts`).
 - Ctrl-C asks the run to stop, also while a question is open, and the program waits until its commands have ended. In `watch` it only
@@ -1429,6 +1446,9 @@ mode `ask`, or `worktree`, which works in a copy. In a project with more than 20
 ([source](../../packages/runtime/src/interaction/work-tree.ts)) only those come back that a command or a tool has named, and `rewind` says that the rest is
 not known. With `--no-snapshots` nothing comes back.
 
+The receipt of a task says whether there was something to bring back when it ended, and names the command: `to take back what it changed: sisyphus rewind …`.
+Without that line the task has changed nothing, or nothing that can come back ([source](../../packages/runtime/src/interaction/rewind.ts)).
+
 The next task of the conversation goes on with the scope, the limits and the checks of the task before the rewind. After `fork RUN --files` it works in the copy.
 
 The copies of the changed files are kept in the record of their run, and stay as long as that record does: no run is deleted, so a rewind can go back to any run of its session. A command whose changes nobody knows is named as one ("1 command whose changes nobody knows", the text of [`rewind.ts`](../../packages/cli/src/commands/rewind.ts)), and its files are not touched.
@@ -1547,6 +1567,8 @@ have chosen, so that both can be compared later.
 
 A request that the provider says is too large (HTTP 413, or a 400 about the context window) is sent once more, with every tool result
 cut to its first 1,024 characters ([`shorter.ts`](../../packages/runtime/src/loop/shorter.ts)); the cut says so. A second refusal ends the run with the reason `request_too_large`.
+The same happens before a request leaves when the conversation leaves less than 256 tokens for the answer
+([source](../../packages/runtime/src/providers/adapter.ts)): such a request is never sent.
 
 When a provider ends a run, the program shows the words of the provider with the number of its answer, and below the result what helps now: a
 shorter conversation, another model, the key, or only some time. The words are kept in the record as the event `refused`, cleaned of
@@ -1807,9 +1829,10 @@ off  orchestration.external …
 | `backend.docker` | a run can ask for a command in a container that you have stored. You are asked about every single one ([BACKENDS](BACKENDS.md)) |
 | `backend.ssh` | the same on another computer that you have stored. There a command can do what its user can do |
 | `browser.enabled` | gives the model the tool `browser`: it opens a web page, reads it and takes a picture of it. You are asked about each host, so only a run at which you sit has it ([BROWSER.md](BROWSER.md)) |
+| `record.screen` | lets `learn show` record what you click on this Mac, while you show a workflow ([below](#show-it-once)). It begins only with that command, and a red sign stands on the screen |
 | `tools.web` | gives the model the tool `web`: it reads a web page as text without a browser, and searches with the service that you have written down. You are asked about each host, so only a run at which you sit has it ([WEB.md](WEB.md)) |
 | `context.background_compaction` | writes the summary beside the conversation, so that you do not wait for it. You can type meanwhile |
-| `context.compaction` | makes room when the window of the model fills up. Without it a full window ends the run |
+| `context.compaction` | makes room early, at the part of the window that the profile of the model names. Without it the conversation is shortened only when the window is full. When nothing in it can be made shorter, the run ends before the request and says so |
 | `context.evidence_lines` | shows the lines of a long output that matter, instead of its beginning and its end |
 | `context.follow_up_rules` | asks, or changes the project, when a message says so |
 | `context.model_summary` | is meant to let a model write the summary of a compaction. The program has no such writer yet, so the rules write it also when this is on |
@@ -1919,6 +1942,31 @@ A proposal prints its own command: `sisyphus learn yes ARTIFACT DIGEST`. In the 
 - **When there is no try.** A project without a commit has nothing to copy. When the computer has no room, or the budget of the day or the month is used up,
   the try does not begin and you read why, at once. `learn` with the same words tries again later. A lesson about a git command that writes, such as
   `git commit`, cannot be shown to help, because no command of a run can write in `.git`.
+
+### Show it once
+
+What you do again and again on this computer you can show once. You get a list of the steps, change it, and say yes to the text that is kept.
+
+<!-- check: help it needs a person at a terminal, and the recording of the screen -->
+```bash
+sisyphus flags set record.screen on
+sisyphus learn show "Export the weekly report" --input Week
+sisyphus learn show --from events.jsonl     # from a file with events: no screen is looked at
+```
+
+- **The recording is off until you switch it on**, and it begins only at a terminal where you are. While it goes on, a red sign stands on the screen, and the
+  Escape key ends it. It is for macOS alone, which asks you for a permission of its own. **Nobody has tried it on a real screen yet**: the tests play the events
+  from files. What to look at first is in [its README](../../packages/runtime/src/record/README.md).
+- **What is kept** are the names of what you click, and never a picture. Passwords, codes, payments, banks, private windows and what you type are not kept. Only
+  what goes into a field that you have named with `--input` is.
+- **You change the list by its numbers**: `3 TEXT` says step 3 in other words, `-3` takes it out, `3 > 1` moves it, `+3 TEXT` adds one after it, `3 = {name}` makes
+  what is typed there another one each time, `end TEXT` says how the end is seen. `?` shows all of them.
+- **You see the whole text before your yes**, letter by letter, and exactly that is stored. After a no nothing is left.
+- **The events go with your decision**, and after 24 hours at the latest: with the next command that you use, or while `daemon` runs. When you leave before you
+  have decided, `sisyphus learn show --go-on ID` goes on in that time.
+- **The skill then waits, and is in no use.** Nothing compares a workflow that was shown with and without its skill yet, so no assistant reads it. The command
+  says where its text lies.
+- Without a person at the terminal you get the list, exit code 3, and nothing is kept.
 
 ## What the harness changes in itself
 

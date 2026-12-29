@@ -180,6 +180,7 @@ export class Talk {
           ...{ stop: null, answer: [], usage: NO_USE, nowMs: Date.now() },
           results: [{ check_id: "person", outcome: "passed", detail: "yes" }],
           ...(await store.account()),
+          canRewind: await store.canRewind(),
           startedUtc: grant.run.created_at,
         }),
       );

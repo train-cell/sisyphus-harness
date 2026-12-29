@@ -4,12 +4,14 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
 import shutil
 import subprocess
 import sys
 import tarfile
+from collections.abc import Mapping
 from importlib.metadata import Distribution
 from pathlib import Path
 
@@ -19,6 +21,7 @@ from archive import private_copy
 from conftest_archive import debug_kernel, whole_release
 from contents import Refused, runtime_distributions
 from parts import (
+    TEST_HOOKS,
     Parts,
     build_programs,
     check_is_release,
@@ -481,15 +484,61 @@ def test_a_kernel_of_a_release_may_speak_of_the_memory() -> None:
 # The programs of a release are built here once, into a folder of the checkout that git ignores, so
 # that the next run of this file finds them built.
 RELEASE_TARGET = ROOT / ".cache" / "release-target"
-TEST_HOOKS = (b"HARNESS_CLOCK", b"HARNESS_FAULT", b"HARNESS_SENSORS", b"HARNESS_EXAM_SEED")
+# A kernel of a release keeps its keys in the real keychain of whoever starts it. So no run of the
+# tests builds one by itself: whoever wants these two says so, on a computer that is for it.
+ASKS_FOR_IT = "HARNESS_RELEASE_KERNEL"
+
+
+def why_no_release_kernel(environ: Mapping[str, str]) -> str | None:
+    if environ.get(ASKS_FOR_IT) == "build":
+        return None
+    return f"a kernel of a release is built and started only with {ASKS_FOR_IT}=build"
 
 
 @pytest.fixture(scope="module")
 def release_kernel(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """The kernel as the build of a release makes it: `--release`, with the same command."""
+    if why := why_no_release_kernel(os.environ):
+        pytest.skip(why)
     out = tmp_path_factory.mktemp("release-kernel")
     build_programs(ROOT, out, RELEASE_TARGET)
     return out / "bin" / "harness-kernel"
+
+
+def test_no_run_of_the_tests_builds_a_release_kernel_by_itself() -> None:
+    for environ in ({}, {ASKS_FOR_IT: ""}, {ASKS_FOR_IT: "1"}):
+        why = why_no_release_kernel(environ)
+        assert why is not None and f"{ASKS_FOR_IT}=build" in why, environ
+    assert why_no_release_kernel({ASKS_FOR_IT: "build"}) is None
+    # The one place that builds it asks first, and no other test has a way to it.
+    files = [*(PACKAGING / "tests").glob("*.py"), *(ROOT / "scripts" / "tests").glob("*.py")]
+    building = [
+        path for path in files if re.search(r"^\s+build_programs\(", path.read_text(), re.M)
+    ]
+    assert building == [Path(__file__)]
+    [made] = re.findall(r"def release_kernel\(.*?\n\n\n", building[0].read_text(), re.S)
+    assert 0 < made.index("pytest.skip(why)") < made.index("build_programs(")
+
+
+def a_kernel_that_says(tmp_path: Path, more: str) -> Path:
+    """stands in: a kernel of a release, which no test builds. It says of itself what one says."""
+    asked = subprocess.run([debug_kernel(), "--help"], capture_output=True, text=True, check=True)
+    lines = [line for line in asked.stdout.splitlines() if "- memory:" not in line]
+    text = "\n".join(lines).replace("[default: memory]", "[default: system]")
+    kernel = tmp_path / "harness-kernel"
+    kernel.write_text(f"#!/bin/sh\n# {more}\ncat <<'END'\n{text}\nEND\n", encoding="utf-8")
+    kernel.chmod(0o755)
+    return kernel
+
+
+@pytest.mark.parametrize("hook", [hook.decode() for hook in TEST_HOOKS])
+def test_a_release_with_one_hook_for_tests_left_in_its_kernel_is_refused(
+    tmp_path: Path, hook: str
+) -> None:
+    check_is_release(a_kernel_that_says(tmp_path, "nothing of a test"))
+    with pytest.raises(Refused) as caught:
+        check_is_release(a_kernel_that_says(tmp_path, hook))
+    assert caught.value.code == "ERR_KERNEL" and hook in caught.value.message
 
 
 def test_the_debug_kernel_has_the_test_hooks_so_the_next_test_can_see_them() -> None:

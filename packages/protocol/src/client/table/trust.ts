@@ -13,6 +13,7 @@ import {
   optional,
   str,
 } from "../checks.ts";
+import { type FilesChange, filesChange } from "./file-change.ts";
 import { type NoParams, OWNER, OWNER_SYSTEM, PERSON, type Specs, SYSTEM } from "./shape.ts";
 
 type ApprovalDecision = ContractTypes["ApprovalDecision"];
@@ -57,6 +58,8 @@ export interface ApprovalAsk {
   readonly wall_ms?: number;
   /** A question about a job (M1.8): its yes is a yes to a job, and to no command. */
   readonly background?: boolean;
+  /** What a tool is about to do to the files of the request (D240). */
+  readonly change?: FilesChange;
   readonly life_ms?: number;
   readonly device_id?: string;
 }
@@ -67,9 +70,33 @@ const approvalAsk = object<ApprovalAsk>({
   request: actionRequest,
   wall_ms: optional(int),
   background: optional(bool),
+  change: optional(filesChange),
   life_ms: optional(int),
   device_id: optional(contract("Id")),
 });
+
+/** The yes to a change of files, or to read some, right before the tool does it. The change has only its digests here. */
+export interface ApprovalUse {
+  readonly run_id: string;
+  readonly lease_epoch: number;
+  readonly request: ActionRequest;
+  readonly change?: FilesChange;
+  readonly approval_id: string;
+}
+
+const approvalUse = object<ApprovalUse>({
+  run_id: contract("Id"),
+  lease_epoch: int,
+  request: actionRequest,
+  change: optional(filesChange),
+  approval_id: contract("Id"),
+});
+
+export interface ApprovalUsed {
+  readonly approval_id: string;
+}
+
+const approvalUsed = object<ApprovalUsed>({ approval_id: str });
 
 export interface ApprovalQuestion {
   readonly approval: ApprovalRecord;
@@ -678,6 +705,7 @@ export interface TrustMethods {
   "trust.approval_create": { params: ApprovalAsk; result: ApprovalQuestion };
   "trust.approval_list": { params: NoParams; result: OpenQuestions };
   "trust.approval_resolve": { params: ApprovalDecision; result: ApprovalAnswer };
+  "trust.approval_use": { params: ApprovalUse; result: ApprovalUsed };
   "trust.check_permission": { params: PermissionAsk; result: PermissionAnswer };
   "trust.check_ring0_path": { params: PathRef; result: Ring0Answer };
   "trust.device_list": { params: NoParams; result: PairedDevices };
@@ -727,6 +755,14 @@ export const trustSpecs: Specs<TrustMethods> = {
     types: { params: "ApprovalDecision", result: "ApprovalAnswer" },
     params: contract("ApprovalDecision"),
     result: approvalAnswer,
+  },
+  "trust.approval_use": {
+    principals: SYSTEM,
+    writes: true,
+    repeat: "command_id",
+    types: { params: "ApprovalUse", result: "ApprovalUsed" },
+    params: approvalUse,
+    result: approvalUsed,
   },
   "trust.check_permission": {
     principals: OWNER_SYSTEM,

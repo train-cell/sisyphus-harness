@@ -85,6 +85,31 @@ describe("a sequence", () => {
     expect(diagramOf(TALK, 30)).toBeNull();
   });
 
+  it("has the whole words of a frame, also when the people stand close together", () => {
+    const source =
+      "sequenceDiagram\n U->>S: ask\n alt the password is right and the account is open\n S-->>U: yes\n else it is wrong\n S-->>U: no\n end";
+    const wide = (diagramOf(source, 78) ?? []).join("\n");
+    expect(wide).toContain("── alt the password is right and the account is open ──");
+    expect(wide).toContain("── else it is wrong ──");
+    expect(wide).toContain("── end of alt ──");
+    const narrow = diagramOf(source, 24) ?? [];
+    for (const line of narrow) expect(cells(line)).toBeLessThanOrEqual(24);
+    expect(narrow.join(" ").replace(/[│─\s]+/g, " ")).toContain(
+      "alt the password is right and the account is open",
+    );
+  });
+
+  it.each([
+    ["people", 13, 1],
+    ["steps", 2, 151],
+  ])("stays as it is written when it has more %s than anybody reads", (_name, people, steps) => {
+    const who = Array.from({ length: people }, (_, nth) => `participant P${nth}`);
+    const said = Array<string>(steps).fill("P0->>P1: a");
+    const source = (more: readonly string[]) => ["sequenceDiagram", ...more].join("\n");
+    expect(diagramOf(source([...who, ...said]), 1_000)).toBeNull();
+    expect(diagramOf(source([...who.slice(0, 12), ...said.slice(0, 150)]), 1_000)).not.toBeNull();
+  });
+
   it.each([
     ["a frame without an end", "loop x\n A->>B: y"],
     ["an end without a frame", "A->>B: y\n end"],

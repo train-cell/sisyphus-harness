@@ -46,7 +46,7 @@ Both are off in a fresh profile, only the owner can turn them, and the kernel is
 | `gateway tokens` | which programs have one |
 | `gateway revoke NAME` | takes it back. It opens nothing from the next request on |
 | `gateway hook NAME --event EVENT` | sets up a sender of webhooks |
-| `gateway hooks` | the senders, and how many of their messages wait |
+| `gateway hooks` | the senders, how many of their messages wait, and which jobs they start |
 | `gateway unhook NAME` | takes no messages of a sender any more and forgets its secret |
 | `gateway questions` | messages to you of which nobody knows whether they arrived |
 | `gateway answer ID ANSWER` | `arrived`, `again` or `drop` |
@@ -62,7 +62,7 @@ Both are off in a fresh profile, only the owner can turn them, and the kernel is
 
 **A request is a run**, like one that you start with `sisyphus run`: with the same mode, limits, rules, sandbox and record. You find it in `sisyphus history`. Its ID is in the `id` of the answer (`chatcmpl-run-…`). The last message of the user is the goal, and the conversation before it goes along as text. A word with `@` in it names no file here, because not everything in it is yours. The last text that the run says after its work is the end of the answer; what it says between its tools is there too.
 
-**The API says yes to nothing.** When a command of a run needs your yes, the request ends with an answer that names the question and its code, in Greek or in English like the request. You answer on your own computer with `sisyphus approve CODE`, and the run goes on by itself. In the mode `ask` a change of a file cannot be asked about from here, so it is not made and the answer says so. Choose `--mode accept-edits` if programs may change files. A run that waits for your yes ends its answer with `finish_reason: "stop"`, like one that is done: only the text says that it waits. A program that has to know it can ask `sisyphus history --json`.
+**The API says yes to nothing.** When a command or a change of files of a run needs your yes, the request ends with an answer that names the question and its code, in Greek or in English like the request. You answer on your own computer with `sisyphus approve CODE`, and the run goes on by itself. In the mode `ask` each change of a file is such a question. Choose `--mode accept-edits` if programs may change files without one. A run that waits for your yes ends its answer with `finish_reason: "stop"`, like one that is done: only the text says that it waits. A program that has to know it can ask `sisyphus history --json`.
 
 **A program that goes away ends its run.** So does the end of the server with Ctrl-C. Only when the server itself is killed do its runs go on to their end: `sisyphus history` shows them, and `sisyphus cancel RUN` stops one.
 
@@ -111,6 +111,13 @@ When a run was made and then failed, or nothing could begin to work on it, the a
 sisyphus flags set gateway.webhooks on
 sisyphus gateway hook calendar --event calendar_changed --new-secret
 sisyphus gateway
+```
+
+And the job that it starts:
+
+<!-- check: help it asks before it saves a job -->
+```bash
+sisyphus cron add "when calendar_changed happens" --does "Look at the calendar"
 ```
 
 A sender posts JSON to `http://127.0.0.1:7422/hooks/calendar` and signs it as [Standard Webhooks](https://www.standardwebhooks.com) describe it, with `webhook-id`, `webhook-timestamp` and `webhook-signature`. A signed message makes the jobs of the calendar due that wait for this event ([CRON.md](CRON.md)). The words of the message start nothing and are not given to the job: a job does what you have written into it, with the rights that you gave it.

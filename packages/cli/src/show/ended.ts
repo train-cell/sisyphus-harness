@@ -91,6 +91,9 @@ export function refusalLine(
 ): string {
   const words = SAID[language];
   const number = typeof status === "number" && status >= 400 ? ` (HTTP ${status})` : "";
-  const head = reason === "provider_not_allowed" ? words.ours : words.provider(number);
+  // A request that is too large without an answer of the provider was held back here.
+  const isOurs =
+    reason === "provider_not_allowed" || (reason === "request_too_large" && number === "");
+  const head = isOurs ? words.ours : words.provider(number);
   return typeof said === "string" ? `${head}: ${oneLine(said, MOST_LETTERS)}` : head;
 }

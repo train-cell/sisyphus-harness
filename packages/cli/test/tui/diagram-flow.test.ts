@@ -162,6 +162,33 @@ const HEADS = [
   ["--o", "", "o"],
 ] as const;
 
+describe("words with a line break in them", () => {
+  it("stand below each other in their box, with no sign for the break", () => {
+    const lines =
+      diagramOf('graph TD\n A["one<br/>two"] -->|yes<br>sure| B[three\\nfour]', 40) ?? [];
+    const text = lines.join("\n");
+    expect(text).toMatch(/│ one │\n *│ two │/u);
+    expect(text).toMatch(/│ three │\n *│ four {2}│/u);
+    expect(text).toContain("yes sure");
+    expect(text).not.toContain("␊");
+  });
+});
+
+describe("a flowchart that nobody would write", () => {
+  it.each([
+    ["more edges than a drawing can have", `${"a & ".repeat(11)}a --> ${"b & ".repeat(11)}b`],
+    ["a line of thousands of letters", `A[${"λόγος ".repeat(400)}] --> B`],
+  ])("stays as it is written: %s", (_name, body) => {
+    expect(diagramOf(`graph TD\n${body}`, 1_000)).toBeNull();
+  });
+
+  it("does not keep the screen waiting", () => {
+    const begun = performance.now();
+    expect(diagramOf(`graph TD\nA --${" ".repeat(1_900)}x`, 78)).toBeNull();
+    expect(performance.now() - begun).toBeLessThan(500);
+  });
+});
+
 describe("whoever follows the lines of a drawing", () => {
   it.each(["TD", "LR", "BT", "RL"])(
     "finds each edge that was written and no other one: %s",
@@ -182,7 +209,9 @@ describe("whoever follows the lines of a drawing", () => {
           wanted.push(said({ from, to, tail, head }));
         }
         if (lines.length === 0) continue;
-        const made = diagramOf(`graph ${way}\n${names.join("\n")}\n${lines.join("\n")}`, 1_000);
+        // In each second drawing the boxes of a row are not of one size.
+        const boxes = names.map((name, nth) => (seed % 2 === 0 ? name : sized(name, nth)));
+        const made = diagramOf(`graph ${way}\n${boxes.join("\n")}\n${lines.join("\n")}`, 1_000);
         if (made === null) continue;
         count += 1;
         // A few have no arrow at all. They are as they were asked for.
@@ -199,6 +228,10 @@ describe("whoever follows the lines of a drawing", () => {
     },
   );
 });
+
+/** A box with more words and lines than the one before it. */
+const sized = (name: string, nth: number): string =>
+  `${name}["${name}${" a".repeat((nth * 2) % 5)}${"<br>a".repeat(nth % 3)}"]`;
 
 /** An edge is the same one from both of its ends. */
 function said({ from, to, tail, head }: Followed): string {

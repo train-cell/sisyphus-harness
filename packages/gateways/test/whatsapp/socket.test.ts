@@ -41,6 +41,23 @@ const OUT: OutboundMessage = {
 };
 
 describe("socket", () => {
+  it("a picture goes to its one chat, with its words and with the id of its own key", async () => {
+    const socket = new FakeSocket();
+    const transport = new SocketTransport({ socket, account: ACCOUNT, traits: TRAITS });
+    const picture = { bytes: new Uint8Array([1, 2, 3]), mimetype: "image/png" };
+    const said = `${REPLY_PREFIX}words`;
+    expect(await transport.sendPicture("whatsapp", ACCOUNT, "pic-1", picture, said)).toBe(
+      "delivered",
+    );
+    expect(socket.sent).toEqual([
+      {
+        jid: OWNER_JID,
+        content: { image: Buffer.from([1, 2, 3]), caption: said, mimetype: "image/png" },
+        messageId: ownIdOf("pic-1"),
+      },
+    ]);
+  });
+
   it("a raw message maps to one shape: the chat, the sender, the time in UTC and the text", () => {
     const mapped = mapRaw(fromOwner("A1", { conversation: "δες SIS-1" }), ACCOUNT);
     expect(mapped).toEqual({

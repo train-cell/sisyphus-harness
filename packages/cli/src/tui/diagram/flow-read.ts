@@ -47,7 +47,7 @@ const SHAPES: readonly (readonly [open: string, close: string, sides: Sides])[] 
 const EDGE =
   /([<xo])?(-{2,}(?=[>xo])|-{3,}|={2,}(?=[>xo])|={3,}|-\.+-)([>xo])?(?:\s*\|([^|]*)\|)?/y;
 /** With its words in the middle of the line. */
-const SPOKEN = /([<xo])?(--|==|-\.)\s*(.+?)\s*(-{2,}|={2,}|\.+-)([>xo])?/y;
+const SPOKEN = /([<xo])?(--|==|-\.)(.+?)(-{2,}|={2,}|\.+-)([>xo])?/y;
 
 export function readFlow(source: string): Flow | null {
   const [first = "", ...lines] = source
@@ -60,7 +60,7 @@ export function readFlow(source: string): Flow | null {
   const edges: FlowEdge[] = [];
   for (const line of lines)
     if (!LOOKS.test(line) && !new Reader(line, nodes, edges).understands()) return null;
-  if (nodes.size === 0 || nodes.size > MOST_NODES || edges.length > MOST_EDGES) return null;
+  if (nodes.size === 0 || nodes.size > MOST_NODES) return null;
   const way = (header[1] ?? "TB").replace("TD", "TB") as Flow["way"];
   return { way, nodes: [...nodes.values()], edges };
 }
@@ -85,6 +85,8 @@ class Reader {
       for (let edge = this.#edge(); edge !== null; edge = this.#edge()) {
         const next = this.#group();
         if (next === null) return false;
+        // Before they are made: each node of a group leads to each one of the next group.
+        if (this.#edges.length + before.length * next.length > MOST_EDGES) return false;
         for (const from of before) for (const to of next) this.#edges.push({ from, to, ...edge });
         before = next;
       }
@@ -182,11 +184,9 @@ const NAMED: Readonly<Record<string, string>> = {
 };
 /** What Mermaid shows for these words, and no sign that a terminal would obey. */
 export const wordsOf = (text: string): string =>
-  asSigns(
-    text
-      .replaceAll(/<br\s*\/?>|\\n/gi, "\n")
-      .replaceAll(/[#&](quot|amp|lt|gt);/g, (_, name: string) => NAMED[name] ?? ""),
-  )
+  text
+    .replaceAll(/<br\s*\/?>|\\n/gi, "\n")
+    .replaceAll(/[#&](quot|amp|lt|gt);/g, (_, name: string) => NAMED[name] ?? "")
     .split("\n")
-    .map((line) => line.trim())
+    .map((line) => asSigns(line).trim())
     .join("\n");

@@ -34,7 +34,7 @@ export interface Target {
 /** The record of one run, in the order in which it worked. */
 export interface RunRecord {
   readonly runId: string;
-  readonly events: readonly RunEvent[];
+  readonly events: readonly Pick<RunEvent, "payload">[];
   /** It had not ended when somebody asked for its events, so it may be at work. */
   readonly isOpen?: boolean;
 }
@@ -76,7 +76,7 @@ export interface Applying {
   readonly read: (handles: readonly string[]) => Promise<Buffer>;
 }
 
-const turnOf = (event: RunEvent): number | undefined => {
+const turnOf = (event: Pick<RunEvent, "payload">): number | undefined => {
   const { turn } = event.payload as { turn?: unknown };
   return typeof turn === "number" ? turn : undefined;
 };
@@ -126,39 +126,54 @@ export async function planRewind(
     why: UNKNOWN[reason](summary),
   }));
   for (const path of log.paths) {
-    let seen: Seen | null;
-    try {
-      seen = await look(root, path);
-    } catch (error) {
-      unknown.push({
-        path,
-        why: `it cannot be looked at now (${codeOf(error, "ERR_REWIND")}), so nobody knows what it is`,
-      });
-      continue;
-    }
-    const now = seen?.state ?? null;
-    const way = log.wayBack(path, now);
-    if (way === "foreign") {
-      kept.push({ path, why: now === null ? TAKEN_AWAY : CHANGED });
-      continue;
-    }
-    if (now !== null && (way === "nothing" || way.to !== null) && log.hasNames(path)) {
-      const other = await otherSpelling(root, path);
-      if (other !== null) kept.push({ path, why: `only the letters of its name: it is ${other}` });
-    }
-    if (way === "nothing" || (now === null && way.to === null)) continue;
-    if (way.to !== null && way.to.content === undefined) {
-      unknown.push({ path, why: "its content was not kept, so it is not touched" });
-      continue;
-    }
-    // Every rewind can be undone, so what could not come back is not taken away either.
-    if (seen !== null && seen.content === null) {
-      unknown.push({ path, why: "it is too long to be kept, so it could not come back" });
-      continue;
-    }
-    actions.push({ path, to: way.to, now: way.left });
+    const { action, stays, unsure } = await fateOf(root, log, path);
+    if (action !== undefined) actions.push(action);
+    if (stays !== undefined) kept.push({ path, why: stays });
+    if (unsure !== undefined) unknown.push({ path, why: unsure });
   }
   return { target, actions, kept, unknown };
+}
+
+/** What a rewind would do with one file: what it does, why something of it stays, and why it is not touched. */
+interface Fate {
+  readonly action?: Action;
+  readonly stays?: string;
+  readonly unsure?: string;
+}
+
+async function fateOf(root: string, log: FileLog, path: string): Promise<Fate> {
+  let seen: Seen | null;
+  try {
+    seen = await look(root, path);
+  } catch (error) {
+    const code = codeOf(error, "ERR_REWIND");
+    return { unsure: `it cannot be looked at now (${code}), so nobody knows what it is` };
+  }
+  const now = seen?.state ?? null;
+  const way = log.wayBack(path, now);
+  if (way === "foreign") return { stays: now === null ? TAKEN_AWAY : CHANGED };
+  let fate: Fate = {};
+  if (now !== null && (way === "nothing" || way.to !== null) && log.hasNames(path)) {
+    const other = await otherSpelling(root, path);
+    if (other !== null) fate = { stays: `only the letters of its name: it is ${other}` };
+  }
+  if (way === "nothing" || (now === null && way.to === null)) return fate;
+  if (way.to !== null && way.to.content === undefined)
+    return { ...fate, unsure: "its content was not kept, so it is not touched" };
+  // Every rewind can be undone, so what could not come back is not taken away either.
+  if (seen !== null && seen.content === null)
+    return { ...fate, unsure: "it is too long to be kept, so it could not come back" };
+  return { ...fate, action: { path, to: way.to, now: way.left } };
+}
+
+/** Whether a rewind of the first of these runs would bring something back now. The first such file is enough. */
+export async function canRewind(root: string, runs: readonly RunRecord[]): Promise<boolean> {
+  if (runs.every(({ events }) => events.length === 0)) return false;
+  const log = new FileLog(await keysOn(root));
+  for (const { runId, events } of runs) log.add(runId, events);
+  for (const path of log.paths)
+    if ((await fateOf(root, log, path)).action !== undefined) return true;
+  return false;
 }
 
 const CHANGED = "changed after the harness by somebody else, so it stays";

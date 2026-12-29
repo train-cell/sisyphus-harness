@@ -3,7 +3,8 @@
  * run is the one that `run.submit` makes from a contract; nothing of the kernel is replaced (plan §19.5). The project is a folder of the test.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { CronService, SystemClock } from "@harness/cron";
 import { submit } from "../../../runtime/test/support/kernel-run.ts";
@@ -68,6 +69,37 @@ export async function makeCard(
     lease_epoch: grant.run.lease_epoch,
     root,
   };
+}
+
+/** The question of the kernel before a run writes one file. */
+export async function askToWrite(
+  home: Pick<TestHome, "home" | "system">,
+  name: string,
+  text: string,
+): Promise<Pick<MadeCard, "approval_id" | "short_code" | "root">> {
+  made += 1;
+  const root = join(dirname(home.home), `project-${made}`);
+  mkdirSync(root, { recursive: true });
+  const { grant } = await submit(home.system, `run-card-${made}`, {
+    project: { project_id: "demo", root, display_name: "Δοκιμή" },
+    mode: "ask",
+    tool_classes: ["read", "edit"],
+  });
+  const after_sha256 = createHash("sha256").update(text).digest("hex");
+  const { approval, short_code } = await home.system.call("trust.approval_create", {
+    run_id: `run-card-${made}`,
+    lease_epoch: grant.run.lease_epoch,
+    request: {
+      permission: "fs_write",
+      tool_class: "edit",
+      paths: [join(realpathSync(root), name)],
+    },
+    change: {
+      tool: "write",
+      files: [{ before_sha256: null, after_sha256, edit: { at: 0, gone: 0, text } }],
+    },
+  });
+  return { approval_id: approval.approval_id, short_code, root };
 }
 
 /** The question of the kernel about a job that a run of the person has proposed: one that only sends its text, or one that works. */

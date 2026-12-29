@@ -6,6 +6,7 @@ import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { BRAND } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
+import { hookAt } from "../support/guards.ts";
 import { bash, type Workshop, writes } from "../support/workshop.ts";
 import { chooses, inside, until } from "./support/editor.ts";
 import { Editors, flagIn } from "./support/place.ts";
@@ -141,15 +142,40 @@ it("a question ends with the time that the person has given for it, or with the 
   expect((await at.runsOf(second))[0]).toMatchObject({ state: "budget_exhausted" });
 }, 150_000);
 
-it("a question that the kernel does not keep is a no, and the person reads how it would go", async () => {
-  await shop.modelSays([writes("made", "x\n"), DONE]);
+it("a change of a file is shown with every line, and a terminal allows it", async () => {
+  const lines = Array.from({ length: 60 }, (_, line) => `γραμμή ${line + 1}`);
+  await shop.modelSays([writes("made", `${lines.join("\n")}\n`), DONE]);
   const mine = await at.one();
+  // No answer of an editor is a yes, for a file either.
   mine.reads = () => chooses("allow");
   const sessionId = await mine.opens(shop.root);
-  expect(await mine.says(sessionId, "Γράψε το αρχείο")).toBe("end_turn");
-  expect(mine.asked).toEqual([]);
+  const over = mine.says(sessionId, "Γράψε το αρχείο");
+  const [question] = await until("the question", () => mine.asked.length > 0 && mine.asked);
+  const shown = inside((question ?? expect.fail()).toolCall);
+  // An editor cannot ask for the rest, so nothing is left out.
+  for (const line of lines) expect(shown).toContain(`+ ${line}\n`);
   expect(existsSync(shop.inProject("made"))).toBe(false);
-  expect(mine.text("agent_thought_chunk")).toContain("an approval is needed");
+  expect((await shop.cli(["approve", await shop.questionCode(), "--yes"])).exit).toBe(0);
+  expect(await over).toBe("end_turn");
+  expect(existsSync(shop.inProject("made"))).toBe(true);
+});
+
+it("a question that the kernel does not keep is a no, and the person reads how it would go", async () => {
+  const answer = `() => ({ action: "ask", reason: "I read each one" })`;
+  await hookAt(shop, { id: "reads", event: "PreToolUse", security: false }, answer);
+  await flagIn(shop, "hooks.enabled", "on");
+  try {
+    await shop.modelSays([writes("made", "x\n"), DONE]);
+    const mine = await at.one("--mode", "accept-edits");
+    mine.reads = () => chooses("allow");
+    const sessionId = await mine.opens(shop.root);
+    expect(await mine.says(sessionId, "Γράψε το αρχείο")).toBe("end_turn");
+    expect(mine.asked).toEqual([]);
+    expect(existsSync(shop.inProject("made"))).toBe(false);
+    expect(mine.text("agent_thought_chunk")).toContain("an approval is needed");
+  } finally {
+    await flagIn(shop, "hooks.enabled", "off");
+  }
 });
 
 it("no program of a server starts, and there is no browser: both need a yes of a person", async () => {

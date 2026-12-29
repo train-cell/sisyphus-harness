@@ -110,7 +110,11 @@ describe("a task that one agent plans and another one does in the folder of the 
     const ran = await shop.cli(words);
     expect(ran.exit, flat(ran)).toBe(0);
     expect(readFileSync(shop.inProject("a.txt"), "utf8")).toBe("αλλαγμένο\n");
-    const { run_id } = ran.json() as { run_id: string };
+    const { run_id, rollback_available } = ran.json() as {
+      run_id: string;
+      rollback_available: boolean;
+    };
+    expect(rollback_available).toBe(true);
     // The run that a person sees has changed no file itself: the changes are in the record of the agent below it.
     const { events } = await shop.at.system.call("run.events", { run_id, after_seq: 0 });
     const phases = events.map(({ payload }) => (payload as { phase?: string }).phase);

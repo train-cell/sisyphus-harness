@@ -16,11 +16,17 @@ const ACTIONS = {
   status: "status",
   setup: "setup",
   remove: "remove",
+  "add-project": "addProject",
+  "remove-project": "removeProject",
+  "allow-screenshots": "allowScreenshots",
+  "deny-screenshots": "denyScreenshots",
 } as const;
+/** The actions about one folder. */
+const OF_A_FOLDER: ReadonlySet<string> = new Set(["add-project", "remove-project"]);
 
 export const gatewayWhatsapp: Command = {
   name: "gateway whatsapp",
-  places: ["ACTION"],
+  places: ["ACTION", "FOLDER?"],
   options: { wait: { type: "string" } },
   summary:
     "the WhatsApp channel: its status, its set-up, its removal, and the approvals of the owner's account",
@@ -31,10 +37,18 @@ export const gatewayWhatsapp: Command = {
   status            whether the channel is on, set up, and its library installed
   setup             what is still to do, step by step. It stops before the pairing of your phone, which you start yourself
   remove            takes the device back and deletes the folder of the channel, after a question. Nothing else is touched
+  add-project       lets your phone give work in the project FOLDER (the folder you are in). It asks you, at a terminal. Until you name one,
+                    the phone has the project in which the gateway works. With more than one, a message begins with the name: #name
+  allow-screenshots  lets /screenshot send a picture of this program's own page to your own chat. Private parts are hidden in it, and the screen
+                    of the computer is never looked at. It asks you, at a terminal. Until then no picture is taken
+  deny-screenshots  takes that back at once
+  remove-project    takes a project away from the phone at once. The project itself is not touched
 Options (setup): --wait SECONDS   the time that the owner has to take the code, from 30 to 600 (180 by default)
 Example: ${BRAND.command} gateway whatsapp allow-approvals`,
   async run(invocation) {
-    const action = invocation.given.places[0] ?? "";
+    const [action = "", folder] = invocation.given.places;
+    if (folder !== undefined && Object.hasOwn(ACTIONS, action) && !OF_A_FOLDER.has(action))
+      throw new UsageError(`${action} takes no FOLDER`);
     if (Object.hasOwn(ACTIONS, action)) {
       const actions = await withPlugin(() => import("../gateway/whatsapp-actions.ts"));
       return actions[ACTIONS[action as keyof typeof ACTIONS]](invocation);
