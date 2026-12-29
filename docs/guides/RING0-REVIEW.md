@@ -729,3 +729,16 @@ the column already. No assertion is touched. Read, and not run by this reader.
 orchestrator: YES of this reader, and the reader of the keys (k-keys) is asked as the other one. One line is gone that crossed off two names of
 milestones, and the page has had none since `08b6611cf`. The test is no weaker by it. At its end no digit may be left that nobody took, so the
 old words would be red now if they came back. Run on this head: green.
+
+**The night of the last landing.** Three protected commits, each with two readers who have written none of it, and no no:
+
+- `5f73d0417` (tests alone, `scripts/tests/test_ring0_sources.py`), written by the orchestrator: YES of this reader and of the reader of the gates.
+  The test asks which sources the judges and the maker of unseen tasks open. Another test had left compiled copies beside them, Python opened those,
+  and a landing of two hours ended red. The programs of the test look for compiled copies in an empty folder now. Both things that it asks stay as they
+  were. It was red with such copies there before, and is green with them and without them.
+- `4e0c0ffec` (tests alone, below `crates/harness-kernel/tests`), written by this reader: YES of the reader of the story G2 and of the orchestrator. The
+  next kernel of a test began before the killed one was gone, and the old socket still took a connection. This was seen in the real kernel with 100
+  connections between the two. The test waits for the end now, so a kernel that only drops its connections and lives on is red, which it was not before.
+- `8642c373c` (`crates/harness-tokenizer/src/growth/mod.rs`): YES of this reader and of the reader of the story G2. It changes which reason is named
+  when the count of a model is not corrected, and never whether it is corrected. What is left: a provider with a few stray high numbers can be called
+  another tokenizer a little more often than before.
