@@ -1,4 +1,5 @@
 /** What every screen of the phone needs: the words in the chosen language, how the phone stands, and a way to say that it is withdrawn. */
+import { summaryInGreek } from "@harness/cli/asked";
 import { createContext, useContext } from "react";
 import type { Words } from "./words.ts";
 
@@ -30,6 +31,10 @@ export function useLive(): Ctx {
   if (found === null) throw new Error("the phone page has no words yet");
   return found;
 }
+
+/** The kernel's sentence about what a question asks, in the language of the page. The kernel seals it in English. */
+export const askedIn = (language: Language, summary: string): string =>
+  language === "el" ? summaryInGreek(summary) : summary;
 
 /** A moment as the person of this phone reads it. */
 export const timeIn = (language: Language, utc: string): string =>

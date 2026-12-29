@@ -4,7 +4,7 @@
  * address of this server the words are not offered, and the page says how to start it.
  */
 
-import type { Capabilities } from "@harness/bff/wire";
+import type { Capabilities, WhatsAppStatus } from "@harness/bff/wire";
 import { useEffect, useState } from "react";
 import { useChange } from "../../api/change.ts";
 import { change, get, isSignedOut } from "../../api/client.ts";
@@ -60,6 +60,9 @@ function Paired() {
   const words = useSettingsWords();
   const again = useReadAgain();
   const found = useRead<{ devices: readonly Device[] }>("/devices");
+  // Without the plugin of the channel there is no such device, and the list needs nothing of it.
+  const channel = useRead<WhatsAppStatus>("/gateways/whatsapp/status");
+  const alone = channel.data?.device_without_phone ?? null;
   // Said here, because the row of the device goes away with it.
   const [told, setTold] = useState("");
   return (
@@ -74,7 +77,12 @@ function Paired() {
           ) : (
             <ul className="space-y-3">
               {view.devices.map((device) => (
-                <DeviceRow key={device.device_id} device={device} tell={setTold} />
+                <DeviceRow
+                  key={device.device_id}
+                  device={device}
+                  hasPhone={device.device_id !== alone}
+                  tell={setTold}
+                />
               ))}
             </ul>
           )
@@ -87,7 +95,15 @@ function Paired() {
   );
 }
 
-function DeviceRow({ device, tell }: { device: Device; tell: (text: string) => void }) {
+function DeviceRow({
+  device,
+  hasPhone,
+  tell,
+}: {
+  device: Device;
+  hasPhone: boolean;
+  tell: (text: string) => void;
+}) {
   const words = useSettingsWords();
   const format = useFormat();
   const withdraw = useChange<object, unknown>({
@@ -99,7 +115,13 @@ function DeviceRow({ device, tell }: { device: Device; tell: (text: string) => v
   return (
     <li className="space-y-3 rounded-md border border-subtle p-3">
       <p className="font-semibold">{exposed(device.name)}</p>
-      <p>{device.acts_for_owner ? words.devices.acts : words.devices.reads}</p>
+      <p>
+        {!device.acts_for_owner
+          ? words.devices.reads
+          : hasPhone
+            ? words.devices.acts
+            : words.devices.noPhone}
+      </p>
       <p className="text-secondary">{words.devices.paired(format.time(device.paired_at))}</p>
       <ConsequenceButton
         change={withdraw}

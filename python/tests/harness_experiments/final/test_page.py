@@ -92,13 +92,12 @@ def test_every_scenario_of_the_plan_has_a_row_and_none_is_run_because_a_file_is_
     states = {name: cells[3] for name, cells in found.items()}
     for name in ("A1", "A2", "A4", "G1"):
         assert states[name] == "run on replay, and it ended as the plan wants"
-    for name in ("A5", "A6", "A7", "A8", "G3"):
+    for name in ("A3", "A5", "A6", "A7", "A8", "A9", "G3", "G4"):
         assert states[name] == "shown by tests"
     for name in ("B1", "B2", "B3", "B4"):
         assert states[name].startswith("run on replay, and it ended as the plan wants")
-    for name in ("A3", "A9", "G2", "G4"):
-        assert states[name] == "not run yet"
-        assert "expected from" in found[name][4]
+    assert states["G2"] == "not run yet"
+    assert "expected from" in found["G2"][4]
 
 
 def test_each_candidate_shows_its_bounds_pairs_families_and_the_noise_band(page: str) -> None:

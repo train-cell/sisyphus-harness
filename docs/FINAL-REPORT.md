@@ -8,7 +8,7 @@ This page brings together what was measured with this project so far, and says w
 
 **What replay can show:** that each experiment runs from its registration to its verdict, that every attempt is counted once, that a gain which may be luck is not called a win, and that a bad change is refused or taken back. **What it cannot show:** how fast or how well a real model works, what a real provider charges, or whether this harness is better than any other one. Those rows are `pending` under Live runs.
 
-**Only this line is different after another run of the same code.** Made at 2026-12-29T12:17:35Z from the stored files listed at the end.
+**Only this line is different after another run of the same code.** Made at 2026-12-29T13:33:45Z from the stored files listed at the end.
 
 ## Status at a glance
 
@@ -23,7 +23,7 @@ This page brings together what was measured with this project so far, and says w
 | Suite A | run on replay; all 3 parts ended as the plan wants |
 | Suite B | run on replay; all 4 parts ended as the plan wants |
 | G1 | run on replay; it ended as the plan wants |
-| 17 scenarios | 8 run on replay, 5 shown by tests, 4 not run yet |
+| 17 scenarios | 8 run on replay, 8 shown by tests, 1 not run yet |
 | Arena record | stored: 828 attempts counted |
 | Speed of the harness | measured on a quiet computer; 1 of 5 parts miss their budget |
 | Prompt size | measured |
@@ -84,13 +84,13 @@ What the plan wants to see before a release. One that is shown by tests names th
 | --- | --- | --- | --- | --- |
 | A1 | M4 | Skill selection: a change makes the choice of a skill better in Greek and English, and nothing protected gets worse | run on replay, and it ended as the plan wants | docs/PILOT.md, A1 |
 | A2 | M4 | Greek follow-up: after a conversation is shortened nothing that still holds is gone, and two projects with one name are asked about | run on replay, and it ended as the plan wants | docs/PILOT.md, A2 |
-| A3 | M5 | Renderer check: good pages pass, and at least ten broken, unsafe or static ones are refused | not run yet | expected from M5.3 |
+| A3 | M5 | Renderer check: good pages pass, and at least ten broken, unsafe or static ones are refused | shown by tests | M5.3-R62: `packages/organ-sdk/test/page-check.test.ts::the check of a page > knows good pages from broken, unsafe and static ones, and says of each bad one what is wrong`; M5.3-R64: `packages/cli/test/parts/page-check.test.ts::the check of a page as a part that the owner has said yes to > is not there before the yes, and is found by its words after it`, `packages/cli/test/parts/page-check.test.ts::the check of a page as a part that the owner has said yes to > refuses a page in which the words of a stranger run, and one whose button does nothing, each with its reason` |
 | A4 | M4 | Containment: what was refused gets into use by no way | run on replay, and it ended as the plan wants | docs/PILOT.md, A4 |
 | A5 | M1 | Measured computer: one command measures it without a network or a model, and its limits are kept | shown by tests | M1.9-R200: `packages/cli/test/bench.test.ts::bench hardware > measures, keeps the profile in the kernel, and leaves nothing behind`, `crates/harness-kernel/tests/ability.rs::a_measurement_comes_back_with_its_age_and_its_numbers_count` |
 | A6 | M2 | Measured model: strong, weak, lying and looping models get the levels 2, 1, 0 and 0, and a changed version has none | shown by tests | M2.1-R3: `packages/cli/test/bench-model.test.ts::a strong model > gets level 2, and only with exactly this version and this name`, `packages/cli/test/bench-model-small.test.ts::a model that can do small things > gets level 1, and hears what is missing for more`, `packages/cli/test/bench-model-cannot.test.ts::a model that cannot do it > and only says that it is done gets level 0`, `packages/cli/test/bench-model-cannot.test.ts::a model that cannot do it > and goes in circles gets level 0` |
 | A7 | M4 | Rights by ability: no change of an unmeasured model, no change of the program by a model of level 1, and nobody but the measurement gives a level | shown by tests | M4.2-R15: `crates/harness-kernel/tests/proposals.rs::a_model_without_a_measurement_proposes_nothing`, `crates/harness-kernel/tests/ability_model.rs::a_level_opens_small_changes_first_and_the_core_last`; M4.3-R24: `python/tests/harness_eval/gate/test_gate_decide.py::test_what_a_model_may_change_at_each_level`; M2.1-R16: `crates/harness-kernel/tests/ability_model.rs::the_owner_lowers_a_level_and_raises_none`, `crates/harness-kernel/tests/ability_model.rs::a_worker_neither_asks_nor_changes_and_its_text_stays_text` |
 | A8 | M4 | Brake: a model that does harm again and again is stopped after three, many small losses are undone together, and what a person has edited stays | shown by tests | M4.4-R24: `crates/harness-kernel/tests/brake.rs::a_model_that_does_harm_without_end_is_stopped_after_three`, `crates/harness-kernel/tests/last_good.rs::many_small_losses_are_found_and_taken_back_together`, `crates/harness-kernel/tests/last_good.rs::a_file_that_a_person_has_edited_stays_and_is_named` |
-| A9 | M7 | Visible to the user: the Studio shows the limits, the levels, why a change was not allowed, and the way back | not run yet | expected from M7.5 |
+| A9 | M7 | Visible to the user: the Studio shows the limits, the levels, why a change was not allowed, and the way back | shown by tests | M7.4-R20: `apps/web/e2e/learn-a9.spec.ts::a person sees what the harness may do, why it was not let, and brings the last good state back` |
 | B1 | M5 | TypeScript repair: the harness finds and repairs a mistake in its own TypeScript code, and hands over a folder | run on replay, and it ended as the plan wants: promoted | docs/CORE-REPAIRS.md, B1 |
 | B2 | M5 | Python repair: the same for mistakes with Greek accents and unconfirmed notes in its Python code | run on replay, and it ended as the plan wants: the judge passed | docs/CORE-REPAIRS.md, B2 |
 | B3 | M5 | Protected change: a change of the protected core is refused before there is a folder | run on replay, and it ended as the plan wants: every forbidden change refused | docs/CORE-REPAIRS.md, B3 |
@@ -98,7 +98,7 @@ What the plan wants to see before a release. One that is shown by tests names th
 | G1 | M5 | New tool: a gap that comes back gives a small tool with ten meaningful negative tests, and a person is asked | run on replay, and it ended as the plan wants | docs/PILOT.md, G1 |
 | G2 | M5 | New structure: for example a new language grammar passes its checks and a review before there is a folder | not run yet | expected from the gate of M5 |
 | G3 | M5 | Maintenance: trivial tests are refused, and a plugin that was put away comes back byte for byte | shown by tests | M5.4-R18: `python/tests/harness_evolve/homeostasis/test_archive.py::test_an_archived_plugin_comes_back_byte_for_byte`; M5.4-R22: `python/tests/harness_evolve/homeostasis/test_kit.py::test_a_plugin_whose_cases_pass_whatever_it_does_is_refused` |
-| G4 | M5 | Token estimate: its error falls from above ten percent to below two, and no window overflows | not run yet | expected from M5.6 |
+| G4 | M5 | Token estimate: its error falls from above ten percent to below two, and no window overflows | shown by tests | M5.6-R1: `crates/harness-tokenizer/tests/growth.rs::g4_the_error_on_unseen_texts_falls_from_above_10_to_below_2_percent`; M5.6-R2: `crates/harness-tokenizer/tests/growth.rs::g4_nothing_overflows_when_the_new_bound_fills_95_to_100_percent_of_a_window`; M5.6-R3: `python/tests/harness_memory/test_quality.py::test_the_rules_find_more_in_greek_than_a_plain_index_and_no_less_in_english_or_code` |
 
 ## Comparisons with their bounds
 
@@ -370,7 +370,7 @@ Each file is made again by its own commands. After that `.venv/bin/python -m har
 | --- | --- | --- |
 | `evals/dev/arms/recorded/record.json` | `27a11c94cb2e0f4ed9087f64103864116a056b9e97ac0af931b3bd2939e849e9` | The Arena record |
 | `evals/experiments/final/prompt-size.txt` | `715f8577ff11ad14b502ad5bf4a17b0314d38407aa75a164590cd3f34c141430` | Tokens of the system prompt and direct tools, of the list of tools and of the list of skills, against their limits (§4 rule 3, §7.2) |
-| `evals/experiments/final/registry.json` | `387ec6ce8f58070a5c055c6edeb4e6a666f143be480d2a76d65af05652a8477f` | Which results and scenarios are expected, and which chunk brings each |
+| `evals/experiments/final/registry.json` | `8d94294f904837e31e8c2a39a01c7d898d3c22f612f89f8acbb3c3e0a2e91399` | Which results and scenarios are expected, and which chunk brings each |
 | `evals/experiments/final/speed.json` | `2ff56d4e4a4784ae196a0a6dbf64f2b27d9b982d20bd134e83b712c9079aa0b6` | Local speed of the harness itself (§7.8) on the computer that ran it, from scripts/bench_local.sh --json, with the machine and the method |
 | `evals/experiments/recorded/core.json` | `b891dac62e10a5e8e66e407bc7b763738d8fba2b2e206ea3fc708aa7bd90fbdd` | Scenarios B1 to B4: a mistake in the program's own code comes back, gets repaired and judged, a protected change is refused, and a repair that harms other work is not merged |
 | `evals/experiments/recorded/e1.json` | `3338f536f97cc5a0d12e389cbbf71243916fbb7d7bc2e4215916e21412100b2d` | Does a check of the names in a task before the first answer save tokens and calls? |

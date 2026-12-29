@@ -16,7 +16,7 @@ export interface Shown {
   readonly runId: string;
   /** What the person decides, when it is not whether a step may happen once. */
   readonly title?: string;
-  /** Closer, it is the whole record. */
+  /** Closer, the whole record stands behind the same rows. */
   rows(now: number, isClose: boolean): Row[];
   /** What it would change in a file. */
   readonly change: FileChange | null;
@@ -95,8 +95,11 @@ export function rowsOfJob(
 }
 
 /** The whole record, for whoever looks closer. */
-const recordOf = (approval: ApprovalQuestion["approval"]): Row[] => [
-  { name: "asked by", text: `${approval.issuer.kind} ${approval.issuer.id}` },
+const recordOf = ({ issuer, ...approval }: ApprovalQuestion["approval"]): Row[] => [
+  {
+    name: "asked by",
+    text: issuer.kind === issuer.id ? issuer.kind : `${issuer.kind} ${issuer.id}`,
+  },
   { name: "record", text: JSON.stringify(approval.payload, null, 2) },
   { name: "digest", text: approval.payload_sha256 },
   { name: "rules", text: `version ${approval.policy_version}` },

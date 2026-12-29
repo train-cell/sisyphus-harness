@@ -150,4 +150,13 @@ describe("words in lines", () => {
       for (const line of broken(text, width)) expect(cells(line)).toBeLessThanOrEqual(width);
     expect(broken(text, 20).join("").replaceAll(" ", "")).toBe(text.replaceAll(" ", ""));
   });
+
+  it("go on in the line in which a long one has ended", () => {
+    expect(broken("where /a/very/long/place/έργο 1 and more", 14)).toEqual([
+      "where",
+      "/a/very/long/p",
+      "lace/έργο 1",
+      "and more",
+    ]);
+  });
 });

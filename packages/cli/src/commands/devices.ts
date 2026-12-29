@@ -5,8 +5,9 @@
  */
 import { BRAND } from "@harness/protocol";
 import type { Command, Invocation } from "../command.ts";
-import { UsageError } from "../errors.ts";
+import { NotAvailable, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
+import { withPlugin } from "../gateway/plugin.ts";
 import { localTime, table } from "../show/look.ts";
 
 /** The programs of the local API are devices of the kernel too. They have commands of their own (`gateway tokens`). */
@@ -20,16 +21,22 @@ export const devices: Command = {
   help: `Pair one at the page: ${BRAND.command} web --home-lan ADDR --cert FILE --key FILE
 Let it answer questions for you: ${BRAND.command} devices allow ID. Withdraw it: ${BRAND.command} devices remove ID`,
   async run({ output, kernel, look }) {
-    const paired = kernel.hasHome ? await phonesOf(kernel) : [];
+    const known = kernel.hasHome ? await phonesOf(kernel) : [];
+    const alone = known.length === 0 ? null : await withoutPhone(kernel.appHome);
+    const paired = known.map((one) => ({ ...one, waits_for_phone: one.device_id === alone }));
     output.result({ devices: paired }, () =>
       paired.length === 0
         ? "no phone is paired"
         : table(
-            paired.map(({ device_id, name, paired_at, acts_for_owner }) => [
+            paired.map(({ device_id, name, paired_at, acts_for_owner, waits_for_phone }) => [
               device_id,
               name,
               `since ${localTime(paired_at)}`,
-              acts_for_owner ? "may answer for you" : "only reads",
+              !acts_for_owner
+                ? "only reads"
+                : waits_for_phone
+                  ? "allowed, but no phone is paired with WhatsApp yet"
+                  : "may answer for you",
             ]),
             look.width,
           ),
@@ -85,6 +92,18 @@ const phonesOf = async (kernel: Invocation["kernel"]) =>
   (await (await kernel.owner()).call("trust.device_list", {})).devices.filter(
     ({ name }) => !name.startsWith(PROGRAM),
   );
+
+/** The device of the WhatsApp channel, while nobody can answer there. Without the plugin of the channel there is none. */
+async function withoutPhone(appHome: string): Promise<string | null> {
+  try {
+    return await withPlugin(async () =>
+      (await import("../gateway/whatsapp-facts.ts")).deviceWithoutPhone(appHome),
+    );
+  } catch (error) {
+    if (error instanceof NotAvailable) return null;
+    throw error;
+  }
+}
 
 async function phoneOf({ given, kernel }: Invocation) {
   const wanted = given.places[0] ?? "";

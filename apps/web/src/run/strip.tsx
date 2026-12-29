@@ -13,7 +13,7 @@ import type { Followed } from "./data.ts";
 import { endOf, endOfState } from "./proof.ts";
 import { questionsOf } from "./question.tsx";
 import { nowOf, reasonOf } from "./states.ts";
-import type { Doing, Spent } from "./timeline.ts";
+import type { Doing, Timeline } from "./timeline.ts";
 
 /** The part of the window that the bar may take. */
 const MOST_OF_WINDOW = 0.35;
@@ -103,7 +103,7 @@ export function Strip({ view, title, followed, waiting, onStopped }: StripProps)
             <Conversation sessionId={run.session_id} />
           </Part>
           {!isOver && (
-            <Part name={words.strip.left}>{leftOf(run, timeline.spent, now, words, format)}</Part>
+            <Part name={words.strip.left}>{leftOf(run, timeline, now, words, format)}</Part>
           )}
         </dl>
       </div>
@@ -161,8 +161,14 @@ export function doingText(doing: Doing, words: Words, format: Format): string {
   return [call, far, ...(text === "" ? [] : [oneLine(text, 160)])].join(" · ");
 }
 
-/** What is left of the limits. Without a limit nothing can run out, so then it says what was used. */
-export function leftOf(run: Run, spent: Spent, now: number, words: Words, format: Format): string {
+/** What is left of the limits. A model of this computer has no price, so no money can run out. */
+export function leftOf(
+  run: Run,
+  { spent, model }: Pick<Timeline, "spent" | "model">,
+  now: number,
+  words: Words,
+  format: Format,
+): string {
   const { max_turns, max_tokens, max_wall_ms, max_cost_usd } = run.contract.caps;
   const { strip } = words;
   const about = spent.isCounted ? "" : `${strip.about} `;
@@ -173,7 +179,9 @@ export function leftOf(run: Run, spent: Spent, now: number, words: Words, format
       : [`${about}${strip.tokens(format.short(Math.max(0, max_tokens - spent.tokens)))}`]),
     ...(max_cost_usd === undefined
       ? []
-      : [`${about}${format.money(Math.max(0, max_cost_usd - spent.cost))}`]),
+      : model.isLocal
+        ? [words.agents.noPrice]
+        : [`${about}${format.money(Math.max(0, max_cost_usd - spent.cost))}`]),
     ...(max_wall_ms === undefined
       ? []
       : [format.duration(Math.max(0, Date.parse(run.created_at) + max_wall_ms - now))]),
