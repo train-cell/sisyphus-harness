@@ -54,7 +54,7 @@ def test_a_recording_is_read_as_its_expected_values_say(path: Path) -> None:
     case = _recording(path)
     header = case["header"]
     assert header["synthetic"] is True
-    assert header["read_on"] in {"2026-12-23", "2026-12-26"}
+    assert header["read_on"] in {"2026-12-23", "2026-12-26", "2026-12-29"}
     if header["adapter"] in {"codex", "claude_code", "pi", "hermes", "antigravity"}:
         assert header["source"].startswith("https://"), "a foreign recording needs its doc link"
     adapter = adapter_named(header["adapter"])
