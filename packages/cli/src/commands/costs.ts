@@ -8,7 +8,7 @@ import { EXIT } from "../exit.ts";
 import { findRun, leaderOf, lessonTries } from "../runs.ts";
 import { type CostsTold, costsText } from "../show/costs.ts";
 import { runCostsText } from "../show/run-costs.ts";
-import { costsOfRun } from "../work/split.ts";
+import { costsOfRun, isUnpriced } from "../work/split.ts";
 import { setupOfRun } from "../work/story.ts";
 
 const PAGE = 100;
@@ -145,6 +145,7 @@ async function rowsOf(
       output: usage?.output_tokens ?? null,
       wallMs: wall_ms,
       usd: isHidden ? null : charged.cost_usd,
+      isUnpriced: !isHidden && isUnpriced({ decision, charged }),
     });
     const leader = await leaderOf(system, run);
     if (leader !== null) leaders.set(run.run_id, leader);

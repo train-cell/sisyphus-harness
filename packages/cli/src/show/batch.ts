@@ -2,6 +2,7 @@
 import { BRAND } from "@harness/protocol";
 import { oneLine } from "@harness/tools/text";
 import { shortId } from "../runs.ts";
+import { NO_PRICE } from "./costs.ts";
 import { count, duration, fit, type Look, table } from "./look.ts";
 
 /** One task with its last run, or with none when it has not begun. */
@@ -22,7 +23,11 @@ export interface TaskTold {
 
 export const LEFT = "left";
 
-const costText = (usd: number | null): string => (usd === null ? "?" : `$${usd.toFixed(4)}`);
+/** Tokens that nobody has billed are work of a model on this computer, and that has no price. */
+function costText({ cost_usd: usd, tokens }: TaskTold): string {
+  if (usd === null) return "?";
+  return usd === 0 && tokens !== null && tokens > 0 ? NO_PRICE : `$${usd.toFixed(4)}`;
+}
 
 const stateText = ({ state, reason }: TaskTold): string =>
   reason === null ? state.replaceAll("_", " ") : reason.replaceAll("_", " ");
@@ -44,7 +49,7 @@ export function batchTable(tasks: readonly TaskTold[], look: Look): string {
     String(task.number),
     stateText(task),
     task.tokens === null ? "" : task.tokens.toLocaleString("en-US"),
-    task.run_id === null ? "" : costText(task.cost_usd),
+    task.run_id === null ? "" : costText(task),
     task.run_id === null ? "" : shortId({ run_id: task.run_id }),
     oneLine(task.goal, 200),
   ]);

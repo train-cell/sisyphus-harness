@@ -1571,6 +1571,8 @@ credentials and at most 400 letters long ([source](../../packages/runtime/src/re
 `sisyphus costs` adds up the tasks of this month for each kind of task: how many were tried and finished, what was read and written, the
 money, and what one finished task has cost with all its failed tries. It also says how much came from the cache of the provider and what
 each server, each skill and the words of the project add to every request. What nobody knows is called unknown and is never zero.
+Work of a model on this computer has "no price", here, in `stats`, in the table of `run --batch` and on the page: it takes power and time, nobody bills
+that, and it is not free. The sum of the money is of the priced tasks alone, and beside it stands how many have no price.
 
 `sisyphus costs --run RUN` looks at one task, with everybody who worked for it: useful work, planning, retries, checks by a model and
 learning, the context that a server read again from its cache, the time to the first word, and which model was chosen and why. The page of

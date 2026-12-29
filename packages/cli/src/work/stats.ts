@@ -8,7 +8,7 @@ import type { Counted } from "@harness/router";
 import { ASIDE } from "@harness/runtime";
 import { localDayOf } from "../local-day.ts";
 import { everyRun, hasEnded, isNoTask } from "../runs.ts";
-import { chosenIn } from "./split.ts";
+import { chosenIn, isUnpriced } from "./split.ts";
 
 type Receipt = ContractTypes["ResultReceipt"];
 
@@ -45,6 +45,8 @@ export interface StatsRun {
   readonly finished_utc: string | null;
   readonly usage: UsageOf | null;
   readonly usd: number | null;
+  /** A model on this computer did it, so there is no price (`isUnpriced` of `costs`). */
+  readonly isUnpriced?: boolean;
 }
 
 export interface Group {
@@ -57,6 +59,8 @@ export interface Group {
   readonly time_ms: Counted;
   readonly tokens: Counted;
   readonly usd: Counted;
+  /** So many of the runs have no price. */
+  readonly unpriced: number;
 }
 
 export interface Summary extends Omit<Group, "key" | "label"> {
@@ -111,6 +115,7 @@ function groupOf(key: string | null, label: string, runs: readonly StatsRun[]): 
     time_ms: time,
     tokens,
     usd,
+    unpriced: runs.filter((run) => run.isUnpriced === true).length,
   };
 }
 
@@ -143,6 +148,7 @@ export function statsOf(
     time_ms: total.time_ms,
     tokens: total.tokens,
     usd: total.usd,
+    unpriced: total.unpriced,
     projects: byKey(
       runs,
       ({ project_id }) => project_id,
@@ -179,6 +185,7 @@ export async function summaryOf(
   // The newest decision of a run is the model that it has now, and the charge of that route is what the run has cost (as `costs` counts it).
   const modelOf = new Map<string, string>();
   const chargeOf = new Map<string, number | null>();
+  const unpriced = new Set<string>();
   let cursor: string | null = null;
   let read = 0;
   let isOld = false;
@@ -197,6 +204,7 @@ export async function summaryOf(
       if (modelOf.has(id)) continue;
       modelOf.set(id, chosenIn(record).model);
       chargeOf.set(id, record.charged.cost_usd);
+      if (isUnpriced(record)) unpriced.add(id);
     }
     cursor = page.next_cursor ?? null;
     if (cursor === null) break;
@@ -222,6 +230,7 @@ export async function summaryOf(
       finished_utc: receipt?.finished_utc ?? null,
       usage: receipt?.usage ?? null,
       usd: hasEnded(run) ? (chargeOf.get(run.run_id) ?? null) : null,
+      isUnpriced: hasEnded(run) && unpriced.has(run.run_id),
     };
   });
   return statsOf(runs, names);

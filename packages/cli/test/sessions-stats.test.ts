@@ -51,6 +51,7 @@ interface Stats {
   readonly time_ms: Counted;
   readonly tokens: Counted;
   readonly usd: Counted;
+  readonly unpriced: number;
   readonly projects: readonly Group[];
   readonly models: readonly Group[];
   readonly by_day: readonly Group[];
@@ -98,6 +99,7 @@ describe("sessions stats", () => {
     // The played model says nothing of what it has read: the tokens are unknown, and a model on this computer bills nothing.
     expect(after.tokens.unknown - before.tokens.unknown).toBe(2);
     expect(after.usd).toEqual({ sum: 0, unknown: 0 });
+    expect(after.unpriced).toBe(after.runs);
   });
 
   it("adds up the tokens and the money of a model with a price, exactly", async () => {
@@ -204,6 +206,23 @@ describe("the words of sessions stats", () => {
     expect(statsText({ ...told, time_ms: { sum: 0, unknown: 2 } }, look)).toContain(
       "Time    unknown",
     );
+  });
+
+  it("says no price for the work of a model on this computer, and never $0", () => {
+    const local = { ...told, usd: { sum: 0, unknown: 0 } };
+    const without = (unpriced: number) => {
+      const of = <T extends object>(groups: readonly T[]) =>
+        groups.map((one) => ({ ...one, usd: { sum: 0.5, unknown: 0 }, unpriced }));
+      const { by_day, projects, models } = told;
+      return { unpriced, by_day: of(by_day), projects: of(projects), models: of(models) };
+    };
+    const all = statsText({ ...local, ...without(2) }, look);
+    expect(all).toContain("Money   no price, a model on this computer");
+    expect(all).toMatch(/2 runs {2}at least 1,200 tokens, no price/);
+    expect(all).not.toContain("$0");
+    const some = { ...local, usd: { sum: 0.5, unknown: 0 }, ...without(1) };
+    const partly = statsText(some, look);
+    expect(partly).toContain("Money   $0.5000, no price for 1 run on this computer");
   });
 
   it("says that nothing ran in the window, and how to begin", () => {
