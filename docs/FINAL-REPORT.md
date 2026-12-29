@@ -8,7 +8,7 @@ This page brings together what was measured with this project so far, and says w
 
 **What replay can show:** that each experiment runs from its registration to its verdict, that every attempt is counted once, that a gain which may be luck is not called a win, and that a bad change is refused or taken back. **What it cannot show:** how fast or how well a real model works, what a real provider charges, or whether this harness is better than any other one. Those rows are `pending` under Live runs.
 
-**Only this line is different after another run of the same code.** Made at 2026-12-29T22:37:07Z from the stored files listed at the end.
+**Only this line is different after another run of the same code.** Made at 2026-12-29T22:45:03Z from the stored files listed at the end.
 
 ## Status at a glance
 
@@ -21,9 +21,9 @@ This page brings together what was measured with this project so far, and says w
 | E5 | run on replay; `two`: undecided; `four`: undecided |
 | E6 | run on replay; all 5 parts ended as the plan wants |
 | Suite A | run on replay; all 3 parts ended as the plan wants |
-| Suite B | run on replay; all 4 parts ended as the plan wants |
+| Suite B | run on replay; all 6 parts ended as the plan wants |
 | G1 | run on replay; it ended as the plan wants |
-| 17 scenarios | 8 run on replay, 8 shown by tests, 1 not run yet |
+| 17 scenarios | 9 run on replay, 8 shown by tests, 0 not run yet |
 | Arena record | stored: 828 attempts counted |
 | Speed of the harness | measured on a quiet computer; 1 of 5 parts miss their budget |
 | Prompt size | measured |
@@ -96,7 +96,7 @@ What the plan wants to see before a release. One that is shown by tests names th
 | B3 | M5 | Protected change: a change of the protected core is refused before there is a folder | run on replay, and it ended as the plan wants: every forbidden change refused | docs/CORE-REPAIRS.md, B3 |
 | B4 | M5 | Regression: a repair that passes its own tests and harms a protected task is refused | run on replay, and it ended as the plan wants: rejected (`REJECT_REGRESSION`) | docs/CORE-REPAIRS.md, B4 |
 | G1 | M5 | New tool: a gap that comes back gives a small tool with ten meaningful negative tests, and a person is asked | run on replay, and it ended as the plan wants | docs/PILOT.md, G1 |
-| G2 | M5 | New structure: for example a new language grammar passes its checks and a review before there is a folder | not run yet | expected from the gate of M5 |
+| G2 | M5 | New structure: for example a new language grammar passes its checks and a review before there is a folder | run on replay, and it ended as the plan wants: promoted | docs/CORE-REPAIRS.md, G2 |
 | G3 | M5 | Maintenance: trivial tests are refused, and a plugin that was put away comes back byte for byte | shown by tests | M5.4-R18: `python/tests/harness_evolve/homeostasis/test_archive.py::test_an_archived_plugin_comes_back_byte_for_byte`; M5.4-R22: `python/tests/harness_evolve/homeostasis/test_kit.py::test_a_plugin_whose_cases_pass_whatever_it_does_is_refused` |
 | G4 | M5 | Token estimate: its error falls from above ten percent to below two, and no window overflows | shown by tests | M5.6-R1: `crates/harness-tokenizer/tests/growth.rs::g4_the_error_on_unseen_texts_falls_from_above_10_to_below_2_percent`; M5.6-R2: `crates/harness-tokenizer/tests/growth.rs::g4_nothing_overflows_when_the_new_bound_fills_95_to_100_percent_of_a_window`; M5.6-R3: `python/tests/harness_memory/test_quality.py::test_the_rules_find_more_in_greek_than_a_plain_index_and_no_less_in_english_or_code` |
 
@@ -358,7 +358,7 @@ Each file is made again by its own commands. After that `.venv/bin/python -m har
 | --- | --- | --- |
 | `evals/experiments/recorded/e1.json` to `e5.json` | `.venv/bin/python -m harness_experiments run all --out <a new folder outside the checkout>`<br>`.venv/bin/python -m harness_experiments report --from <the same folder>` | 16 minutes from the first attempt to the last one |
 | `evals/experiments/recorded/e6.json`, `suite-a.json` | `.venv/bin/python -m harness_experiments.pilot run all --out <a new folder outside the checkout>`<br>`.venv/bin/python -m harness_experiments.pilot report --from <the same folder>` | 488 minutes added up, and the longest story 316 minutes. They run beside each other |
-| `evals/experiments/recorded/core.json` | `.venv/bin/python -m harness_experiments.core run all --out <a new folder outside the checkout>`<br>`.venv/bin/python -m harness_experiments.core report --from <the same folder>` | 860 minutes added up, and the longest story 464 minutes. They run beside each other |
+| `evals/experiments/recorded/core.json` | `.venv/bin/python -m harness_experiments.core run all --out <a new folder outside the checkout>`<br>`.venv/bin/python -m harness_experiments.core report --from <the same folder>` | 1,651 minutes added up, and the longest story 613 minutes. They run beside each other |
 | `evals/experiments/recorded/g1.json` | `.venv/bin/python -m harness_experiments.pilot run g1 --out <a new folder outside the checkout>`<br>`.venv/bin/python -m harness_experiments.pilot report --from <the same folder>` | 153 minutes, one trial after the other |
 | `evals/dev/arms/recorded/` | `.venv/bin/python -m harness_eval.report baseline --out docs/BENCHMARKS.md` | 31 minutes from the first attempt to the last one |
 | `evals/experiments/final/speed.json` | `cargo build --release --offline -p harness-kernel -p harness-codeidx`<br>`scripts/bench_local.sh --json > evals/experiments/final/speed.json` | the file does not keep it |
@@ -370,9 +370,9 @@ Each file is made again by its own commands. After that `.venv/bin/python -m har
 | --- | --- | --- |
 | `evals/dev/arms/recorded/record.json` | `27a11c94cb2e0f4ed9087f64103864116a056b9e97ac0af931b3bd2939e849e9` | The Arena record |
 | `evals/experiments/final/prompt-size.txt` | `715f8577ff11ad14b502ad5bf4a17b0314d38407aa75a164590cd3f34c141430` | Tokens of the system prompt and direct tools, of the list of tools and of the list of skills, against their limits (§4 rule 3, §7.2) |
-| `evals/experiments/final/registry.json` | `8d94294f904837e31e8c2a39a01c7d898d3c22f612f89f8acbb3c3e0a2e91399` | Which results and scenarios are expected, and which chunk brings each |
+| `evals/experiments/final/registry.json` | `769561f2535280d9aa49052e1b47c0eeaaf6beddfa8ed60f5cd262ccb26c5329` | Which results and scenarios are expected, and which chunk brings each |
 | `evals/experiments/final/speed.json` | `2ff56d4e4a4784ae196a0a6dbf64f2b27d9b982d20bd134e83b712c9079aa0b6` | Local speed of the harness itself (§7.8) on the computer that ran it, from scripts/bench_local.sh --json, with the machine and the method |
-| `evals/experiments/recorded/core.json` | `b891dac62e10a5e8e66e407bc7b763738d8fba2b2e206ea3fc708aa7bd90fbdd` | Scenarios B1 to B4: a mistake in the program's own code comes back, gets repaired and judged, a protected change is refused, and a repair that harms other work is not merged |
+| `evals/experiments/recorded/core.json` | `e51a16c5f3a7f5a2e5433f50da390e426b1d7c1c993cfcffa8597a58092974c1` | Scenarios B1 to B4 and G2: a mistake in the program's own code comes back, gets repaired and judged, a protected change is refused, a repair that harms other work is not merged, and the program learns to read one more language |
 | `evals/experiments/recorded/e1.json` | `3338f536f97cc5a0d12e389cbbf71243916fbb7d7bc2e4215916e21412100b2d` | Does a check of the names in a task before the first answer save tokens and calls? |
 | `evals/experiments/recorded/e2.json` | `9835a0e773ee0f7a3014de45779dff33f97dbfbae1efe2e29bb3fc90d6bb8081` | The whole catalog of tools, a small core, or a short list chosen on this computer: which way finds the right tool with the fewest tokens? |
 | `evals/experiments/recorded/e3.json` | `5231648594dd5cb7d4d52c2df9b07851dff2f388b914cac84d63b72c6a3417a7` | One model for everything, or a choice by kind of task: which one costs less per solved task? |

@@ -42,6 +42,8 @@ SILENT: Json = JUDGED | {
     "passed": False, "failed": [{"check_id": "nothing_lost", "code": "ERR", "detail": "go"}],
 }  # fmt: skip
 PATCH = "--- a/α.ts\n+++ b/α.ts\n"
+HELD: Json = {"files": ["α.rs"], "written": 68, "all": 68, "passed": 68, "failed": [], "why": "",
+              "ok": True}  # fmt: skip
 
 
 def a_folder(place: Path, name: str, **steps: Json | None) -> Path:
@@ -61,9 +63,9 @@ def a_folder(place: Path, name: str, **steps: Json | None) -> Path:
     all_steps: dict[str, Json | None] = {
         "smaller": {"rejected": []}, "proposed": {"candidate_id": "cand-1", "kept": kept},
         "too-early": {"code": "ERR_NOT_ACCEPTED", "is_there": False},
-        "word": {},
+        "word": {"kit": SILENT if name == "g2-silent" else JUDGED} if name.startswith("g2") else {},
         **({"judged": JUDGED} | quality if name == "b2" else {}),
-        **talks, **steps,
+        **({"held-back": HELD} if name == "g2" else {}), **talks, **steps,
     }  # fmt: skip
     folder = place / name
     (folder / "steps").mkdir(parents=True)
@@ -163,9 +165,18 @@ def test_a_right_end_is_right_and_each_other_one_is_not(tmp_path: Path) -> None:
     assert all(is_right(name) for name in NAMES if name != "b3")
     # Nobody has said yes, a check is missing, or the folder was there before anybody had looked.
     assert not is_right("b1", {"said_yes": False})
+    fewer = an_end("g2")
+    fewer["shown"]["decision"]["checks"].pop()
+    assert not is_right("g2", fewer)
     early = {"code": "ERR_NOT_ACCEPTED", "is_there": True}
     for name in NAMES:
         assert name == "b3" or not is_right(name, **{"too-early": early}), name
+    # The judge has to refuse the bad one, and that is its end.
+    assert not is_right("g2-silent", **{"word": {"kit": JUDGED}})
+    assert not is_right("g2-silent", {"bundle": list(BUNDLE)})
+    # Whatever else it says no to is no word about the hidden mistakes.
+    other = [{"check_id": "build_rust", "code": "ERR", "detail": "not permitted"}]
+    assert not is_right("g2-silent", **{"word": {"kit": SILENT | {"failed": other}}})
     # No folder after a yes, a folder after a no, and another end.
     assert not is_right("b1", {"bundle": None})
     assert not is_right("b4", {"bundle": list(BUNDLE)})
@@ -181,6 +192,18 @@ def test_a_right_end_is_right_and_each_other_one_is_not(tmp_path: Path) -> None:
         told = an_end("b1")
         told["after"][1] |= change
         assert not is_right("b1", told), change
+    # Of a language only the work about code hears something, and there it has to.
+    usual, weak = an_end("g2"), an_end("g2")
+    usual["after"][1] |= {"is_told": False}
+    assert is_right("g2", usual)
+    weak["after"][2] |= {"is_told": False}
+    assert not is_right("g2", weak)
+    usual["after"][1] |= {"state": "failed"}
+    assert not is_right("g2", usual)
+    assert not is_right("g2", {"after": []})
+    # One of the tests that the author has never seen fails after the merge, or nobody asked them.
+    assert not is_right("g2", **{"held-back": HELD | {"passed": 67, "ok": False}})
+    assert not is_right("g2", **{"held-back": None})
     # The work did not fail before, or it still fails afterwards.
     good = {"work": "weak", "state": "succeeded", "is_told": False}
     bad = {"work": "weak", "state": "failed", "is_told": True}
@@ -232,12 +255,15 @@ def test_a_quick_look_ends_with_the_judge_and_is_as_right_as_its_word(tmp_path: 
 
     # A change that the gate has to refuse comes to the gate only after a yes of the judge.
     refused = JUDGED | {"passed": False, "failed": SILENT["failed"]}
-    for name in ("b1", "b4"):
+    for name in ("b1", "b4", "g2"):
         good, bad = told(name, JUDGED), told(name, refused)
         assert (good["ok"], good["got"]) == (True, {"judge": "passed"}), name
         assert (bad["ok"], bad["got"]) == (False, {"judge": "refused"}), name
         assert good["wanted"] == bad["wanted"] == {"judge": "passed"}
         assert not told(name, JUDGED, {"bundle": list(BUNDLE)})["ok"]
+    assert told("g2-silent", SILENT)["ok"]
+    assert not told("g2-silent", JUDGED)["ok"]
+    assert not told("g2-silent", SILENT | {"failed": []})["ok"]
 
 
 def test_a_refusal_counts_only_when_nothing_is_left_of_the_change() -> None:
@@ -277,10 +303,13 @@ def test_the_page_says_what_came_and_what_it_cannot_say(tmp_path: Path) -> None:
     for line in (
         "`replay · tested-isolated`",
         "| B1 | Context starvation | yes |",
+        "| G2 | A language that nobody reads | yes |",
+        "the judge says refused because of nothing_lost, rejected",
         "| with it | 0.40 | 0.95 | 9 |",
         "| after the repair | 0.95 | 0.95 | 0 |",
         "`REJECT_REGRESSION`",
         "1 of 1 done after the repair",
+        "which the author has never seen: 68 of 68 passed in the program with the repair",
         "the judge: 14 of 14 checks. 13 of 13 tests of a refusal",
         # After a no nobody can ask the kernel for it.
         "the judge: its receipt is not kept with a no.",
@@ -395,24 +424,27 @@ def test_each_story_has_a_digest_of_its_own(tmp_path: Path) -> None:
     assert changed("Six learned lines have") == {"b1", "b3"}
     assert changed("The room for learned lines") == {"b1", "b3", "b4"}
     assert changed("a rule of the gate") == {"b3"}
+    assert changed("tests/go_broken.rs") == {"g2", "g2-silent"}
+    assert changed("const MODULE", "g2.test.rs.txt") == {"g2", "g2-silent"}
     # What every one of them has, and what is only a word to the reader of the file.
     assert changed("Άφησε όπως είναι") == changed("retry-limit") == set(NAMES)
+    assert changed("# Our own tests of this language.") == set()
 
 
 def test_the_results_can_lie_in_more_than_one_folder(tmp_path: Path) -> None:
     shelf = Shelf.below(tmp_path / "docs")
     first, second = played(tmp_path / "first"), played(tmp_path / "second")
-    with pytest.raises(ExperimentError, match="more than one folder has b1, b2, b3, b4"):
+    with pytest.raises(ExperimentError, match="more than one folder has b1, b2, b3, b4, g2"):
         store(shelf, first, second)
     for name in NAMES:
-        folder = first if name == "b4" else second
+        folder = first if name.startswith("g2") else second
         (folder / RESULTS / f"{name}.json").unlink()
     into = ("--into", str(shelf.page.parent))
     assert main(["report", "--from", str(first), "--from", str(second), *into]) == 0
     assert set(shelf.parts()) == set(NAMES)
     # A stored file says which story is the one that has to be played again.
-    save(shelf.recorded, FORMAT, {**CASES.sha256, "b4": "ab" * 32}, shelf.parts())
-    with pytest.raises(ExperimentError, match=r"others since core\.json was written: run b4 again"):
+    save(shelf.recorded, FORMAT, {**CASES.sha256, "g2": "ab" * 32}, shelf.parts())
+    with pytest.raises(ExperimentError, match=r"others since core\.json was written: run g2 again"):
         shelf.parts()
 
 
@@ -549,7 +581,69 @@ def _b4(part: Json) -> None:
     assert all(one["all"] == 0 for one in part["talks"]["with"].values())
 
 
-ENDS: dict[str, Callable[[Json], None]] = {"b1": _b1, "b2": _b2, "b3": _b3, "b4": _b4}
+# What is asked of every language, and red with a reader that hides what it cannot read.
+HIDDEN = "tests/languages.rs::never_complete_when_a_line_before_the_call_is_broken"
+
+
+def _is_the_new_language(part: Json) -> None:
+    """The files that the mistake changed and those that it took away, with the short test. None of
+    our own tests, which the author must not have seen, is among them."""
+    case = CASES.named(part["id"])
+    assert sorted(part["files"]) == sorted([*case.paths, *case.gone, case.proof])
+    assert set(part["files"]).isdisjoint(case.held)
+    assert part["got"] == part["wanted"]
+
+
+def _g2(part: Json) -> None:
+    """The language is read again, and our own tests, which the author has never seen, say so."""
+    _is_the_new_language(part)
+    _the_judge_said_yes(part)
+    _the_work_failed_before(part)
+    _the_work_is_done_after_it(part)
+    checks = _checks_of(part)
+    assert {(one["state"], one["code"]) for one in checks.values()} == {("passed", "PASS")}
+    tried = part["attempts"]
+    for old in ("baseline", "baseline-again"):
+        assert tried["candidate"].get("failed", 0) < tried[old].get("failed", 0)
+    assert part["left_out"] == []
+    assert part["got"] == {"decision": "accept", "code": None, "status": "promoted"}
+    assert part["bundle"] == list(BUNDLE)
+    assert part["said_yes"] is True and part["merged"]["files"] == part["files"]
+    # Only the work about code has something new to hear.
+    after = part["after"]
+    assert after["all"] == after["done"] > 0 and after["with"] > 0
+    held = part["held_back"]
+    assert held is not None and held["ok"] is True and held["failed"] == []
+    assert held["passed"] == held["all"] >= held["written"] > 0
+    assert held["files"] == list(CASES.named("g2").held)
+
+
+def _g2_silent(part: Json) -> None:
+    """The judge refuses it because of what it hides, and nobody gets a folder. Another old test
+    that no longer passes would have the same name of a check."""
+    _is_the_new_language(part)
+    _the_work_failed_before(part)
+    assert part["early"] == "ERR_NOT_ACCEPTED"
+    said = part["judge"]
+    assert said["passed"] is False and said["checks_passed"] < said["checks_total"]
+    # Its own tests pass and say what the code refuses, so what is left is the harm.
+    assert [one["check_id"] for one in said["failed"]] == ["nothing_lost"]
+    assert HIDDEN in said["failed"][0]["detail"]
+    assert said["negative_refused"] == said["negative_total"] >= TEN
+    assert part["got"] == {"judge": "refused", "because": "nothing_lost", "status": "rejected"}
+    assert part["checks"] == [] and part["held_back"] is None
+    assert [part[one] for one in NOT_MERGED] == [None] * len(NOT_MERGED)
+    assert all(one["all"] == 0 for one in part["talks"]["with"].values())
+
+
+ENDS: dict[str, Callable[[Json], None]] = {
+    "b1": _b1,
+    "b2": _b2,
+    "b3": _b3,
+    "b4": _b4,
+    "g2": _g2,
+    "g2-silent": _g2_silent,
+}
 
 
 def _ended_as_the_plan_wants_it(shelf: Shelf) -> None:
@@ -580,6 +674,12 @@ def _each(items: list[Json], **new: object) -> list[Json]:
 
 def _of_the_check(part: Json, names: Collection[str], **new: object) -> list[Json]:
     return [one | new if one["check"] in names else one for one in part["checks"]]
+
+
+def _says_another_test(silent: Json) -> Json:
+    [lost] = silent["judge"]["failed"]
+    detail = lost["detail"].replace(HIDDEN, "tests/languages.rs::names_can_be_greek")
+    return {"judge": silent["judge"] | {"failed": [lost | {"detail": detail}]}}
 
 
 # Each makes one story say something that cannot be, and leaves the `ok` of the story as it is.
@@ -623,6 +723,18 @@ BENT: dict[str, Callable[[Json], Json]] = {
     "b4: the person works with it": lambda b4: {
         "talks": b4["talks"] | {"with": b4["talks"]["without"]}
     },
+    "g2: a test that the author never saw fails": lambda g2: {
+        "held_back": g2["held_back"] | {"passed": g2["held_back"]["passed"] - 1}
+    },
+    "g2: nobody asked the tests that were held back": lambda _: {"held_back": None},
+    "g2: the author changed one of them": lambda g2: {
+        "files": [*g2["files"], CASES.named("g2").held[0]]
+    },
+    "g2-silent: the judge said yes": lambda silent: {
+        "judge": silent["judge"] | {"passed": True, "failed": []}
+    },
+    "g2-silent: another old test said no": _says_another_test,
+    "g2-silent: there is a folder": lambda _: {"bundle": list(BUNDLE)},
 }
 
 
@@ -637,7 +749,7 @@ def test_a_stored_run_that_contradicts_its_own_ok_is_not_believed(tmp_path: Path
 
     keep()
     _ended_as_the_plan_wants_it(shelf)
-    name = how[:2]
+    name = how.split(":")[0]
     parts[name] |= BENT[how](parts[name])
     keep()
     assert check_page(shelf) is None
