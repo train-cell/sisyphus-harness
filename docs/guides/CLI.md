@@ -177,6 +177,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `memory forget NOTE` | takes a note away with its file, after one question |
 | `evolve show CHANGE` | what a change does line by line, why, how it was tested, and how it goes |
 | `evolve prove CHANGE` | begins the trial of a change now, or goes on with it, and does not wait for the night |
+| `evolve switches [MODEL]` | finds out which switches help a model, by trying them on tasks, and proposes the best set (`--only a,b`, `--tokens N`, `--minutes N`, `--max-cost USD`, `--tasks FOLDER`, `--look`) |
 | `evolve approve CHANGE` | your yes to a change that waits for you |
 | `evolve reject CHANGE` | your no, also to a change that nobody has tried yet or whose trial is at work |
 | `evolve keep` | keeps the present state as the last good one |
@@ -1999,6 +2000,7 @@ Each change has an ID, here `0a1b`:
 ```bash
 sisyphus evolve show 0a1b          # the lines that would change, why, and how it was tested
 sisyphus evolve prove 0a1b         # try it now. Else the night does. Ctrl-C stops it, and nothing is lost
+sisyphus evolve switches --look    # which switches help the model that you work with? Nothing is proposed
 sisyphus evolve approve 0a1b       # yes to exactly these lines. Or: evolve reject 0a1b
 sisyphus undo 0a1b                 # back to the version before
 ```

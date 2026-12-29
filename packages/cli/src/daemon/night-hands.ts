@@ -32,6 +32,7 @@ import {
   type ProviderSettings,
   readModels,
 } from "../models/settings.ts";
+import { MEASURED_FLAGS } from "../parts/switches.ts";
 import { ROOT } from "../trials/python.ts";
 import {
   EVERY_MODEL,
@@ -140,23 +141,70 @@ export async function handsOf({ appHome, system, signal }: HandsAsked): Promise<
   const hands: Hand[] = [];
   for (const one of usable) {
     const judge = judges.find(({ name }) => name !== one.name) ?? (judges[0] as Usable);
-    const words = wordsOf(one, settingsOf(appHome, one, rows, dollars));
-    const found = await checked(words, signal);
-    if ("why" in found) {
-      // The key of the person lies in the kernel of the person. Only a kernel that keeps its keys in the keychain gives it to an attempt too.
-      const code = one.provider.secret === null ? "no_arm" : "no_key_there";
-      without.push({ code, model: one.name, why: found.why.slice(0, LONGEST_WHY) });
-      continue;
-    }
-    hands.push({
-      model: one.name,
-      arm: armOf(one, found.program, words),
-      server: serverOf(one),
-      critic: criticOf(judge, dollars),
-      prices: one.isFree ? null : pricesOf(appHome, one),
-    });
+    const made = await armed(appHome, one, { rows, dollars, name: one.name, signal });
+    if ("code" in made) without.push(made);
+    else
+      hands.push({
+        ...{ model: one.name, arm: made.arm, prices: made.prices },
+        ...{ server: serverOf(one), critic: criticOf(judge, dollars) },
+      });
   }
   return { hands, without };
+}
+
+type Missing = Hands["without"][number];
+
+/** This harness with a model of the person, and which prices count for it. */
+export interface Armed {
+  readonly arm: Hand["arm"];
+  readonly prices: string | null;
+  /** Nobody is paid for it, and it works on this computer. */
+  readonly isFree: boolean;
+}
+
+/**
+ * One model of the person as the arm of a search for its switches (`evolve switches`). Nobody judges there, so no model has to be measured. A search
+ * tries the switches that a measurement may decide, so here they stand in no file: the part says how each attempt has them. `dollars`: what the
+ * person allows for this search.
+ */
+export async function armFor(
+  { appHome, system, signal }: HandsAsked,
+  name: string,
+  dollars: number,
+): Promise<Armed | Missing> {
+  const file = await readModels(appHome);
+  const one = await lookAt(file, name, dollars, { system, signal });
+  if (typeof one === "string") return { code: one, model: name };
+  const rows = (await storedFlags(system)).filter(({ flag_id }) => !MEASURED_FLAGS.has(flag_id));
+  // The lab writes what it finds for the exact name of the model, as the switches of the person have it.
+  return armed(appHome, one, { rows, dollars, name: one.settings.id, signal });
+}
+
+async function armed(
+  appHome: string,
+  one: Usable,
+  {
+    rows,
+    dollars,
+    name,
+    signal,
+  }: {
+    readonly rows: readonly FeatureFlag[];
+    readonly dollars: number;
+    readonly name: string;
+    readonly signal: AbortSignal;
+  },
+): Promise<Armed | Missing> {
+  const words = wordsOf(one, settingsOf(appHome, one, rows, dollars));
+  const found = await checked(words, signal);
+  if ("why" in found) {
+    // The key of the person lies in the kernel of the person. Only a kernel that keeps its keys in the keychain gives it to an attempt too.
+    const code = one.provider.secret === null ? "no_arm" : "no_key_there";
+    return { code, model: one.name, why: found.why.slice(0, LONGEST_WHY) };
+  }
+  const { isFree } = one;
+  const arm = { ...armOf(one, found.program, words), model_id: name };
+  return { arm, isFree, prices: isFree ? null : pricesOf(appHome, one, name) };
 }
 
 /** The model that the person works with comes first. */
@@ -279,7 +327,7 @@ function criticOf({ name, isFree }: Usable, dollars: number): Hand["critic"] {
   return { command: [...command, ...allowed], model: name, most_usd };
 }
 
-function pricesOf(appHome: string, { name, settings: { price } }: Usable): string {
+function pricesOf(appHome: string, { settings: { price } }: Usable, name: string): string {
   if (price === null) throw new TypeError(`nobody has said what ${name} costs`);
   const table = {
     ...{ source: "config/models.json", as_of: price.as_of },

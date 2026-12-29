@@ -20,6 +20,7 @@ import { languageOf } from "./language.ts";
 import { evolveProve } from "./prove.ts";
 import { goodText, restoredText } from "./restore.ts";
 import { statusOf, statusText, switchAll } from "./status.ts";
+import { evolveSwitches } from "./switches.ts";
 import { copyOf, takeBack, undoOf, undoText } from "./undo.ts";
 import { type Words, wordsIn } from "./words.ts";
 
@@ -357,6 +358,7 @@ export const EVOLVING: readonly Command[] = [
   evolveRelease,
   evolveCosts,
   evolveGoOn,
+  evolveSwitches,
 ];
 
 /** For `history`: the newest ones. */
