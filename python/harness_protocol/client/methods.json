@@ -3976,6 +3976,12 @@
                       "name": {
                         "t": "str"
                       },
+                      "is_own": {
+                        "t": "optional",
+                        "of": {
+                          "t": "bool"
+                        }
+                      },
                       "values": {
                         "t": "optional",
                         "of": {
@@ -7856,6 +7862,12 @@
                     },
                     "name": {
                       "t": "str"
+                    },
+                    "is_own": {
+                      "t": "optional",
+                      "of": {
+                        "t": "bool"
+                      }
                     },
                     "values": {
                       "t": "optional",
@@ -15364,6 +15376,12 @@
                       "name": {
                         "t": "str"
                       },
+                      "is_own": {
+                        "t": "optional",
+                        "of": {
+                          "t": "bool"
+                        }
+                      },
                       "values": {
                         "t": "optional",
                         "of": {
@@ -15672,6 +15690,12 @@
                       "name": {
                         "t": "str"
                       },
+                      "is_own": {
+                        "t": "optional",
+                        "of": {
+                          "t": "bool"
+                        }
+                      },
                       "values": {
                         "t": "optional",
                         "of": {
@@ -15838,6 +15862,12 @@
                     },
                     "name": {
                       "t": "str"
+                    },
+                    "is_own": {
+                      "t": "optional",
+                      "of": {
+                        "t": "bool"
+                      }
                     },
                     "values": {
                       "t": "optional",
@@ -16508,6 +16538,12 @@
                       "name": {
                         "t": "str"
                       },
+                      "is_own": {
+                        "t": "optional",
+                        "of": {
+                          "t": "bool"
+                        }
+                      },
                       "values": {
                         "t": "optional",
                         "of": {
@@ -16893,6 +16929,12 @@
                       },
                       "name": {
                         "t": "str"
+                      },
+                      "is_own": {
+                        "t": "optional",
+                        "of": {
+                          "t": "bool"
+                        }
                       },
                       "values": {
                         "t": "optional",

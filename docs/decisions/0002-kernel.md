@@ -878,8 +878,11 @@ them. A script that nobody can see through fails there with "Operation not permi
 
 **A rule about one value of a call.** A request of the kind `mcp` can have a `tool`: the `server`, the `name` of its tool and the `values` of the call. The
 rules of the owner of the kind `[[tool]]` are then asked too, after everything that holds for the server itself. A refusal and a question count for every
-server of this name. An allowance counts only when `config/mcp.json` of the owner has a server of this name, switched on, with exactly the command and the
-words, or the host and the port, of the request: the kernel reads the file itself, and a request cannot say whose server it is. It never takes away a
+server of this name. An allowance counts only when both sides say that the server is the owner's. The run says with `is_own` that it took the server from
+their file, and without that word it did not. And `config/mcp.json` of the owner has a server of this name, switched on, with exactly the command and the
+words, or the host and the port, of the request: the kernel reads the file itself. Neither is enough alone. The file cannot show that a project has a server
+of the same name and command with another environment, or another place at the same host (D301), and the word of a run opens nothing that does not stand in
+the file. An allowance never takes away a
 refusal, a question of the owner about the server, or one of a ring, and in the mode `ask` everything is asked as before. A text allows only when it stands
 word for word at the top of the values and no other member there has this name in any spelling or depth. A refusal and a question are read the other way
 round: whatever looks like the value, stands deeper, has another type or was too long to be sent (`values` is absent) is a question.

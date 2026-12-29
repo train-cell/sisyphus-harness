@@ -1240,7 +1240,12 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "ServerCall",
-        fields: &[("server", "string"), ("name", "string"), ("values", "?any")],
+        fields: &[
+            ("server", "string"),
+            ("name", "string"),
+            ("is_own", "?boolean"),
+            ("values", "?any"),
+        ],
     },
     Shape {
         name: "AnchoredLine",

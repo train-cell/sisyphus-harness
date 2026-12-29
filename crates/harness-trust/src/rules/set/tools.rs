@@ -19,6 +19,10 @@ pub struct ServerCall {
     pub server: String,
     /// The name of the tool, as the server says it.
     pub name: String,
+    /// Whether the run took the server from the file of the owner. One of a project can have the same name and the same command, and another
+    /// environment or another place at the same host, which nobody sees in a request. It alone allows nothing: the kernel looks into the file too.
+    #[serde(default)]
+    pub is_own: bool,
     /// Nothing when they are too long to be looked at.
     #[serde(default)]
     pub values: Option<Map<String, Value>>,
