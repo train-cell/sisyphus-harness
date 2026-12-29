@@ -44,11 +44,8 @@ export type AsShown = (text: string) => Promise<string>;
 
 const starsIn = (text: string): number => text.split(STARS).length - 1;
 
-/**
- * Whether `next`, in the place of `now`, would lose a key whose place its writer has seen as stars: a line with stars is new, and fewer keys
- * are there than before. So a line that was taken out is no loss, and neither are stars that a person has in the file.
- */
-export async function losesKeys(now: string, next: string, asShown: AsShown): Promise<boolean> {
+/** The lines with stars that `next` has more often than `now`. */
+function newStars(now: string, next: string): readonly string[] {
   const known = new Map<string, number>();
   for (const line of now.split("\n"))
     if (line.includes(STARS)) known.set(line, (known.get(line) ?? 0) + 1);
@@ -57,7 +54,21 @@ export async function losesKeys(now: string, next: string, asShown: AsShown): Pr
     known.set(line, left);
     return left < 0;
   };
-  if (!next.split("\n").some((line) => line.includes(STARS) && isNew(line))) return false;
+  return next.split("\n").filter((line) => line.includes(STARS) && isNew(line));
+}
+
+/** Three stars where a value stands: no comment, no line of Markdown and no word in bold letters. */
+const AS_VALUE = /(?<=[\s=:"'`])\*{3}(?![\p{L}\p{N}*/])/u;
+/** Whether new stars can be all that their writer was shown of a key. Nobody can say it for certain without the text from which they came. */
+export const mayStandForKey = (now: string, next: string): boolean =>
+  newStars(now, next).some((line) => line.trim() !== STARS && AS_VALUE.test(line));
+
+/**
+ * Whether `next`, in the place of `now`, would lose a key whose place its writer has seen as stars: a line with stars is new, and fewer keys
+ * are there than before. So a line that was taken out is no loss, and neither are stars that a person has in the file.
+ */
+export async function losesKeys(now: string, next: string, asShown: AsShown): Promise<boolean> {
+  if (newStars(now, next).length === 0) return false;
   const keysIn = async (text: string) => starsIn(await asShown(text)) - starsIn(text);
   const before = await keysIn(now);
   return before > 0 && (await keysIn(next)) < before;

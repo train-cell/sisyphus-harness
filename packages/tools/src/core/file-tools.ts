@@ -37,7 +37,7 @@ import { toldOf } from "../files/told.ts";
 import { type KernelAccess, wholeBlob } from "../kernel/access.ts";
 import { withoutRights } from "../run/pipeline.ts";
 import { KEY_REMOVED, withoutKeys } from "../run/private-key.ts";
-import { type AsShown, losesKeys, removedIn } from "../run/redact.ts";
+import { type AsShown, losesKeys, mayStandForKey, removedIn } from "../run/redact.ts";
 import { firstBytes, STARS } from "../text.ts";
 import type {
   Action,
@@ -376,7 +376,8 @@ export function editTool(
       if (reads.whole(file.sha256)) reads.add(version.after, count, 1, count);
       else if (reads.partly(file.sha256)) reads.add(version.after, count, 1, 0);
       const gone = goneNote(file.text, text);
-      const notes = [...remarks, ...(gone === null ? [] : [gone])];
+      const lost = gone === null ? [] : [gone];
+      const notes = [...remarks, ...lost, ...starsNotes(file.text, text)];
       const answer = [
         `${place.relative} is changed. Around the change it is now:`,
         `digest ${shortDigest(version.after)}`,
@@ -424,8 +425,12 @@ export function writeTool(
       const count = linesOf(text).length;
       // The text that the model wrote is the whole of this version, so a next write over it needs no read.
       reads.add(version.after, count, 1, count);
-      const answer = `${place.relative} is written: ${count} lines, digest ${shortDigest(version.after)}`;
-      return written("write", [version], answer, watch);
+      const notes = starsNotes(file?.text ?? "", text);
+      const answer = [
+        `${place.relative} is written: ${count} lines, digest ${shortDigest(version.after)}`,
+        ...notes.map((remark) => `[${remark}]`),
+      ];
+      return written("write", [version], answer.join("\n"), watch, notes);
     },
     probe: look,
   };
@@ -659,6 +664,14 @@ export function request(
 ): ActionRequest {
   return { permission, tool_class: toolClass, paths: [place.absolute] };
 }
+
+/** For a file that got stars and lost no key itself: the key can have stood in another one, which goes away after this. It holds nobody up. */
+const starsNotes = (now: string, next: string): readonly string[] =>
+  mayStandForKey(now, next)
+    ? [
+        `if "${STARS}" stands here in place of a stored key, the real one is not in this file: move or copy such a file with a command`,
+      ]
+    : [];
 
 /** Whoever read the file got other words for a credential in it, or stars. Written back, they would take its place. */
 async function keepsCredentials(file: TextFile, text: string, asShown: AsShown): Promise<void> {

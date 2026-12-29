@@ -66,6 +66,20 @@ describe("a key that a reader was not shown", () => {
     expect(read(root, NAME)).toBe(FILE);
   });
 
+  it("is told as gone when the stars come into another file, and stars of a comment or of Markdown are none", async () => {
+    const { call, root } = await withKey();
+    const REMARK = 'if "***" stands here in place of a stored key, the real one is not in this file';
+    const moved = await call("write", { path: "moved.txt", text: "DB=***\nPORT=1\n" });
+    expect([moved.ok, read(root, "moved.txt")]).toEqual([true, "DB=***\nPORT=1\n"]);
+    expect(moved.text).toContain(REMARK);
+    const own = "/*** settings ***/\n***\n  ***\nso ***very*** big\n";
+    const plain = await call("write", { path: "own.md", text: own });
+    expect([plain.ok, plain.text.includes(REMARK)], plain.text).toEqual([true, false]);
+    const edits = [{ from: 2, text: 'key: "***"' }];
+    const edited = await call("edit", { path: "own.md", digest: digest(own), edits });
+    expect([edited.ok, edited.text.includes(REMARK)], edited.text).toEqual([true, true]);
+  });
+
   it("holds no other edit up, also in a file that has stars of its own", async () => {
     const own = `/*** settings ***/\nDB=***\n${FILE}`;
     const { call, root } = await withKey(own);
