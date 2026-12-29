@@ -76,7 +76,7 @@ export async function chooseProject(
 
 /** The person can know a project that is not in the list, so they hear where it was looked for. */
 const lookedAt = (isWhole: boolean): string =>
-  `It looked ${DEEPEST} folders deep, and not in hidden folders, Desktop, Documents, Downloads or Library${isWhole ? "" : `, and stopped after ${count(MOST_FOLDERS, "folder")}, so more can be there`}. Any other project is named with --project`;
+  `It looked ${DEEPEST} folders deep, and not in hidden folders, inside another project, or in folders such as Desktop, Documents, Downloads, Library, Pictures and Applications${isWhole ? "" : `, and stopped after ${count(MOST_FOLDERS, "folder")}, so more can be there`}. Any other project is named with --project`;
 
 export interface WhichWords {
   readonly lead: string;

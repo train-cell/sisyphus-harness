@@ -132,7 +132,7 @@ describe("another model for a conversation that goes on", () => {
 describe("rules that have changed since the last task of a conversation", () => {
   it("count from now on, and the person hears which file it was", async () => {
     await scene(used("Ένα."), used("Δύο."), used("Τρία."), used("Τέσσερα."));
-    expect(await said("Πρώτο")).not.toContain("has changed");
+    expect(await said("Πρώτο")).not.toContain("have changed");
     expect(await said("--continue", "Δεύτερο")).not.toContain(ANEW);
     write(shop.inProject("AGENTS.md"), "Γράφε μόνο με μικρά γράμματα.\n");
     const changed = await said("--continue", "Τρίτο");
