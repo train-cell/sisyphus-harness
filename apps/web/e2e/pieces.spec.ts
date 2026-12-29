@@ -1,14 +1,17 @@
 /** More parts of the page that need no browser: comments, the two columns of a diff, colors, numbers and the register of interface plugins. */
-import type { DiffLine, Run } from "@harness/bff/wire";
+import type { DiffLine, PhoneRunView, Run } from "@harness/bff/wire";
 import { expect, test } from "@playwright/test";
 import { organsIn, pagesWith } from "../src/app/organ-pages.ts";
 import { type PageEntry, pageAt } from "../src/app/page-entry.ts";
+import { proofIn } from "../src/mobile/proof.tsx";
+import { en as phoneEnglish, el as phoneGreek } from "../src/mobile/words.ts";
 import { languageOf, piecesOf } from "../src/preview/colors.ts";
 import { type Comment, instructionOf } from "../src/preview/comments.ts";
 import { isPicture, previewKindOf } from "../src/preview/kinds.ts";
 import { el, en } from "../src/preview/texts.ts";
 import { pairsOf } from "../src/run/diff-rows.ts";
-import { endOf, proofOf } from "../src/run/proof.ts";
+import { endOf, endOfState, proofOf } from "../src/run/proof.ts";
+import { nowOf } from "../src/run/states.ts";
 import { el as greek } from "../src/words/el.ts";
 import { en as english } from "../src/words/en.ts";
 
@@ -113,6 +116,26 @@ test.describe("the end of a run", () => {
     });
     expect(text(ended("succeeded", { tests: "skipped" }))).toBe("Done, but the check did not pass");
     expect(text(ended("failed", { a: "failed" }))).toBe("Failed");
+  });
+
+  test("does not call a run done whose question nobody has answered and that changed nothing", () => {
+    const run = { ...ended("succeeded", { tests: "skipped" }), state_reason: "answer_missing" };
+    const undone = { sign: "ask", tone: "warn" };
+    expect(endOf(run, english)).toEqual({
+      ...{ text: "Not done: a question had no answer", ...undone },
+    });
+    expect(endOf(run, greek).text).toBe("Δεν έγινε: μια ερώτηση έμεινε χωρίς απάντηση");
+    // A line of a list knows only the state and its reason.
+    expect(nowOf({ ...run, is_lost: false })).toBe("undone");
+    expect(nowOf({ state: "failed", state_reason: "answer_missing", is_lost: false })).toBe(
+      "failed",
+    );
+    expect(endOfState("undone", english)).toMatchObject(undone);
+    // The page of the phone has words of its own.
+    for (const words of [phoneEnglish, phoneGreek])
+      expect(proofIn({ run } as unknown as PhoneRunView, words)).toEqual({
+        ...{ text: words.runStates.undone, sign: "warn" },
+      });
   });
 });
 

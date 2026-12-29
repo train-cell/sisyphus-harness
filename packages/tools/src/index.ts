@@ -118,6 +118,7 @@ export { byForm, type Redact } from "./run/redact.ts";
 export { RunTools, type RunToolsOptions } from "./run/run-tools.ts";
 export {
   ALL_OFF,
+  ASKS_PROFILE,
   OWN_TOOL_FLAGS,
   type OwnTool,
   TOOL_FLAGS,

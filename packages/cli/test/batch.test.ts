@@ -355,6 +355,15 @@ describe("a batch that stops", () => {
     expect(server.player.requests.length).toBeGreaterThan(asked);
   });
 
+  it("calls no task done that left its work for want of an answer", async () => {
+    await shop.scene([bash("touch x"), ...answers("Έτοιμο!")]);
+    file({ goal: "Φτιάξε το x", mode: "ask" });
+    const done = await batch();
+    expect(done.exit, done.err).toBe(3);
+    expect(done.screen).toContain("✗ [1/1] answer missing");
+    expect(done.screen).toContain("1 task: 0 succeeded, 1 did not");
+  });
+
   it("because the provider takes nothing more asks it for no other task, and tries this one again", async () => {
     const limited = { chunks: [], finish: { error: { status: 429, retry_after_ms: 600_000 } } };
     const server = await shop.scene([limited, ...answers("ένα", "δύο")]);

@@ -14,7 +14,7 @@ import { codeOf } from "../cause.ts";
 import type { Invocation } from "../command.ts";
 import { run } from "../commands/run.ts";
 import { NotAvailable } from "../errors.ts";
-import { EXIT, type ExitCode } from "../exit.ts";
+import { EXIT, type ExitCode, exitOfRun } from "../exit.ts";
 import { eventsOf, hasEnded, isNoTask } from "../runs.ts";
 import { receiptText } from "../show/receipt.ts";
 import { outOfLists } from "../show/standing.ts";
@@ -113,8 +113,8 @@ export class Conversations {
       for await (const event of eventsOf(system, run_id)) show(event);
       if (receipt === undefined) editor.closeCalls();
       else {
-        const isGood = receipt.terminal_state === "succeeded";
-        this.#ends(editor, run_id, receiptText(receipt, look), isGood ? 0 : 1);
+        const { terminal_state: state, state_reason } = receipt;
+        this.#ends(editor, run_id, receiptText(receipt, look), exitOfRun({ state, state_reason }));
       }
       // A conversation of years is read as fast as the editor takes it, and never lies here whole.
       await editor.taken(signal);

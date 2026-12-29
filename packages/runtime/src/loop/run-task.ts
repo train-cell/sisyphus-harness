@@ -56,7 +56,7 @@ import type {
   ToolHost,
   ToolSpec,
 } from "./ports.ts";
-import { receiptOf } from "./receipt.ts";
+import { receiptOf, type Undone } from "./receipt.ts";
 import { RefusedAnswers, RefusedCalls } from "./refused.ts";
 import { Repeats } from "./repeats.ts";
 import { answerLeftCalls, countAgain, type Recorded, readRecorded, spentSoFar } from "./resume.ts";
@@ -106,6 +106,7 @@ export interface RunDeps {
   readonly line?: Line;
   /** What runs below this one have used, for example a review. It is asked once, before the receipt, which counts it too. */
   readonly usageBelow?: () => Promise<readonly Usage[]>;
+  readonly undone?: Undone;
   /** Reads along while the model answers. */
   readonly watch?: StreamWatch;
   /** Cancels the run. Abort it with `Cancelled` to say why. */
@@ -1004,6 +1005,7 @@ class TaskRun {
         usage: below.length === 0 ? own : totalUse([own, ...below]),
         heard: this.#heard,
         canRewind: await store.canRewind(),
+        undone: stop === null ? ((await this.#deps.undone?.(this.#results)) ?? null) : null,
         startedUtc,
         nowMs: this.#clock.now(),
       }),
