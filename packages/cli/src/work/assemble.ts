@@ -930,7 +930,9 @@ async function startServers(
     staysHome === true && settings.kind === "http" && !isLoopback(new URL(settings.url));
   for (const { settings } of found.filter(isAway))
     note(`the server ${settings.name} is not there, ${AT_HOME}`);
-  const servers = found.filter((one) => !isAway(one)).map(({ settings }) => settings);
+  const servers = found
+    .filter((one) => !isAway(one))
+    .map((one) => ({ ...one.settings, isOwn: own.servers.includes(one) }));
   // A program outside the sandbox starts only when a person sits here and says yes.
   const hasPerson = mayAllow(asking.sitting);
   const off = ofTask?.off ?? [];

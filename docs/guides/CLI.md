@@ -422,7 +422,8 @@ no patterns, and a number is no text. What the rule does depends on what it says
   call: then you are asked as before. It holds only for a server in your own `config/mcp.json`, and never for one of a project with the same name. In the
   modes `accept-edits` and `worktree` the call then goes without a question; in the mode `ask` you are asked all the same.
 - `deny` and `ask` hold for every server of this name. When the text is only like the one you wrote, stands deeper, is no text, or the call is
-  longer than 64 KiB ([`tools.ts`](../../packages/mcp/src/tools.ts)), you are asked. A call without the member does not meet the rule.
+  longer than 64 KiB ([`tools.ts`](../../packages/mcp/src/tools.ts)) or nested deeper than 32 levels, you are asked. A call without the member does not meet the
+  rule.
 
 A text that itself holds JSON or an address is not taken apart, and a server can understand another member as the same thing. So an `allow` for what you know
 is safer than a `deny` for what you fear. `rules check draft.toml --call 'github/create_issue {"repo": "me/mine"}'` shows what such a call would meet.

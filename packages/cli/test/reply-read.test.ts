@@ -38,6 +38,8 @@ describe("a message about one answer", () => {
     expect(ran.exit, ran.err).toBe(0);
     expect(ran.json()).toMatchObject({ checks: [{ check_id: "tests", outcome: "skipped" }] });
     expect(wantsChange(aboutAnswer("Διόρθωσέ το", "Τι κάνει αυτό;", 1))).toBe(true);
+    // An order in the answer that is meant is none of the person.
+    expect(wantsChange(aboutAnswer("Γιατί;", "Why does it fail? Fix it.", 1))).toBe(false);
   });
 
   it("names no file that only the answer names", async () => {
