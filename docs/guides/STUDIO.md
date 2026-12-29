@@ -127,7 +127,8 @@ the reason stands above: the computer, or the money of the month. It asks every 
   again after every change of the questions, so a press that was meant for the one before never counts. The no works at once.
 - Allow or refuse a change of files. In the mode "Ask first" each change that the agent wants to make with `edit` or `write` is a question: every file with how many
   lines come and go, and the lines themselves. The kernel has made them from the files, so they are what will be written, and the yes begins to work only when
-  they are there. What is not shown is said: more than 2,000 lines, a file that may hold keys, a covered key. When the file is another one by the time of your yes, nothing is
+  they are there. What is not shown is said: more than 2,000 lines
+  ([source](../../crates/harness-kernel/src/changed_lines.rs)), a file that may hold keys, a covered key. When the file is another one by the time of your yes, nothing is
   written over it and the agent asks anew. A task that you began here needs no terminal for it.
 - Allow all commands like one, from now on. Where the command has a kind that one line can say, a third button shows the rule that would be written into
   `config/rules.toml`, and only a second yes writes it ([CLI.md](CLI.md), "Always for commands like this"). A phone has no such button.
