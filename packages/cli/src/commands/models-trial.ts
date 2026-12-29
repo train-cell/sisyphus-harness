@@ -48,7 +48,7 @@ What the rules on trial wanted for one task: ${BRAND.command} explain TASK`,
       trial === null ? null : await compare(await kernel.system(), await writtenAt(kernel.appHome));
     output.result({ version: trial?.version ?? null, compared }, () =>
       compared === null
-        ? `No rules are on trial. ${BRAND.command} help models trial says how to begin.`
+        ? `No rules are on trial. ${BRAND.command} models trial --help says how to begin.`
         : textOf(compared, look),
     );
     return problem === null ? EXIT.success : EXIT.invalidRequest;
