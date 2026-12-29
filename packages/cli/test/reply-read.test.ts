@@ -1,6 +1,8 @@
 /** What a run reads out of a message about one answer: the words of the person count, and not the ones of the model that its mark quotes. */
+import { writeFileSync } from "node:fs";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { wantsChange } from "../src/work/checks.ts";
 import { aboutAnswer } from "../src/work/reply.ts";
 import { needsYes, Workshop } from "./support/workshop.ts";
 
@@ -26,6 +28,16 @@ describe("a message about one answer", () => {
     expect(routes[0]?.decision).toMatchObject({
       ...{ task_class: "question", language: "el" },
     });
+  });
+
+  it("is a question also for the tests that were red before, whatever the answer says", async () => {
+    await shop.scene([says(text("Ένα μικρό project."))]);
+    writeFileSync(shop.inProject("Makefile"), "test:\n\tfalse\n");
+    const asked = aboutAnswer("Και το a.txt;", ANSWER, 1);
+    const ran = await shop.cli(["run", asked, "--mode", "accept-edits", "--json"]);
+    expect(ran.exit, ran.err).toBe(0);
+    expect(ran.json()).toMatchObject({ checks: [{ check_id: "tests", outcome: "skipped" }] });
+    expect(wantsChange(aboutAnswer("Διόρθωσέ το", "Τι κάνει αυτό;", 1))).toBe(true);
   });
 
   it("names no file that only the answer names", async () => {

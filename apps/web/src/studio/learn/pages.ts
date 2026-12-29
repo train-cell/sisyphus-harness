@@ -1,6 +1,6 @@
 import type { PageEntry } from "../../app/page-entry.ts";
 
-/** Every page about what the harness changes in itself. A page that is not built yet says so (`not-built.tsx`). */
+/** Every page about what the harness changes in itself. */
 export const pages: readonly PageEntry[] = [
   {
     path: "/learn",

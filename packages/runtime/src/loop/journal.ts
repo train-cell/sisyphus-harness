@@ -26,6 +26,8 @@ export interface ToolResultNote {
   readonly index: number;
   readonly ok: boolean;
   readonly code?: string;
+  /** Why it failed, in one line for the person. Only when the person is the one who can change it. */
+  readonly why?: string;
   /** Where the whole output is, when the model got only a part. */
   readonly output?: readonly string[];
   /** Digests that say whether a later failure is the same one. */
@@ -235,6 +237,7 @@ export class Journal {
           tool: message.toolName,
           ok: note.ok,
           ...(note.code === undefined ? {} : { code: note.code }),
+          ...(note.why === undefined ? {} : { why: note.why }),
           ...(note.output === undefined ? {} : { output: note.output }),
           ...shows(message),
           call_key: note.callKey,

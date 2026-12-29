@@ -69,9 +69,12 @@ const MOST_READ = 4_000;
 const plainOf = (goal: string): string =>
   goal.slice(0, MOST_READ).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().normalize("NFC");
 
+/** What stands in brackets behind the last words, such as the marks of the pictures that go along. */
+const MARKS_BEHIND = /(?:\s*\[[^[\]\n]*\])+\s*$/u;
+
 /** In Greek a question ends with a semicolon, which has two forms in Unicode. */
 function endsAsQuestion(text: string): boolean {
-  const last = text.trimEnd().at(-1) ?? "";
+  const last = text.replace(MARKS_BEHIND, "").trimEnd().at(-1) ?? "";
   return last === "?" || (";\u037e".includes(last) && /\p{Script=Greek}/u.test(text));
 }
 
@@ -97,6 +100,50 @@ export function kindOf(goal: string, changes: boolean): TaskClass {
     if (has(kind)) return kind;
   // Nothing says it. The kind that asks for most proof is the careful one.
   return "feature";
+}
+
+/** Orders in English, each as the first word of a sentence or behind an "and". "Do" alone begins a question. */
+const ORDER_EN =
+  "(?:fix|repair|resolve|solve|debug|correct|add|implement|build|create|introduce|write|develop|refactor|rename|restructure|simplify|" +
+  "extract|tidy|clean|change|edit|modify|improve|update|upgrade|set|bump|replace|remove|delete|move|rewrite|convert|translate|apply|save|" +
+  "make|do (?:it|that|this|so))(?!\\p{L})";
+/** The same in Greek. The ending tells an order from "it adds". What was cut has a mark: `φτιάξ' το`. */
+const ORDER_EL =
+  "(?:(?:επι)?διορθωσ|λυσ|προσθεσ|υλοποιησ|φτιαξ|δημιουργησ|(?:ξανα)?γραψ|αναπτυξ|αλλαξ|ενημερωσ|αναβαθμισ|βαλ|αντικαταστησ|αφαιρεσ|" +
+  "μετονομασ|απλοποιησ|καθαρισ|αναδιοργανωσ|αναδιαρθρωσ|βελτιωσ|μεταφρασ|μετατρεψ|μετακινησ|εφαρμοσ|αποθηκευσ|σωσ|σβησ|διαγραψ|καν)" +
+  "(?:(?:ε|τε)(?!\\p{L})|['’])";
+/** What may stand before an order in its sentence. */
+const BEFORE_ORDER =
+  "(?:(?:and|then|now|also|please|just|if so|if yes|και|κι|μετα|υστερα|τοτε|τωρα|απλα|παρακαλω|αν ναι|αν γινεται)[,\\s]\\s{0,9})";
+const ORDER = new RegExp(
+  [
+    // A new sentence, a new line or a point of a list.
+    `(?:^|[.!?;\\u037e\\n])[\\s\\d.)*•-]{0,9}${BEFORE_ORDER}{0,3}(?:${ORDER_EN}|${ORDER_EL})`,
+    `(?<!\\p{L})(?:και|κι|μετα) (?:μετα |υστερα )?${ORDER_EL}`,
+    // "What reads and writes" and "copy and move" order nothing: behind an "and" the order says to what.
+    `(?<!\\p{L})(?:and|then) (?:then )?${ORDER_EN} (?:it|them|that|this|these|those|the|what|all|any|every|a|an)(?!\\p{L})`,
+  ].join("|"),
+  "u",
+);
+/** A wish that looks like a question: "Why not rename it?" */
+const SUGGESTS =
+  /^\P{L}{0,9}(?:why not|why don['’]t (?:you|we)|how about|what about|γιατι δεν (?=\p{L}+(?:ουμε|εις)(?!\p{L}))|τι θα ελεγες να) ?/u;
+const SUGGESTED =
+  /^(?:(?:add|build|chang|creat|delet|fix|implement|mak|mov|remov|renam|replac|rewrit|simplify|updat|writ)(?:e|ing)?|(?:αλλα[ζξ]|αφαιρ|βα[ζλ]|γρα[φψ]|διορθω|προσθετ|προσθεσ|σβη[νσ]|φτια[χξ])\p{L}*)(?!\p{L})/u;
+
+/**
+ * Whether a goal that begins as a question has an order in it as well: "Why does it fail? Fix it." Its kind is that of its first words. Whoever
+ * would leave out a proof because somebody only asks looks here too.
+ */
+export function ordersChange(goal: string): boolean {
+  // Between a question and its order can stand a whole log.
+  const text =
+    goal.length <= 2 * MOST_READ
+      ? plainOf(goal.slice(0, MOST_READ)) + plainOf(goal.slice(MOST_READ))
+      : `${plainOf(goal)}\n${plainOf(goal.slice(-MOST_READ))}`;
+  if (ORDER.test(text)) return true;
+  const wish = text.replace(SUGGESTS, "");
+  return wish !== text && SUGGESTED.test(wish);
 }
 
 /** `places` are files and folders that the person has named. A change of the login is a risk also when the words do not say so. */

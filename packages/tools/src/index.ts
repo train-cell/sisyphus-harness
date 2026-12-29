@@ -94,6 +94,7 @@ export { deferredList, type List, type SkillLine, skillList } from "./prompt/lis
 export { skillsIn } from "./prompt/skill-files.ts";
 export { corePrompt, type PromptParts, systemPrompt } from "./prompt/system.ts";
 export { type ToolChange, ToolRegistry } from "./registry.ts";
+export { togetherIn } from "./run/alike.ts";
 export type { Answer, Approver, PermissionAnswer, Question } from "./run/approver.ts";
 export {
   type Decision,
@@ -102,15 +103,24 @@ export {
   mayStartOutside,
   mayStartWithKeys,
 } from "./run/ask.ts";
+export {
+  type AskedLine,
+  type FileAsked,
+  filesAsked,
+  isWhole,
+  withoutKeysIn,
+} from "./run/asked-lines.ts";
 export type { HookDecision, HookInput, ToolHooks } from "./run/hooks.ts";
 export type { InsideLimits, RunRecord } from "./run/inside.ts";
 export { withoutRights, withPrepare } from "./run/pipeline.ts";
+export { plainWords } from "./run/plain-words.ts";
 export { readable } from "./run/printed.ts";
 export { CALL_PROGRESS, type Progress } from "./run/progress.ts";
 export { byForm, type Redact } from "./run/redact.ts";
 export { RunTools, type RunToolsOptions } from "./run/run-tools.ts";
 export {
   ALL_OFF,
+  ASKS_PROFILE,
   OWN_TOOL_FLAGS,
   type OwnTool,
   TOOL_FLAGS,

@@ -33,7 +33,7 @@ Built in part. Two transports exist: the played one (`mock`), which tests and de
 - **Off by default.** The channel starts only when the owner turns on the flag `gateway.whatsapp`. Without the flag the start is refused, nothing is loaded, and no folder is made.
 - **Two modes.** `APP_GATEWAY_MODE=mock` is the played transport, used by tests and demos. `APP_GATEWAY_MODE=library` is the WhatsApp library through this plugin's socket. Without the variable the library mode is used when a session is paired on this computer, and the played one otherwise. The library mode needs the switch on and the library installed by the owner, and it never pairs by itself. Any other value is refused. A transport that is not on this computer (not a loopback address) is refused.
 - **What a phone sends besides a text.** A picture, a file, music, an edited message and a text of more than 20,000 characters get one sentence each and begin no task. A reaction, a message taken back, a vote and a pin are signals of the phone, and get no answer. A text of a chat with disappearing messages is read like any other.
-- **Owner's commands.** `/status` (connections, disk, waiting questions) and `/models` (model profiles) are answered from the kernel's own figures.
+- **Owner's commands.** `/status` (connections, disk, waiting questions) and `/models` (model profiles, and the speed of the last call of each model) are answered from the kernel's own figures.
 - **Approval cards.** When the kernel has an open question, the owner gets a card with a number (`SIS-n`) and the question's short code. Replies: `diff SIS-n`, `approve SIS-n CODE`, `reject SIS-n <reason>`. In Greek `δες`, `ενέκρινε` and `απέρριψε`, with or without the accent. A yes has nothing behind its code: with more words, for example a condition, it is refused, and the reply says why, because nobody would read them. Until the owner has paired the account (`gateway whatsapp allow-approvals`), the card says to answer at the computer, with the command, and an answer from WhatsApp is not sent on. The lines of a card, `diff` included, are shown only in the chat that has the card.
 - **Changes of the harness.** A change of the harness that waits for you gets a card too, with the ring, the kind and what the trial has measured. With a paired account you decide it in the chat, in two steps: `diff SIS-n` shows every line, and `approve SIS-n CODE` or `reject SIS-n <reason>` answers. The section "What the phone can do with a change of the harness" has the rest.
 - **Taking a change back.** `rollback SIS-n` (in Greek `αναίρεσε SIS-n`) names the change and what goes back with it, and asks. A `yes` or `ναι` in the same chat within ten minutes does it.
@@ -51,7 +51,7 @@ Each command has an English and a Greek name, and both work, with or without acc
 |---|---|---|
 | `/help` | `/βοήθεια` | this list |
 | `/status` | `/κατάσταση` | the computer: connections, memory, disk and waiting questions |
-| `/models` | `/μοντέλα` | the model profiles that are set up |
+| `/models` | `/μοντέλα` | the model profiles that are set up, and how fast each model was at its last call in the last 24 hours. A model that nobody called in that time is not in that line, and an answer in one piece has no speed |
 | `/away on\|off` | `/λείπω ναι\|όχι` | keeps the computer awake for ten hours while you are away, or ends that |
 | `/screenshot` | `/οθόνη` | a picture of this program's own page, when you have allowed it at the computer |
 | `/subscribe <number> <days>` | `/εγγραφή <αριθμός> <μέρες>` | alerts go to a number that the owner has allowed, for some days |
@@ -164,7 +164,8 @@ sisyphus gateway whatsapp deny-screenshots    # takes it back, also for a pictur
 - **What is hidden:** the goal of a task, its words, commands, files and folders. A grey bar stands in their place. They are left out before the page is
   made, so they are not under the bar either.
 - **What is never in it:** the screen of your computer, its windows and other programs. No message can ask for that.
-- It goes to your own chat and to no other one. It goes through the servers of WhatsApp, as every message does.
+- It goes to your own chat and to no other one. It goes through the servers of WhatsApp, as every message does. No file keeps it: only the library
+  writes it, encrypted, into the temporary folder while it sends it, as was read in its code.
 - It needs the browser of the harness ([BROWSER.md](BROWSER.md)). When that is missing, the first command says how to get it.
 
 ## Second deliveries

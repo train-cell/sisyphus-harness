@@ -5,7 +5,10 @@
 import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { type GitRunner, readGit } from "@harness/context";
-import type { TaskContract, ToolHost } from "@harness/runtime";
+import type { TaskContract, ToolHost, Undone } from "@harness/runtime";
+import { ANSWER_MISSING } from "@harness/runtime/ends";
+import { wantsChange } from "./checks.ts";
+import { withoutMark } from "./reply.ts";
 
 interface State {
   readonly head: string | null;
@@ -34,6 +37,11 @@ export class OwnChange {
     this.#base = base_revision;
     this.#git = git;
     this.#isTakenOver = isTakenOver;
+  }
+
+  /** Something that can change files has run, so a file that git ignores can be the work of this run. */
+  get mayHaveWritten(): boolean {
+    return this.#isTakenOver || this.#before !== null;
   }
 
   /** From here on the run can change something. The first time counts. */
@@ -73,6 +81,22 @@ export class OwnChange {
     return [...now.files].some(([path, mark]) => before.files.get(path) !== mark);
   }
 }
+
+/**
+ * Whether a run that nothing has failed in was there to change something, and did not because nobody answered its questions. Whatever its model
+ * says then, no place may call that a success (H12, D290). A check that has passed proves the opposite.
+ */
+export const undoneBy =
+  (
+    { mode, goal }: Pick<TaskContract, "mode" | "goal">,
+    unanswered: () => number,
+    changed: Pick<OwnChange, "has">,
+  ): Undone =>
+  async (checks) => {
+    if (unanswered() === 0 || mode === "plan" || !wantsChange(withoutMark(goal))) return null;
+    if (checks.some(({ outcome }) => outcome === "passed")) return null;
+    return (await changed.has()) ? null : ANSWER_MISSING;
+  };
 
 async function stateOf(root: string, git: GitRunner): Promise<State | null> {
   const state = await readGit(git);

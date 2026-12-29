@@ -61,6 +61,11 @@ export class Shelf {
     return this.available().filter((tool) => !this.direct.some(({ name }) => name === tool.name));
   }
 
+  /** Whether `tool_search` can call a tool of this name now. */
+  has(name: string): boolean {
+    return this.deferred().some((tool) => tool.name === name);
+  }
+
   /** The tool as it is now. A name that nobody has gets the names that are close to it. */
   find(name: string): Tool {
     const tool = this.#registry.get(name);

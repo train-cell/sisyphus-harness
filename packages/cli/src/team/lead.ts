@@ -31,7 +31,7 @@ import { fillerFor, readyIn } from "../work/bring.ts";
 import { changedIn } from "../work/changed.ts";
 import { CommandChecks } from "../work/checks.ts";
 import { flagsFor } from "../work/flags.ts";
-import { OwnChange } from "../work/own-change.ts";
+import { OwnChange, undoneBy } from "../work/own-change.ts";
 import { type Setup, setupOfRun } from "../work/story.ts";
 import { Triage } from "../work/triage.ts";
 import { usedIn } from "../work/used.ts";
@@ -126,8 +126,11 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
     ...(guard.fired === 0 ? {} : { [HOOKS_FLAG.flag_id]: guard.fired }),
   });
   store.tellsUse(() => usedIn({ modelId: model.info.id, fired: firedHere() }));
+  const unanswered = () =>
+    person.unanswered + (hands?.unanswered ?? 0) + (outside?.unanswered ?? 0);
   const result = await orchestrate(given, {
     ...{ contract, store, checks, changes, width, note, signal },
+    undone: undoneBy(contract, unanswered, changed),
     // Each join of a part goes into the record of this run, so that `rewind` of this run takes it back.
     journal: new JoinLog(store, contract.project.root),
     command: (target, stop) =>
@@ -173,12 +176,12 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
     },
   });
   // TypeScript does not see that `orchestrate` has called the function above.
-  const [crew, others] = [hands as KernelHands | null, outside as ExternalHands | null];
+  const crew = hands as KernelHands | null;
   const flagsFired = { ...crew?.flagsFired, ...firedHere() };
-  const unanswered = person.unanswered + (crew?.unanswered ?? 0) + (others?.unanswered ?? 0);
   const nearLimits = (nearTask as NearTask | null)?.said ?? [];
-  const didNothing = unanswered > 0 && !(await changed.has());
-  return { ...result, flagsFired, nearLimits, unanswered, didNothing, refused: null };
+  // Their hands work in copies of their own, and what comes together here can be anything.
+  const more = { unanswered: unanswered(), mayHaveWritten: true, refused: null };
+  return { ...result, flagsFired, nearLimits, ...more };
 }
 
 /**

@@ -1,5 +1,6 @@
 //! Effects: work outside the ledger, such as a file write or a remote merge (plan Appendix A and H1).
 //! `prepared` → `dispatched` → `confirmed` or `unknown` → `reconciled`. A timeout is never proof of failure.
+//! What was certainly never begun is `reconciled` at once, because there is nothing to look at.
 
 use crate::blobs;
 use crate::codec::{check_contract, enum_of, text_of};
@@ -141,6 +142,8 @@ pub enum Outcome {
     Confirmed,
     /// Nobody knows whether it happened, for example after a timeout. A timeout is never proof of failure.
     Unknown,
+    /// It certainly did not happen: whoever would have done it never began. A failure after the beginning is `Unknown`.
+    NotApplied,
 }
 
 /// Marks a prepared effect as dispatched. This is written before the external call starts.
@@ -211,17 +214,19 @@ pub fn settle_in(
     let now = ledger.now();
     let record = of_run(tx, run_id, effect_id)?;
     let run = check_lease(tx, &record.run_id, lease_epoch)?;
+    // The step that is asked about. One that was never begun takes the way of an unknown one that somebody has looked at, both steps at once.
     let to = match outcome {
         Outcome::Confirmed => EffectState::Confirmed,
-        Outcome::Unknown => EffectState::Unknown,
+        Outcome::Unknown | Outcome::NotApplied => EffectState::Unknown,
     };
     if !allowed(record.state, to) {
         return Err(transition_error(record.state, to)?);
     }
-    if to == EffectState::Unknown {
-        set_unknown(tx, &run, effect_id, &now)?;
-    } else {
-        set_state(tx, effect_id, to, &now)?;
+    match outcome {
+        Outcome::Confirmed => set_state(tx, effect_id, to, &now)?,
+        Outcome::Unknown => set_unknown(tx, &run, effect_id, &now)?,
+        // There is nothing left to look at, so the run goes on.
+        Outcome::NotApplied => set_state(tx, effect_id, EffectState::Reconciled, &now)?,
     }
     get_in(tx, effect_id)
 }
@@ -317,7 +322,12 @@ pub fn list_for_run(ledger: &Ledger, run_id: &str) -> Result<Vec<EffectRecord>> 
     })
 }
 
-fn set_state(tx: &Transaction<'_>, effect_id: &str, to: EffectState, now: &str) -> Result<()> {
+pub(crate) fn set_state(
+    tx: &Transaction<'_>,
+    effect_id: &str,
+    to: EffectState,
+    now: &str,
+) -> Result<()> {
     tx.execute(
         "UPDATE effects SET state = ?2, updated_at = ?3 WHERE effect_id = ?1",
         params![effect_id, text_of(&to)?, now],

@@ -118,6 +118,7 @@ test.describe("privacy", () => {
     await expect(eight.getByRole("listitem")).toHaveCount(8);
     const stands = (name: string) => eight.getByRole("listitem").filter({ hasText: name });
     await expect(stands("Analytics")).toContainText("Does not exist, so it cannot run");
+    await expect(stands("messenger")).toContainText("Off, until you switch it on");
     // Paired phones exist (web --home-lan), so the page must not say that nothing of it is built.
     await expect(stands("a phone in your home network")).toContainText(
       "Off, until you switch it on",

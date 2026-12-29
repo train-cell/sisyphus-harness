@@ -104,6 +104,7 @@ const usdText = (usd: number): string => (usd === 0 ? "$0" : `$${usd.toFixed(4)}
 
 const ENDED_WORDS: readonly [keyof Ends, string][] = [
   ["succeeded", "succeeded"],
+  ["undone", "not done for want of an answer"],
   ["failed", "failed"],
   ["cancelled", "cancelled"],
   ["budget_exhausted", "out of budget"],

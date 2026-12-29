@@ -136,6 +136,10 @@ sisyphus servers add tickets --address https://tickets.example.com/mcp --key tic
   has the key, and it is taken out of what the server answers.
 - **You are asked first**, and the question names the key, the header and the address. Only a person can answer it. Another key, another header or
   another address is another question. A run that asks for something else than your file says sends nothing.
+- **A key that was typed in the place of its name is not kept.** A word of twelve signs or more with a digit in it, or with sixteen letters and digits
+  in a row, may be the key itself. It counts as a name when a key is stored under it, so give such a key its name first with `key set`. Without one the
+  command writes nothing and does not repeat the word. In the file, twenty letters and digits in a row with a digit among them, or the groups of a UUID,
+  are never a name. A shorter password without a digit looks like a name, and nobody can tell the two apart.
 - When no key with this name is stored, you read that before anybody is asked and before anything is sent. When the server does not take it, you read
   that too, with the line that stores another one.
 - **Only your own file can name a key.** A server of a project (`.mcp.json`) that names one is left out, and `servers` says so.
@@ -195,7 +199,7 @@ Then put the command into the MCP settings of that agent. Most of them read this
 - **One project.** A `folder` is one of this project, also behind a link, and then the task changes nothing outside of it. Every other place is refused
   with the same words as one that is not there.
 - **Questions come to you**: in `sisyphus approve`, on the page or on your phone. The other agent hears only that a task waits for a person. The questions
-  that only a terminal of the run itself can answer, such as a change of a file in the mode `ask`, are a no.
+  that only a terminal of the run itself can answer, such as one of a hook, are a no.
 - **It hears of no other run.** A name of a run that it has not begun itself is refused, whether there is such a run or not.
 - The words of its goal name no file with `@` and no text with `/`. A stored key is taken out of every answer.
 - `--at-once N` lets up to 8 tasks work beside each other. In one folder that is possible only with `plan` and `worktree`.

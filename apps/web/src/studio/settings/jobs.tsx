@@ -109,7 +109,7 @@ function JobRow({ job }: { job: SiteJob }) {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="font-semibold">{exposed(job.name)}</p>
         <p className="text-sm text-secondary">
-          {job.enabled ? words.jobs.states.active : words.jobs.states.paused}
+          {words.jobs.states[job.enabled ? (job.over === null ? "active" : "over") : "paused"]}
         </p>
       </div>
       {job.schedule !== null && job.timezone !== null && (
@@ -118,7 +118,7 @@ function JobRow({ job }: { job: SiteJob }) {
         </p>
       )}
       {job.due_utc !== null && <p>{words.jobs.due(format.time(job.due_utc))}</p>}
-      {job.enabled && (
+      {job.enabled && job.over === null && (
         <div className="space-y-1">
           <p className="font-medium">{words.jobs.next}</p>
           {job.next.length === 0 ? (
@@ -132,7 +132,12 @@ function JobRow({ job }: { job: SiteJob }) {
           )}
         </div>
       )}
-      {!job.enabled && <p>{words.jobs.pausedBy}</p>}
+      {!job.enabled && (
+        <p>
+          {[job.paused, job.over ?? words.jobs.pausedBy].filter((one) => one !== null).join(" ")}
+        </p>
+      )}
+      {job.enabled && job.over !== null && <p>{job.over}</p>}
       {job.asked_utc !== null && <p>{words.jobs.asked(format.time(job.asked_utc))}</p>}
       {job.consecutive_failures > 0 && <p>{words.jobs.failures(job.consecutive_failures)}</p>}
       <div className="space-y-1">
@@ -168,17 +173,15 @@ function JobRow({ job }: { job: SiteJob }) {
             ))}
           </ul>
         )}
-        {job.rights.length > 0 && !job.rights_applied && (
-          <p className="text-secondary">{words.jobs.rightsKept}</p>
+        {job.rights.length > 0 && job.rights_applied && (
+          <p className="text-secondary">{words.jobs.rightsHeld}</p>
         )}
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        {job.enabled ? (
-          <>
-            <StartNow job={job} />
-            <PauseJob job={job} />
-          </>
-        ) : (
+        {job.enabled && <StartNow job={job} />}
+        {/* What is over has no moment to pause, and a resume would have none to go on to. */}
+        {job.enabled && job.over === null && <PauseJob job={job} />}
+        {!job.enabled && job.over === null && (
           <>
             <p className="text-secondary">{words.jobs.startPaused}</p>
             <ResumeJob job={job} />

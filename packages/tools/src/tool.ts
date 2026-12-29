@@ -2,7 +2,13 @@
  * What a tool is (plan §7.2). A tool says what it wants to do before it does anything: the kernel is asked about that, and
  * a change is in the record before it begins. A tool never decides whether it may.
  */
-import type { ContractTypes, EffectIntent, JsonValue, MethodParams } from "@harness/protocol";
+import type {
+  ContractTypes,
+  EffectIntent,
+  FileToChange,
+  JsonValue,
+  MethodParams,
+} from "@harness/protocol";
 import type {
   EffectRef,
   NamedFiles,
@@ -49,6 +55,8 @@ export interface Action {
   readonly background?: boolean;
   /** The call waits for such a job as for a command, and says how it ended, or that it goes on (`ToolOutcome.goesOn`). */
   readonly isAwaited?: boolean;
+  /** What each file becomes, by the path that the kernel judged, for the question to the person. Only when one is asked. */
+  readonly told?: () => ReadonlyMap<string, FileToChange>;
   /** The files of the project that its command names and can change, as far as they are there now. */
   readonly named?: (signal: AbortSignal) => Promise<NamedFiles>;
   run(context: ActContext): Promise<Outcome>;

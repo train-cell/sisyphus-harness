@@ -334,7 +334,7 @@ pub(super) fn as_it_fits(name: impl Iterator<Item = char>) -> Vec<String> {
 }
 
 /// The end of a path says more than its beginning.
-fn end_of_path(path: &str) -> String {
+pub(super) fn end_of_path(path: &str) -> String {
     let mut signs = as_it_fits(path.chars().rev());
     signs.reverse();
     signs.concat()

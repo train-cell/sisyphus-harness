@@ -1,4 +1,5 @@
 /** Works on a run that has begun, and shows it: at the terminal of a person, for a program, or for nobody but the record. */
+import { basename } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type { Brought } from "@harness/acp";
 import { readOwn, readProject } from "@harness/importers";
@@ -9,7 +10,9 @@ import { EXIT, type ExitCode, exitOfRun } from "../exit.ts";
 import { hasPerson } from "../io.ts";
 import { readModels } from "../models/settings.ts";
 import type { GoalAround } from "../review/goal.ts";
+import { shortId } from "../runs.ts";
 import { askedText, choiceOf } from "../show/asked.ts";
+import { filesText, hasMore } from "../show/asked-files.ts";
 import { EventLines } from "../show/events.ts";
 import { rowsText } from "../show/question.ts";
 import { receiptText } from "../show/receipt.ts";
@@ -28,16 +31,15 @@ import { writeAnswer } from "./answer-file.ts";
 import { PersonsWord, type Sitting } from "./approver.ts";
 import { type WorkOptions, type WorkResult, work } from "./assemble.ts";
 import type { AnswerFile, Job } from "./begin.ts";
-import { wantsChange } from "./checks.ts";
 import { askFolder, type FolderWord, folderWord, homeOf } from "./folder-gate.ts";
 import { folderWordsOf } from "./folder-words.ts";
 import { hookFoldersLive } from "./hook-places.ts";
 import { type LearnPlace, learnAfter } from "./learn.ts";
 import { quietly } from "./learn-lines.ts";
+import { leaveCopyOf } from "./leave-copy.ts";
 import { LimitWaits } from "./limit-wait.ts";
 import { personaFileFor } from "./persona.ts";
 import { chooseModel, type KnownModel, meet } from "./provider.ts";
-import { withoutMark } from "./reply.ts";
 import { tellOfRise } from "./rise.ts";
 import { styleFor } from "./style.ts";
 import { goesOverAtLimit, takeoverAfter } from "./takeover.ts";
@@ -116,6 +118,12 @@ export async function attend(
       });
       // The task has its result and its exit code now, and nothing that follows changes them.
       if (!io.interrupted.aborted && first.allOff !== true) await learnFrom(surface, first, model);
+      // On a screen the conversation goes on in its copy.
+      if (stage === undefined) {
+        const mayHaveWritten = job !== first || result.mayHaveWritten;
+        if (await leaveOwnCopy(surface, first.grant.run, mayHaveWritten))
+          output.note(look.quiet("· nothing was changed, so its copy is gone again"));
+      }
       return exit;
     }
     // The receipt of a run that is not the last one is no result of the command, and its record keeps it.
@@ -129,6 +137,19 @@ export async function attend(
     job = next.job;
     follows(job.grant.run);
   }
+}
+
+/** Takes away the copy that was made for this task when nothing was changed in it. True: it is gone. */
+async function leaveOwnCopy(
+  { kernel, io }: Surface,
+  { run_id, session_id, contract }: Job["grant"]["run"],
+  mayHaveWritten: boolean,
+): Promise<boolean> {
+  const { root: folder } = contract.project;
+  // An earlier task of the conversation can have made something there that git ignores, and only its own words say so.
+  if (basename(folder) !== shortId({ run_id })) return false;
+  const around = { appHome: kernel.appHome, env: io.env, mayHaveWritten };
+  return leaveCopyOf(await kernel.system(), { session_id, folder }, around);
 }
 
 /** The words with which the task began are looked at once, when it is over: another model that took it over brought none of the person. */
@@ -344,18 +365,33 @@ export function sittingIn(surface: Surface, lines: Pick<Lines, "endText">): Sitt
   return surface.stage?.sitting ?? (hasPerson(surface.io) ? sittingAt(surface, lines) : null);
 }
 
+const allLines = {
+  en: "l shows every line, and then you are asked again",
+  el: "το l δείχνει όλες τις γραμμές, και μετά ρωτάει ξανά",
+} as const;
+
+const onceOf = (count: number): string =>
+  count === 1 ? "Allow this once?" : `Allow these ${count} once?`;
+
 /** One question after the other at this terminal. Between them the keyboard belongs to the terminal, so Ctrl-C stops the run. */
 function sittingAt({ io, output, look }: Surface, lines: Pick<Lines, "endText">): Sitting {
   const words = alwaysWordsOf(look.language);
   return {
-    async ask(text, signal, { always }) {
+    async ask(text, signal, { always, files, others }) {
       const person = new Person(io);
+      const once = onceOf(1 + others.length);
       try {
         lines.endText();
         output.note(text);
-        if (always === undefined) return await person.yesToThis("Allow this once?", signal);
+        while (files !== null && hasMore(files)) {
+          output.note(look.quiet(allLines[look.language ?? "en"]));
+          const said = await person.yesOrAll(once, signal);
+          if (said !== "all") return said;
+          output.note(filesText(files, look));
+        }
+        if (always === undefined) return await person.yesToThis(once, signal);
         output.note(rowsText([[words.always, words.offer(always)]], look));
-        return await person.yesOrAlways("Allow this once?", signal);
+        return await person.yesOrAlways(once, signal);
       } finally {
         person.close();
       }
@@ -394,7 +430,7 @@ async function tell(
     answerTo,
   }: { readonly timeoutMs: number | undefined; readonly answerTo: AnswerFile | undefined },
 ): Promise<ExitCode> {
-  const { receipt, unanswered, didNothing, refused, answer, nearLimits } = result;
+  const { receipt, unanswered, refused, answer, nearLimits } = result;
   const system = await kernel.system();
   const run = await system.call("run.get", { run_id });
   if (output.form !== "jsonl") {
@@ -419,12 +455,8 @@ async function tell(
         `? ${unanswered === 1 ? "one question" : `${unanswered} questions`} of this run had no answer, so it did less than it wanted. A rule in config/rules.toml allows a command from now on, and with --wait-minutes N a run waits for your answer from another terminal`,
       ),
     );
-    // The task was to change something, and without a yes nothing was changed. Whatever the model says, a program must not read "done" (H12).
-    const { mode } = run.contract;
-    const goal = withoutMark(run.contract.goal);
-    const isProven = receipt.checks.some(({ outcome }) => outcome === "passed");
-    const isLeftUndone = didNothing && !isProven && mode !== "plan" && wantsChange(goal);
-    if (exit !== EXIT.success || isLeftUndone) return EXIT.personNeeded;
+    // A run that has left its work undone for this has the same number, and says so in its record (`undoneBy`).
+    if (exit !== EXIT.success) return EXIT.personNeeded;
   }
   // A program would read a file that is not the answer, or none.
   return exit === EXIT.success && !isKept ? EXIT.unavailable : exit;

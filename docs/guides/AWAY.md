@@ -65,7 +65,8 @@ running: no
 Whether the program runs, since when and with which process number; the last look; the jobs that are at work, the one that ran last and how it ended,
 the one that comes next and when, on the clock of the job, and why it has not begun when its time has come: a run of yours goes first, or the computer has no
 room; what your reminders without a channel have said since yesterday; the WhatsApp channel, and whether a phone is paired with it at all; the nightly work; what waits for you and where you answer it
-(`approve CODE` for a question of a run, `evolve` for a change of the harness, `gateway questions` for a message that may not have arrived); what the
+(`approve CODE` for a question of a run, `evolve` for a change of the harness, `gateway questions` for a message that may not have arrived,
+`cron resume JOB` for a job that five failures in a row have paused); what the
 last sleep has skipped; and the last trouble of the program. In Greek and in English, and with `--json`. It takes nothing and changes nothing, and it
 works while no program runs.
 
@@ -121,6 +122,11 @@ up in the middle of a proof. The other steps are short and come all the same.
 `daemon status` shows the last night of `improve`: one sentence, and each step with its time, its tokens and its end. `history --nights` shows all of
 them, and so does the page of away mode. When something was tried, the same sentence goes to your phone, if WhatsApp is on, at eight in the
 morning and not at night. What `skills` and `notes` have done stands there too, in one message with it, and only when it is new.
+
+The same message names what the night has found and leaves to you ([source](../../python/harness_evolve/night/found.py)): a tool that was missing in two tasks of the last 30 days (with
+`evolve.observe`; `grow` makes one), and, with `evolve.homeostasis`, plugins that you may want to put away, plugins that say nearly the same, and learned
+lines that never had room (`plugins` shows them all). You hear each of them once, and again only when it was gone and 30 days have passed. A plugin of
+somebody else is counted and not named: its name and its words stay at the computer.
 
 `daemon status` names the failed steps, the steps that go on in the next night, and the next night. The kernel keeps the state of the night, so a stop
 or a kill goes on at the step that was not done.

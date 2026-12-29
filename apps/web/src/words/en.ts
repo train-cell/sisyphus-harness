@@ -106,6 +106,7 @@ export const en = {
     reconciling: "Not known what became of a change",
     gone: "Its program has ended without a word",
     succeeded: "Done",
+    undone: "Not done: a question had no answer",
     failed: "Failed",
     cancelled: "Stopped",
     budget_exhausted: "A limit was reached",
@@ -129,6 +130,8 @@ export const en = {
     time_limit: "the time is over",
     deadline: "the time is over",
     checks_failed: "a check has failed",
+    check_failed: "a check has failed",
+    check_missing: "a check did not run",
   } as Readonly<Record<string, string>>,
 
   /** The line in which a person speaks to a run. */
@@ -332,7 +335,7 @@ export const en = {
   asked: "Asks",
   askedHere: "The question stands with the evidence.",
   askedElsewhere:
-    "Only the terminal in which this run was started can answer this question. The page shows it and cannot answer it.",
+    "This question lives in the program that works on the run, so only a terminal in which it was started can answer it. Without one the answer was no.",
   gap: {
     expired: "What happened before this place is not kept any more. The result below is complete.",
     overflow: "The page was too slow here, and some entries are missing.",
@@ -350,6 +353,28 @@ export const en = {
       screenshot: "The run wants to take a picture of the screen once",
     } as Readonly<Record<string, string>>,
     otherKind: "The run asks for this once",
+    files: {
+      change: (n: number) =>
+        n === 1
+          ? "The run wants to change this file once"
+          : `The run wants to change these ${n} files once`,
+      read: "The run wants to read this once",
+      name: "Files",
+      linesOf: (name: string) => `Lines of ${name}`,
+      loading: "Reading the lines of the change…",
+      failed: "The lines cannot be read now, so nobody can say yes here",
+      why: {
+        too_large:
+          "It is too large to be shown here. The yes is for exactly this content all the same.",
+        private: "It may hold keys, so its lines are not shown.",
+      } as Readonly<Record<"too_large" | "private", string>>,
+      missing: (n: number) =>
+        n === 1 ? "1 more line is not shown here" : `${n} more lines are not shown here`,
+      partial: (n: number) =>
+        n === 1
+          ? "1 line is not whole: a key is covered in it, or it is too long"
+          : `${n} lines are not whole: a key is covered in them, or they are too long`,
+    },
     command: "Command",
     where: "Folder",
     may: "It gets",
@@ -409,6 +434,14 @@ export const en = {
       "A question was changed after it was asked. It cannot be answered here, and it may be one of this run.",
     tamperedNext: "Look for the reason in the terminal:",
     fault: "The questions cannot be read now",
+  },
+  folder: {
+    yes: "Let it start these",
+    no: "Keep them off",
+    said: {
+      yes: "You have said yes to exactly these. From the next task on its tests run by themselves.",
+      no: "You have said no to them. Tasks work without them.",
+    },
   },
   statuses: {
     pending: "waiting",
@@ -497,6 +530,9 @@ export const en = {
       n === 1 ? "1 answer of yours was used" : `${n} answers of yours were used`,
     corrections: "What you said while it worked",
     wayBack: "To take back what it changed, in the terminal:",
+    folder: (command: string) =>
+      `Your yes to what this folder starts is missing, or it starts something else since then. You say it below, or with ${command} in a terminal.`,
+    folderNo: "You have said no to what this folder starts.",
     exit: (code: string) => `exit code ${code}`,
     ends: {
       signal: "ended by a signal",

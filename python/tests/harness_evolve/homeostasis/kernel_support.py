@@ -84,6 +84,7 @@ def install_files(
     kind: str,
     files: dict[str, bytes],
     executable: frozenset[str] = frozenset(),
+    origin: Json = OWNER_WORDS,
 ) -> str:
     """Stores files as a live plugin of the owner, as the store takes them. The kernel computes the
     ring from the files: the lowest ring that it accepts is the one the manifest states."""
@@ -102,7 +103,7 @@ def install_files(
             "kind": kind,
             "version": "1.0.0",
             "sha256": digest,
-            "origin": OWNER_WORDS,
+            "origin": origin,
             "files": files_of(files, executable),
         }
         for ring in RINGS:

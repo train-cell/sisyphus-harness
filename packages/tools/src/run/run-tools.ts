@@ -37,6 +37,8 @@ import type { ToolRegistry } from "../registry.ts";
 import { ALL_OFF, TOOL_FLAGS, type ToolSettings } from "../settings.ts";
 import { oneLine } from "../text.ts";
 import type { Seen, Tool } from "../tool.ts";
+import { areAlike, canHaveAlike, MOST_TOGETHER, shareFile } from "./alike.ts";
+import type { Question } from "./approver.ts";
 import { InsideCalls, type InsideLimits, type RunRecord, tooManyCalls } from "./inside.ts";
 import { Pipeline, type PipelineOptions, type Prepared } from "./pipeline.ts";
 import { progressIn } from "./progress.ts";
@@ -73,6 +75,9 @@ export interface RunToolsOptions extends PipelineOptions {
   readonly commandsAsJobs?: AsJob;
 }
 
+/** The model names its calls within one answer only. */
+const nameOf = ({ turn, callId }: ToolCall): string => `${turn}/${callId}`;
+
 const INSIDE_LIMITS: InsideLimits = { calls: 200, width: 4 };
 const MAX_SUMMARY = 2_000;
 
@@ -89,7 +94,6 @@ export class RunTools implements ToolHost, ToolGate {
   readonly #callers: ReadonlyMap<string, Tool>;
   /** By the arguments of the call, which the runtime passes on as the same object. */
   readonly #waiting = new WeakMap<object, Prepared>();
-  readonly #undone = new Set<string>();
   readonly #settings: ToolSettings;
   #scripts = 0;
   #wentOn = 0;
@@ -165,7 +169,32 @@ export class RunTools implements ToolHost, ToolGate {
     if (prepared === undefined) {
       return { allow: false, code: "ERR_TOOL_HOST", reason: "this call was not planned" };
     }
-    return this.#pipeline.judge(prepared, signal);
+    return this.#pipeline.judge(prepared, signal, {
+      call: nameOf(call),
+      alike: (first, stop) => this.#alike(first, call.later ?? [], stop),
+    });
+  }
+
+  /** What the later calls would ask that is like `first`. Where another change stands between them, they are asked about at their turn. */
+  async #alike(
+    first: Question,
+    later: readonly ToolCall[],
+    signal: AbortSignal,
+  ): Promise<readonly Question[]> {
+    const found: Question[] = [];
+    if (!canHaveAlike(first)) return found;
+    for (const call of later) {
+      const { tool, values } = call;
+      const isKnown = tool.name === first.tool && !this.#callers.has(tool.name);
+      const question = isKnown
+        ? await this.#pipeline.foresee(this.shelf.find(tool.name), values, nameOf(call), signal)
+        : null;
+      const isOne = question !== null && areAlike(first, question);
+      if (isOne && ![first, ...found].some((one) => shareFile(one, question))) found.push(question);
+      else if (tool.changes) break;
+      if (found.length === MOST_TOGETHER - 1) break;
+    }
+    return found;
   }
 
   async run(call: PlannedCall, signal: AbortSignal): Promise<ToolOutcome> {
@@ -185,7 +214,6 @@ export class RunTools implements ToolHost, ToolGate {
       limits: this.#limits,
       find: (name) =>
         name === FORMATTED && edit != null ? this.#formatted : this.shelf.find(name),
-      undone: this.#undone,
       parent: { turn: call.turn, callId: call.callId },
       signal,
     });
@@ -221,7 +249,6 @@ export class RunTools implements ToolHost, ToolGate {
   }
 
   async probe(effect: EffectRef, signal: AbortSignal): Promise<Seen> {
-    if (this.#undone.has(effect.effect_id)) return "not_applied";
     // A script ends with the program that ran it, and each change that it made is an effect of its own.
     const callers = [SCRIPT_EFFECT.target, TOOL_SEARCH];
     if (effect.kind === SCRIPT_EFFECT.kind && callers.includes(effect.target)) return "applied";
@@ -325,6 +352,12 @@ export class RunTools implements ToolHost, ToolGate {
   }
 }
 
-function specOf({ name, description, parameters, toolClass, changes }: Tool): ToolSpec {
-  return { name, description, parameters, toolClass, changes };
+/** What the runtime knows of a tool. It looks at the arguments first, so what a tool says about wrong ones has to be with it. */
+function specOf({ name, description, parameters, toolClass, changes, ...more }: Tool): ToolSpec {
+  const { explains, takes } = more;
+  return {
+    ...{ name, description, parameters, toolClass, changes },
+    ...(explains === undefined ? {} : { explains }),
+    ...(takes === undefined ? {} : { takes }),
+  };
 }

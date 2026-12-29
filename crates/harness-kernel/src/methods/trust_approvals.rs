@@ -4,7 +4,7 @@
 use super::guarded::{once, once_with};
 use super::sandbox_settings::SandboxSettings;
 use super::trust::{Addressee, Command, Judge, value_of, visible, wrong};
-use super::{Context, decode, id_param, only_keys, place_run, tool_programs};
+use super::{Context, decode, file_questions, id_param, only_keys, place_run, tool_programs};
 use crate::change_answers;
 use crate::errors::KernelError;
 use crate::proposed_jobs;
@@ -47,6 +47,9 @@ pub(super) fn question(question: &Question, acting: &[Id]) -> Result<Value, Kern
 struct CreateAsk {
     #[serde(flatten)]
     command: Command,
+    /// What a tool is about to do to the files of the request.
+    #[serde(default)]
+    change: Option<file_questions::Change>,
     #[serde(default)]
     life_ms: Option<u64>,
     /// A paired device that answers instead of the owner at this computer.
@@ -54,7 +57,7 @@ struct CreateAsk {
     device_id: Option<String>,
 }
 
-/// `trust.approval_create`: asks a person about a command that the rules do not allow by themselves. The same question is asked once: while it
+/// `trust.approval_create`: asks a person about a command, or about files, that the rules do not allow by themselves. The same question is asked once: while it
 /// is open the first one is the answer, and there are never two answers for one action. A person can always answer: what a review has said about
 /// it before is void from now on. When a person has said yes to exactly this and nobody has used it, that yes is the answer.
 pub fn approval_create(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
@@ -80,13 +83,18 @@ pub fn approval_create(context: &Context<'_>, params: &Value) -> Result<Value, K
             ));
         }
     }
-    if ask.command.request.get("command").is_none() {
+    let files = file_questions::of(context, &judge, &ask.command, ask.change.as_ref())?;
+    if ask.command.request.get("command").is_none() && files.is_none() {
         return Err(KernelError::contract_rule(
             "/request/command",
-            "this build uses an approval only for a command in the sandbox",
+            "this build uses an approval only for a command and for files",
         ));
     }
-    let opened = SandboxSettings::of(context, &judge.run)?;
+    // No file is read or written in the sandbox.
+    let opened = match &files {
+        Some(_) => None,
+        None => SandboxSettings::of(context, &judge.run)?,
+    };
     let to = match &ask.device_id {
         None => Addressee::owner(),
         Some(device_id) => {
@@ -119,6 +127,9 @@ pub fn approval_create(context: &Context<'_>, params: &Value) -> Result<Value, K
             if let Some(program) = &program {
                 tool_programs::bind(&mut action, program, &ask.command.request);
             }
+            if let Some(files) = &files {
+                files.bind(&mut action, &judge.run.contract.project.display_name);
+            }
             let approvals = app.trust.approvals()?;
             let now_ms = app.ledger.now_ms();
             let is_same = |record: &ApprovalRecord| {
@@ -136,7 +147,12 @@ pub fn approval_create(context: &Context<'_>, params: &Value) -> Result<Value, K
             let answered = call(|| approvals.before_asking(&action, now_ms))?;
             let asked = match answered {
                 Some(answered) => answered,
-                None => call(|| approvals.create(&action, now_ms, life))?,
+                None => {
+                    if let Some(files) = &files {
+                        files.keep(context, judge.project())?;
+                    }
+                    call(|| approvals.create(&action, now_ms, life))?
+                }
             };
             question(&asked, &acting)
         },

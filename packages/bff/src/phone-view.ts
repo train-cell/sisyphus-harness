@@ -33,6 +33,7 @@ export const phoneRun = ({
   run_id,
   session_id,
   state,
+  state_reason,
   created_at,
   updated_at,
   contract,
@@ -41,6 +42,7 @@ export const phoneRun = ({
   run_id,
   session_id,
   state,
+  ...(state_reason === undefined ? {} : { state_reason }),
   created_at,
   updated_at,
   contract: {

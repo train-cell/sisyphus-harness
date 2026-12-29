@@ -15,6 +15,11 @@ export interface ToolShape {
    * It gets the arguments as they came. The names of the tool are in it, and never a value.
    */
   readonly explains?: (values: Values) => string | null;
+  /**
+   * For a tool that calls others: its own arguments for a call that the model has sent under the name of one of these, or null when it calls none
+   * of this name. The list of tools in a request never changes during a run, so a tool that the model was shown later is not in it.
+   */
+  readonly takes?: (name: string, values: Values) => Values | null;
 }
 
 export interface Defect {

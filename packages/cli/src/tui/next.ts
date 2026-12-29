@@ -85,7 +85,8 @@ export async function startNext(given: Given): Promise<Next | null> {
   let copy: { readonly from: string; readonly made: Copy } | null = null;
   let isReady = false;
   const inCopy = async (project: FoundProject, runId: string): Promise<FoundProject> => {
-    const hasCopy = last.contract.mode === "worktree" || last.hasCopy === true;
+    const isInCopy = last.contract.mode === "worktree" && last.isCopyGone !== true;
+    const hasCopy = isInCopy || last.hasCopy === true;
     if (mode !== "worktree" || hasCopy) return project;
     const from = project.ref.root;
     const name = shortId({ run_id: runId });

@@ -11,6 +11,7 @@ import { exposed, exposedName } from "../ui/text.ts";
 import { call, didNothing, newCommand, PhoneFailed, Unreachable } from "./api.ts";
 import { ChangeFacts, useChangeCard } from "./change.tsx";
 import { timeIn, useLive } from "./context.ts";
+import { FilesFacts, useFilesCard } from "./files.tsx";
 import { Icon, State } from "./icons.tsx";
 import { usePolled, whyNotRead } from "./poll.ts";
 
@@ -256,7 +257,7 @@ function Card({ question, onOpen }: { readonly question: Question; readonly onOp
         start.current = null;
       }}
     >
-      <p id={id}>{exposed(question.summary)}</p>
+      <p id={id}>{titleOf(question, words)}</p>
       <p className="help">{kindOf(question, words)}</p>
       <button type="button" onClick={onOpen} aria-describedby={id}>
         {words.openDetails}
@@ -276,11 +277,18 @@ function jobOf({ scopes, payload }: Question) {
   };
 }
 
-const kindOf = (
-  { kind, change_id, scopes }: Question,
-  words: ReturnType<typeof useLive>["words"],
-): string => {
+type Words = ReturnType<typeof useLive>["words"];
+
+/** Of a change of files the names, in the language of the page. The kernel says the rest in English. */
+const titleOf = ({ files, summary }: Question, words: Words): string =>
+  files === undefined
+    ? exposed(summary)
+    : `${words.files.title}: ${files.map(exposedName).join(", ")}`;
+
+const kindOf = ({ kind, change_id, files, scopes }: Question, words: Words): string => {
   if (change_id !== null) return words.change.kind;
+  if (files !== undefined) return words.files.kind;
+  if (scopes[0] === "fs_read") return words.files.read;
   return scopes[0] === "cron_proposal" ? words.job.kind : words.kinds[kind];
 };
 
@@ -311,6 +319,8 @@ function Detail({
   const { words, language } = useLive();
   const heading = useRef<HTMLHeadingElement | null>(null);
   const change = useChangeCard(question);
+  const found = useFilesCard(question);
+  const isForFiles = question.files !== undefined;
   // The details take the place of the list, so whoever listens to the page begins at their first line.
   useEffect(() => heading.current?.focus(), []);
   const [approve, deny] = [
@@ -335,9 +345,11 @@ function Detail({
       ? words.detailsTooLong
       : null;
   // Of a change every line has to be there for a yes. A no is good without them: it lets nothing in.
-  const mayDeny = why === null || question.change_id !== null;
-  const mayApprove =
-    why === null && !isJob && (question.change_id === null || change.card?.lines != null);
+  const mayDeny = why === null || question.change_id !== null || isForFiles;
+  const isAllThere = isForFiles
+    ? found.card?.is_whole === true
+    : question.change_id === null || change.card?.lines != null;
+  const mayApprove = why === null && !isJob && isAllThere;
   const named = (one: string) => (one === "." ? words.wholeProject : exposedName(one));
   /** A right is a name, and the one of a job also says where: `fs_read: src, docs`. */
   const rightOf = (scope: string): string => {
@@ -356,7 +368,7 @@ function Detail({
         {words.backToList}
       </button>
       <h3 id="detail-title" ref={heading} tabIndex={-1}>
-        {exposed(question.summary)}
+        {titleOf(question, words)}
       </h3>
       <dl>
         <dt>{words.kindLabel}</dt>
@@ -365,8 +377,13 @@ function Detail({
           <>
             <dt>{words.folderLabel}</dt>
             <dd>{exposedName(folderOf(question))}</dd>
-            <dt>{words.mayChangeLabel}</dt>
-            <dd>{changes === "" ? words.nothing : changes}</dd>
+            {/* Of a command nobody knows which files it changes. The other questions name theirs. */}
+            {isForFiles || question.scopes[0] === "fs_read" ? null : (
+              <>
+                <dt>{words.mayChangeLabel}</dt>
+                <dd>{changes === "" ? words.nothing : changes}</dd>
+              </>
+            )}
           </>
         ) : null}
         <dt>{words.scopeLabel}</dt>
@@ -397,6 +414,7 @@ function Detail({
             </>
           )}
           {question.change_id === null ? null : <ChangeFacts change={change} />}
+          {isForFiles ? <FilesFacts found={found} /> : null}
           <details>
             <summary>
               <Icon sign="open" />
@@ -475,11 +493,19 @@ function Sure({
     box.current?.scrollIntoView({ block: "end" });
   }, []);
   const isYes = decision === "approve";
-  const own = question.change_id !== null ? words.change : jobOf(question) && words.job;
+  const { files } = question;
+  const own =
+    question.change_id !== null
+      ? words.change
+      : files !== undefined
+        ? words.files
+        : jobOf(question) && words.job;
   const say = own ?? words;
   const needsCode = isYes && question.change_id !== null;
   const what =
-    question.change_id === null ? (commandOf(question) ?? question.summary) : question.target;
+    question.change_id !== null
+      ? question.target
+      : (files?.join("\n") ?? commandOf(question) ?? question.summary);
   return (
     <fieldset
       className="card"

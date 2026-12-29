@@ -17,8 +17,19 @@ import {
   type Outcome,
   type Tool,
 } from "../tool.ts";
-import type { Approver } from "./approver.ts";
-import { type Asked, askSomebody, type Decision, denied, no, rulesChanged } from "./ask.ts";
+import type { Approver, Question } from "./approver.ts";
+import {
+  type Asked,
+  askSomebody,
+  type Decision,
+  denied,
+  no,
+  type OpenQuestion,
+  questionOf,
+  type Refusal,
+  rulesChanged,
+} from "./ask.ts";
+import { type FilesYes, questionsOf } from "./file-asks.ts";
 import { askHooks, hookInput, type ToolHooks } from "./hooks.ts";
 import { PrintedLines } from "./printed.ts";
 import { Pace, type Progress } from "./progress.ts";
@@ -82,6 +93,8 @@ export class Prepared {
   readonly hookAsk: string | null;
   readonly changedByHook: boolean;
   approvalId: string | undefined;
+  /** The yeses to its files. They are used right before it acts. */
+  files: readonly FilesYes[] = [];
   state: "waiting" | "allowed" | "over" = "waiting";
 
   constructor(
@@ -148,6 +161,7 @@ export class Pipeline {
       ...(planned.background === true ? { background: true } : {}),
       ...(planned.isAwaited === true ? { isAwaited: true } : {}),
       ...(planned.named === undefined ? {} : { named: planned.named }),
+      ...(planned.told === undefined ? {} : { told: planned.told }),
       run: (acting) => planned.run(acting),
     };
     if (!tool.changes && action.effects.length > 0) {
@@ -181,10 +195,32 @@ export class Pipeline {
     }
   }
 
-  /** The last word, right before the call. */
-  async judge(prepared: Prepared, signal: AbortSignal): Promise<Decision> {
-    if (prepared.state !== "waiting") return no("ERR_TOOL_HOST", "this call was judged before");
-    prepared.state = "over";
+  /**
+   * What a later call of the same answer would ask at its turn, or null when that is not one question about one thing. Nothing is done and nobody is
+   * asked. With hooks of the person it is always null: they look at each call right before it, and not earlier.
+   */
+  async foresee(
+    tool: Tool,
+    given: Values,
+    call: string,
+    signal: AbortSignal,
+  ): Promise<Question | null> {
+    if (this.#options.hooks !== undefined) return null;
+    try {
+      const prepared = await this.prepare(tool, given, "model", signal);
+      const open = await this.#openIn(prepared, signal);
+      const [only, second] = "allow" in open ? [] : this.#questionsIn(prepared, open);
+      if (only === undefined || second !== undefined) return null;
+      return questionOf(this.#options.contract, { ...only, call }, tool.toolClass !== "mcp");
+    } catch (error) {
+      // It fails at its turn too, or a call before it makes it right.
+      if (!(error instanceof ToolError)) throw error;
+      return null;
+    }
+  }
+
+  /** What the rules leave to somebody, or their no. */
+  async #openIn(prepared: Prepared, signal: AbortSignal): Promise<Asked[] | Refusal> {
     const open: Asked[] = [];
     for (const request of prepared.asks) {
       const answer = await this.#options.kernel.check(request, signal);
@@ -192,13 +228,38 @@ export class Pipeline {
       if (answer.verdict === "ask") open.push({ request, answer });
     }
     if (prepared.hookAsk !== null && open.length === 0) open.push({ request: null, answer: null });
-    const { hookAsk, tool, action } = prepared;
-    for (const { request, answer } of open) {
-      const { summary, wallMs, background } = action;
-      const about = { tool: tool.name, summary, request, answer, hookAsk, wallMs, background };
+    return open;
+  }
+
+  #questionsIn({ hookAsk, tool, action, asks }: Prepared, open: readonly Asked[]) {
+    const { summary, wallMs, background, told } = action;
+    const about = { tool: tool.name, summary, hookAsk, wallMs, background };
+    return questionsOf(tool.name, asks, open, told).map((one) => ({ ...about, ...one }));
+  }
+
+  /** The last word, right before the call. `call` and `alike`: see `Question`. */
+  async judge(
+    prepared: Prepared,
+    signal: AbortSignal,
+    around: Pick<OpenQuestion, "call" | "alike"> = {},
+  ): Promise<Decision> {
+    if (prepared.state !== "waiting") return no("ERR_TOOL_HOST", "this call was judged before");
+    prepared.state = "over";
+    const open = await this.#openIn(prepared, signal);
+    if ("allow" in open) return open;
+    const { tool } = prepared;
+    const yeses: FilesYes[] = [];
+    const questions = this.#questionsIn(prepared, open);
+    for (const question of questions) {
+      const { request, files } = question;
+      // A call with two questions has the answer to none of them for another call.
+      const about = { ...question, ...(questions.length === 1 ? around : {}) };
       const decision = await askSomebody(this.#options, about, tool.toolClass !== "mcp", signal);
       if (!decision.allow) return decision;
-      prepared.approvalId = decision.approvalId ?? prepared.approvalId;
+      const { approvalId } = decision;
+      if (approvalId === undefined) continue;
+      if (files === undefined || request === null) prepared.approvalId = approvalId;
+      else yeses.push({ request, approvalId, change: files.change });
     }
     if (open.length > 0) {
       const changed = await rulesChanged(this.#options.kernel, prepared.asks, open, signal);
@@ -207,6 +268,9 @@ export class Pipeline {
       // kernel takes none for it.
       if (prepared.approvalId !== undefined && (await this.#isAllowed(prepared.asks, signal)))
         prepared.approvalId = undefined;
+      const files: FilesYes[] = [];
+      for (const yes of yeses) if (!(await this.#isAllowed([yes.request], signal))) files.push(yes);
+      prepared.files = files;
     }
     prepared.state = "allowed";
     return { allow: true };
@@ -240,6 +304,8 @@ export class Pipeline {
     const printed = says && new PrintedLines((lines) => says(this.#redact(lines)));
     const pace = far && new Pace(this.#clock, (now) => far(this.#oneWord(now)));
     try {
+      // What the person has seen has to be what is there now. A refusal here has changed nothing.
+      for (const yes of prepared.files) await this.#options.kernel.useFiles(yes);
       const work = action.run({
         ...context,
         signal: both,

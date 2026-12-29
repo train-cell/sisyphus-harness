@@ -182,6 +182,39 @@ describe("a run", () => {
     expect(daemon.calls().map(([word]) => word)).toEqual(["version", "image", "run", "ps"]);
   });
 
+  it("tells the person why it could not begin, and does not say that something is not known", async () => {
+    // There is no socket at this place, as when Docker does not run.
+    const words = [
+      "places",
+      "add",
+      "away",
+      "--image",
+      IMAGE,
+      "--program",
+      daemon.place.program ?? "",
+    ];
+    expect((await cli(...words, "--socket", join(shop.at.home, "no.sock"))).exit).toBe(0);
+    const server = await shop.modelSays([
+      ...uses.slice(0, 2),
+      calls(call("s3", "container_run"), args({ ...wish, place: "away" })),
+      says(text("Έτοιμο.")),
+    ]);
+    const done = await shop.cli(["run", "Τρέξε το σε container"], {
+      isTerminal: true,
+      replies: [["Allow this once?", "y"]],
+    });
+    const seen = (done.out + done.err).replace(/\s+/g, " ");
+    expect(seen).toContain(
+      "✗ tool_search: Docker is not running: its socket is not there. Start Docker",
+    );
+    expect(seen).toContain("(ERR_SANDBOX_UNAVAILABLE)");
+    expect(seen).not.toContain("nobody knows what became of a change");
+    // The model reads the same reason, and nothing about what may have happened.
+    expect(answers(server.player.requests)).toContain("Docker is not running");
+    expect(answers(server.player.requests)).not.toContain("It was not certain");
+    expect((await cli("places", "remove", "away")).exit).toBe(0);
+  });
+
   it("starts nothing when nobody is there to say yes", async () => {
     const before = daemon.calls().length;
     const server = await shop.modelSays(uses);

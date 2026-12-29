@@ -5,6 +5,7 @@
  */
 import type { CommandAsk, CommandEnd, KernelAccess, KernelTools } from "../../src/kernel/access.ts";
 import type { PermissionAnswer } from "../../src/run/approver.ts";
+import type { FilesYes } from "../../src/run/file-asks.ts";
 import type { ActionRequest } from "../../src/tool.ts";
 
 /** `count` begins with one. */
@@ -39,6 +40,10 @@ export class WatchedKernel implements KernelAccess {
   command(ask: CommandAsk, signal: AbortSignal): Promise<CommandEnd> {
     this.commands.push(ask);
     return this.#kernel.command(ask, signal);
+  }
+
+  useFiles(yes: FilesYes) {
+    return this.#kernel.useFiles(yes);
   }
 
   blob(sha256: string, offset: number, length: number) {

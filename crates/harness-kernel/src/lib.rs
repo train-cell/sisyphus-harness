@@ -9,6 +9,7 @@ pub mod base;
 mod built_in;
 pub mod catalog;
 pub mod change_answers;
+pub mod changed_lines;
 pub mod cli;
 pub mod clock;
 mod containers;

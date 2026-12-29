@@ -34,6 +34,7 @@ import { messageOf } from "../cause.ts";
 import type { Invocation } from "../command.ts";
 import { PersonNeeded, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
+import { inTurn } from "../in-turn.ts";
 import { hasPerson, type Io } from "../io.ts";
 import { writePrivate } from "../private-file.ts";
 import { projectAt } from "../work/project.ts";
@@ -231,6 +232,19 @@ function rulesNow(appHome: string): OwnerRules {
   }
 }
 
+/**
+ * Changes lines of the owner's file, one change after the other. The file is read again in its turn: a question can stand open for long, and what
+ * another terminal has taken away meanwhile must not come back with the yes.
+ */
+const changeRules = (
+  kernel: Invocation["kernel"],
+  linesOf: (now: OwnerRules) => Parameters<typeof ownerFileWith>[1],
+): Promise<void> =>
+  inTurn(kernel, "gateways/whatsapp/owner.json", async () => {
+    const { file, text } = ownerFileWith(kernel.appHome, linesOf(rulesNow(kernel.appHome)));
+    await writePrivate(file, text);
+  });
+
 const projectsNow = (appHome: string): readonly string[] => rulesNow(appHome).projects;
 
 const projectLines = (roots: readonly string[]): string[] =>
@@ -247,16 +261,16 @@ export async function addProject(invocation: Invocation): Promise<ExitCode> {
   const { root } = (await projectAt(resolve(io.cwd, given.places[1] ?? "."), io.env)).ref;
   const before = projectsNow(kernel.appHome);
   if (!before.includes(root)) {
-    const next = [...before, root];
+    const withRoot = (projects: readonly string[]) => [...new Set([...projects, root])];
     // What the file does not take is said before the question.
-    const { file, text } = ownerFileWith(kernel.appHome, { projects: next });
-    output.note([...projectLines(next)].join("\n"));
+    ownerFileWith(kernel.appHome, { projects: withRoot(before) });
+    output.note(projectLines(withRoot(before)).join("\n"));
     if (!hasPerson(io))
       throw new PersonNeeded("only you can give your phone a project: do it at a terminal");
     const question = `May your phone give work in ${oneLine(root, 400)}? Whoever holds it open can then do the same.`;
     if (!(await askYes(io, question, "nothing was changed")))
       throw new PersonNeeded("nothing was changed");
-    await writePrivate(file, text);
+    await changeRules(kernel, ({ projects }) => ({ projects: withRoot(projects) }));
   }
   return told(output, look, kernel.appHome, "the phone may give work there");
 }
@@ -271,11 +285,10 @@ export async function removeProject(invocation: Invocation): Promise<ExitCode> {
     throw new UsageError(
       `the phone has not got ${root} by name: ${BRAND.command} gateway whatsapp status`,
     );
-  const left = before.filter((one) => one !== root);
-  const { file, text } = ownerFileWith(kernel.appHome, {
-    projects: left.length === 0 ? undefined : left,
+  await changeRules(kernel, ({ projects }) => {
+    const left = projects.filter((one) => one !== root);
+    return { projects: left.length === 0 ? undefined : left };
   });
-  await writePrivate(file, text);
   return told(output, look, kernel.appHome, "the phone has it no more");
 }
 
@@ -288,15 +301,15 @@ export async function allowScreenshots({
 }: Invocation): Promise<ExitCode> {
   const { appHome } = kernel;
   if (!rulesNow(appHome).allowsScreenshots) {
-    const { file, text } = ownerFileWith(appHome, { allow_screenshots: true });
+    ownerFileWith(appHome, { allow_screenshots: true });
     if (!hasPerson(io)) throw new PersonNeeded("only you can allow pictures: do it at a terminal");
     output.note(
-      "/screenshot sends a picture of a page of this program to your own chat: how your tasks stand, the names of the projects of your phone\nand the tools. Goals, words, files and commands are hidden, and the screen of the computer is never looked at.",
+      "/screenshot sends a picture of a page of this program to your own chat: how your tasks stand, the names of the projects of your phone,\nthe tools, and how busy the computer is. Goals, words, files and commands are hidden, and the screen of the computer is never looked at.",
     );
     const question = "Send such pictures when your phone asks for one? They go through WhatsApp.";
     if (!(await askYes(io, question, "nothing was changed")))
       throw new PersonNeeded("nothing was changed");
-    await writePrivate(file, text);
+    await changeRules(kernel, () => ({ allow_screenshots: true }));
   }
   // The browser takes long to load, and no other action needs it.
   const { tryScreen } = await import("./screen.ts");
@@ -314,8 +327,8 @@ export async function allowScreenshots({
 }
 
 export async function denyScreenshots({ kernel, output, look }: Invocation): Promise<ExitCode> {
-  const { file, text } = ownerFileWith(kernel.appHome, { allow_screenshots: undefined });
-  if (rulesNow(kernel.appHome).allowsScreenshots) await writePrivate(file, text);
+  if (rulesNow(kernel.appHome).allowsScreenshots)
+    await changeRules(kernel, () => ({ allow_screenshots: undefined }));
   output.result({ allowed: false }, () => look.good("✓ no picture is taken any more"));
   return EXIT.success;
 }

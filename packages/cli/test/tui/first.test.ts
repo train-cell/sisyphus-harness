@@ -79,6 +79,14 @@ describe("the four answers", () => {
     expect(bad?.tone).toBe("bad");
   });
 
+  it("do not call a last run good that did nothing because nobody answered it", () => {
+    const left = { state: "succeeded", state_reason: "answer_missing" };
+    const last = { run: run(left), receipt: receipt({ checks: [] }) };
+    const row = answersOf(facts({ kernel: { ...quiet, last } }), NOW).at(-1);
+    expect(row?.tone).toBe("warn");
+    expect(row?.text).toMatch(/^\? not done: a question had no answer 10 min ago: /u);
+  });
+
   it("say what is missing when no model is set up, and offer only what is there", () => {
     const none = facts({ model: null, modelProblem: "no model is chosen yet", kernel: null });
     const rows = answersOf(none, NOW);

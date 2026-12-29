@@ -350,6 +350,31 @@ export function surfaceRoutes(app: App, server: Server): void {
     return answer(c, await site.permissions());
   });
 
+  route(app, server, "GET", "/api/v1/folder", async (c) => {
+    const { folder } = server.ports.site ?? {};
+    if (folder === undefined) throw new ApiError(501, "ERR_UNAVAILABLE", NEEDS.site);
+    return answer(c, { asks: await folder() });
+  });
+  route(app, server, "POST", "/api/v1/folder", async (c, session, input) => {
+    const { answerFolder } = server.ports.site ?? {};
+    if (answerFolder === undefined) throw new ApiError(501, "ERR_UNAVAILABLE", NEEDS.site);
+    const sha256 = textIn(input.fields, "sha256", 64);
+    const word = input.fields.answer;
+    if (word !== "yes" && word !== "no") throw badRequest("answer has to be yes or no");
+    const did = { act: "folder", sha256, word };
+    const asks = await server.commands.once(session, input.commandId, did, "stays", async () => {
+      const kept = await answerFolder(sha256, word);
+      if (kept === null)
+        throw new ApiError(
+          409,
+          "ERR_STALE_BASE",
+          "the folder starts something else by now. Read it again",
+        );
+      return kept;
+    });
+    return answer(c, { asks });
+  });
+
   route(app, server, "GET", "/api/v1/tokenizer/status", async (c) => {
     const list = await read(systemOf(server), (kernel) =>
       kernel.call("tokenizer.list_profiles", {}),

@@ -5,7 +5,7 @@
  * The caller is a stranger. It chooses less than the person allowed and never more: a folder of this project, a mode, a smaller limit. It hears
  * of no run that this server has not begun, and of a question only that somebody has to answer it.
  */
-import { realpathSync, statSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ModeName } from "@harness/acp";
@@ -278,8 +278,13 @@ export class ServedTasks {
     const { text } = await system.call("trust.redact", { text: said });
     const bytes = Buffer.from(text);
     const isCut = bytes.length > MOST_ANSWER_BYTES;
-    const { git_branch } = await system.call("ledger.session_get", { session_id: last.session_id });
-    const isCopy = git_branch?.startsWith(`${BRAND.command}/`) === true;
+    const { git_branch, worktree_path } = await system.call("ledger.session_get", {
+      session_id: last.session_id,
+    });
+    // A copy in which nothing was changed is gone, and its branch with it.
+    const isCopy =
+      git_branch?.startsWith(`${BRAND.command}/`) === true &&
+      (worktree_path == null || existsSync(worktree_path));
     const { usage } = receipt;
     return answers({
       task_id: values.task_id,

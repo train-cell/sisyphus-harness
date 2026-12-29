@@ -1,6 +1,7 @@
 /** The published exit codes (plan H12). Scripts depend on them, so a number never gets another meaning. */
 import { KernelError } from "@harness/protocol";
 import { UsageError } from "./errors.ts";
+import { isUndone } from "./undone.ts";
 
 export const EXIT = {
   success: 0,
@@ -38,6 +39,8 @@ export function exitOfRun(run: {
   readonly state_reason?: string | null | undefined;
 }): ExitCode {
   switch (run.state) {
+    case "succeeded":
+      return isUndone(run) ? EXIT.personNeeded : EXIT.success;
     case "failed":
       return exitOfReason(run.state_reason ?? "");
     case "cancelled":
@@ -85,7 +88,7 @@ const CODES: readonly (readonly [RegExp, ExitCode])[] = [
   ],
   [/^ERR_(?:BUDGET|PRICE_UNKNOWN)/, EXIT.budgetExhausted],
   [
-    /^ERR_(?:DENIED|RING|AWAY_REFUSED|PAUSED|AUTOPROMOTE_OFF|GROWTH_OFF|EVOLUTION_OFF|COOLDOWN|TRIAL_LIMIT|FOLDER_UNTRUSTED|UNAUTHENTICATED|APPROVAL_TAMPERED|APPROVAL_DENIED|TOO_MANY_TRIES|ABILITY_LEVEL|CHANGE_BRAKE|PINNED|IN_USE|ARCHIVED|ORGAN_DISABLED|PATH_OUTSIDE|PATH_PROTECTED)/,
+    /^ERR_(?:DENIED|RING|AWAY_REFUSED|PAUSED|AUTOPROMOTE_OFF|GROWTH_OFF|EVOLUTION_OFF|EVOLVE_OFF|COOLDOWN|TRIAL_LIMIT|FOLDER_UNTRUSTED|UNAUTHENTICATED|APPROVAL_TAMPERED|APPROVAL_DENIED|TOO_MANY_TRIES|ABILITY_LEVEL|CHANGE_BRAKE|PINNED|IN_USE|ARCHIVED|ORGAN_DISABLED|PATH_OUTSIDE|PATH_PROTECTED)/,
     EXIT.denied,
   ],
   [

@@ -25,6 +25,9 @@ const PHONE_ROWS: readonly string[] = [
   "POST /api/v1/sessions/:id/steer",
   "GET /api/v1/approvals",
   "GET /api/v1/approvals/:id/change",
+  // The lines that a question would change, for the phone that may answer it: whole and at most 400 of them, or none. `file-questions.test.ts` asks
+  // who gets them and how much that is.
+  "GET /api/v1/approvals/:id/files",
   "POST /api/v1/approvals/:id/approve",
   "POST /api/v1/approvals/:id/deny",
   "GET /api/v1/mobile/status",

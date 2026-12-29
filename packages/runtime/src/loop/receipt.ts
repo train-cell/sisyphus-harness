@@ -2,14 +2,20 @@
 import { decode } from "@harness/protocol";
 import type { ResultReceipt, RunAccount } from "../kernel/run-store.ts";
 import type { Stop } from "./control.ts";
+import type { ANSWER_MISSING } from "./ends.ts";
 import type { CheckResult, TaskContract } from "./ports.ts";
 import type { Usage } from "./spend.ts";
 import { missing, verdict } from "./verify.ts";
+
+/** Said once, before the receipt of a run that nothing has failed in: why it has done nothing all the same, or null. */
+export type Undone = (checks: readonly CheckResult[]) => Promise<typeof ANSWER_MISSING | null>;
 
 export interface RunFacts extends RunAccount {
   /** Null when the model had nothing more to do. Then the checks decide. */
   readonly stop: Extract<Stop, { kind: "end" }> | null;
   readonly results: readonly CheckResult[];
+  /** What the receipt says beside `succeeded`. Null or absent: nothing. */
+  readonly undone?: typeof ANSWER_MISSING | null;
   /** Handles of the last answer. */
   readonly answer: readonly string[];
   readonly usage: Usage;
@@ -44,6 +50,7 @@ export function receiptOf(contract: TaskContract, facts: RunFacts): ResultReceip
       missing(check, "The run ended before this check."),
   );
   const problem = stop === null ? verdict(contract.acceptance_checks, checks) : stop.reason;
+  const reason = problem ?? facts.undone ?? null;
   const evidence = checks.flatMap((check) =>
     check.evidence === undefined ? [] : [check.evidence],
   );
@@ -52,7 +59,7 @@ export function receiptOf(contract: TaskContract, facts: RunFacts): ResultReceip
   return decode("ResultReceipt", {
     run_id: contract.run_id,
     terminal_state: problem === null ? "succeeded" : (stop?.terminal ?? "failed"),
-    ...(problem === null ? {} : { state_reason: problem }),
+    ...(reason === null ? {} : { state_reason: reason }),
     checks,
     evidence: [...new Set([...facts.answer, ...evidence])],
     base_revision: contract.base_revision,

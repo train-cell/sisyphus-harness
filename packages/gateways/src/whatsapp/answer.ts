@@ -45,12 +45,63 @@ export async function statusText(kernel: KernelClient, language: Language): Prom
   });
 }
 
-/** `/models`: the model profiles that are set up, with their status. */
-export async function modelsText(kernel: KernelClient, language: Language): Promise<string> {
+/** The last call of one model in the last 24 hours. The names are those that the owner has given to the models. */
+export interface ModelCall {
+  readonly model_id: string;
+  /** In milliseconds since 1970. */
+  readonly ended_ms: number;
+  /** From the first piece of the answer to the last. Null when the call did not measure it: an answer of one piece has no speed. */
+  readonly tokens_per_second: number | null;
+}
+
+/** The last call of each model. Null while they are still being read. */
+export interface CallsPort {
+  readonly calls: () => Promise<readonly ModelCall[] | null>;
+  readonly nowMs: number;
+}
+
+/** `/models`: the model profiles that are set up, with their status, and how fast each model was that has worked lately (plan §13, function 6). */
+export async function modelsText(
+  kernel: KernelClient,
+  language: Language,
+  port?: CallsPort,
+): Promise<string> {
   const { items } = await kernel.call("profiles.list", {});
-  if (items.length === 0) return say("no_models", language);
   const names = items.map((item) => `${item.model_id} (${item.status})`).join(", ");
-  return say("models_line", language, { models: names });
+  const line =
+    items.length === 0
+      ? say("no_models", language)
+      : say("models_line", language, { models: names });
+  if (port === undefined) return line;
+  const calls = await port.calls();
+  if (calls === null) return `${line}\n${say("models_speed_later", language)}`;
+  if (calls.length === 0) return line;
+  const told = calls.map((call) => callText(call, port.nowMs, language)).join(", ");
+  return `${line}\n${say("models_speed", language, { calls: told })}`;
+}
+
+function callText(call: ModelCall, nowMs: number, language: Language): string {
+  const { model_id, ended_ms, tokens_per_second: rate } = call;
+  // Below ten a tenth counts. The number is rounded first, so that 9.96 does not become 10.0.
+  const digits = rate !== null && Math.round(rate * 10) < 100 ? 1 : 0;
+  const speed =
+    rate === null
+      ? say("speed_unknown", language)
+      : say("speed", language, {
+          speed: rate.toLocaleString(language, { maximumFractionDigits: digits }),
+        });
+  return `${model_id} ${speed} (${agoText(nowMs - ended_ms, language)})`;
+}
+
+function agoText(ms: number, language: Language): string {
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 1) return say("ago_now", language);
+  if (minutes === 1) return say("ago_minute", language);
+  if (minutes < 60) return say("ago_minutes", language, { count: String(minutes) });
+  const hours = Math.floor(minutes / 60);
+  return hours === 1
+    ? say("ago_hour", language)
+    : say("ago_hours", language, { count: String(hours) });
 }
 
 /** The most of a passage that a phone shows: a passage is a part of a note, and the note stays on the computer. */
@@ -129,12 +180,13 @@ export async function answerCommand(
     readonly project: string | undefined;
     readonly names: readonly string[];
   },
+  calls?: CallsPort,
 ): Promise<string> {
   switch (command.kind) {
     case "status":
       return statusText(kernel, language);
     case "models":
-      return modelsText(kernel, language);
+      return modelsText(kernel, language, calls);
     case "help":
       return helpText(language);
     case "unknown_slash":

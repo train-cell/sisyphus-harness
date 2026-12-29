@@ -86,6 +86,30 @@ def test_failures_of_another_kind_are_another_case(other: Json) -> None:
     assert (overview.cases, overview.watched) == ((), 2)
 
 
+def test_a_short_form_that_was_not_enough_in_two_tasks_is_a_case_of_its_own() -> None:
+    def well(number: int, *names: str, **more: Any) -> Json:
+        event = failed(number, kind="task_done", failure_class=None, at=None, **more)
+        event["metadata"]["asked_filters"] = [{"filter": name, "times": 2} for name in names]
+        return event
+
+    assert seen(well(1, "log")).cases == ()
+    overview = seen(well(1, "log", "diff"), well(2, "log"), well(3), well(4, "log", model_id="big"))
+    [case] = overview.cases
+    assert (case.kind, case.cause, case.at) == ("filter", "hidden_output", "log")
+    assert (case.model_id, case.next_step) == ("small", "measure")
+    assert (case.independent, case.of_tasks) == (2, 3)
+    # One conversation says it once, and a form that nobody can name is no case.
+    assert seen(*(well(n, "log", session_hash="talk") for n in (1, 2))).cases == ()
+    assert seen(*(well(n, "other") for n in (1, 2))).cases == ()
+    # It stands beside the failure of the same task and does not take its place.
+    both = [failed(n) for n in (1, 2)]
+    for event in both:
+        event["metadata"]["asked_filters"] = [{"filter": "log", "times": 4}]
+    assert {case.kind for case in seen(*both).cases} == {"failure", "filter"}
+    both[1]["metadata"]["asked_filters"] = "log"
+    assert seen(*both).unreadable == 1
+
+
 def test_the_same_events_twice_are_one_occasion() -> None:
     once = seen(failed(1), failed(2))
     assert seen(failed(1), failed(2), failed(1), failed(2)) == once

@@ -9,6 +9,7 @@ import {
   type RunSummary,
 } from "@harness/protocol";
 import { UsageError } from "./errors.ts";
+import { isUndone } from "./undone.ts";
 
 type Run = ContractTypes["Run"];
 type Receipt = ContractTypes["ResultReceipt"];
@@ -57,8 +58,14 @@ const isGone = ({ state, is_lost }: Pick<RunSummary, "state" | "is_lost">): bool
   is_lost && state !== "reconciling";
 
 /** The state in words. In the record a run whose program is gone still works, so the kernel says it beside the state. */
-export const stateWords = (run: Pick<RunSummary, "state" | "is_lost">): string =>
-  isGone(run) ? "program gone" : run.state.replaceAll("_", " ");
+export const stateWords = (
+  run: Pick<RunSummary, "state" | "is_lost"> & Partial<Pick<RunSummary, "state_reason">>,
+): string =>
+  isGone(run)
+    ? "program gone"
+    : isUndone(run)
+      ? "not done: no answer"
+      : run.state.replaceAll("_", " ");
 
 /** The state of a run that has not ended, for a person who looks at this one run, with the way on when nobody works on it. */
 export const openStateText = (run: Pick<RunSummary, "run_id" | "state" | "is_lost">): string => {

@@ -2,6 +2,7 @@
 import { BRAND } from "@harness/protocol";
 import { oneLine } from "@harness/tools/text";
 import { shortId } from "../runs.ts";
+import { isDone } from "../undone.ts";
 import { NO_PRICE } from "./costs.ts";
 import { count, duration, fit, type Look, table } from "./look.ts";
 
@@ -29,11 +30,13 @@ function costText({ cost_usd: usd, tokens }: TaskTold): string {
   return usd === 0 && tokens !== null && tokens > 0 ? NO_PRICE : `$${usd.toFixed(4)}`;
 }
 
+const isGoodEnd = ({ state, reason }: TaskTold): boolean => isDone({ state, state_reason: reason });
+
 const stateText = ({ state, reason }: TaskTold): string =>
   reason === null ? state.replaceAll("_", " ") : reason.replaceAll("_", " ");
 
 export function taskLine(task: TaskTold, all: number, { width, good, bad }: Look): string {
-  const isGood = task.state === "succeeded";
+  const isGood = isGoodEnd(task);
   const parts = [
     stateText(task),
     ...(task.tokens === null ? [] : [count(task.tokens, "token")]),
@@ -59,7 +62,7 @@ export function batchTable(tasks: readonly TaskTold[], look: Look): string {
 /** The line below the table. */
 export function sumText(tasks: readonly TaskTold[]): string {
   const having = (is: (task: TaskTold) => boolean) => tasks.filter(is).length;
-  const succeeded = having(({ state }) => state === "succeeded");
+  const succeeded = having(isGoodEnd);
   const left = having(({ state }) => state === LEFT);
   const other = tasks.length - succeeded - left;
   return [

@@ -36,8 +36,13 @@ ONE_A_NIGHT: Final = "one_a_night"
 OTHER_MODEL: Final = "other_model"
 WAITS: Final = "waits"
 ON_ITS_WAY: Final = "on_its_way"
+FILTER_HIDES: Final = "filter_hides"
 TOO_DEAR: Final = "too_dear"
 NO_EXAMPLES: Final = "no_examples"
+NOT_PAID: Final = "not_paid"
+TOO_LATE: Final = "too_late"
+TOOLS_OFF: Final = "tools_off"
+NOT_WAITING: Final = "not_waiting"
 # What has become of a change.
 GOES_ON: Final = "goes_on"
 FAILED: Final = "failed"
@@ -146,6 +151,14 @@ _SAYS: Final[dict[str, Say]] = {
         "Nothing was tried: nothing went wrong again and again that a change could help.",
         "Δεν δοκιμάστηκε τίποτα: δεν πήγε κάτι στραβά ξανά και ξανά που το διορθώνει μια αλλαγή.",
     ),
+    FILTER_HIDES: (
+        "The short form of an output ({form}) was not enough for {model}: in {count} tasks it has "
+        "read the whole one again and again. {command} flags set context.output_filters off "
+        "--model {model} switches the short forms off for it.",
+        "Η σύντομη μορφή μιας εξόδου ({form}) δεν έφτασε στο {model}: σε {count} εργασίες διάβασε "
+        "ξανά και ξανά ολόκληρη την έξοδο. Με {command} flags set context.output_filters off "
+        "--model {model} κλείνουν οι σύντομες μορφές για αυτό.",
+    ),
     ON_ITS_WAY: (
         "Nothing new was tried: the change of {part} for the same weakness is not at its end yet. "
         "See it: {command} evolve show {change}.",
@@ -175,6 +188,29 @@ _SAYS: Final[dict[str, Say]] = {
         "prove it yet: {command} evolve.",
         "Ένα μάθημα για το {part} περιμένει. Έχει ένα παράδειγμα και μια απόδειξη χρειάζεται "
         "{needed}, οπότε ακόμα δεν μπορεί να αποδειχτεί: {command} evolve.",
+    ),
+    NOT_PAID: (
+        "A change of {part} waits, and nobody can try it: nothing is set aside for its trial. "
+        "What it is: {command} evolve show {change}. Take it back: {command} undo {change}.",
+        "Μια αλλαγή στο {part} περιμένει, και κανείς δεν μπορεί να τη δοκιμάσει: δεν έχει κρατηθεί "
+        "τίποτα για τη δοκιμή της. Δες τη: {command} evolve show {change}. Πάρ' την πίσω: "
+        "{command} undo {change}.",
+    ),
+    TOO_LATE: (
+        "The time for the trial of a change of {part} is over, so it makes room: {command} evolve "
+        "show {change}.",
+        "Ο χρόνος για τη δοκιμή μιας αλλαγής στο {part} πέρασε, οπότε αφήνει τη θέση της: "
+        "{command} evolve show {change}.",
+    ),
+    TOOLS_OFF: (
+        "The trial of {part} waits: a conversation gets the tools of a plugin only with the switch "
+        "{flag}, and it is off: {command} flags set {flag} on.",
+        "Η δοκιμή του {part} περιμένει: μια συνομιλία παίρνει τα εργαλεία ενός πρόσθετου μόνο με "
+        "τον διακόπτη {flag}, και είναι κλειστός: {command} flags set {flag} on.",
+    ),
+    NOT_WAITING: (
+        "The change {change} does not wait for a trial: {command} evolve show {change}.",
+        "Η αλλαγή {change} δεν περιμένει δοκιμή: {command} evolve show {change}.",
     ),
     TOO_DEAR: (
         "The whole trial can cost {cost} dollars, and {left} of what you allow the night are left.",

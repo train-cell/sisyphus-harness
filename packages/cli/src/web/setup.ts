@@ -44,6 +44,7 @@ import { storedFlags } from "../work/flags.ts";
 import { jobsViewOf, proposeJobOf, resumeJobOf, saveJobOf } from "../work/jobs.ts";
 import { networkNow } from "../work/network.ts";
 import { storedProfiles } from "../work/profile.ts";
+import { skillsUse } from "../work/skills.ts";
 import { storageOf } from "../work/storage.ts";
 import { VoiceStatusError, voiceProgramThere, voiceStatusAsked } from "../work/voice.ts";
 import { bundleOf } from "./bundle.ts";
@@ -209,9 +210,15 @@ export function setupSiteOf(given: {
     bundleOfChange: (candidate_id) =>
       withKernel((door) => bundleOf(env, appHome, door, candidate_id)),
     skills: () =>
-      asked(program, async (client) =>
-        skillsIn(await client.ask("skills", { project_root: root ?? "" })),
-      ),
+      asked(program, async (client) => {
+        const found = skillsIn(await client.ask("skills", { project_root: root ?? "" }));
+        const { counts_use, of } = await withKernel(async (door) => skillsUse(await door.system()));
+        return {
+          ...found,
+          counts_use,
+          skills: found.skills.map((one) => ({ ...one, ...of(one) })),
+        };
+      }),
     changeSkill: async (skill, change) => {
       const person = memoryProgramOf(appHome, { asOwner: true });
       if (person === null) throw new NotAvailable(NOT_SET_UP);

@@ -35,6 +35,10 @@ const TOKEN_ATTEMPTS = 5;
 const [FIRST_PAUSE_MS, LONGEST_PAUSE_MS] = [20, 250];
 /** So many connections of one client may be lost before the kernel has said a word to it. */
 const MOST_LOST = 3;
+/** So often in a row the system may refuse one client before the kernel counts as gone. Together the pauses are less than half a second. */
+const MOST_REFUSED = 5;
+/** What the system says when its queue is full: the same as for a socket that nobody has, and on Linux a word of its own. */
+const REFUSALS: ReadonlySet<string> = new Set(["ECONNREFUSED", "EAGAIN"]);
 /** A blob is read in ranges of this size; its hexadecimal form stays far below the 4 MiB line limit. */
 export const BLOB_RANGE_BYTES = 1 << 20;
 
@@ -71,6 +75,7 @@ export interface CallOptions {
 type Handshake = ContractTypes["HandshakeReply"];
 const handshakeCheck = contract("HandshakeReply");
 type Notify = (method: string, params: JsonValue) => void;
+type Open = (notify: Notify, mostRefused?: number) => Promise<{ wire: Wire; handshake: Handshake }>;
 
 /**
  * Opens a connection. A kernel with as many clients as it takes refuses one more before it reads a word of it. A run holds nine as
@@ -80,15 +85,21 @@ type Notify = (method: string, params: JsonValue) => void;
  * The kernel closes as soon as it has refused. A client that writes its first line only after that hears of the end alone, because Node throws
  * away what was not read when a write breaks. A handshake does nothing that counts, so it is made again after such an end too: a few times, or
  * as long as it waits when the kernel has said before that it is full.
+ *
+ * When many come in one moment the system refuses the ones for whom its queue has no place (128 on a Mac), with the same word as for a socket
+ * that a killed kernel has left behind. So the first connection of a client tries `mostRefused` times more after such a refusal. A socket that is
+ * not there is told at once, and so is a refusal after a lost connection: then the kernel has most likely died, and a call has only its own time.
  */
 async function openHandshaken(
   socketPath: string,
   token: Token | null,
   deadlineMs: number,
   notify: Notify,
+  mostRefused: number,
 ): Promise<{ wire: Wire; handshake: Handshake }> {
   const until = performance.now() + deadlineMs;
   let lost = 0;
+  let refused = 0;
   let refusal: KernelError | undefined;
   for (let longest = FIRST_PAUSE_MS; ; longest = Math.min(2 * longest, LONGEST_PAUSE_MS)) {
     try {
@@ -99,7 +110,13 @@ async function openHandshaken(
       if (error.code === "ERR_TOO_MANY_CLIENTS") refusal = error;
       const isLost = error.code === "ERR_CONNECTION_LOST";
       if (isLost) lost += 1;
-      const mayGoOn = error === refusal || (isLost && (refusal !== undefined || lost <= MOST_LOST));
+      const isRefused = REFUSALS.has(String(error.details.errno));
+      // Any other answer comes from a kernel that lives.
+      refused = isRefused ? refused + 1 : 0;
+      const mayGoOn =
+        error === refusal ||
+        (isLost && (refusal !== undefined || lost <= MOST_LOST)) ||
+        (isRefused && refused <= mostRefused);
       const isOver = error.code === "ERR_DEADLINE" || performance.now() + pause >= until;
       // The time can end in the middle of a try, or with one whose words are lost. The reason is then what the kernel has said before.
       if (isOver && (isLost || error.code === "ERR_DEADLINE")) throw refusal ?? error;
@@ -155,12 +172,14 @@ async function openWithFile(
   socketPath: string,
   deadlineMs: number,
   notify: Notify,
+  mostRefused: number,
 ): Promise<{ wire: Wire; handshake: Handshake }> {
   const until = Date.now() + deadlineMs;
   let token = await readToken(appHome, name);
   for (let attempt = 1; ; attempt += 1) {
     try {
-      return await openHandshaken(socketPath, token, Math.max(1, until - Date.now()), notify);
+      const left = Math.max(1, until - Date.now());
+      return await openHandshaken(socketPath, token, left, notify, mostRefused);
     } catch (error) {
       const isRefused = error instanceof KernelError && error.code === "ERR_UNAUTHENTICATED";
       if (!isRefused || attempt === TOKEN_ATTEMPTS) throw error;
@@ -174,7 +193,7 @@ async function openWithFile(
 export class KernelClient {
   #wire: Wire;
   #handshake: Handshake;
-  readonly #open: (notify: Notify) => Promise<{ wire: Wire; handshake: Handshake }>;
+  readonly #open: Open;
   readonly #subscribers = new Map<string, Set<(params: JsonValue) => void>>();
   /** The connections of the follows. They end with the client. */
   readonly #follows = new Set<Wire>();
@@ -189,10 +208,7 @@ export class KernelClient {
   /** Set when a call or a follow got ERR_STALE_LEASE: the client stops and never connects again by itself. */
   #stale: KernelError | undefined;
 
-  private constructor(
-    open: (notify: Notify) => Promise<{ wire: Wire; handshake: Handshake }>,
-    first: { wire: Wire; handshake: Handshake },
-  ) {
+  private constructor(open: Open, first: { wire: Wire; handshake: Handshake }) {
     this.#open = open;
     this.#wire = first.wire;
     this.#handshake = first.handshake;
@@ -204,14 +220,14 @@ export class KernelClient {
     assertSocketPath(socketPath);
     const deadlineMs = options.deadlineMs ?? DEFAULT_CONNECT_DEADLINE_MS;
     const { appHome, as } = options;
-    const open = (notify: Notify): Promise<{ wire: Wire; handshake: Handshake }> =>
+    const open: Open = (notify, mostRefused = 0) =>
       as === "anonymous"
-        ? openHandshaken(socketPath, null, deadlineMs, notify)
-        : openWithFile(appHome, TOKEN_FILE[as], socketPath, deadlineMs, notify);
+        ? openHandshaken(socketPath, null, deadlineMs, notify, mostRefused)
+        : openWithFile(appHome, TOKEN_FILE[as], socketPath, deadlineMs, notify, mostRefused);
     let client: KernelClient | undefined;
     const first = await open((method, params) => {
       if (client !== undefined) client.#dispatch(method, params);
-    });
+    }, MOST_REFUSED);
     client = new KernelClient(open, first);
     return client;
   }
@@ -221,12 +237,12 @@ export class KernelClient {
     assertSocketPath(options.socketPath);
     const deadlineMs = options.deadlineMs ?? DEFAULT_CONNECT_DEADLINE_MS;
     let token = options.token;
-    const open = (notify: Notify): Promise<{ wire: Wire; handshake: Handshake }> =>
-      openHandshaken(options.socketPath, token, deadlineMs, notify);
+    const open: Open = (notify, mostRefused = 0) =>
+      openHandshaken(options.socketPath, token, deadlineMs, notify, mostRefused);
     let client: KernelClient | undefined;
     const first = await open((method, params) => {
       if (client !== undefined) client.#dispatch(method, params);
-    });
+    }, MOST_REFUSED);
     client = new KernelClient(open, first);
     client.#swapToken = (next) => {
       token = next;

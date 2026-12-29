@@ -478,7 +478,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     needsParts(way.choice.way) ||
     (mode === "worktree" &&
       before?.hasCopy !== true &&
-      (before === null || before.isFork || modeIn(before) !== "worktree"));
+      (before === null || before.isFork || before.isCopyGone || modeIn(before) !== "worktree"));
   const tree = before?.tree ?? brought?.tree;
   const made = needsCopy
     ? await fullCopy(

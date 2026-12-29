@@ -4,6 +4,7 @@ import { connect } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { shortId } from "../../../cli/src/runs.ts";
+import { hookAt } from "../../../cli/test/support/guards.ts";
 import { down, many, Thinking, twoModels } from "../../../cli/test/support/two-models.ts";
 import { bash, writes } from "../../../cli/test/support/workshop.ts";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
@@ -168,8 +169,26 @@ describe("the rights of a chat request", () => {
     await expect.poll(() => lab.states(), { timeout: 30_000 }).toEqual(["succeeded"]);
   });
 
+  it("a change of a file is such a question, too, and is made after the yes", async () => {
+    lab = await ApiLab.open([writes("νέο.txt", "δύο\n"), says(text("Έγινε."))]);
+    const { json } = await lab.chat(ask("Γράψε το νέο.txt"));
+    const code = await lab.shop.questionCode();
+    const { content } = json.choices[0].message;
+    expect(content).toContain(`approve ${code}`);
+    expect(content).toContain('"νέο.txt" (new, +1)');
+    expect(existsSync(lab.shop.inProject("νέο.txt"))).toBe(false);
+    expect((await lab.shop.cli(["approve", code, "--yes"])).exit).toBe(0);
+    await expect.poll(() => lab.states(), { timeout: 30_000 }).toEqual(["succeeded"]);
+    expect(readFileSync(lab.shop.inProject("νέο.txt"), "utf8")).toBe("δύο\n");
+  });
+
   it("a change that nobody can be asked about is not made, and the answer says so", async () => {
-    lab = await ApiLab.open([writes("νέο.txt", "δύο\n"), says(text("I could not."))]);
+    const scene = [writes("νέο.txt", "δύο\n"), says(text("I could not."))];
+    lab = await ApiLab.open(scene, { mode: "accept-edits" });
+    // Only a hook asks here, and the kernel keeps no question of one.
+    const answer = `() => ({ action: "ask", reason: "I read each one" })`;
+    await hookAt(lab.shop, { id: "reads", event: "PreToolUse", security: false }, answer);
+    expect((await lab.shop.cli(["flags", "set", "hooks.enabled", "on"])).exit).toBe(0);
     const { status, json } = await lab.chat(ask("Write νέο.txt"));
     expect(status).toBe(200);
     const { content } = json.choices[0].message;

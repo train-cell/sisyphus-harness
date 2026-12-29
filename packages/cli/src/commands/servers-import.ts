@@ -14,7 +14,7 @@ import { PersonNeeded, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { hasPerson, type Io, readAll } from "../io.ts";
 import { everySign } from "../show/signs.ts";
-import { asRequest, noteMissing } from "./servers.ts";
+import { asRequest, mustBeNames, noteMissing } from "./servers.ts";
 
 const MOST_BYTES = 1 << 20;
 const run = `${BRAND.command} servers import`;
@@ -56,6 +56,7 @@ async function bringIn(invocation: Invocation): Promise<ExitCode> {
   const typed = given.places[0] ?? "";
   const values = valuesOf(textsOf(given, "set"));
   const keys = keysOf(textsOf(given, "key"));
+  await mustBeNames(kernel, keys);
   const take = numberOf(given, "take") ?? null;
   const replaces = given.options.replace === true;
   const text = typed === "-" ? await ofPipe(io) : await ofFile(resolve(io.cwd, typed), typed);

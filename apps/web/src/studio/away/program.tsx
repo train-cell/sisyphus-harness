@@ -170,9 +170,9 @@ function Step({ step }: { step: SiteNightStep }) {
 function Waiting({ waiting }: { waiting: SiteDaemon["waiting"] }) {
   const words = useAwayWords();
   const { command } = useSigned();
-  const { count, changes, deliveries } = waiting;
+  const { count, changes, deliveries, jobs } = waiting;
   if (count === 0) return <>{words.noneWaits}</>;
-  const questions = count - changes.length - deliveries;
+  const questions = count - changes.length - deliveries - jobs.length;
   const inReview = [
     ...(questions === 0 ? [] : [words.questions(questions)]),
     ...(changes.length === 0 ? [] : [words.changes(changes.length)]),
@@ -192,6 +192,16 @@ function Waiting({ waiting }: { waiting: SiteDaemon["waiting"] }) {
           <p>{words.deliveries(deliveries)}</p>
           <CommandLine>{`${command} gateway questions`}</CommandLine>
         </>
+      )}
+      {jobs.length > 0 && (
+        <span className="flex flex-wrap items-baseline gap-2">
+          <span>
+            {words.stuckJobs(jobs.length, jobs.map(({ name }) => exposed(name)).join(", "))}
+          </span>
+          <LinkButton to="/settings/jobs" isSmall>
+            {words.goToJobs}
+          </LinkButton>
+        </span>
       )}
     </div>
   );

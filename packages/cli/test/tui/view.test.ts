@@ -101,6 +101,18 @@ describe("the view of a run", () => {
     expect(short(view)[1]).toBe("failed bash: bash, not begun ERR_DENIED");
   });
 
+  it("says below a call why it failed, when only the person can change that", () => {
+    const [view, ev] = [begun(), told()];
+    const call = { turn: 1, call: 0, call_id: "c", tool: "tool_search" };
+    view.show(ev("tool_start", { ...call, summary: "tool_search call container_run" }));
+    const why = "Docker is not running.\u001b[2J Start Docker.";
+    view.show(ev("tool_result", { ...call, ok: false, code: "ERR_SANDBOX_UNAVAILABLE", why }));
+    expect(short(view).slice(1)).toEqual([
+      "failed tool_search: tool_search call container_run ERR_SANDBOX_UNAVAILABLE",
+      "note: Docker is not running.[2J Start Docker.",
+    ]);
+  });
+
   it("shows calls from inside of a call below it", () => {
     const [view, ev] = [begun(), told()];
     view.show(

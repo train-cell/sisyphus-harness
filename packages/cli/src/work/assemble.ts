@@ -124,7 +124,7 @@ import { scheduleDesk } from "./job-wish.ts";
 import type { LimitWaits } from "./limit-wait.ts";
 import { withLook } from "./look.ts";
 import { isCall } from "./named.ts";
-import { OwnChange } from "./own-change.ts";
+import { OwnChange, undoneBy } from "./own-change.ts";
 import { OwnTools } from "./own-tools.ts";
 import { readPasted, sweepPasted } from "./pasted.ts";
 import type { PersonaFile } from "./persona.ts";
@@ -254,8 +254,8 @@ interface RunHelpers extends HelperDesk, Beside {
 export interface WorkResult extends RunResult {
   /** Questions that nobody has answered, so the result may be another one than with a person. */
   readonly unanswered: number;
-  /** Questions had no answer, and no file of the project is another one because of this run. */
-  readonly didNothing: boolean;
+  /** Something has run that can change files, also when none is another one now. */
+  readonly mayHaveWritten: boolean;
   /** Why a hook has refused the goal, or null. */
   readonly refused: string | null;
 }
@@ -739,6 +739,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       ),
     ),
     inbox: messages.inboxOf(run.run_id, watches),
+    // An agent of a larger task answers to whoever leads it, and that run says it for all of them.
+    ...(isAlone ? { undone: undoneBy(contract, () => person.unanswered, changed) } : {}),
     context: context.door,
     ...(watch === null ? {} : { watch }),
     signal,
@@ -817,13 +819,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
           },
         });
   const flagsFired = Object.fromEntries(Object.entries(fired()).filter(([, times]) => times > 0));
-  const { unanswered } = person;
-  return {
-    ...result,
-    flagsFired,
-    unanswered,
-    didNothing: unanswered > 0 && !(await changed.has()),
-  };
+  const { mayHaveWritten } = changed;
+  return { ...result, flagsFired, unanswered: person.unanswered, mayHaveWritten };
 }
 
 /** The question about a wait goes to the person who sits here, and to no reviewer: it is their time. */

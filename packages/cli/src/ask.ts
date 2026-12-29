@@ -12,6 +12,8 @@ const EARLY_MS = 60;
 const YES = /^(?:y|yes|ν|ναι)$/i;
 /** For a yes that counts from now on. */
 const ALWAYS = /^(?:a|always|α|π|πάντα|παντα)$/iu;
+/** To see every line before the answer. */
+const ALL = /^(?:l|lines|λ|όλες|ολες)$/iu;
 
 export class Person {
   readonly #io: Io;
@@ -78,6 +80,14 @@ export class Person {
     if (typed === null) return null;
     const said = typed.trim().normalize("NFC");
     return ALWAYS.test(said) ? "always" : YES.test(said);
+  }
+
+  /** The same, for a question of which only a part is on the screen. "λ" is the key of l on a Greek keyboard. */
+  async yesOrAll(question: string, signal?: AbortSignal): Promise<boolean | "all" | null> {
+    const typed = await this.line(`${question} [y/N/l] `, signal);
+    if (typed === null) return null;
+    const said = typed.trim().normalize("NFC");
+    return ALL.test(said) ? "all" : YES.test(said);
   }
 
   async #forgetEarlier(): Promise<void> {

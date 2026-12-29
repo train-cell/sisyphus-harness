@@ -48,11 +48,11 @@ METRICS = (Metric.TOKENS, Metric.COST)
 LIVE = (
     (
         "This harness with a model of a provider",
-        "the product (M1 and M2), an API key of the owner and a budget that the owner allows",
+        "an API key of the owner and a budget that the owner allows",
     ),
     (
         "This harness with a local model",
-        "the product (M1 and M2) and a model server on this computer",
+        "a model server on this computer that is free for some hours",
     ),
     (
         "Codex, Claude Code, Pi, Hermes and Antigravity as reference arms",

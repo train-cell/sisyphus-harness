@@ -117,6 +117,35 @@ describe("the gate", () => {
     ]);
   });
 
+  it("hears with each call which ones of the same answer stand behind it, in their order", async () => {
+    const { adapter } = await replay("openai", [
+      calls(...write("w1", "a.md"), ...write("w2", "b.md"), ...write("w3", "c.md")),
+      calls(...write("w4", "d.md")),
+      done,
+    ]);
+    const at = await Place.make();
+    const seen: unknown[] = [];
+    // watches: what comes with a call when the real gate is asked.
+    const gate: ToolGate = {
+      check: async (planned, signal) => {
+        const later = planned.later?.map(({ callId, values }) => [callId, values.path]);
+        seen.push([planned.callId, later]);
+        return at.tools.check(planned, signal);
+      },
+    };
+    await at.run(adapter, { gate });
+    const [second, third] = [
+      ["w2", "b.md"],
+      ["w3", "c.md"],
+    ];
+    expect(seen).toEqual([
+      ["w1", [second, third]],
+      ["w2", [third]],
+      ["w3", []],
+      ["w4", []],
+    ]);
+  });
+
   it("a call that it refuses does not run and leaves no effect, and the model hears why", async () => {
     for (const [when, words] of [
       ["before it is planned", /^ERR_DENIED: Το αρχείο είναι κλειδωμένο\./],
@@ -330,6 +359,10 @@ describe("a change", () => {
       { effects: [{ effect_id: effects[0]?.effect_id, seen: "not_applied" }] },
     ]);
     expect(receipt.terminal_state).toBe("succeeded");
+    // So nobody is told either that something is not known: the run stays at work.
+    const all = lines(events);
+    expect(all.filter((line) => line.includes("reconciling"))).toEqual([]);
+    expect(all).toContain("status reconciled");
   });
 
   const stranger = (extra: Parameters<typeof toolOf>[1]): TaskOptions => ({
@@ -342,6 +375,27 @@ describe("a change", () => {
     const { adapter } = await replay("openai", [asks(), done]);
     const { effects } = await run(adapter, stranger({ changes: true }));
     expect(effects).toMatchObject([{ kind: "tool_call", target: "stranger", state: "confirmed" }]);
+  });
+
+  it("puts the reason of a failure into the event when only a person can change it, and else only its code", async () => {
+    const text = "Docker is not running.\n  Start Docker.";
+    for (const more of [{ tellsPerson: true } as const, {}]) {
+      const { adapter } = await replay("openai", [asks(), done]);
+      const end = async () => ({
+        ok: false,
+        code: "ERR_X",
+        effect: "none" as const,
+        text,
+        ...more,
+      });
+      const prepare = async () => ({ summary: "", effects: [], run: end });
+      const { events } = await run(adapter, stranger({ changes: true, prepare }));
+      const [result] = payloads(events, "tool_result");
+      expect(result?.code).toBe("ERR_X");
+      expect(result?.why).toBe(
+        "tellsPerson" in more ? "Docker is not running. Start Docker." : undefined,
+      );
+    }
   });
 
   it("planned by a tool that only reads is not run", async () => {

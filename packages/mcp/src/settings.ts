@@ -84,6 +84,13 @@ export type ServerSettings = ProgramSettings | HttpSettings;
 
 /** As the kernel takes the name of a key. */
 const KEY_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+/** Twenty signs without a break and a digit among them, or the groups of a UUID. Nobody calls a key so, and many keys look so. */
+const LIKE_A_KEY = /(?=[a-z]*\d)[a-z0-9]{20,}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i;
+const isKeyName = (name: unknown): name is string =>
+  typeof name === "string" &&
+  KEY_NAME.test(name) &&
+  !LIKE_A_KEY.test(name) &&
+  byForm(name) === name;
 /** Headers that say where a message goes or where it ends, and those that each message has. The kernel refuses them too, and it decides. */
 const NOT_FOR_KEYS = [
   ...["connection", "content-length", "content-type", "cookie", "expect", "host", "te"],
@@ -233,11 +240,12 @@ function keysOf(
   const pairs = typeof given === "object" && given !== null ? Object.entries(given) : [];
   if (pairs.length === 0) refuse("has nothing in keys. It takes VARIABLE: NAME of a stored key");
   for (const [variable, name] of pairs) {
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(variable) || byForm(variable) !== variable)
+    const isKey = LIKE_A_KEY.test(variable) || byForm(variable) !== variable;
+    if (isKey || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(variable))
       refuse("has a name in keys that is none for a variable");
     if (["PATH", "HOME", "TMPDIR", "LANG"].includes(variable) || Object.hasOwn(env, variable))
       refuse(`has ${variable} in keys, which has another value already`);
-    if (typeof name !== "string" || !KEY_NAME.test(name) || byForm(name) !== name)
+    if (!isKeyName(name))
       refuse(`has no NAME of a stored key for ${variable}. The key itself never goes there`);
   }
   return Object.fromEntries(pairs) as Readonly<Record<string, string>>;
@@ -248,13 +256,14 @@ function keyOf(given: unknown, refuse: (why: string) => never): NamedKey {
   const { name, header, ...others } = (
     typeof given === "object" && given !== null ? given : {}
   ) as Partial<Record<string, unknown>>;
-  if (typeof name !== "string" || !KEY_NAME.test(name) || byForm(name) !== name)
+  if (!isKeyName(name))
     return refuse("has no NAME of a stored key in key.name. The key itself never goes there");
   if (Object.keys(others).length > 0) return refuse("has more in key than a name and a header");
   if (header === undefined) return { name };
   if (
     typeof header !== "string" ||
     !/^[A-Za-z0-9-]{1,64}$/.test(header) ||
+    LIKE_A_KEY.test(header) ||
     byForm(header) !== header ||
     NOT_FOR_KEYS.includes(header.toLowerCase())
   )
