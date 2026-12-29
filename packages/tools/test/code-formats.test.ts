@@ -1,17 +1,31 @@
 /** The ways in which a model points at a place in a file, and what happens when the code program does not answer (plan §7.5). */
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { runTask } from "@harness/runtime";
 import { afterEach, describe, expect, it } from "vitest";
+import {
+  args,
+  call as callPart,
+  calls,
+  closeReplays,
+  replay,
+  says,
+  text,
+} from "../../runtime/test/support/replay.ts";
 import { editFormat, type FormatName } from "../src/code-intel/formats.ts";
 import { shortDigest } from "../src/files/edit-format.ts";
 import { sha256Of } from "../src/files/text-file.ts";
 import { CORE_TOKENS, measure } from "../src/prompt/budget.ts";
 import { ALL_OFF } from "../src/settings.ts";
 import { type CodeWorldOptions, codeWorld } from "./support/code-world.ts";
+import { kernelWorld } from "./support/kernel-world.ts";
 import { keyOf } from "./support/made-up-key.ts";
 import { read, removeFolders } from "./support/world.ts";
 
-afterEach(removeFolders);
+afterEach(async () => {
+  await closeReplays();
+  await removeFolders();
+});
 const digest = (text: string) => shortDigest(sha256Of(text));
 
 const edited = (format: FormatName, text: string, extra: CodeWorldOptions = {}) =>
@@ -203,6 +217,20 @@ describe("anchors", () => {
     // What fits is not explained.
     const right = await told({ digest: now, edits: [{ from: one, text: "νέα" }] });
     expect(right[1]).toContain("a.txt is changed");
+  });
+
+  it("are explained in a whole run too, where the runtime looks at the arguments before the tool does", async () => {
+    const at = await kernelWorld({ "a.txt": TEXT }, {}, { code: { format: "anchored" } });
+    const edit = { path: "a.txt", edits: [{ from: "ένα", to: "νέα" }] };
+    const turns = [calls(callPart("c", "edit"), args(edit)), says(text("Έτοιμο."))];
+    const { adapter, bodies } = await replay("openai", turns);
+    await runTask(at.contract, {
+      ...{ provider: adapter, modelId: "replay-model", systemPrompt: "Είσαι βοηθός." },
+      ...{ host: at.tools, gate: at.tools, store: at.store },
+    });
+    expect(bodies[1]).toContain(
+      "the new lines go into text. to is the anchor of the last old line",
+    );
   });
 
   // That model gave the old text and no digest in one run after the other, and lost a turn each time.

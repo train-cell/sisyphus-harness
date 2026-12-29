@@ -325,6 +325,11 @@ export class RunTools implements ToolHost, ToolGate {
   }
 }
 
-function specOf({ name, description, parameters, toolClass, changes }: Tool): ToolSpec {
-  return { name, description, parameters, toolClass, changes };
+/** What the runtime knows of a tool. It looks at the arguments first, so what a tool says about wrong ones has to be with it. */
+function specOf({ name, description, parameters, toolClass, changes, ...more }: Tool): ToolSpec {
+  const { explains } = more;
+  return {
+    ...{ name, description, parameters, toolClass, changes },
+    ...(explains === undefined ? {} : { explains }),
+  };
 }
