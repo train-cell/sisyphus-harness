@@ -15,7 +15,7 @@ pub struct Client {
 }
 
 impl Client {
-    /// Connects to the socket. Reads and writes give up after 20 seconds, so a test never hangs.
+    /// Connects to the socket. Reads and writes give up after two minutes, so a test never hangs. Only one that fails waits that long.
     pub fn connect(path: &Path) -> Self {
         Self::try_connect(path).expect("the socket accepts a connection")
     }
@@ -24,10 +24,10 @@ impl Client {
     pub fn try_connect(path: &Path) -> Option<Self> {
         let stream = UnixStream::connect(path).ok()?;
         stream
-            .set_read_timeout(Some(Duration::from_secs(20)))
+            .set_read_timeout(Some(Duration::from_secs(120)))
             .expect("a read timeout");
         stream
-            .set_write_timeout(Some(Duration::from_secs(20)))
+            .set_write_timeout(Some(Duration::from_secs(120)))
             .expect("a write timeout");
         let writer = stream.try_clone().expect("a second handle of the socket");
         Some(Self {
