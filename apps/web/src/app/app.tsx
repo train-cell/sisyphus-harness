@@ -13,7 +13,7 @@ import {
   useState,
 } from "react";
 import { signOut } from "../api/client.ts";
-import { newClient, SignedIn, useNewSession, useSession } from "../api/session.ts";
+import { newClient, SignedIn, useEnds, useNewSession, useSession } from "../api/session.ts";
 import { isRunId, linkTo, partsOf, usePath } from "../ui/address.ts";
 import { Dialog } from "../ui/dialog.tsx";
 import { useWide } from "../ui/hooks.ts";
@@ -55,6 +55,7 @@ export function App({ handed = null }: { handed?: string | null }) {
 function Frame({ handed, onUsed }: { handed: string | null; onUsed: () => void }) {
   const words = useWords();
   const session = useSession();
+  useEnds(session.data);
   const isIn = session.data != null;
   // Whoever has just come in through the form stood in it, and it is gone. A page that opens with a session keeps what the browser does.
   const wasOut = useRef(false);

@@ -1,8 +1,9 @@
 /**
  * What a person has typed and not sent. It is kept apart from its field: the field goes away with another tab, another pane or a narrower
- * window, and the words must not. Closing the page forgets them.
+ * window, and the words must not. Closing the page forgets them, and so does the end of the session.
  */
 import { create } from "zustand";
+import { endsWithSession } from "./begun.ts";
 
 interface Drafts {
   readonly of: Readonly<Record<string, string>>;
@@ -16,6 +17,8 @@ const useDrafts = create<Drafts>()((set) => ({
       of: text === "" ? others : { ...others, [place]: text },
     })),
 }));
+
+endsWithSession(() => useDrafts.setState({ of: {} }));
 
 export interface Draft {
   readonly text: string;

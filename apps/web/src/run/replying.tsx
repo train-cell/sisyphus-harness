@@ -2,6 +2,7 @@
 import { beginningOf } from "@harness/cli/reply";
 import { createContext, useContext } from "react";
 import { create } from "zustand";
+import { endsWithSession } from "../ui/begun.ts";
 import { Button } from "../ui/parts.tsx";
 import { useWords } from "../words/index.ts";
 
@@ -18,6 +19,8 @@ const useMeant = create<Meant>()((set) => ({
       of: answer === null ? others : { ...others, [sessionId]: answer },
     })),
 }));
+
+endsWithSession(() => useMeant.setState({ of: {} }));
 
 /** The conversation whose words stand here. Without it there is no field in which somebody could answer. */
 export const InSession = createContext<string | null>(null);
