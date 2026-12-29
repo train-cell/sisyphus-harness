@@ -1,7 +1,7 @@
 """The release build: archive, checksums, SBOM, provenance, notices and the Homebrew formula.
 
-    python3.12 release.py --out FOLDER [--version V]                builds all of it, in one command
-    python3.12 release.py --out FOLDER --parts PARTS [--version V]  packs what `parts.py` has built
+    python3.12 release.py --out FOLDER                builds all of it, in one command
+    python3.12 release.py --out FOLDER --parts PARTS  packs what `parts.py` has built
 
 Built from a git checkout, offline, by the lock files. Everything it writes is local: nothing is
 signed, uploaded or published (plan section 16.6). `sign.py` says what comes between the two halves.
@@ -354,7 +354,6 @@ def arguments() -> argparse.ArgumentParser:
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--parts", type=Path, help="the folder that parts.py has built")
-    parser.add_argument("--version")
     parser.add_argument("--desktop", action="store_true", help="build the desktop app too")
     return parser
 
@@ -368,7 +367,7 @@ def main(argv: list[str] | None = None) -> int:
             make(args.root, folder)
             if args.desktop:
                 build_app(args.root, folder)
-        done = build(args.root, whole(folder), args.out, version=args.version)
+        done = build(args.root, whole(folder), args.out)
     except Refused as error:
         sys.stderr.write(f"{error}\n")
         return 2

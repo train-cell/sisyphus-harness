@@ -41,6 +41,7 @@ from copies import (
     changes,
     copy_whole,
     damage,
+    in_words,
     is_same_file,
     keep,
     lost_contents,
@@ -621,6 +622,8 @@ def _what_is_lost(journal: Journal, ledger: Path, can_stay: bool) -> str:
         lines.append(
             "What was done since then would be lost:" if found else "Nothing was done since."
         )
+        if known := in_words(found):
+            lines.append(f"  {', '.join(known)}. Table by table:")
         lines += [f"  {item}" for item in found]
         gone = lost_contents(backup, Path(journal.app_home) / "store" / "blobs")
         if gone:

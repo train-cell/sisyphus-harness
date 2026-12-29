@@ -59,6 +59,8 @@ def test_the_rollback_names_what_is_lost_and_waits_for_the_yes(life: Life) -> No
     asked = life.rollback()
     assert asked.code == 3
     assert "sessions: 1 row of now" in asked.err and "would be lost" in asked.err
+    # A person does not know the names of the tables.
+    assert "conversations" in asked.err.split("Table by table:")[0]
     assert "--keep-data" not in asked.err, "0.1.0 cannot read the ledger of now"
     assert life.files() == before
 
