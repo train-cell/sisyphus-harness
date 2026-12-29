@@ -130,6 +130,8 @@ The one text that is left is the new task. In a full window it is 1 or 2 texts, 
 
 **Not measured:** how much time that saves.
 
+**The critic:** accepted, without a switch, because only a message in one piece hands on its name, a name counts only in the same project, and nothing else of the run changes.
+
 ## Round 3: whether a tokenizer is there is asked once for each request
 
 **What is weak.** Before each request the harness counts the prompt and every message that it has not counted yet. For a model whose tokenizer file is not on this computer it asks the kernel before every single text whether one has come meanwhile, and then asks for the count. So every count is two questions, and the answer to the first one is the same each time. That is the case of every model of a provider in the cloud. In "asked" the question comes 32.8 times before the first request of a task, and 4 times in each further turn. It is the most frequent question of all.
