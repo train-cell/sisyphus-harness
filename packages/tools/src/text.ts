@@ -80,7 +80,7 @@ export function wayToRead(bytes: Buffer): string {
       if (bytes.toString("latin1", at, at + 3) !== WRITTEN) break;
       at += 3;
     }
-    return `It is UTF-8 with a broken letter at byte ${at + 1}, as in a file that was cut. A copy without what is broken: iconv -c -f UTF-8 -t UTF-8 OLD > NEW`;
+    return `Its other letters are UTF-8, and the first broken one is at byte ${at + 1}, as in a text that was cut. A copy without what is broken: iconv -c -f UTF-8 -t UTF-8 OLD > NEW`;
   }
   const isOfIso =
     bytes.includes(ALPHA_OF_ISO) &&

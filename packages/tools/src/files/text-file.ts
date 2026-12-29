@@ -119,7 +119,7 @@ async function readBytes(
 }
 
 /** How a text with other letters is told, such as an older Greek one of Windows. Only its own table knows them, and a guess would show other words. */
-export const OTHER_LETTERS = "this file is no text in UTF-8";
+export const OTHER_LETTERS = "this file has letters that are no UTF-8";
 const otherLetters = (bytes: Buffer) =>
   new ToolError("ERR_FILE_BINARY", `${OTHER_LETTERS}. ${wayToRead(bytes)}`, "none");
 

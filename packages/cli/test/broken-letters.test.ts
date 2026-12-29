@@ -34,7 +34,7 @@ describe("words that are not UTF-8", () => {
     ]) {
       const said = await shop.cli(words, { input: OLDER });
       expect(said.exit, said.err).toBe(2);
-      expect(inOne(said.err)).toContain("what came through the pipe is not written in UTF-8");
+      expect(inOne(said.err)).toContain("what came through the pipe has letters that are no UTF-8");
       expect(inOne(said.err)).toContain("iconv -f WINDOWS-1253 -t UTF-8");
     }
     expect(model.player.requests).toEqual([]);
@@ -51,12 +51,12 @@ describe("words that are not UTF-8", () => {
     const batch = await shop.cli(["run", "--batch", "tasks.txt"]);
     expect([batch.exit, inOne(batch.err)]).toEqual([
       2,
-      expect.stringContaining("the file of --batch is not written in UTF-8"),
+      expect.stringContaining("the file of --batch has letters that are no UTF-8"),
     ]);
     const form = await shop.cli(["run", "--schema", "form.json", "Πες κάτι"]);
     expect([form.exit, inOne(form.err)]).toEqual([
       2,
-      expect.stringContaining("the file of --schema, form.json, is not written in UTF-8"),
+      expect.stringContaining("the file of --schema, form.json, has letters that are no UTF-8"),
     ]);
     expect(model.player.requests).toEqual([]);
   });
@@ -77,7 +77,7 @@ describe("words that are not UTF-8", () => {
     ]) {
       const said = await shop.cli(["run", `Δες το @${name}`]);
       expect(said.exit, said.err).toBe(2);
-      expect(inOne(said.err)).toContain(`${name} is not written in UTF-8`);
+      expect(inOne(said.err)).toContain(`${name} has letters that are no UTF-8`);
       expect(inOne(said.err)).toContain(`iconv -f ${from} -t UTF-8`);
       // Its run is in the record, and a task about the file itself has a way too.
       expect(inOne(said.err)).toContain("no model was asked");
@@ -85,7 +85,7 @@ describe("words that are not UTF-8", () => {
     }
     writeFileSync(shop.inProject("cut.log"), CUT);
     const cut = await shop.cli(["run", "Δες το @cut.log"]);
-    expect(inOne(cut.err)).toContain("It is UTF-8 with a broken letter at byte 1");
+    expect(inOne(cut.err)).toContain("Its other letters are UTF-8, and the first broken one is at byte 1,");
     expect(model.player.requests).toEqual([]);
     expect((await shop.cli(["run", "Δες το @pic.bin και το @late.bin"])).exit).toBe(0);
   });
@@ -98,7 +98,7 @@ describe("words that are not UTF-8", () => {
     writeFileSync(shop.inProject("old.txt"), OLDER);
     expect((await shop.cli(["run", "Δες το παλιό"])).exit).toBe(0);
     const heard = JSON.stringify(model.player.requests);
-    expect(heard).toContain("this file is no text in UTF-8");
+    expect(heard).toContain("this file has letters that are no UTF-8");
     expect(heard).toContain("iconv -f WINDOWS-1253 -t UTF-8");
   });
 
@@ -132,10 +132,10 @@ describe("words that are not UTF-8", () => {
     // One broken letter in a text of today: every other one stays what it is.
     expect(after(CUT)).toBe("αλημέρα κόσμε");
     const own = Buffer.concat([Buffer.from("α\ufffdβ"), Buffer.from([0xe1]), Buffer.from("γδε")]);
-    expect(why(own)).toContain("a broken letter at byte 8,");
+    expect(why(own)).toContain("the first broken one is at byte 8,");
     expect(after(own)).toBe("α\ufffdβγδε");
     // Half a letter at the end of a text with a mark is no text either.
-    expect(why(WIDE.subarray(0, 5))).toContain("not written in UTF-8");
+    expect(why(WIDE.subarray(0, 5))).toContain("letters that are no UTF-8");
     expect(why(Buffer.from("καλημέρα 🦉"))).toBe("καλημέρα 🦉");
   });
 });

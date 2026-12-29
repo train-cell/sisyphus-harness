@@ -151,7 +151,7 @@ export async function lettersMustBeRead(
     const [way = ""] = after.split("\n");
     // The run is in the record already, so it says only what is true for it.
     throw new UsageError(
-      `${name} is not written in UTF-8, so its letters cannot be read, and no model was asked. ${way}. Or write its name without the @: then the task begins without its text and can work on the file itself`,
+      `${name} has letters that are no UTF-8 and cannot be read, so no model was asked. ${way}. Or write its name without the @: then the task begins without its text and can work on the file itself`,
     );
   }
 }

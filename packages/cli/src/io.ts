@@ -52,7 +52,7 @@ export function lettersIn(bytes: Buffer, what: string): string {
   } catch {
     // intentionally ignored: letters that cannot be read are the finding itself
     throw new UsageError(
-      `${what} is not written in UTF-8, so its letters cannot be read, and nothing was begun. ${wayToRead(bytes)}`,
+      `${what} has letters that are no UTF-8 and cannot be read, so nothing was begun. ${wayToRead(bytes)}`,
     );
   }
 }
