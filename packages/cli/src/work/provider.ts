@@ -139,28 +139,39 @@ function infoOf(model: ModelSettings, contextWindow: number): ModelInfo {
   };
 }
 
-/** What is said before a run whose key nobody has stored. The kernel refuses its first request, and cannot say to the run why. */
-export async function keyMissing(
-  { name, provider: { secret } }: ChosenModel,
-  system: Pick<KernelClient, "call">,
-): Promise<string | null> {
-  if (secret === null || (await system.call("trust.secret_status", { name: secret })).is_set)
-    return null;
-  return `the key of ${name} is not stored yet, so nobody will answer: ${BRAND.command} key set ${secret}`;
+type Asked = Pick<KernelClient, "call">;
+
+/** What is said before a run of whose keys nobody has stored one, so that every request is refused. */
+export async function keyMissing(model: ChosenModel, system: Asked): Promise<string | null> {
+  const { provider, name } = model;
+  const missing = await missingOf(provider, system);
+  if (missing.length === 0 || missing.length < keysOf(provider).length) return null;
+  const none =
+    missing.length === 1
+      ? `the key of ${name} is not stored yet`
+      : `none of the ${missing.length} keys of ${name} is stored yet`;
+  return `${none}, so nobody will answer: ${howToSet(missing)}`;
 }
 
-/** The same for the keys behind the first one: the run works, and none of these can take over. */
-export async function otherKeysMissing(
-  { provider }: ChosenModel,
-  system: Pick<KernelClient, "call">,
-): Promise<string | null> {
-  const missing: string[] = [];
-  for (const name of keysOf(provider).slice(1))
-    if (!(await system.call("trust.secret_status", { name })).is_set) missing.push(name);
+/** What is said before a run of its keys. Without some of several ones it works, and passes these over. */
+export async function keysNote(model: ChosenModel, system: Asked): Promise<string | null> {
+  const none = await keyMissing(model, system);
+  if (none !== null) return none;
+  const missing = await missingOf(model.provider, system);
   if (missing.length === 0) return null;
-  const how = missing.map((name) => `${BRAND.command} key set ${name}`).join(", ");
-  return `${count(missing.length, "key")} of ${provider.id} ${missing.length === 1 ? "is" : "are"} not stored yet and cannot take over: ${how}`;
+  const are = missing.length === 1 ? "is not stored yet and is" : "are not stored yet and are";
+  return `${count(missing.length, "key")} of ${model.provider.id} ${are} passed over: ${howToSet(missing)}`;
 }
+
+async function missingOf(provider: ProviderSettings, system: Asked): Promise<readonly string[]> {
+  const missing: string[] = [];
+  for (const name of keysOf(provider))
+    if (!(await system.call("trust.secret_status", { name })).is_set) missing.push(name);
+  return missing;
+}
+
+const howToSet = (names: readonly string[]): string =>
+  names.map((name) => `${BRAND.command} key set ${name}`).join(", ");
 
 /** Refuses a model that cannot be asked, before a run begins with it. */
 export function mustBeUsable({ name, provider, info }: ChosenModel): void {

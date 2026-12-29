@@ -22,8 +22,8 @@ import {
 const kept = (name: string, value: unknown): unknown =>
   name === "advisor" && value === null ? undefined : value;
 
-/** Several keys stand in the file in the place of the one. */
-function asWritten({ secret, keys, models, ...provider }: ProviderSettings): object {
+/** A provider as it stands in the file: several keys in the place of the one. */
+export function asWritten({ secret, keys, models, ...provider }: ProviderSettings): object {
   return { ...provider, ...(keys === undefined ? { secret } : { keys }), models };
 }
 

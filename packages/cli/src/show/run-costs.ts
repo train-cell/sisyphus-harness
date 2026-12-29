@@ -51,11 +51,11 @@ export function runCostsText(costs: RunCosts, look: Look): string {
           ),
         ]
       : []),
-    ...takeovers.map(({ key, instead_of, until }) =>
-      quiet(
-        `The key "${key}" went on for "${instead_of}", which was at a limit of the provider${until === null ? "" : ` until ${localTime(until)}`}.`,
-      ),
-    ),
+    ...takeovers.map(({ key, instead_of, reason, until }) => {
+      const limit = `at a limit of the provider${until === null ? "" : ` until ${localTime(until)}`}`;
+      const why = reason === "provider_not_allowed" ? "not there" : limit;
+      return quiet(`The key "${key}" went on for "${instead_of}", which was ${why}.`);
+    }),
     ...decisions.map(({ duty, model, reason }) =>
       quiet(`${NAMES[duty]}: ${oneLine(model, 200)}. ${oneLine(reason, 400)}`),
     ),

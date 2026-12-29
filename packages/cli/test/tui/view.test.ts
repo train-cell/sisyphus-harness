@@ -1,4 +1,5 @@
 /** What a surface knows of a run, from its events alone (plan H12, H13). */
+import { BRAND } from "@harness/protocol";
 import { describe, expect, it } from "vitest";
 import { type Block, View } from "../../src/tui/view.ts";
 import { receipt, told, usage } from "./support/events.ts";
@@ -223,12 +224,18 @@ describe("the view of a run", () => {
       "en",
       'your key "work" is at a limit of the provider until 2026-12-28 17:30. "own" goes on',
       'your key "own" is at a limit of the provider, and it does not say until when. "third" goes on',
+      `your key "third" is not there (${BRAND.command} key status third). "work" goes on`,
+      `your key "third" is not there (${BRAND.command} key status third). "work" goes on. the provider takes nothing more until 2026-12-28 17:30 (1 h 0 min). The run waits.`,
       'the provider refuses (HTTP 401), with your key "third": no',
     ],
     [
       "el",
       'το κλειδί σου "work" έφτασε σε όριο του παρόχου ως 2026-12-28 17:30. Συνεχίζει το "own"',
       'το κλειδί σου "own" έφτασε σε όριο του παρόχου, χωρίς να λέει ως πότε. Συνεχίζει το "third"',
+      `το κλειδί σου "third" δεν υπάρχει (${BRAND.command} key status third). Συνεχίζει το "work"`,
+      expect.stringMatching(
+        /^το κλειδί σου "third" δεν υπάρχει .*Συνεχίζει το "work"\. .*2026-12-28 17:30.*Η εκτέλεση περιμένει\.$/,
+      ),
       'ο πάροχος αρνείται (HTTP 401), με το κλειδί σου "third": no',
     ],
   ] as const)(
@@ -242,9 +249,13 @@ describe("the view of a run", () => {
       view.show(ev("status", { ...retry, ...limit }));
       const spent = { reason: "provider_quota", instead_of: "own", key: "third" };
       view.show(ev("status", { ...retry, ...spent }));
+      const gone = { reason: "provider_not_allowed", instead_of: "third", key: "work" };
+      view.show(ev("status", { ...retry, ...gone, status: null }));
+      const later = { wait_ms: 3_600_000, until: rests_until };
+      view.show(ev("status", { ...retry, ...gone, ...later, status: null }));
       const refused = { phase: "refused", turn: 1, reason: "provider_refused", status: 401 };
       view.show(ev("status", { ...refused, said: "no", key: "third" }));
-      expect(short(view)).toEqual(said.map((line) => `note: ${line}`));
+      expect(short(view).map((line) => line.replace(/^note: /, ""))).toEqual(said);
     },
   );
 

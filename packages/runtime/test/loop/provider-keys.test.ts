@@ -3,6 +3,7 @@
  * money is in the way, at once, and nobody takes turns.
  */
 import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { RuntimeError } from "../../src/errors.ts";
 import type { LimitWait } from "../../src/loop/model-call.ts";
 import type { Carrier } from "../../src/providers/transport.ts";
 import { ProviderKeys } from "../../src/retry/keys.ts";
@@ -36,9 +37,26 @@ const slow = {
   },
 };
 
-/** A provider that answers each key with its own answers, one after the other. The last one repeats. `each`: what happens while it answers. */
-async function keyed(answers: Readonly<Record<string, readonly RawAnswer[]>>, each?: () => void) {
+/** What the kernel says of a key instead of sending it. */
+type NotSent = readonly [code: string, message: string];
+const missing: NotSent = ["ERR_SECRET_MISSING", "the secret is not stored"];
+
+/**
+ * A provider that answers each key with its own answers, one after the other. The last one repeats. A key that the kernel does not send has its
+ * reason in their place. `each`: what happens while it answers.
+ */
+async function keyed(
+  given: Readonly<Record<string, readonly RawAnswer[] | NotSent>>,
+  each?: () => void,
+) {
+  const isSent = (one: readonly RawAnswer[] | NotSent): one is readonly RawAnswer[] =>
+    typeof one[0] !== "string";
+  const answers = Object.fromEntries(
+    Object.entries(given).map(([name, one]) => [name, isSent(one) ? one : []]),
+  );
   const used: string[] = [];
+  /** The keys that the kernel did not send. */
+  const tried: string[] = [];
   const server = await rawServer(({ headers }) => {
     const key = String(headers["x-test-key"]);
     const mine = answers[key] ?? [];
@@ -48,13 +66,19 @@ async function keyed(answers: Readonly<Record<string, readonly RawAnswer[]>>, ea
     return mine[Math.min(nth, mine.length - 1)] ?? good;
   });
   // stands in: the kernel, which knows the value of the key behind each name.
-  const carrier: Carrier = ({ path, body, key, signal }) =>
-    fetch(`${server.url}/v1/${path}`, {
-      ...{ method: "POST", body, headers: { "x-test-key": key ?? "none" } },
+  const carrier: Carrier = async ({ path, body, key = "none", signal }) => {
+    const why = given[key];
+    if (why !== undefined && !isSent(why)) {
+      tried.push(key);
+      throw new RuntimeError(...why);
+    }
+    return fetch(`${server.url}/v1/${path}`, {
+      ...{ method: "POST", body, headers: { "x-test-key": key } },
       ...(signal === undefined ? {} : { signal }),
     });
+  };
   const keys = new ProviderKeys(Object.keys(answers));
-  return { used, adapter: adapterFor("openai", server.url, { carrier, keys }) };
+  return { used, tried, adapter: adapterFor("openai", server.url, { carrier, keys }) };
 }
 
 const asked: LimitWait[] = [];
@@ -106,6 +130,19 @@ describe("the next key takes over", () => {
     expect(used).toEqual(["one", "two", "one"]);
   });
 
+  it("asks no key again before its own limit is over, also when another one gets a longer limit", async () => {
+    const { used, adapter } = await keyed({
+      ...{ one: [limited(50), good], two: [limited(30), limited(100)] },
+    });
+    const settings = { retry: { ...slow.retry, max_attempts: 2 } };
+    const { receipt, events, at } = await run(adapter, { contract, settings });
+    expect(receipt.terminal_state).toBe("succeeded");
+    expect(used).toEqual(["one", "two", "two", "one"]);
+    expect(at.clock.slept).toEqual([30_000, 20_000]);
+    // Both keys are there, so a wait says nothing of them.
+    for (const told of payloads(events, "retry").slice(1)) expect(told).not.toHaveProperty("key");
+  });
+
   it("asks about the limit that ends first when none may for long, and not about the last one that said no", async () => {
     const { used, adapter } = await keyed({
       ...{ one: [limited(3_600), good], two: [limited(7_200)] },
@@ -115,6 +152,83 @@ describe("the next key takes over", () => {
     expect(asked).toMatchObject([{ reason: "provider_rate_limit", waitMs: HOUR }]);
     expect(at.clock.slept).toEqual([HOUR]);
     expect(used).toEqual(["one", "two", "one"]);
+  });
+});
+
+describe("a key that the kernel does not have", () => {
+  it.each([
+    ["is not stored", missing],
+    ["comes from a program that gives none", ["ERR_SECRET_COMMAND", "it printed nothing"] as const],
+  ])("and that %s is passed over once, and never asked for again", async (_what, why) => {
+    const { used, tried, adapter } = await keyed({
+      ...{ one: why, two: why, three: [refusal(503, "Overloaded."), good] },
+    });
+    const { receipt, events, at } = await run(adapter, { contract, settings: slow });
+    expect(receipt.terminal_state).toBe("succeeded");
+    expect([tried, used]).toEqual([
+      ["one", "two"],
+      ["three", "three"],
+    ]);
+    expect(at.clock.slept).toHaveLength(1);
+    const [first, second] = payloads(events, "retry");
+    const passed = { reason: "provider_not_allowed", wait_ms: 0 };
+    expect(first).toMatchObject({ ...passed, instead_of: "one", key: "two" });
+    expect(second).toMatchObject({ ...passed, instead_of: "two", key: "three" });
+  });
+
+  it("takes over no limit: the run waits for the end of the first one's, and one line says why", async () => {
+    const { used, tried, adapter } = await keyed({ one: [limited(90), good], two: missing });
+    const { receipt, events, at } = await run(adapter, { contract, settings: once });
+    expect(receipt.terminal_state).toBe("succeeded");
+    expect([used, tried, at.clock.slept]).toEqual([["one", "one"], ["two"], [90_000]]);
+    const told = payloads(events, "retry");
+    expect(told).toHaveLength(2);
+    expect(told[1]).toMatchObject({ instead_of: "two", key: "one", wait_ms: 90_000 });
+  });
+
+  it("that is taken back during a wait sends nobody to a key that is at its limit", async () => {
+    const given: Record<string, readonly RawAnswer[] | NotSent> = {
+      ...{ one: [limited(90), good], two: [limited(30)] },
+    };
+    const { used, tried, adapter } = await keyed(given, () => {
+      if (used.length === 2) given.two = missing;
+    });
+    const settings = { retry: { ...slow.retry, max_attempts: 2 } };
+    const { receipt, at } = await run(adapter, { contract, settings });
+    expect(receipt.terminal_state).toBe("succeeded");
+    expect([used, tried]).toEqual([["one", "two", "one"], ["two"]]);
+    expect(at.clock.slept).toEqual([30_000, 60_000]);
+  });
+
+  it("does not hide a long limit: the person is asked about it, and about nothing else", async () => {
+    const { used, adapter } = await keyed({ one: [limited(7_200), good], two: missing });
+    const { receipt, events } = await run(adapter, { contract, settings: once, mayWait });
+    expect(receipt.terminal_state).toBe("succeeded");
+    expect(asked).toMatchObject([{ reason: "provider_rate_limit", waitMs: 2 * HOUR }]);
+    expect(used).toEqual(["one", "one"]);
+    const until = expect.stringMatching(/^\d{4}-/);
+    expect(payloads(events, "retry")[1]).toMatchObject({ instead_of: "two", key: "one", until });
+    const alone = await keyed({ one: [limited(7_200)], two: missing });
+    const ended = await run(alone.adapter, { contract, settings: once });
+    expect(ended.receipt.state_reason).toBe("provider_rate_limit");
+  });
+
+  it("ends the run when no other one is there either, and is named", async () => {
+    const { used, tried, adapter } = await keyed({ one: missing, two: missing });
+    const { receipt, events } = await run(adapter, { contract, settings: slow, mayWait });
+    expect(receipt.state_reason).toBe("provider_not_allowed");
+    expect([used, tried, asked]).toEqual([[], ["one", "two"], []]);
+    expect(payloads(events, "refused")).toMatchObject([{ key: "two", said: missing[1] }]);
+  });
+
+  it("is no reason for another one when the kernel forbids the request itself", async () => {
+    const { used, tried, adapter } = await keyed({
+      ...{ one: ["ERR_DENIED", "no key of this name"], two: [good] },
+    });
+    const { receipt, events } = await run(adapter, { contract, settings: slow, mayWait });
+    expect(receipt.state_reason).toBe("provider_not_allowed");
+    expect([used, tried]).toEqual([[], ["one"]]);
+    expect(payloads(events, "refused")).toMatchObject([{ key: "one" }]);
   });
 });
 
@@ -229,4 +343,19 @@ it("a takeover of a lost worker is no repeat either: the next worker has all of 
   const { receipt } = await next.run(adapter, { settings });
   expect(receipt.terminal_state).toBe("succeeded");
   expect(used).toEqual(["one", "two", "two"]);
+}, 60_000);
+
+it("a wait after a key that is not there is a repeat, also for the next worker", async () => {
+  const at = await Place.make({ contract });
+  // The first worker waits for the limit of its only key, and is lost while it asks again.
+  const lost = await keyed({ one: [limited(90), good], two: missing }, () => {
+    if (lost.used.length === 2) void at.store.close();
+  });
+  await expect(at.run(lost.adapter)).rejects.toThrow();
+  const next = await at.takeOver();
+  const { used, adapter } = await keyed({ one: [refusal(503, "Overloaded."), good], two: [good] });
+  const settings = { retry: { ...slow.retry, backoff_base_ms: 1 }, sharedRetries: 1 };
+  const { receipt } = await next.run(adapter, { settings });
+  expect(receipt.state_reason).toBe("provider_overloaded");
+  expect(used).toEqual(["one"]);
 }, 60_000);

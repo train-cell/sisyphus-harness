@@ -255,6 +255,11 @@ describe("what an attempt needs and does not have by itself", () => {
       },
     ]);
     expect(JSON.stringify(without)).not.toContain(key);
+    // The same with several keys: the settings of the attempt are a file that can be read, and what is missing there is the key.
+    const { secret, ...open } = keyed;
+    shop.models({ providers: [{ ...open, keys: [secret, "another"] }] });
+    const why = expect.stringContaining("none of the 2 keys of here/small is stored");
+    expect((await hands()).without).toEqual([{ ...without[0], why }]);
     expect(strict.answers()).toBe(0);
   });
 

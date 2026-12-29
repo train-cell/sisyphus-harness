@@ -1544,6 +1544,11 @@ left. When the time is over the first key is used again. After an end of the mon
 run tries it once more. When every key is at a limit, the run does what it does with one key, for the limit that ends first: a short one it waits for,
 and for a long one it needs `--wait-for-limit` or your yes.
 
+- A key of the list that is not stored is passed over, and you read which one. Before a run you are told how to store it. It is the same when you
+  take a key back with `key delete` while a run works, or when the program of `key command` gives none. When the only other key is at a limit, the
+  run waits for the end of this limit. When none is stored, nothing is sent and the run ends.
+- A run keeps the list with which it began, so a new order counts for the next run. When you take the key that a run uses out of the list, its next
+  request is not sent, and the run ends and names the key. Then go on with the new list: `sisyphus run --continue "go on"`.
 - You read it when another key goes on, with both names. `costs --run RUN` names each of these moments, and `costs` how many requests
   each key has had in this month.
 - Your limits hold for the provider, whatever key it is. A second key is no second budget.
@@ -1551,7 +1556,7 @@ and for a long one it needs `--wait-for-limit` or your yes.
   overloaded, or a `429` without a time, is no reason for another key either: the request is repeated as always.
 - Many providers count a limit for the whole account, and then a second key of the same account is at the same limit. Whether you may use
   several is a question for the terms of the provider.
-- The names are changed in the file alone. `models add` and the page of the Studio keep the list as it is. A version of the program from before this cannot read a
+- `models check` asks with the first key alone. The names are changed in the file alone. `models add` and the page of the Studio keep the list as it is. A version of the program from before this cannot read a
   file with `keys`: write `secret` again before you go back to one.
 
 ### Which model does a task

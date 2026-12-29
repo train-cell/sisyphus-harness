@@ -8,13 +8,7 @@ import { MODELS_FILE, readModels } from "../models/settings.ts";
 import { count } from "../show/look.ts";
 import { everySign } from "../show/signs.ts";
 import { throughKernel } from "../work/kernel-check.ts";
-import {
-  chooseModel,
-  directAdapterOf,
-  type KnownModel,
-  keyMissing,
-  meet,
-} from "../work/provider.ts";
+import { chooseModel, directAdapterOf, type KnownModel, meet } from "../work/provider.ts";
 
 const SIGNS = { good: "✓", note: "·", fault: "✗" } as const;
 
@@ -46,7 +40,7 @@ async function check({ given, io, output, kernel, look }: Invocation): Promise<E
       `${name} has a price written down, so this check does not ask it: a price says that its server may pass the words on to somebody who takes money. If this server passes nothing on, take the price out of ${MODELS_FILE}`,
     );
   const { secret } = provider;
-  if (secret !== null) await mustHaveKey(model, kernel);
+  if (secret !== null) await mustHaveKey(name, secret, kernel);
   output.note(
     `${name} gets about ten small requests. The first one may take long: its server may have to load it. On a slow computer all of them can take some minutes.`,
   );
@@ -111,11 +105,17 @@ function windowOf(
   ];
 }
 
-/** Before a home is begun for it: where nothing was ever kept, no key is. */
-async function mustHaveKey(model: KnownModel, kernel: Invocation["kernel"]): Promise<void> {
-  const missing = kernel.hasHome ? await keyMissing(model, await kernel.system()) : "";
-  if (missing === null) return;
+/** Before a home is begun for it: where nothing was ever kept, no key is. Of several keys the first one is used, and no other takes its place here. */
+async function mustHaveKey(
+  model: string,
+  name: string,
+  kernel: Invocation["kernel"],
+): Promise<void> {
+  if (kernel.hasHome) {
+    const system = await kernel.system();
+    if ((await system.call("trust.secret_status", { name })).is_set) return;
+  }
   throw new UsageError(
-    `${model.name} wants a key, and none is kept under its name yet: ${BRAND.command} key set ${model.provider.secret}`,
+    `${model} wants a key, and none is kept under its name yet: ${BRAND.command} key set ${name}`,
   );
 }

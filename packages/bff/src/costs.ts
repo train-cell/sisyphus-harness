@@ -54,9 +54,9 @@ export interface RunCosts {
     /** The names of the two keys, never the keys. */
     readonly key: string;
     readonly instead_of: string;
-    /** `provider_rate_limit` or `provider_quota`. */
+    /** `provider_rate_limit` or `provider_quota`, or `provider_not_allowed` when the kernel does not have the key. */
     readonly reason: string;
-    /** The end of the limit. Null: the provider has not said it. */
+    /** The end of the limit. Null: the provider has not said it, or it is no limit. */
     readonly until: string | null;
   }[];
   /** Which model was chosen for what, and why. */

@@ -32,6 +32,7 @@ import {
   type ProviderSettings,
   readModels,
 } from "../models/settings.ts";
+import { asWritten } from "../models/write.ts";
 import { ROOT } from "../trials/python.ts";
 import {
   EVERY_MODEL,
@@ -204,7 +205,8 @@ function settingsOf(
 ): string {
   const { price, context_window, max_output_tokens } = settings;
   const model = known({ id: settings.id, context_window, max_output_tokens, price });
-  const models = { default: name, providers: [known({ ...provider, models: [model] })] };
+  const only = asWritten({ ...provider, models: [] });
+  const models = { default: name, providers: [known({ ...only, models: [model] })] };
   return settingsIn(appHome, {
     "models.json": JSON.stringify(models),
     "flags.json": JSON.stringify(switchesFor(settings.id, rows)),

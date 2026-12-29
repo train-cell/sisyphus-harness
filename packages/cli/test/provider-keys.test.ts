@@ -42,15 +42,26 @@ const refusal = (status: number, message: string, headers = {}): RawAnswer => ({
 const good: RawAnswer = { body: openaiSse([{ role: "assistant", content: "Έτοιμο." }], "stop") };
 const file = () => join(shop.at.home, "config", "models.json");
 
-/** A provider that answers each key in its own way, and an owner who has given it these members. */
-async function keyed(members: object, answers: Readonly<Record<string, RawAnswer>>) {
+/**
+ * A provider that answers each key in its own way, one answer after the other and the last one again, and an owner who has given it these members.
+ * `beside`: other providers of the owner. `each`: what happens while it answers.
+ */
+async function keyed(
+  members: object,
+  answers: Readonly<Record<string, RawAnswer | readonly RawAnswer[]>>,
+  { beside = [], each }: { beside?: readonly object[]; each?: () => void } = {},
+) {
+  const given: string[] = [];
   const server = await rawServer(({ headers }) => {
     const found = Object.keys(answers).find(
       (name) => headers.authorization === `Bearer ${keyOf(name)}`,
     );
-    return (
-      (found === undefined ? undefined : answers[found]) ?? refusal(500, "nobody knows this key")
-    );
+    if (found === undefined) return refusal(500, "nobody knows this key");
+    const mine = [answers[found] ?? []].flat();
+    const nth = given.filter((name) => name === found).length;
+    given.push(found);
+    each?.();
+    return mine[Math.min(nth, mine.length - 1)] ?? good;
   });
   const model = { id: "big", context_window: 128_000, max_output_tokens: 4_096 };
   const provider = {
@@ -59,8 +70,8 @@ async function keyed(members: object, answers: Readonly<Record<string, RawAnswer
     base_url: `${server.url}/v1`,
     models: [model],
   };
-  const given = { ...provider, ...members };
-  shop.models({ default: `${given.id}/big`, providers: [given] });
+  const cloud = { ...provider, ...members };
+  shop.models({ default: `${cloud.id}/big`, providers: [cloud, ...beside] });
   // A run asks a server on this computer how much its model reads, without a key. Here only the questions to the model count.
   const isQuestion = ({ method, url }: { method: string; url: string }) =>
     method === "POST" && url.endsWith("/chat/completions");
@@ -123,14 +134,156 @@ describe("a provider with several keys", () => {
     expect(used()).toEqual(["work"]);
     expect(seen(done)).toMatch(/\(HTTP 401\), with your key "work"/);
   });
+});
 
-  it("says before a run which key is not stored, also when it is not the first one", async () => {
-    await keyed({ keys: ["work", "nobody"] }, { work: good });
+/** Another provider of the owner. Nothing that a run of the first one says may name its key. */
+const other = {
+  ...{ id: "elsewhere", dialect: "openai", base_url: "https://models.example/v1" },
+  ...{ secret: "tickets.of.elsewhere", models: [{ id: "far", context_window: 128_000 }] },
+};
+const toldNothing = (...all: string[]) => {
+  const kept = all.join();
+  expect([keyOf("work"), keyOf("own")].filter((key) => kept.includes(key))).toEqual([]);
+  expect(kept).not.toContain(other.secret);
+};
+const eventsOf = async () => {
+  const { runs } = await shop.at.system.call("run.list", { limit: 1 });
+  const run_id = runs[0]?.run_id ?? expect.unreachable("there is a run");
+  const { events } = await shop.at.system.call("run.events", { run_id, after_seq: 0 });
+  return JSON.stringify(events);
+};
+const drop = (name: string) => shop.at.owner.call("trust.secret_delete", { name });
+const store = (name: string) =>
+  shop.at.owner.call("trust.secret_set", { name, value: keyOf(name) });
+
+describe("a key of the list that is not there", () => {
+  it("is passed over when it is the first one, and that is said before the run, in it and in its costs", async () => {
+    const used = await keyed({ keys: ["nobody", "work"] }, { work: good }, { beside: [other] });
     const done = await ask();
-    expect(done.exit).toBe(0);
-    expect(seen(done)).toContain(`cannot take over: ${BRAND.command} key set nobody`);
+    expect(done.exit, seen(done)).toBe(0);
+    expect(used()).toEqual(["work"]);
+    expect(seen(done)).toContain(
+      `1 key of cloud is not stored yet and is passed over: ${BRAND.command} key set nobody`,
+    );
+    expect(seen(done)).not.toContain("nobody will answer");
+    expect(seen(done)).toContain(
+      `your key "nobody" is not there (${BRAND.command} key status nobody). "work" goes on`,
+    );
+    const costs = await shop.cli(["costs", "--run", "last"]);
+    expect(seen(costs)).toContain('The key "work" went on for "nobody", which was not there.');
     const doctor = await shop.cli(["doctor"]);
     expect(seen(doctor)).toContain("nobody (for cloud)");
+    toldNothing(done.screen, costs.screen, await eventsOf());
+  });
+
+  it("takes nothing over: the run waits for the limit of the first one, as with one key", async () => {
+    const short = refusal(429, "Too many requests.", { "retry-after": "1" });
+    const used = await keyed({ keys: ["work", "nobody"] }, { work: [short, good] });
+    const done = await ask();
+    expect(done.exit, seen(done)).toBe(0);
+    expect(used()).toEqual(["work", "work"]);
+    expect(seen(done)).toContain('your key "nobody" is not there');
+    // Two requests went to the provider, and the one that was not sent is none of them.
+    const costs = await shop.cli(["costs", "--run", "last", "--json"]);
+    const { shares } = costs.json() as { shares: Record<string, { requests: number }> };
+    expect([shares.work?.requests, shares.retries?.requests]).toEqual([1, 1]);
+  });
+
+  it("ends the run when none is there: nothing is sent, and each is named with the way out", async () => {
+    const used = await keyed({ keys: ["nobody", "no.one"] }, {}, { beside: [other] });
+    const done = await ask("--json");
+    expect(done.exit).toBe(4);
+    expect(done.json()).toMatchObject({ state_reason: "provider_not_allowed" });
+    const [one, two] = ["nobody", "no.one"].map((name) => `${BRAND.command} key set ${name}`);
+    expect(seen(done)).toContain(
+      `none of the 2 keys of cloud/big is stored yet, so nobody will answer: ${one}, ${two}`,
+    );
+    expect(used()).toEqual([]);
+    toldNothing(done.screen, await eventsOf());
+  });
+
+  it("is asked for by models check, which works with the first one alone", async () => {
+    const used = await keyed({ keys: ["nobody", "work"] }, { work: good });
+    const said = await shop.cli(["models", "check"]);
+    expect(said.exit).toBe(2);
+    expect(seen(said)).toContain(
+      `none is kept under its name yet: ${BRAND.command} key set nobody`,
+    );
+    expect(used()).toEqual([]);
+  });
+
+  it("is passed over from the next request on when the person takes it back while a run works", async () => {
+    let isGone = false;
+    const busy = refusal(503, "Overloaded.", { "retry-after": "1" });
+    const used = await keyed(
+      { keys: ["own", "work"] },
+      { own: [busy, good], work: good },
+      {
+        each: () => {
+          if (!isGone) void drop("own");
+          isGone = true;
+        },
+      },
+    );
+    const done = await ask();
+    await store("own");
+    expect(done.exit, seen(done)).toBe(0);
+    expect(used()).toEqual(["own", "work"]);
+    expect(seen(done)).toContain('your key "own" is not there');
+  });
+});
+
+describe("the file of the person changes while a run works", () => {
+  const busy = refusal(503, "Overloaded.", { "retry-after": "1" });
+  /** The first request is answered with "later", and by then the file has these members. */
+  const changed = async (members: object) => {
+    let isDone = false;
+    return keyed(
+      { keys: ["work", "own"] },
+      { work: [busy, good], own: good },
+      {
+        beside: [other],
+        each: () => {
+          if (isDone) return;
+          isDone = true;
+          const now = JSON.parse(readFileSync(file(), "utf8"));
+          const { keys: _, ...cloud } = now.providers[0];
+          writeFileSync(
+            file(),
+            JSON.stringify({ ...now, providers: [{ ...cloud, ...members }, other] }),
+          );
+        },
+      },
+    );
+  };
+
+  it("a key that is no more in the list is not sent: the run ends, and says which one", async () => {
+    const used = await changed({ keys: ["own"] });
+    const done = await ask();
+    expect(done.exit, seen(done)).toBe(4);
+    expect(used()).toEqual(["work"]);
+    expect(seen(done)).toContain(
+      'the request was not sent, with your key "work": your settings give this provider no key of this name',
+    );
+    toldNothing(done.screen, await eventsOf());
+    // The next run has the new list.
+    expect((await ask()).exit).toBe(0);
+    expect(used()).toEqual(["work", "own"]);
+  });
+
+  it("another order changes nothing for this run", async () => {
+    const used = await changed({ keys: ["own", "work"] });
+    expect((await ask()).exit).toBe(0);
+    expect(used()).toEqual(["work", "work"]);
+  });
+
+  it("a file that cannot be read in one way sends nothing more", async () => {
+    const used = await changed({ keys: ["work"], secret: "own" });
+    const done = await ask();
+    expect(done.exit).toBe(4);
+    expect(used()).toEqual(["work"]);
+    expect(seen(done)).toContain("a provider has secret or keys, and not both");
+    toldNothing(done.screen, await eventsOf());
   });
 });
 

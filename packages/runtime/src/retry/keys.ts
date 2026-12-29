@@ -1,14 +1,15 @@
 /**
  * Several keys of one provider, in the order of the person (plan H8, D243). The first one that may is used: one at a limit rests until its end, and is
- * then the first again. Here are only their names. The kernel has the keys, and it gives a request none that the person has not listed.
+ * then the first again. One that the kernel does not have is passed over. Here are only their names. The kernel has the keys, and it gives a
+ * request none that the person has not listed.
  */
-import { type AttemptFailure, isLimit, QUOTA_REASON } from "./policy.ts";
+import { type AttemptFailure, hasNoKey, isLimit, QUOTA_REASON } from "./policy.ts";
 
 export interface Takeover {
   /** The one that is used from now on. */
   readonly key: string;
   readonly instead_of: string;
-  /** Null: nobody has said when its limit ends. Then it is not used again as long as this program runs. */
+  /** Null: nobody has said when its limit ends, or the kernel does not have it. Then it is not used again as long as this program runs. */
   readonly untilMs: number | null;
 }
 
@@ -32,16 +33,24 @@ export class ProviderKeys {
 
   /** The first one that may be used now. When none may, the one whose limit ends first. */
   first(now: number): string {
-    return this.#names.find((name) => this.#endOf(name) <= now) ?? this.#soonest();
+    return this.#names.find((name) => this.may(name, now)) ?? this.#soonest();
   }
 
-  /** After a failure with one of them: which one takes over, or null when no other may, or when the failure is no limit of the key. */
+  /** Whether this one may be used now. */
+  may(name: string, now: number): boolean {
+    return this.#endOf(name) <= now;
+  }
+
+  /**
+   * After a failure with one of them: which one goes on, or null when no other will, or when the failure is no limit of the key and the key is
+   * there. The one that goes on can be at a limit itself (`may`).
+   */
   takeover(used: string, failure: AttemptFailure, now: number): Takeover | null {
     const untilMs = endOf(failure, now);
     if (untilMs === null) return null;
     this.#rests.set(used, { untilMs, failure });
     const key = this.first(now);
-    if (key === used || this.#endOf(key) > now) return null;
+    if (key === used || this.#endOf(key) === Number.POSITIVE_INFINITY) return null;
     return { key, instead_of: used, untilMs: Number.isFinite(untilMs) ? untilMs : null };
   }
 
@@ -67,8 +76,9 @@ export class ProviderKeys {
   }
 }
 
-/** Until when the key of this failure rests, or null when it is no limit with a known end and no end of the money. */
+/** Until when the key of this failure rests. Null: it is there, and it is at no limit with a known end and not at the end of the money. */
 function endOf(failure: AttemptFailure, now: number): number | null {
+  if (hasNoKey(failure)) return Number.POSITIVE_INFINITY;
   if (!isLimit(failure)) return null;
   if (failure.reason === QUOTA_REASON) return failure.untilMs ?? Number.POSITIVE_INFINITY;
   return failure.retryAfterMs === null ? null : now + failure.retryAfterMs;

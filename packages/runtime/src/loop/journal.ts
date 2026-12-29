@@ -206,7 +206,7 @@ export class Journal {
     turn: number,
     { reason, status }: AttemptFailure,
     said: string | null,
-    /** The one of several keys that the provider does not take. */
+    /** The one of several keys that the provider does not take, or that was not sent. */
     key?: string,
   ): Promise<void> {
     if (said === null && (status === null || status < 400)) return;

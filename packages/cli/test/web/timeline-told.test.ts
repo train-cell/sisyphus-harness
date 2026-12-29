@@ -146,6 +146,13 @@ describe("a request that goes out once more", () => {
     const { items, doing } = await pageOf([status({ ...retry, ...takeover })]);
     expect(items).toMatchObject([{ remark: "other_key", detail: "work → own" }]);
     expect(doing.what).not.toBe("waits");
+    const gone = { ...takeover, reason: "provider_not_allowed" };
+    const missing = await pageOf([status({ ...retry, ...gone })]);
+    expect(missing.items).toMatchObject([{ remark: "no_key", detail: "work → own" }]);
+    const until = "2026-12-28T14:30:00.000Z";
+    const waits = await pageOf([status({ ...retry, ...gone, wait_ms: 60_000, until })]);
+    expect(waits.items).toMatchObject([{ remark: "no_key" }, { remark: "waits", until }]);
+    expect(new Set(waits.items.map(({ id }) => id)).size).toBe(2);
   });
 
   it("says how many pictures have left the conversation", async () => {

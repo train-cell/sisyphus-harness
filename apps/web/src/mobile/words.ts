@@ -401,6 +401,7 @@ export const en = {
     pictures_left:
       "The request was too large, so pictures have left the conversation, the oldest ones first. So many:",
     other_key: "One of your keys is at a limit of the provider, so another one goes on:",
+    no_key: "One of your keys is not there, so another one goes on:",
     attached: "This went to the model along with your words:",
     not_attached: "This did not go along with your words:",
     near_run: "This run has used most of its budget.",
@@ -822,6 +823,7 @@ export const el: Words = {
     pictures_left:
       "Το αίτημα ήταν πολύ μεγάλο, οπότε έφυγαν εικόνες από τη συνομιλία, πρώτα οι παλιότερες. Τόσες:",
     other_key: "Ένα κλειδί σου έφτασε σε όριο του παρόχου, οπότε συνεχίζει άλλο:",
+    no_key: "Ένα κλειδί σου δεν υπάρχει, οπότε συνεχίζει άλλο:",
     attached: "Αυτά πήγαν στο μοντέλο μαζί με τα λόγια σου:",
     not_attached: "Αυτό δεν πήγε μαζί με τα λόγια σου:",
     near_run: "Η εκτέλεση έχει χρησιμοποιήσει το μεγαλύτερο μέρος του ορίου της.",
