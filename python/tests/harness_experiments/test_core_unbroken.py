@@ -23,8 +23,12 @@ def test_without_a_mistake_the_person_gets_what_they_ask_for(
 ) -> None:
     kinds: tuple[Work, ...] = ("weak", "usual")
     with a_bench(tmp_path, monkeypatch) as bench:
-        story = Repair(CASES, CASES.named(name), bench)
+        case = CASES.named(name)
+        story = Repair(CASES, case, bench)
         with story.served() as person:
             story.prepares(person)
             done = [story.talk(person, number, work) for number, work in enumerate(kinds, start=1)]
-    assert [(one.state, one.is_told) for one in done] == [("succeeded", True)] * len(kinds)
+    # A language of code has something to say where the work is about code, and there alone, as
+    # `test_core_person.py` shows.
+    told = [("succeeded", not case.language or work == "weak") for work in kinds]
+    assert [(one.state, one.is_told) for one in done] == told
