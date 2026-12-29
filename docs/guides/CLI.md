@@ -464,7 +464,7 @@ A folder whose tests ask anyway (`make test`, `pytest`) gets no such question, a
 `folders` lists what you have said, and `folders allow`, `folders refuse` and `folders withdraw` say it, change it or take it back. The [page](STUDIO.md) of this computer shows the same
 list and takes the yes or the no, too. The answers stand in `config/folders.json`, which only you can write; a file that is damaged or that others can change counts as no answer.
 
-**A model that answers for you.** With this switch another model answers the simple questions of the modes `accept-edits` and `worktree`:
+**A model that answers for you.** With this switch a model answers the simple questions of the modes `accept-edits` and `worktree`, another one than that of the task when you name one:
 
 <!-- check: run -->
 ```bash
@@ -1972,7 +1972,7 @@ off  orchestration.external …
 | `tools.ask` | lets the model ask you one question with choices in the middle of its work, at most three times in a run. You answer at the terminal, or with a message from the page or the phone, by the number of a choice or in your own words. It is offered only when you sit at the terminal or the run waits for you (`--wait-minutes`, `--detach`), and never to a job of the calendar or to a run that WhatsApp or the local API has begun, where nobody would see it. What you have written before it comes is read first, and then it is not asked. Without an answer the run goes on and says what it has assumed. An answer is words and never a permission |
 | `tools.schedule` | lets the model propose a reminder or a job for later. You see what it does, its next moments and its rights, and only your yes (`approve CODE`) puts it into the calendar |
 | `tools.helper` | lets the model ask another agent one question about the project. The helper reads and changes nothing, two can work at once, and each may use at most a quarter of what the run has left. The model can wait for the answer or go on beside it: then it hears the answer between two of its calls, up to four helpers are at work or in line, and the run ends only when it has heard them. At a limit it does not wait, and they stop with it |
-| `trust.auto_review` | another model answers simple questions about commands in your place. Only for all models at once |
+| `trust.auto_review` | a model answers simple questions about commands in your place. Only for all models at once |
 
 <!-- check: run -->
 ```bash
