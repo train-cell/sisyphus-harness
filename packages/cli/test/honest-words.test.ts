@@ -28,8 +28,13 @@ describe("what a person reads", () => {
       costsText(
         {
           ...{ since: "2026-12-01", isWhole: true, at_most_tokens: 0, later_day: null, adds: null },
-          ...{ report: costReport(rows, 0.5), shared: { tokens: 10, usd: 0.5 }, limits: [] },
-        } as unknown as Parameters<typeof costsText>[0],
+          ...{
+            report: costReport(rows, 0.5),
+            shared: { tokens: 10, usd: 0.5 },
+            limits: [],
+            keys: [],
+          },
+        },
         plainLook(200, "en"),
       );
     expect(said([row(false)])).toContain("Work that belongs to no single task: 10 tokens");
