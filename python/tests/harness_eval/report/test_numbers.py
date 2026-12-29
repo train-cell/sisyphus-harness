@@ -384,7 +384,6 @@ def check_the_method(text: Text, recount: Recount) -> None:
         rf"one-sided level {NUMBER}; {NUMBER} draws with the seed (\d+); version {NUMBER} of"
     )
     assert (level, draws, seed, form) == (0.05, 9_999, 20_261_223, 3)
-    text.take(r"the product \(M1 and M2\)", times=2)  # names of milestones in the plan
     rows = [*recount.earlier, *recount.main]
     assert text.numbers(rf"This makes the {NUMBER} attempts again") == [len(rows)]
     for name, table in recount.tables.items():
