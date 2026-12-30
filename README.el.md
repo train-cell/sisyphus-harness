@@ -312,9 +312,9 @@ flowchart LR
 | Το ελέγξεις πριν το εμπιστευτείς | [COMPARISON](docs/COMPARISON.md), δίπλα σε άλλα προγράμματα και τι κάνουν εκείνα καλύτερα · [RING0-REVIEW](docs/guides/RING0-REVIEW.md) · [βιβλίο αποδείξεων](docs/EVIDENCE-LEDGER.md) · [πειράματα](docs/EXPERIMENTS.md) · [traces](docs/guides/TRACES.md) |
 | Μάθεις γιατί είναι έτσι | [PLAN](docs/PLAN.md), με σύνοψη στα ελληνικά · [DECISIONS](docs/DECISIONS.md) · [commits](docs/COMMITS.md) · [CHANGELOG](CHANGELOG.md) |
 
-## Άδεια, και κλειστό προς το παρόν
+## Άδεια
 
-Ο κώδικας είναι ιδιωτικός μέχρι να τον ανοίξει ο ιδιοκτήτης του. Μέχρι τότε, μην τον δώσεις αλλού. Θα ανοίξει με την [άδεια MIT](LICENSE), με τη γραμμή «The project contributors» για τα δικαιώματα. Ό,τι
+Ο κώδικας είναι ανοιχτός με την [άδεια MIT](LICENSE), με τη γραμμή «The project contributors» για τα δικαιώματα. Ό,τι
 έχει έρθει από άλλα έργα κρατά τη δική του άδεια, και γράφεται στο [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md).
 
 Το Sisyphus είναι ένα ανεξάρτητο προσωπικό έργο. Δεν ανταγωνίζεται κανένα προϊόν, και δεν έχει σχέση με καμία εταιρεία μοντέλων. Τα ονόματα άλλων προϊόντων γράφονται μόνο για να ξέρεις για τι μιλάμε.

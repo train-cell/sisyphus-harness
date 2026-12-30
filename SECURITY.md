@@ -4,14 +4,11 @@
 
 Please do not write a vulnerability into an issue, a pull request or a discussion.
 
-**While the repository is private** (now), only invited people can see it, and GitHub offers its form
-for private reports in public repositories only. So tell the owner directly, in the way in which you
-got your invitation.
+Please use GitHub's form for private reports: "Security" tab, "Report a vulnerability". Only the owner
+sees what you write there. The form is there as soon as the repository is public and the owner has
+switched it on.
 
-The owner's address for private reports is the placeholder `OWNER_CONTACT`. The owner sets it before the repository opens. No address is written here.
-
-**When the repository opens,** the owner switches on GitHub's private vulnerability reporting. From
-then on please use its form: "Security" tab, "Report a vulnerability".
+There is no other address yet: `OWNER_CONTACT` is a placeholder, and none is made up here.
 
 Describe the version or the commit, the steps and the effect. Do not send real secrets or personal
 data; a synthetic example is enough.

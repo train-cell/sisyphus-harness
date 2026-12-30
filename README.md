@@ -314,10 +314,9 @@ person.
 | Check it before you trust it | [COMPARISON](docs/COMPARISON.md), beside other agents and what they do better · [RING0-REVIEW](docs/guides/RING0-REVIEW.md) · [evidence ledger](docs/EVIDENCE-LEDGER.md) · [experiments](docs/EXPERIMENTS.md) · [traces](docs/guides/TRACES.md) |
 | Know why it is as it is | [PLAN](docs/PLAN.md) · [DECISIONS](docs/DECISIONS.md) · [the commits](docs/COMMITS.md) · [CHANGELOG](CHANGELOG.md) |
 
-## License, and closed for now
+## License
 
-This repository is private until its owner opens it. Until then please pass nothing of it on. It is meant to open under the
-[MIT license](LICENSE), with the line "The project contributors" as its copyright. Reused code keeps its own license and is listed in
+The code is open under the [MIT license](LICENSE), with the line "The project contributors" as its copyright. Reused code keeps its own license and is listed in
 [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md).
 
 Sisyphus is an independent personal project. It is not a competing product and is not affiliated with any provider. Names of other products
