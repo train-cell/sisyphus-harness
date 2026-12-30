@@ -165,6 +165,7 @@ export { type AttemptUse, NO_USE, totalUse, type Usage } from "./loop/spend.ts";
 export {
   type AdapterOptions,
   anthropicCompatible,
+  loadClients,
   openAiCompatible,
   openAiResponses,
 } from "./providers/adapter.ts";

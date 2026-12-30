@@ -84,8 +84,8 @@ export async function openScene(
       HARNESS_KERNEL_BIN: named,
       // Whoever reads the report sees the words of the program and not its colors.
       NO_COLOR: "1",
-      // This home is gone in a few minutes. At its end a program would write about a thousand files of compiled code into it, on a busy disk
-      // for longer than the end of the demo waits, and the folder would stay.
+      // This home is gone in a few minutes. After its end a program would have about three thousand files of compiled code written into
+      // it, and the folder would stay.
       NODE_DISABLE_COMPILE_CACHE: "1",
     };
     const kernel = await startKernel(appHome, binary, env, world.root, atOnce.owns);

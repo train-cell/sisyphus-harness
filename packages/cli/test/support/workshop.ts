@@ -81,6 +81,8 @@ export class Workshop {
       // The kernel of these tests is started by the test, which gives it its own quiet folder beside the home (`startKernel`),
       // so `sensors` writes there. This folder is for a kernel that a CLI process starts; it is idle, so the load of the machine
       // that runs the tests decides nothing.
+      // This home is gone after the test, so no program keeps its compiled code there (`code-cache.test.ts`), and none works on for that.
+      NODE_DISABLE_COMPILE_CACHE: "1",
       // No test writes into the clipboard of the person at this computer.
       HARNESS_COPY_PROGRAM: "",
       // None opens their microphone either.
