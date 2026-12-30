@@ -106,8 +106,8 @@ impl Reader<'_> {
                         word.fixed = false;
                     }
                 }
-                // In a word like `a=~` or `a=b:~` some shells put the home folder here, and others do not.
-                '~' if word.text.ends_with(['=', ':']) => {
+                // In a word like `a=~`, `a=b:~` or `""~` some shells put the home folder here, and others do not.
+                '~' if word.text.is_empty() || word.text.ends_with(['=', ':']) => {
                     self.keep(&mut word, character);
                     word.fixed = false;
                 }

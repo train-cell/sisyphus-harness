@@ -90,8 +90,7 @@ and the seal still fits.
 The plan puts the seal after the live gate of M4: experiment E6 with a real model, and one accepted improvement on unseen tasks. That has not
 happened, and the protected parts still change. State of 2026-12-30, from `docs/HANDOFF.md` and `docs/DECISIONS.md`:
 
-- All 61 parts of the plan are on main. Of the build gates M0 to M4 have passed.
-- **Two open branches change Ring 0,** `build/gates` and `build/g2-critic`, and landing either of them breaks a seal.
+- All 61 parts of the plan are on main. All nine build gates have passed.
 - One step in the judge waits for your yes: judged code that never ends can outlive an examiner that is stopped from outside
   (`python/harness_eval/graders/processes.py`, `python/harness_eval/ability/__main__.py`).
 - The second look at Ring 0 (`build/own-tools-look`) found faults and repaired them in four commits. A second reviewer read these on 2026-12-25,
@@ -116,7 +115,7 @@ scripts/trace.py                        # no finished part without evidence
 cargo build --locked --release -p harness-kernel
 ```
 
-The last full check on main was green on commit `ea30ac1b4`, and since then only papers have changed. Run it again on the exact commit that you
+The last full check on main was green on commit `e7b6ce064`, and since then only papers have changed. Run it again on the exact commit that you
 seal. `scripts/env.sh` also sets `HARNESS_KERNEL_BIN` to the debug kernel, so use the harness itself in another shell, without that name.
 
 **Which files are covered.** These two commands only read. Their real output of today, shortened:
@@ -751,3 +750,50 @@ the keys (k-keys), who has written neither of the two: the limit is a part of wh
 there like a connection that is closed. The second one takes it back: YES of the reader of the keys. The file is the same as before the first one,
 sign by sign, so the two together change nothing. A test that has to wait longer says so itself (`wait_up_to`). What is left, and was so before: a
 kernel that is silent for twenty seconds looks to such a test like one that has closed the connection.
+
+**Before the last landing of the gates.** Seven protected commits, the first four written by the orchestrator:
+
+- `c24eb1776` (tests alone: `crates/harness-kernel/tests` and `python/tests/harness_protocol/client_support.py`): NO of both readers as it stood, and
+  YES with `0465a7736`. macOS looks through each new program before its first start, one after the other, so every test that made a copy of the kernel
+  stood in one queue. The kernel gets a second name there now. One test lets a command that was allowed write over the kernel of its checkout: with a
+  second name that would have been the kernel of all tests, and the wall would have said no for the second name alone, so the rule of Ring 0 would not
+  have been seen. No other test writes over that program, changes its rights or gives its folder to a run.
+- `0465a7736` (tests alone, the same folder): YES of both readers. That one test has a real copy again. Where something stands already, no second
+  name and no copy goes, and the test ends with the name of the place.
+- `abeaf859d` (`scripts/harness_dev/steps.py`): YES of both readers, with two finds that `d0901fb62` has repaired. Up to twelve test files of
+  Python run at once while the computer has processors left, and six always (D373). The class was taken out of the file and played with sixty short
+  waits: each name once, six at a load of 1,000, and the place is given back when a file throws. How a file is run and judged has not changed. On a busy
+  computer the seventh to the twelfth slowest file began last, because whoever had just ended went before those that waited.
+- `d0901fb62` (the same file): YES of both readers. A name is taken only when there is a place for it, and the number of places grows and falls
+  by the load every fifteen seconds. Played in the same way: each name once and exactly in its order, six on a very busy computer, twelve on a quiet
+  one, and six again when others need it. Its test was red both times with the old order put back. With the old pause put back it was red both
+  times too, but green when it looked a twentieth of a second later, so that fault can pass it. What is left, and only on the side of a no: on a
+  system that cannot tell its load the step fails.
+- `3f774b879` (tests alone, `scripts/tests/test_check.py`), written by the orchestrator: YES of this reader, and NO of the reader of the story G2 as
+  it stood: with the longer pause nobody asked for a place after the first file that ended, and the test would have been red. It was, in a run beside
+  it. YES of that reader with `4993d138f`, which waits a whole pause first. The played load says what it stands in for, as the check of the stand-ins
+  asks. The times are longer, and the count of the files that have begun is waited for. Played with each of the two old faults put back: red both
+  times, and the one with the pause no longer by luck, because a place that has to be won anew needs three seconds and the test waits two and a half.
+- `15a0d2469` (`crates/harness-trust/src/rules/command/words.rs`), written by the orchestrator: YES of both readers. The other one looked at each
+  place that asks whether a word is fixed: none turns a question into something allowed. Behind quotes with nothing in them zsh begins a word anew, so
+  `""~/x` is a place in the home folder there and plain letters for `/bin/sh`. The word is not fixed now, and nobody says what it means. zsh and sh
+  were asked about 2,401 words with an empty quote and two more pieces of the random test: with the rule none is called fixed that one of them
+  changes. The names of commands and the files of a redirection are read by the same lines. What is left, and was so before: in an assignment zsh puts
+  the path of a program also behind a second `=` or a `:` (`a==ls`, `a=b:=ls`), and the reader calls that fixed. Our own commands go through
+  `/bin/sh`, which does not do it.
+- `7779e4e02` (`scripts/no-network.sh` and its test), written by the orchestrator: YES of both readers. The other one asked the running programs of a
+  real login behind the wall: `sshd` and `sshd-session` have no network, and `sshd-auth` has closed itself in. `/usr/libexec/sshd-auth` is outside of
+  the wall of the tests without a network (D374), because it closes itself in and macOS starts no sandbox inside of another one. Tried without a
+  server, in a small program that puts on the profile which the helper names: behind the wall the system refuses to start it, and outside of it that
+  profile refuses every connection, both ways to look up a name and every other program. The helper has no call that starts a program, and it ends at
+  once when somebody starts it by hand. So it is a smaller hole than `sandbox-exec`, which has been outside from the first day. The new test runs the
+  probe over a real login, so it sees an exception for `sshd`, for the program of the session, and for the shell and the Python of the login. A
+  program that is not on this way, such as the client `ssh`, it does not see; since `3a6c7704f` (the head of the script and one more test, asked for
+  by both) a test holds the list of the programs outside. The login with other exceptions was read here, and not run.
+- `366d4506f` with `58ceaf196` (`scripts/no-network.sh`, `docs/guides/check/doc_check/wall.py` and their tests), written by the orchestrator: NO of
+  both readers to the first one alone, and YES of both to the two together. The Chromium of the tests is outside of the wall too, and `/usr/bin/top`
+  beside `ps` (D374). The wall of the guides takes its rules from the same script, and with the first commit alone it did not start any more: both
+  found that by themselves, and the second one repairs it. Tried with a small program under each name: only `chrome-headless-shell` below the folder
+  of the browsers is outside. `top` calls nothing that starts a program or opens a connection. In the steps of this run each start of the Chromium has
+  the door of the program, which is behind the wall. What is left: a test could put another program at that place, and the browser tests of
+  `apps/web/e2e` start the same file without a door. Only a sentence keeps them out of such a run.

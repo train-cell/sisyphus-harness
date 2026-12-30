@@ -107,23 +107,18 @@ Agents start no other agents.
 
 ## Work in progress
 
-State of 2026-12-30, after the landing of the last nine chunks. All 61 chunks are on main. Build gates M0 to M4 have passed
-(tags `m0-build` to `m4-build`). Decision D27: a reviewed chunk may land before one that its card names, when it holds nothing of it.
-Decision D54: finished chunks land as one batch, all or none. The last full check was green, on ea30ac1b4918: 27,104 tests. The last
-run of the tests without a network (all but those of the browser) was on e7b0306c17de: 15,814 tests. README and CHANGELOG have changed since then, and they
+State of 2026-12-30, after the landing of the gates M5 to M8. All 61 chunks are on main. Build gates M0 to M8 have passed
+(tags `m0-build` to `m8-build`). Decision D27: a reviewed chunk may land before one that its card names, when it holds nothing of it.
+Decision D54: finished chunks land as one batch, all or none. The last full check was green, on e7b6ce0643a9: 27,624 tests. The last
+run of the tests without a network (all but those of the browser) was on e7b6ce0643a9: 26,107 tests. README and CHANGELOG have changed since then, and they
 count as checked files, so `scripts/trace.py` says "the last full check ran on other code" until the next landing.
 
-The next steps, in short: the build gates M5 to M8, the final audit, a
-check in a fresh clone, one large verification beside other harnesses, and `docs/MORNING-REPORT.md`.
-
-| Branch | What | State |
-|---|---|---|
-| `build/gates` | the pages of the gates M5 to M8, the rounds of improvement (`docs/IMPROVEMENTS.md`), what the final audit repaired, and a job for the clock that the harness proposes when the same task comes again and again | joined, lands next |
-| `build/g2-critic` | scenario G2: a reader for a language that the harness did not know, with a critic of its own | played whole and stored; lands with the gates |
+What is left is for a person: the live gates (a real model on the internet, a real phone, a real WhatsApp account, a signature, a second computer, a trial
+with somebody who does not know the project). `docs/MORNING-REPORT.md` says it in simple Greek, and `docs/FINAL-AUDIT.md` has what was found and is open.
 
 Known, and good to know before the next work:
 
-- The final audit is at work; what it found and what is open will stand in `docs/FINAL-AUDIT.md`.
+- `docs/FINAL-AUDIT.md` lists what the two audits found, what was repaired and what is open.
 - `docs/guides/RING0-REVIEW.md` is for the owner, before Ring 0 is sealed. Read it again when Ring 0 changes little any more. "Local" in the switch for automatic
   promotion still means only "has the token of the owner".
 - No provider on the internet was ever asked. Gemini and OpenRouter are named by the plan and were tried with played answers at most.

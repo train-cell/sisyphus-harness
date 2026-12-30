@@ -756,10 +756,11 @@ def test_browser_report_is_read(tmp_path: Path) -> None:
 def test_six_python_files_always_run_at_once_and_more_only_while_the_computer_has_room(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # The load of a computer cannot be ordered, so what the system says of it is played here.
     load = [1_000.0]
+    # stands in: the load of a computer cannot be ordered, so what the system says of it is played
     monkeypatch.setattr(os, "getloadavg", lambda: (load[0], 0.0, 0.0))
-    monkeypatch.setattr(steps.Room, "PAUSE_S", 0.3)
+    pause = 3.0
+    monkeypatch.setattr(steps.Room, "PAUSE_S", pause)
     guard, ends = threading.Lock(), threading.Semaphore(0)
     begun: list[str] = []
     inside, most = [0], [0]
@@ -785,7 +786,7 @@ def test_six_python_files_always_run_at_once_and_more_only_while_the_computer_ha
         whole = pool.submit(steps.each_in_turn, names, run_one)
         try:
             assert reaches(steps.Room.ALWAYS, 30)
-            assert not reaches(steps.Room.ALWAYS + 1, 2.5)
+            assert not reaches(steps.Room.ALWAYS + 1, pause + 2)
             # Whoever comes to its end makes place for one that waits, and not for a later one.
             ends.release(8)
             assert not reaches(steps.Room.ALWAYS + 1, 2.5)
@@ -793,16 +794,20 @@ def test_six_python_files_always_run_at_once_and_more_only_while_the_computer_ha
             load[0], begin = 0.0, time.monotonic()
             assert reaches(steps.Room.MOST, 60)
             # One after the other, so that the load can tell of the one before.
-            assert time.monotonic() - begin >= 5 * 0.3
-            # Those that end are followed at once, also while there are more than six.
+            assert time.monotonic() - begin >= 5 * pause
+            # Those that end are followed at once, also while there are more than six. A place that
+            # had to be won anew would need the whole pause.
             ends.release(6)
-            assert reaches(steps.Room.MOST, 10)
-            time.sleep(0.5)
-            assert len(begun) == steps.Room.MOST + 14
+            most_begun, until = steps.Room.MOST + 14, time.monotonic() + pause - 0.5
+            while time.monotonic() < until and len(begun) < most_begun:
+                time.sleep(0.02)
+            assert len(begun) == most_begun
+            # The last place is new, and only after a pause can the load take one away.
+            time.sleep(pause)
             # When others need the computer again, the places go one after the other, until six.
             load[0] = 1_000.0
             ends.release(1)
-            time.sleep(12)
+            time.sleep(6 * pause + 6)
             ends.release(5)
             assert reaches(steps.Room.ALWAYS, 30)
             assert not reaches(steps.Room.ALWAYS + 1, 2.5)
