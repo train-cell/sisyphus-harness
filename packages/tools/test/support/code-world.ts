@@ -3,7 +3,14 @@
  * language server in its sandbox. Only that server is no real one, because no real one can be told to be silent or to lie.
  */
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  realpathSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { JsonValue } from "@harness/protocol";
@@ -165,7 +172,11 @@ export async function codeWorld(options: CodeWorldOptions = {}): Promise<CodeWor
       writeFileSync(join(folder, "package.json"), JSON.stringify({ type: "module" }));
       let now = behavior;
       let start = 0;
-      const write = () => writeFileSync(file, JSON.stringify({ ...now, start }));
+      // The server that has just started reads the file while the next number is written, and must never find half of it.
+      const write = () => {
+        writeFileSync(`${file}.next`, JSON.stringify({ ...now, start }));
+        renameSync(`${file}.next`, file);
+      };
       const owns: CodeWorld["owns"] = (which) => {
         const argv = [process.execPath, "--no-warnings", program, file];
         const tools = [dirname(dirname(process.execPath)), folder];
