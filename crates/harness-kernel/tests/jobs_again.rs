@@ -6,7 +6,7 @@
 mod common;
 
 use common::Home;
-use common::jobs::{a_run, approved_job, begun, job_request, told, wait_for_state};
+use common::jobs::{a_run, approved_job, assert_runs, job_request, told, wait_for_state};
 use common::machine::{ok, project, refused, start_calm};
 use common::sandbox::{approved, wait_for, wish};
 use serde_json::{Value, json};
@@ -19,15 +19,20 @@ fn one_id_for_a_job_and_a_command_is_refused_at_once_while_either_runs() {
     let _kernel = start_calm(&home);
     let root = project(&home);
     let (mut system, lease, _session) = a_run(&home, &root);
-    let text = "touch began; sleep 60";
-    let job_id = begun(&home, &mut system, "same-1", lease, text);
+    // Its limit is long, so it is still at work when a slow computer asks after it.
+    let (text, long) = ("touch began; sleep 600", Some(600_000));
+    let approval = approved_job(&home, "same-1-q", lease, text, long);
+    let request = job_request("same-1", lease, text, &approval, long);
+    let started = ok(&mut system, "jobs.start", request);
+    let job_id = started["job_id"].as_str().unwrap();
     wait_for(&root.join("began"));
     let command = wish("same-1", lease, "ls");
     let code = refused(&mut system, "trust.run_sandboxed", command);
     assert_eq!(code, "ERR_COMMAND_CONFLICT");
+    assert_runs(&mut home.owner(), job_id);
     let stop = json!({"command_id": "stop-1", "job_id": job_id});
     ok(&mut home.owner(), "jobs.stop", stop);
-    wait_for_state(&mut home.owner(), &job_id, "ended");
+    wait_for_state(&mut home.owner(), job_id, "ended");
 
     let text = "touch waits; while [ -e waits ]; do sleep 0.1; done";
     let mut command = wish("same-2", lease, text);

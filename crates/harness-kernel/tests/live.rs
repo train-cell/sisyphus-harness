@@ -293,7 +293,8 @@ fn a_subscriber_too_far_behind_gets_a_reset_with_a_snapshot_and_then_the_rest() 
         "{reset}"
     );
     append(&ledger, "run-lag", "after");
-    let next = client.read_message();
+    // On a busy computer the kernel can say before it that it is still there.
+    let next = client.next_that(|message| message["method"] != json!("kernel.keepalive"));
     assert_eq!(next["method"], json!("run.event"), "{next}");
     assert_eq!(
         next["params"]["run_seq"],
@@ -394,17 +395,8 @@ fn a_stale_token_on_a_subscribed_connection_is_refused_and_the_connection_closes
     );
     let ledger = ledger_of(&home);
     runs::take_lease(&ledger, "run-stale").expect("a new worker takes the lease");
-    let refused = loop {
-        match worker.read_raw() {
-            Some(text) => {
-                let message: Value = serde_json::from_str(&text).expect("JSON");
-                if message.get("error").is_some() {
-                    break message;
-                }
-            }
-            None => panic!("the connection closed without saying why"),
-        }
-    };
+    // It is told why before the connection closes.
+    let refused = worker.next_that(|message| message.get("error").is_some());
     assert_eq!(
         refused["error"]["data"]["code"],
         json!("ERR_STALE_LEASE"),

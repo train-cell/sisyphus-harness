@@ -5,7 +5,9 @@
 
 mod common;
 
-use common::jobs::{a_run, approved_job, job_request, output_of, told, wait_for_state};
+use common::jobs::{
+    a_run, approved_job, assert_runs, job_request, output_of, told, wait_for_state,
+};
 use common::machine::{
     PROJECT, contract, decision, ok, project, refused, session, start_calm, start_on_machine,
     submit,
@@ -13,6 +15,9 @@ use common::machine::{
 use common::sandbox::{RUN, approved, wait_for, wish};
 use common::{Home, start};
 use serde_json::json;
+
+/// A job with this limit is still at work when a slow computer asks after it. `wish` alone gives it a minute.
+const LONG: Option<u64> = Some(600_000);
 
 #[test]
 fn a_job_goes_on_after_its_turn_and_nobody_waits_for_it() {
@@ -49,9 +54,9 @@ fn a_start_that_comes_again_while_the_job_runs_gets_the_first_answer() {
     let _kernel = start_calm(&home);
     let root = project(&home);
     let (mut system, lease, _session) = a_run(&home, &root);
-    let text = "echo once >> count.txt; sleep 60";
-    let approval = approved_job(&home, "job-q", lease, text, None);
-    let request = job_request("job-1", lease, text, &approval, None);
+    let text = "echo once >> count.txt; sleep 600";
+    let approval = approved_job(&home, "job-q", lease, text, LONG);
+    let request = job_request("job-1", lease, text, &approval, LONG);
     let first = ok(&mut system, "jobs.start", request.clone());
     wait_for(&root.join("count.txt"));
     // The answer was lost on its way, so another connection sends the same command again.
@@ -59,6 +64,8 @@ fn a_start_that_comes_again_while_the_job_runs_gets_the_first_answer() {
     let listed = ok(&mut home.owner(), "jobs.list", json!({"limit": 10}));
     assert_eq!(listed.as_array().unwrap().len(), 1, "{listed}");
     let job_id = first["job_id"].as_str().unwrap();
+    // Both answers came while it works, and not because it had ended.
+    assert_runs(&mut home.owner(), job_id);
     let stop = json!({"command_id": "stop-1", "job_id": job_id});
     ok(&mut home.owner(), "jobs.stop", stop);
     wait_for_state(&mut home.owner(), job_id, "ended");
@@ -72,14 +79,14 @@ fn a_start_with_the_id_of_a_job_that_runs_is_told_at_once_when_its_words_are_oth
     let _kernel = start_calm(&home);
     let root = project(&home);
     let (mut system, lease, _session) = a_run(&home, &root);
-    let text = "echo once >> count.txt; sleep 60";
-    let approval = approved_job(&home, "job-q", lease, text, None);
-    let request = job_request("job-1", lease, text, &approval, None);
+    let text = "echo once >> count.txt; sleep 600";
+    let approval = approved_job(&home, "job-q", lease, text, LONG);
+    let request = job_request("job-1", lease, text, &approval, LONG);
     let first = ok(&mut system, "jobs.start", request.clone());
     let others = [
-        job_request("job-1", lease, "touch other.txt", &approval, None),
+        job_request("job-1", lease, "touch other.txt", &approval, LONG),
         job_request("job-1", lease, text, &approval, Some(59_000)),
-        job_request("job-1", lease + 1, text, &approval, None),
+        job_request("job-1", lease + 1, text, &approval, LONG),
     ];
     for other in others {
         // It would never be good, however long the caller waits.
@@ -101,6 +108,7 @@ fn a_start_with_the_id_of_a_job_that_runs_is_told_at_once_when_its_words_are_oth
     );
     assert_eq!(ok(&mut system, "jobs.start", request), first);
     let job_id = first["job_id"].as_str().unwrap();
+    assert_runs(&mut home.owner(), job_id);
     let stop = json!({"command_id": "stop-1", "job_id": job_id});
     ok(&mut home.owner(), "jobs.stop", stop);
     wait_for_state(&mut home.owner(), job_id, "ended");

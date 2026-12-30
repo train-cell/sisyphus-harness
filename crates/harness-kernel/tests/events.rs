@@ -98,14 +98,10 @@ fn seqs_of(events: &Value) -> Vec<i64> {
         .collect()
 }
 
-/// The next `run.event` notification of a subscriber, skipping answers.
+/// The next `run.event` notification of a subscriber, skipping answers and the word that the kernel is still there.
 fn next_notification(client: &mut Client) -> Value {
-    loop {
-        let message = client.read_message();
-        if message.get("method").and_then(Value::as_str) == Some("run.event") {
-            return message["params"].clone();
-        }
-    }
+    let message = client.next_that(|message| message["method"] == json!("run.event"));
+    message["params"].clone()
 }
 
 #[test]

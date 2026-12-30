@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub struct Client {
     reader: BufReader<UnixStream>,
@@ -15,7 +15,8 @@ pub struct Client {
 }
 
 impl Client {
-    /// Connects to the socket. Reads and writes give up after 20 seconds, so a test never hangs. When nobody takes the connection, the error
+    /// Connects to the socket. Reads and writes give up after two minutes, so a test never hangs, also on a busy computer.
+    /// Only one that fails waits that long, so no test may take this limit for "at once". When nobody takes the connection, the error
     /// names the line of the test and what the system said.
     #[track_caller]
     pub fn connect(path: &Path) -> Self {
@@ -33,10 +34,10 @@ impl Client {
     fn open(path: &Path) -> io::Result<Self> {
         let stream = UnixStream::connect(path)?;
         stream
-            .set_read_timeout(Some(Duration::from_secs(20)))
+            .set_read_timeout(Some(Duration::from_secs(120)))
             .expect("a read timeout");
         stream
-            .set_write_timeout(Some(Duration::from_secs(20)))
+            .set_write_timeout(Some(Duration::from_secs(120)))
             .expect("a write timeout");
         let writer = stream.try_clone().expect("a second handle of the socket");
         Ok(Self {
@@ -46,8 +47,8 @@ impl Client {
         })
     }
 
-    /// Waits up to `limit` for each line. A test that waits for a timer of the kernel raises the default of 20
-    /// seconds with this.
+    /// Waits up to `limit` for each line, in place of the two minutes: longer for a timer of the kernel, or less than the
+    /// program lasts that an answer may not wait for.
     pub fn wait_up_to(&mut self, limit: Duration) {
         self.reader
             .get_ref()
@@ -111,11 +112,20 @@ impl Client {
 
     /// The next answer, that is the next message without a method. Notifications have a method.
     pub fn next_answer(&mut self) -> Value {
+        self.next_that(|message| message.get("method").is_none())
+    }
+
+    /// The next message that fits; the ones before it are skipped. It has to come within the limit of one line: the kernel says to a
+    /// subscriber every 30 seconds that it is still there, so whoever counts for each line alone would wait for ever.
+    pub fn next_that(&mut self, fits: impl Fn(&Value) -> bool) -> Value {
+        let limit = self.reader.get_ref().read_timeout().expect("the limit");
+        let until = Instant::now() + limit.expect("a client has a limit");
         loop {
             let message = self.read_message();
-            if message.get("method").is_none() {
+            if fits(&message) {
                 return message;
             }
+            assert!(Instant::now() < until, "it never came: {message}");
         }
     }
 
@@ -128,12 +138,9 @@ impl Client {
 
     /// The first answer whose `id` equals `id`. Messages with a method are notifications.
     fn answer_to(&mut self, id: &str) -> Value {
-        loop {
-            let message = self.next_answer();
-            if message.get("id").and_then(Value::as_str) == Some(id) {
-                return message;
-            }
-        }
+        self.next_that(|message| {
+            message.get("method").is_none() && message.get("id").and_then(Value::as_str) == Some(id)
+        })
     }
 
     /// The first message of a connection: `kernel.handshake` with the given protocol major and token.

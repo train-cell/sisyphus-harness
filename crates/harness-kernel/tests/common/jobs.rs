@@ -56,6 +56,13 @@ pub fn wait_for_state(client: &mut Client, job_id: &str, state: &str) -> Value {
     }
 }
 
+/// The job is still at work. Asked after an answer that nobody may keep back until the end of the job: whatever waited for that end came too
+/// late, however slow the computer is.
+pub fn assert_runs(client: &mut Client, job_id: &str) {
+    let read = ok(client, "jobs.read", json!({"job_id": job_id, "limit": 1}));
+    assert_eq!(read["job"]["state"], json!("running"), "{read}");
+}
+
 /// What the session of the run is told, as messages that wait for it.
 pub fn told(client: &mut Client, session_id: &str) -> Vec<Value> {
     let rows = ok(
