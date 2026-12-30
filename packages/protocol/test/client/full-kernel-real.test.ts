@@ -129,7 +129,8 @@ it("a client that knows that the kernel is full waits on, also when the words of
 
   while (held.length < MOST) held.push(await KernelClient.connect({ appHome: home, ...PATIENT }));
   const lasting = await behindAnEnd((place) => place > 1);
-  const asked = { appHome: lasting.home, as: "system", deadlineMs: 1_500 } as const;
+  // It has to hear the first refusal in this time, and it always waits all of it. In a full check that took longer than 1.5 seconds once.
+  const asked = { appHome: lasting.home, as: "system", deadlineMs: 10_000 } as const;
   expect(await refusalOf(KernelClient.connect(asked))).toBe("ERR_TOO_MANY_CLIENTS");
   lasting.close();
 });
