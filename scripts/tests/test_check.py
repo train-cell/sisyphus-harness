@@ -605,6 +605,33 @@ def test_the_check_of_a_copy_is_an_ordinary_one_also_behind_the_wall(
     assert (sandbox_repo / ".cache/check/private-data.log").is_file()
 
 
+@pytest.mark.parametrize("which", [["--only", "one,test-browser"], ["--full"]])
+def test_the_tests_with_a_browser_do_not_join_a_run_without_a_network(
+    sandbox_repo: Path,
+    small_check: SmallCheck,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    which: list[str],
+) -> None:
+    """Their Chromium is outside of the wall and has no door (D374), so it would reach the world."""
+    ran: list[str] = []
+
+    def runs(name: str) -> steps.Step:
+        def step(_context: steps.Context) -> steps.Outcome:
+            ran.append(name)
+            return steps.Outcome(steps.PASSED)
+
+        return steps.Step(name, step)
+
+    small_check(runs("one"), runs("test-browser"), trace=steps.PASSED)
+    monkeypatch.setenv("HARNESS_NO_NETWORK", "1")
+    assert check.main([*which, "--root", str(sandbox_repo)]) == 2
+    assert ran == [] and "test-browser" in capsys.readouterr().out
+    monkeypatch.delenv("HARNESS_NO_NETWORK")
+    check.main([*which, "--root", str(sandbox_repo)])
+    assert ran == ["one", "test-browser"]
+
+
 def test_a_change_during_a_run_without_a_network_fails_it(
     sandbox_repo: Path, small_check: SmallCheck, monkeypatch: pytest.MonkeyPatch
 ) -> None:
