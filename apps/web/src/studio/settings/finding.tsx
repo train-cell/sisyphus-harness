@@ -45,9 +45,9 @@ export function FindingLine({ check }: { check: Check }) {
           <p className="font-semibold">{diagnosis.next}</p>
           <Sentence said={next} written={check.next} />
           {next !== undefined &&
-            commands.map((command) => (
-              <code key={command} className="block break-words">
-                {exposed(command)}
+            commands.map((line) => (
+              <code key={line} className="block break-words">
+                {exposed(line)}
               </code>
             ))}
         </div>
