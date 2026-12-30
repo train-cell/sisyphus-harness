@@ -345,8 +345,12 @@ fn receipt(
 ) -> Result<Value, KernelError> {
     let program = &judge.program;
     let redactor = app.trust.redactor()?;
-    if let Some(why) = said["detail"].as_str().filter(|_| !said["error"].is_null()) {
-        return Err(program.silent(&format!("{}: {}", program.who, reason(&redactor.text(why)))));
+    // Every reason that the kernel keeps or tells goes through here, whichever judge has said it.
+    let told = |text: &str| reason(&without_the_home(&redactor.text(text)));
+    // A judge that names an error has no result, whatever stands beside it.
+    if !said["error"].is_null() {
+        let why = told(said["detail"].as_str().unwrap_or_default());
+        return Err(program.silent(&format!("{}: {why}", program.who)));
     }
     let found: Found = serde_json::from_value(said.clone())
         .ok()
@@ -361,8 +365,7 @@ fn receipt(
         .filter(|check| !check.ok)
         .take(MOST_FAILED)
         .map(|check| {
-            let mut one =
-                json!({"check_id": check.id, "detail": reason(&redactor.text(&check.detail))});
+            let mut one = json!({"check_id": check.id, "detail": told(&check.detail)});
             if let Some(code) = &check.code {
                 one["code"] = json!(code);
             }
@@ -393,8 +396,7 @@ fn receipt(
         ("not_noticed", &found.not_noticed),
     ] {
         if let Some(lines) = lines {
-            let lines = lines.iter().map(|line| reason(&redactor.text(line)));
-            receipt[list] = lines.collect();
+            receipt[list] = lines.iter().map(|line| told(line)).collect();
         }
     }
     for (name, value) in [
@@ -412,6 +414,17 @@ fn receipt(
         }
     }
     Ok(receipt)
+}
+
+/// The home folder has the name of the person in it, so a reason calls it `~`, as a shell does.
+fn without_the_home(text: &str) -> String {
+    let Some(named) = std::env::home_dir().filter(|home| home.parent().is_some()) else {
+        return text.to_owned();
+    };
+    let real = named.canonicalize().unwrap_or_else(|_| named.clone());
+    [real, named].iter().fold(text.to_owned(), |text, home| {
+        text.replace(&*home.to_string_lossy(), "~")
+    })
 }
 
 /// One line for a person.

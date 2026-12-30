@@ -49,6 +49,14 @@ async function homeIn(scratch: string): Promise<string> {
     .then(() => join(scratch, readdirSync(scratch)[0] ?? "", "h"));
 }
 
+/** The one thing that the kit says when it has no answer: why. */
+async function reasonOf(said: Promise<string>): Promise<string> {
+  const { error, detail, ...more } = JSON.parse(await said) as Record<string, unknown>;
+  expect(error).toBe("ERR_KIT_SILENT");
+  expect(more).toEqual({});
+  return String(detail);
+}
+
 const allGone = (home: string) => expect.poll(() => kernelsOf(home)).toEqual([]);
 
 describe("the kit as the kernel starts it", () => {
@@ -81,11 +89,24 @@ describe("the kit as the kernel starts it", () => {
     ]);
   });
 
-  it("without a question that it can read there is no answer", async () => {
+  it("without a question that it can read it says that there is no answer, and why", async () => {
     const { said, why, end } = ask("ερώτηση");
-    expect(await said).toBe("");
+    expect(await reasonOf(said)).toContain("JSON");
     expect(await why).toContain("ends without an answer");
-    expect(await end).toBe(3);
+    expect(await end).toBe(0);
+  });
+
+  it("says why its kernel does not start, with the code of the error", async () => {
+    const asked = {
+      folder: goodSkill(projectFolder()),
+      scratch: shortScratch(),
+      limit_ms: MINUTES,
+    };
+    const { said, end } = ask(JSON.stringify({ ...asked, kernel: "/dev/null/no-kernel" }));
+    const why = await reasonOf(said);
+    expect(why).toContain("does not exist");
+    expect(why).toContain("(ERR_KERNEL_BINARY)");
+    expect(await end).toBe(0);
   });
 
   it("its time and a signal end it, and its kernel ends before it", async () => {
@@ -97,9 +118,10 @@ describe("the kit as the kernel starts it", () => {
         await homeIn(scratch);
         child.kill("SIGTERM");
       }
-      expect(await end, how).toBe(3);
-      expect(await said).toBe("");
-      expect(await why).toContain(how === "time" ? "its time is over" : "it was told to");
+      const reason = how === "time" ? "its time is over" : "it was told to";
+      expect(await reasonOf(said), how).toBe(reason);
+      expect(await why).toContain(reason);
+      expect(await end, how).toBe(0);
       expect(kernelsOf(scratch), how).toEqual([]);
     }
   });

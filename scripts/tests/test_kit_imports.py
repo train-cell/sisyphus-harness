@@ -85,8 +85,10 @@ def test_the_walk_begins_at_each_file_that_the_kernel_names() -> None:
 
 
 def test_the_walk_misses_nothing_that_node_loads() -> None:
-    """The kit gets no question here, so it only loads its files and ends."""
-    loaded = json.loads(node("--import", f"data:text/javascript,{TELL}", str(PROGRAMS[0])))
+    """The kit gets no question here, so it only loads its files, and ends with its reason."""
+    told = node("--import", f"data:text/javascript,{TELL}", str(PROGRAMS[0]))
+    said, loaded = (json.loads(line) for line in told.splitlines())
+    assert said["error"] == "ERR_KIT_SILENT"
     paths = {url.removeprefix("file://") for url in loaded if url.startswith("file://")}
     files, _ = walked(PROGRAMS[0])
     assert str(PROGRAMS[0]) in paths and len(paths) > 100
