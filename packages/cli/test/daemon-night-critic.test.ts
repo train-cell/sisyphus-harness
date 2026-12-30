@@ -33,9 +33,11 @@ let refuses: number | null;
 beforeAll(async () => {
   const details = { quantization_level: "Q4_K_M" };
   const one = { name: "judge", model: "judge", digest: DIGEST, details };
+  // A second one beside it, which always works here.
+  const near = { ...one, name: "near", model: "near" };
   const known: Readonly<Record<string, unknown>> = {
-    "/v1/models": { data: [{ id: "judge", object: "model" }] },
-    "/api/tags": { models: [one] },
+    "/v1/models": { data: ["judge", "near"].map((id) => ({ id, object: "model" })) },
+    "/api/tags": { models: [one, near] },
     "/api/show": { model_info: {} },
   };
   server = createServer((request, response) => {
@@ -56,7 +58,7 @@ beforeAll(async () => {
     if (request.url === "/api/tags" && remote !== null) {
       response.writeHead(200, { "content-type": "application/json" });
       response.end(
-        JSON.stringify({ models: [{ ...one, remote_model: "judge", remote_host: remote }] }),
+        JSON.stringify({ models: [{ ...one, remote_model: "judge", remote_host: remote }, near] }),
       );
       return;
     }
@@ -75,22 +77,24 @@ beforeEach(async () => {
   elsewhere = null;
   refuses = null;
   shop = await Workshop.open();
+  measured("judge");
+});
+afterEach(() => shop.close());
+
+const measured = (model: string) =>
   execFileSync(
     join(ROOT, ".venv/bin/python"),
     [
       ...["-m", "tests.harness_evolve.night.home", shop.at.home],
-      ...["measured", "here", "judge", DIGEST, "Q4_K_M"],
+      ...["measured", "here", model, DIGEST, "Q4_K_M"],
     ],
     { cwd: join(ROOT, "python"), stdio: ["ignore", "ignore", "inherit"] },
   );
-});
-afterEach(() => shop.close());
-
+const address = () => `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
 const withPrice = (price: object | null) => {
-  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
   const known = price === null ? {} : { price: { ...price, as_of: "2026-12-01" } };
   const model = { id: "judge", context_window: 128_000, ...known };
-  const provider = { id: "here", dialect: "openai", base_url: url, models: [model] };
+  const provider = { id: "here", dialect: "openai", base_url: address(), models: [model] };
   shop.models({ default: "here/judge", providers: [provider] });
 };
 const allows = async (dollars: string) => {
@@ -173,6 +177,36 @@ describe("the critic of a night", () => {
     const said = await asks(command);
     expect(said.screen).toContain("ERR_NOT_FOUND");
     expect(most_usd).toBeNull();
+    expect(answers).toBe(0);
+  });
+
+  it("has the other measured models behind it, each with the place where it works", async () => {
+    measured("near");
+    const models = [
+      { id: "judge", context_window: 128_000, price: { ...PRICE, as_of: "2026-12-01" } },
+      { id: "near", context_window: 128_000 },
+    ];
+    const provider = { id: "here", dialect: "openai", base_url: address(), models };
+    shop.models({ default: "here/judge", providers: [provider] });
+    remote = "https://far.invalid";
+    await allows("20");
+    const { hands } = await handsOf({
+      ...{ appHome: shop.at.home, system: shop.at.system },
+      signal: new AbortController().signal,
+    });
+    const judged = hands.map(({ model, critic, judges }) => [
+      model,
+      ...[critic, ...judges].map((one) => [one.model, one.is_here, one.most_usd]),
+    ]);
+    const [far, near] = [
+      ["here/judge", false, 1],
+      ["here/near", true, null],
+    ];
+    // Another one comes before the model that has done the work itself.
+    expect(judged).toEqual([
+      ["here/judge", near, far],
+      ["here/near", far, near],
+    ]);
     expect(answers).toBe(0);
   });
 });

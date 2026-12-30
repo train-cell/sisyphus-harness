@@ -1,5 +1,6 @@
 """stands in: a model on this computer, which is outside of us. A small server that says who it is
-and gives one answer to every question, and that keeps what it was asked."""
+and gives one answer to every question, and that keeps what it was asked. It can also say that
+it hands its work on to another computer, as Ollama does for a model of a cloud."""
 
 from __future__ import annotations
 
@@ -17,8 +18,11 @@ DIGEST = "a" * 64
 class PlayedModel(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self) -> None:
+    def __init__(self, far: str | None = None) -> None:
         super().__init__(("127.0.0.1", 0), _Handler)
+        self.far = far
+        # Every byte that has come here: the first line, the head and the body of each request.
+        self.heard: list[bytes] = []
         self.asked: list[dict[str, Any]] = []
         self.answer = ""
 
@@ -40,9 +44,17 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _hear(self) -> bytes:
+        body = self.rfile.read(int(self.headers["content-length"] or 0))
+        self.server.heard += [self.requestline.encode(), bytes(self.headers), body]
+        return body
+
     def do_GET(self) -> None:
+        self._hear()
         details = {"quantization_level": "Q4_K_M"}
         one = {"name": MODEL, "model": MODEL, "digest": DIGEST, "details": details}
+        if self.server.far is not None:
+            one |= {"remote_model": MODEL, "remote_host": self.server.far}
         known: dict[str, dict[str, Any]] = {
             "/v1/models": {"data": [{"id": MODEL, "object": "model", "owned_by": "library"}]},
             "/api/tags": {"models": [one]},
@@ -51,7 +63,7 @@ class _Handler(BaseHTTPRequestHandler):
         self._say(json.dumps(said).encode(), "application/json")
 
     def do_POST(self) -> None:
-        body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        body = json.loads(self._hear())
         if self.path == "/api/show":
             self._say(b'{"model_info": {}}', "application/json")
             return
@@ -74,8 +86,9 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def played_model() -> Iterator[PlayedModel]:
-    server = PlayedModel()
+def played_model(far: str | None = None) -> Iterator[PlayedModel]:
+    """`far`: where it hands its work on to. None: it works here."""
+    server = PlayedModel(far)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:

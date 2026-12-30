@@ -25,6 +25,19 @@ WRONG: Final = "ERR_HANDS"
 
 
 @dataclass(frozen=True, slots=True)
+class Judge:
+    """A model that was measured, so that it may be asked about a change."""
+
+    command: tuple[str, ...]
+    # `provider/model`, as the person writes it.
+    model: str
+    # The most dollars that one question to it may cost. None: nobody is paid for it.
+    most: float | None
+    # It works on this computer. When nobody has said so, it does not.
+    is_here: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class Hand:
     """One model of the person. `arm` is an arm of the arena with `{part}` in its command."""
 
@@ -33,11 +46,11 @@ class Hand:
     arm: Json
     # Where its server listens on this computer, or None for another place.
     server: tuple[str, int] | None
-    critic: tuple[str, ...]
-    critic_model: str
-    # The most dollars that one question to the critic may cost. None: nobody is paid for it.
-    critic_most: float | None = None
+    # The most able one that was measured.
+    judge: Judge
     prices: Path | None = None
+    # The others, in their order, for a change that the first one may not read.
+    others: tuple[Judge, ...] = ()
 
     @property
     def tried(self) -> Tried:
@@ -50,7 +63,7 @@ class Hand:
     @property
     def is_free(self) -> bool:
         """Neither the model that works nor the one that judges costs anything."""
-        return self.is_local and self.critic_most is None
+        return self.is_local and self.judge.most is None
 
     @property
     def model_id(self) -> str:
@@ -114,18 +127,26 @@ def hands_in(place: Path) -> Hands:
 
 
 def _hand(told: Mapping[str, Any]) -> Hand:
-    server, prices, critic = told["server"], told["prices"], told["critic"]
-    if not (critic and all(isinstance(word, str) and word for word in critic["command"])):
-        raise ValueError("a critic is a list of words")
-    most = critic["most_usd"]
-    if most is not None and not (math.isfinite(most) and most >= 0):
-        raise ValueError("most_usd is an amount of dollars, or null")
+    server, prices = told["server"], told["prices"]
     return Hand(
         model=str(told["model"]),
         arm=dict(told["arm"]),
         server=None if server is None else (str(server["host"]), int(server["port"])),
-        critic=tuple(critic["command"]),
-        critic_model=str(critic["model"]),
-        critic_most=None if most is None else float(most),
+        judge=_judge(told["critic"]),
         prices=None if prices is None else Path(prices),
+        others=tuple(_judge(one) for one in told.get("judges", ())),
+    )
+
+
+def _judge(told: Mapping[str, Any]) -> Judge:
+    if not (told and all(isinstance(word, str) and word for word in told["command"])):
+        raise ValueError("a critic is a list of words")
+    most = told["most_usd"]
+    if most is not None and not (math.isfinite(most) and most >= 0):
+        raise ValueError("most_usd is an amount of dollars, or null")
+    return Judge(
+        command=tuple(told["command"]),
+        model=str(told["model"]),
+        most=None if most is None else float(most),
+        is_here=told.get("is_here") is True,
     )

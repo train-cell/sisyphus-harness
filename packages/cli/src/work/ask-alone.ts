@@ -76,7 +76,7 @@ export interface Question {
   readonly kind: Kind;
   readonly limits: { readonly time_limit_s: number; readonly token_limit: number };
   /** Worked out only when it is certain that the model may be asked. */
-  readonly prompt: (system: KernelClient) => Promise<string>;
+  readonly prompt: (system: KernelClient, model: KnownModel) => Promise<string>;
 }
 
 export async function askAlone(
@@ -92,7 +92,7 @@ export async function askAlone(
   const { appHome } = kernel;
   const { model, cost } = await chosenModel(wanted, appHome, io.interrupted, limits.token_limit);
   const system = await kernel.system();
-  const goal = await prompt(system);
+  const goal = await prompt(system, model);
   const workshop = Workshop.open(io.env, work);
   try {
     const files = [{ path: "README.md", text: "Everything is in the question.\n" }];

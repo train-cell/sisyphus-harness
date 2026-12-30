@@ -42,6 +42,7 @@ NO_EXAMPLES: Final = "no_examples"
 NOT_PAID: Final = "not_paid"
 TOO_LATE: Final = "too_late"
 TOOLS_OFF: Final = "tools_off"
+WORDS_STAY: Final = "words_stay"
 NOT_WAITING: Final = "not_waiting"
 # What has become of a change.
 GOES_ON: Final = "goes_on"
@@ -207,6 +208,15 @@ _SAYS: Final[dict[str, Say]] = {
         "{flag}, and it is off: {command} flags set {flag} on.",
         "Η δοκιμή του {part} περιμένει: μια συνομιλία παίρνει τα εργαλεία ενός πρόσθετου μόνο με "
         "τον διακόπτη {flag}, και είναι κλειστός: {command} flags set {flag} on.",
+    ),
+    WORDS_STAY: (
+        "The trial of {part} waits: it has words of yours from conversations that may not go to "
+        "{model}, which does not work on this computer. A model here that was measured may judge "
+        "it: {command} bench model PROVIDER/MODEL. Or make the job yourself: {command} cron task.",
+        "Η δοκιμή του {part} περιμένει: έχει δικά σου λόγια από συνομιλίες που δεν επιτρέπεται να "
+        "πάνε στο {model}, το οποίο δεν τρέχει σε αυτόν τον υπολογιστή. Μπορεί να το κρίνει ένα "
+        "μοντέλο εδώ που έχει μετρηθεί: {command} bench model ΠΑΡΟΧΟΣ/ΜΟΝΤΕΛΟ. Ή φτιάξε τη δουλειά "
+        "μόνος σου: {command} cron task.",
     ),
     NOT_WAITING: (
         "The change {change} does not wait for a trial: {command} evolve show {change}.",

@@ -129,7 +129,7 @@ waits for your yes, no second one is tried for the same weakness. The limits of 
 
 **With what it works.** The arm is this harness with the model in which the weakness was seen, with your switches, and in a home of its own for
 each attempt. The critic is another model that was measured (`bench model`, level 1 or more). When there is no other one, the same model
-judges, and the night says so. When none was measured, nothing begins.
+judges, and the night says so. When none was measured, nothing begins. A [job on offer](#a-job-for-what-you-ask-again-and-again) has words of yours in it, so its critic can be another one.
 
 **A model that costs money** or is not on this computer is never asked at night. For that there is a yes of its own with an amount:
 `sisyphus flags set trust.night_dollars 20` is for 30 days ([`night.py`](../../python/harness_evolve/night/night.py)) and for all changes together. Only you can set it, and the whole trial has to fit into what is left
@@ -174,8 +174,8 @@ The lasting program starts two commands for it, and you can do the same:
 ```
 
 `FILE` has `hands`, one for each model: `model`, `arm` (`docs/guides/ARENA.md`, with `{part}`), `server` (`host` and `port`, or null), `critic`
-(`command`, `model` and `most_usd`, the most that one question to it may cost, or null when it is free) and `prices`; and `without`, why there are not
-more of them. `packages/cli/src/daemon/night-hands.ts` makes it from your settings.
+(`command`, `model`, `most_usd`, the most that one question to it may cost, or null when it is free, and `is_here`, whether it works on this computer), `judges` (the other
+measured models in the same form, for a change that the critic may not read) and `prices`; and `without`, why there are not more of them. `packages/cli/src/daemon/night-hands.ts` makes it from your settings.
 
 ## A new tool for what is missing
 
@@ -261,8 +261,11 @@ No model writes anything of it, so it costs no question to one.
    your project, the model, the limits and the next moments, and the job begins with your yes there. `plugin off NAME` takes the offer away; a job that you
    have made stays yours, and `cron pause` stops it.
 
-Your words are not shown to the model of the trial. The critic reads them, as it reads every change: when yours is a model away from this computer, they go there,
-also when your runs had kept them here.
+Your words are not shown to the model of the trial. The critic reads them, as it reads every change. **What your runs had to keep on this computer stays here then too:**
+a critic away from this computer gets such a job only when every run of it was allowed to send your words to the same provider. Otherwise the most able measured
+model on this computer judges it. When there is none, the trial waits before its first attempt, and the night and `evolve prove` say so with the way on: let a model here be measured
+(`bench model`), or make the job yourself (`cron task`). The command that asks the critic looks once more before it sends anything
+([source](../../packages/cli/src/work/kept-words.ts)).
 What this cannot see: a habit in other words each day, one between whose days more than 200 other runs of the project lie ([source](../../crates/harness-ledger/src/observe/kin.rs)),
 and a name in your words that no rule knows.
 
