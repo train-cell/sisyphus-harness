@@ -140,7 +140,6 @@ fn a_route_that_the_run_may_not_use_is_refused_and_nothing_is_kept() {
     assert_eq!(ok(&mut system, "route.list", json!({}))["items"], json!([]));
 }
 
-/// Whoever speaks for one project sees nothing of another one.
 /// The decision with an estimate at this place, `/estimate` or that of a route.
 fn estimated(place: &str, low: u64) -> Value {
     let mut told = decision("run-one", "small");
@@ -200,6 +199,7 @@ fn a_stored_estimate_from_before_the_rule_is_still_read_and_repeated() {
     );
 }
 
+/// Whoever speaks for one project sees nothing of another one.
 #[test]
 fn a_caller_with_a_project_sees_its_decisions_only() {
     let (home, _kernel) = world();
