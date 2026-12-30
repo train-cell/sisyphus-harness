@@ -69,6 +69,8 @@ it("says which part of the folder is closed for the program itself, and the comm
   const found = checks.find(({ id }) => id === "home");
   expect(found?.key).toBe("home.closed");
   expect(found?.next).not.toContain("giannis");
+  // Neither does the sentence itself name the home folder of the person.
+  expect(report.out).not.toContain("giannis");
   const command = closed.out.split("\n").find((line) => line.includes("chmod"));
   execFileSync("/bin/sh", ["-c", command?.replace(/^ *→ /, "") ?? "false"]);
   expect(statSync(config).mode & 0o777).toBe(0o700);
