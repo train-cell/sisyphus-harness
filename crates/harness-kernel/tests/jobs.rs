@@ -248,7 +248,7 @@ fn a_yes_to_a_command_is_no_yes_to_a_job() {
     let approval = approved(&home, "cmd-q", lease, text);
     // Also when both have the same time, so that nothing else tells them apart.
     for (id, time) in [("job-1", None), ("job-2", Some(60_000))] {
-        let request = job_request(id, lease, text, &approval, LONG);
+        let request = job_request(id, lease, text, &approval, time);
         let code = refused(&mut system, "jobs.start", request);
         assert_eq!(
             code, "ERR_APPROVAL_DRIFT",
