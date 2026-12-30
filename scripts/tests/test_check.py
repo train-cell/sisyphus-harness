@@ -1,11 +1,15 @@
 """`scripts/check.sh` fails on every planted problem and names the step that found it."""
 
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
+import threading
+import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -747,3 +751,45 @@ def test_browser_report_is_read(tmp_path: Path) -> None:
         "apps/web/e2e/run.spec.ts::run view > opens": "passed",
         "apps/web/e2e/run.spec.ts::run view > closes": "failed",
     }
+
+
+def test_six_python_files_always_run_at_once_and_more_only_while_the_computer_has_room(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The load of a computer cannot be ordered, so what the system says of it is played here.
+    load = [1_000.0]
+    monkeypatch.setattr(os, "getloadavg", lambda: (load[0], 0.0, 0.0))
+    monkeypatch.setattr(steps.Room, "PAUSE_S", 0.3)
+    room, end, inside, most = steps.Room(), threading.Event(), [0], [0]
+    guard = threading.Lock()
+
+    def one_file(_number: int) -> None:
+        with room:
+            with guard:
+                inside[0] += 1
+                most[0] = max(most[0], inside[0])
+            end.wait(60)
+            with guard:
+                inside[0] -= 1
+
+    def reaches(number: int, within_s: float) -> bool:
+        until = time.monotonic() + within_s
+        while time.monotonic() < until and inside[0] < number:
+            time.sleep(0.02)
+        return inside[0] >= number
+
+    with ThreadPoolExecutor(max_workers=steps.Room.MOST) as pool:
+        files = [pool.submit(one_file, number) for number in range(20)]
+        try:
+            assert reaches(steps.Room.ALWAYS, 30)
+            assert not reaches(steps.Room.ALWAYS + 1, 2.5)
+            load[0] = 0.0
+            begin = time.monotonic()
+            assert reaches(steps.Room.MOST, 60)
+            # One after the other, so that the load can tell of the one before.
+            assert time.monotonic() - begin >= 5 * 0.3
+        finally:
+            end.set()
+        for file in files:
+            file.result()
+    assert (inside, most) == ([0], [steps.Room.MOST])
