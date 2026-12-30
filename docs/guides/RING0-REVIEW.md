@@ -809,7 +809,7 @@ kernel that is silent for twenty seconds looks to such a test like one that has 
   the reader with the real sh, bash, zsh, dash and ksh. It found one more by itself, `sh -kc`, which is closed too. Nearly 28,000 commands were judged
   before and after: none became allowed, and some rare forms ask now that did not. This reader tried 21 forms of its own.
 - `8e23b6635` (`rules/command/reader.rs`, `words.rs`), written by the reader of the last gates: YES of this reader and of the reader of the story G2. A
-  word like `a==ls` or `a=b:=ls` is not fixed where zsh takes it for an assignment. 20,000 made-up commands were judged before and after: every
+  word like `a==ls` or `a=b:=ls` is not fixed where zsh takes it for an assignment. A large number of made-up commands was judged before and after: every
   answer that changed went from "allowed" to "asked". What is left: a rule file of an owner whose own example has such an assignment is refused when
   it is loaded.
 - `7e49a0a23` with `bce79f9ef` (`crates/harness-store/src`: `names.rs`, `artifacts/tree.rs`): YES of both readers to the two together, and NO of
