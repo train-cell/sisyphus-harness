@@ -53,7 +53,8 @@ worker that takes the run over goes on in the same trace. Each span also says `t
   program of the hook ended), its `decision` (null when it gave none), `verdict` (what counted in the end: `allow`,
   `ask` or `deny`), `duration_ms`, `output_bytes`, `tool_name`, and `arguments_before_sha256` and
   `arguments_after_sha256`: two different digests mean that the hook changed the call. `said_sha256` is the digest of its
-  reason, which lies in the store of the project for 14 days. It is null when the hook gave none.
+  reason, which lies in the store of the project for 14 days ([source](../../crates/harness-ledger/src/blobs.rs)). It is
+  null when the hook gave none.
 
 A number that nobody measured is `null`, never `0`. For example, a provider that reports no cached tokens gives
 `cached_tokens: null`, and a turn with one piece of text has `decode_tps: null`.
