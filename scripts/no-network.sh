@@ -30,11 +30,13 @@ profile='(version 1)
 (allow network* (remote unix-socket))
 (deny network-outbound (literal "/private/var/run/mDNSResponder"))
 (deny mach-lookup (global-name "com.apple.dnssd.service"))
-(allow process-exec* (with no-sandbox) (literal "/bin/ps") (literal "/usr/bin/sandbox-exec"))'
+(allow process-exec* (with no-sandbox) (literal "/bin/ps") (literal "/usr/bin/sandbox-exec") (literal "/usr/libexec/sshd-auth"))'
 # Names are looked up by a service of the system, over a socket or over Mach. Both ways are closed.
-# The last line lets two programs of the system out. `ps` has special rights and does not start in a
+# The last line lets three programs of the system out. `ps` has special rights and does not start in a
 # sandbox. A sandbox cannot begin inside another one, so a test that builds its own wall needs that
-# program outside of this one, and the profile of the test decides about the network then.
+# program outside of this one, and the profile of the test decides about the network then. For the same
+# reason the helper with which `sshd` looks at a key is outside: it closes itself in, without any
+# network. `sshd` and every command that it starts for a test stay behind this wall.
 
 if ! /usr/bin/sandbox-exec -p "$profile" /usr/bin/true 2>/dev/null; then
   echo "no-network: this machine has no sandbox-exec, or this runs inside a sandbox already" >&2

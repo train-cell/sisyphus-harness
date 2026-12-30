@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -63,6 +65,45 @@ def test_programs_with_special_rights_and_a_wall_of_a_test_still_work() -> None:
     done = behind_the_wall("/bin/sh", "-c", 'ps -p $$ && sandbox-exec -p "$0" /bin/echo in', own)
     assert done.returncode == 0, done.stderr
     assert done.stdout.endswith("in\n")
+
+
+LOGIN = """
+top="$1"; shift
+/usr/sbin/sshd -D -e -f "$top/settings" 2> "$top/log" &
+server=$!
+for _ in $(seq 200); do grep -q "Server listening" "$top/log" && break; sleep 0.1; done
+ssh -F /dev/null -i "$top/key" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes \
+  -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
+  -p "$(cat "$top/port")" 127.0.0.1 "$@"
+code=$?
+kill "$server"
+exit "$code"
+"""
+
+
+def test_a_command_that_comes_in_over_ssh_has_no_network_either(tmp_path: Path) -> None:
+    """The helper of `sshd` that looks at a key is outside of the wall, and nothing else of it."""
+    for name in ("host", "key"):
+        make = ["/usr/bin/ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "", "-f"]
+        subprocess.run([*make, str(tmp_path / name)], check=True)
+    (tmp_path / "empty").mkdir()
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    (tmp_path / "port").write_text(str(port), encoding="utf-8")
+    settings = [
+        f"Port {port}",
+        "ListenAddress 127.0.0.1",
+        f"HostKey {tmp_path}/host",
+        f"AuthorizedKeysFile {tmp_path}/key.pub",
+        *("PidFile none", "StrictModes no", "UsePAM no", "PasswordAuthentication no"),
+        *("PermitUserRC no", "AllowTcpForwarding no", f"SetEnv ZDOTDIR={tmp_path}/empty"),
+    ]
+    (tmp_path / "settings").write_text("\n".join(settings) + "\n", encoding="utf-8")
+    done = behind_the_wall("/bin/bash", "-c", LOGIN, "login", str(tmp_path), shlex.join(PROBE))
+    said = "every way out is refused; loopback and Unix sockets work\n"
+    log = (tmp_path / "log").read_text(encoding="utf-8")
+    assert (done.returncode, done.stdout) == (0, said), done.stderr + log
 
 
 def test_inside_another_sandbox_nothing_runs() -> None:
