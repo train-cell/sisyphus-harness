@@ -48,4 +48,10 @@ export function takeOver(work: string, env: NodeJS.ProcessEnv, branch: string): 
   throw new ExperimentError("ERR_PRODUCT", `${branch} could not be taken over: ${why}`);
 }
 
+/** Whether anything was accepted. A model that got no part right leaves no branch. */
+export const hasBranch = (work: string, env: NodeJS.ProcessEnv, branch: string): boolean =>
+  spawnSync("git", ["-C", work, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], {
+    env,
+  }).status === 0;
+
 const AUTHOR = ["-c", "user.name=owner", "-c", "user.email=owner@example.com"];

@@ -2,6 +2,7 @@
 export type ExperimentCode =
   | "ERR_ARM_USAGE"
   | "ERR_ARM_NOT_READY"
+  | "ERR_LIVE_MODEL"
   | "ERR_SETTINGS_INVALID"
   | "ERR_RECORDING_MISSING"
   | "ERR_RECORDING_INVALID"

@@ -199,7 +199,7 @@ Documents, Downloads, Library, Applications, Movies, Music, Pictures, Public and
 | `overlay back` | the state before the last update |
 | `overlay export --to FOLDER` | a folder with your changes for the public project, when nothing private is in them |
 | `eval compare A B` | two arms of finished trials side by side, task by task |
-| `eval experiment NAME` | one of the experiments e1 to e5, or all of them, with played models |
+| `eval experiment NAME` | one of the experiments e1 to e5, with played models or with one of yours, or all of them |
 | `eval pilot NAME` | how the harness improves itself, and what it refuses, with played models |
 | `bench hardware` | measures this computer, and how much may work on it at once. No network, less than a minute |
 | `bench model PROVIDER/MODEL` | measures what a model can do here, and which changes of the harness it may propose |
@@ -2363,6 +2363,20 @@ sisyphus eval experiment all --out runs/experiments --json
 of its own and leaves your settings, your runs and your memory alone. Ctrl-C stops it, and the same command with the same `--out` goes
 on. The models in it are played: nothing is asked, paid or sent, and the numbers say nothing about a real model. What came out last is
 in `docs/EXPERIMENTS.md`, and `evals/experiments/README.md` says how it works.
+
+One of them at a time can work with a model that you have set up:
+
+<!-- check: help it asks a model, and that can cost money -->
+```bash
+sisyphus eval experiment e1 --quick --model work/big-model --max-cost 2
+sisyphus eval experiment e1 --model local-11434/qwen3:8b --max-tokens 3000000 --max-minutes 240
+```
+
+A budget is needed: `--max-cost` in dollars for a model that costs money, and `--max-tokens` with `--max-minutes` for one on this computer.
+You see first how many calls, tokens and dollars it can be at most, and it begins only after your yes at the terminal. It stops before an
+attempt that could need more than what is left, with exit code 5, and the same command with a higher budget goes on. `e3` compares a large and a small
+model, so it takes `--small` too. What your `config/limits.json` allows in a day holds in each attempt by itself, because each has a home of its
+own; the budget is what holds for all of them ([source](../../python/harness_experiments/live.py)). Nobody has made such a run yet.
 
 How the harness changes itself can be played as well, from the first failure of a person to the end:
 

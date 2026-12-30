@@ -44,8 +44,9 @@ answer, and their prices and their speed are made up. The harness, its kernel, i
 tools are the real ones, and the Arena of the evaluation judges. So this page shows that the
 experiments run from the registration to the verdict, and what the harness does with the same
 answers in each arm. It says nothing about any model, and no default of the program follows from it.
-For that the same settings need a run with a real model. Only the owner may start one, with a
-budget, and there is no command for it yet.
+For that the same settings need a run with a real model. A person starts one at a terminal and with
+a budget: `eval experiment NAME --model PROVIDER/MODEL` (`evals/experiments/README.md`). Its numbers
+stay with that person, and none of them is here.
 
 An experiment without a winner is a valid result, and the baseline stays."""
 
@@ -238,6 +239,14 @@ def store(source: Path, shelf: Shelf) -> None:
     results = [load(path) for path in sorted(source.glob(f"e*/{RESULT_FILE}"))]
     if not results:
         raise ExperimentError("ERR_EXPERIMENT_RECORD", "this folder has no result")
+    for result in results:
+        if result.is_live:
+            asked = " and ".join(str(model["name"]) for model in result.protocol["live"]["models"])
+            raise ExperimentError(
+                "ERR_EXPERIMENT_RECORD",
+                f"{result.id} was done by {asked}, and this page is about played models. Its "
+                f"numbers stand in {RESULT_FILE}",
+            )
     quick = [result.id for result in results if result.protocol["is_quick"]]
     if quick:
         raise ExperimentError(

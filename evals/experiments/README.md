@@ -12,11 +12,11 @@ registered before the first attempt, one change between its arms, and the Arena
 | E4 | Always search by words and by meaning, or by meaning only when words find little? | words first, always both |
 | E5 | One agent, two or four at the same time, with the same four pieces? | one, two, four |
 
-**The models are played.** A recording says what they answer, and their prices and their speed are
-made up. The harness, its kernel, its sandbox, its tools and the Arena are the real ones. So a run
-shows that the experiments work (`tested-isolated`) and what the harness does with the same answers.
-It says nothing about any model, and it changes no default. A run with a real model needs the
-command of the owner and a budget, and there is no way to start one from here.
+**The models are played**, unless you name one of yours. A recording says what they answer, and
+their prices and their speed are made up. The harness, its kernel, its sandbox, its tools and the
+Arena are the real ones. So a run shows that the experiments work (`tested-isolated`) and what the
+harness does with the same answers. It says nothing about any model, and it changes no default.
+[With a model of yours](#with-a-model-of-yours) the same experiment says something about that one.
 
 E6 is another kind: one change of the harness itself, from two failures of a person to the word of
 the gate and beyond. It lies in `e6/`, and `python -m harness_experiments.pilot` plays it together
@@ -55,12 +55,53 @@ After Ctrl-C or a stop nothing is left. When the runner is killed, the attempt o
 itself, and its folder (`hx-…` in the folder for temporary files) stays until the same command runs
 again.
 
+## With a model of yours
+
+<!-- check: reason it asks a real model, which can cost money; it wants a yes at a terminal -->
+```bash
+.venv/bin/python -m harness_experiments run e1 --quick --model work/big --max-cost 2
+.venv/bin/python -m harness_experiments run e1 --model local/qwen --max-tokens 3000000 --max-minutes 240
+.venv/bin/python -m harness_experiments run e3 --model work/big --small work/little --max-cost 20
+```
+
+`eval experiment` of the program takes the same words. The names are the ones of
+`config/models.json` in your home, which is only read. The tasks, the arms and the judge stay the
+same. Each attempt is the program with a home and a kernel of its own, so a request goes the same
+way as in every other task: the kernel holds it back until it fits, and counts it.
+
+- **A budget is needed**, for all attempts together. In dollars (`--max-cost`) for a model that costs
+  money, in tokens and minutes (`--max-tokens`, `--max-minutes`) for one on this computer. Without a
+  budget it is refused.
+- **First it says** which model it asks, how many attempts there are, and how many calls, tokens and
+  dollars that can be at most: the token limit of a task and one whole answer more, all of it at the
+  dearest price. What comes is usually far less.
+- **It begins after your yes** at a terminal. Without a terminal it is refused, whatever a pipe says.
+- **It stops before the budget is used up:** no attempt begins that could need more than what is
+  left. An attempt of which nobody knows what it has used, such as one that was killed, counts with
+  the most. The same command with a higher budget and the same `--out` goes on.
+- **A model that does not answer** stops it too. That attempt counts against no arm, and the same
+  command goes on later. When it was one of the earlier run, with which all others are compared, the
+  folder can give no result any more. It says so, and a new one begins with another `--out`.
+- E3 compares two models by what they cost, so both have a name and at least one has a price. Before
+  its first attempt the small one does 40 tasks, and they count for the budget.
+- In E4 your model reads what the memory has found. Which texts are alike still comes from
+  `vectors.json`.
+- What your `config/limits.json` allows in a day holds in each attempt by itself, because each has a
+  home of its own. When it allows less than one attempt may need, the experiment does not begin. The
+  budget is what holds for all of them.
+- The time limit of a task is the one of the settings, 5 minutes. A slow model on this computer can
+  run into it, and that counts as a failure of the arm.
+
+The result is `verified-live` and lies in `result.json` below `--out`. It does not come onto the page
+`docs/EXPERIMENTS.md`, which is about played models. Nobody has made such a run yet.
+
 ## What an attempt is
 
 1. The Arena copies the task into a new folder and starts `arm.ts EXPERIMENT ARM` in a clean
    environment, with the text of the task on standard input.
 2. The arm finds the played model by the digest of that text, starts it on this computer, starts a
-   kernel of its own in a home of its own, and writes the settings of the arm as an owner would.
+   kernel of its own in a home of its own, and writes the settings of the arm as an owner would. With
+   a model of yours it starts none, and the home gets your entry of it.
 3. It runs the program as a person does (`run … --json -`, without a person at the terminal). E4
    asks the memory program the same way.
 4. It prints the usage of each request and the last answer, and leaves an account: turns, calls,

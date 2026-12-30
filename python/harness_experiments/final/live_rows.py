@@ -25,6 +25,10 @@ ARENA = " ".join(
         suite=SUITE, arms=ARMS_FILE, repetitions=REPETITIONS, seed=SEED, prices=PRICES, out=OUT
     )
 )
+EXPERIMENT = (
+    f".venv/bin/python -m harness_experiments run e1 --model <provider/model> --max-cost {BUDGET} "
+    f"--out {OUT}"
+)
 PRICE_UNKNOWN = (
     "unknown until a dated price table names the model. Then `live` says the most it can be: the "
     "token limit of each attempt at the highest price"
@@ -67,9 +71,12 @@ LIVE_ROWS: tuple[LiveRow, ...] = (
     ),
     LiveRow(
         "E1 to E5 with a real model (M2.8 live gate)",
-        f"{NO_COMMAND}: the experiments play their models",
-        "unknown",
-        "nothing yet: the experiments need a way to ask a real model",
+        f"`{EXPERIMENT}`, and the same for `e2` to `e5`",
+        "it says before it begins how many calls, tokens and dollars it can be at most, and stops "
+        "at the budget. A model of this computer costs no money, and its budget is in tokens and "
+        "minutes",
+        "set up the model with its price, choose the budget, and say yes at a terminal. `e3` takes "
+        "a small model beside it (evals/experiments/README.md)",
     ),
     LiveRow(
         "E6 with a real model (M4.8 live gate)",

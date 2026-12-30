@@ -3,13 +3,19 @@
     python -m harness_experiments run e1            one experiment
     python -m harness_experiments run all           all of them
     python -m harness_experiments run e1 --quick    one task, once: only whether it works
+    python -m harness_experiments run e1 --model M --max-cost 5     with a model of yours
     python -m harness_experiments report            writes the report of the stored results
     python -m harness_experiments report --from F   stores the results in F, and writes the report
     python -m harness_experiments report --check    runs nothing, and compares the report
 
-Everything runs on played answers. No model is asked, nothing is paid and nothing leaves this
-computer. The value of `run` is one line of JSON on the standard output, and what is going on stands
-on the standard error.
+Without `--model` everything runs on played answers: no model is asked, nothing is paid and nothing
+leaves this computer. With it the model that you have set up under this name does the tasks. That
+needs a budget: `--max-cost` in dollars for a model that costs money, and `--max-tokens` with
+`--max-minutes` for one on this computer. It says first how much it can be at most, and begins only
+after a yes at a terminal. It stops before the budget is used up.
+
+The value of `run` is one line of JSON on the standard output, and what is going on stands on the
+standard error.
 
 Exit codes: 0 when every experiment ran to its end, whatever its verdict is; 1 when the report is
 not the one of the stored results; 2 when an experiment was refused or broke off; 130 when it was
@@ -20,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import signal
 import subprocess
 import sys
@@ -36,6 +43,7 @@ from harness_protocol.client.errors import KernelError
 
 from harness_experiments.errors import ExperimentError
 from harness_experiments.kernel import ROOT
+from harness_experiments.live import Budget, Wish
 from harness_experiments.report import Shelf, check_report, store, write_report
 from harness_experiments.result import STATUS
 from harness_experiments.run import HERE, Bench, run_experiment
@@ -56,6 +64,11 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--out", type=Path, help="folder of the results (default: a new one)")
     run.add_argument("--quick", action="store_true", help="one task, once")
     run.add_argument("--here", type=Path, default=HERE, help="folder of the experiments")
+    run.add_argument("--model", help="PROVIDER/MODEL of yours does the tasks (default: played)")
+    run.add_argument("--small", help="the small one beside it, for an experiment about two models")
+    run.add_argument("--max-cost", type=_amount, help="the most dollars for all of it")
+    run.add_argument("--max-tokens", type=_whole, help="the most tokens for all of it")
+    run.add_argument("--max-minutes", type=_amount, help="the most minutes of work for all of it")
     report = commands.add_parser("report", help="the report of stored results")
     report.add_argument(
         "--from", dest="source", type=Path, help="folder of a run of all, to store it"
@@ -65,13 +78,47 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _amount(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        value = 0.0
+    if not math.isfinite(value) or value <= 0:
+        raise argparse.ArgumentTypeError(f"a budget is a number above 0, and not {text!r}")
+    return value
+
+
+def _whole(text: str) -> int:
+    value = _amount(text)
+    if value != int(value):
+        raise argparse.ArgumentTypeError(f"tokens are a whole number, and not {text!r}")
+    return int(value)
+
+
+def _wish(args: argparse.Namespace) -> Wish | None:
+    budget = Budget(args.max_cost, args.max_tokens, args.max_minutes)
+    if args.model is None:
+        if args.small is not None or not budget.is_empty:
+            raise ExperimentError(
+                "ERR_EXPERIMENT_MODEL",
+                "a budget and --small belong to a model of yours: name it with --model. Without "
+                "one the models are played, and nothing is paid",
+            )
+        return None
+    if args.name == ALL:
+        raise ExperimentError(
+            "ERR_EXPERIMENT_MODEL", "a model of yours does one experiment at a time: name it"
+        )
+    return Wish(args.model, args.small, budget)
+
+
 def _tell(text: str) -> None:
     sys.stderr.write(f"experiments: {text}\n")
     sys.stderr.flush()
 
 
 def _run(args: argparse.Namespace) -> int:
-    here = args.here.resolve()
+    here, wish = args.here.resolve(), _wish(args)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     out = (args.out or ROOT / ".cache" / "experiments" / stamp).resolve()
     names = experiments_in(here) if args.name == ALL else [args.name]
@@ -82,8 +129,8 @@ def _run(args: argparse.Namespace) -> int:
     _tell(f"the results are kept in {out}; if this stops, --out with this folder goes on")
     if args.name != ALL:
         experiment = experiments[args.name]
-        done = run_experiment(experiment, Bench(out / experiment.id, _tell, args.quick))
-        return _say({"status": STATUS, "out": str(out), "experiments": [plain(done)]})
+        done = run_experiment(experiment, Bench(out / experiment.id, _tell, args.quick, wish))
+        return _say({"status": done.status, "out": str(out), "experiments": [plain(done)]})
     together = [name for name in names if name not in ALONE]
     found: dict[str, Any] = {}
     for group in (together, *([name] for name in names if name in ALONE)):

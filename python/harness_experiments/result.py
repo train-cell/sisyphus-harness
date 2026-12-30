@@ -32,7 +32,8 @@ from harness_experiments.measures import Value
 FORMAT = "experiment_result/1"
 RESULT_FILE = "result.json"
 DIGEST = "result_sha256"
-STATUS = "tested-isolated"
+# With played models, and with the ones of the person (plan §18.0).
+STATUS, STATUS_LIVE = "tested-isolated", "verified-live"
 EARLIER, MAIN = "earlier", "main"
 
 Verdict = Literal["win", "no win", "undecided"]
@@ -116,6 +117,20 @@ class Result:
         return str(self.settings["id"])
 
     @property
+    def is_live(self) -> bool:
+        """Models of the person have answered, and not played ones."""
+        return "live" in self.protocol
+
+    @property
+    def is_free(self) -> bool:
+        """The models of the person cost nothing, so there is no money that could be compared."""
+        return self.is_live and not self.protocol["live"]["is_paid"]
+
+    @property
+    def status(self) -> str:
+        return STATUS_LIVE if self.is_live else STATUS
+
+    @property
     def arms(self) -> tuple[str, ...]:
         """In the order of the settings: first what is compared with."""
         return tuple(self.protocol["arms"])
@@ -141,7 +156,7 @@ class Result:
                 arm=item.arm,
                 outcome=item.outcome,
                 incident=item.incident,
-                cost_usd=item.usd,
+                cost_usd=None if self.is_free else item.usd,
                 tokens=item.tokens,
                 time_ms=item.program_ms,
                 suite_sha256=run.suite_sha256,
@@ -156,7 +171,9 @@ class Result:
         """What was declared, with the usual values of the earlier run of the baseline."""
         measure = self.settings["measure"]
         primary = Metric(measure["primary"])
+        counted = [one for one in RATIOS if not (self.is_free and one is Metric.COST)]
         allowed = {Metric(name): float(factor) for name, factor in measure["allowed"].items()}
+        allowed = {metric: factor for metric, factor in allowed.items() if metric in counted}
         (baseline,), (again,) = self.role("baseline"), self.role("noise")
         earlier = self.rows(EARLIER)
         return ComparisonPlan(
@@ -167,10 +184,11 @@ class Result:
             noise=((baseline, again),),
             suites=(Suite(self.runs[0].suite_sha256, self.facts),),
             repetitions=int(self.protocol["repetitions"]),
-            typical={metric: typical_values(earlier, baseline, metric) for metric in RATIOS},
+            typical={metric: typical_values(earlier, baseline, metric) for metric in counted},
             limit=float(measure["limit"]),
             target=float(measure["target"]),
             allowed=allowed,
+            money_unknown=self.is_free,
         )
 
     @cached_property
@@ -209,7 +227,7 @@ class Result:
     def to_json(self) -> dict[str, Any]:
         return {
             "format": FORMAT,
-            "status": STATUS,
+            "status": self.status,
             "settings": dict(self.settings),
             "protocol": dict(self.protocol),
             "registered_utc": self.registered_utc,

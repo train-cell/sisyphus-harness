@@ -428,7 +428,8 @@ commands in its folder. No command uses a flag that switches all protection off.
 
 `evals/experiments/` holds five experiments about the harness itself, whose arms are run and judged
 here: `evals/experiments/README.md` says how, and `docs/EXPERIMENTS.md` has their last results. Their
-models are played, so they say how the harness behaves and nothing about a model.
+models are played, so they say how the harness behaves and nothing about a model. With a budget and a
+yes at a terminal the same experiments run with a model of yours.
 
 ## What an arm can still do
 
