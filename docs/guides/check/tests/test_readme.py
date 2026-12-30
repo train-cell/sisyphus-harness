@@ -28,7 +28,7 @@ SECTIONS = [
     ("How it is built", "Πώς είναι φτιαγμένο"),
     ("The road to 1.0", "Ο δρόμος ως το 1.0"),
     ("Documentation", "Τεκμηρίωση"),
-    ("License, and closed for now", "Άδεια, και κλειστό προς το παρόν"),
+    ("License", "Άδεια"),
 ]
 FENCED = re.compile(r"^```.*?^```$", re.MULTILINE | re.DOTALL)
 HTML = re.compile(r"<!--.*?-->|<[^>]+>", re.DOTALL)
