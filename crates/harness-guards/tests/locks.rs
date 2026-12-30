@@ -62,6 +62,8 @@ fn names_that_are_one_folder_are_one_lock() {
         ("Skill", "skill"),
         ("ΣΊΣΥΦΟΣ", "σίσυφος"),
         ("caf\u{e9}", "cafe\u{301}"),
+        ("stra\u{df}e", "STRASSE"),
+        ("\u{17f}kill", "skill"),
     ] {
         let held = locks
             .acquire(&ask(&[lock(Kind::Artifact, one)], "a", NONE))

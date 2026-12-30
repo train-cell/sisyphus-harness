@@ -1,6 +1,6 @@
 //! Names inside an artifact. A name is compared in NFC (the composed form), in every script: the NFC
 //! and the NFD form of one name are one name, which is how macOS may hand a name back. Names that
-//! differ only by case or by normalization are refused.
+//! differ only by case or by normalization are refused, and so are others that one disk takes for one file (`ß` and `ss`).
 
 use std::collections::BTreeMap;
 
@@ -27,12 +27,23 @@ pub fn is_nfc(name: &str) -> bool {
     already_nfc(name)
 }
 
-/// The key that makes two names equal when they differ only by case or by normalization: the NFC
-/// form, in lower case, with the Greek final sigma written as the ordinary sigma.
+/// The key that makes two names equal when the disk of a Mac takes them for one: they differ only by case or by normalization, or by a letter
+/// that stands for others (`ß` and `ss`, `ſ` and `s`, the final sigma and the ordinary one). No artifact holds it: names are
+/// compared by it, and the file of a lock is named after it.
 #[must_use]
 pub fn fold_key(name: &str) -> String {
-    let lower = nfc(name).to_lowercase();
-    nfc(&lower).replace('ς', "σ")
+    let mut key = String::with_capacity(name.len());
+    for letter in name.nfd() {
+        if letter == 'ı' {
+            // Its capital is `I`, and still the disk keeps it apart from `i`.
+            key.push(letter);
+            continue;
+        }
+        // `ẞ` is no small letter and has no capital one, so it needs the first step.
+        let capital = letter.to_lowercase().flat_map(char::to_uppercase);
+        key.extend(capital.flat_map(char::to_lowercase));
+    }
+    nfc(&key)
 }
 
 fn is_control(code: char) -> bool {
@@ -82,7 +93,7 @@ pub fn safe_relative_path(path: &str) -> Result<String, StoreError> {
     Ok(segments.join("/"))
 }
 
-/// Refuses two paths that are the same name after normalization and case folding.
+/// Refuses two paths that are the same name for `fold_key`.
 pub fn check_distinct(paths: &[String]) -> Result<(), StoreError> {
     let mut seen: BTreeMap<String, &str> = BTreeMap::new();
     for path in paths {
