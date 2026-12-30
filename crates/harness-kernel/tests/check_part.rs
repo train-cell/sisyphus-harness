@@ -237,6 +237,90 @@ fn nobody_brings_a_result_along_and_without_the_kit_there_is_none() {
     assert_eq!(lab.count("SELECT count(*) FROM conformance_receipts"), 0);
 }
 
+/// The address of a kernel may have about a hundred bytes. Below a folder with a long name the kernel of the kit has none.
+#[test]
+fn a_kit_that_breaks_off_says_why_and_leaves_no_receipt() {
+    let mut lab = lab_with_kit();
+    proposed(&mut lab, "good", "ring_2b", &TEMPLATE);
+    let deep = tempfile::tempdir().unwrap();
+    let deep = deep.path().join("d".repeat(90));
+    fs::create_dir(&deep).unwrap();
+    lab.again(&[("TMPDIR", deep.to_str().unwrap())]);
+    lab.system.wait_up_to(LONG);
+    let answer = lab.system.call(METHOD, of("good"));
+    assert_eq!(code_of(&answer), "ERR_KIT_SILENT");
+    let why = answer["error"]["message"].as_str().unwrap();
+    assert!(why.starts_with("the plugin kit: "), "{why}");
+    assert!(why.contains("the socket path is "), "{why}");
+    assert!(why.contains("ERR_SOCKET_PATH"), "{why}");
+    assert_eq!(fs::read_dir(&deep).unwrap().count(), 0);
+    assert_eq!(lab.count("SELECT count(*) FROM conformance_receipts"), 0);
+    // That was no word about the part.
+    lab.again(&[]);
+    lab.system.wait_up_to(LONG);
+    assert_eq!(ok(&mut lab.system, METHOD, of("good"))["passed"], true);
+}
+
+/// What the kit says last, in a copy that says more than the kit does: every check has passed, and beside that stands an error.
+#[test]
+fn a_report_with_an_error_or_with_a_second_word_behind_it_counts_for_nothing() {
+    const REPORT: &str = "${JSON.stringify(report)}";
+    let mut lab = lab_with_kit();
+    proposed(&mut lab, "good", "ring_2b", &TEMPLATE);
+    let judge = installation(&lab).join("packages/organ-sdk/src/judge.ts");
+    let kit = fs::read_to_string(&judge).unwrap();
+    assert_eq!(kit.matches(REPORT).count(), 1);
+    for (said, why) in [
+        (
+            "${JSON.stringify({ ...report, error: 'ERR_KIT_SILENT', detail: report })}",
+            "the plugin kit: it did not say why",
+        ),
+        (
+            "${JSON.stringify({ ...report, error: 'ERR_KIT_SILENT', detail: JSON.stringify(report) })}",
+            "the plugin kit: {",
+        ),
+        // Its time can be over when the report is written already.
+        (
+            "${JSON.stringify(report)}\\n${JSON.stringify({ error: 'ERR_KIT_SILENT', detail: 'its time is over' })}",
+            "the plugin kit gave no answer",
+        ),
+    ] {
+        fs::write(&judge, kit.replace(REPORT, said)).unwrap();
+        let answer = lab.system.call(METHOD, of("good"));
+        assert_eq!(code_of(&answer), "ERR_KIT_SILENT", "{said}");
+        let told = answer["error"]["message"].as_str().unwrap();
+        assert!(told.starts_with(why), "{told}");
+        assert!(told.chars().count() < 1_100, "{told}");
+    }
+    assert_eq!(lab.count("SELECT count(*) FROM conformance_receipts"), 0);
+}
+
+/// The words of an error can have a place in the home folder in them, which names the person, and a stored secret.
+#[test]
+fn the_reason_of_a_kit_names_neither_the_home_folder_nor_a_secret() {
+    let mut lab = lab_with_kit();
+    proposed(&mut lab, "good", "ring_2b", &TEMPLATE);
+    let secret = ["the", "probes", "of", "somebody"].join("-");
+    let set = json!({"name": "cloud-key", "value": secret});
+    ok(&mut lab.owner, "trust.secret_set", set);
+    // This copy looks for one of its files in a folder with that name, and it is not there.
+    let person = installation(&lab).canonicalize().unwrap();
+    let check = person.join("packages/organ-sdk/src/check.ts");
+    let text = fs::read_to_string(&check).unwrap();
+    let elsewhere = text.replace("./probes/probe.mjs", &format!("./{secret}/probe.mjs"));
+    assert_ne!(elsewhere, text);
+    fs::write(&check, elsewhere).unwrap();
+    lab.again(&[("HOME", person.to_str().unwrap())]);
+    lab.system.wait_up_to(LONG);
+    let answer = lab.system.call(METHOD, of("good"));
+    assert_eq!(code_of(&answer), "ERR_KIT_SILENT");
+    let why = answer["error"]["message"].as_str().unwrap();
+    assert!(why.contains("(ENOENT)"), "{why}");
+    assert!(why.contains("'~/packages/organ-sdk/src/"), "{why}");
+    assert!(!why.contains(&secret), "{why}");
+    assert!(!why.contains(person.to_str().unwrap()), "{why}");
+}
+
 #[test]
 fn a_check_that_nobody_waits_for_ends_and_two_do_not_run_at_once() {
     let mut lab = lab_with_kit();

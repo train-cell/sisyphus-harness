@@ -1306,7 +1306,8 @@ installation with `.venv/bin/node`, which `scripts/setup.sh` links; the search p
 its own in that folder, so no lock of the store is held meanwhile. The kernel counts the checks itself, takes secrets out of the reasons and writes the
 receipt (`conformance_receipts`, migration 19) with the digest of the version and the one of the kit's files. The gate hears the newest receipt, and only
 when both digests are those of now. One check runs at a time (`ERR_KIT_BUSY`). A kit that is missing, that says nothing readable, that needs more than ten
-minutes, or that was changed while it worked is `ERR_KIT_SILENT`, and nothing is written. The kit ends with whoever has asked: when the caller is gone it is
+minutes, or that was changed while it worked is `ERR_KIT_SILENT`, and nothing is written. A kit that breaks off says why, and the
+answer has these words, without the stored secrets and with `~` for the home folder. The kit ends with whoever has asked: when the caller is gone it is
 told to end, and when the kernel dies it ends by itself, each time after its own kernel. A folder goes only when no kernel works in it any more. What a killed
 kernel leaves is taken away at the next start of the same home. After the gate has accepted a version, no check changes that: who asks again hears the receipt on which the word stands,
 and only when the word has the mark of this kernel (`ERR_APPROVAL_TAMPERED`).
