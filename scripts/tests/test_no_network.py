@@ -73,9 +73,8 @@ def test_three_programs_of_the_system_are_outside_and_no_other_one() -> None:
     script = (SCRIPTS / "no-network.sh").read_text(encoding="utf-8")
     rules = re.findall(r"\(allow process-exec\* \(with no-sandbox\)(.*)\)'?$", script, re.MULTILINE)
     assert script.count("no-sandbox") == len(rules) == 1
-    outside = re.findall(r'\((\w+) "([^"]*)"\)', rules[0])
     names = ["/bin/ps", "/usr/bin/sandbox-exec", "/usr/libexec/sshd-auth"]
-    assert outside == [("literal", name) for name in names]
+    assert rules == ["".join(f' (literal "{name}")' for name in names)]
 
 
 LOGIN = """
