@@ -9,6 +9,7 @@ use std::fs;
 use common::{Env, part, write_candidate};
 use harness_protocol::contracts_generated::artifact_generated::{ArtifactKind, TrustRing};
 use harness_store::ErrorCode;
+use harness_store::artifacts::StagedState;
 use harness_store::names;
 
 /// "Αρχείο.txt" with the accented iota composed (NFC).
@@ -174,5 +175,128 @@ fn case_twins_of_any_script_are_one_name() {
             ErrorCode::ArtifactPath,
             "{upper} and {lower}"
         );
+    }
+}
+
+#[test]
+fn letters_that_a_mac_disk_takes_for_one_are_one_name() {
+    for (one, two) in [
+        ("\u{17f}.md", "s.md"),
+        ("stra\u{df}e.md", "STRASSE.md"),
+        ("\u{1e9e}.md", "\u{df}.md"),
+        (
+            "\u{3c3}\u{3af}\u{3c3}\u{3c5}\u{3c6}\u{3bf}\u{3c2}",
+            "\u{3a3}\u{38a}\u{3a3}\u{3a5}\u{3a6}\u{39f}\u{3a3}",
+        ),
+        ("\u{212a}.md", "k.md"),
+        ("\u{130}.md", "i\u{307}.md"),
+        ("\u{fb01}n.md", "fin.md"),
+        ("\u{3bc}.md", "\u{b5}.md"),
+        ("\u{1fb3}.md", "\u{3b1}\u{3b9}.md"),
+        ("\u{e9}.md", "E\u{301}.md"),
+    ] {
+        let names = [format!("a/{one}"), format!("a/{two}")];
+        let refused = names::check_distinct(&names).expect_err(one);
+        assert_eq!(refused.code(), ErrorCode::ArtifactPath, "{one} {two}");
+    }
+    // It keeps these apart, and so does the store.
+    let apart = [
+        "i.md",
+        "\u{131}.md",
+        "\u{130}.md",
+        "s.md",
+        "ss.md",
+        "\u{b2}.md",
+        "2.md",
+    ];
+    names::check_distinct(&apart.map(str::to_owned)).expect("seven names");
+    // A name without such letters has the key that it always had: the file of its lock is named after it.
+    let key = names::fold_key("\u{391}\u{3c1}\u{3c7}\u{3b5}\u{3b9}\u{301}\u{3bf} CAF\u{c9}.TXT");
+    let small = "\u{3b1}\u{3c1}\u{3c7}\u{3b5}\u{3af}\u{3bf} caf\u{e9}.txt";
+    assert_eq!(key, small);
+}
+
+/// Asks the disk itself about each letter with another spelling: two names are one file there exactly when they have one key.
+#[cfg(target_os = "macos")]
+#[test]
+fn two_names_have_one_key_exactly_when_they_are_one_file() {
+    use unicode_normalization::UnicodeNormalization;
+
+    let folder = tempfile::tempdir().unwrap();
+    let place = |name: &str| folder.path().join(name);
+    let (mut wrong, mut same) = (Vec::new(), 0);
+    // Behind the last one there is no letter with two spellings.
+    for letter in ('\u{80}'..='\u{2fa1f}').map(String::from) {
+        let (capital, small) = (letter.to_uppercase(), letter.to_lowercase());
+        let mut others = vec![
+            capital.to_lowercase(),
+            small.to_uppercase(),
+            names::fold_key(&letter),
+        ];
+        others.extend([
+            letter.nfd().collect(),
+            letter.nfkc().collect(),
+            letter.nfkd().collect(),
+        ]);
+        others.extend([capital, small]);
+        others.sort();
+        others.dedup();
+        others.retain(|other| *other != letter && !other.contains('/'));
+        // This disk refuses a number that is no letter yet.
+        let name = format!("\u{3b1}{letter}b");
+        if others.is_empty() || fs::write(place(&name), "").is_err() {
+            continue;
+        }
+        for other in others.iter().map(|other| format!("\u{3b1}{other}b")) {
+            let is_one_file = fs::symlink_metadata(place(&other)).is_ok();
+            same += usize::from(is_one_file);
+            let is_one_key = names::fold_key(&other) == names::fold_key(&name);
+            // The disk makes no file for a letter that is newer than itself, so it keeps no two of them apart.
+            let is_other_file = || fs::write(place(&other), "").is_ok();
+            if is_one_file != is_one_key && (is_one_file || is_other_file()) {
+                wrong.push(format!(
+                    "{} {}",
+                    name.escape_unicode(),
+                    other.escape_unicode()
+                ));
+            }
+        }
+        fs::remove_file(place(&name)).unwrap();
+    }
+    assert!(same > 10_000, "the disk took only {same} for the same");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The key of a name is written nowhere in the store. A version that was staged when the key did not fold these letters has the same digest, and
+/// it is whole and readable as before.
+#[test]
+fn a_version_from_before_these_letters_were_folded_is_the_same_one() {
+    let names = [
+        "stra\u{df}e.md",
+        "\u{17f}.md",
+        "\u{fb01}n.md",
+        "\u{3a3}\u{3ac}\u{3c2}.md",
+    ];
+    let mut env = Env::new();
+    let scratch = env.scratch("old-letters");
+    let listed: Vec<common::Part<'_>> = names.iter().map(|name| part(name, b"bytes")).collect();
+    let (kind, ring) = (ArtifactKind::Skill, TrustRing::Ring2a);
+    let manifest = write_candidate(&scratch, "old-letters", kind, ring, None, &listed);
+    let digest = env
+        .store()
+        .artifacts
+        .stage(&scratch, &manifest)
+        .expect("stages");
+    // Taken from the program as it was before.
+    assert!(digest.starts_with("dfa36879dcb34cd2"), "{digest}");
+    env.reopen();
+    let artifacts = &env.store().artifacts;
+    let state = artifacts
+        .staged_state("old-letters", &digest)
+        .expect("a state");
+    assert_eq!(state, StagedState::Complete);
+    for name in names {
+        let read = artifacts.read_file("old-letters", &digest, name);
+        assert_eq!(read.expect("the file"), b"bytes", "{name}");
     }
 }

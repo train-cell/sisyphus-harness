@@ -83,6 +83,8 @@ pub fn record_in(ledger: &Ledger, tx: &Transaction<'_>, decision: &Value) -> Res
     if is_terminal(run.state) {
         return Err(rule("/run_id", "this run is over"));
     }
+    // Behind the look for a stored one: what an older program has kept is still given again.
+    check_estimates(&typed)?;
     tx.execute(
         "INSERT INTO route_decisions (run_id, step, task_class, language, project_type, policy, provider_id, model_id,
              model_revision, decision_json, decided_utc)
@@ -102,6 +104,24 @@ pub fn record_in(ledger: &Ledger, tx: &Transaction<'_>, decision: &Value) -> Res
         ],
     )?;
     load(tx, &run.run_id, typed.step)
+}
+
+/// The low end of an estimate is not above its high one (`estimate-low-not-above-high` in the cross-field rules of the schemas).
+fn check_estimates(decision: &RouteDecision) -> Result<()> {
+    let of_routes = decision.eligible.iter().enumerate();
+    let of_routes = of_routes.map(|(index, route)| (format!("/eligible/{index}"), &route.estimate));
+    for (place, estimate) in of_routes.chain([(String::new(), &decision.estimate)]) {
+        if estimate
+            .as_ref()
+            .is_some_and(|estimate| estimate.input_tokens_low > estimate.input_tokens_high)
+        {
+            return Err(rule(
+                format!("{place}/estimate/input_tokens_low"),
+                "the low value is above the high value",
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// A route may reduce what the contract of the run allows and never extend it (plan §8.2). Gives the chosen route.

@@ -73,6 +73,7 @@ pub const RULES: &[Rule] = &[
 /// The rules that a registered method carries through the socket, with that method. A receipt of a run is
 /// `ResultReceipt`: `run.cancel` writes it, and `run.receipt` reads it.
 pub const CARRIED: &[(&str, &str)] = &[
+    ("estimate-low-not-above-high", "route.record"),
     ("not-succeeded-has-state-reason", "run.cancel"),
     ("day-exists", "guards.reserve"),
     ("upper-bound-at-least-tokens", "tokenizer.count"),
@@ -82,33 +83,32 @@ pub const CARRIED: &[(&str, &str)] = &[
     ),
 ];
 
-/// The rules that no registered method can carry yet: the rule, the plan chunk that brings the method, and why.
-/// A test reads this list (`tests/rules.rs`), so that a new rule cannot go unlisted.
-pub const NOT_CARRIED: &[(&str, &str, &str)] = &[
-    (
-        "estimate-low-not-above-high",
-        "M2.2",
-        "route options and decisions carry usage estimates, and the router brings them",
-    ),
+/// The rules about a record that no method takes as it is: the rule, the plan chunk that has brought the record, the file that keeps the rule, and
+/// how. A test reads this list (`tests/rules.rs`), so that a new rule cannot go unlisted.
+pub const NOT_CARRIED: &[(&str, &str, &str, &str)] = &[
     (
         "compatibility-min-not-above-max",
         "M5.1",
-        "an organ's compatibility range comes with its manifest, which the organ SDK brings",
+        "packages/organ-sdk/src/plugin.ts",
+        "the SDK takes a manifest only when the version of this harness lies between the two, so none is in the wrong order",
     ),
     (
         "passed-only-when-every-check-passed",
-        "M2.1",
-        "a conformance receipt comes from verifying a model profile",
+        "M5.1",
+        "crates/harness-kernel/src/kit.rs",
+        "the kernel starts the kit, counts its checks and writes `passed` itself; nobody can hand in a receipt",
     ),
     (
         "ci-low-not-above-ci-high",
         "M4.3",
-        "an evaluation receipt comes from the promotion gate",
+        "crates/harness-ledger/src/evolution/gate.rs",
+        "nothing makes an `EvalReceipt` or stores one: the gate of the kernel's own installation reads the runs, and its `GateDecision` stands in its place",
     ),
     (
         "reuse-source-names-commit-or-version",
-        "M5.1",
-        "an imported organ records its reuse source, which the organ SDK brings",
+        "M0.1",
+        "scripts/licenses.py",
+        "the check of the licences reads the sources of reuse/MANIFEST.toml; the kernel never gets one",
     ),
 ];
 

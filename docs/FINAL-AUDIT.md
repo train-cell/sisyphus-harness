@@ -148,22 +148,32 @@ played models. They took 24 and 16 rules away in a copy; a test noticed 21 and 1
 | M3.6 distillation | A Greek run up to the skill, a wrong digest, an unknown run, three distillations with this harness as the student | This harness as the student passed over the skill without a word, and 36 attempts proved nothing. The guide promised a gate that no command leads to · `e07ef893c`. A check had no test · `843c88842`. A student that could never start was tried 36 times, and any name went into the proposal as the teacher · `88b51ee13` | The proposal goes nowhere by itself |
 | M5.3 changes of the code | A change while another was left, a patch with a file that is not its own, a yes too early, a good repair up to its trial | The guide of a change left out the own branch of the person, which is the way of the plan · `882b8eef8`. One state had two names · `45839b3bd` | Nothing |
 | M5.4 what a plugin is worth | 100 days on the clock of the kernel, the list, a review, a plugin put away and brought back letter for letter | The head of its trace was old · `1274b02fa` | The money of a plugin is always unknown, also when prices are written down |
-| M5.6 the count of tokens | 241 requests (the plain guess is wrong by half, what was learned by less than 1 %), a small window, another tokenizer behind the same name | `flags set … --model near/played` said yes, and no run read it · `d3daf0796` | After the window of a model has changed, the advice whether the learned count is worth it can be wrong. The count is not. How far the learned count is off is one number for all kinds of text, and the plan asks for one for each kind (D371) |
+| M5.6 the count of tokens | 241 requests (the plain guess is wrong by half, what was learned by less than 1 %), a small window, another tokenizer behind the same name | `flags set … --model near/played` said yes, and no run read it · `d3daf0796` | The advice whether the learned count is worth it was wrong after the window of a model had changed; that is repaired · `c289a7a33`. How far the learned count is off is one number for all kinds of text, and the plan asks for one for each kind (D371) |
 | M6.3 voice | Notes in Greek, a sound file in a task, nothing set up, a wrong setting, a yes and a second task by voice, the voice of macOS itself | A spoken "ναι" brought no card, and a spoken task did not say that it waits. A switch that went off did not count for a gateway at work · `c97e0c799`. The guide promised that a spoken request only reads until a yes; on WhatsApp it begins at once, as the plan says · `a1264e899`. A wrong `config/voice.json` was explained to nobody · `4945a7d64`. A spoken "ναι" while a `rollback` or a reminder waited went on as a task; now the person hears to type it · `a3047afb4`. The voice of macOS had no test · `45839b3bd` | No wake word and no Chatterbox (D370) |
 
 One of them also found the worst thing of this part, outside of his chunks: a task in parts whose rest failed threw the branch away on which its accepted work stood. The commits were
 there, and no text named them · `de2b3cec4`.
 
+## Open cases that were repaired on 2026-12-30
+
+They stood in the next section at first. Each has a test that was red before.
+
+| What was wrong | What is so now |
+| --- | --- |
+| In an assignment zsh puts the path of a program behind a second `=` (`a==ls`, `a=b:=ls`), and the reader of commands took the word for plain letters | Such a word is not fixed, also behind `export` and its relatives. A random test asks the three real shells · `8e23b6635` |
+| `s.md` and `ſ.md`, or `ß.md` and `ss.md`, are one file on the disk of a Mac, and the store took them for two | It takes two names for one exactly when the disk does. A test asks the disk about each letter · `7e49a0a23` |
+| `models tokens` and `doctor` advised the learned count too rarely after the window of a model was changed | The window of the request nearest in time counts · `c289a7a33` |
+| `crates/harness-kernel/src/rules.rs` had five rules that wait for chunks which are built. One of them was not kept: the kernel stored a route whose estimate had its low end above its high one | It refuses a new one and still reads an old one. The list names the file that keeps each rule · `7284da60b` |
+| `python -m pytest` without a file ended with 26 errors before the first test | It collects every test, and `scripts/check.sh` goes on as before · `9d4e3c431` |
+
 ## What is still open
 
-The open cases of the section above and of `docs/VERIFICATION.md` belong here too. These are the ones of the two looks. The last one was found at the end of the last night, the one before it by the reader of the second look, and the four before that in the nine chunks.
+The open cases of the [nine chunks](#the-nine-chunks-that-the-first-look-left-out) and of `docs/VERIFICATION.md` belong here too. These are the ones of the two looks, and what the readers of the nine chunks and of the last night have found beside them. Those that were repaired later are [listed apart](#open-cases-that-were-repaired-on-2026-12-30).
 
 None of the following loses work, and none of them allows something that needs a yes.
 
 | What a person notices | Why it stays |
 | --- | --- |
-| Whoever types `python -m pytest` without a file gets 26 errors before the first test. One file works, and so does `scripts/check.sh` | The setting is in a file of Ring 0. [CONTRIBUTE.md](guides/CONTRIBUTE.md) says how one file is run |
-| Whoever reads `crates/harness-kernel/src/rules.rs` finds five rules that wait for chunks which are built. No surface shows this text | Ring 0, and only words |
 | On the Greek pages of the settings the details of `doctor` and the descriptions of the skills are in English. The sentence above each detail is in Greek | The details come from many places of the program, and each would need its words twice |
 | The page of the hooks does not show what they said lately, and the page of the context cannot begin a new measurement. Both pages say so | Not built |
 | `context.model_summary` can be switched on and does nothing. The list of switches says so | No writer of such a summary is built |
@@ -171,14 +181,11 @@ None of the following loses work, and none of them allows something that needs a
 | After a task has changed something, the answer to the next plain question in the same chat shows that change again | The answer tells what is in the copy, and the second question works in the same copy |
 | On a computer with a load of 40 on 18 cores the program of the first task in a new home stayed for 20 to 60 seconds after its end, and later ones for less than a second. It keeps its compiled code for the next start | Not measured on a quiet computer |
 | `models check` asks a provider with its first key only, and a key that is stored while a run works counts from the next run on | Small, and the run itself takes the next key |
-| `models tokens` and `doctor` can advise the learned count wrongly after the window of a model was changed. The count itself stays right | The line that is wrong is in Ring 0 (`crates/harness-tokenizer/src/growth/worth.rs`). It needs the window of the request nearest in time, and two readers |
 | The money of a plugin is always "unknown", also when the prices of the models are written down | The sum is written and tested, and nothing hands it a price. The nightly review would have to give it the price of the model that worked |
 | A skill that the distillation has found lies in a folder, and the person has to carry it into a project by hand | No command brings `proposal.json` to the gate. It needs one that hands it over with its origin |
 | Nobody can start one of the experiments E1 to E5 with a real model | The program knows played models only (`python/harness_experiments/run.py`). It needs a command with a budget and the yes of the person |
 | A tool pack that the harness has grown cannot be given to somebody else: `plugin bundle` says that its files cannot be read, and they can | The `organ.json` that the harness writes lists no files, and the look at a version in use wants one (`packages/cli/src/plugins/standing.ts`) |
 | A critic that is a model away from this computer reads the words of the request behind a grown job, also when every run had kept them here. [EVOLVE.md](guides/EVOLVE.md) says it | Which model is the critic is a choice of the person. Nothing asks once more |
-| On the disk of a Mac `s.md` and `ſ.md` (the old long s) are one file, and the store takes them for two. The ring of a plugin does not change by it. This was read and not tried | `fold_key` (`crates/harness-store/src/names.rs`, Ring 0) writes small letters and does not fold further. It needs the folding of the disk |
-| In an assignment zsh puts the path of a program behind a second `=` or a `:` (`a==ls`), and the reader of commands takes the word for plain letters. It matters only for a command that starts zsh by itself, because the harness gives its commands to `/bin/sh` | Ring 0 (`crates/harness-trust/src/rules/command/words.rs`), found at the end of the last night and not tried |
 
 ## What nobody has looked at
 

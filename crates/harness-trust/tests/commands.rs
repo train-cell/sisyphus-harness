@@ -327,6 +327,62 @@ fn a_word_that_the_shell_would_change_is_not_fixed() {
     assert!(script.parts[0].words[1].home && !script.parts[0].words[2].home);
 }
 
+/// Behind the `=` of an assignment, and behind a `:` in its value, zsh puts the path of a program in the place of `=ls`. For `/bin/sh` and bash these
+/// are plain letters, and so they are for zsh too when it is no assignment.
+#[test]
+fn a_program_in_an_assignment_is_not_fixed() {
+    let all_fixed = |text: &str| {
+        let script = clear(text);
+        let words = script
+            .parts
+            .iter()
+            .flat_map(|part| part.words.iter().chain(&part.settings));
+        words.into_iter().all(|word| word.fixed)
+    };
+    for changed in [
+        "a==ls pwd",
+        "a+==ls pwd",
+        "a=b:=ls pwd",
+        "a=:=ls pwd",
+        "a=b:c:=ls:d pwd",
+        "a=\"\"=ls pwd",
+        "a=b\":\"=ls pwd",
+        "a==\"ls\" pwd",
+        "b=1 a==ls pwd",
+        "export a==ls",
+        "export b=1 a=b:=ls",
+        "declare a==ls",
+        "local a==ls",
+        "typeset -r a==ls",
+        "readonly a==ls",
+        "integer a==1",
+        "float a==1",
+        "\"export\" a==ls",
+        "builtin export a==ls",
+        "noglob export a==ls",
+        "zsh -c 'export a==ls'",
+    ] {
+        assert!(!all_fixed(changed), "{changed}");
+    }
+    for same in [
+        "a=b=ls pwd",
+        "a=b==ls pwd",
+        "a=\\=ls pwd",
+        "a='=ls' pwd",
+        "a=\"b:=ls\" pwd",
+        "a=b:c pwd",
+        "export a=b=ls",
+        "export 'a==ls'",
+        "export \"a\"==ls",
+        "echo a==ls b:=ls a=b:=ls",
+        "env a==ls pwd",
+        "pip install requests==2.31",
+        "test a==b",
+    ] {
+        assert!(all_fixed(same), "{same}");
+    }
+}
+
 #[test]
 fn redirections_are_uses_of_files() {
     let uses = |text: &str| -> Vec<(Access, String)> {
@@ -447,6 +503,25 @@ fn tail() -> impl Strategy<Value = String> {
     prop::collection::vec(pieces, 0..12).prop_map(|all| all.concat())
 }
 
+/// What can stand behind the `=` of an assignment.
+fn value() -> impl Strategy<Value = String> {
+    let pieces = prop::sample::select(vec![
+        "a", "b", "β", "1", "=", ":", "=a", ":=", "~", "~a", "a=", "\"\"", "''", "\"a\"", "'='",
+        "\":\"", "\\=", "\\:", "\\~", "\\\n", "-", "+", ",", "/", ".", "%", "^", "@", "!", "#",
+        "' '", "{", "}", "]", "*", "$",
+    ]);
+    prop::collection::vec(pieces, 0..7).prop_map(|all| all.concat())
+}
+
+/// The options that keep a shell away from the files of the person.
+fn options(shell: &str) -> &'static [&'static str] {
+    if shell.ends_with("zsh") {
+        &["-f", "-c"]
+    } else {
+        &["-c"]
+    }
+}
+
 fn many(cases: u32) -> ProptestConfig {
     ProptestConfig {
         cases,
@@ -483,13 +558,8 @@ fn plain_commands_have_the_words_of_the_real_shells() {
             if !std::path::Path::new(shell).exists() {
                 continue;
             }
-            let options: &[&str] = if shell.ends_with("zsh") {
-                &["-f", "-c"]
-            } else {
-                &["-c"]
-            };
             let done = Command::new(shell)
-                .args(options)
+                .args(options(shell))
                 .arg(&text)
                 .env_clear()
                 .env("PATH", "")
@@ -512,6 +582,66 @@ fn plain_commands_have_the_words_of_the_real_shells() {
         std::fs::read_dir(empty.path()).unwrap().count(),
         0,
         "a text wrote a file"
+    );
+}
+
+/// When the reader says that an assignment is fixed, each real shell gives the variable exactly this value.
+#[test]
+fn a_fixed_assignment_has_the_value_of_the_real_shells() {
+    let compared = Cell::new(0);
+    let empty = tempfile::tempdir().unwrap();
+    let show = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(show.path(), "printf '%s\\0' \"$a\"").unwrap();
+    let show = format!(". {}", quote(show.path().to_str().unwrap()));
+    // How the assignment is written, and how many words that makes together with it.
+    let forms = prop::sample::select(vec![
+        ("a={} {show}", 3),
+        ("b=1 a={} {show}", 4),
+        ("export a={}\n{show}", 4),
+        ("readonly b=1 a={}\n{show}", 5),
+        ("typeset a={}\n{show}", 4),
+    ]);
+    let mut runner = TestRunner::new(many(800));
+    let outcome = runner.run(&(forms, value()), |((form, count), value)| {
+        let text = form.replace("{}", &value).replace("{show}", &show);
+        let script = read_shell(&text);
+        let words = || {
+            let parts = script.parts.iter();
+            parts.flat_map(|part| part.settings.iter().chain(&part.words))
+        };
+        let plain = script.doubts.is_empty()
+            && script.parts.iter().all(|part| part.files.is_empty())
+            && words().count() == count
+            && words().all(|word| word.fixed && !word.home);
+        if !plain {
+            return Ok(());
+        }
+        compared.set(compared.get() + 1);
+        let expected = words().find_map(|word| word.text.strip_prefix("a="));
+        let expected = format!("{}\0", expected.unwrap());
+        for shell in ["/bin/sh", "/bin/bash", "/bin/zsh"] {
+            if !std::path::Path::new(shell).exists() {
+                continue;
+            }
+            let done = Command::new(shell)
+                .args(options(shell))
+                .arg(&text)
+                .env_clear()
+                .env("PATH", "")
+                .env("LC_ALL", "en_US.UTF-8")
+                .current_dir(empty.path())
+                .output()
+                .unwrap();
+            let found = String::from_utf8_lossy(&done.stdout);
+            prop_assert_eq!(found, expected.as_str(), "{} read {:?}", shell, text);
+        }
+        Ok(())
+    });
+    outcome.unwrap();
+    assert!(
+        compared.get() > 200,
+        "only {} texts were compared",
+        compared.get()
     );
 }
 

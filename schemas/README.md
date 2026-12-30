@@ -69,7 +69,8 @@ type. The tests of all three languages read it.
   punctuation. `RelPath` uses negated classes, so it rejects backslash, control characters up to U+009F (a
   line break or a terminal code could forge a second line in an approval) and a
   leading `.`, `..` or `.` segment without lookahead. A segment of three to 255 dots is allowed.
-- **Cross-field rules** are not in the schemas. The descriptions name them, and the kernel checks them:
+- **Cross-field rules** are not in the schemas. The descriptions name them, and
+  `crates/harness-kernel/src/rules.rs` says for each one what keeps it, the kernel or a file beside it:
   an estimate's `low` is not above `high`, `upper_bound` is at least `tokens`, a compatibility `min`
   is not above `max`, a receipt says `passed` only when every check passed, a receipt that is not
   `succeeded` has a `state_reason`, a day exists (the pattern checks only its shape), `ci_low` is not above

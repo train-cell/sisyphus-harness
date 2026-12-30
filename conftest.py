@@ -1,5 +1,5 @@
-"""Shared test setup: a fixed clock zone, a home where nobody can make a file, a machine-readable
-list of results and the egress guard.
+"""Shared test setup: a fixed clock zone, a home where nobody can make a file, a name of its own for
+each of many test files, a machine-readable list of results and the egress guard.
 
 The guard (plan §13) stops every connection and name lookup of this process that would leave the
 machine. It fails the test that tried it, also when the test hid the error. Loopback addresses and
@@ -102,6 +102,19 @@ sys.addaudithook(_guard)
 
 def _recorded(found: list[str]) -> str:
     return f"ERR_EGRESS_RECORDED: {len(found)} outgoing connection(s) were stopped: {found[:5]}"
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Some test files in different folders have the same name, and pytest refuses the second one.
+    When it is asked for more than one file, each is read under a name made of its folders. One file
+    alone is read as ever, and so are the tests below `packaging`, which import each other by their
+    short names."""
+    begin = config.invocation_params.dir
+    named = {(begin / one.partition("::")[0]).resolve() for one in config.args}
+    own = [(config.rootpath / place).resolve() for place in config.getini("testpaths")]
+    is_many = len(named) > 1 or any(one.is_dir() for one in named)
+    if is_many and all(any(one.is_relative_to(place) for place in own) for one in named):
+        config.option.importmode = "importlib"
 
 
 @pytest.fixture(autouse=True)
