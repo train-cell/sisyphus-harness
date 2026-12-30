@@ -34,6 +34,10 @@ export const exposedName = (name: string): string => written(name, named);
 export const spokenIn = (text: string): "el" | "en" =>
   /\p{Script=Greek}/u.test(text) ? "el" : "en";
 
+/** A word of a line for the terminal. A name with a space in it would else be two. */
+export const quoted = (word: string): string =>
+  /^[\p{L}\p{N}_./:-]+$/u.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`;
+
 interface Link {
   /** The words as they stand in the text. */
   readonly text: string;

@@ -539,7 +539,7 @@ export const useSettingsWords = wordsOf(
     context: {
       title: "Context and tokenizer",
       about:
-        "How much text each model can hold, when a long conversation is made shorter, and how exactly tokens are counted. This page only shows it.",
+        "How much text each model can hold, when a long conversation is made shorter, and how exactly tokens are counted. This page changes none of it.",
       defaultTitle: "The default for every model",
       defaultAbout: "Used by every model that has no setting of its own.",
       shortenedAt: "Shortened at",
@@ -574,7 +574,47 @@ export const useSettingsWords = wordsOf(
         estimated: "Estimated. The count takes a little more, never less.",
       },
       measureTitle: "Measuring again",
-      measureAbout: "You cannot ask for a new measurement from here yet.",
+      measureAbout:
+        "Compares the count of each model with what its provider has said about your requests until now. No provider is asked, and it costs nothing.",
+      measure: "Measure now",
+      measuring: (at: string, of: string, model: string) => `Measuring ${at} of ${of}: ${model}`,
+      measureDone: "Measured. The newest numbers are below.",
+      measureList: "What was measured",
+      drift: {
+        counted: "Counted",
+        learned: "Learned",
+        use: "In use",
+        worth: "Would it have helped",
+        exactly: "With the tokenizer file of the model.",
+        fromLetters: "From the letters alone.",
+        fromLettersWrong: (percent: string) =>
+          `From the letters alone, wrong by ${percent} on average.`,
+        fromPairs: "From the letters, corrected by what the provider has counted before.",
+        requests: (count: string) => `Requests until now: ${count}.`,
+        wouldBe: (percent: string, margin: string) =>
+          `With what they show, the count is wrong by ${percent} on average, and the limit lies ${margin} above it.`,
+        yes: "Yes.",
+        why: {
+          exact: "Not needed: the tokenizer file of the model is here.",
+          too_few: "No: too few requests yet. It takes at least 40.",
+          too_soon: "No: all requests are of a few days. It takes 8 days, or 200 requests.",
+          disagree: "No: the numbers of the provider contradict each other.",
+          not_better: "No: on requests that it had not seen, it was not good enough.",
+          above_bound: "No: a request had more tokens than the new limit.",
+          drifted:
+            "No: the model counts in another way than before, so the plain count is used again.",
+          refused: "No: the provider refused a request that would have had room.",
+          switched_off: "No: it is switched off.",
+        },
+        never: "In the last 30 days the plain count was never in the way.",
+        times: (count: number) =>
+          count === 1
+            ? "Once in the last 30 days the plain count was in the way."
+            : `${count} times in the last 30 days the plain count was in the way.`,
+        parts: (nearFull: string, refused: string, tooEarly: string) =>
+          `Wrong by more than 10% near the end of the window: ${nearFull}. Refused as too long: ${refused}. Conversation shortened too early: ${tooEarly}.`,
+        switchOn: "This line in the terminal switches it on:",
+      },
       tokens: (count: string) => `${count} tokens`,
     },
     permissions: {
@@ -1723,7 +1763,7 @@ export const useSettingsWords = wordsOf(
     context: {
       title: "Πλαίσιο και μετρητής",
       about:
-        "Πόσο κείμενο χωράει σε κάθε μοντέλο, πότε μια μεγάλη συνομιλία γίνεται πιο σύντομη, και πόσο σωστά μετριούνται τα tokens. Αυτή η σελίδα μόνο δείχνει.",
+        "Πόσο κείμενο χωράει σε κάθε μοντέλο, πότε μια μεγάλη συνομιλία γίνεται πιο σύντομη, και πόσο σωστά μετριούνται τα tokens. Αυτή η σελίδα δεν αλλάζει κάτι από αυτά.",
       defaultTitle: "Για κάθε μοντέλο",
       defaultAbout: "Ισχύει για κάθε μοντέλο που δεν έχει δική του ρύθμιση.",
       shortenedAt: "Η συνομιλία συντομεύεται όταν γεμίσει το",
@@ -1757,7 +1797,46 @@ export const useSettingsWords = wordsOf(
         estimated: "Με εκτίμηση. Βγαίνουν λίγο περισσότερα, ποτέ λιγότερα.",
       },
       measureTitle: "Νέα μέτρηση",
-      measureAbout: "Από εδώ δεν μπορείς ακόμη να ζητήσεις νέα μέτρηση.",
+      measureAbout:
+        "Συγκρίνει τη μέτρηση κάθε μοντέλου με όσα είπε ο πάροχός του για τα αιτήματά σου ως τώρα. Δεν ρωτιέται κανένας πάροχος, και δεν κοστίζει τίποτα.",
+      measure: "Μέτρησε τώρα",
+      measuring: (at, of, model) => `Μετράω το ${at} από τα ${of}: ${model}`,
+      measureDone: "Μετρήθηκε. Τα νέα νούμερα είναι από κάτω.",
+      measureList: "Τι μετρήθηκε",
+      drift: {
+        counted: "Πώς μετριέται",
+        learned: "Τι έμαθε",
+        use: "Σε χρήση",
+        worth: "Θα είχε βοηθήσει;",
+        exactly: "Με το αρχείο tokenizer του μοντέλου.",
+        fromLetters: "Μόνο από τα γράμματα.",
+        fromLettersWrong: (percent) => `Μόνο από τα γράμματα, με μέσο λάθος ${percent}.`,
+        fromPairs: "Από τα γράμματα, διορθωμένα με όσα μέτρησε ως τώρα ο πάροχος.",
+        requests: (count) => `Αιτήματα ως τώρα: ${count}.`,
+        wouldBe: (percent, margin) =>
+          `Με όσα δείχνουν, το μέσο λάθος είναι ${percent}, και το όριο είναι ${margin} πάνω από τη μέτρηση.`,
+        yes: "Ναι.",
+        why: {
+          exact: "Δεν χρειάζεται: το αρχείο tokenizer του μοντέλου είναι εδώ.",
+          too_few: "Όχι: τα αιτήματα είναι ακόμη λίγα. Χρειάζονται τουλάχιστον 40.",
+          too_soon:
+            "Όχι: όλα τα αιτήματα είναι από λίγες μέρες. Χρειάζονται 8 μέρες ή 200 αιτήματα.",
+          disagree: "Όχι: οι αριθμοί του παρόχου δεν συμφωνούν μεταξύ τους.",
+          not_better: "Όχι: σε αιτήματα που δεν είχε δει, δεν ήταν αρκετά καλή.",
+          above_bound: "Όχι: ένα αίτημα είχε περισσότερα tokens από το νέο όριο.",
+          drifted: "Όχι: το μοντέλο μετράει αλλιώς από πριν, οπότε ισχύει πάλι η απλή μέτρηση.",
+          refused: "Όχι: ο πάροχος αρνήθηκε ένα αίτημα που θα χωρούσε.",
+          switched_off: "Όχι: είναι κλειστή.",
+        },
+        never: "Τις τελευταίες 30 μέρες η απλή μέτρηση δεν στάθηκε ποτέ εμπόδιο.",
+        times: (count) =>
+          count === 1
+            ? "Μία φορά τις τελευταίες 30 μέρες η απλή μέτρηση στάθηκε εμπόδιο."
+            : `${count} φορές τις τελευταίες 30 μέρες η απλή μέτρηση στάθηκε εμπόδιο.`,
+        parts: (nearFull, refused, tooEarly) =>
+          `Λάθος πάνω από 10% κοντά στο τέλος του παραθύρου: ${nearFull}. Άρνηση επειδή ήταν μεγάλο: ${refused}. Συνομιλία που μίκρυνε νωρίς: ${tooEarly}.`,
+        switchOn: "Αυτή η γραμμή στο τερματικό την ανοίγει:",
+      },
       tokens: (count: string) => `${count} tokens`,
     },
     permissions: {

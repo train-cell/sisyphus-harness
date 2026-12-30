@@ -366,6 +366,8 @@ sisyphus models tokens                                                # what was
 sisyphus flags set tokenizer.calibrated on --model PROVIDER/MODEL     # count with it from the next run on
 ```
 
+The page of the context (`web`, then Settings, Context and tokenizer) measures the same with one press.
+
 `models tokens` also says how often in the last 30 days the plain guess was in the way: it was wrong by more than 10 % in a request that filled
 more than 80 % of the window, a request was refused as too long, or a conversation was made shorter although more than 10 % less was in the
 window than the guess said. When that is above zero and the switch is off, `doctor` says it in one line ([source](../../crates/harness-tokenizer/src/growth/worth.rs)). Nothing is switched on by it.
