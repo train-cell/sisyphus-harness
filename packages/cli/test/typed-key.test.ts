@@ -97,6 +97,17 @@ describe("a key anywhere else in a command", () => {
     expect(all).not.toContain(DASHED);
   });
 
+  it("a digest that the program has printed is no key, in its own place", async () => {
+    const digest = HEX.repeat(2);
+    const said = await refused(["learn", "yes", "some-lesson", digest]);
+    expect(said.all).not.toContain(KNOWN);
+    expect(said.all).toContain(digest);
+    // Anywhere else nobody knows what it is.
+    const elsewhere = await refused(["learn", "yes", digest, "some-lesson"]);
+    expect(elsewhere.all).not.toContain(digest);
+    expect(elsewhere.message).toContain(KNOWN);
+  });
+
   it("a long name that is no key stays, because the person has to see which one is meant", async () => {
     const run = `run-${HEX}`;
     expect((await refused(["cancel", run])).all).toContain(run);

@@ -294,9 +294,26 @@ fn quote(text: &str) -> String {
 
 #[test]
 fn a_word_that_the_shell_would_change_is_not_fixed() {
+    // Behind quotes with nothing in them zsh begins the word anew, with the home folder or the path of a program.
     for word in [
-        "$x", "\"$x\"", "*.rs", "a?", "[ab]", "{a,b}", "~user/x", "$'\\x41'", "$\"a\"", "$1",
-        "$(a)", "=ls", "${x}",
+        "$x",
+        "\"$x\"",
+        "*.rs",
+        "a?",
+        "[ab]",
+        "{a,b}",
+        "~user/x",
+        "$'\\x41'",
+        "$\"a\"",
+        "$1",
+        "$(a)",
+        "=ls",
+        "${x}",
+        "\"\"~/x",
+        "''~",
+        "\"\"~+",
+        "\"\"''~user/x",
+        "\"\"=ls",
     ] {
         let script = read_shell(&format!("echo {word}"));
         let part = script
@@ -425,7 +442,7 @@ fn tail() -> impl Strategy<Value = String> {
         "a", "b", "β", " ", "  ", "'", "\"", "\\", "\n", "\\\n", ";", "&", "|", "$", "(", ")", "<",
         ">", "#", "*", "~", "=", "{", "}", "`", "'a b'", "\"a\"", "\"b;\"", "'\"'", "\\ ", "\\'",
         "!", "-", ",", "?", "[", "]", "%", "^", "\t", "\"\\\\\"", "1", "2", ":", "a=~", "a=b:~",
-        "a+=~", "a[1]=~", "--a=~", "~+", "~a", "a=(", "=a",
+        "a+=~", "a[1]=~", "--a=~", "~+", "~a", "a=(", "=a", "\"\"", "''",
     ]);
     prop::collection::vec(pieces, 0..12).prop_map(|all| all.concat())
 }

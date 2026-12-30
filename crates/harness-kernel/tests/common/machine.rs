@@ -97,7 +97,7 @@ pub fn start_with_code_program(home: &Home, script: &str) -> Kernel {
     let folder = home.marker("bin");
     std::fs::create_dir(&folder).unwrap();
     let (kernel, code) = (folder.join("harness-kernel"), folder.join("harness-code"));
-    std::fs::copy(super::kernel_binary(), &kernel).unwrap();
+    super::kernel_goes_to(&kernel);
     std::fs::write(&code, format!("#!/bin/sh\n{script}\n")).unwrap();
     std::fs::set_permissions(&code, std::fs::Permissions::from_mode(0o700)).unwrap();
     let machine = home.machine_folder();

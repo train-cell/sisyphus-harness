@@ -151,7 +151,12 @@ def sealed_kernel() -> Path:
         (root / name).write_bytes(text)
     program = root / "target/debug/harness-kernel"
     program.parent.mkdir(parents=True)
-    shutil.copy2(kernel_binary(), program)
+    # A second name of the same file is no new program for macOS, which looks through each new one
+    # before its first start. The temporary folder can lie on another disk, where only a copy works.
+    try:
+        os.link(kernel_binary(), program)
+    except OSError:
+        shutil.copy2(kernel_binary(), program)
     return program
 
 

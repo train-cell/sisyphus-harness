@@ -37,6 +37,13 @@ export interface Given {
   readonly help: boolean;
 }
 
+/** The digests that a command takes, as the harness has printed them. Each is as long as a key, and it is none. */
+export const digestsIn = (
+  shape: Pick<CommandShape, "places">,
+  { places }: Pick<Given, "places">,
+): readonly string[] =>
+  places.filter((word, at) => shape.places[at] === "DIGEST" && /^[0-9a-f]{64}$/.test(word));
+
 /** Finds the command. The longer name counts, so `eval compare` is not `eval` with a word. */
 export function commandIn<T extends Pick<CommandShape, "name">>(
   words: readonly string[],

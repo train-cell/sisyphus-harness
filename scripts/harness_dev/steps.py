@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 import os
+import queue
 import re
 import shutil
 import subprocess
@@ -488,6 +489,54 @@ def typescript_file(context: Context, name: str, log: str) -> FileRun:
     return FileRun(name, tests, None if outcome.status == PASSED else name)
 
 
+class Room:
+    """How many test files of Python may run at once: six at any time, and up to twelve while this
+    computer has processors left, which is so when the other languages have ended. There is one
+    place more or less only after a while, so that the load can tell of the one before."""
+
+    ALWAYS, MOST, PAUSE_S = 6, 12, 15.0
+
+    def __init__(self) -> None:
+        self._change = threading.Condition()
+        self._running, self._places = 0, self.ALWAYS
+        self._last = time.monotonic()
+
+    def _has_place(self) -> bool:
+        now = time.monotonic()
+        if now - self._last >= self.PAUSE_S:
+            self._last = now
+            is_quiet = os.getloadavg()[0] < (os.cpu_count() or 1)
+            wanted = self._places + (1 if is_quiet else -1)
+            self._places = min(self.MOST, max(self.ALWAYS, wanted))
+        return self._running < self._places
+
+    def __enter__(self) -> None:
+        with self._change:
+            while not self._has_place():
+                self._change.wait(timeout=1)
+            self._running += 1
+
+    def __exit__(self, *_of: object) -> None:
+        with self._change:
+            self._running -= 1
+            self._change.notify()
+
+
+def each_in_turn(names: list[str], run_one: Callable[[str], FileRun]) -> list[FileRun]:
+    """Runs each file once, in this order. A name is taken only when there is a place for it, or
+    whoever has just ended would go before those that wait, which are the slow ones."""
+    room, waiting = Room(), queue.SimpleQueue[str]()
+    for name in names:
+        waiting.put(name)
+
+    def run_next(_number: int) -> FileRun:
+        with room:
+            return run_one(waiting.get_nowait())
+
+    with ThreadPoolExecutor(max_workers=Room.MOST) as pool:
+        return list(pool.map(run_next, range(len(names))))
+
+
 def step_test_python(context: Context) -> Outcome:
     """Each test file has a pytest of its own, and a few of them run at once, the slow ones first.
     The exit code alone proves nothing, because a test can end the program with 0. So every test
@@ -511,8 +560,7 @@ def step_test_python(context: Context) -> Outcome:
         times[name] = round(time.monotonic() - begin, 1)
         return run
 
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        runs = list(pool.map(run_one, names))
+    runs = each_in_turn(names, run_one)
     now = {name: times[name] for name in names}
     # The tests have run. Without these times only the next order is another one.
     with contextlib.suppress(OSError):

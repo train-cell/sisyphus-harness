@@ -24,13 +24,17 @@ function isPlace(word: string, cwd: string): boolean {
 }
 
 /** The words that can be keys, the longest first. An option and its value are two of them, and a text has many. */
-function keysIn(typed: readonly string[], cwd: string): readonly string[] {
+function keysIn(
+  typed: readonly string[],
+  cwd: string,
+  printed: readonly string[],
+): readonly string[] {
   return typed
     .flatMap((word) => {
       const [, name = "", value = ""] = /^-+([^=]*)=?(.*)$/s.exec(word) ?? [];
       return name === "" ? [word] : [name, value];
     })
-    .filter((word) => !isPlace(word, cwd))
+    .filter((word) => !printed.includes(word) && !isPlace(word, cwd))
     .flatMap((word) => word.split(/[\s"'`«»“”(),;]+/u))
     .filter((word) => canBeKey(word) && !OURS.test(word) && !isPlace(word, cwd))
     .sort((a, b) => b.length - a.length);
@@ -38,12 +42,13 @@ function keysIn(typed: readonly string[], cwd: string): readonly string[] {
 
 const STANDS_FOR_IT = "something that looks like a key";
 
-/** How a failure is told when these words were typed. `hide` is for what a program gets beside the message. */
+/** How a failure is told when these words were typed. `hide` is for what a program gets beside the message. `printed` came from the harness. */
 export function withoutTypedKeys(
   typed: readonly string[],
   cwd: string,
+  printed: readonly string[] = [],
 ): { readonly hide: (text: string) => string; readonly told: (error: unknown) => string } {
-  const keys = keysIn(typed, cwd);
+  const keys = keysIn(typed, cwd, printed);
   const hide = (text: string) =>
     keys.reduce(
       (left, key) => left.replaceAll(`"${key}"`, STANDS_FOR_IT).replaceAll(key, STANDS_FOR_IT),
