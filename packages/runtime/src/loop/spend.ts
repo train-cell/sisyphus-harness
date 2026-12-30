@@ -100,6 +100,8 @@ export class Spend {
   #cost = 0;
   #turns = 0;
   #attempts = 0;
+  /** The highest number that an attempt has got. */
+  #numbered = 0;
 
   constructor(caps: Caps, model: ModelInfo, local: boolean) {
     this.#caps = caps;
@@ -118,6 +120,12 @@ export class Spend {
 
   get attempts(): number {
     return this.#attempts;
+  }
+
+  /** The number of the attempt that asks for budget now. Two can be on their way at once, and each has its own. */
+  nextAttempt(): number {
+    this.#numbered = Math.max(this.#numbered, this.#attempts) + 1;
+    return this.#numbered;
   }
 
   /** A limit of the cost cannot be kept for a model whose price nobody knows. */

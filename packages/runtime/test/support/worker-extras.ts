@@ -21,6 +21,22 @@ export const compact: ContextDoor = async ({ turn, messages }) => {
   return first === undefined ? null : [first, user("Σύνοψη: the note was read.")];
 };
 
+/** The words of the program for a question beside the conversation, by which a played model knows it. */
+export const ASIDE_WORDS = "Say in one line what was done.";
+
+/** Asks something beside the conversation before the second request, and goes on without waiting for the answer when it is told so. */
+export const asksAside =
+  (said: string[], waits = true): ContextDoor =>
+  async ({ turn, ask, signal }) => {
+    if (turn !== 2) return null;
+    const asked = ask({ system: ASIDE_WORDS, user: "Διαβάστηκε η σημείωση." }, signal).then(
+      (answer) => void said.push(answer),
+      (error: { code?: string }) => void said.push(error.code ?? String(error)),
+    );
+    if (waits) await asked;
+    return null;
+  };
+
 export const RULE = "Ο κανόνας: πρώτα τρέξε το τεστ.";
 
 /** stands in: a rule that stops at a word, but only until its words are in the conversation. The real rules are in `packages/cli/test/rules.test.ts`. */
@@ -87,6 +103,7 @@ export const aNumber: AnswerForm = {
 export const EXTRAS = {
   nothing: () => ({}),
   compact: () => ({ context: compact }),
+  asks: () => ({ context: asksAside([]) }),
   watching: () => ({ watch: new Watch("δουλεύουν") }),
   steered,
   reversed,

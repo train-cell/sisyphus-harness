@@ -18,9 +18,9 @@ import { type Clock, systemClock } from "../clock.ts";
 import { codeOf, RuntimeError } from "../errors.ts";
 import { FlagSet } from "../flags/registry.ts";
 import { jobEventOf } from "../jobs/report.ts";
-import type { AttemptEnd, Interruption, ResultReceipt, RunStore } from "../kernel/run-store.ts";
+import type { Interruption, ResultReceipt, RunStore } from "../kernel/run-store.ts";
 import type { Redact } from "../learning/guard.ts";
-import type { Admitted, ModelInfo, ProviderAdapter } from "../providers/types.ts";
+import type { ModelInfo, ProviderAdapter } from "../providers/types.ts";
 import { estimateTokens, leastAnswerOf, type Weight } from "../providers/weight.ts";
 import { type AttemptFailure, mayHaveWorked, SharedRetries } from "../retry/policy.ts";
 import { callAttributes, languageMix } from "../trace/attributes.ts";
@@ -34,12 +34,13 @@ import {
   formAskText,
   MOST_FORM_ASKS,
 } from "./answer-form.ts";
+import { Asides, type Paid } from "./aside.ts";
 import { RunControl } from "./control.ts";
 import { mustBeWhole, saidByProgram } from "./conversation.ts";
 import { allKnown, fateLines, lookAtOpenEffects } from "./effects.ts";
 import { Journal, type Observer, saidIn } from "./journal.ts";
 import { answerWithoutKeys } from "./keyless.ts";
-import { type Attempted, type LimitWait, streamAnswer } from "./model-call.ts";
+import { type Attempted, endOf, type LimitWait, streamAnswer } from "./model-call.ts";
 import { NEAR_LIMIT, type NearLimit, NearLimits } from "./near-limits.ts";
 import { type Fewer, fewerPictures, kept, sentOf, withPictures } from "./pictures.ts";
 import type {
@@ -156,22 +157,6 @@ export async function runTask(given: TaskContract, deps: RunDeps): Promise<RunRe
   return new TaskRun(contract, deps).toEnd();
 }
 
-/** What the record of the budget hears about an attempt. What the provider has said is kept apart from what we estimate. */
-function endOf({ attempt }: Attempted, use: AttemptUse, costUsd: number | null): AttemptEnd {
-  if (!mayHaveWorked(attempt)) return { outcome: "not_made" };
-  const { usage: counts, ended } = attempt.wire();
-  const atMost = { tokens: use.tokens, costUsd: use.cost };
-  if (counts === null) return { outcome: "unknown", atMost };
-  const { inputTotal, output } = counts;
-  const tokens = inputTotal === null || output === null ? null : inputTotal + output;
-  return { outcome: "used", tokens, costUsd, atMost, inputTokens: ended ? inputTotal : null };
-}
-
-/** The budget of one attempt, and the numbers by which it was taken. */
-interface Paid extends Admitted {
-  readonly inputTokens: number;
-}
-
 /** Leaves the vendored loop from inside one of its hooks. The reason is in the control. */
 class Left extends Error {}
 
@@ -217,6 +202,7 @@ class TaskRun {
   /** From this moment on no request is sent any more, so that the checks still have time. */
   #checksFrom: ReturnType<typeof endOfTime> = null;
   readonly #stopped: StoppedAnswers;
+  readonly #asides: Asides;
   #results: CheckResult[] = [];
   /** Gives back the place in the line. */
   #leaveLine: () => void = () => undefined;
@@ -241,6 +227,13 @@ class TaskRun {
       most: this.#settings.maxStoppedAnswers,
       journal: this.#journal,
       isChanging: () => this.#runner().isChanging,
+    });
+    this.#asides = new Asides({
+      ...{ provider: deps.provider, store: deps.store, line: deps.line },
+      ...{ settings: this.#settings, journal: this.#journal, clock: this.#clock },
+      spend: () => this.#spent(),
+      measured: (done, paid) => this.#measured(done, paid),
+      traced: (turn, done, paid) => this.#traceAttempt(turn, done, paid),
     });
     this.#offered = offeredTools(contract, deps.host.tools);
     this.#shapes = new Map(this.#offered.map((tool) => [tool.name, tool]));
@@ -271,6 +264,7 @@ class TaskRun {
       if (stands !== null) return this.#resultOf(stands);
       throw error;
     } finally {
+      await this.#asides.end();
       this.#endTurn();
       this.#leaveLine();
       stopTimer?.();
@@ -537,7 +531,7 @@ class TaskRun {
       this.#control.end("budget_exhausted", limit);
     }
     this.#leaveIfStopped();
-    const messages = await this.#replaced(context.messages as Message[], spend.turns + 1);
+    const messages = await this.#replaced(context.messages as Message[], model);
     this.#leaveIfStopped();
     this.#endTurn();
     spend.beginTurn();
@@ -555,13 +549,15 @@ class TaskRun {
   }
 
   /** The conversation that takes the place of this one, written down before anybody gets it. */
-  async #replaced(given: readonly Message[], turn: number): Promise<Message[] | null> {
+  async #replaced(given: readonly Message[], model: ModelInfo): Promise<Message[] | null> {
     const { signal } = this.#control;
+    const turn = this.#spent().turns + 1;
     // Each message as the record has it. Whoever keeps the context then finds it there, and so does a worker that takes the run over.
     const messages = this.#asWritten(given);
     let next: readonly Message[] | null = null;
     try {
-      next = (await this.#deps.context?.({ turn, messages, signal })) ?? null;
+      const ask = this.#asides.at(model, turn);
+      next = (await this.#deps.context?.({ turn, messages, ask, signal })) ?? null;
       if (next !== null) mustBeWhole(next);
     } catch {
       // The old conversation may be too long by now, so nobody goes on with it. A stop that came first keeps its own reason.
@@ -741,7 +737,7 @@ class TaskRun {
     }
     try {
       const chargeId = await this.#deps.store.reserve({
-        attempt: spend.attempts + 1,
+        attempt: spend.nextAttempt(),
         turn,
         providerId: this.#deps.provider.id,
         modelId: model.id,
@@ -996,6 +992,7 @@ class TaskRun {
         throw new RuntimeError("ERR_RECORD_GONE", "the run ended without a receipt");
       return stands;
     }
+    await this.#asides.end();
     await this.#journal.flush();
     const { openEffects, approvals } = await store.account();
     const own = this.#spend?.usage ?? NO_USE;

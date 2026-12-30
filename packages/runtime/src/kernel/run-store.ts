@@ -97,7 +97,8 @@ export interface Entry {
 export interface AttemptWish {
   /** Counted over the whole run, also when another worker goes on with it. A repeat is an attempt of its own. */
   readonly attempt: number;
-  readonly turn: number;
+  /** Absent for a request beside the turns: what the owner allows a turn then holds for this request alone. */
+  readonly turn?: number;
   readonly providerId: string;
   readonly modelId: string;
   readonly tokensHigh: number;

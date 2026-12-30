@@ -53,6 +53,18 @@ describe("the view of a run", () => {
     expect(view.spent.tokens).toBe(52);
   });
 
+  it("counts what a question of the program has used, and says that the run waits for it", () => {
+    const [view, ev] = [begun(), told()];
+    view.show(ev("status", { phase: "aside_asked", turn: 2 }));
+    expect(view.activity).toContain("summary of the conversation");
+    view.show(ev("status", { phase: "aside", turn: 2, use: usage(50, 2) }));
+    expect(view.spent.tokens).toBe(52);
+    expect(short(view)).toHaveLength(1);
+    const later = begun();
+    later.hasUsed(ev("status", { phase: "aside", turn: 2, use: usage(50, 2) }) as never);
+    expect(later.spent.tokens).toBe(52);
+  });
+
   it("follows each call from its beginning to its end, also side by side", () => {
     const [view, ev] = [begun(), told()];
     const start = (call: number, tool: string, summary: string) =>

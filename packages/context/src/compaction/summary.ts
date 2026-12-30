@@ -4,10 +4,11 @@
  * failures must be in it.
  */
 import { MOST_WISH_LETTERS } from "@harness/runtime";
+import { ContextError } from "../errors.ts";
 import type { ContextMessage } from "../messages.ts";
 import { isOfProgram, textOf } from "../messages.ts";
 import type { ContextLanguage, PinnedState } from "../state.ts";
-import { callsIn, type OpenFailure } from "./facts.ts";
+import { callsIn, lostFacts, type OpenFailure } from "./facts.ts";
 import { isNewTaskNote } from "./new-task.ts";
 import { readStateMessage } from "./state-message.ts";
 
@@ -37,6 +38,7 @@ const WORDS: Readonly<Record<"el" | "en", Readonly<Record<string, string>>>> = {
     noted: "Τι σημείωσε το πρόγραμμα, όχι ο χρήστης",
     done: "Τι έγινε",
     answer: "Η τελευταία απάντηση",
+    model: "Περίληψη, γραμμένη από το μοντέλο",
     more: "ακόμη",
     failed: "απέτυχε",
   },
@@ -48,6 +50,7 @@ const WORDS: Readonly<Record<"el" | "en", Readonly<Record<string, string>>>> = {
     noted: "What the program noted, not the user",
     done: "What was done",
     answer: "The last answer",
+    model: "Summary, written by the model",
     more: "more",
     failed: "failed",
   },
@@ -96,6 +99,81 @@ export const extractSummary: SummaryWriter = async (input) => {
   const text = parts.filter((part) => part !== "").join("\n\n");
   return text === "" ? `${words.said}: —` : text;
 };
+
+/** The head of one of these sections, in one of the languages that a summary can have. */
+const isHeadOf = (line: string, ...names: readonly string[]): boolean =>
+  names.some((name) => line === `## ${WORDS.el[name]}` || line === `## ${WORDS.en[name]}`);
+
+/** The words of the person in an earlier summary, each with its point. The other sections before them have lines of the program only. */
+function saidBefore(summary: string): string[] {
+  for (const part of summary.split(/^(?=## )/m)) {
+    const [head = "", ...lines] = part.trimEnd().split("\n");
+    if (isHeadOf(head, "said")) return lines.join("\n").split(/\n(?=- )/);
+    if (head.startsWith("## ") && !isHeadOf(head, "failures", "wished")) return [];
+  }
+  return [];
+}
+
+/**
+ * What the person said, letter by letter, also what an earlier summary has of it. The newest ones that fit into the room are whole, and the others
+ * are counted: words that somebody has made shorter are not theirs any more.
+ */
+function saidWhole(messages: readonly ContextMessage[], room: number, more: string): string[] {
+  let missing = 0;
+  const said: string[] = [];
+  for (const message of messages) {
+    const before = readStateMessage(message);
+    for (const item of before === null ? [] : saidBefore(before.summary)) {
+      const missed = /^- \((\d{1,9}) \p{L}+\)$/u.exec(item)?.[1];
+      if (missed === undefined) said.push(item);
+      else missing += Number(missed);
+    }
+    if (before !== null || message.role !== "user" || isOfProgram(message)) continue;
+    // A line of one item never begins like the next one.
+    said.push(`- ${textOf(message).trim().replaceAll("\n", "\n  ")}`);
+  }
+  const shown: string[] = [];
+  let left = room;
+  for (const item of said.toReversed()) {
+    left -= item.length + 1;
+    if (left < 0) break;
+    shown.unshift(item);
+  }
+  missing += said.length - shown.length;
+  return missing === 0 ? shown : [`- (${missing} ${more})`, ...shown];
+}
+
+/** Whoever writes a summary in fewer letters says nothing. */
+const LEAST_LETTERS = 200;
+
+/**
+ * The summary by a model with what no model may write anew: what the person said stands in front of it as they said it. The model gets the room
+ * that is left. It throws when there is no summary to use, and says why.
+ */
+export async function withWordsOfPerson(
+  write: SummaryWriter,
+  input: SummaryInput,
+  signal: AbortSignal,
+): Promise<string> {
+  const words = wordsOf(input.pinned.language_preference);
+  // Half as long as the messages at most: a longer one would save little, and each request would pay for it.
+  const letters = input.messages.reduce((sum, message) => sum + textOf(message).length, 0);
+  const most = Math.min(input.maxChars, MOST_SUMMARY_CHARS, Math.floor(letters / 2));
+  const said = section(words.said, saidWhole(input.messages, most / 2, words.more ?? ""));
+  const maxChars = Math.floor(most - said.length - 100);
+  if (maxChars < LEAST_LETTERS)
+    throw new ContextError("ERR_NO_GAIN", "the messages are as short as a summary of them");
+  const text = await write({ ...input, maxChars }, signal);
+  if (text.trim() === "") throw new ContextError("ERR_SUMMARY_EMPTY", "the summary has no words");
+  if (text.length > maxChars)
+    throw new ContextError("ERR_SUMMARY_TOO_LONG", `the summary has ${text.length} letters`);
+  const lost = lostFacts(text, input.failures);
+  if (lost.length > 0)
+    throw new ContextError("ERR_SUMMARY_LOST", `the summary has lost ${lost.join(", ")}`);
+  // Only the program writes heads of this size, so no words of a model can stand where those of the person do.
+  const told = text.replace(/^#{1,2}(?=\s)/gm, "###");
+  return [said, section(words.model, [told])].filter((part) => part !== "").join("\n\n");
+}
 
 /** What the person wants kept, as one line of their own words, cut to the most letters. Nothing when there is no wish. */
 export function wishTextOf(wish: string | undefined): string[] {

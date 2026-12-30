@@ -34,8 +34,9 @@ worker that takes the run over goes on in the same trace. Each span also says `t
   request before, so that a provider has to read all of it again. It is null when there was none before.
 - `harness.compaction`: one per compaction, from its one result. It has the outcome, the code of a refusal, the
   `trigger` (`window`, `background`, or `asked` when the person wanted it), `trigger_ratio`, `before_tokens`,
-  `after_tokens`, `handoff_id`, `recall_verified` (the pinned fields matched after it) and `summary_model_asked`.
-- `harness.llm.call`: one attempt of a model request. It names its turn as parent. It has `provider_id` and
+  `after_tokens`, `handoff_id`, `recall_verified` (the pinned fields matched after it) and `summary_model_asked` (whether
+  a model was asked for the summary, also when the rules had to write it then).
+- `harness.llm.call`: one attempt of a model request, also of the one for a summary. It names its turn as parent. It has `provider_id` and
   `model_id`, `ttft_ms` (from the start of the attempt to its first piece), `decode_tps` (from the first piece to the
   last one), `prompt_tokens`, `cached_tokens` and `completion_tokens` as the provider reported them, `finish_reason`
   (a word that the protocol of the provider does not have is `other`), and `drift_pct` (how far the predicted input

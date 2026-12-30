@@ -170,6 +170,12 @@ export interface History {
   readonly kept?: { readonly projectId: string; readonly handles: readonly string[] };
 }
 
+/** Asks the model of the run something beside the conversation, once and without tools (`aside.ts`). It throws when there is no whole answer. */
+export type AskAside = (
+  question: { readonly system: string; readonly user: string },
+  signal: AbortSignal,
+) => Promise<string>;
+
 /**
  * Asked before every request, for example to compact a conversation that has become too long. A list of messages takes the place
  * of the conversation for this request and all later ones, also for a worker that takes the run over. Null changes nothing.
@@ -177,6 +183,7 @@ export interface History {
 export type ContextDoor = (at: {
   readonly turn: number;
   readonly messages: readonly Message[];
+  readonly ask: AskAside;
   readonly signal: AbortSignal;
 }) => Promise<readonly Message[] | null>;
 

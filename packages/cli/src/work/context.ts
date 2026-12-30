@@ -10,6 +10,7 @@ import {
   type CompactionPorts,
   type CompactionResult,
   type CompactionStep,
+  type Complete,
   type ContextFlags,
   type ContextMessage,
   Conversation,
@@ -21,6 +22,7 @@ import {
   KernelHandoffs,
   KernelSnapshots,
   languageAfter,
+  modelOrRules,
   type PinnedState,
   PLAIN_PROFILE,
   Room,
@@ -35,6 +37,7 @@ import {
 import { HookError } from "@harness/hooks";
 import type { CalibratedModel, ContractTypes, KernelClient } from "@harness/protocol";
 import {
+  type AskAside,
   type ContextDoor,
   type Fewer,
   fewerPictures,
@@ -76,8 +79,6 @@ export interface RunContextOptions {
   readonly onMessages?: (messages: readonly ContextMessage[]) => void;
   /** What a person has asked for: the conversation made shorter now, however full the window is. */
   readonly wishes: Pick<ShortenWishes, "wanted" | "done">;
-  /** Writes the summary of a compaction beside the conversation. Without it the rules do. */
-  readonly writer?: SummaryWriter;
   /** Where the spans of the counts, of the context and of a compaction go (plan §15). Without it nothing is written. */
   readonly trace?: RunTrace;
   /** The list of the skills as it stands in the prompt, for its size in the trace. */
@@ -194,15 +195,33 @@ export function runContext(options: RunContextOptions): RunContext {
     options.profile.output_limits.max_output_tokens,
     model.maxOutputTokens,
   );
+  /** Asks the model of the run, as the runtime allows it in the turn of now. */
+  let ask: AskAside | null = null;
+  const askModel: Complete = async (question, signal) => {
+    if (ask === null) throw new TypeError("no request has begun");
+    return ask(question, signal);
+  };
+  const onRules = (code: string) =>
+    note(`the model could not write the summary (${code}), so the rules have written it`);
+  const byModel = modelOrRules(askModel, onRules);
   const beside = flags.isOn("background_compaction")
     ? new BackgroundCompaction({
-        writer: options.writer ?? extractSummary,
+        ...(flags.isOn("model_summary")
+          ? {
+              asks: "model" as const,
+              writer: (input, signal) => {
+                flags.fired("model_summary");
+                return byModel(input, signal);
+              },
+            }
+          : { writer: extractSummary }),
         note,
         onStart: () => flags.fired("background_compaction"),
       })
     : null;
 
-  const door: ContextDoor = async ({ turn, messages: given, signal }) => {
+  const door: ContextDoor = async ({ turn, messages: given, ask: asks, signal }) => {
+    ask = asks;
     counter.nextRequest();
     // The prompt stands in front of the conversation and is no part of it: nothing shortens or changes it.
     const prompt = given.filter(({ role }) => role === "system");
@@ -317,14 +336,14 @@ export function runContext(options: RunContextOptions): RunContext {
         : null;
     if (fewer !== null) {
       note(leftText(fewer.left));
-      return (await door({ turn, messages: fewer.messages, signal })) ?? fewer.messages;
+      return (await door({ turn, messages: fewer.messages, ask: asks, signal })) ?? fewer.messages;
     }
     const endCompaction = options.trace?.note("harness.compaction", turn, {});
     const compacting =
       wishes.length > 0
         ? shortened(input, history, ports, words)
         : beside === null
-          ? compactWhenFull({ flags, room, policy }, input, ports)
+          ? compactWhenFull({ flags, room, policy, model: askModel, onRules }, input, ports)
           : beside.atBorder({ room, policy, input, ports });
     const compacted = await compacting.catch((error): CompactionResult => {
       // Nothing is stored yet when a hook refuses, so the run goes on with the conversation as it is.
