@@ -211,7 +211,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"check: {error}", file=sys.stderr)
         return 2
     closed = os.environ.get("HARNESS_NO_NETWORK") == "1"
-    if closed and any(step.name == "test-browser" for step in steps):
+    if closed and options.full and any(step.name == "test-browser" for step in steps):
         # They start the Chromium by themselves, without the door that keeps it from the network.
         print(
             "check: test-browser cannot run without a network, its Chromium is outside of the wall"

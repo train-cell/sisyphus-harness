@@ -605,7 +605,7 @@ def test_the_check_of_a_copy_is_an_ordinary_one_also_behind_the_wall(
     assert (sandbox_repo / ".cache/check/private-data.log").is_file()
 
 
-@pytest.mark.parametrize("which", [["--only", "one,test-browser"], ["--full"]])
+@pytest.mark.parametrize("which", [["--full", "--only", "one,test-browser"], ["--full"]])
 def test_the_tests_with_a_browser_do_not_join_a_run_without_a_network(
     sandbox_repo: Path,
     small_check: SmallCheck,
@@ -613,7 +613,8 @@ def test_the_tests_with_a_browser_do_not_join_a_run_without_a_network(
     capsys: pytest.CaptureFixture[str],
     which: list[str],
 ) -> None:
-    """Their Chromium is outside of the wall and has no door (D374), so it would reach the world."""
+    """Their Chromium is outside of the wall and has no door (D374), so it would reach the world.
+    Without `--full` nobody starts them, and such a run goes on."""
     ran: list[str] = []
 
     def runs(name: str) -> steps.Step:
@@ -621,12 +622,15 @@ def test_the_tests_with_a_browser_do_not_join_a_run_without_a_network(
             ran.append(name)
             return steps.Outcome(steps.PASSED)
 
-        return steps.Step(name, step)
+        return steps.Step(name, step, full_only=name == "test-browser")
 
     small_check(runs("one"), runs("test-browser"), trace=steps.PASSED)
     monkeypatch.setenv("HARNESS_NO_NETWORK", "1")
     assert check.main([*which, "--root", str(sandbox_repo)]) == 2
     assert ran == [] and "test-browser" in capsys.readouterr().out
+    check.main(["--only", "one,test-browser", "--root", str(sandbox_repo)])
+    assert ran == ["one"]
+    ran.clear()
     monkeypatch.delenv("HARNESS_NO_NETWORK")
     check.main([*which, "--root", str(sandbox_repo)])
     assert ran == ["one", "test-browser"]
