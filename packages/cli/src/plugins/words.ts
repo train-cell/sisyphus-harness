@@ -14,6 +14,8 @@ export interface Numbers {
   readonly offered: number;
   readonly days_in_state: number;
   readonly prompt_tokens_30d: number | null;
+  /** Dollars for these tokens, each task at the price of its own model. Null as soon as nobody knows one of these prices. */
+  readonly money_usd_30d: number | null;
 }
 
 const EN = {
@@ -67,6 +69,7 @@ const EN = {
     owner: () => "you have said so",
     alike: () => "they say nearly the same",
   } as Readonly<Record<string, (numbers: Numbers) => string>>,
+  money: (dollars: string) => `${dollars} for its words in 30 days`,
   none: "There are no plugins, and nothing has been learned yet.",
   rule: "learned lines",
   waits: "Yours to decide",
@@ -169,6 +172,7 @@ const EL: Words = {
     owner: () => "το είπες εσύ",
     alike: () => "λένε σχεδόν το ίδιο",
   },
+  money: (dollars) => `${dollars} για τα λόγια του σε 30 μέρες`,
   none: "Δεν υπάρχουν πρόσθετα, και δεν έχει μάθει κάτι ακόμη.",
   rule: "γραμμές που έμαθε",
   waits: "Αποφασίζεις εσύ",

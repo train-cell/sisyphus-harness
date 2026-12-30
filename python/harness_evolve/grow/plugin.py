@@ -28,6 +28,7 @@ from harness_evolve.grow import battery
 from harness_evolve.grow.words import PURPOSE, README, TEST, UNINSTALL
 from harness_evolve.observe.record import Json
 from harness_evolve.propose.operators import say
+from harness_evolve.propose.part import files_of
 from harness_evolve.propose.writer import UNFIT, Model
 from harness_evolve.prove.ability import EXAMPLES
 
@@ -217,12 +218,10 @@ def files_for(pack: Pack, organ_id: str, language: str | None, tokens: int) -> d
         ],
     }
     cases = {"negative": [*pack.negative, *pack.ours], "positive": list(pack.positive)}
-    texts = {
-        "organ.json": _shown(manifest) + "\n",
-        ENTRY: pack.entry,
-        CASES: _lines_of(cases),
-        **texts_for(pack, language),
-    }
+    texts = {ENTRY: pack.entry, CASES: _lines_of(cases), **texts_for(pack, language)}
+    # Whoever looks at a pack in use reads its manifest by the contract, which wants every file.
+    manifest["files"] = files_of({path: text.encode() for path, text in texts.items()})
+    texts["organ.json"] = _shown(manifest) + "\n"
     if sum(map(len, texts.values())) > MOST_LETTERS:
         raise EvolveFailure(UNFIT, f"with our cases it has more than {MOST_LETTERS} letters")
     return {path: text.encode() for path, text in texts.items()}

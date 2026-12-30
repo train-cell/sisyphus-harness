@@ -175,7 +175,15 @@ const reasonIn = ({ reason, numbers }: Pick<Plugin, "reason" | "numbers">, words
 function saidOf(plugin: Plugin, words: Words): string {
   const state = words.states[plugin.state] ?? plugin.state;
   const kind = isRule(plugin) ? words.rule : (words.kinds[plugin.kind ?? ""] ?? "");
-  return [kind, state, reasonIn(plugin, words)].filter((part) => part !== "").join(" · ");
+  return [kind, state, reasonIn(plugin, words), moneyIn(plugin, words)]
+    .filter((part) => part !== "")
+    .join(" · ");
+}
+
+/** What nobody knows is not said here: with a model of this computer that would be every line. `--json` has null for it. */
+function moneyIn({ numbers: { money_usd_30d: dollars } }: Plugin, words: Words): string {
+  if (dollars === null || dollars === 0) return "";
+  return words.money(dollars < 0.0001 ? "< $0.0001" : `$${dollars.toFixed(dollars < 0.1 ? 4 : 2)}`);
 }
 
 function reviewedText(seen: Seen, words: Words, look: Look, language: Language): string {

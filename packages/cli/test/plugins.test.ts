@@ -60,6 +60,7 @@ describe("in both languages", () => {
     expect(problems.length).toBeGreaterThan(3);
     const numbers = {
       ...{ uses: 1, errors: 0, wrong: 0, offered: 1, days_in_state: 3, prompt_tokens_30d: null },
+      money_usd_30d: null,
     };
     for (const language of ["en", "el"] as const) {
       const words = pluginWords(language);

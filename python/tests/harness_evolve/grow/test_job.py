@@ -20,6 +20,7 @@ from harness_evolve.grow.plugin import _check_tool as check_tool
 from harness_evolve.grow.routine import routines
 from harness_evolve.observe.observer import Observer
 from harness_evolve.prove.ability import EXAMPLES, are_named_in, drafts_of
+from harness_protocol.decode import decode_named
 from tests.harness_evolve.grow.grow_support import staged
 from tests.harness_evolve.grow.job_support import (
     CAPS,
@@ -105,6 +106,11 @@ def test_three_mornings_become_one_offer_that_passed_the_kit_and_waits(desk: Des
     }
     everything = b"\n".join(files_of(desk, outcome).values()).decode()
     assert "/Users/" not in everything and "Σίσυφος έργο" not in everything
+    # Its manifest is one by the contract, and names every file beside it.
+    organ = json.loads(files_of(desk, outcome)["organ.json"])
+    decode_named("OrganManifest", organ)
+    named = {one["path"] for one in organ["files"]}
+    assert named == set(files_of(desk, outcome)) - {"organ.json"}
     # The kernel has the receipt of the kit, and the money of the whole trial is set aside.
     receipt = outcome.receipt
     assert receipt["passed"] is True

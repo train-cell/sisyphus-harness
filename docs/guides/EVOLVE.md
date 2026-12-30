@@ -229,6 +229,10 @@ asked a second time only when its answer was not there yet. A tool that has fail
 
 What you have typed goes to the model and is written down nowhere: the contract only says that you have asked for a tool.
 
+A tool that is in use can go to somebody else: `sisyphus plugin bundle NAME --to FOLDER --license MIT` writes it into a folder
+([HUB.md](HUB.md#give-your-setup-to-somebody)). One that was grown before 2026-12-30 goes as well, although its `organ.json` says that it has no file.
+A newer version of such an old one is refused as a change of it (`/files: gone`): give the new one another ID, as the refusal says.
+
 ## A job for what you ask again and again
 
 <!-- check: help it needs the record of some days -->
