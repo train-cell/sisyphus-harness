@@ -4,13 +4,28 @@ import { type ConformanceFinding, conformanceOf, type ProviderAdapter } from "@h
 import type { Command, Invocation } from "../command.ts";
 import { Interrupted, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
-import { MODELS_FILE, readModels } from "../models/settings.ts";
+import { keysOf, MODELS_FILE, readModels } from "../models/settings.ts";
 import { count } from "../show/look.ts";
 import { everySign } from "../show/signs.ts";
 import { throughKernel } from "../work/kernel-check.ts";
-import { chooseModel, directAdapterOf, type KnownModel, meet } from "../work/provider.ts";
+import {
+  chooseModel,
+  directAdapterOf,
+  howToSet,
+  type KnownModel,
+  meet,
+  missingKeys,
+  passedOver,
+} from "../work/provider.ts";
 
 const SIGNS = { good: "✓", note: "·", fault: "✗" } as const;
+/** What shows whether a key is taken. All the rest is about the server, which is the same behind each key. */
+const OF_A_KEY: readonly Finding["check"][] = ["list", "pieces"];
+
+/** `key`: the name of the key it was seen with, where the provider has several. */
+interface Finding extends ConformanceFinding {
+  readonly key?: string;
+}
 
 export const modelsCheck: Command = {
   name: "models check",
@@ -20,6 +35,7 @@ export const modelsCheck: Command = {
   help: `Asks about ten small things: an answer in pieces, how it counts tokens, whether it keeps the limit of an answer, Greek letters, a call
 of a tool and its result, a stop, and a name that no model has. ✓ is good, · works with something missing, ✗ goes wrong in a run.
 It ends with 1 at a ✗, and also when the model has called no tool.
+Of several keys each stored one is tried, by its name: the first that is taken with all of this, and every other one with a short answer.
 Without a name it asks the chosen model. It says nothing about how good the model is: ${BRAND.command} bench model PROVIDER/MODEL
 Only a server on this computer is asked, because every request elsewhere costs money. One that wants a key is asked through the kernel, which has it.`,
   run: check,
@@ -40,18 +56,20 @@ async function check({ given, io, output, kernel, look }: Invocation): Promise<E
       `${name} has a price written down, so this check does not ask it: a price says that its server may pass the words on to somebody who takes money. If this server passes nothing on, take the price out of ${MODELS_FILE}`,
     );
   const { secret } = provider;
-  if (secret !== null) await mustHaveKey(name, secret, kernel);
+  const stored = await storedKeys(model, kernel, output);
   output.note(
-    `${name} gets about ten small requests. The first one may take long: its server may have to load it. On a slow computer all of them can take some minutes.`,
+    `${name} gets about ${stored.length < 2 ? "ten" : 8 + 2 * stored.length} small requests. The first one may take long: its server may have to load it. On a slow computer all of them can take some minutes.`,
   );
   // Nobody but the person knows whether a server with a key passes the words on. Whoever has written a price down is refused above.
   if (secret !== null)
     output.note(
       `If its server passes them on to one that takes money, they cost some. Then stop this, and write the price down: ${BRAND.command} models add ${provider.id} ${info.id} --price IN,CACHED,OUT`,
     );
-  const findings: ConformanceFinding[] = [];
+  // The name goes along only where the settings have a list of them.
+  const keys = provider.keys === undefined ? [undefined] : stored;
+  const findings: Finding[] = [];
   const ask = async (adapter: ProviderAdapter) => {
-    for await (const one of conformanceOf(adapter, info, signal)) findings.push(one);
+    for await (const one of seenWith(keys, adapter, model, signal)) findings.push(one);
   };
   try {
     if (secret === null) await ask(directAdapterOf(provider, info));
@@ -60,28 +78,57 @@ async function check({ given, io, output, kernel, look }: Invocation): Promise<E
   } catch (error) {
     throw signal.aborted ? new Interrupted("nothing has changed") : error;
   }
-  const isFaulty = findings.some(({ outcome }) => outcome === "fault");
-  // Without a call and its result nothing was seen of what a run does all the time.
-  const hasWorked = findings.some(
-    ({ check: one, outcome }) => one === "result" && outcome === "good",
-  );
-  const works = !isFaulty && hasWorked;
+  const { works, words } = verdictOf(name, findings);
   output.result({ model: name, works, findings }, () =>
     [
-      ...findings.map(({ outcome, detail }) => {
+      ...findings.flatMap(({ outcome, detail, key }, at) => {
         const line = `${SIGNS[outcome]} ${everySign(detail.replace(/\s+/g, " "))}`;
-        return outcome === "fault" ? look.warn(line) : line;
+        const isNext = key !== undefined && key !== findings[at - 1]?.key;
+        return [
+          ...(isNext ? [`${at === 0 ? "" : "\n"}With your key "${key}":`] : []),
+          outcome === "fault" ? look.warn(line) : line,
+        ];
       }),
       ...windowOf(model, findings),
       "",
-      works
-        ? `${name} can work here`
-        : isFaulty
-          ? `${name} does not work here as it is. What is wrong stands above, in the settings of its server or in the model`
-          : `${name} has called no tool, and no work goes without one. Ask once more, and take another model when it stays like this`,
+      words,
     ].join("\n"),
   );
   return works ? EXIT.success : EXIT.failedCheck;
+}
+
+/** Whether a run can work with it as it is, and the last line, which says that. A run ends at a key that is not taken, so each one counts. */
+function verdictOf(name: string, findings: readonly Finding[]): { works: boolean; words: string } {
+  const faults = findings.filter(({ outcome }) => outcome === "fault");
+  // Without a call and its result nothing was seen of what a run does all the time.
+  const hasWorked = findings.some(({ check, outcome }) => check === "result" && outcome === "good");
+  const keys = [...new Set(findings.flatMap(({ key }) => (key === undefined ? [] : [key])))];
+  const refused = keys.filter((name) => faults.some(({ key }) => key === name));
+  const named = (some: readonly string[]) => some.map((key) => `"${key}"`).join(", ");
+  if (faults.length === 0 && hasWorked) {
+    const ways = keys.length > 1 ? "each of these keys:" : "your key";
+    return {
+      works: true,
+      words: `${name} can work here${keys.length === 0 ? "" : ` with ${ways} ${named(keys)}`}`,
+    };
+  }
+  if (faults.length === 0)
+    return {
+      works: false,
+      words: `${name} has called no tool, and no work goes without one. Ask once more, and take another model when it stays like this`,
+    };
+  // The server does its part, and only some of the keys are not taken.
+  if (hasWorked && faults.every(({ check }) => OF_A_KEY.includes(check))) {
+    const taken = keys.filter((key) => !refused.includes(key));
+    return {
+      works: false,
+      words: `${name} does not work here with your key ${named(refused)}, and it does with ${named(taken)}. What was said stands above. Store another one: ${howToSet(refused)}`,
+    };
+  }
+  return {
+    works: false,
+    words: `${name} does not work here as it is. What is wrong stands above, in the settings of its server or in the model`,
+  };
 }
 
 /**
@@ -105,17 +152,43 @@ function windowOf(
   ];
 }
 
-/** Before a home is begun for it: where nothing was ever kept, no key is. Of several keys the first one is used, and no other takes its place here. */
-async function mustHaveKey(
-  model: string,
-  name: string,
-  kernel: Invocation["kernel"],
-): Promise<void> {
-  if (kernel.hasHome) {
-    const system = await kernel.system();
-    if ((await system.call("trust.secret_status", { name })).is_set) return;
+/** What is seen with each key. What the server can do does not depend on it, so that is asked with the first key that is taken, and once. */
+async function* seenWith(
+  keys: readonly (string | undefined)[],
+  adapter: ProviderAdapter,
+  { info }: KnownModel,
+  signal: AbortSignal,
+): AsyncGenerator<Finding, void> {
+  let isSeen = false;
+  for (const key of keys) {
+    const named = key === undefined ? {} : { key };
+    const withKey: ProviderAdapter = {
+      ...adapter,
+      listModels: (stop, chargeId, reads) => adapter.listModels(stop, chargeId, reads, key),
+      stream: (request) => adapter.stream({ ...request, ...named }),
+    };
+    const isShort = isSeen;
+    for await (const one of conformanceOf(withKey, info, signal)) {
+      yield { ...one, ...named };
+      if (!OF_A_KEY.includes(one.check)) isSeen = true;
+      else if (isShort && one.check === "pieces") break;
+    }
   }
-  throw new UsageError(
-    `${model} wants a key, and none is kept under its name yet: ${BRAND.command} key set ${name}`,
-  );
+}
+
+/** The names of its keys that are stored. The others are passed over, as in a run. Asked before a home is begun for it: where nothing was ever kept, no key is. */
+async function storedKeys(
+  { name, provider }: KnownModel,
+  kernel: Invocation["kernel"],
+  output: Invocation["output"],
+): Promise<readonly string[]> {
+  const keys = keysOf(provider);
+  if (keys.length === 0) return keys;
+  const missing = kernel.hasHome ? await missingKeys(provider, await kernel.system()) : keys;
+  if (missing.length === keys.length)
+    throw new UsageError(
+      `${name} wants a key, and none is kept under ${keys.length === 1 ? "its name" : `one of its ${keys.length} names`} yet: ${howToSet(missing)}`,
+    );
+  if (missing.length > 0) output.note(passedOver(provider, missing));
+  return keys.filter((key) => !missing.includes(key));
 }

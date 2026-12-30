@@ -39,12 +39,22 @@ three things made it faster. An empty program of Node takes 38 ms.
 - Only the file of the command that was asked for is loaded (`packages/cli/src/find.ts`). Before, every start loaded all 82 commands.
 - The clients of the providers are loaded with the first request to a model. They have 350 files.
 - The compiled code is kept between two starts in `$APP_HOME/cache/code` (`packages/cli/src/code-cache.ts`), in a home that has begun and
-  that nobody else can write to. `NODE_DISABLE_COMPILE_CACHE=1` switches it off. The first start after an update fills it again: that is
-  the 419 ms above. `daemon serve`, `gateway` and `web`, which work until somebody ends them, keep none: Node.js writes it when a program ends,
-  and on a busy disk that has taken 45 seconds after a SIGTERM. The interface in the terminal keeps it. On 2026-12-29, on a very busy computer
-  (load about 40), its first end in a new home took 8 to 17 seconds with the cache and 0.3 to 0.4 without it, three times each. On a calm
-  computer this was not measured. `web` ended after 8.8 seconds with the cache and after less than 0.1 without it (load 47 to 59), and it was ready
-  after 2.4 to 5.5 seconds with a filled cache and after 4.0 to 6.2 without one, with the start of its kernel.
+  that nobody else can write to. `NODE_DISABLE_COMPILE_CACHE=1` switches it off. Node.js writes it when a program ends, all that is new in one go.
+  `daemon serve`, `gateway` and `web`, which work until somebody ends them, keep none: on a busy disk that has taken 45 seconds after a SIGTERM.
+  `web` ended after 8.8 seconds with the cache and after less than 0.1 without it (load 47 to 59), and it was ready after 2.4 to 5.5 seconds
+  with a filled cache and after 4.0 to 6.2 without one, with the start of its kernel.
+- A program that finds none of its code there does not write it either. It starts another one at its end, which keeps the code of the whole
+  program, about 2,900 files, while nobody waits ([decision D377](DECISIONS.md)). Until then a start takes as long as without the cache.
+
+How long a program stayed after its last word, when it was the first one to keep the code in a new home, on 2026-12-30:
+
+| The computer | before | now | the code is there after |
+|---|---|---|---|
+| other work only, load 12 to 20, ten times | 0.27 to 0.35 s | 0.01 to 0.02 s | 1.4 to 2.1 s |
+| 40 programs more on its 18 cores, load 32 to 78, ten times | 0.5 to 1.6 s | 0.01 to 0.15 s | 4.1 to 6.4 s |
+| six programs more that write small files, load 27 to 62 | 8.5, 14.5 and 15.3 s | 0.01 to 0.03 s, five times | 6.7 to 27 s |
+
+So it is the disk that made it long, and not the processor. Homes of the tests, of the demo and of an attempt of the arena go away again and keep no code.
 
 `--help` alone, which shows all commands, still loads all of them: 385 ms without the cache and 235 ms with it.
 

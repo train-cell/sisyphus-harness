@@ -30,6 +30,7 @@ import { alwaysWordsOf } from "../work/always-words.ts";
 import type { Asked, Sitting, ToDecide } from "../work/approver.ts";
 import type { Afterwards, Stage } from "../work/attend.ts";
 import { decisionOn } from "../work/decision.ts";
+import { foundBy } from "../work/found.ts";
 import { taskWordsOf } from "../work/job-words.ts";
 import { chooseModel } from "../work/provider.ts";
 import { scopeOf } from "../work/scope.ts";
@@ -95,7 +96,8 @@ export class Task {
   #late: Promise<void> | null = null;
   /** Something of a model has come. */
   #hasHeard = false;
-  #before: Before | null = null;
+  /** A function: what the run has found stands in its record, and that is read when the first change has to be shown. */
+  #before: Before | (() => Promise<Before>) | null = null;
   /** The project folder of the task: the file names of its changes link to it. */
   #root: string | null = null;
   #keep: string | null = null;
@@ -193,9 +195,13 @@ export class Task {
   }
 
   /** The state before the run. When it works already, only a copy of its own says what was there before. */
-  async #look({ project, mode, base_revision }: Contract, isHere: boolean): Promise<void> {
+  async #look({ run_id, project, mode, base_revision }: Contract, isHere: boolean): Promise<void> {
     this.#root = project.root;
-    if (mode === "worktree") this.#before = Before.clean(project.root, base_revision ?? null);
+    if (mode === "worktree")
+      this.#before = async () => {
+        const found = await foundBy(await this.#options.kernel.system(), run_id);
+        return Before.clean(project.root, base_revision ?? null, undefined, found);
+      };
     else if (isHere) await this.lookAt(project.root);
   }
 
@@ -258,6 +264,7 @@ export class Task {
   }
 
   async #changes(): Promise<void> {
+    if (typeof this.#before === "function") this.#before = await this.#before();
     const before = this.#before;
     if (before === null) return;
     this.#options.view.changed(

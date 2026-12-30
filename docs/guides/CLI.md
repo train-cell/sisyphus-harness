@@ -327,7 +327,10 @@ each agent of the harness knows the goal, and only the one that answers you ends
 goal, and so does a helper that a model has asked something. A copy of the conversation (`fork`, `/retry`) begins with the goal as it stands at
 that moment, and from then on each of the two has its own.
 
-**The next message.** `--continue` goes on in the same conversation, with its project, its checks and its scope. With `--model` another model goes on
+**The next message.** `--continue` goes on in the same conversation, with its project, its checks and its scope. It also goes on with the files as the
+task before it has left them. Only what it changes itself is told as its change: in the terminal, on the page, on the phone and to whoever looks at it a second
+time ([source](../../packages/cli/src/work/found.ts)). A question after a change shows none. Of a file with the name of a key, of one over 1 MB and with `--no-snapshots`
+you read only that it is another one now. When more than 500 files stand in no commit, the ones after them are compared with the commit. With `--model` another model goes on
 with it: it has read nothing of the conversation yet, so one line before the first request says that it reads all of it anew, and about how many tokens
 that is. `resume --model` says it too. Short words such as
 "go on" or "συνέχισε" change none of that. With `sisyphus flags set context.follow_up_rules on` the words count too: "switch to shop"
@@ -1613,7 +1616,10 @@ and for a long one it needs `--wait-for-limit` or your yes.
   overloaded, or a `429` without a time, is no reason for another key either: the request is repeated as always.
 - Many providers count a limit for the whole account, and then a second key of the same account is at the same limit. Whether you may use
   several is a question for the terms of the provider.
-- `models check` asks with the first key alone. The names are changed in the file alone. `models add` and the page of the Studio keep the list as it is, and
+- A key that you store while a run works goes on in this very run when it is needed for the first time after that. One that the run has already passed
+  over counts for the next run, for example after you stop this one: `sisyphus run --continue "go on"`. A run does not ask for a missing key again and again.
+- `models check` tries each stored key, by its name: the first one that is taken with the whole check, every other one with a short answer. It ends with 1
+  and names the key when the server does not take one of them. The names are changed in the file alone. `models add` and the page of the Studio keep the list as it is, and
   the page shows each key with its name, whether it is stored, and a field for it. A version of the program from before this cannot read a
   file with `keys`: write `secret` again before you go back to one.
 

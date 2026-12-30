@@ -68,6 +68,7 @@ sisyphus run --mode ask "What is in this folder?"
   is from, `key set` puts a typed one in its place, and `key delete` forgets both.
 - **`models check` asks through the kernel**, because only the kernel has the key. It does that in a small run of its own, which has no tools. The nine checks are the
   same as above. The last one stays a ·: the kernel sends only the names that you have set up, so nobody sees what the server does with a wrong one.
+  Of [several keys](CLI.md#several-keys-for-one-provider) each stored one is tried.
 - **How much the model reads at once.** When nobody has said it, a run gives it 32,768 tokens ([source](../../packages/cli/src/work/provider.ts)). When the server says
   more in its list, or less than you have written, `models check` prints the command that writes it down: `models add local-8000 MODEL --window N`.
 - A model with a price is not checked, also not on this computer, and neither is a server on the internet. Each request there costs money.

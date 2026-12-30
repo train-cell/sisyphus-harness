@@ -50,6 +50,8 @@ def clean_environment(home: Path) -> dict[str, str]:
         "NO_COLOR": "1",
         "TERM": "dumb",
         "DO_NOT_TRACK": "1",
+        # This home goes with its block, so no program works on to keep its compiled code there.
+        "NODE_DISABLE_COMPILE_CACHE": "1",
         "PYTHONDONTWRITEBYTECODE": "1",
     }
 

@@ -139,17 +139,21 @@ export function portsOf(
       kernelFor(io.env)(async (kernel) => agents.of(await kernel.system(), run_id)),
     talk: talkTo(io),
     review: reviewFor(io),
-    changes: async ({ contract }, written, signal) => {
+    changes: async ({ run_id, contract }, written, signal) => {
       // No other command waits for the files of the interface in the terminal.
-      const [{ Before }, { whyOf }] = await Promise.all([
+      const [{ Before }, { whyOf }, { foundBy }] = await Promise.all([
         import("../tui/changes.ts"),
         import("../tui/once-more.ts"),
+        import("../work/found.ts"),
       ]);
       const { project, base_revision } = contract;
       const late = AbortSignal.timeout(LOOK_MS);
       const until = AbortSignal.any([signal, late]);
       try {
-        return await Before.clean(project.root, base_revision, until).changes(written);
+        return await kernelFor(io.env)(async (kernel) => {
+          const found = await foundBy(await kernel.system(), run_id);
+          return Before.clean(project.root, base_revision, until, found).changes(written);
+        });
       } catch (error) {
         const why = late.aborted ? `it takes longer than ${LOOK_MS / 1_000} s` : whyOf(error);
         throw new NotAvailable(`the files of the project cannot be read: ${why}`);

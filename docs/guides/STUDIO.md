@@ -120,8 +120,8 @@ the reason stands above: the computer, or the money of the month. It asks every 
 - Keep what you have typed and not sent, also in another tab, another pane or a narrower window. Closing the page forgets it.
 - Say what it does not know. When no answer comes within 30 seconds (60 for a new run and for the changes), a yes, a stop or a new run is
   shown as uncertain, never as done or refused, and can be sent again without doing it twice.
-- Read the changes since the commit of the run, with the files that the run wrote apart from those of anybody else, the checks with their
-  output, and the receipt. All of it is the record of the kernel, the same as in `sisyphus review`.
+- Read the changes since the commit of the run, without what an earlier task of the conversation had left there, with the files that the run wrote
+  apart from those of anybody else, the checks with their output, and the receipt. All of it is the record of the kernel, the same as in `sisyphus review`.
 - Allow or refuse a command. The page shows the whole command, the folder in which it runs, the rights, the end of the question and how
   things stand. Nothing is shown as decided before the kernel has said so. The yes begins to work one second after a question has come, and
   again after every change of the questions, so a press that was meant for the one before never counts. The no works at once.

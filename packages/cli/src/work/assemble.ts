@@ -124,6 +124,7 @@ import { EVERY_MODEL, flagsFor, isOn, WHATSAPP } from "./flags.ts";
 import type { FolderWord } from "./folder-gate.ts";
 import { FolderRules } from "./folder-rules.ts";
 import { formattersIn } from "./formatters.ts";
+import { noteFound } from "./found.ts";
 import { tellOfHome } from "./home-notes.ts";
 import { RunHosts } from "./hosts.ts";
 import { inputCheck } from "./input-check.ts";
@@ -635,6 +636,9 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     contextFlags.fired("kept_summary");
   const notices = new Notices();
   const look = new SharedLook(git);
+  // Where the conversation has worked before, its change is still there, and it is none of this task.
+  if (isNew && run.parent_run_id === undefined && options.history !== undefined)
+    await noteFound(store, root, await look.read(), options.snapshots !== false);
   const kept = keptBefore(options.history, contract.project.project_id);
   const observe: Observer = (seen) => {
     if (seen.kind === "event") for (const handle of handlesOf(seen.event.payload)) kept.add(handle);

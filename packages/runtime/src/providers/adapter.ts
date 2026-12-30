@@ -45,6 +45,14 @@ import type { UsageDialect } from "./usage.ts";
 import { answerIn, type Body, LEAST_ANSWER_RESPONSES, weightOf, withAnswerOf } from "./weight.ts";
 import { AnthropicWire, fields, OpenAiWire, type WireReader } from "./wire.ts";
 
+/** What speaks with the providers. A run loads it with its first request, and `packages/cli/src/code-keeper.ts` keeps its compiled code before that. */
+export const loadClients = () =>
+  Promise.all([
+    import("@earendil-works/pi-ai/api/anthropic-messages"),
+    import("@earendil-works/pi-ai/api/openai-completions"),
+    import("@earendil-works/pi-ai/api/openai-responses"),
+  ]);
+
 /** One response is far smaller. More than this is a broken or a hostile server. */
 const DEFAULT_MAX_RESPONSE_BYTES = 32 << 20;
 const MAX_MODEL_LIST_BYTES = 4 << 20;
@@ -373,8 +381,10 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
     signal: AbortSignal,
     chargeId?: string,
     reads?: (id: string, contextWindow: number) => void,
+    key?: string,
   ): Promise<readonly string[]> {
-    const response = await send(`${baseUrl}/${parts.modelsPath}`, { signal }, chargeId ?? null);
+    const url = `${baseUrl}/${parts.modelsPath}`;
+    const response = await send(url, { signal }, chargeId ?? null, key);
     if (!response.ok) {
       throw new RuntimeError("ERR_PROVIDER_STATUS", `the model list answered ${response.status}`);
     }

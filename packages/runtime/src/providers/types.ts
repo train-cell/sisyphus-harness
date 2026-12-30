@@ -129,12 +129,13 @@ export interface ProviderAdapter {
   model(id: string): ModelInfo | null;
   /**
    * The model IDs that the endpoint offers now. Through the kernel this needs a reservation too, although it costs nothing. `reads` hears of
-   * each model of which the list says how many tokens it reads at once.
+   * each model of which the list says how many tokens it reads at once. `key`: the name of the key to ask with, where there are several.
    */
   listModels(
     signal: AbortSignal,
     chargeId?: string,
     reads?: (id: string, contextWindow: number) => void,
+    key?: string,
   ): Promise<readonly string[]>;
   stream(request: ModelRequest): ModelAttempt;
 }

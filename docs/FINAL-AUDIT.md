@@ -166,6 +166,16 @@ They stood in the next section at first. Each has a test that was red before.
 | `crates/harness-kernel/src/rules.rs` had five rules that wait for chunks which are built. One of them was not kept: the kernel stored a route whose estimate had its low end above its high one | It refuses a new one and still reads an old one. The list names the file that keeps each rule · `7284da60b` |
 | `python -m pytest` without a file ended with 26 errors before the first test | It collects every test, and `scripts/check.sh` goes on as before · `9d4e3c431` |
 
+## Open cases that were repaired on 2026-12-30
+
+They stood in the next section at first. Each has a test that was red before.
+
+| What was wrong | What is so now |
+| --- | --- |
+| After a task had changed something, the answer to the next plain question in the same chat showed that change again | Each task tells only what it has changed itself, on every surface · `e2a6ecf2f` |
+| `models check` asked a provider with its first key only | It tries each stored key and names it as the list of keys does · `b1b2ff139` |
+| The first program that kept its compiled code in a new home stayed after its answer, on a busy disk for 8 to 15 seconds and more | Another program writes the code, and nobody waits for it · `800886476` |
+
 ## What is still open
 
 The open cases of the [nine chunks](#the-nine-chunks-that-the-first-look-left-out) and of `docs/VERIFICATION.md` belong here too. These are the ones of the two looks, and what the readers of the nine chunks and of the last night have found beside them. Those that were repaired later are [listed apart](#open-cases-that-were-repaired-on-2026-12-30).
@@ -177,9 +187,7 @@ None of the following loses work, and none of them allows something that needs a
 | On a Greek page three things of `doctor` are in English, marked so for a screen reader: the message of a check that broke, what the kernel says of a part in trouble, and why `config/network.json` cannot be read at all | The texts of the kernel are in Ring 0, and the others are messages of errors, which have no kind |
 | `context.model_summary` can be switched on and does nothing. The list of switches says so | No writer of such a summary is built |
 | A task whose only change was refused ends as "succeeded" where the person has said no, or a file was there already. The refusal stands in red above it, and the line says that only the person can judge it | A no is an answer, and no failure: they know of it (D360) |
-| After a task has changed something, the answer to the next plain question in the same chat shows that change again | The answer tells what is in the copy, and the second question works in the same copy |
-| On a computer with a load of 40 on 18 cores the program of the first task in a new home stayed for 20 to 60 seconds after its end, and later ones for less than a second. It keeps its compiled code for the next start | Not measured on a quiet computer |
-| `models check` asks a provider with its first key only, and a key that is stored while a run works counts from the next run on | Small, and the run itself takes the next key |
+| A key of a list that a run has passed over, because it was not stored, counts from the next run on when it is stored after that | The run asks for a missing key once. To ask again it would have to wake a run that waits for a limit, and say at each limit once more which key is not there. A key that is stored before the run needs it goes on in the same run |
 | The money of a plugin is always "unknown", also when the prices of the models are written down | The sum is written and tested, and nothing hands it a price. The nightly review would have to give it the price of the model that worked |
 | A skill that the distillation has found lies in a folder, and the person has to carry it into a project by hand | No command brings `proposal.json` to the gate. It needs one that hands it over with its origin |
 | Nobody can start one of the experiments E1 to E5 with a real model | The program knows played models only (`python/harness_experiments/run.py`). It needs a command with a budget and the yes of the person |

@@ -490,7 +490,8 @@ export const en = {
   changes: {
     title: "Changes",
     none: "No file is different.",
-    since: (commit: string) => `Compared with commit ${commit}`,
+    since: (commit: string) =>
+      `Compared with commit ${commit}, without what earlier tasks of the conversation left there`,
     sinceNothing: "Compared with the beginning of the run",
     files: (n: number) => (n === 1 ? "1 file" : `${n} files`),
     how: { new: "new", changed: "changed", deleted: "deleted" } as Readonly<

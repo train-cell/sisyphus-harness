@@ -51,7 +51,9 @@ export async function runCommand(
 ): Promise<Output> {
   const began = performance.now();
   const file = resolve(checkout, PROGRAM);
-  const program = spawn(process.execPath, [file, ...words], { cwd, env, stdio: "pipe" });
+  // The home of an attempt is gone after it, so nobody keeps the compiled code of the program there, and nothing works on beside the next attempt.
+  const inHome = { ...env, NODE_DISABLE_COMPILE_CACHE: "1" };
+  const program = spawn(process.execPath, [file, ...words], { cwd, env: inHome, stdio: "pipe" });
   let [out, notes] = ["", ""];
   program.stdout.setEncoding("utf8").on("data", (piece: string) => {
     out += piece;
