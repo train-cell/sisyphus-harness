@@ -14,6 +14,7 @@ import {
   type CompactionPorts,
   type CompactionResult,
   compact,
+  type SummaryKind,
 } from "../compaction/compact.ts";
 import { cutAt, sizesOf } from "../compaction/cut.ts";
 import { MOST_FAILURES, openFailures } from "../compaction/facts.ts";
@@ -33,6 +34,8 @@ const NEXT_TRY = 0.05;
 
 export interface BackgroundOptions {
   readonly writer: SummaryWriter;
+  /** Whom the writer asks. */
+  readonly asks?: SummaryKind;
   readonly limitMs?: number;
   readonly patienceMs?: number;
   readonly note?: (text: string) => void;
@@ -214,7 +217,7 @@ export class BackgroundCompaction {
       const input = { ...border.input, keepTokens };
       const done = await compact(input, { ...border.ports, counter, writer });
       if (done.outcome === "rejected") this.#failed(border);
-      return done;
+      return { ...done, summary: this.#options.asks ?? "rules" };
     } catch (error) {
       if (border.ports.signal?.aborted) throw error;
       // The conversation from before is untouched, so the run goes on with it.
@@ -223,10 +226,10 @@ export class BackgroundCompaction {
   }
 
   /** The window is full: the next request waits for a summary by rules, which needs no model. */
-  #now({ input, ports }: TurnBorder): Promise<CompactionResult> {
+  async #now({ input, ports }: TurnBorder): Promise<CompactionResult> {
     this.#drop();
     this.#options.onStart?.();
-    return compact(input, { ...ports, writer: extractSummary });
+    return { ...(await compact(input, { ...ports, writer: extractSummary })), summary: "rules" };
   }
 
   #kept(border: TurnBorder, code: string): CompactionResult {

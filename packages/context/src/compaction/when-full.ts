@@ -7,7 +7,7 @@ import {
   type CompactionResult,
   compact,
 } from "./compact.ts";
-import { type Complete, modelWriter } from "./model-writer.ts";
+import { type Complete, modelOrRules } from "./model-writer.ts";
 import { extractSummary } from "./summary.ts";
 
 export interface WhenFull {
@@ -16,6 +16,8 @@ export interface WhenFull {
   readonly policy: CompactionPolicy;
   /** Asks the model that writes summaries. Without it, or without the flag, the rules write them. */
   readonly model?: Complete;
+  /** Hears why the rules have written a summary for which the model was asked. */
+  readonly onRules?: (code: string) => void;
 }
 
 /**
@@ -27,7 +29,7 @@ export async function compactWhenFull(
   input: CompactionInput,
   ports: Omit<CompactionPorts, "writer">,
 ): Promise<CompactionResult | null> {
-  const { flags, room, policy, model } = when;
+  const { flags, room, policy, model, onRules } = when;
   const isOn = flags.isOn("compaction");
   if (room.left >= 0 && !(isOn && room.shouldCompact(policy))) return null;
   if (isOn) flags.fired("compaction");
@@ -35,5 +37,8 @@ export async function compactWhenFull(
     return { ...(await compact(input, { ...ports, writer: extractSummary })), summary: "rules" };
   }
   flags.fired("model_summary");
-  return { ...(await compact(input, { ...ports, writer: modelWriter(model) })), summary: "model" };
+  return {
+    ...(await compact(input, { ...ports, writer: modelOrRules(model, onRules) })),
+    summary: "model",
+  };
 }

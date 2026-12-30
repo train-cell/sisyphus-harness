@@ -1,6 +1,7 @@
 /**
- * The work of an arm of E4: a question is asked of the memory, and a played model reads what was found. The program does not hand notes to a
- * model by itself yet, so the arm does that one step. Everything before it is the memory program as it is delivered.
+ * The work of an arm of E4: a question is asked of the memory, and a model reads what was found. The program does not hand notes to a model by
+ * itself yet, so the arm does that one step. Everything before it is the memory program as it is delivered. The meaning of the words comes from
+ * the played vectors also when a model of the person reads.
  */
 import { cpSync } from "node:fs";
 import { join } from "node:path";
@@ -29,16 +30,24 @@ export interface Search {
   readonly folder: string;
   readonly home: string;
   readonly env: NodeJS.ProcessEnv;
-  readonly reader: ModelServer;
-  readonly model: string;
+  readonly reader: Reader;
   /** Gets the end of each thing that was started. */
   readonly opened: (() => Promise<unknown>)[];
 }
 
-export interface Read {
+/** What a reader has said. `answer` is null when it gave none, and then `why` says the reason. */
+interface Told {
+  readonly exit: number | null;
+  readonly answer: string | null;
+  readonly why: string;
+}
+
+/** `rule` says how to read, and `text` is the question with the notes. */
+export type Reader = (question: { readonly rule: string; readonly text: string }) => Promise<Told>;
+
+export interface Read extends Told {
   /** From the start of the memory program to the answer of the reader. */
   readonly ms: number;
-  readonly answer: string;
   readonly more: Readonly<Record<string, number | string>>;
 }
 
@@ -72,7 +81,7 @@ function mustKnowAll({ unknown: [text] }: EmbeddingServer): void {
 }
 
 export async function searchAndRead(search: Search, vectors: EmbeddingServer): Promise<Read> {
-  const { mode, query, prompt, home, env, reader, model, opened } = search;
+  const { mode, query, prompt, home, env, reader, opened } = search;
   const before = vectors.embedded;
   const began = performance.now();
   const memory = new MemoryProgram(home, env, namedIn(vectors));
@@ -80,7 +89,8 @@ export async function searchAndRead(search: Search, vectors: EmbeddingServer): P
   const ask = () => memory.ask<Found>("search", { project: PROJECT, query, mode, limit: FIRST });
   const found = await ask();
   const embedded = vectors.embedded - before;
-  const answer = await read(reader, model, prompt, found);
+  const notes = found.hits.map(({ title, passage }) => `## ${title}\n${passage}`).join("\n\n");
+  const told = await reader({ rule: READER, text: `${prompt}\n\n# Notes\n\n${notes}` });
   const ms = Math.round(performance.now() - began);
   const times: number[] = [];
   for (let n = 0; n < WARM; n += 1) {
@@ -91,7 +101,7 @@ export async function searchAndRead(search: Search, vectors: EmbeddingServer): P
   mustKnowAll(vectors);
   const middle = times.toSorted((one, other) => one - other)[Math.floor(WARM / 2)] ?? 0;
   return {
-    ...{ ms, answer },
+    ...{ ms, ...told },
     more: {
       hits: found.hits.map(({ note_id }) => note_id).join(" "),
       ...{ mode: found.mode, embedded },
@@ -105,33 +115,29 @@ const READER =
   "Answer the question from these notes of the project and from nothing else. When they do not answer it, say so.";
 
 /** The first answer of the played model to the question and the notes. */
-async function read(
-  reader: ModelServer,
-  model: string,
-  prompt: string,
-  { hits }: Found,
-): Promise<string> {
-  const notes = hits.map(({ title, passage }) => `## ${title}\n${passage}`).join("\n\n");
-  const said = await fetch(`${reader.url}/v1/chat/completions`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      ...{ model, stream: true, stream_options: { include_usage: true } },
-      messages: [
-        { role: "system", content: READER },
-        { role: "user", content: `${prompt}\n\n# Notes\n\n${notes}` },
-      ],
-    }),
-  });
-  const body = await said.text();
-  if (!said.ok) return "";
-  return body
-    .split("\n")
-    .filter((line) => line.startsWith("data: {"))
-    .map((line) => JSON.parse(line.slice("data: ".length)) as Piece)
-    .map(({ choices }) => choices[0]?.delta?.content ?? "")
-    .join("");
-}
+export const playedReader =
+  (server: ModelServer, model: string): Reader =>
+  async ({ rule, text }) => {
+    const said = await fetch(`${server.url}/v1/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        ...{ model, stream: true, stream_options: { include_usage: true } },
+        messages: [
+          { role: "system", content: rule },
+          { role: "user", content: text },
+        ],
+      }),
+    });
+    const body = await said.text();
+    const answer = body
+      .split("\n")
+      .filter((line) => line.startsWith("data: {"))
+      .map((line) => JSON.parse(line.slice("data: ".length)) as Piece)
+      .map(({ choices }) => choices[0]?.delta?.content ?? "")
+      .join("");
+    return { exit: 0, answer: said.ok ? answer : "", why: "" };
+  };
 
 interface Piece {
   readonly choices: readonly { readonly delta?: { readonly content?: string } }[];

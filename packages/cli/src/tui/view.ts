@@ -407,7 +407,7 @@ export class View {
     if (event_type !== "status") return;
     const { phase, turn, use } = payload as Payload;
     if (phase === "request") this.spent.turns = Number(turn);
-    if (phase === "answer" || phase === "retry") this.#uses(use);
+    if (phase === "answer" || phase === "retry" || phase === "aside") this.#uses(use);
     if (phase === "answer") this.#fills(use);
   }
 
@@ -477,6 +477,12 @@ export class View {
       case "request":
         this.spent.turns = Number(payload.turn);
         this.#activity = WAITS_FOR_MODEL;
+        break;
+      case "aside_asked":
+        this.#activity = "asks the model for a summary of the conversation";
+        break;
+      case "aside":
+        this.#uses(payload.use);
         break;
       case "answer":
         this.#answered(payload);

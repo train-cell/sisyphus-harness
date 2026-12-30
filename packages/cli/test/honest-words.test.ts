@@ -55,8 +55,8 @@ describe("what a person reads", () => {
     expect(says("el").weakness).toMatch(/άδεια MIT/u);
   });
 
-  it("says of a switch without effect that it has none yet", () => {
-    const flag = KNOWN_FLAGS.find(({ flag_id }) => flag_id === "context.model_summary");
-    expect(flag?.what).toContain("no effect yet");
+  it("says of no switch any more that it has no effect, because each of them has one", () => {
+    const empty = KNOWN_FLAGS.filter(({ what }) => /no effect|is meant to/.test(what));
+    expect(empty.map(({ flag_id }) => flag_id)).toEqual([]);
   });
 });

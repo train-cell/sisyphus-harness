@@ -20,6 +20,7 @@ type Item = { readonly kind: string } & Readonly<Record<string, unknown>>;
 interface Read {
   readonly items: readonly Item[];
   readonly doing: { readonly what: string };
+  readonly spent: { readonly tokens: number };
 }
 
 async function pageOf(events: readonly object[]): Promise<Read> {
@@ -124,6 +125,16 @@ describe("what went along with the words of the person", () => {
     const { events } = await shop.at.system.call("run.events", asked);
     expect(JSON.stringify(events)).not.toContain('"attached"');
   });
+});
+
+it("counts what a question of the program beside the conversation has used", async () => {
+  const usage = { input_uncached_tokens: 90, input_cached_tokens: 0, output_tokens: 10 };
+  const use = { tokens: 100, cost: 0, usage: { ...usage, cost_usd: null } };
+  const { items, spent } = await pageOf([
+    status({ phase: "aside_asked", turn: 3, most: use }),
+    status({ phase: "aside", of: 1, turn: 3, use }, 2),
+  ]);
+  expect([items, spent.tokens]).toEqual([[], 100]);
 });
 
 describe("a request that goes out once more", () => {

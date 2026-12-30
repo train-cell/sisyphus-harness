@@ -8,6 +8,7 @@ import type { JsonRecord, OpenedRun, RunEvent, RunStore } from "../kernel/run-st
 import type { ModelInfo } from "../providers/types.ts";
 import { estimateTokens } from "../providers/weight.ts";
 import { ANSWER_FORM } from "./answer-form.ts";
+import { ASIDE, ASIDE_ASKED } from "./aside.ts";
 import { type Journal, STOPPED_BY_RULE, textOf } from "./journal.ts";
 import { type NearLimit, nearOf } from "./near-limits.ts";
 import type { TaskContract, ToolSpec } from "./ports.ts";
@@ -84,6 +85,8 @@ export async function readRecorded(
   let formAsks = 0;
   const heard: string[] = [];
   const nearLimits: NearLimit[] = [];
+  /** Questions beside the conversation that were on their way, by the number of their event. */
+  const asides = new Map<number, AttemptUse>();
   let answer: AssistantMessage | null = null;
   let answered = new Map<number, ToolResultMessage>();
   let started = new Set<number>();
@@ -153,6 +156,11 @@ export async function readRecorded(
       });
       answer = await kept<AssistantMessage>(store, event);
       messages.push(answer);
+    } else if (payload.phase === ASIDE_ASKED) {
+      asides.set(event.run_seq, payload.most as AttemptUse);
+    } else if (payload.phase === ASIDE) {
+      asides.delete(Number(payload.of));
+      uses.push(payload.use as AttemptUse);
     } else if (payload.phase === "repair") {
       repairs += 1;
     } else if (payload.phase === ANSWER_FORM) {
@@ -171,6 +179,8 @@ export async function readRecorded(
     }))
     .filter(({ index }) => !answered.has(index));
   closeAnswer();
+  // Nobody knows what became of them, and the budget holds them already.
+  uses.push(...asides.values());
   const lastRefused = (answers.at(-1)?.refused ?? null) !== null;
   return {
     messages,

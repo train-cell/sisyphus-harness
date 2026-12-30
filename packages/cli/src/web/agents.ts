@@ -88,10 +88,11 @@ export class AgentsOfRuns {
   }
 }
 
-/** What a request has cost stands beside its answer, and beside the news that it goes out once more. */
+/** What a request has cost stands beside its answer, beside the news that it goes out once more, and beside the end of a question of the program itself. */
 function counts(now: Read, { event_type, payload }: RunEvent): void {
   const { phase, use } = payload as { phase?: unknown; use?: { cost?: unknown; usage?: unknown } };
-  if (event_type !== "status" || (phase !== "answer" && phase !== "retry") || !use) return;
+  const isOne = phase === "answer" || phase === "retry" || phase === "aside";
+  if (event_type !== "status" || !isOne || !use) return;
   const { cost_usd, cost_source } = (use.usage ?? {}) as {
     cost_usd?: unknown;
     cost_source?: unknown;

@@ -26,6 +26,10 @@ outside of the summary, and the first message says that they hold. After a crash
 is used, and no second one is written. Every compaction needs its own `turnIndex`, also after a rejection that was recorded
 (`ERR_PINNED_LOST`).
 
+`modelOrRules(complete)` is the writer behind `context.model_summary`. What the person said stands in front of the words of the
+model, letter by letter and through one compaction after the other, as far as half of the summary has room for it. When the model
+gives nothing that can be used, the rules write the summary, so a compaction never fails because of a model.
+
 ## Flags
 
 All are off until a benefit is proven: `context.compaction`, `context.model_summary`, `context.evidence_lines`,

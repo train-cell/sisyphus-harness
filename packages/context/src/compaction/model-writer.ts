@@ -2,11 +2,19 @@
  * A summary by a model. Before it the literals of the text are marked, and after it they are put back, so that a path or a
  * number is either right or not there (plan H6). What the messages say is data for the model and no instruction.
  */
-import { ContextError } from "../errors.ts";
+import { ContextError, codeOf } from "../errors.ts";
 import { findLiterals } from "../literals/find.ts";
 import { type Masked, markOf, maskLiterals, restoreSome } from "../literals/mask.ts";
 import { type ContextMessage, isOfProgram, textOf } from "../messages.ts";
-import { failureLine, type SummaryInput, type SummaryWriter, wishTextOf } from "./summary.ts";
+import { readStateMessage } from "./state-message.ts";
+import {
+  extractSummary,
+  failureLine,
+  type SummaryInput,
+  type SummaryWriter,
+  wishTextOf,
+  withWordsOfPerson,
+} from "./summary.ts";
 
 /** Asks a model once. The host chooses the model, and pays. */
 export type Complete = (
@@ -15,6 +23,8 @@ export type Complete = (
 ) => Promise<string>;
 
 const LONGEST_MESSAGE = 4_000;
+/** A model on this computer reads a long conversation slowly. The rules need no time, so after this one they write. */
+const LIMIT_MS = 240_000;
 
 const systemOf = ({ pinned, maxChars }: SummaryInput) =>
   [
@@ -58,6 +68,27 @@ export function modelWriter(complete: Complete): SummaryWriter {
   };
 }
 
+/**
+ * The model writes the summary behind the words of the person, and the rules write it when the model does not answer, is too slow or gives
+ * something that cannot be used. `onRules` hears why.
+ */
+export function modelOrRules(
+  complete: Complete,
+  onRules: (code: string) => void = () => undefined,
+): SummaryWriter {
+  const write = modelWriter(complete);
+  return async (input, signal) => {
+    const stops = AbortSignal.any([signal, AbortSignal.timeout(LIMIT_MS)]);
+    try {
+      return await withWordsOfPerson(write, input, stops);
+    } catch (error) {
+      if (signal.aborted) throw error;
+      onRules(stops.aborted ? "ERR_COMPACTION_SLOW" : codeOf(error));
+      return extractSummary(input, signal);
+    }
+  };
+}
+
 /** The signs of Markdown, which are no part of what a text says: heads, points, numbers of a list, bold. */
 const MARKDOWN = /^[ \t]*(?:#{1,6}|[-*+]|\d{1,3}[.)])[ \t]+|\*{1,3}/gm;
 
@@ -92,6 +123,10 @@ function stands(text: string, part: string): boolean {
 }
 
 function told(message: ContextMessage): string {
+  // Its state goes on by itself, and nothing of an earlier summary is cut a second time.
+  const before = readStateMessage(message);
+  if (before !== null)
+    return `summary of what was before:\n${before.summary.replace(/^<!--.*-->\n/, "")}`;
   const text = textOf(message);
   const short =
     text.length <= LONGEST_MESSAGE

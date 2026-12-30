@@ -37,6 +37,8 @@ export interface Account {
   readonly task: string;
   /** Null when the program ended without a receipt. */
   readonly state: string | null;
+  /** Why it did not succeed, in the word of the receipt. */
+  readonly reason: string | null;
   readonly exit: number | null;
   readonly program_ms: number;
   /** The time of the experiment around the program: homes, servers, settings, and the end of all of them. */
@@ -110,6 +112,7 @@ export async function accountOf(
   return {
     ...{ format: ACCOUNT, experiment, arm, task },
     state: receipt?.terminal_state ?? null,
+    reason: receipt?.state_reason ?? null,
     exit: said.exit,
     program_ms: said.ms,
     begin_ms: beginMs,

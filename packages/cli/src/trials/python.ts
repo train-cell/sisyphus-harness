@@ -22,6 +22,8 @@ export interface Asked {
   readonly isTied?: boolean;
   /** What the program finds in its environment. Without it, everything that this program has. */
   readonly env?: NodeJS.ProcessEnv;
+  /** The program asks the person something. It reads the terminal of this one, where somebody has to sit. */
+  readonly isAsking?: boolean;
   /** So long it may take to end after it was told to. Then it is killed. */
   readonly graceMs?: number;
   /** Each line that the program says about its work, while it works. */
@@ -50,6 +52,7 @@ export async function askPython({
   args,
   io,
   isTied = false,
+  isAsking = false,
   env = process.env,
   graceMs = GRACE_MS,
   onLine,
@@ -58,9 +61,12 @@ export async function askPython({
     throw new NotAvailable("Python is not set up for trials. In a checkout: scripts/setup.sh");
   }
   const words = isTied ? [...args, "--stop-when-stdin-closes"] : args;
-  const program = spawn(PYTHON, words, { cwd: ROOT, stdio: "pipe", env: withNode(env) });
+  const around = { cwd: ROOT, env: withNode(env) };
+  const program = isAsking
+    ? spawn(PYTHON, words, { ...around, stdio: ["inherit", "pipe", "pipe"] })
+    : spawn(PYTHON, words, { ...around, stdio: ["pipe", "pipe", "pipe"] });
   // Nothing is written into it. The system closes it when this program ends, however that is.
-  if (!isTied) program.stdin.end();
+  if (!isTied) program.stdin?.end();
   const { promise, resolve: done, reject } = Promise.withResolvers<number | null>();
   program.once("error", reject);
   program.once("close", done);

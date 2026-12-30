@@ -133,6 +133,7 @@ export {
 export type {
   AcceptanceCheck,
   AnswerWatcher,
+  AskAside,
   Beside,
   CheckAnswer,
   CheckResult,

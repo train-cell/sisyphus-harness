@@ -15,6 +15,7 @@ import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/e
 import { type CheckedAnswer, type CheckedCall, checkAnswer } from "../checks/answer.ts";
 import type { ToolShape } from "../checks/arguments.ts";
 import type { Clock } from "../clock.ts";
+import type { AttemptEnd } from "../kernel/run-store.ts";
 import { boundTo, signedIn, without } from "../providers/bound.ts";
 import type { ModelAttempt, ModelRequest, ProviderAdapter } from "../providers/types.ts";
 import type { Takeover } from "../retry/keys.ts";
@@ -24,6 +25,7 @@ import {
   hasNoKey,
   isOfKey,
   limitEnds,
+  mayHaveWorked,
   type RetryRule,
   type SharedRetries,
   THINKING_NOT_TAKEN,
@@ -32,6 +34,7 @@ import {
 } from "../retry/policy.ts";
 import type { Fewer } from "./pictures.ts";
 import type { StreamPiece } from "./ports.ts";
+import type { AttemptUse } from "./spend.ts";
 
 /** A model on this computer may first have to be loaded, so the first sign of an answer may take long. */
 export interface Patience {
@@ -70,6 +73,17 @@ export interface Attempted {
   /** Bytes of the text and arguments that came, for the estimate of an unknown use. */
   readonly outputBytes: number;
   readonly timing?: AttemptTiming;
+}
+
+/** What the record of the budget hears about an attempt. What the provider has said is kept apart from what we estimate. */
+export function endOf({ attempt }: Attempted, use: AttemptUse, costUsd: number | null): AttemptEnd {
+  if (!mayHaveWorked(attempt)) return { outcome: "not_made" };
+  const { usage: counts, ended } = attempt.wire();
+  const atMost = { tokens: use.tokens, costUsd: use.cost };
+  if (counts === null) return { outcome: "unknown", atMost };
+  const { inputTotal, output } = counts;
+  const tokens = inputTotal === null || output === null ? null : inputTotal + output;
+  return { outcome: "used", tokens, costUsd, atMost, inputTokens: ended ? inputTotal : null };
 }
 
 /** A limit of the provider with a known end, for whoever says whether the run may wait for it. */

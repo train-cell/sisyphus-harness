@@ -63,14 +63,15 @@ def _broken(number: int, why: str) -> ExperimentError:
     return ExperimentError("ERR_EXPERIMENT_ACCOUNT", f"the account of attempt {number} {why}")
 
 
-def tokens_of(account: Mapping[str, Any]) -> tuple[int, int, int]:
-    """Fresh, cached and written tokens of all models together."""
-    models = account["models"].values()
-    fresh, cached, output = (
-        sum(int(model[key]) for model in models)
-        for key in ("fresh_tokens", "cached_tokens", "output_tokens")
-    )
-    return fresh, cached, output
+def tokens_of(account: Mapping[str, Any]) -> tuple[int | None, int | None, int | None]:
+    """Fresh, cached and written tokens of all models together. None when a model of the person has
+    not said it of one of its answers. A played one says it always."""
+
+    def total(key: str) -> int | None:
+        counts = [model[key] for model in account["models"].values()]
+        return None if None in counts else sum(map(int, counts))
+
+    return total("fresh_tokens"), total("cached_tokens"), total("output_tokens")
 
 
 def calls_of(account: Mapping[str, Any]) -> int:

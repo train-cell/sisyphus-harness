@@ -19,7 +19,7 @@ export const CONTEXT_FLAGS = {
   },
   model_summary: {
     flag_id: "context.model_summary",
-    what: "Is meant to let a model write the summary of a compaction. It has no effect yet: the program has no such writer, so the rules write it",
+    what: "Lets the model that works write the summary of a compaction. What you said stays as you said it. It is one more request, paid from the budget of the run",
   },
   kept_summary: {
     flag_id: "context.kept_summary",

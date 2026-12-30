@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from harness_experiments.measures import percentile, together
-from harness_experiments.result import MAIN, STATUS, AttemptNumbers, Result
+from harness_experiments.result import MAIN, AttemptNumbers, Result
 
 SOLVED, TIMED_OUT = "solved", "timeout"
 
@@ -107,7 +107,11 @@ def plain(result: Result) -> dict[str, Any]:
         "id": result.id,
         "title": settings["title"],
         "question": settings["question"],
-        "status": STATUS,
+        "status": result.status,
+        # The names of the models of the person, and none when they are played.
+        "asked": [model["name"] for model in result.protocol["live"]["models"]]
+        if result.is_live
+        else [],
         "is_quick": result.protocol["is_quick"],
         "registered_utc": result.registered_utc,
         "registration_sha256": result.registration_sha256,

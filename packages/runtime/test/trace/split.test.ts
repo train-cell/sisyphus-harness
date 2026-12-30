@@ -59,6 +59,27 @@ describe("the requests of a task", () => {
     expect(split.shares.retries).toMatchObject({ requests: 3, tokens: 515 });
   });
 
+  it("are work too when the program asks beside the conversation, with the time of their own span", () => {
+    const answer = (turn: number) => event("answer", { turn, use: usage(100, 0, 10) });
+    const aside = event("aside", { turn: 2, use: usage(1_000, 0, 7) });
+    const failed = event("retry", { turn: 2, use: usage(1, 0, 0) });
+    const spans = [span(1, 0, 10), span(2, 100, 5_000), span(2, 200, 3), span(2, 300, 30)];
+    // Its answer can come before the one of its turn, and also after it.
+    for (const events of [
+      [answer(1), aside, failed, answer(2)],
+      [answer(1), failed, answer(2), aside],
+    ]) {
+      const { work, retries } = splitOf([run("work", events, spans)]).shares;
+      expect(work).toEqual({ requests: 3, tokens: 1_227, unmeasured: 0, ms: 5_040 });
+      expect(retries).toEqual({ requests: 1, tokens: 1, unmeasured: 0, ms: 3 });
+    }
+    const refused = event("aside", { turn: 2, use: { tokens: 0, ...usage(0, 0, 0) } });
+    const { requests, ms } = splitOf([
+      run("work", [answer(1), refused, answer(2)], [span(1, 0, 10), span(2, 200, 30)]),
+    ]).shares.work;
+    expect([requests, ms]).toEqual([2, 40]);
+  });
+
   it("belong to what their run was for, and a trial of a lesson stays learning whatever becomes of it", () => {
     const one = (tokens: number) => event("answer", { turn: 1, use: usage(tokens, 0, 0) });
     const failed = event("retry", { turn: 1, use: usage(7, 0, 0) });

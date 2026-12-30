@@ -322,6 +322,9 @@ class Draft {
         this.#to.spent = { ...this.#to.spent, turns: Number(payload.turn) || 0 };
         this.#to.doing = { what: "thinks" };
         break;
+      case "aside":
+        this.#uses(payload.use);
+        break;
       case "answer":
         this.#answered(id, payload);
         break;

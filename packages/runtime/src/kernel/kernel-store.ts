@@ -321,7 +321,7 @@ export class KernelRunStore implements RunStore {
           run_id: this.runId,
           lease_epoch: this.#run.lease_epoch,
           attempt: wish.attempt,
-          turn: wish.turn,
+          ...(wish.turn === undefined ? {} : { turn: wish.turn }),
           provider_id: wish.providerId,
           model_id: wish.modelId,
           tokens_high: wish.tokensHigh,

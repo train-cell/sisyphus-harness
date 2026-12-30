@@ -199,7 +199,7 @@ Documents, Downloads, Library, Applications, Movies, Music, Pictures, Public and
 | `overlay back` | the state before the last update |
 | `overlay export --to FOLDER` | a folder with your changes for the public project, when nothing private is in them |
 | `eval compare A B` | two arms of finished trials side by side, task by task |
-| `eval experiment NAME` | one of the experiments e1 to e5, or all of them, with played models |
+| `eval experiment NAME` | one of the experiments e1 to e5, with played models or with one of yours, or all of them |
 | `eval pilot NAME` | how the harness improves itself, and what it refuses, with played models |
 | `bench hardware` | measures this computer, and how much may work on it at once. No network, less than a minute |
 | `bench model PROVIDER/MODEL` | measures what a model can do here, and which changes of the harness it may propose |
@@ -1971,7 +1971,7 @@ off  orchestration.external …
 | `context.evidence_lines` | shows the lines of a long output that matter, instead of its beginning and its end |
 | `context.follow_up_rules` | asks, or changes the project, when a message says so |
 | `context.kept_summary` | lets the next task go on with the conversation as it was shortened, instead of beginning with every message again. It has fewer tokens then, and the cache of the provider still has them; what the summary has lost stays lost for the model until a fork or another model begins with every message ([measured](../IMPROVEMENTS.md)) |
-| `context.model_summary` | is meant to let a model write the summary of a compaction. The program has no such writer yet, so the rules write it also when this is on |
+| `context.model_summary` | lets the model of the run write the summary when a conversation is shortened early, so it needs `context.compaction` or `context.background_compaction`. It is one more request, which counts for the budget of the run and for `costs`. What you said stands in front of it letter by letter, up to about 9,500 letters: older words are counted and no longer there. Paths, numbers and quotes that are in no message are not taken. When the model gives nothing that can be used, or no budget is left for it, the rules write the summary as they do without this switch, and the run says why. They also write it when the window is full before a summary is ready, and after `/compact`. Nobody has measured yet whether it helps |
 | `context.output_filters` | shortens test logs, builds, stack traces, diffs, JSON and logs by what they are. The whole output stays behind a handle |
 | `context.read_cache` | gives what `read` has shown of a file again while nothing has changed. A file that git ignores counts too: its size and times are looked at for each read, so a changed file is read again. A folder, a file that is not there, and a file outside the project are read again each time, and so is everything that is no file: a job, a page, a question to you |
 | `context.triggered_rules` | stops an answer in which the words of a rule appear, adds the rule once and asks again |
@@ -2374,6 +2374,20 @@ sisyphus eval experiment all --out runs/experiments --json
 of its own and leaves your settings, your runs and your memory alone. Ctrl-C stops it, and the same command with the same `--out` goes
 on. The models in it are played: nothing is asked, paid or sent, and the numbers say nothing about a real model. What came out last is
 in `docs/EXPERIMENTS.md`, and `evals/experiments/README.md` says how it works.
+
+One of them at a time can work with a model that you have set up:
+
+<!-- check: help it asks a model, and that can cost money -->
+```bash
+sisyphus eval experiment e1 --quick --model work/big-model --max-cost 2
+sisyphus eval experiment e1 --model local-11434/qwen3:8b --max-tokens 3000000 --max-minutes 240
+```
+
+A budget is needed: `--max-cost` in dollars for a model that costs money, and `--max-tokens` with `--max-minutes` for one on this computer.
+You see first how many calls, tokens and dollars it can be at most, and it begins only after your yes at the terminal. It stops before an
+attempt that could need more than what is left, with exit code 5, and the same command with a higher budget goes on. `e3` compares a large and a small
+model, so it takes `--small` too. What your `config/limits.json` allows in a day holds in each attempt by itself, because each has a home of its
+own; the budget is what holds for all of them ([source](../../python/harness_experiments/live.py)). Nobody has made such a run yet.
 
 How the harness changes itself can be played as well, from the first failure of a person to the end:
 

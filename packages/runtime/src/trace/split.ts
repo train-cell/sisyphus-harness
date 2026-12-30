@@ -3,6 +3,7 @@
  * checks and learning. Everything comes from the record of the runs: the events say which request it was and what the server reported for it,
  * and the spans say how long it took. What neither of them says is counted as not measured, and it is never a zero.
  */
+import { ASIDE } from "../loop/aside.ts";
 import type { SpanRow } from "./metrics.ts";
 
 /** In the order in which a receipt shows them. Every request belongs to exactly one. */
@@ -72,6 +73,7 @@ const plus = (a: number | null | undefined, b: number | null | undefined): numbe
 const isIdle = ({ use }: Payload): boolean => use?.tokens === 0;
 /** A request that the kernel has kept here, for example because it does not have the key, was none. */
 const isRequest = (payload: Payload): boolean =>
+  (payload.phase === ASIDE && !isIdle(payload)) ||
   (payload.phase === "retry" && payload.reason !== "provider_not_allowed") ||
   (payload.phase === "answer" && !isIdle(payload));
 
@@ -106,7 +108,7 @@ export function splitOf(runs: readonly SplitRun[]): Split {
       const isWasted = phase === "retry" || refused !== undefined || (isAgain && whole === "work");
       const share = shares[isWasted && whole !== "learning" ? "retries" : whole];
       const isNoWork = isIdle(payload);
-      const span = isNoWork ? undefined : spanOf(turn);
+      const span = isNoWork ? undefined : spanOf(turn, phase === ASIDE);
       const { input_uncached_tokens: fresh, input_cached_tokens, output_tokens } = use?.usage ?? {};
       const cached = numberOf(input_cached_tokens);
       const read = plus(fresh, cached) ?? numberOf(span?.attributes.prompt_tokens);
@@ -119,7 +121,7 @@ export function splitOf(runs: readonly SplitRun[]): Split {
       else repeated.tokens = (repeated.tokens ?? 0) + cached;
       if (!isNoWork)
         share.ms = span === undefined ? null : plus(share.ms, (span.end_ns - span.start_ns) / 1e6);
-      first_word_ms ??= numberOf(span?.attributes.ttft_ms);
+      if (phase !== ASIDE) first_word_ms ??= numberOf(span?.attributes.ttft_ms);
     }
   }
 
@@ -131,26 +133,31 @@ export function splitOf(runs: readonly SplitRun[]): Split {
 
 /**
  * The span of the next request of a turn, in the order in which they were sent. Both the events and the spans have one for each request that a
- * model may have worked on. When they have not the same number of them, because a worker was lost, nobody can say which belongs to which.
+ * model may have worked on. When they have not the same number of them, because a worker was lost, nobody can say which belongs to which. A question
+ * beside the conversation is asked before the first request of its turn, and its answer can come after all of them.
  */
 function pairsOf(
   events: SplitRun["events"],
   spans: SplitRun["spans"],
-): (turn: unknown) => SplitSpan | undefined {
+): (turn: unknown, isAside: boolean) => SplitSpan | undefined {
   const sent = new Map<unknown, number>();
+  const asides = new Set<unknown>();
   for (const { payload } of events) {
     const told = payload as Payload;
-    if (isRequest(told) && !isIdle(told)) sent.set(told.turn, (sent.get(told.turn) ?? 0) + 1);
+    if (!isRequest(told) || isIdle(told)) continue;
+    sent.set(told.turn, (sent.get(told.turn) ?? 0) + 1);
+    if (told.phase === ASIDE) asides.add(told.turn);
   }
   const kept = Map.groupBy(
     spans.filter(({ name }) => name === "harness.llm.call").sort((a, b) => a.start_ns - b.start_ns),
     ({ attributes }) => attributes.turn_index,
   );
-  return (turn) => {
+  return (turn, isAside) => {
     const left = kept.get(turn);
     const count = sent.get(turn);
     if (left === undefined || count === undefined || left.length !== count) return undefined;
     sent.set(turn, count - 1);
-    return left.shift();
+    if (isAside) asides.delete(turn);
+    return left.splice(asides.has(turn) ? 1 : 0, 1)[0];
   };
 }

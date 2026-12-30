@@ -60,6 +60,7 @@ export interface CompactionInput {
   readonly usage: ContextUsage;
 }
 
+/** Who was asked for the summary. The rules write it also when the model that was asked has given none that can be used. */
 export type SummaryKind = "model" | "rules";
 
 export type CompactionResult =
@@ -70,7 +71,7 @@ export type CompactionResult =
       readonly diff: CompactionDiff;
       readonly beforeTokens: number;
       readonly afterTokens: number;
-      /** Who wrote the summary, when the one who started the compaction knows. */
+      /** Absent when the one who started the compaction does not say it. */
       readonly summary?: SummaryKind;
     }
   | {

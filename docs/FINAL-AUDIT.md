@@ -144,7 +144,7 @@ played models. They took 24 and 16 rules away in a copy; a test noticed 21 and 1
 | M0.5 the evaluation | A Greek task judged four times (untouched, right, wrong, with a changed test), its self-test, sealed and private tasks from a new seed, a changed frozen file | Three files of `evals/contracts` were asked of nothing in the product · `8bc49817e` | No known public benchmark is among the tasks (D372) |
 | M2.4 permissions and the automatic review | The review with yes, no, "ask" and two answers at once; `--until` with a bent test, with red tests and without git | A no of the review ended as "succeeded" with nothing done · D360 · `38342cdc8`. "Another model answers", also where it is the same one · `1274b02fa`. The second lock for words that may not leave this computer had no test · `9040dd009` | Nothing |
 | M2.6 programs of others | The list, `external on` with and without a terminal, a part for a stand-in, an answer that nobody can read | No test noticed when the question before a start was no longer one for a person alone. Nothing could come of it, because the run of such a program has no reviewer · `a3047afb4` | Nothing |
-| M2.8 the experiments | E1 and E4 in the short form, the same folder again, changed settings, a changed number | The page of the experiments spoke of a run with a real model as if there were a command for it · `1274b02fa` | There is no such command |
+| M2.8 the experiments | E1 and E4 in the short form, the same folder again, changed settings, a changed number | The page of the experiments spoke of a run with a real model as if there were a command for it · `1274b02fa` | Since then there is one, with a budget and a yes at the terminal: D385 · `a07fabe96`. Nobody has started it with a real model |
 | M3.6 distillation | A Greek run up to the skill, a wrong digest, an unknown run, three distillations with this harness as the student | This harness as the student passed over the skill without a word, and 36 attempts proved nothing. The guide promised a gate that no command leads to · `e07ef893c`. A check had no test · `843c88842`. A student that could never start was tried 36 times, and any name went into the proposal as the teacher · `88b51ee13` | The proposal goes nowhere by itself |
 | M5.3 changes of the code | A change while another was left, a patch with a file that is not its own, a yes too early, a good repair up to its trial | The guide of a change left out the own branch of the person, which is the way of the plan · `882b8eef8`. One state had two names · `45839b3bd` | Nothing |
 | M5.4 what a plugin is worth | 100 days on the clock of the kernel, the list, a review, a plugin put away and brought back letter for letter | The head of its trace was old · `1274b02fa` | The money of a plugin is always unknown, also when prices are written down |
@@ -165,13 +165,6 @@ They stood in the next section at first. Each has a test that was red before.
 | `models tokens` and `doctor` advised the learned count too rarely after the window of a model was changed | The window of the request nearest in time counts · `c289a7a33` |
 | `crates/harness-kernel/src/rules.rs` had five rules that wait for chunks which are built. One of them was not kept: the kernel stored a route whose estimate had its low end above its high one | It refuses a new one and still reads an old one. The list names the file that keeps each rule · `7284da60b` |
 | `python -m pytest` without a file ended with 26 errors before the first test | It collects every test, and `scripts/check.sh` goes on as before · `9d4e3c431` |
-
-## Open cases that were repaired on 2026-12-30
-
-They stood in the next section at first. Each has a test that was red before.
-
-| What was wrong | What is so now |
-| --- | --- |
 | After a task had changed something, the answer to the next plain question in the same chat showed that change again | Each task tells only what it has changed itself, on every surface · `e2a6ecf2f` |
 | `models check` asked a provider with its first key only | It tries each stored key and names it as the list of keys does · `b1b2ff139` |
 | The first program that kept its compiled code in a new home stayed after its answer, on a busy disk for 8 to 15 seconds and more | Another program writes the code, and nobody waits for it · `800886476` |
@@ -185,12 +178,10 @@ None of the following loses work, and none of them allows something that needs a
 | What a person notices | Why it stays |
 | --- | --- |
 | On a Greek page three things of `doctor` are in English, marked so for a screen reader: the message of a check that broke, what the kernel says of a part in trouble, and why `config/network.json` cannot be read at all | The texts of the kernel are in Ring 0, and the others are messages of errors, which have no kind |
-| `context.model_summary` can be switched on and does nothing. The list of switches says so | No writer of such a summary is built |
 | A task whose only change was refused ends as "succeeded" where the person has said no, or a file was there already. The refusal stands in red above it, and the line says that only the person can judge it | A no is an answer, and no failure: they know of it (D360) |
 | A key of a list that a run has passed over, because it was not stored, counts from the next run on when it is stored after that | The run asks for a missing key once. To ask again it would have to wake a run that waits for a limit, and say at each limit once more which key is not there. A key that is stored before the run needs it goes on in the same run |
 | The money of a plugin is always "unknown", also when the prices of the models are written down | The sum is written and tested, and nothing hands it a price. The nightly review would have to give it the price of the model that worked |
 | A skill that the distillation has found lies in a folder, and the person has to carry it into a project by hand | No command brings `proposal.json` to the gate. It needs one that hands it over with its origin |
-| Nobody can start one of the experiments E1 to E5 with a real model | The program knows played models only (`python/harness_experiments/run.py`). It needs a command with a budget and the yes of the person |
 | A tool pack that the harness has grown cannot be given to somebody else: `plugin bundle` says that its files cannot be read, and they can | The `organ.json` that the harness writes lists no files, and the look at a version in use wants one (`packages/cli/src/plugins/standing.ts`) |
 | A critic that is a model away from this computer reads the words of the request behind a grown job, also when every run had kept them here. [EVOLVE.md](guides/EVOLVE.md) says it | Which model is the critic is a choice of the person. Nothing asks once more |
 

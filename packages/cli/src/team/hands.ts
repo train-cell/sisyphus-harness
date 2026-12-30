@@ -382,7 +382,8 @@ export class KernelHands implements Hands {
           if (seen.kind !== "event") return;
           const { phase, use } = seen.event.payload;
           if (phase === "answer") listening.answered();
-          if (phase === "answer" || phase === "retry") this.#options.used?.(use as AttemptUse);
+          if (phase === "answer" || phase === "retry" || phase === "aside")
+            this.#options.used?.(use as AttemptUse);
         },
         ...(history === null ? {} : { history }),
         ...(route?.from === undefined ? {} : { from: route.from }),
