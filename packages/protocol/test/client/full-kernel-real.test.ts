@@ -80,25 +80,33 @@ it("many that come at once all get a place, one after the other", async () => {
   await Promise.all(late);
 });
 
-/** Another home, whose socket ends some of the connections before a word is said and leads the others to the real kernel. */
+/**
+ * Another home, whose socket ends some of the connections before a word is said and leads the others to the real kernel. `hasSpoken`: the kernel
+ * has said something to one of them. The words of its refusal can be lost here too, when it has closed before the line of the client is written.
+ * Then the client hears of the end, as it does without this socket between them.
+ */
 async function behindAnEnd(
-  isEnded: (place: number) => boolean,
+  isEnded: (place: number, hasSpoken: boolean) => boolean,
 ): Promise<{ home: string; close: () => void }> {
   const front = await makeHome();
   const [from, to] = [join(home, "run"), join(front, "run")];
   await mkdir(to, { mode: 0o700 });
   await copyFile(join(from, "system.token"), join(to, "system.token"));
   let place = 0;
+  let hasSpoken = false;
   // stands in: a kernel that has refused and closed before this client could write. When exactly that happens is luck with the real one.
   const server = createServer((socket) => {
     socket.on("error", () => undefined);
     place += 1;
-    if (isEnded(place)) {
+    if (isEnded(place, hasSpoken)) {
       socket.destroy();
       return;
     }
     const real = connect(join(from, "kernel.sock"));
-    real.on("error", () => undefined);
+    real.on("error", () => socket.destroy());
+    real.on("data", () => {
+      hasSpoken = true;
+    });
     socket.pipe(real).pipe(socket);
   });
   await new Promise<void>((done) => server.listen(join(to, "kernel.sock"), done));
@@ -120,7 +128,7 @@ it("a refusal whose words are lost is followed by another try, and not by one af
 });
 
 it("a client that knows that the kernel is full waits on, also when the words of later refusals are lost", async () => {
-  const passing = await behindAnEnd((place) => place > 1 && place < 9);
+  const passing = await behindAnEnd((place, hasSpoken) => hasSpoken && place < 9);
   const late = KernelClient.connect({ appHome: passing.home, ...PATIENT });
   await new Promise((done) => setTimeout(done, 300));
   held.shift()?.close();
@@ -128,9 +136,8 @@ it("a client that knows that the kernel is full waits on, also when the words of
   passing.close();
 
   while (held.length < MOST) held.push(await KernelClient.connect({ appHome: home, ...PATIENT }));
-  const lasting = await behindAnEnd((place) => place > 1);
-  // It has to hear the first refusal in this time, and it always waits all of it. In a full check that took longer than 1.5 seconds once.
-  const asked = { appHome: lasting.home, as: "system", deadlineMs: 10_000 } as const;
+  const lasting = await behindAnEnd((_place, hasSpoken) => hasSpoken);
+  const asked = { appHome: lasting.home, as: "system", deadlineMs: 1_500 } as const;
   expect(await refusalOf(KernelClient.connect(asked))).toBe("ERR_TOO_MANY_CLIENTS");
   lasting.close();
 });
