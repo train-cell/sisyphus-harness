@@ -802,6 +802,8 @@ def test_six_python_files_always_run_at_once_and_more_only_while_the_computer_ha
             while time.monotonic() < until and len(begun) < most_begun:
                 time.sleep(0.02)
             assert len(begun) == most_begun
+            # The last place is new, and only after a pause can the load take one away.
+            time.sleep(pause)
             # When others need the computer again, the places go one after the other, until six.
             load[0] = 1_000.0
             ends.release(1)
