@@ -118,7 +118,8 @@ with somebody who does not know the project). `docs/MORNING-REPORT.md` says it i
 
 Known, and good to know before the next work:
 
-- `docs/FINAL-AUDIT.md` lists what the two audits found, what was repaired and what is open.
+- `docs/FINAL-AUDIT.md` lists what the audits found, what was repaired and what is open. Its section about the whole plan has eleven promises that are not
+  kept, or only in part. The heaviest: after ten automatic changes nothing starts the comparison for which the next ones wait. They are the next work.
 - `docs/guides/RING0-REVIEW.md` is for the owner, before Ring 0 is sealed. Read it again when Ring 0 changes little any more. "Local" in the switch for automatic
   promotion still means only "has the token of the owner".
 - No provider on the internet was ever asked. Gemini and OpenRouter are named by the plan and were tried with played answers at most.

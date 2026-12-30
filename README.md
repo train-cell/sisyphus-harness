@@ -295,7 +295,7 @@ types of all three languages. [ARCHITECTURE.md](ARCHITECTURE.md) has the map and
 | M8 · Release 1.0 | installers, guides, final report | 6 of 6 | passed |
 
 This is the state at the commit that stands beside the tests above. All nine build gates have passed. What only a person can show, such as a
-real model, a real phone and a signature, is still open, and a few small points stand in [FINAL-AUDIT](docs/FINAL-AUDIT.md). [HANDOFF](docs/HANDOFF.md) has the list.
+real model, a real phone and a signature, is still open. A few small points, and eleven promises of the plan that are not kept yet or only in part, stand in [FINAL-AUDIT](docs/FINAL-AUDIT.md). [HANDOFF](docs/HANDOFF.md) has the list.
 
 Every finished part has a page in [docs/trace](docs/trace) that links each demand of the plan to its code, its test and its result, and
 `scripts/trace.py` checks these links. Most of the code was written and reviewed by language models (Claude) under the direction of one

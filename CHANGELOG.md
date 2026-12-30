@@ -86,6 +86,13 @@ Finished parts, each with its proof in [docs/EVIDENCE-LEDGER.md](docs/EVIDENCE-L
   computer has "no price" and not $0.
 - **Repaired:** a project of a stranger could, on some Macs, start a program of its own before the first question, by a setting of git. A check that failed could end as "succeeded".
   Both were in the state of 2026-12-27.
+- **Repaired on 2026-12-30, a hole:** a command that needs a question could stand hidden behind a `#`, when a shell was started with a rare option such as
+  `+O interactive_comments`. It was in the state of 2026-12-30 and in all before it. The sandbox kept it off the network and inside of the project.
+- **Seen where it was missing:** what each hook said lately, a button that measures the tokens again, `doctor` and the shipped skills in Greek, the change of the last task
+  alone, each stored key in `models check`, the money of a plugin, and the reason when a plugin kit breaks off.
+- **Learning and measuring:** a skill that a strong model has taught waits in `learn` for your yes, a grown tool pack can be given away, a critic elsewhere reads no job
+  whose words had to stay here, a model may write the summary of a long conversation (off at the beginning), and the experiments can ask a model of yours within a budget.
+- **The first program in a new home** ends at once: another one keeps its compiled code.
 - **Not a part of the command `sisyphus`:** the teaching of a small model. The README keeps the list.
 - **Papers:** a README with the state of every milestone, the picture of the project, the map of the architecture, and a guide for
   the review of the protected core.

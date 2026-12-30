@@ -797,3 +797,44 @@ kernel that is silent for twenty seconds looks to such a test like one that has 
   of the browsers is outside. `top` calls nothing that starts a program or opens a connection. In the steps of this run each start of the Chromium has
   the door of the program, which is behind the wall. What is left: a test could put another program at that place, and the browser tests of
   `apps/web/e2e` start the same file without a door. Only a sentence keeps them out of such a run.
+
+**The small round after the gates (2026-12-30).** Each commit has a yes of two readers who have not written it, but for the ones that say so:
+
+- `cd4dcf8bb` (`crates/harness-trust/src/rules/command/unwrap.rs`, `known.rs`), written and found by the reader of the story G2: YES of this reader and of
+  the orchestrator. **A real hole, and older than this round.** The reader of commands passed over the options of a shell that a command starts, and
+  took everything behind a `#` for a comment. A shell started with `+O interactive_comments -ic`, or a zsh with `-is`, runs it. So a command that always
+  needs a question could stand hidden there, and nobody was asked. Tried with harmless words before the repair: the sandbox refused the network and
+  every place outside of the project, and in the modes that may write a file of the project was written over. Deleting there was not tried, and it is
+  the same right. Now only a short list of options leaves no doubt, for every shell that the reader knows, and all others ask. A random test compares
+  the reader with the real sh, bash, zsh, dash and ksh. It found one more by itself, `sh -kc`, which is closed too. Nearly 28,000 commands were judged
+  before and after: none became allowed, and some rare forms ask now that did not. This reader tried 21 forms of its own.
+- `8e23b6635` (`rules/command/reader.rs`, `words.rs`), written by the reader of the last gates: YES of this reader and of the reader of the story G2. A
+  word like `a==ls` or `a=b:=ls` is not fixed where zsh takes it for an assignment. 20,000 made-up commands were judged before and after: every
+  answer that changed went from "allowed" to "asked". What is left: a rule file of an owner whose own example has such an assignment is refused when
+  it is loaded.
+- `7e49a0a23` with `bce79f9ef` (`crates/harness-store/src`: `names.rs`, `artifacts/tree.rs`): YES of both readers to the two together, and NO of
+  this reader to the first one alone. The store takes two names for one exactly when the disk of a Mac does. On a disk that keeps such a pair apart
+  an old active version with both had no way out; the second commit, written by this reader, opens it, and a new version with such a pair is still
+  refused. `48a1f0534` (tests alone) holds that on a small disk of its own that knows capitals: YES of this reader and of the orchestrator.
+- `c289a7a33` (`crates/harness-tokenizer/src/growth/worth.rs`): YES of both readers. It counts and decides nothing.
+- `7284da60b` (`crates/harness-kernel/src/rules.rs`, `crates/harness-ledger/src/routes.rs`): YES of this reader and of the reader of the story G2. A new
+  route whose estimate has its low end above its high one is refused, and an old one is still read. `6fd56a113` and `331f2463d`, written by this
+  reader, repair one word of the list and the place of a sentence: YES of the reader of the last gates and of the orchestrator.
+- `9d4e3c431` (`conftest.py`): YES of both readers. `python -m pytest` without a file collects every test, and one file is read as before.
+- `897e4b8de` (`crates/harness-kernel/src/kit.rs`, `packages/organ-sdk/src/judge.ts`), written by the reader of the story G2: YES of the reader of the last
+  gates and of this one. A kit that breaks off says why. An error whose detail was no text had been passed over, and a passed report beside it became
+  a passed receipt; any error ends without one now. What is left, both older: a report with a single check that passed is a passed receipt, because the
+  kernel knows no list of checks, and signs that nobody can see reach the person in the words of an error.
+- `8e5f10e98` (tests alone): YES of this reader and of the orchestrator. The test of a caller who goes away waits until the program really runs.
+- `584b0f07d` (tests alone, `packages/protocol/test/client`), written by this reader: YES of the reader of the last gates and of the reader of the story
+  G2, who could not make the old one red with a pause of its own. The socket of the test lost the words of a refusal and gave the client no end. It takes
+  back `d5e9bfc8d` of the orchestrator, which had given the client more time: NO of this reader, because time was not what was missing.
+- `bfe0f7a33` with `00ff7559b`, and `348ac83fb` (`scripts/harness_dev/check.py` and its test), written by the orchestrator: YES of the reader of
+  the last gates and of this one to all three, and NO of the first of them to `bfe0f7a33` alone. A full check behind the wall without a network
+  refuses the browser tests, and no other run does.
+- `972ce1c4d`, `f36456e09`, `0fc22df53` and `d9dbf92a4` (tests alone, below `crates/harness-kernel/tests`), the first three written by this reader and
+  the last one by the orchestrator. The first one let every test wait two minutes for a line once more, with longer jobs and a look whether they
+  still work: YES of the reader of the story G2, and NO of the reader of the last gates, because four tests noticed less. The next two repair those
+  four, and this reader then found eleven others that noticed less. The last one takes the limit back to twenty seconds and keeps what had become
+  stricter: YES of this reader and of the reader of the story G2, both by reading alone. Each test is at least as strict as before the round. One
+  difference is left: the test of a subscriber who is too far behind passes over the word that the kernel is still there.
