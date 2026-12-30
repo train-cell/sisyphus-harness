@@ -188,6 +188,8 @@ def test_the_page_is_built_before_the_tests_that_open_it() -> None:
     assert names.index("build-web") < names.index("test-typescript")
     # The browser tests build it again, into the same folder. Nobody may read it at that time.
     assert {"build-web", "test-typescript"} <= set(by_name["test-browser"].needs)
+    # The refusal behind the wall without a network counts on it (D374).
+    assert by_name["test-browser"].full_only
 
 
 def test_the_step_of_the_page_leaves_the_page_there(tmp_path: Path) -> None:
