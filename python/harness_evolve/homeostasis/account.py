@@ -22,6 +22,7 @@ from harness_protocol.client import KernelError
 from harness_protocol.organ_generated import OrganKind
 
 from harness_evolve.clock import utc_text
+from harness_evolve.homeostasis.money import Money
 
 Json = dict[str, Any]
 
@@ -67,7 +68,7 @@ class Account:
     overlap: tuple[str, ...] = field(default=())
     # The store cannot say what it is, so nothing is said about it. Its owner can still put it away.
     damaged: bool = False
-    # Money of the prompt tokens, only with a price from the owner. It is never added to tokens.
+    # Money of the prompt tokens, by the prices of the owner (`money.py`). Never added to tokens.
     money_usd_30d: float | None = None
 
 
@@ -130,9 +131,7 @@ FIRST_EVENTS: Final = 20
 _DIGEST: Final = re.compile(r"[0-9a-f]{64}")
 
 
-def read(
-    system: Caller, app_home: Path, now: datetime, *, price_per_mtok: float | None = None
-) -> Reading:
+def read(system: Caller, app_home: Path, now: datetime, *, money: Money | None = None) -> Reading:
     """The accounts of all parts that homeostasis looks after, as the kernel has them now."""
     usage = _usage(system, now - WINDOW)
     long_usage = _usage(system, now - SCHEDULED_FOR)
@@ -182,6 +181,14 @@ def read(
             and record["installed_sha256"] == sha256
         )
         use = usage.get(organ_id, {})
+        numbers = _numbers(use, long_usage.get(organ_id, {}), record)
+        measured = numbers["avg_prompt_tokens"]
+        # Before any run has said what it had at hand, nobody knows what a plugin costs.
+        paid = (
+            money.of(organ_id, said.cost if measured is None else measured, numbers["offered"])
+            if money is not None and usage
+            else None
+        )
         found.accounts.append(
             Account(
                 organ_id=organ_id,
@@ -201,8 +208,8 @@ def read(
                 # What only is text got into use without anybody, so its own words give it nothing.
                 holds_secret_use=said.asks_for_a_secret and ring != "ring_2a",
                 purpose=said.purpose,
-                **_numbers(use, long_usage.get(organ_id, {}), record),
-                money_usd_30d=_money(use, said.cost, price_per_mtok),
+                **numbers,
+                money_usd_30d=paid,
                 damaged=manifest is None,
             )
         )
@@ -259,12 +266,6 @@ def _numbers(
         "last_used": _moment(last) if last else None,
         "used_by_job_within_400d": bool(long_use.get("last_used_by_cron_utc")),
     }
-
-
-def _money(use: Mapping[str, Any], cost: int | None, price: float | None) -> float | None:
-    if price is None or cost is None:
-        return None
-    return int(use.get("offered", 0)) * cost * price / 1_000_000
 
 
 def _usage(system: Caller, since: datetime) -> dict[str, Mapping[str, Any]]:

@@ -5,6 +5,7 @@ our code. The kernel's clock is moved through the file that `HARNESS_CLOCK` name
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -167,6 +168,26 @@ def ran(
     }
     answer: str | None = lab.system.call("ledger.record_telemetry", told)
     return answer
+
+
+def priced(home: Path, **prices: float | None) -> None:
+    """The models of the person as `models add` writes them. `large=3` is the model `local/large`
+    that costs three dollars for a million tokens that it reads."""
+    folder = home / "config"
+    folder.mkdir(exist_ok=True)
+    models = []
+    for name, dollars in prices.items():
+        price = None if dollars is None else {
+            "input_per_mtok": dollars,
+            # Nobody may take one of these for the price of reading.
+            "cached_input_per_mtok": 500, "output_per_mtok": 700, "as_of": "2026-12-01",
+        }  # fmt: skip
+        models.append({"id": name, "price": price})
+    place: Json = {"id": "local", "dialect": "openai", "base_url": "http://127.0.0.1:1/v1"}
+    file = folder / "models.json"
+    file.write_text(json.dumps({"providers": [place | {"models": models}]}))
+    # The kernel reads it too, and takes none that somebody else could have written.
+    file.chmod(0o600)
 
 
 @contextmanager

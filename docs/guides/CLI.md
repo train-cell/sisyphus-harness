@@ -2216,6 +2216,10 @@ rule.for-c93b4c53fa4d55f84e24fa13     learned lines · in 5 runs there was no
 
 - **Only real work counts**, yours and that of your jobs. Trials and tests are no use. `plugins review` first looks at the work that has ended
   since the last time. Without `evolve.observe` it does not look, so nothing is known, and what is not known never speaks against a plugin.
+- **What its words have cost** stands at the end of the line (`$0.0162 for its words in 30 days`): its tokens once for each task that had it at hand, at the price
+  that `config/models.json` has for what the model of that task reads. When several models did one task, each is paid at its own price for its own part. When
+  one of these tasks was done by a model without a price, also by one on this computer, nobody knows the sum: the line says nothing of money and `--json` has
+  null, never 0 and never a part of it. Money decides nothing about a plugin.
 - **A new one has 30 days** before anything is said about it, and so has a new version of an old one. After that, when at least five runs had it at hand and none used it, a tool pack
   leaves the prompt (it can still be found), and any other plugin is marked as unused. It comes back at its next use.
 - **After 30 more days without use** it goes into the archive, but only when it is nothing but text and you have switched on `evolve auto on`

@@ -10,7 +10,15 @@ from typing import Any
 
 import pytest
 from harness_evolve.clock import utc_text
-from harness_evolve.homeostasis.account import JUST_BEGUN, Account, Problem, Reading, read
+from harness_evolve.homeostasis.account import (
+    JUST_BEGUN,
+    WINDOW,
+    Account,
+    Problem,
+    Reading,
+    read,
+)
+from harness_evolve.homeostasis.money import Money
 from harness_evolve.homeostasis.rules import decide
 from tests.harness_evolve.homeostasis.kernel_support import (
     SKILL,
@@ -20,6 +28,7 @@ from tests.harness_evolve.homeostasis.kernel_support import (
     a_run_at_work,
     install,
     install_files,
+    priced,
     ran,
 )
 from tests.harness_evolve.observe.evolve_support import OBSERVE, Task, Work, used
@@ -38,12 +47,12 @@ def desk() -> Iterator[tuple[Lab, Clock]]:
         yield lab, clock
 
 
-def _read(lab: Lab, now: datetime | None = None, price: float | None = None) -> Reading:
-    return read(lab.system, lab.home, now or datetime.now(UTC), price_per_mtok=price)
+def _read(lab: Lab, now: datetime | None = None) -> Reading:
+    return read(lab.system, lab.home, now or datetime.now(UTC))
 
 
-def _account(lab: Lab, organ: str = ORGAN, **more: float) -> Account:
-    accounts = _read(lab, **more).accounts  # type: ignore[arg-type]
+def _account(lab: Lab, organ: str = ORGAN) -> Account:
+    accounts = _read(lab).accounts
     return next(account for account in accounts if account.organ_id == organ)
 
 
@@ -126,7 +135,11 @@ def test_prompt_tokens_are_paid_when_it_is_not_used(desk: tuple[Lab, Clock]) -> 
     numbers = decide(account, datetime.now(UTC), automatic=False).numbers
     assert (numbers["prompt_tokens_30d"], numbers["prompt_tokens_per_use"]) == (10 * COST, None)
     assert account.money_usd_30d is None
-    assert _account(lab, price=2.0).money_usd_30d == 10 * COST * 2.0 / 1_000_000
+    priced(lab.home, small=2.0)
+    now = datetime.now(UTC)
+    money = Money(lab.system, lab.home, now - WINDOW)
+    [account] = read(lab.system, lab.home, now, money=money).accounts
+    assert account.money_usd_30d == 10 * COST * 2.0 / 1_000_000
 
 
 def test_only_the_parts_of_runs_that_go_on_are_at_work(desk: tuple[Lab, Clock]) -> None:

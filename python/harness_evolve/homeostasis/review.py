@@ -24,7 +24,8 @@ from harness_protocol.client import KernelClient, KernelError
 from harness_evolve import switches
 from harness_evolve.clock import Clock, utc_text
 from harness_evolve.errors import EvolveFailure
-from harness_evolve.homeostasis.account import AWAY, Account, Problem, Reading, read
+from harness_evolve.homeostasis.account import AWAY, WINDOW, Account, Problem, Reading, read
+from harness_evolve.homeostasis.money import Money
 from harness_evolve.homeostasis.overlap import twins, with_overlap
 from harness_evolve.homeostasis.rules import AHEAD, Decision, Reason, decide
 
@@ -136,7 +137,8 @@ class Homeostasis:
         evolves, automatic = self._may()
         done = Review(switched_on=switched, evolves=evolves, automatic=automatic)
         protected = self._protected()
-        reading = read(self._system, self._app_home, now)
+        money = Money(self._system, self._app_home, now - WINDOW)
+        reading = read(self._system, self._app_home, now, money=money)
         done.problems += reading.problems
         # Without the list or the accounts nothing is written. The person still sees what there is.
         apply = apply and protected is not None and reading.has_records
