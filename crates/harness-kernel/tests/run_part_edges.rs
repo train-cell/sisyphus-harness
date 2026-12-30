@@ -6,17 +6,16 @@
 
 mod common;
 
-use common::evolving::Lab;
 use common::machine::{ok, refused};
 use common::parts::{
-    LONG, METHOD, PART, READS, RUNS, Run, files, in_use, lab, places, staged, trying, until,
+    LONG, METHOD, PART, READS, RUNS, Run, at_work, files, in_use, lab, place_of, places, staged,
+    trying, until,
 };
 use common::work::until_lost;
 use harness_protocol::reader::parse_strict;
 use serde_json::{Value, json};
 use std::fs;
 use std::os::unix::fs::symlink;
-use std::process::Command;
 use std::time::Instant;
 
 fn is_no(said: &Value) -> bool {
@@ -92,23 +91,6 @@ fn an_answer_that_no_client_reads_is_none() {
             assert_eq!(refusal["code"], "ERR_NO_ANSWER");
         }
     }
-}
-
-/// The programs of this kernel that work in the folder of a part.
-fn at_work(place: &str) -> usize {
-    let all = Command::new("/bin/ps").args(["-axo", "command="]).output();
-    let all = String::from_utf8_lossy(&all.unwrap().stdout).into_owned();
-    all.lines().filter(|line| line.contains(place)).count()
-}
-
-/// The folder in which the only part of this home works now.
-fn place_of(lab: &Lab) -> String {
-    let home = lab.home.path().canonicalize().unwrap();
-    let digest = common::evolving::sha256(home.to_str().unwrap().as_bytes());
-    let prefix = format!("hk-{}-", &digest[..6]);
-    let all = fs::read_dir(std::env::temp_dir()).unwrap();
-    let mut names = all.map(|one| one.unwrap().file_name().to_string_lossy().into_owned());
-    names.find(|name| name.starts_with(&prefix)).unwrap()
 }
 
 #[test]
