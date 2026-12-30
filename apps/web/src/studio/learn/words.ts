@@ -5,6 +5,44 @@
 import { wordsOf } from "../../words/index.ts";
 import { whyInGreek } from "./report-why.ts";
 
+/** What a level means, why a model has it, and the exercises. The diagnosis says the same words. */
+export const LEVELS_IN_GREEK: {
+  readonly allows: readonly string[];
+  readonly reasons: Readonly<Record<string, string>>;
+  readonly families: Readonly<Record<string, string>>;
+} = {
+  allows: [
+    "0: δεν αλλάζει τίποτα στο harness",
+    "1: μικρές αλλαγές, για παράδειγμα ένα skill, έναν κανόνα ή μια ρύθμιση",
+    "2: και τον κώδικα του harness, και αυτόν τον ενώνεις εσύ",
+  ],
+  reasons: {
+    measured: "Το λένε οι ασκήσεις του.",
+    lowered: "Το έβαλες πιο χαμηλά από όσο λένε οι ασκήσεις του.",
+    not_measured: "Δεν το μέτρησε κανείς.",
+    another_version: "Μετρήθηκε άλλη έκδοσή του. Αυτό δεν λέει τίποτα για τη σημερινή.",
+    unfinished: "Η μέτρησή του δεν έφτασε στο τέλος.",
+    before_exams: "Μετρήθηκε με έναν παλιότερο τρόπο, που δεν μετρά πια.",
+    other_exercises: "Μετρήθηκε με άλλες ασκήσεις από τις σημερινές.",
+    too_old: "Η μέτρησή του είναι πολύ παλιά.",
+    damaged: "Η μέτρησή του δεν διαβάζεται.",
+    no_rules: "Οι κανόνες για τα επίπεδα δεν διαβάζονται.",
+    braked: "Σταμάτησε, γιατί απέτυχαν οι τελευταίες αλλαγές του.",
+  },
+  families: {
+    tool_calls: "κλήσεις εργαλείων",
+    parallel_tools: "δύο κλήσεις μαζί",
+    structured_output: "απαντήσεις σε ορισμένη μορφή",
+    exact_edit: "ακριβείς διορθώσεις",
+    instructions_en: "οδηγίες στα αγγλικά",
+    instructions_el: "οδηγίες στα ελληνικά",
+    repair: "επιδιόρθωση σε πολλά βήματα",
+    small_change: "μικρές αλλαγές του harness",
+    large_change: "αλλαγές του κώδικά του",
+    no_solution: "να λέει ειλικρινά τι δεν γίνεται",
+  },
+};
+
 export const useLearnWords = wordsOf(
   {
     /** The head that the pages share (`head.tsx`). */
@@ -1186,11 +1224,7 @@ export const useLearnWords = wordsOf(
           "Κάθε μοντέλο μετριέται με ασκήσεις, και το επίπεδό του λέει τι μπορεί να αλλάξει στο harness. Σε κάθε επίπεδο μπορεί να δουλεύει στα έργα σου.",
         none: "Δεν έχει οριστεί ακόμη κάποιο μοντέλο.",
         level: "Επίπεδο",
-        allows: [
-          "0: δεν αλλάζει τίποτα στο harness",
-          "1: μικρές αλλαγές, για παράδειγμα ένα skill, έναν κανόνα ή μια ρύθμιση",
-          "2: και τον κώδικα του harness, και αυτόν τον ενώνεις εσύ",
-        ],
+        allows: LEVELS_IN_GREEK.allows,
         why: "Γιατί",
         heldBy: (names) => `Για το επόμενο επίπεδο πρέπει να περάσει: ${names}.`,
         version: "Ακριβής έκδοση",
@@ -1208,31 +1242,8 @@ export const useLearnWords = wordsOf(
         right: "Σωστές",
         tries: "Προσπάθειες",
         atLeast: "Μπορεί τουλάχιστον",
-        reasons: {
-          measured: "Το λένε οι ασκήσεις του.",
-          lowered: "Το έβαλες πιο χαμηλά από όσο λένε οι ασκήσεις του.",
-          not_measured: "Δεν το μέτρησε κανείς.",
-          another_version: "Μετρήθηκε άλλη έκδοσή του. Αυτό δεν λέει τίποτα για τη σημερινή.",
-          unfinished: "Η μέτρησή του δεν έφτασε στο τέλος.",
-          before_exams: "Μετρήθηκε με έναν παλιότερο τρόπο, που δεν μετρά πια.",
-          other_exercises: "Μετρήθηκε με άλλες ασκήσεις από τις σημερινές.",
-          too_old: "Η μέτρησή του είναι πολύ παλιά.",
-          damaged: "Η μέτρησή του δεν διαβάζεται.",
-          no_rules: "Οι κανόνες για τα επίπεδα δεν διαβάζονται.",
-          braked: "Σταμάτησε, γιατί απέτυχαν οι τελευταίες αλλαγές του.",
-        },
-        families: {
-          tool_calls: "κλήσεις εργαλείων",
-          parallel_tools: "δύο κλήσεις μαζί",
-          structured_output: "απαντήσεις σε ορισμένη μορφή",
-          exact_edit: "ακριβείς διορθώσεις",
-          instructions_en: "οδηγίες στα αγγλικά",
-          instructions_el: "οδηγίες στα ελληνικά",
-          repair: "επιδιόρθωση σε πολλά βήματα",
-          small_change: "μικρές αλλαγές του harness",
-          large_change: "αλλαγές του κώδικά του",
-          no_solution: "να λέει ειλικρινά τι δεν γίνεται",
-        },
+        reasons: LEVELS_IN_GREEK.reasons,
+        families: LEVELS_IN_GREEK.families,
       },
       brake: {
         title: "Φρένο",

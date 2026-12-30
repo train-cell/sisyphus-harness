@@ -1,56 +1,33 @@
 /**
  * One finding of the doctor, as the overview and the diagnosis show it. The doctor speaks English. In another language the page says the
- * same under the key of the sentence, and the sentence itself stands below when it has a value that the words do not have: a version, a
- * path, a name or a command to type.
+ * same under the key of the sentence, with the values that it is about. What stays as it was written is marked with its language: the
+ * message of an error, and a reason that only the program that has found it can say.
  */
-import type { SiteDoctor } from "@harness/bff/wire";
+import type { DoctorWords, SiteDoctor } from "@harness/bff/wire";
 import { State } from "../../ui/parts.tsx";
 import { exposed, exposedName } from "../../ui/text.ts";
 import { useSettingsWords } from "./words.ts";
 
 type Check = SiteDoctor["checks"][number];
+/** What the page shows below the words, whichever sentence it is. */
+interface Shown {
+  readonly commands?: readonly string[];
+  readonly detail?: string;
+}
 
 const SIGN = { ok: "check", limited: "ask", missing: "warn" } as const;
 const TONE = { ok: "good", limited: "warn", missing: "bad" } as const;
 
-/** Sentences without a value: the words of the page say the whole of them. */
-const WHOLE = new Set([
-  "node.too_old.next",
-  "git.missing",
-  "git.missing.next",
-  "git.late",
-  "git.late.next",
-  "kernel.not_built",
-  "kernel.not_start.next",
-  "kernel.late",
-  "kernel.late.next",
-  "sandbox.late",
-  "sandbox.late.next",
-  "sandbox.works",
-  "sandbox.none.next",
-  "programs.ok",
-  "home.not_folder.next",
-  "home.no_place.next",
-  "code.wrong.next",
-  "code.folder.next",
-  "space.low.next",
-  "switches.off_first",
-  "own_parts.none",
-  "own_parts.in_order",
-  "network.environment.next",
-  "network.key",
-  "network.wrong.next",
-  "network.certificates",
-  "models.none",
-  "models.no_server",
-  "ability.no_model",
-  "ability.unmeasured",
-  "keys.none_needed",
-  "keys.none_stored",
-]);
-
 export function FindingLine({ check }: { check: Check }) {
   const { diagnosis } = useSettingsWords();
+  const { sentences } = diagnosis;
+  // A check that broke has a key of its own, whichever check it is. It has a message and no values.
+  const isFailed = check.key.endsWith(".failed");
+  const said = isFailed ? diagnosis.failed : wordsOf(sentences, check.key, check.values);
+  const next = isFailed
+    ? diagnosis.failedNext
+    : wordsOf(sentences, check.next_key ?? "", check.values);
+  const { commands = [], detail } = (check.values ?? {}) as Shown;
   return (
     <li className="space-y-2 rounded-md border border-subtle p-3">
       <p className="font-semibold">{diagnosis.names[check.id] ?? exposedName(check.name)}</p>
@@ -59,37 +36,50 @@ export function FindingLine({ check }: { check: Check }) {
           {diagnosis.states[check.state]}
         </State>
       </p>
-      <Sentence sentence={check.key} english={check.says} />
+      <Sentence said={said} written={check.says} />
+      {(isFailed || (said !== undefined && detail !== undefined)) && (
+        <Written text={detail ?? check.says} />
+      )}
       {check.next !== undefined && (
-        <div className="text-secondary">
+        <div className="space-y-2 text-secondary">
           <p className="font-semibold">{diagnosis.next}</p>
-          <Sentence sentence={check.next_key ?? ""} english={check.next} />
+          <Sentence said={next} written={check.next} />
+          {next !== undefined &&
+            commands.map((command) => (
+              <code key={command} className="block break-words">
+                {exposed(command)}
+              </code>
+            ))}
         </div>
       )}
     </li>
   );
 }
 
-function Sentence({ sentence, english }: { sentence: string; english: string }) {
-  const { diagnosis } = useSettingsWords();
-  const said = diagnosis.sentences[sentence] ?? failedIn(sentence, diagnosis);
-  return (
-    <>
-      {said !== undefined && <p>{said}</p>}
-      {!(said !== undefined && WHOLE.has(sentence)) && (
-        <p lang="en" className="break-words">
-          {exposed(english)}
-        </p>
-      )}
-    </>
+/** The words of the page, or else those of the doctor. */
+function Sentence({ said, written }: { said: string | undefined; written: string }) {
+  return said === undefined ? (
+    <Written text={written} />
+  ) : (
+    <p className="break-words">{exposed(said)}</p>
   );
 }
 
-/** A check that broke has a key of its own, whichever check it is. */
-function failedIn(
-  sentence: string,
-  words: { readonly failed: string; readonly failedNext: string },
+/** What a program wrote, in English. A name in it can have letters of another language, and the sentence is English all the same. */
+function Written({ text }: { text: string }) {
+  return (
+    <p lang="en" className="break-words">
+      {exposed(text)}
+    </p>
+  );
+}
+
+/** Which values a sentence has, its key says: `DoctorWords` has checked that its words take the same ones. */
+function wordsOf(
+  sentences: Readonly<Partial<DoctorWords>>,
+  key: string,
+  values: Check["values"],
 ): string | undefined {
-  if (sentence.endsWith(".failed")) return words.failed;
-  return sentence.endsWith(".failed.next") ? words.failedNext : undefined;
+  const say = (sentences as Readonly<Record<string, string | ((values: unknown) => string)>>)[key];
+  return typeof say === "function" ? say(values) : say;
 }

@@ -1,6 +1,6 @@
 /** Skills (plan H9, §14) through the real server and the real memory program. The page lists the skills of the person, puts one away or
  * keeps it, and brings it back. Nothing runs from the page: a skill is read by the AI only when a run asks for it. */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
@@ -170,5 +170,70 @@ test.describe("skills, a secret in the body of a project skill", () => {
     await signIn(page, `${new URL(web.url).origin}/settings/skills`, await web.anotherCode());
     await expect(page.getByText("Notes for the planted check")).toBeVisible();
     await expect(page.locator("body")).not.toContainText(SKILL_SECRET);
+  });
+});
+
+test.describe("skills, in the language of the page", () => {
+  let stage: Stage;
+  let web: Web;
+  const SHIPPED = readdirSync(new URL("../../../defaults/skills/", import.meta.url));
+  /** One has the name of a skill that came with the program. Both are in the list, each with its own words. */
+  const OWN = {
+    "rain-check": "Looks whether it rains before a walk",
+    "review-diff": "The way of this team to look at a change",
+    βόλτα: "Κοιτά αν βρέχει πριν από μια βόλτα",
+  };
+
+  test.beforeAll(async () => {
+    stage = await Stage.open();
+    await stage.shop.scene([says(text("Γεια."))]);
+    for (const [name, description] of Object.entries(OWN)) {
+      const folder = stage.shop.inProject(`.claude/skills/${name}`);
+      mkdirSync(folder, { recursive: true });
+      const head = `---\nname: ${name}\ndescription: ${description}\n---\n`;
+      writeFileSync(`${folder}/SKILL.md`, `${head}\nLook out of the window.\n`);
+    }
+    web = await stage.web();
+  });
+  test.afterAll(() => stage.close());
+
+  const open = async (page: Page) => {
+    await signIn(page, `${new URL(web.url).origin}/settings/skills`, await web.anotherCode());
+    await settled(page);
+  };
+  const rowOf = (page: Page, name: string) =>
+    page.getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
+
+  test("every skill that came with the program says in Greek what it does, and one of somebody else stays as it was written", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "el" });
+    await open(page);
+    expect(SHIPPED.length).toBeGreaterThan(5);
+    const silent: string[] = [];
+    for (const name of SHIPPED) {
+      // Its name, and then what it does.
+      const row = rowOf(page, name).filter({ hasText: "Ήρθε με το harness" });
+      const about = row.locator("> p").nth(1);
+      const isMarked = (await about.getAttribute("lang")) !== null;
+      if (isMarked || !/[α-ω]{3}/.test(await about.innerText())) silent.push(name);
+    }
+    expect(silent).toEqual([]);
+    for (const name of ["rain-check", "review-diff"] as const)
+      await expect(page.getByText(OWN[name], { exact: true })).toHaveAttribute("lang", "en");
+    await isAccessible(page);
+  });
+
+  test("on the English page a description in Greek says that it is Greek", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    await open(page);
+    await expect(page.getByText(OWN.βόλτα)).toHaveAttribute("lang", "el");
+    await expect(rowOf(page, "find-cause").locator("> p").nth(1)).toHaveText(
+      /^Finds the cause of an error/,
+    );
   });
 });

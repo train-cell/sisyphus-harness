@@ -53,8 +53,9 @@ export async function ownSettings(
 }
 
 /** The kernel says the same about its files: whoever can write here would decide in the place of the person. */
-export async function mustBeOwn(place: string, why: string): Promise<void> {
+export async function mustBeOwn(place: string, why: string | UsageError): Promise<void> {
   const found = await lookAt(place);
   const isOwn = found !== null && (found.uid === 0 || found.uid === process.getuid?.());
-  if (!isOwn || (found.mode & 0o022) !== 0) throw new UsageError(why);
+  if (!isOwn || (found.mode & 0o022) !== 0)
+    throw typeof why === "string" ? new UsageError(why) : why;
 }

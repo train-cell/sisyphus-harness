@@ -6,6 +6,7 @@ import type { ApprovalQuestion, ContractTypes, KernelClient, ModelLevel } from "
 import type { RunAgents } from "./agents.ts";
 import type { WhatsAppPairing, WhatsAppStatus } from "./channel-wire.ts";
 import type { RunCosts } from "./costs.ts";
+import type { DoctorFine, DoctorLacks } from "./doctor-values.ts";
 import type { Forks } from "./fork.ts";
 import type { Growing, GrowthWish } from "./grow-wire.ts";
 import type { RecordedNumbers } from "./metrics.ts";
@@ -502,6 +503,8 @@ export interface SiteFinding {
   readonly says: string;
   /** The key of `says`: the page shows its own words under it, when it has some for it. */
   readonly key: string;
+  /** What the sentence is about, for the words of the page: `DoctorFine` and `DoctorLacks` say what each key has. */
+  readonly values?: NonNullable<DoctorFine[keyof DoctorFine] | DoctorLacks[keyof DoctorLacks]>;
   readonly next?: string;
   readonly next_key?: string;
 }

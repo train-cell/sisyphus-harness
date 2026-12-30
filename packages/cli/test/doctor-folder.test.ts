@@ -9,8 +9,11 @@ import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { folderWith, removeFolders } from "../../importers/test/support/folder.ts";
 import { kernelBinary } from "../../protocol/test/client/support/real-kernel.ts";
+import { findingsOf } from "../src/doctor/checks.ts";
 import { cleaned } from "../src/doctor/clean.ts";
+import { KernelDoor } from "../src/kernel.ts";
 import { cli } from "./support/terminal.ts";
+import { type Told, unsaidIn } from "./support/told.ts";
 
 const { PATH = "" } = process.env;
 const NAME = "Γιάννης Παπαδόπουλος";
@@ -94,6 +97,40 @@ it("names in --json no folder, no person, no model, no provider and no key, also
   expect(checks.find(({ id }) => id === "models")?.says).toMatch(/^a model is used/);
   for (const word of [appHome, home, "giannis", MAIL, "μοντέλο"])
     expect(said.out, word).not.toContain(word);
+});
+
+it("tells a page what each sentence is about, as the sentence says it, and a report nothing of it", async () => {
+  const { appHome, env, models } = person();
+  models({ default: null, providers: [PROVIDER], ask_ports: [] });
+  const mcpServers = { "giannis-notes": { command: "npx", args: ["-y", "notes-server"] } };
+  for (const [file, content] of Object.entries({
+    "mcp.json": { mcpServers },
+    "code.json": { trusted: "no list" },
+    "network.json": { proxy: "http://proxy.example:3128", names: "proxy" },
+  }))
+    writeFileSync(join(appHome, "config", file), JSON.stringify(content), { mode: 0o600 });
+  chmodSync(appHome, 0o755);
+  const door = new KernelDoor(env);
+  const { signal } = new AbortController();
+  const found = (isReport: boolean) =>
+    findingsOf({ env, kernel: door, signal, asksServers: false, isReport });
+  const forPage: readonly Told[] = await found(false);
+  const of = (id: string) => forPage.find((one) => one.id === id)?.values;
+  expect(forPage.flatMap(unsaidIn)).toEqual([]);
+  expect(of("home")).toEqual({ place: appHome, commands: [expect.stringMatching(/^chmod 700 '/)] });
+  expect(of("models")).toMatchObject({ models: 1, providers: 1 });
+  expect(of("servers")).toMatchObject({ servers: ["giannis-notes"], option: "--prefix=/" });
+  expect(of("network")).toEqual({
+    ...{ proxy: "proxy.example:3128", has_certificates: false, takes_names: true },
+  });
+  expect(of("code")).toEqual({ why: { kind: "wrong_word", word: "trusted", server: null } });
+  const said = forPage.find(({ id }) => id === "code")?.says;
+  expect(said).toContain('does not count: "trusted" is a list of folders.');
+  // No state, so no kernel: the numbers of this computer are not known yet.
+  expect(of("measured")).toMatchObject({ at_once: null });
+  const report: readonly Told[] = await found(true);
+  expect(report.map(({ key }) => key)).toEqual(forPage.map(({ key }) => key));
+  expect(report.filter((one) => "values" in one)).toEqual([]);
 });
 
 it("gives in --json the code of a check that broke, and at the terminal its words, which quote the file", async () => {
