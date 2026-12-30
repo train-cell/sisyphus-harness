@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 use crate::error::{ErrorCode, StoreError};
 use crate::fsx::PRIVATE_DIR;
 use crate::hash::{sha256_file, to_hex};
-use crate::names::{check_distinct, nfc};
+use crate::names::nfc;
 
 /// Mode of an immutable version file, and of an executable one.
 pub const VERSION_FILE_MODE: u32 = 0o444;
@@ -48,13 +48,13 @@ pub const fn canonical_mode(executable: bool, immutable: bool) -> u32 {
     }
 }
 
-/// Lists every file below `root`, sorted by path. Links, devices and empty folders are refused.
+/// Lists every file below `root`, sorted by path. Links, devices and empty folders are refused. Two names that a Mac takes for one are refused in
+/// the manifest of a new version (`stage`) and not here: a disk that keeps them apart can hold both in a version from before they were one name,
+/// and the way out of that version has to stay open.
 pub fn scan(root: &Path) -> Result<Vec<Scanned>, StoreError> {
     let mut found = Vec::new();
     walk(root, "", &mut found)?;
     found.sort_by(|a, b| a.file.path.0.cmp(&b.file.path.0));
-    let paths: Vec<String> = found.iter().map(|item| item.file.path.0.clone()).collect();
-    check_distinct(&paths)?;
     Ok(found)
 }
 
