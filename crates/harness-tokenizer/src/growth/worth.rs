@@ -1,6 +1,7 @@
 //! How often a better count would have helped (plan §4: a feature proves its worth). It counts what has happened and decides nothing.
 
 use super::Pair;
+use std::cmp::Reverse;
 
 const DAY_MS: i64 = 86_400_000;
 /// Only what happened in so many days counts.
@@ -57,13 +58,13 @@ pub fn worth(pairs: &[Pair], shortened: &[Shortened], now_ms: i64) -> Worth {
     Worth {
         near_full: lately.iter().filter(is_near_and_wrong).count() as u64,
         refused: lately.iter().filter(|pair| pair.reported.is_none()).count() as u64,
-        too_early: too_early(&lately, shortened, since),
+        too_early: too_early(pairs, &lately, shortened, since),
     }
 }
 
 /// How large a conversation really was when it was shortened, nobody has counted. The requests of the same model say how much of the bound
-/// is real.
-fn too_early(lately: &[&Pair], shortened: &[Shortened], since: i64) -> u64 {
+/// is real, and the one nearest in time says how large the window was: a person can have changed it since.
+fn too_early(pairs: &[Pair], lately: &[&Pair], shortened: &[Shortened], since: i64) -> u64 {
     let mut real_parts: Vec<f64> = lately
         .iter()
         .filter(|pair| pair.bound > 0)
@@ -73,12 +74,20 @@ fn too_early(lately: &[&Pair], shortened: &[Shortened], since: i64) -> u64 {
     let Some(real_part) = real_parts.get(real_parts.len() / 2).copied() else {
         return 0;
     };
-    let window = lately.iter().filter_map(|pair| pair.window).max();
+    // Of two that are as near the later one counts, because a conversation is shortened for the request behind it.
+    let window_at = |at_ms: i64| {
+        let known = pairs.iter().filter(|pair| pair.window.is_some());
+        let nearest = known.max_by_key(|pair| {
+            let distance = pair.at_ms.abs_diff(at_ms);
+            (Reverse(distance), pair.at_ms, pair.window)
+        });
+        nearest.and_then(|pair| pair.window)
+    };
     let was_too_early = |one: &&Shortened| {
         let reserve = one.reserve as f64;
         let believed = one.believed as f64 + reserve;
         let real = one.believed as f64 * real_part + reserve;
-        let was_full = window.is_none_or(|window| believed >= window as f64 * FULL);
+        let was_full = window_at(one.at_ms).is_none_or(|window| believed >= window as f64 * FULL);
         one.at_ms >= since && was_full && real < believed * (1.0 - WRONG)
     };
     shortened.iter().filter(was_too_early).count() as u64
@@ -167,6 +176,52 @@ mod tests {
         );
         assert_eq!(with(50, Shortened { at_ms: 0, ..full }), 0, "long ago");
         assert_eq!(of(&[], &[full]).times(), 0, "nobody has counted anything");
+    }
+
+    #[test]
+    fn whether_a_conversation_was_full_says_the_window_of_that_day() {
+        let (small, large) = (Some(10_000), Some(100_000));
+        // Half of the bound is real.
+        let at = |days: i64, window| Pair {
+            at_ms: NOW - days * DAY_MS,
+            window,
+            ..pair(1_000, Some(1_000))
+        };
+        let too_early = |mut pairs: Vec<Pair>, days: &[i64]| {
+            let one = |days: &i64| Shortened {
+                at_ms: NOW - days * DAY_MS,
+                believed: 7_000,
+                reserve: 1_000,
+            };
+            let shortened: Vec<Shortened> = days.iter().map(one).collect();
+            let found = of(&pairs, &shortened).too_early;
+            pairs.reverse();
+            assert_eq!(of(&pairs, &shortened).too_early, found, "in any order");
+            found
+        };
+        // Ten days ago a person gave the model another window.
+        let changed = |before, after| {
+            let pairs = vec![at(12, before), at(8, after), at(1, after)];
+            too_early(pairs, &[20, 13, 11, 9, 2])
+        };
+        assert_eq!(changed(small, small), 5);
+        assert_eq!(changed(large, large), 0, "a person asked for them");
+        assert_eq!(changed(small, large), 3);
+        assert_eq!(changed(large, small), 2);
+        assert_eq!(changed(None, None), 5, "nobody knows a window");
+        let nobody_knew = vec![at(20, large), at(5, None)];
+        assert_eq!(too_early(nobody_knew, &[5]), 0, "the nearest that says one");
+        let long_ago = vec![at(31, small), at(1, large)];
+        assert_eq!(
+            too_early(long_ago, &[29]),
+            1,
+            "a request of before counts too"
+        );
+        // It was shortened for the request behind it.
+        assert_eq!(too_early(vec![at(6, large), at(4, small)], &[5]), 1);
+        assert_eq!(too_early(vec![at(6, small), at(4, large)], &[5]), 0);
+        // Two runs at once, with two windows.
+        assert_eq!(too_early(vec![at(4, small), at(4, large)], &[5]), 0);
     }
 
     #[test]
