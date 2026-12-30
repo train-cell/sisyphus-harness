@@ -792,9 +792,9 @@ export const TABLE: readonly Entry[] = [
   }),
   row("GET", "/api/v1/hooks", "organs", "session", {
     scope: "person",
-    answer: "SiteHooks: is_on and the hooks, each with its state",
+    answer: "SiteHooks: is_on and the hooks, each with its state and its newest runs",
     needs: ["site"],
-    via: ["flags.list"],
+    via: ["flags.list", "run.list", "ledger.query_trace", "store.get_blob"],
   }),
   row("GET", "/api/v1/permissions", "organs", "local", {
     scope: "person",

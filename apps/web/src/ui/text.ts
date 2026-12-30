@@ -27,6 +27,13 @@ export const exposedInText = (text: string): string => writtenInText(text, inLin
 /** For a name of a file or a folder. A line break or a tabulator in it would look like a space, and so like the name of another file. */
 export const exposedName = (name: string): string => written(name, named);
 
+/**
+ * The language of a text that somebody else has written, for a screen reader: with the voice of another language nobody understands it. Nobody
+ * says which one it is, so the letters do. The program itself speaks these two.
+ */
+export const spokenIn = (text: string): "el" | "en" =>
+  /\p{Script=Greek}/u.test(text) ? "el" : "en";
+
 interface Link {
   /** The words as they stand in the text. */
   readonly text: string;

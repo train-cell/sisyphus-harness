@@ -2,7 +2,7 @@
  * What the server gets from the command line (plan Appendix C: the shared command layer). The server knows neither how a kernel is
  * started nor how a run begins. So a run from the page is the same run as one from a terminal, and this package stays below the other.
  */
-import type { ApprovalQuestion, KernelClient, ModelLevel } from "@harness/protocol";
+import type { ApprovalQuestion, ContractTypes, KernelClient, ModelLevel } from "@harness/protocol";
 import type { RunAgents } from "./agents.ts";
 import type { WhatsAppPairing, WhatsAppStatus } from "./channel-wire.ts";
 import type { RunCosts } from "./costs.ts";
@@ -426,6 +426,21 @@ export interface SiteHook {
   readonly security: boolean;
   readonly sha256: string | null;
   readonly problem: string | null;
+  /** Its newest runs, the newest first. */
+  readonly lately: readonly SiteHookRun[];
+}
+
+/** One run of a hook: when it ended, how, what it decided, and what counted for the step. */
+export interface SiteHookRun {
+  readonly at: string;
+  readonly run_id: string;
+  readonly status: ContractTypes["HookStatus"];
+  /** Null: it gave no answer that counts. */
+  readonly decision: ContractTypes["HookAction"] | null;
+  readonly verdict: "allow" | "ask" | "deny";
+  /** The first lines of its words. Null: it has said nothing, or its words are not kept any more. */
+  readonly said: string | null;
+  readonly is_cut: boolean;
 }
 
 /** The hooks that are here, and whether hooks are switched on. A hook runs only when it is on and approved. */

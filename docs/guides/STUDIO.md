@@ -285,9 +285,9 @@ it is stored. You save or remove each one alone. Which ones belong to the list, 
 - **Way back** (Πώς γυρίζει πίσω): Nothing to take back: the page only shows the numbers. — Τίποτα: η σελίδα μόνο δείχνει τους αριθμούς.
 
 ### Hooks (Έλεγχοι (hooks)) — `/settings/hooks`
-- **What it does** (Τι κάνει): Shows the small programs that look at each step of a run, and the state of each one: not approved, approved, stopped, or broken. — Δείχνει τα μικρά προγράμματα που κοιτούν κάθε βήμα μιας εκτέλεσης, και σε τι κατάσταση είναι το καθένα: δεν έχεις πει ναι, έχεις πει ναι, σταμάτησε, ή είναι χαλασμένο.
+- **What it does** (Τι κάνει): Shows the small programs that look at each step of a run, and the state of each one: not approved, approved, stopped, or broken. Each one has its five newest runs in your last 30 runs: how it ended, when, and the first lines of what it said. — Δείχνει τα μικρά προγράμματα που κοιτούν κάθε βήμα μιας εκτέλεσης, και σε τι κατάσταση είναι το καθένα: δεν έχεις πει ναι, έχεις πει ναι, σταμάτησε, ή είναι χαλασμένο. Για το καθένα φαίνονται οι πέντε τελευταίες φορές που έτρεξε, μέσα στις 30 τελευταίες εκτελέσεις σου: τι αποφάσισε, πότε, και οι πρώτες γραμμές από όσα είπε.
 - **Default** (Προεπιλογή): Off. No hook runs until you have approved it. — Κλειστοί. Κανένας δεν τρέχει χωρίς το ναι σου.
-- **Cost** (Κόστος): Each hook makes its steps a little slower. How much is not measured yet. — Κάθε έλεγχος κάνει τα βήματά του λίγο πιο αργά. Δεν έχει μετρηθεί ακόμη πόσο.
+- **Cost** (Κόστος): Each hook makes its steps a little slower. How much is not measured yet. The words of a hook stay on this computer for 14 days. — Κάθε έλεγχος κάνει τα βήματά του λίγο πιο αργά. Δεν έχει μετρηθεί ακόμη πόσο. Τα λόγια ενός ελέγχου μένουν σε αυτόν τον υπολογιστή 14 μέρες.
 - **Way back** (Πώς γυρίζει πίσω): The page only shows them. You approve them and switch them on and off in the terminal, and the page shows the command. — Η σελίδα μόνο τους δείχνει. Λες ναι, και τους ανοίγεις ή τους κλείνεις, από το τερματικό. Η σελίδα δείχνει την εντολή.
 
 ### Skills (Δεξιότητες) — `/settings/skills`

@@ -1,6 +1,7 @@
 /**
  * The record of every hook that ran (plan H5, Appendix A `hooks_executed`, §15). Each one is a span in the kernel, and each
- * turn has its list for the snapshot. Spans hold digests and numbers only: a reason or an argument can be private text.
+ * turn has its list for the snapshot. Spans hold digests and numbers only: a reason or an argument can be private text. What a hook said
+ * lies in the store of the project for a while, and the span has the digest of it.
  */
 import { createHash } from "node:crypto";
 import { type ContractTypes, decode, type KernelClient } from "@harness/protocol";
@@ -89,6 +90,8 @@ export interface KernelLogOptions {
 export class KernelHookLog implements HookLog {
   readonly #options: KernelLogOptions;
   readonly #turns = new MemoryHookLog();
+  /** The last words of each hook. Most of them say the same each time, and that is kept once. */
+  readonly #said = new Map<string, { readonly text: string; readonly sha256: string }>();
 
   constructor(options: KernelLogOptions) {
     this.#options = options;
@@ -106,6 +109,7 @@ export class KernelHookLog implements HookLog {
     const ok = status === "ok";
     const origin = trace?.startedMs ?? startedMs;
     const end = Math.max(clock.now() - origin, duration_ms);
+    const said_sha256 = await this.#keepWords(execution);
     const span_id = await client.call("ledger.write_span", {
       trace_id: trace?.id ?? contract.run_id,
       parent_span_id:
@@ -129,6 +133,7 @@ export class KernelHookLog implements HookLog {
         output_bytes: execution.output_bytes,
         arguments_before_sha256: record.beforeSha256,
         arguments_after_sha256: record.afterSha256,
+        said_sha256,
         tool_name: input.tool_name ?? null,
       },
       events: ok
@@ -136,6 +141,30 @@ export class KernelHookLog implements HookLog {
         : [{ name: "hook_error", offset_ns: nanoseconds(duration_ms), attributes: { status } }],
     });
     if (!ok) await this.#tellMetrics(record, span_id);
+  }
+
+  /**
+   * Keeps what a hook said for whoever looks at it lately. Nothing refers to the text, so the kernel takes it away after its time (14 days).
+   * Null: it has said nothing, or the text could not be kept.
+   */
+  async #keepWords({ hook_id, decision }: HookExecution): Promise<string | null> {
+    if (decision === undefined) return null;
+    const text = decision.reason;
+    const last = this.#said.get(hook_id);
+    if (last?.text === text) return last.sha256;
+    const { client, contract } = this.#options;
+    try {
+      const { sha256 } = await client.call("store.put_blob", {
+        project_id: contract.project.project_id,
+        retention_class: "session",
+        data_hex: Buffer.from(text, "utf8").toString("hex"),
+      });
+      this.#said.set(hook_id, { text, sha256 });
+      return sha256;
+    } catch {
+      // intentionally ignored: on a full disk the words are not kept, and what the hook decided counts all the same
+      return null;
+    }
   }
 
   /** The failures of a hook are what a later repair of it starts from (plan H5, "Mode A"). */

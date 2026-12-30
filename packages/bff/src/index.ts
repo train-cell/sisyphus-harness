@@ -33,6 +33,7 @@ export type {
   SiteDoctor,
   SiteFirstGuide,
   SiteForgotten,
+  SiteHookRun,
   SiteHooks,
   SiteJob,
   SiteJobMoment,

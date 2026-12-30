@@ -580,6 +580,7 @@ export type {
   SiteFolder,
   SiteFolderAsk,
   SiteHook,
+  SiteHookRun,
   SiteHooks,
   SiteJob,
   SiteJobMoment,
