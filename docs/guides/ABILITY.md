@@ -20,7 +20,8 @@ sisyphus bench hardware
 
 This says how much may work on your computer at once: how many tasks, closed rooms for commands (the sandbox), tests and
 scheduled jobs, and how large a model beside them may be. Each number names the measurement behind it. Without a
-measurement the harness uses careful numbers and says so.
+measurement the harness uses careful numbers and says so. The numbers for tasks and rooms are kept as limits. Those for tests and
+scheduled jobs are only shown until now: of the jobs two work at once, whatever was measured.
 
 - It takes less than a minute. It needs no network and asks no model. Ctrl-C stops it.
 - It works in a private folder that is removed at the end, also after Ctrl-C.

@@ -220,6 +220,9 @@ automatic scan reads everything first, and there is no folder when it finds a pe
 older than the data refuses to open it, changes nothing, and says so: use the newer one again, or go back to the copy in `state/backups`
 ([source](../../crates/harness-ledger/src/migrate.rs)). To go back with everything, take the older clone and the copy of the folder. Nobody has tried this with the data of a real person yet.
 
+**One conversation cannot be deleted by itself yet.** `sessions archive` takes it out of the lists, and it stays in the record. Only the steps below
+take it away, together with everything else. So give the harness nothing that must not stay on this computer.
+
 **Taking it away.** A release has an uninstaller, and it keeps your data ([INSTALL](INSTALL.md)). For a clone, or to remove the data too, these steps are
 yours, in this order:
 

@@ -205,7 +205,8 @@ not have such a commit and cannot use the folder: bring a real release under you
   Everything around them is real: git, the files, the kernel, the `demo`. The first real release will be the first time that all of it runs.
 - `back` brings the program and not the records. A new kernel can give the ledger in `$APP_HOME` a form that an old one does not read, and then the old one
   stops with `ERR_SCHEMA_TOO_NEW`. There is no command for that yet. Whoever wants to be safe closes every window of the harness before an update, waits
-  the half hour until the kernel has ended, and copies the folder `$APP_HOME`.
+  the half hour until the kernel has ended, and copies the folder `$APP_HOME`. Before the kernel changes the form of the ledger it lays a copy of it into
+  `$APP_HOME/state/backups/`.
 - Nothing looks for a new release, and nothing fetches one.
 - Two people with one name, a nickname, a customer who stands in no title and in no project: nobody can know those. Put them into your list.
 - A finding is a pattern and no judgement. Read the folder before you send it.

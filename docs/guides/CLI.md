@@ -82,7 +82,7 @@ Documents, Downloads, Library, Applications, Movies, Music, Pictures, Public and
 | `sessions archive SESSION` | takes a conversation out of `sessions`, here and in the terminal, and out of the lists of the page, a phone and an editor. Nothing is deleted: it stays in `history`, and `--session` still goes on with it. `--back` puts it into the lists again, and so does a task that begins in it later. A conversation that waits for your answer stays in the list until you have answered |
 | `sessions find WORDS` | looks for words in the names, goals and messages of all conversations of this computer, newest first, one line each, accents and capitals aside. An `/aside` is in no list, so it is not found. `--limit N` |
 | `sessions stats [--days N]` | runs, time, tokens, money and how they ended in the last N days (30 by default, 366 at most), by day, by project and by model, all from the ledger. The screen has the newest 14 days with a run ([source](../../packages/cli/src/show/stats.ts)), and `--json` has all of them (`by_day`). What nobody reported stays unknown and is never counted as 0. A model on this computer bills nothing, so its money is 0 for that reason. `--json` gives the numbers |
-| `sessions tree SESSION` | the places where a conversation forked or went back, one line each: the turn, how many ways go on from it, and the command that goes on from there (`fork RUN --turn N`). A way that was left has a summary behind it, and the line says so. A conversation that goes one way says so. A fork is a conversation of its own: the forks stand above that as a tree, each below the one from which it began, with the turn, and the same tree is shown from each of them ([source](../../packages/cli/src/show/family.ts)) |
+| `sessions tree SESSION` | the places where a conversation forked or went back, one line each: the turn, how many ways go on from it, and the command that goes on from there (`fork RUN --turn N`). Nothing sums up a way that was left. A conversation that goes one way says so. A fork is a conversation of its own: the forks stand above that as a tree, each below the one from which it began, with the turn, and the same tree is shown from each of them ([source](../../packages/cli/src/show/family.ts)) |
 | `init` | shows an `AGENTS.md` out of what the files of the project say, and writes it after a yes. No model is asked |
 | `instructions` | what `AGENTS.md`, `CLAUDE.md` and the list of the skills cost in every request, in tokens by an estimate, and what in them helps little: said twice, against each other, named and not there, or too much for the model to see. By rules and without a model, and nothing is changed. `--project DIR` looks at another project. In the interface: `/instructions` |
 | `import [FOLDER]` | shows what a project has for agents. Nothing is written or started |
@@ -1852,8 +1852,8 @@ limit, and a cancel or the end of the budget starts none of the calls that have 
 
 - It counts only for this `model_id` and this `model_version`. For a near name, or after an update of the model, the careful settings hold,
   and the run says so. `setup` in `explain RUN --json` shows the version that the model of a run had (`model_version`).
-- Your own file goes before one of the project (`.sisyphus/profiles/` there), and both go before one that the program has measured.
-- A file never makes a profile verified, whatever its `status` says. Only a measurement does.
+- Your own file goes before one of the project (`.sisyphus/profiles/` there), and both go before one that was measured and proven.
+- A file never makes a profile verified, whatever its `status` says. What `bench model` has measured is a proposal: no command brings its proof yet, so no run uses it. Until then write what it has found into your own file.
 - When the model behind a name has changed since the last run of a conversation, the next run asks first. `--model` with its name is a yes.
 
 ### Commands in the sandbox

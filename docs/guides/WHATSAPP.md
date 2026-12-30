@@ -116,6 +116,8 @@ To end it, at the computer:
 
 The owner sets the rules of the channel in one file: `$APP_HOME/gateways/whatsapp/owner.json`. The program reads it again at each start, so a change takes effect at the next start. The file must belong to the owner's account and have no rights for the group or the others (mode 0600); a file that is shared, a link, or bigger than 64 KiB is refused at the start ([source](../../packages/gateways/src/whatsapp/owner-rules.ts)), and the start names the file and the rule, never the content. A missing file is the safe default: no alerts to any other number, and the time zone of this computer.
 
+A group is never answered, also when somebody names the harness in it, and nobody but the owner can give it a task. No key of this file and no command opens that.
+
 | Key | What it sets | Default when missing | Limits |
 |---|---|---|---|
 | `subscriptions.destinations` | the phone numbers that alerts may go to, for `/subscribe <number> <days>`. Your own number has to stand here too, when you want the alerts of all jobs. Your own reminders and briefing need no entry | none: `/subscribe` says that the owner has not set up alerts for other numbers, and nothing is subscribed | a list of phone numbers, no number twice |

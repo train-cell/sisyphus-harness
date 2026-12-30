@@ -131,7 +131,7 @@ counts as four bytes. With more than that the program is not started (`ERR_TOO_L
 ([source](../../packages/protocol/src/client/programs.ts)), and a longer one counts as none.
 
 A skill can bring a hook. `hook.json` names the event and the command, as in [CLI.md](CLI.md#hooks). In the template the same `entry.mjs` is
-the hook, when its first argument is `hook`. A grown hook's command is `["node", "<file of the hook ending in .mjs or .js>"]` or a program of the
+the hook, when its first argument is `hook`. The harness grows no hook by itself until now. The command of a hook in the store is `["node", "<file of the hook ending in .mjs or .js>"]` or a program of the
 system; a command that names another file of the hook (`["./guard.sh"]`) is refused at approval, because a run could change that file.
 
 ## A hook that the store has live

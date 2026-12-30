@@ -143,7 +143,7 @@ played models. They took 24 and 16 rules away in a copy; a test noticed 21 and 1
 | --- | --- | --- | --- |
 | M0.5 the evaluation | A Greek task judged four times (untouched, right, wrong, with a changed test), its self-test, sealed and private tasks from a new seed, a changed frozen file | Three files of `evals/contracts` were asked of nothing in the product · `8bc49817e` | No known public benchmark is among the tasks (D372) |
 | M2.4 permissions and the automatic review | The review with yes, no, "ask" and two answers at once; `--until` with a bent test, with red tests and without git | A no of the review ended as "succeeded" with nothing done · D360 · `38342cdc8`. "Another model answers", also where it is the same one · `1274b02fa`. The second lock for words that may not leave this computer had no test · `9040dd009` | Nothing |
-| M2.6 programs of others | The list, `external on` with and without a terminal, a part for a stand-in, an answer that nobody can read | No test noticed when the question before a start was no longer one for a person alone. Nothing could come of it, because the run of such a program has no reviewer · `a3047afb4` | Nothing |
+| M2.6 programs of others | The list, `external on` with and without a terminal, a part for a stand-in, an answer that nobody can read | No test noticed when the question before a start was no longer one for a person alone. Nothing could come of it, because the run of such a program has no reviewer · `a3047afb4` | A real `claude` or `codex` gets neither network nor sign-in in the sandbox, so it cannot finish a part |
 | M2.8 the experiments | E1 and E4 in the short form, the same folder again, changed settings, a changed number | The page of the experiments spoke of a run with a real model as if there were a command for it · `1274b02fa` | Since then there is one, with a budget and a yes at the terminal: D385 · `a07fabe96`. Nobody has started it with a real model |
 | M3.6 distillation | A Greek run up to the skill, a wrong digest, an unknown run, three distillations with this harness as the student | This harness as the student passed over the skill without a word, and 36 attempts proved nothing. The guide promised a gate that no command leads to · `e07ef893c`. A check had no test · `843c88842`. A student that could never start was tried 36 times, and any name went into the proposal as the teacher · `88b51ee13` | The proposal goes nowhere by itself |
 | M5.3 changes of the code | A change while another was left, a patch with a file that is not its own, a yes too early, a good repair up to its trial | The guide of a change left out the own branch of the person, which is the way of the plan · `882b8eef8`. One state had two names · `45839b3bd` | Nothing |
@@ -165,6 +165,16 @@ They stood in the next section at first. Each has a test that was red before.
 | `models tokens` and `doctor` advised the learned count too rarely after the window of a model was changed | The window of the request nearest in time counts · `c289a7a33` |
 | `crates/harness-kernel/src/rules.rs` had five rules that wait for chunks which are built. One of them was not kept: the kernel stored a route whose estimate had its low end above its high one | It refuses a new one and still reads an old one. The list names the file that keeps each rule · `7284da60b` |
 | `python -m pytest` without a file ended with 26 errors before the first test | It collects every test, and `scripts/check.sh` goes on as before · `9d4e3c431` |
+| A command could stand hidden behind a `#`: the reader of commands took the rest of the line for a comment, and a shell started with a rare option (`bash +O interactive_comments -ic`, `zsh -is`) runs it. So the rest ran without the question that it needs. The sandbox let it neither into the network nor out of the project, but in the modes that may write it could change files of the project | A shell that is started with an option outside a short list of harmless ones is a doubt, and a doubt asks. A random test compares the reader with five real shells. Nobody has seen it used · `cd4dcf8bb` |
+| When a plugin kit broke off, the person read a number and no reason, and an error whose detail was no text was passed over | The reason stands in one line, without keys and without the path of the home · `897e4b8de` |
+| The page of the hooks did not show what they said lately | It shows the newest runs of each hook with their first lines. Stored keys are hidden, and what the harness tries for itself is left out · `783f63564` `5b5b9e705` |
+| The page of the context could not begin a new measurement | One press measures every model, with its progress and its end · `eb6ceda78` |
+| On the Greek pages of the settings `doctor` and the shipped skills spoke English | They speak Greek, but for the three things that are named below · `e18fb327d` |
+| `context.model_summary` could be switched on and did nothing | The model of the run writes the summary behind the words of the person, which stay letter by letter. When it cannot, the rules write it. It is off at the beginning · `0c6a9048c` |
+| The experiments E1 to E5 could be done with played models only | `eval experiment NAME --model` asks one of yours, after a budget and a yes at the terminal · `a07fabe96` |
+| The money of a plugin was always "unknown" | Each task counts at the price of its own model. One price that nobody knows makes the sum unknown · `1b4b236e9` |
+| A tool pack that the harness had grown could not be given to somebody else | `plugin bundle` makes an archive of it, also of an older one · `e12c93852` |
+| A skill that the distillation had found lay in a folder | It waits in `learn` with its whole text, its origin and its proof, and goes into a project only after a yes · `a31f534b9` |
 | After a task had changed something, the answer to the next plain question in the same chat showed that change again | Each task tells only what it has changed itself, on every surface · `e2a6ecf2f` |
 | `models check` asked a provider with its first key only | It tries each stored key and names it as the list of keys does · `b1b2ff139` |
 | The first program that kept its compiled code in a new home stayed after its answer, on a busy disk for 8 to 15 seconds and more | Another program writes the code, and nobody waits for it · `800886476` |
@@ -180,10 +190,26 @@ None of the following loses work, and none of them allows something that needs a
 | On a Greek page three things of `doctor` are in English, marked so for a screen reader: the message of a check that broke, what the kernel says of a part in trouble, and why `config/network.json` cannot be read at all | The texts of the kernel are in Ring 0, and the others are messages of errors, which have no kind |
 | A task whose only change was refused ends as "succeeded" where the person has said no, or a file was there already. The refusal stands in red above it, and the line says that only the person can judge it | A no is an answer, and no failure: they know of it (D360) |
 | A key of a list that a run has passed over, because it was not stored, counts from the next run on when it is stored after that | The run asks for a missing key once. To ask again it would have to wake a run that waits for a limit, and say at each limit once more which key is not there. A key that is stored before the run needs it goes on in the same run |
-| The money of a plugin is always "unknown", also when the prices of the models are written down | The sum is written and tested, and nothing hands it a price. The nightly review would have to give it the price of the model that worked |
-| A skill that the distillation has found lies in a folder, and the person has to carry it into a project by hand | No command brings `proposal.json` to the gate. It needs one that hands it over with its origin |
-| A tool pack that the harness has grown cannot be given to somebody else: `plugin bundle` says that its files cannot be read, and they can | The `organ.json` that the harness writes lists no files, and the look at a version in use wants one (`packages/cli/src/plugins/standing.ts`) |
 | A critic that is a model away from this computer reads the words of the request behind a grown job, also when every run had kept them here. [EVOLVE.md](guides/EVOLVE.md) says it | Which model is the critic is a choice of the person. Nothing asks once more |
+
+### What the look at the whole plan found
+
+On 2026-12-30 a third reviewer read the plan from its first line to its last and compared it with the program. They ran nothing, and in some sections they looked up only the sentences that seemed doubtful. They found
+no work that is lost, nothing that is done without a yes that it needs, and no key that gets out. But these promises of the plan are not kept, or only in part. None of them was built since.
+
+| What the plan says | What is so |
+| --- | --- |
+| After ten automatic changes, and at least once a month, the whole is compared with the last release (§10.4) | The changes stop there and wait for this comparison, and nothing begins it. A person has to start `python -m harness_evolve drift` by hand, with a file that they write themselves. Without it the harness improves itself for a month at most |
+| What was measured of a model changes how the harness works with it (§8.1) | `bench model` proposes a profile, and no command brings its proof. So every run goes on with the careful one, or with a file of the person |
+| What the harness may change by itself (table in H3) | Some numbers of the context, the words of some skills, lines of the prompt, some switches, new tool packs, offers of jobs, and its own code through a pull request. Not hooks, times of jobs, the search in the notes, rules of routing or profiles |
+| Every surface tells the same (§14) | The page and the phone do not say that a model has answered a question in the place of the person, nor that another model has taken a task over. The terminal says both. The first one is off at the beginning |
+| The person says how long the record is kept (Appendix A) | The times are fixed. `sessions archive` deletes nothing, and no command takes one conversation out of the record. Whoever wants that has to delete the whole home |
+| A merged change of the program is watched for a while (§10.3) | Nothing watches it. The channel `preview` does not exist |
+| A change in the middle of a conversation says what it costs (§7.3) | `/model` and `/effort` do. `/mode` does not, and it makes the server read everything again |
+| Groups on WhatsApp can be opened one by one (§13) | They stay closed, and nobody but the owner can write to it |
+| The measured limits hold (J1) | Those for runs and sandboxes do. Those for tests and scheduled jobs are only shown, and two scheduled jobs work at once |
+| Whoever leaves a way of a conversation takes a short summary along (§7.6) | The next way hears nothing of the one that was left |
+| Profiles of models are shared with others (§16.5) | There is no place for them |
 
 ## What nobody has looked at
 
@@ -194,5 +220,5 @@ None of the following loses work, and none of them allows something that needs a
 - A whole trial of a change with its two thousand attempts. Its parts have tests, and the pilots ran in the short form.
 - What the terminal does with a played model that asks for a command which deletes files of the person. The permission system of the reviewer refused this look, and it was not done in
   another way. That such a command needs a yes is held by the tests of the kernel (`crates/harness-kernel/tests/trust_review.rs`).
-- The first reviewer had to stop early, and neither of the two compared every sentence of the plan with the program. What a second reader has seen of the last gates stands in
+- The first reviewer had to stop early, and neither of the first two compared every sentence of the plan with the program. A third one did that by [reading](#what-the-look-at-the-whole-plan-found). What a second reader has seen of the last gates stands in
   their own files, for example `docs/trace/gate-M8.md`.
