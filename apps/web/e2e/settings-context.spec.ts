@@ -53,7 +53,7 @@ test.describe("context and tokenizer", () => {
     await expect(page.getByText("The default for every model")).toBeVisible();
   });
 
-  test("a fresh shop counts by estimate, and the page says that nothing is measured yet", async ({
+  test("a fresh shop counts by estimate, and the page says from what", async ({
     page,
     context,
   }) => {
@@ -64,7 +64,7 @@ test.describe("context and tokenizer", () => {
     await expect(
       page.getByText("Estimated. The count takes a little more, never less."),
     ).toBeVisible();
-    await expect(page.getByText("Estimated, not measured yet")).toBeVisible();
+    await expect(page.getByText("Estimated from the letters")).toBeVisible();
   });
 
   for (const [size, [width, height]] of Object.entries({
@@ -190,7 +190,7 @@ test.describe("context and tokenizer, with a measured drift", () => {
     await signIn(page, `${new URL(web.url).origin}/settings/context`, await web.anotherCode());
     await settled(page);
     const row = page.getByRole("listitem").filter({ hasText: "first" }).first();
-    await expect(row).toContainText("Estimated, not measured yet");
+    await expect(row).toContainText("Estimated from the letters");
   });
 });
 
@@ -250,6 +250,8 @@ test.describe("context and tokenizer, measured again", () => {
     goOn();
     await expect(page.getByText("Measured. The newest numbers are below.")).toBeVisible();
     await expect(page.getByText(/^Measuring \d/)).toHaveCount(0);
+    // The row of the model above says how it is counted, and nothing there denies the measurement.
+    await expect(page.getByRole("main")).not.toContainText(/not measured/i);
     await expect(button).toBeEnabled();
     const [asked, never] = await list.getByRole("listitem").all();
     if (asked === undefined || never === undefined) throw new Error("two models are missing");
