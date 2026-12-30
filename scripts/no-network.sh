@@ -8,8 +8,8 @@
 # it exits 6. The command finds HARNESS_NO_NETWORK=1 in its environment.
 #
 # The wall holds the command and its children, with three exceptions. A program that a child starts with
-# `sandbox-exec` has only the wall of its own profile. Two helpers of the system are outside (`ps` and
-# `sshd-auth`, see below). A service of the system that a child asks for
+# `sandbox-exec` has only the wall of its own profile. Three other programs are outside (`ps`,
+# `sshd-auth` and the Chromium of the tests, see below). A service of the system that a child asks for
 # help (a browser, a download service, launchd) works outside. Programs on this machine that listen
 # on loopback or on a Unix socket (Docker, an SSH agent) can be reached, and what they send on is
 # their own.
@@ -31,20 +31,25 @@ profile='(version 1)
 (allow network* (remote unix-socket))
 (deny network-outbound (literal "/private/var/run/mDNSResponder"))
 (deny mach-lookup (global-name "com.apple.dnssd.service"))
-(allow process-exec* (with no-sandbox) (literal "/bin/ps") (literal "/usr/bin/sandbox-exec") (literal "/usr/libexec/sshd-auth"))'
+(allow process-exec* (with no-sandbox) (literal "/bin/ps") (literal "/usr/bin/sandbox-exec") (literal "/usr/libexec/sshd-auth"))
+(allow process-exec* (with no-sandbox) (require-all (subpath (param "BROWSERS")) (regex #"/chrome-headless-shell$")))'
 # Names are looked up by a service of the system, over a socket or over Mach. Both ways are closed.
-# The last line lets three programs of the system out. `ps` has special rights and does not start in a
-# sandbox. A sandbox cannot begin inside another one, so a test that builds its own wall needs that
-# program outside of this one, and the profile of the test decides about the network then. For the same
-# reason the helper with which `sshd` looks at a key is outside: it closes itself in, without any
-# network. `sshd` and every command that it starts for a test stay behind this wall.
+# The last two lines let four programs out. `ps` has special rights and does not start in a sandbox. A
+# sandbox cannot begin inside another one, so a test that builds its own wall needs `sandbox-exec`
+# outside of this one, and the profile of the test decides about the network then. For the same reason
+# two programs are outside that close themselves in. The helper with which `sshd` looks at a key has no
+# network then, and `sshd` and every command that it starts stay behind this wall. The Chromium of the
+# tests shuts in each page, and its one way is the door of the program that starts it
+# (`packages/browser/src/run.ts`). The door is behind this wall, and `wall.test.ts` looks for another way.
 
-if ! /usr/bin/sandbox-exec -p "$profile" /usr/bin/true 2>/dev/null; then
+browsers="$(cd "${PLAYWRIGHT_BROWSERS_PATH:-/var/empty}" 2>/dev/null && pwd -P)" || browsers=/var/empty
+
+if ! /usr/bin/sandbox-exec -D "BROWSERS=$browsers" -p "$profile" /usr/bin/true 2>/dev/null; then
   echo "no-network: this machine has no sandbox-exec, or this runs inside a sandbox already" >&2
   exit 6
 fi
-if ! /usr/bin/sandbox-exec -p "$profile" python3.12 -I "$here/harness_dev/network_probe.py" >&2; then
+if ! /usr/bin/sandbox-exec -D "BROWSERS=$browsers" -p "$profile" python3.12 -I "$here/harness_dev/network_probe.py" >&2; then
   echo "no-network: the network is not closed, so nothing ran" >&2
   exit 6
 fi
-HARNESS_NO_NETWORK=1 exec /usr/bin/sandbox-exec -p "$profile" "$@"
+HARNESS_NO_NETWORK=1 exec /usr/bin/sandbox-exec -D "BROWSERS=$browsers" -p "$profile" "$@"

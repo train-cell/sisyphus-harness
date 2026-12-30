@@ -68,13 +68,16 @@ def test_programs_with_special_rights_and_a_wall_of_a_test_still_work() -> None:
     assert done.stdout.endswith("in\n")
 
 
-def test_three_programs_of_the_system_are_outside_and_no_other_one() -> None:
+def test_four_programs_are_outside_and_no_other_one() -> None:
     """`curl` or `ssh` in that list would be a way out that no other test here tries."""
     script = (SCRIPTS / "no-network.sh").read_text(encoding="utf-8")
-    rules = re.findall(r"\(allow process-exec\* \(with no-sandbox\)(.*)\)'?$", script, re.MULTILINE)
-    assert script.count("no-sandbox") == len(rules) == 1
+    rules = re.findall(
+        r"^\(allow process-exec\* \(with no-sandbox\) (.*?)\)'?$", script, re.MULTILINE
+    )
     names = ["/bin/ps", "/usr/bin/sandbox-exec", "/usr/libexec/sshd-auth"]
-    assert rules == ["".join(f' (literal "{name}")' for name in names)]
+    chromium = '(subpath (param "BROWSERS")) (regex #"/chrome-headless-shell$")'
+    assert rules == [" ".join(f'(literal "{name}")' for name in names), f"(require-all {chromium})"]
+    assert script.count("no-sandbox") == len(rules)
 
 
 LOGIN = """
