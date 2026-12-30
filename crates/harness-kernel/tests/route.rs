@@ -141,6 +141,65 @@ fn a_route_that_the_run_may_not_use_is_refused_and_nothing_is_kept() {
 }
 
 /// Whoever speaks for one project sees nothing of another one.
+/// The decision with an estimate at this place, `/estimate` or that of a route.
+fn estimated(place: &str, low: u64) -> Value {
+    let mut told = decision("run-one", "small");
+    let (parent, _) = place.rsplit_once('/').unwrap();
+    told.pointer_mut(parent).unwrap()["estimate"] = json!({
+        "input_tokens_low": low, "input_tokens_high": 10, "output_tokens_high": 5, "cost_usd_high": null,
+    });
+    told
+}
+
+#[test]
+fn an_estimate_whose_low_end_is_above_its_high_one_is_not_kept() {
+    let (home, _kernel) = world();
+    let mut system = home.system();
+    for place in ["/estimate", "/eligible/0/estimate", "/eligible/1/estimate"] {
+        let answer = system.call("route.record", estimated(place, 11));
+        let error = &answer["error"];
+        assert_eq!(error["data"]["code"], "ERR_CONTRACT_RULE", "{answer}");
+        let message = error["message"].as_str().unwrap();
+        let path = format!("{place}/input_tokens_low: ");
+        assert!(message.starts_with(&path), "{message}");
+    }
+    assert_eq!(ok(&mut system, "route.list", json!({}))["items"], json!([]));
+    ok(&mut system, "route.record", estimated("/estimate", 10));
+}
+
+/// Before the rule was kept such a decision could be stored. The ledger opens with it, shows it, and gives it again to whoever repeats it.
+#[test]
+fn a_stored_estimate_from_before_the_rule_is_still_read_and_repeated() {
+    let (home, mut kernel) = world();
+    let mut system = home.system();
+    ok(&mut system, "route.record", estimated("/estimate", 10));
+    kernel.stop();
+    drop(kernel);
+    let ledger = rusqlite::Connection::open(home.path().join("state/ledger.sqlite")).unwrap();
+    let changed = ledger.execute(
+        "UPDATE route_decisions SET decision_json = replace(decision_json, '\"input_tokens_low\":10', '\"input_tokens_low\":11')",
+        [],
+    );
+    assert_eq!(changed.unwrap(), 1);
+    drop(ledger);
+
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let old = estimated("/estimate", 11);
+    let listed = ok(&mut system, "route.list", json!({"run_id": "run-one"}));
+    assert_eq!(listed["items"][0]["decision"], old);
+    assert_eq!(
+        ok(&mut system, "route.record", old.clone()),
+        listed["items"][0]
+    );
+    let mut next = old;
+    next["step"] = json!(1);
+    assert_eq!(
+        refused(&mut system, "route.record", next),
+        "ERR_CONTRACT_RULE"
+    );
+}
+
 #[test]
 fn a_caller_with_a_project_sees_its_decisions_only() {
     let (home, _kernel) = world();
