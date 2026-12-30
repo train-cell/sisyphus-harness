@@ -14,10 +14,14 @@ pub struct Client {
     next_id: u64,
 }
 
+/// The answer to a call that waits for nobody comes within this time, also on a busy computer. Whatever goes on beside such a call has to
+/// last longer: a command or a job of a test, or a hold, which ends by itself after a minute.
+pub const AT_ONCE: Duration = Duration::from_secs(20);
+
 impl Client {
     /// Connects to the socket. Reads and writes give up after two minutes, so a test never hangs, also on a busy computer.
-    /// Only one that fails waits that long, so no test may take this limit for "at once". When nobody takes the connection, the error
-    /// names the line of the test and what the system said.
+    /// Only one that fails waits that long, so no test may take this limit for "at once": that is [`at_once`](Self::at_once). When nobody
+    /// takes the connection, the error names the line of the test and what the system said.
     #[track_caller]
     pub fn connect(path: &Path) -> Self {
         match Self::open(path) {
@@ -54,6 +58,13 @@ impl Client {
             .get_ref()
             .set_read_timeout(Some(limit))
             .expect("a read timeout");
+    }
+
+    /// The same client, whose answers may wait for nothing that goes on beside them.
+    #[must_use]
+    pub fn at_once(mut self) -> Self {
+        self.wait_up_to(AT_ONCE);
+        self
     }
 
     /// Sends one line as it is. The newline is added here.

@@ -163,7 +163,8 @@ fn a_stop_right_after_the_end_of_a_job_says_that_it_stopped_nothing() {
     let mut owner = home.owner();
     wait_for_state(&mut owner, &job_id, "ended");
     let stop = json!({"command_id": "stop-1", "job_id": job_id});
-    let answer = ok(&mut owner, "jobs.stop", stop);
+    // The place in the list goes with the hold, and nobody waits for that.
+    let answer = ok(&mut owner.at_once(), "jobs.stop", stop);
     assert_eq!(answer["stopped"], json!(false), "{answer}");
     std::fs::write(&gate, "").unwrap();
 }
@@ -190,7 +191,7 @@ fn a_stop_that_is_under_way_when_a_job_ends_says_that_it_stopped_nothing() {
         .to_owned();
     let stop = json!({"command_id": "stop-1", "job_id": job_id});
     let answer = std::thread::scope(|scope| {
-        let stopped = scope.spawn(|| ok(&mut home.owner(), "jobs.stop", stop));
+        let stopped = scope.spawn(|| ok(&mut home.owner().at_once(), "jobs.stop", stop));
         wait_for(&home.marker("asked.here"));
         std::fs::write(root.join("go"), "").unwrap();
         wait_for(&home.marker("ended.here"));
@@ -247,7 +248,7 @@ fn a_yes_to_a_command_is_no_yes_to_a_job() {
     let approval = approved(&home, "cmd-q", lease, text);
     // Also when both have the same time, so that nothing else tells them apart.
     for (id, time) in [("job-1", None), ("job-2", Some(60_000))] {
-        let request = job_request(id, lease, text, &approval, time);
+        let request = job_request(id, lease, text, &approval, LONG);
         let code = refused(&mut system, "jobs.start", request);
         assert_eq!(
             code, "ERR_APPROVAL_DRIFT",
@@ -304,16 +305,17 @@ fn at_most_eight_jobs_run_at_once_and_the_ninth_is_refused_at_once() {
     for number in 0..8 {
         // Each job names a file of its own: a yes binds the files that a command names, so one that touches a file of another job
         // would change what that job was approved for.
-        let text = format!("touch began-{number}; sleep 30");
+        let text = format!("touch began-{number}; sleep 600");
         let id = format!("job-{number}");
-        let approval = approved_job(&home, &format!("q-{number}"), lease, &text, None);
-        let request = job_request(&id, lease, &text, &approval, None);
+        let approval = approved_job(&home, &format!("q-{number}"), lease, &text, LONG);
+        let request = job_request(&id, lease, &text, &approval, LONG);
         ids.push(ok(&mut system, "jobs.start", request)["job_id"].clone());
     }
-    let text = "touch began-9; sleep 30";
-    let approval = approved_job(&home, "q-9", lease, text, None);
-    let ninth = job_request("job-9", lease, text, &approval, None);
-    assert_eq!(refused(&mut system, "jobs.start", ninth), "ERR_PAUSED");
+    let text = "touch began-9; sleep 600";
+    let approval = approved_job(&home, "q-9", lease, text, LONG);
+    let ninth = job_request("job-9", lease, text, &approval, LONG);
+    let code = refused(&mut home.system().at_once(), "jobs.start", ninth);
+    assert_eq!(code, "ERR_PAUSED");
     for (number, id) in ids.iter().enumerate() {
         let stop = json!({"command_id": format!("stop-{number}"), "job_id": id});
         ok(&mut home.owner(), "jobs.stop", stop);
