@@ -18,6 +18,10 @@ export function secretNamed(name: string): boolean {
   return isPrivateFile(name) || SECRET_WORDS.test(basename(name));
 }
 
+/** In the place of the lines of such a file. */
+export const notShown = (name: string): string =>
+  `--- ${name} (not shown: its name says it holds a secret)`;
+
 const WORDS = ["--no-color", "--no-ext-diff", "--no-textconv", "--no-renames"];
 
 /**
@@ -38,6 +42,5 @@ export async function diffWithout(
     if ((error as { code?: unknown }).code !== "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") throw error;
     return "(The change is too long to be shown. Read the files.)";
   }
-  const named = leaveOut.map((name) => `--- ${name} (not shown: its name says it holds a secret)`);
-  return [text, ...named].filter((part) => part !== "").join("\n");
+  return [text, ...leaveOut.map(notShown)].filter((part) => part !== "").join("\n");
 }

@@ -77,6 +77,7 @@ export interface GoalParts {
   /** Null when the record does not say how the tests stood. */
   readonly before: TestsBefore | null;
   readonly ask: GoalAround["ask"];
+  readonly system: Pick<KernelClient, "call">;
   readonly store: Pick<RunStore, "append">;
   /** What the person wants, in their words. */
   readonly wish: () => Promise<string>;
@@ -133,10 +134,10 @@ export class GoalChecks {
     open: readonly AcceptanceCheck[],
     signal: AbortSignal,
   ): Promise<readonly CheckResult[]> {
-    const { contract, ask, wish } = this.#parts;
+    const { contract, ask, system, wish } = this.#parts;
     const task = { goal: await wish(), project: contract.project };
     const parts = open.map(({ target }) => target);
-    const said = await ask(opinionStep(task, parts, await changedIn(contract)), signal);
+    const said = await ask(opinionStep(task, parts, await changedIn(system, contract)), signal);
     if ("problem" in said) {
       const detail = `No model could say it: ${said.problem}`;
       return open.map(({ check_id }) => ({ check_id, outcome: "missing", detail }));
@@ -157,7 +158,7 @@ export async function goalFor(
   if (around === undefined || !(looksAtTests(contract) || asksForOpinion(contract))) return null;
   const before = await keptTests(store, system, contract, around.before);
   const wish = () => wishOf(system, contract.run_id);
-  return new GoalChecks({ contract, before, ask: around.ask, store, wish });
+  return new GoalChecks({ contract, before, ask: around.ask, system, store, wish });
 }
 
 /** A file or, with a stroke at the end, a folder of the project. */

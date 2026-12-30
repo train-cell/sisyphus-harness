@@ -19,7 +19,7 @@ import { setWhatsApp } from "../../gateways/test/whatsapp/support.ts";
 import { says, text } from "../../runtime/test/support/replay.ts";
 import { phoneTasks } from "../src/gateway/phone-task.ts";
 import { projectId } from "../src/work/project.ts";
-import { Workshop, writes } from "./support/workshop.ts";
+import { edits, Workshop, writes } from "./support/workshop.ts";
 
 const ASSISTANT = "15555550199";
 const OWNER_ID = "15555550100@s.whatsapp.net";
@@ -297,6 +297,31 @@ describe("a task from the phone", () => {
     expect(branchIn(second)).toBeDefined();
     expect(branchIn(third)).toBe(branchIn(second));
     expect(existsSync(shop.inProject("b.txt"))).toBe(false);
+  });
+
+  it("a question after a change is told no change, and a task that goes on with a file is told only its own lines", async () => {
+    await shop.scene([
+      ...[writes("b.txt", "δύο\n"), says(text("Έγραψα το b.txt."))],
+      ...[says(text("Έχει μία γραμμή."))],
+      ...[edits("b.txt", "δύο\n", "δύο\nτρία\n", "c2"), says(text("Πρόσθεσα μία γραμμή."))],
+    ]);
+    await start(["harness"]);
+    const said = async (words: string, end: string): Promise<string> => {
+      const before = channel.arrived().length;
+      channel.push(from(words));
+      const now = () => channel.arrived().slice(before);
+      await expect.poll(() => now().at(-1)?.text ?? "").toContain(end);
+      return now().at(-1)?.text ?? "";
+    };
+    expect(await said("Γράψε το b.txt", "Έγραψα το b.txt.")).toContain("+δύο");
+    const question = await said("τι έχει το b.txt;", "Έχει μία γραμμή.");
+    expect(question).toContain(say("task_done_same", "el"));
+    expect(question).not.toContain("b.txt:");
+    expect(question).not.toContain("δύο");
+    const third = await said("Πρόσθεσε μία γραμμή στο b.txt", "Πρόσθεσα μία γραμμή.");
+    expect(third).toContain("+τρία");
+    expect(third).not.toContain("+δύο");
+    expect(third).toMatch(/αρχεία: 1, γραμμές: \+1 -0/u);
   });
 
   it("an answer that fails after its run has begun is asked again, and the run is found, not begun again", async () => {

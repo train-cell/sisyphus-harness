@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { flat, runsIn, switchOff, switchOn } from "./support/team.ts";
 import { down, many, twoModels, UNASKED } from "./support/two-models.ts";
-import { Workshop, writes } from "./support/workshop.ts";
+import { edits, Workshop, writes } from "./support/workshop.ts";
 
 let shop: Workshop;
 beforeAll(async () => {
@@ -79,6 +79,29 @@ describe("a second look", () => {
     const { large } = await twoModels(shop, [...turns], UNASKED);
     await shop.cli(["run", "Γράψε κάτι", ...EDITS, ...words]);
     expect(large.player.requests).toHaveLength(0);
+  });
+
+  it("is not asked for after a question in the same conversation, and is told only what the next task has changed itself", async () => {
+    await twoModels(
+      shop,
+      [
+        ...changes("api/x.txt"),
+        says(text("Μία γραμμή.")),
+        ...[edits("api/x.txt", "νέο\n", "νέο\nκι άλλο\n", "c2"), says(text("Πρόσθεσα."))],
+      ],
+      many(verdict({ verdict: "good", findings: [] }), 2),
+    );
+    const first = await shop.cli(["run", "Γράψε κάτι", ...EDITS, "--json"]);
+    expect(first.json()).toMatchObject({ second_look: { is_good: true } });
+    const question = await shop.cli(["run", "Τι έχει;", "--continue", "--json"]);
+    expect(question.exit, flat(question)).toBe(0);
+    expect(question.json()).not.toHaveProperty("second_look");
+    const next = await shop.cli(["run", "Πρόσθεσε κάτι", "--continue", "--json"]);
+    expect(next.json()).toMatchObject({ second_look: { is_good: true } });
+    const { second_look } = next.json() as { second_look: { run_id: string } };
+    const { contract } = await shop.at.system.call("run.get", { run_id: second_look.run_id });
+    expect(contract.goal).toContain("+κι άλλο");
+    expect(contract.goal).not.toContain("+νέο");
   });
 
   it("is not asked for while the flag is off", async () => {

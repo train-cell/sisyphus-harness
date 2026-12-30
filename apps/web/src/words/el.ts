@@ -502,7 +502,8 @@ export const el: Words = {
   changes: {
     title: "Αλλαγές",
     none: "Κανένα αρχείο δεν διαφέρει.",
-    since: (commit) => `Σε σύγκριση με το commit ${commit}`,
+    since: (commit) =>
+      `Σε σύγκριση με το commit ${commit}, χωρίς όσα άφησαν προηγούμενες εργασίες της συζήτησης`,
     sinceNothing: "Σε σύγκριση με την αρχή της εκτέλεσης",
     files: (n) => one(n, "αρχείο", "αρχεία"),
     how: { new: "νέο", changed: "άλλαξε", deleted: "διαγράφηκε" },

@@ -309,7 +309,7 @@ export interface FileChange {
 
 export interface DiffView {
   readonly run_id: string;
-  /** The commit that the files are compared with. */
+  /** The commit that the files are compared with. What an earlier task of the conversation had left there is no change of this run. */
   readonly base_revision: string | null;
   /** `by_run`: the record of the run names this file. The others were changed by a command, by somebody else, or before it began. */
   readonly files: readonly (FileChange & { readonly by_run: boolean })[];

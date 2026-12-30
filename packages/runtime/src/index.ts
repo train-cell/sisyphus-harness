@@ -12,8 +12,14 @@ export {
 } from "./flags/registry.ts";
 export { commandContract, isCommandRun, isKeptCommand } from "./interaction/command-run.ts";
 export { instructionOf, type LineComment } from "./interaction/comment.ts";
-export { BEGIN, END, FileLog } from "./interaction/file-log.ts";
-export { type FileState, MAX_KEPT_BYTES, type MaybeFile } from "./interaction/files.ts";
+export { BEGIN, END, FileLog, partsOf } from "./interaction/file-log.ts";
+export {
+  type FileState,
+  isSame,
+  look,
+  MAX_KEPT_BYTES,
+  type MaybeFile,
+} from "./interaction/files.ts";
 export { type HeldFolder, heldFolders } from "./interaction/held-folder.ts";
 export { JOIN_TURN, JoinLog } from "./interaction/join-log.ts";
 export {

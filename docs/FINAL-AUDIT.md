@@ -168,7 +168,6 @@ None of the following loses work, and none of them allows something that needs a
 | The page of the hooks does not show what they said lately, and the page of the context cannot begin a new measurement. Both pages say so | Not built |
 | `context.model_summary` can be switched on and does nothing. The list of switches says so | No writer of such a summary is built |
 | A task whose only change was refused ends as "succeeded" where the person has said no, or a file was there already. The refusal stands in red above it, and the line says that only the person can judge it | A no is an answer, and no failure: they know of it (D360) |
-| After a task has changed something, the answer to the next plain question in the same chat shows that change again | The answer tells what is in the copy, and the second question works in the same copy |
 | On a computer with a load of 40 on 18 cores the program of the first task in a new home stayed for 20 to 60 seconds after its end, and later ones for less than a second. It keeps its compiled code for the next start | Not measured on a quiet computer |
 | `models check` asks a provider with its first key only, and a key that is stored while a run works counts from the next run on | Small, and the run itself takes the next key |
 | `models tokens` and `doctor` can advise the learned count wrongly after the window of a model was changed. The count itself stays right | The line that is wrong is in Ring 0 (`crates/harness-tokenizer/src/growth/worth.rs`). It needs the window of the request nearest in time, and two readers |

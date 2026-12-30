@@ -327,7 +327,10 @@ each agent of the harness knows the goal, and only the one that answers you ends
 goal, and so does a helper that a model has asked something. A copy of the conversation (`fork`, `/retry`) begins with the goal as it stands at
 that moment, and from then on each of the two has its own.
 
-**The next message.** `--continue` goes on in the same conversation, with its project, its checks and its scope. With `--model` another model goes on
+**The next message.** `--continue` goes on in the same conversation, with its project, its checks and its scope. It also goes on with the files as the
+task before it has left them. Only what it changes itself is told as its change: in the terminal, on the page, on the phone and to whoever looks at it a second
+time ([source](../../packages/cli/src/work/found.ts)). A question after a change shows none. Of a file with the name of a key, of one over 1 MB and with `--no-snapshots`
+you read only that it is another one now. When more than 500 files stand in no commit, the ones after them are compared with the commit. With `--model` another model goes on
 with it: it has read nothing of the conversation yet, so one line before the first request says that it reads all of it anew, and about how many tokens
 that is. `resume --model` says it too. Short words such as
 "go on" or "συνέχισε" change none of that. With `sisyphus flags set context.follow_up_rules on` the words count too: "switch to shop"

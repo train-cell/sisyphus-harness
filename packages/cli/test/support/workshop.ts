@@ -200,3 +200,6 @@ export const writes = (path: string, content: string, id = "c1") =>
 export const bash = (command: string, id = "c1") => calls(call(id, "bash"), args({ command }));
 /** A command that changes nothing and that no rule allows, so the run waits for a person. */
 export const needsYes = (id = "c1") => bash("date -u", id);
+/** Puts one text in the place of another one in a file that is there. */
+export const edits = (path: string, old: string, now: string, id = "c1") =>
+  calls(call(id, "edit"), args({ path, edits: [{ old, text: now }] }));

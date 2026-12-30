@@ -108,6 +108,25 @@ describe("a planner and an executor", () => {
     expect(sessions).toHaveLength(2);
   });
 
+  it("judge what the task has changed, and not what an earlier task of the conversation has left there", async () => {
+    const { large } = await twoModels(
+      shop,
+      [
+        ...[writes("πριν.txt", "παλιό\n"), done("Το έγραψα.")],
+        ...[writes("α.txt", "σωστό\n", "c2"), done("Έγραψα τη λέξη.")],
+      ],
+      [done("Γράψε στο α.txt τη λέξη."), GOOD],
+    );
+    const first = await shop.cli(["run", "Γράψε κάτι", "--mode", "accept-edits", "--single"]);
+    expect(first.exit, flat(first)).toBe(0);
+    const second = await shop.cli(["run", GOAL, "--continue", "--plan-first"]);
+    expect(second.exit, flat(second)).toBe(0);
+    const [, changed = ""] =
+      /Changed files:(.*?)The checks of the task/su.exec(heard(large, 1)) ?? [];
+    expect(changed).toContain("α.txt");
+    expect(changed).not.toContain("πριν.txt");
+  });
+
   it("are called undone when nobody answered the one who does the work, and nothing was changed", async () => {
     await twoModels(
       shop,

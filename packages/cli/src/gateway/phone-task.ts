@@ -16,13 +16,15 @@ import { BRAND, type ContractTypes, type KernelClient, KernelError } from "@harn
 import { readHeadInside } from "@harness/tools";
 import type { Io } from "../io.ts";
 import { appHomeOf } from "../kernel.ts";
+import type { FileChange } from "../tui/changes.ts";
 import { isUndone } from "../undone.ts";
+import { besideFound } from "../work/changed.ts";
 import { wantsChange } from "../work/checks.ts";
 import { testsOfPhone } from "../work/folder-gate.ts";
 import { branchOfCopy } from "../work/leave-copy.ts";
 import { projectId } from "../work/project.ts";
 import { beginRun } from "./begin.ts";
-import { diffWithout, MOST_BYTES, secretNamed } from "./files.ts";
+import { diffWithout, MOST_BYTES, notShown, secretNamed } from "./files.ts";
 
 /** The most of a diff that the phone gets: a readable part, not the whole of it. */
 const MOST_LINES = 40;
@@ -153,24 +155,10 @@ async function finishedRun(
     // A copy goes with its branch when the task has changed nothing in it (`leave-copy.ts`).
     branch = { name: copy.branch, files: 0, added: 0, removed: 0 };
   } else if (copy !== null && base !== null && base !== undefined) {
-    const changes = await changesIn(copy.folder, base);
-    // The tracked files whose names say a secret are left out of the diff by git; their names come from git's own list.
-    const tracked = changes.files.filter((name) => !changes.added.includes(name));
-    const text = await diffWithout(copy.folder, base, tracked.filter(secretNamed));
-    // git's diff leaves the text of new files out, so the first lines of each one are added here, as lines that were added.
-    const shown = [
-      text,
-      ...(await Promise.all(changes.added.map((name) => newFileText(copy.folder, name)))),
-    ]
-      .filter((part) => part !== "")
-      .join("\n");
-    branch = {
-      name: copy.branch,
-      // A file can be in both lists: the names that git knows as changed, and the new ones. Each file is counted once.
-      files: new Set([...changes.files, ...changes.added]).size,
-      added: linesWith(shown, "+"),
-      removed: linesWith(text, "-"),
-    };
+    const own = await besideFound(options.system, run_id, copy.folder, base);
+    const { shown, ...counts } =
+      own === null ? await sinceCommit(copy.folder, base) : await ofTask(own);
+    branch = { name: copy.branch, ...counts };
     // The stored secrets are taken out before the excerpt is cut: a secret that starts in the excerpt is whole in the judged letters.
     diff = excerpt(await redactedText(options.system, shown.slice(0, JUDGED_CHARS)));
   }
@@ -188,6 +176,50 @@ async function finishedRun(
     branch,
     diff,
     reference: `${BRAND.command} review ${run_id}`,
+  };
+}
+
+/** A change as the phone gets it: how large it is, and its text before anything is taken out or cut. */
+interface Told {
+  readonly files: number;
+  readonly added: number;
+  readonly removed: number;
+  readonly shown: string;
+}
+
+/** The change of the copy since its commit: all of it is the work of the first task there. */
+async function sinceCommit(folder: string, base: string): Promise<Told> {
+  const changes = await changesIn(folder, base);
+  // The tracked files whose names say a secret are left out of the diff by git; their names come from git's own list.
+  const tracked = changes.files.filter((name) => !changes.added.includes(name));
+  const text = await diffWithout(folder, base, tracked.filter(secretNamed));
+  // git's diff leaves the text of new files out, so the first lines of each one are added here, as lines that were added.
+  const shown = [
+    text,
+    ...(await Promise.all(changes.added.map((name) => newFileText(folder, name)))),
+  ]
+    .filter((part) => part !== "")
+    .join("\n");
+  return {
+    // A file can be in both lists: the names that git knows as changed, and the new ones. Each file is counted once.
+    files: new Set([...changes.files, ...changes.added]).size,
+    added: linesWith(shown, "+"),
+    removed: linesWith(text, "-"),
+    shown,
+  };
+}
+
+/** The change of a later task in the same copy, without what the earlier ones have left there. */
+async function ofTask(own: readonly FileChange[]): Promise<Told> {
+  const { diffText } = await import("../tui/changes.ts");
+  const sum = (count: (one: FileChange) => number) => own.reduce((all, one) => all + count(one), 0);
+  return {
+    files: own.length,
+    added: sum(({ added }) => added),
+    removed: sum(({ removed }) => removed),
+    shown: own
+      .map((one) => (secretNamed(one.path) ? notShown(one.path) : diffText(one)))
+      .join("\n"),
   };
 }
 

@@ -15,11 +15,14 @@ const MOST_LETTERS = 60_000;
 
 const WORDS = ["--no-color", "--no-ext-diff", "--no-textconv", "--no-renames"];
 
+/** As much of a change as somebody can read. */
+export const readable = (diff: string): string =>
+  beginningOf(diff, MOST_LETTERS, "(The rest is left out. Read the files.)");
+
 /** The change as text, as far as somebody can read it. Git may write more than this program takes, and that is no failure of the work. */
 async function diffOf(git: GitRunner, ...commits: readonly string[]): Promise<string> {
   try {
-    const diff = await git(["diff", ...WORDS, ...commits]);
-    return beginningOf(diff, MOST_LETTERS, "(The rest is left out. Read the files.)");
+    return readable(await git(["diff", ...WORDS, ...commits]));
   } catch (error) {
     if ((error as { code?: unknown }).code !== "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") throw error;
     return "(The change is too long to be shown. Read the files.)";

@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { type GitRunner, gitIn, readGit } from "@harness/context";
 import { isPrivateFile } from "@harness/importers";
+import type { Found as FoundThen } from "../work/found.ts";
 import { digestOf, type Found, inFolder } from "../work/held-file.ts";
 
 export interface DiffLine {
@@ -46,11 +47,13 @@ const NO_GIT = "without git nobody knows what was there before";
 const PRIVATE = "it may hold keys, so it is not shown";
 const NOT_PLAIN = "it is no plain file";
 const TOO_BIG = "it is too big to show what was there before";
+const NOT_KEPT = "nobody has kept what it was before this task";
 const ELSEWHERE = "its folder leads to another place now, so it is not shown";
 
-/** A file as it was: a copy of it, nothing, or a reason why nobody can say it. */
+/** A file as it was: a copy of it, nothing, what the record of the run has of it, or a reason why nobody can say it. */
 type Was =
   | { readonly copy: string | null }
+  | { readonly found: FoundThen }
   /** Only its digest is kept, to see whether it is another one now. */
   | { readonly why: string; readonly sha256: string | null };
 
@@ -85,10 +88,23 @@ export class Before {
     return new Before(root, git, state.head, dirty);
   }
 
-  /** A copy of the project that was made for the run began with exactly this commit. `signal`: nobody waits for the changes any more. */
-  static clean(root: string, base: string | null, signal?: AbortSignal): Before {
+  /**
+   * The run began with exactly this commit, and with the files that it has found beside it (`work/found.ts`). `signal`: nobody waits for the
+   * changes any more.
+   */
+  static clean(
+    root: string,
+    base: string | null,
+    signal?: AbortSignal,
+    found: ReadonlyMap<string, FoundThen> = new Map(),
+  ): Before {
     const git = gitIn(root, signal === undefined ? GIT : { ...GIT, signal });
-    return new Before(root, git, base, new Map());
+    return new Before(
+      root,
+      git,
+      base,
+      new Map([...found].map(([path, one]) => [path, { found: one }])),
+    );
   }
 
   /** `written`: files that the record of the run names, relative to the project. */
@@ -119,7 +135,13 @@ export class Before {
 
   /** `tree` is a folder of its own for this file: its copy lies there under the name that it has in the project. */
   async #changeOf(path: string, at: number, tree: string): Promise<FileChange | null> {
-    const was = this.#dirty.get(path);
+    let was = this.#dirty.get(path);
+    if (was !== undefined && "found" in was) {
+      if (await was.found.isStill(this.#root)) return null;
+      const copy = await copyOf(was.found, `${tree}-was`);
+      if (copy === "not kept") return only(path, isPrivateFile(path) ? PRIVATE : NOT_KEPT);
+      was = { copy };
+    }
     if (was !== undefined && "why" in was)
       return was.sha256 === (await digestOf(this.#root, path)) ? null : only(path, was.why);
     const now = await inFolder(this.#root, path, MOST_BYTES);
@@ -191,6 +213,22 @@ export async function compared(
   }
 }
 
+/** The change of one file as a diff reads it, for whoever gets text. */
+export function diffText({ path, how, lines, why }: FileChange): string {
+  const parts: string[] = [];
+  let isNext = true;
+  for (const { sign, old, now, text } of lines) {
+    if (sign !== "~" && isNext) parts.push(`@@ line ${now ?? old} @@`);
+    if (sign !== "~") parts.push(`${sign}${text}`);
+    isNext = sign === "~";
+  }
+  const names = [
+    `--- ${how === "new" ? "/dev/null" : path}`,
+    `+++ ${how === "deleted" ? "/dev/null" : path}`,
+  ];
+  return [...names, ...parts, ...(why === null ? [] : [`(${why})`])].join("\n");
+}
+
 /** Git ends with 1 when there is a difference and nobody has asked for it in a repository. */
 async function diffOf(git: GitRunner, args: readonly string[]): Promise<string> {
   try {
@@ -221,6 +259,14 @@ const only = (path: string, why: string): FileChange => ({
   lines: [],
   why,
 });
+
+/** Writes what the record has of a file to this place. Null: there was no file. */
+async function copyOf(found: FoundThen, place: string): Promise<string | null | "not kept"> {
+  const content = await found.read();
+  if (content === null || content === "not kept") return content;
+  await writeFile(place, content, { mode: found.isProgram ? 0o700 : 0o600 });
+  return place;
+}
 
 /** Git takes no name that leads out of the project. */
 const isInside = (path: string): boolean => !isAbsolute(path) && !path.split("/").includes("..");

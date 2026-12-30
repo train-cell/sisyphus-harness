@@ -3,7 +3,7 @@
  * of the task over the whole, and has one receipt for all of them.
  */
 
-import { gitIn } from "@harness/context";
+import { gitIn, readGit } from "@harness/context";
 import { HOOKS_FLAG } from "@harness/hooks";
 import {
   MixedHands,
@@ -32,6 +32,7 @@ import { fillerFor, readyIn } from "../work/bring.ts";
 import { changedIn } from "../work/changed.ts";
 import { CommandChecks } from "../work/checks.ts";
 import { flagsFor } from "../work/flags.ts";
+import { noteFound } from "../work/found.ts";
 import { tellOfHome } from "../work/home-notes.ts";
 import { OwnChange, undoneBy } from "../work/own-change.ts";
 import { rulesMustCount } from "../work/own-rules.ts";
@@ -103,9 +104,10 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
     { appHome, system, run, rows, model, tell, ...judge, lineOf },
     person,
   );
-  const changes = () => changedIn(contract);
+  const { root } = contract.project;
+  const changes = () => changedIn(system, contract);
   const isTakenOver = work.from !== undefined || (await setupOfRun(system, run.run_id)) !== null;
-  const changed = new OwnChange(contract, gitIn(contract.project.root), { isTakenOver });
+  const changed = new OwnChange(contract, gitIn(root), { isTakenOver });
   // Its helpers do the work, and each one of them can change something.
   await changed.begins();
   const checks = new CommandChecks({
@@ -126,6 +128,9 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   const aim = await readAim(appHome, run.session_id);
   const setup: JsonRecord = { ...setupOf(work, planner), phase: "setup" };
   await store.append({ type: "status", payload: setup });
+  // As in a run of one agent (`assemble.ts`).
+  if (!isTakenOver && run.parent_run_id === undefined && work.history !== undefined)
+    await noteFound(store, root, await readGit(gitIn(root)), work.snapshots !== false);
   let hands: KernelHands | null = null;
   let outside: ExternalHands | null = null;
   let nearTask: NearTask | null = null;

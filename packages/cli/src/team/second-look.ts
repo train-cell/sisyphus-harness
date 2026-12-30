@@ -53,7 +53,7 @@ export async function secondLook(options: SecondLookOptions): Promise<SecondLook
   const isWanted = EFFORTS[job.preference ?? "balanced"].review;
   if (!isWanted && !isOn(ORCHESTRATION_FLAGS.critic, model.info.id, await flagsFor(system, job)))
     return null;
-  const changes = await changedIn(contract);
+  const changes = await changedIn(system, contract);
   if (changes === null) return null;
   const { acceptance_checks: checks, project } = contract;
   const goal = await wishOf(system, run.run_id);
