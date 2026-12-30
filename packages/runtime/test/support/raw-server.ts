@@ -27,7 +27,7 @@ const open: Server[] = [];
 
 /** Answers the requests in order. The last answer repeats. One that is a function looks at the request first. */
 export async function rawServer(
-  ...answers: (RawAnswer | ((request: Seen) => RawAnswer))[]
+  ...answers: (RawAnswer | ((request: Seen) => RawAnswer | Promise<RawAnswer>))[]
 ): Promise<RawServer> {
   const seen: Seen[] = [];
   const server = createServer(async (request, response) => {
@@ -37,7 +37,7 @@ export async function rawServer(
     const { method = "", url = "", headers } = request;
     const asked: Seen = { method, url, headers, body };
     seen.push(asked);
-    const answer = typeof given === "function" ? given(asked) : given;
+    const answer = typeof given === "function" ? await given(asked) : given;
     response.writeHead(answer?.status ?? 200, {
       "content-type": "text/event-stream",
       ...answer?.headers,

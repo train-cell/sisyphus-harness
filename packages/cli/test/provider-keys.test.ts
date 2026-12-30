@@ -49,10 +49,10 @@ const file = () => join(shop.at.home, "config", "models.json");
 async function keyed(
   members: object,
   answers: Readonly<Record<string, RawAnswer | readonly RawAnswer[]>>,
-  { beside = [], each }: { beside?: readonly object[]; each?: () => void } = {},
+  { beside = [], each }: { beside?: readonly object[]; each?: () => unknown } = {},
 ) {
   const given: string[] = [];
-  const server = await rawServer(({ headers }) => {
+  const server = await rawServer(async ({ headers }) => {
     const found = Object.keys(answers).find(
       (name) => headers.authorization === `Bearer ${keyOf(name)}`,
     );
@@ -60,7 +60,7 @@ async function keyed(
     const mine = [answers[found] ?? []].flat();
     const nth = given.filter((name) => name === found).length;
     given.push(found);
-    each?.();
+    await each?.();
     return mine[Math.min(nth, mine.length - 1)] ?? good;
   });
   const model = { id: "big", context_window: 128_000, max_output_tokens: 4_096 };
@@ -202,14 +202,24 @@ describe("a key of the list that is not there", () => {
     toldNothing(done.screen, await eventsOf());
   });
 
-  it("is asked for by models check, which works with the first one alone", async () => {
-    const used = await keyed({ keys: ["nobody", "work"] }, { work: good });
-    const said = await shop.cli(["models", "check"]);
-    expect(said.exit).toBe(2);
-    expect(seen(said)).toContain(
-      `none is kept under its name yet: ${BRAND.command} key set nobody`,
+  it("goes on when it is stored while the run works, before the run has needed it", async () => {
+    await drop("own");
+    let isStored = false;
+    const used = await keyed(
+      { keys: ["work", "own"] },
+      { work: refusal(429, "Too many requests.", { "retry-after": "7200" }), own: good },
+      {
+        each: async () => {
+          if (!isStored) await store("own");
+          isStored = true;
+        },
+      },
     );
-    expect(used()).toEqual([]);
+    const done = await ask();
+    await store("own");
+    expect(done.exit, seen(done)).toBe(0);
+    expect(used()).toEqual(["work", "own"]);
+    expect(seen(done)).toContain("passed over");
   });
 
   it("is passed over from the next request on when the person takes it back while a run works", async () => {
@@ -343,5 +353,94 @@ describe("the list in the file", () => {
     await keyed({ keys: ["nobody", "no.one"] }, {});
     const none = await shop.cli(["models", "add", "cloud", "small", "--json"]);
     expect(none.json()).toMatchObject({ has_key: false });
+  });
+});
+
+describe("models check", () => {
+  /** Calls the tool, and takes its result: this is what the check wants to see. */
+  const calls: RawAnswer = {
+    body: openaiSse(
+      [
+        {
+          tool_calls: [
+            {
+              ...{ index: 0, id: "c1", type: "function" },
+              function: { name: "save_note", arguments: '{"text":"γάλα"}' },
+            },
+          ],
+        },
+      ],
+      "tool_calls",
+    ),
+  };
+  const list: RawAnswer = { body: JSON.stringify({ data: [{ id: "big" }] }) };
+  const able = [list, good, good, good, calls, good];
+  const wrong = refusal(401, "Incorrect API key provided.");
+  const check = (...more: string[]) => shop.cli(["models", "check", ...more]);
+
+  it("asks with each stored key, names each as the list does, and looks once at what the server can do", async () => {
+    const used = await keyed({ keys: ["work", "own"] }, { work: able, own: [list, good] });
+    const said = await check();
+    expect(said.exit, seen(said)).toBe(0);
+    expect(used().filter((name) => name === "own")).toEqual(["own"]);
+    expect(used().filter((name) => name === "work").length).toBeGreaterThan(4);
+    expect(seen(said)).toMatch(/With your key "work": .* With your key "own": [^✗]*$/);
+    expect(seen(said)).toContain('cloud/big can work here with each of these keys: "work", "own"');
+    toldNothing(said.screen, await eventsOf());
+  });
+
+  it("ends with 1 when the provider does not take one of them, and says which one and which one works", async () => {
+    for (const [keys, answers] of [
+      [["own", "work"], { own: wrong, work: able }],
+      [["work", "own"], { work: able, own: wrong }],
+    ] as const) {
+      const used = await keyed({ keys }, answers);
+      const said = await check();
+      expect(said.exit, seen(said)).toBe(1);
+      expect(used().filter((name) => name === "own")).toEqual(["own"]);
+      expect(seen(said)).toMatch(/With your key "own": [^✓]*401/);
+      expect(seen(said)).toContain(
+        'cloud/big does not work here with your key "own", and it does with "work"',
+      );
+      toldNothing(said.screen, await eventsOf());
+    }
+  });
+
+  it("says in its JSON with which key each thing was seen", async () => {
+    await keyed({ keys: ["own", "work"] }, { own: wrong, work: able });
+    const said = await check("--json");
+    const { works, findings } = said.json() as {
+      works: boolean;
+      findings: { check: string; outcome: string; key: string }[];
+    };
+    expect(works).toBe(false);
+    expect(findings.filter(({ outcome }) => outcome === "fault")).toMatchObject([
+      { check: "pieces", key: "own" },
+    ]);
+    expect(findings).toContainEqual(
+      expect.objectContaining({ check: "result", outcome: "good", key: "work" }),
+    );
+    toldNothing(said.screen);
+  });
+
+  it("passes over a key that is not stored, as a run does, and says how it is stored", async () => {
+    const used = await keyed({ keys: ["nobody", "work"] }, { work: able }, { beside: [other] });
+    const said = await check();
+    expect(said.exit, seen(said)).toBe(0);
+    expect(new Set(used())).toEqual(new Set(["work"]));
+    expect(seen(said)).toContain(
+      `1 key of cloud is not stored yet and is passed over: ${BRAND.command} key set nobody`,
+    );
+    toldNothing(said.screen, await eventsOf());
+  });
+
+  it("asks nobody when none of them is stored, and names each with the way to store it", async () => {
+    const used = await keyed({ keys: ["nobody", "no.one"] }, {}, { beside: [other] });
+    const said = await check();
+    expect(said.exit).toBe(2);
+    for (const name of ["nobody", "no.one"])
+      expect(seen(said)).toContain(`${BRAND.command} key set ${name}`);
+    expect(used()).toEqual([]);
+    toldNothing(said.screen);
   });
 });

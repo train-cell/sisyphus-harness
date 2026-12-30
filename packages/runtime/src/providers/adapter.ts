@@ -373,8 +373,10 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
     signal: AbortSignal,
     chargeId?: string,
     reads?: (id: string, contextWindow: number) => void,
+    key?: string,
   ): Promise<readonly string[]> {
-    const response = await send(`${baseUrl}/${parts.modelsPath}`, { signal }, chargeId ?? null);
+    const url = `${baseUrl}/${parts.modelsPath}`;
+    const response = await send(url, { signal }, chargeId ?? null, key);
     if (!response.ok) {
       throw new RuntimeError("ERR_PROVIDER_STATUS", `the model list answered ${response.status}`);
     }

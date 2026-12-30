@@ -158,9 +158,12 @@ export async function keysNote(model: ChosenModel, system: Asked): Promise<strin
   const none = await keyMissing(model, system);
   if (none !== null) return none;
   const missing = await missingKeys(model.provider, system);
-  if (missing.length === 0) return null;
+  return missing.length === 0 ? null : passedOver(model.provider, missing);
+}
+
+export function passedOver({ id }: ProviderSettings, missing: readonly string[]): string {
   const are = missing.length === 1 ? "is not stored yet and is" : "are not stored yet and are";
-  return `${count(missing.length, "key")} of ${model.provider.id} ${are} passed over: ${howToSet(missing)}`;
+  return `${count(missing.length, "key")} of ${id} ${are} passed over: ${howToSet(missing)}`;
 }
 
 /** The names of its keys that nobody has stored. */
