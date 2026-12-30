@@ -298,7 +298,7 @@ it is stored. You save or remove each one alone. Which ones belong to the list, 
 - **Way back** (Πώς γυρίζει πίσω): Bring the skill back here. It counts again from the next run. — Φέρε τη δεξιότητα πίσω από εδώ. Μετρά ξανά από την επόμενη εκτέλεση.
 
 ### Diagnosis (Διάγνωση) — `/settings/diagnosis`
-- **What it does** (Τι κάνει): Shows what this computer has and what it lacks, and what to do about it. It is the same as `sisyphus doctor`, in the language of the page. Only the message of a check that broke, and what the kernel says of a part in trouble, are in English there too. — Δείχνει τι έχει και τι λείπει από αυτόν τον υπολογιστή, και τι να κάνεις. Είναι το ίδιο με το `sisyphus doctor`, στη γλώσσα της σελίδας. Στα αγγλικά μένουν μόνο το μήνυμα ενός ελέγχου που δεν τελείωσε, και όσα λέει ο πυρήνας για ένα κομμάτι με πρόβλημα.
+- **What it does** (Τι κάνει): Shows what this computer has and what it lacks, and what to do about it. It is the same as `sisyphus doctor`, in the language of the page. Only the message of a check that broke, what the kernel says of a part in trouble, and why `config/network.json` cannot be read are in English there too. — Δείχνει τι έχει και τι λείπει από αυτόν τον υπολογιστή, και τι να κάνεις. Είναι το ίδιο με το `sisyphus doctor`, στη γλώσσα της σελίδας. Στα αγγλικά μένουν μόνο το μήνυμα ενός ελέγχου που δεν τελείωσε, όσα λέει ο πυρήνας για ένα κομμάτι με πρόβλημα, και γιατί δεν διαβάζεται το `config/network.json`.
 - **Way back** (Πώς γυρίζει πίσω): Nothing to take back: it changes nothing, sends no key and starts no model. — Τίποτα: δεν αλλάζει τίποτα, δεν στέλνει κλειδί και δεν ξεκινά μοντέλο.
 
 ### Tool servers (Διακομιστές εργαλείων) — `/settings/tools`
