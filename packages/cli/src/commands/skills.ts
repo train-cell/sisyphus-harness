@@ -6,6 +6,7 @@ import { EXIT, type ExitCode } from "../exit.ts";
 import { lockText, movedText, skillsText } from "../show/skills.ts";
 import { chooseProject } from "../work/choose.ts";
 import { archiveSkill, lockSkill, restoreSkill, skillsFor } from "../work/skills.ts";
+import { bringBackTaught, putAwayTaught } from "./learn-taught.ts";
 
 const run = BRAND.command;
 const PROJECT = { project: { type: "string", short: "C" } } as const;
@@ -55,12 +56,15 @@ export const skillsArchive: Command = {
   help: `NAME is the name of the skill or its ID, as ${run} skills shows it. No task gets it from then on. Nothing is deleted, and
 ${run} skills restore NAME brings it back. A locked one has to be unlocked first.
 At night the harness names skills that nobody has used for 30 days, while evolve.homeostasis is on.
+One that ${run} learn yes has put into this project goes out of it again, as long as you have not changed it.
 ${PROJECT_HELP}`,
   async run(invocation) {
     const { given, output, kernel, look } = invocation;
     // The memory program asks a kernel that is there, and starts none.
     await kernel.system();
     const root = await rootOf(invocation);
+    const taught = await putAwayTaught(invocation, root);
+    if (taught !== null) return taught;
     const { skill, name } = await archiveSkill(kernel, root, given.places[0] ?? "");
     output.result({ skill, is_away: true }, () => movedText(name, true, look));
     return EXIT.success;
@@ -74,8 +78,11 @@ export const skillsRestore: Command = {
   summary: "bring back a skill that was put away, as it was",
   help: `NAME is the name of the skill or its ID. ${run} skills shows what is put away, by the harness or by you. It comes back with the same
 bytes, and the days in which nobody uses it count from today.`,
-  async run({ given, output, kernel, look }) {
+  async run(invocation) {
+    const { given, output, kernel, look } = invocation;
     await kernel.system();
+    const taught = await bringBackTaught(invocation);
+    if (taught !== null) return taught;
     const { skill, name } = await restoreSkill(kernel, given.places[0] ?? "");
     output.result({ skill, is_away: false }, () => movedText(name, false, look));
     return EXIT.success;

@@ -46,6 +46,9 @@ refused under that name too.
 A workflow that you [show once](CLI.md#show-it-once) becomes a skill too. It waits in the store, and no AI gets it before it has been compared with and without
 it. Nothing does that for a workflow that was shown yet. To use it now, copy it into the skills of your project: `learn show` prints the line that does it.
 
+A skill that a strong model has [taught a cheaper one](DISTILLATION.md#the-result) waits in the store too. `learn` shows it, `learn yes` puts it into the project in which you are, with its
+origin beside it, and `skills archive NAME` takes it out again.
+
 ## The list for the AI
 
 It has at most 1,500 tokens ([source](../../python/harness_memory/curator/catalog.py)), whatever the number of skills is: first what you pinned, then what is used most. The last line says how
@@ -122,6 +125,8 @@ In the morning you hear what is new, and once: which skills nobody has used for 
 sisyphus skills restore NAME   # brings it back with the same bytes
 sisyphus skills archive NAME   # puts one away in your name
 ```
+
+A skill of a project is a file of yours, so `skills archive` leaves it alone. Only one that `learn yes` has put there, and that you have not changed, goes out again.
 
 ## Tidying the notes
 

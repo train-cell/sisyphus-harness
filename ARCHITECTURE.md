@@ -198,10 +198,10 @@ their next stage at night, and at its end it proposes or tries one change. A per
 | [vendor/pi-agent](vendor/pi-agent), [reuse](reuse) | The inner loop, taken over from another project with its license; and the list of everything that was taken over |
 | [docs](docs) | Plan, decisions, evidence, traces and the [guides](docs/guides) |
 
-## Built, but no command uses it yet
+## Built, but not a command, or not tried with the real thing yet
 
-One part has code and tests, and a person cannot reach it through `sisyphus`: the teaching of a small model by a strong one, a program of its
-own ([DISTILLATION.md](docs/guides/DISTILLATION.md)).
+One part has code and tests and no command in `sisyphus`: the teaching of a small model by a strong one, a program of its own
+([DISTILLATION.md](docs/guides/DISTILLATION.md)). What it has found waits in `sisyphus learn` for a yes.
 
 WhatsApp ([WHATSAPP.md](docs/guides/WHATSAPP.md)), Docker, a distant computer, a foreign editor and the recording of the screen
 ([`learn show`](docs/guides/CLI.md#show-it-once)) have commands and tests, and nobody has tried them with the real thing yet.
