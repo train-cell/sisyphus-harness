@@ -3,6 +3,7 @@ written by us from the template, and the real kit asks the program in the real s
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -23,6 +24,7 @@ from harness_evolve.grow.plugin import (
     pack_of,
 )
 from harness_evolve.propose.writer import UNFIT
+from harness_protocol.decode import decode_named
 from tests.harness_evolve.grow.grow_support import (
     CAPABILITY,
     CHECKS,
@@ -87,13 +89,28 @@ def test_what_the_model_does_not_decide_comes_from_the_template_and_from_us() ->
     manifest = json.loads(files["organ.json"])
     template = json.loads((TEMPLATE / "organ.json").read_text())
     assert set(manifest) == set(template)
-    for name in ("kind", "ring", "owner", "flags", "compatibility", "inputs", "outputs", "files"):
+    for name in ("kind", "ring", "owner", "flags", "compatibility", "inputs", "outputs"):
         assert manifest[name] == template[name], name
     assert manifest["ring"] == "ring_2b"
     # The one right is to be started in the sandbox: no file, no network, no secret.
     assert manifest["permissions"] == [{"permission": "process_exec", "scopes": ["entry.mjs"]}]
     assert manifest["prompt_cost_tokens"] == 321
     assert files["entry.mjs"].decode() == ENTRY
+
+
+def test_the_manifest_names_every_file_beside_it_as_the_contract_wants_it() -> None:
+    files = files_for(pack_of(played_text()), ORGAN, "el", 1)
+    manifest = json.loads(files.pop("organ.json"))
+    assert manifest["files"] == [
+        {
+            "path": path,
+            "sha256": hashlib.sha256(files[path]).hexdigest(),
+            "bytes": len(files[path]),
+            "executable": False,
+        }
+        for path in sorted(files)
+    ]
+    decode_named("OrganManifest", manifest)
 
 
 @pytest.mark.parametrize("language", ["en", "el"])

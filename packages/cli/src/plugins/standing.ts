@@ -84,7 +84,9 @@ export async function standingIn(
   const said = files?.get("organ.json");
   if (said === undefined || files == null) return { is: "damaged" };
   try {
-    const value = parseStrict(said.toString("utf8"), MOST_BYTES);
+    const written = parseStrict(said.toString("utf8"), MOST_BYTES) as object;
+    // The list of the store counts, as the kit makes it new from the folder: a pack that was grown before 2026-12-30 says that it has no file.
+    const value = { ...written, files: manifest.files.filter(({ path }) => path !== "organ.json") };
     const { kind, reference, license = null } = manifest.origin;
     const {
       pin = null,

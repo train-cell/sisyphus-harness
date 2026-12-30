@@ -43,7 +43,7 @@ from harness_evolve.grow.routine import Routine, routines, zone_of
 from harness_evolve.observe.cases import GROW, Case
 from harness_evolve.observe.record import Json
 from harness_evolve.propose.operators import Draft, Say, say
-from harness_evolve.propose.part import Part, listed
+from harness_evolve.propose.part import Part, files_of, listed
 from harness_evolve.propose.proposal import none_for
 from harness_evolve.propose.stage import stage
 from harness_evolve.propose.trial import Refused, Trial
@@ -403,13 +403,11 @@ def files_for(
             }
         ],
     }
-    files = {
-        "organ.json": _shown(manifest),
-        "cases.json": _shown(cases_of(routine, work, now)),
-        **texts,
-    }
-    program = {ENTRY.name: ENTRY.read_bytes()}
-    return program | {path: text.encode() for path, text in files.items()}
+    said = {"cases.json": _shown(cases_of(routine, work, now)), **texts}
+    files = {ENTRY.name: ENTRY.read_bytes()} | {path: text.encode() for path, text in said.items()}
+    # As in a pack (`plugin.files_for`): its manifest names every file beside it.
+    manifest["files"] = files_of(files)
+    return files | {"organ.json": _shown(manifest).encode()}
 
 
 def texts_for(routine: Routine, work: Work, language: str) -> dict[str, str]:
