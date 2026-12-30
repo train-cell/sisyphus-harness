@@ -90,7 +90,7 @@ pub const NOT_CARRIED: &[(&str, &str, &str, &str)] = &[
         "compatibility-min-not-above-max",
         "M5.1",
         "packages/organ-sdk/src/plugin.ts",
-        "the SDK takes a manifest only when the version of this harness lies between the two, so none is in the wrong order",
+        "the SDK takes a manifest only when the protocol of this harness lies between the two, so none is in the wrong order",
     ),
     (
         "passed-only-when-every-check-passed",
