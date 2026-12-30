@@ -105,6 +105,8 @@ const WORDS = {
 
 const opensStudio = async (page: Page) => {
   web = await stage.web();
+  // The browser hands a choice of files to the test only while somebody listens. Whoever begins to listen together with the key can come too late.
+  page.on("filechooser", () => {});
   await signIn(page, web.url, web.code);
 };
 /** Chosen with the keys alone. */
@@ -265,6 +267,7 @@ test.describe("the phone", () => {
       await expect.poll(() => heard().length).toBe(1);
       inside = await pageInside(stage.shop, { page: await readPage(PAGE_FOLDER) });
       const phone = await phoneIn(context, inside.server, "Picture phone");
+      phone.on("filechooser", () => {});
       if (language === "el") await phone.getByRole("button", { name: "Ελληνικά" }).tap();
       await phone.getByRole("button", { name: language === "el" ? "Συζήτηση" : "Chat" }).click();
       const [chooser] = await Promise.all([
