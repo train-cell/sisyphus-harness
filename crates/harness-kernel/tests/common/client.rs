@@ -14,9 +14,14 @@ pub struct Client {
     next_id: u64,
 }
 
+/// A line comes within this time, also on a busy computer, and so does the answer to a call that waits for nobody. Many tests see by it that a
+/// kernel waits which should not. So whatever goes on beside such a call has to last longer: a command or a job of a test, or a hold.
+const LIMIT: Duration = Duration::from_secs(20);
+/// Among other lines the one that is wanted comes within this time. The kernel says every 30 seconds that it is still there.
+const AMONG_OTHERS: Duration = Duration::from_secs(120);
+
 impl Client {
-    /// Connects to the socket. Reads and writes give up after two minutes, so a test never hangs, also on a busy computer.
-    /// Only one that fails waits that long, so no test may take this limit for "at once". When nobody takes the connection, the error
+    /// Connects to the socket. Reads and writes give up after 20 seconds, so a test never hangs. When nobody takes the connection, the error
     /// names the line of the test and what the system said.
     #[track_caller]
     pub fn connect(path: &Path) -> Self {
@@ -34,10 +39,10 @@ impl Client {
     fn open(path: &Path) -> io::Result<Self> {
         let stream = UnixStream::connect(path)?;
         stream
-            .set_read_timeout(Some(Duration::from_secs(120)))
+            .set_read_timeout(Some(LIMIT))
             .expect("a read timeout");
         stream
-            .set_write_timeout(Some(Duration::from_secs(120)))
+            .set_write_timeout(Some(LIMIT))
             .expect("a write timeout");
         let writer = stream.try_clone().expect("a second handle of the socket");
         Ok(Self {
@@ -47,13 +52,20 @@ impl Client {
         })
     }
 
-    /// Waits up to `limit` for each line, in place of the two minutes: longer for a timer of the kernel, or less than the
-    /// program lasts that an answer may not wait for.
+    /// Waits up to `limit` for each line. A test that waits for a timer of the kernel raises the default of 20
+    /// seconds with this.
     pub fn wait_up_to(&mut self, limit: Duration) {
         self.reader
             .get_ref()
             .set_read_timeout(Some(limit))
             .expect("a read timeout");
+    }
+
+    /// The same client, whose answers may wait for nothing that goes on beside them, whatever limit it had.
+    #[must_use]
+    pub fn at_once(mut self) -> Self {
+        self.wait_up_to(LIMIT);
+        self
     }
 
     /// Sends one line as it is. The newline is added here.
@@ -115,11 +127,11 @@ impl Client {
         self.next_that(|message| message.get("method").is_none())
     }
 
-    /// The next message that fits; the ones before it are skipped. It has to come within the limit of one line: the kernel says to a
-    /// subscriber every 30 seconds that it is still there, so whoever counts for each line alone would wait for ever.
+    /// The next message that fits; the ones before it are skipped. Each of them has the limit of a line, and all together have
+    /// two minutes: the kernel says to a subscriber every 30 seconds that it is still there, so with a longer limit this would never end.
     pub fn next_that(&mut self, fits: impl Fn(&Value) -> bool) -> Value {
         let limit = self.reader.get_ref().read_timeout().expect("the limit");
-        let until = Instant::now() + limit.expect("a client has a limit");
+        let until = Instant::now() + limit.expect("a client has a limit").max(AMONG_OTHERS);
         loop {
             let message = self.read_message();
             if fits(&message) {

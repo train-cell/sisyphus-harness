@@ -89,7 +89,8 @@ fn a_command_waits_until_another_one_has_ended_and_one_that_is_stopped_there_has
         let (stopped, waits) = (ask("cmd-2"), ask("cmd-3"));
         let other = scope.spawn(|| refused(&mut long(&home), "trust.run_sandboxed", stopped));
         wait_until("it waits", || have_waited(&home, "run-other") == 1);
-        ok(&mut home.owner(), "trust.kill_sandbox", stop);
+        // The other command has the only place until `go` is there, and nobody waits for that.
+        ok(&mut home.owner().at_once(), "trust.kill_sandbox", stop);
         assert_eq!(other.join().unwrap(), "ERR_PAUSED");
         let review = ok(&mut system, "run.review", json!({"run_id": "run-other"}));
         assert_eq!(review["effects"], json!([]), "it never began");
@@ -171,11 +172,8 @@ fn a_command_that_is_stopped_before_it_begins_has_used_no_yes() {
         let stopped = request.clone();
         let running = scope.spawn(|| refused(&mut long(&home), "trust.run_sandboxed", stopped));
         wait_for(&home.marker("go.here"));
-        ok(
-            &mut home.owner(),
-            "trust.kill_sandbox",
-            json!({"run_id": RUN}),
-        );
+        let stop = json!({"run_id": RUN});
+        ok(&mut home.owner().at_once(), "trust.kill_sandbox", stop);
         std::fs::write(&go, "").unwrap();
         assert_eq!(running.join().unwrap(), "ERR_PAUSED");
     });
@@ -223,11 +221,8 @@ fn whoever_has_waited_is_asked_again() {
             }
         };
         home.switches(false, true);
-        let stopped = ok(
-            &mut home.owner(),
-            "trust.kill_sandbox",
-            json!({"run_id": "run-a"}),
-        );
+        let stop = json!({"run_id": "run-a"});
+        let stopped = ok(&mut home.owner().at_once(), "trust.kill_sandbox", stop);
         assert_eq!(stopped["stopped"], json!(1));
         first.join().unwrap();
         let answer = second.join().unwrap();
