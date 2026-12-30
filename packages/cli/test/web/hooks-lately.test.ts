@@ -6,6 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SiteHooks } from "@harness/bff";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
+import { contractOf } from "../../../runtime/test/support/contract.ts";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
 import { signedIn, startPage, stopPages } from "../support/web-page.ts";
 import { Workshop, writes } from "../support/workshop.ts";
@@ -126,6 +127,33 @@ it("only the five newest are shown, of whatever run they are", async () => {
   expect(all.map(({ run_id }) => run_id)).toEqual(runs.slice(0, 5).map(({ run_id }) => run_id));
 }, 120_000);
 
+it("what the harness tries for itself in the night takes no run of the person out of the list", async () => {
+  const before = await lately("hears-ends");
+  const { system } = shop.at;
+  const [mine] = (await system.call("run.list", { limit: 1 })).runs;
+  if (mine === undefined) throw new Error("there is no run");
+  // As many as are looked through, and all of them younger.
+  for (let n = 0; n < 30; n += 1) {
+    const project = { project_id: mine.project_id, root: shop.root, display_name: "έργο" };
+    const contract = contractOf({ run_id: `run-trial-${n}`, session_id: mine.session_id, project });
+    await system.call("run.submit", { contract, origin_id: "evolve_trial" });
+    await system.call("run.cancel", { run_id: contract.run_id });
+  }
+  expect(before.length).toBe(5);
+  expect(await lately("hears-ends")).toEqual(before);
+  // A job of the person is theirs, also when the clock has started it.
+  const project = { project_id: mine.project_id, root: shop.root, display_name: "έργο" };
+  const contract = contractOf({ run_id: "run-of-a-job", session_id: mine.session_id, project });
+  await system.call("run.submit", { contract, origin_id: "cron_run" });
+  await system.call("run.cancel", { run_id: contract.run_id });
+  await system.call("ledger.write_span", {
+    ...{ trace_id: contract.run_id, name: "harness.hook.exec", status: "OK", events: [] },
+    ...{ start_ns: 0, end_ns: 1_000_000 },
+    attributes: { hook_id: "secret-in-command", hook_status: "ok", verdict: "allow" },
+  });
+  expect(await lately("secret-in-command")).toMatchObject([{ run_id: contract.run_id }]);
+}, 120_000);
+
 it("a stored secret in the words is hidden before they are cut, so that no half of it is shown", async () => {
   await run("Τι είναι ΜΑΚΡΥ εδώ;");
   // Of the same task it has said something else about the messages of the program after it.
@@ -148,11 +176,36 @@ it("words that the kernel has taken away are said to be gone, and a run of a hoo
     });
   await span({ hook_status: "ok", said_sha256: "0".repeat(64) });
   await span({ hook_status: "something else" });
-  expect(await lately("protected-path")).toEqual([
-    {
-      at: new Date(Date.parse(last.created_at) + 3_600_000).toISOString(),
-      ...{ run_id: last.run_id, status: "ok", decision: "log", verdict: "allow" },
-      ...{ said: null, is_cut: false },
-    },
-  ]);
+  // A digest that is none is one that leads to nothing, and the page has all the rest.
+  await span({ hook_status: "ok", said_sha256: "no digest" });
+  const gone = {
+    at: new Date(Date.parse(last.created_at) + 3_600_000).toISOString(),
+    ...{ run_id: last.run_id, status: "ok", decision: "log", verdict: "allow" },
+    ...{ said: null, is_cut: false },
+  };
+  expect(await lately("protected-path")).toEqual([gone, gone]);
+}, 60_000);
+
+it("empty lines around the words are no lines of them", async () => {
+  for (const [at, words] of ["\n\n\nπρώτη\nδεύτερη", "πρώτη\nδεύτερη\nτρίτη\n"].entries()) {
+    const { runs } = await shop.at.system.call("run.list", { origin_id: "user", limit: 1 });
+    const [last] = runs;
+    if (last === undefined) throw new Error("there is no run");
+    const { sha256 } = await shop.at.system.call("store.put_blob", {
+      ...{ project_id: last.project_id, retention_class: "session" },
+      data_hex: Buffer.from(words, "utf8").toString("hex"),
+    });
+    const end_ns = 7_200_000_000_000 + at * 1_000_000;
+    await shop.at.system.call("ledger.write_span", {
+      ...{ trace_id: last.run_id, name: "harness.hook.exec", status: "OK", events: [] },
+      ...{ start_ns: end_ns, end_ns },
+      attributes: {
+        ...{ hook_id: "protected-path", hook_status: "ok", decision: "log", verdict: "allow" },
+        said_sha256: sha256,
+      },
+    });
+    expect((await lately("protected-path"))[0]).toMatchObject({
+      ...{ said: words.trim(), is_cut: false },
+    });
+  }
 }, 60_000);

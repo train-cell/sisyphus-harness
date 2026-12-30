@@ -269,6 +269,35 @@ test.describe("hooks, after some tasks", () => {
     await expect(page.getByText("ΑΠΑΓΟΡΕΥΕΤΑΙ").first()).toBeVisible();
   });
 
+  test("two runs of a hook that ended in the same moment stay two when a newer one comes", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    const run = (at: string, said: string) => ({
+      ...{ at, said, run_id: "run-one", status: "ok", decision: "allow", verdict: "allow" },
+      is_cut: false,
+    });
+    const same = "2026-12-30T10:00:00.000Z";
+    let lately = [run(same, "the first call"), run(same, "the second call")];
+    await page.route(/\/api\/v1\/hooks$/, async (route) => {
+      const answer = await (await route.fetch()).json();
+      for (const hook of answer.data.hooks) hook.lately = lately;
+      await route.fulfill({ json: answer });
+    });
+    await open(page);
+    const rows = page
+      .getByRole("list", { name: "What hears-tasks said lately" })
+      .getByRole("listitem");
+    await expect(rows).toHaveCount(2);
+    lately = [run("2026-12-30T10:00:05.000Z", "a newer one"), ...lately];
+    // An answer is new for a second. After that the page reads again when somebody comes back to its window.
+    await page.waitForTimeout(1_100);
+    await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+    await expect(rows.filter({ hasText: "a newer one" })).toBeVisible();
+    await expect(rows).toHaveText([/a newer one$/, /the first call$/, /the second call$/]);
+  });
+
   test("the ends stand in Greek on the Greek page, and what the hook said stays as it is", async ({
     page,
     context,

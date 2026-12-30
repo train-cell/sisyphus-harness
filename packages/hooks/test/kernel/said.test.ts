@@ -41,6 +41,19 @@ it("the span of a hook names its words by their digest, and they lie in the stor
   expect(Buffer.from(kept.data_hex, "hex").toString("utf8")).toBe("λόγια του ελέγχου");
 }, 120_000);
 
+it("of an answer with a stored key in it no word is kept", async () => {
+  // Built from parts, so that no file of the project holds a word that looks like a key.
+  const value = ["korydallos", "7734", "amvrosia", "19"].join("_");
+  await at.owner.call("trust.secret_set", { name: "said.key", value });
+  // The hook turns it round: a program with the key in its text is not started at all.
+  const turned = JSON.stringify([...value].reverse().join(""));
+  const tells = `const reason = "κλειδί: " + [...${turned}].reverse().join("");
+process.stdout.write(JSON.stringify({ action: "allow", reason }));`;
+  await approveScript(at, "a-tells", { ...EVENT, security: false }, tells);
+  const [span] = await asked();
+  expect(span).toMatchObject({ hook_status: "invalid", decision: null, said_sha256: null });
+}, 120_000);
+
 it("a hook that gave no answer has said nothing", async () => {
   await approveScript(at, "a-breaks", { ...EVENT, security: false }, "process.exit(3)");
   const [span] = await asked();

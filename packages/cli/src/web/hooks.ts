@@ -12,12 +12,15 @@ import { EVERY_MODEL, HOOKS, storedFlags } from "../work/flags.ts";
 import { hookFoldersLive } from "../work/hook-places.ts";
 import { spansOf } from "../work/spans.ts";
 
+/** Tasks of the person and their jobs. The harness tries things for itself too, and one night of that would leave none of theirs in the list. */
+const THEIRS = ["user", "cron_run"] as const;
 /** So many of the newest runs are looked through, and so many of what is found are shown for each hook. */
 const MOST_RUNS = 30;
 const MOST_SAID = 5;
 /** The first lines of the words of a hook. All of them are at most 512 letters. */
 const MOST_LINES = 3;
 const MOST_LETTERS = 300;
+const DIGEST = /^[0-9a-f]{64}$/;
 
 /** The hooks of this app home and the switch, read from the kernel. The connection to the kernel is closed when the answer is known. */
 export async function hooksOf(appHome: string): Promise<SiteHooks> {
@@ -62,7 +65,13 @@ interface Found {
 
 /** What each hook did lately, by its ID. Runs work beside each other, so all that is found is put in order before the newest are taken. */
 async function latelyOf(system: System): Promise<ReadonlyMap<string, readonly SiteHookRun[]>> {
-  const { runs } = await system.call("run.list", { limit: MOST_RUNS });
+  const listed = await Promise.all(
+    THEIRS.map((origin_id) => system.call("run.list", { origin_id, limit: MOST_RUNS })),
+  );
+  const runs = listed
+    .flatMap((page) => page.runs)
+    .sort((one, other) => Date.parse(other.created_at) - Date.parse(one.created_at))
+    .slice(0, MOST_RUNS);
   const found = (await Promise.all(runs.map((run) => hooksIn(system, run)))).flat();
   found.sort((one, other) => other.ended_ms - one.ended_ms);
   const lately = new Map<string, readonly SiteHookRun[]>();
@@ -111,14 +120,15 @@ async function wordsOf(
   project_id: string,
   sha256: unknown,
 ): Promise<string | null> {
-  if (typeof sha256 !== "string") return null;
+  if (typeof sha256 !== "string" || !DIGEST.test(sha256)) return null;
   try {
     const { data_hex } = await system.call("store.get_blob", {
       sha256,
       project_id,
       redacted: true,
     });
-    return Buffer.from(data_hex, "hex").toString("utf8");
+    // A program often ends its words with a line break, and that is no line of them.
+    return Buffer.from(data_hex, "hex").toString("utf8").trim();
   } catch (error) {
     // They are kept for 14 days, and the span for 30.
     if (codeOf(error) === "ERR_NOT_FOUND") return null;

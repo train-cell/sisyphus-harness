@@ -104,8 +104,9 @@ function HookRow({ hook }: { hook: SiteHook }) {
           <p className="text-secondary">{words.hooks.latelyNone}</p>
         ) : (
           <ol aria-label={words.hooks.latelyOf(name)} className="space-y-3">
-            {hook.lately.map((run) => (
-              <SaidRow key={`${run.at} ${run.run_id}`} run={run} />
+            {hook.lately.map((run, at) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: two calls of one task can end in the same moment, and a run of a hook has no name of its own
+              <SaidRow key={at} run={run} />
             ))}
           </ol>
         )}
