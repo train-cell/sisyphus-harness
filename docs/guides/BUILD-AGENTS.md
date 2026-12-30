@@ -99,6 +99,8 @@ the process that they live in. This wall also holds the children of the command,
 - A program that a child starts with `sandbox-exec` leaves the wall and has only the one of its own
   profile. macOS does not allow a sandbox inside another one. So a test that builds its own wall must
   refuse the network in its profile, unless the network is what it tests, and then only to loopback.
+- `ps`, `top`, the helper with which `sshd` looks at a key, and the Chromium of the tests are outside
+  (D374). The browser tests of `apps/web/e2e` may not join such a run: they start it without a door.
 - A service of the system that acts for a child works outside: a browser or another program started
   with `open`, a download by `nsurlsessiond`, a job for `launchd`. No test may use one.
 - Servers on loopback and on Unix sockets can be reached. What such a program sends on, a proxy, a

@@ -63,18 +63,20 @@ def test_a_wall_that_lets_a_name_lookup_through_runs_nothing(
 
 def test_programs_with_special_rights_and_a_wall_of_a_test_still_work() -> None:
     own = "(version 1)(allow default)(deny network*)"
-    done = behind_the_wall("/bin/sh", "-c", 'ps -p $$ && sandbox-exec -p "$0" /bin/echo in', own)
+    done = behind_the_wall(
+        "/bin/sh", "-c", 'ps -p $$ && top -l 1 -n 1 >&2 && sandbox-exec -p "$0" /bin/echo in', own
+    )
     assert done.returncode == 0, done.stderr
     assert done.stdout.endswith("in\n")
 
 
-def test_four_programs_are_outside_and_no_other_one() -> None:
+def test_five_programs_are_outside_and_no_other_one() -> None:
     """`curl` or `ssh` in that list would be a way out that no other test here tries."""
     script = (SCRIPTS / "no-network.sh").read_text(encoding="utf-8")
     rules = re.findall(
         r"^\(allow process-exec\* \(with no-sandbox\) (.*?)\)'?$", script, re.MULTILINE
     )
-    names = ["/bin/ps", "/usr/bin/sandbox-exec", "/usr/libexec/sshd-auth"]
+    names = ["/bin/ps", "/usr/bin/top", "/usr/bin/sandbox-exec", "/usr/libexec/sshd-auth"]
     chromium = '(subpath (param "BROWSERS")) (regex #"/chrome-headless-shell$")'
     assert rules == [" ".join(f'(literal "{name}")' for name in names), f"(require-all {chromium})"]
     assert script.count("no-sandbox") == len(rules)

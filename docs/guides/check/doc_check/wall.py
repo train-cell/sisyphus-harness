@@ -6,10 +6,11 @@ in the home of the person but the checkout and the tools that it needs, reaches 
 and asks the keychain nothing. What lies outside of the home of the person it can read.
 
 The rules for the network are those of scripts/no-network.sh, read from there, and they come with
-its two exceptions: `ps` and `sandbox-exec` start outside of this wall, because the kernel builds
-walls of its own with the second one. So this holds a mistake and a careless change, and it is no
-prison for somebody who wants out: a change of a guide is read like a change of a test. Elsewhere
-than on a Mac there is no wall.
+its exceptions: `ps`, `top`, `sandbox-exec` and the helper of `sshd` start outside of this wall,
+because the kernel builds walls of its own with the third one. The Chromium of the tests stays
+inside: no block needs it, so the rules are given a folder that has none. So this holds a mistake
+and a careless change, and it is no prison for somebody who wants out: a change of a guide is read
+like a change of a test. Elsewhere than on a Mac there is no wall.
 """
 
 from __future__ import annotations
@@ -90,4 +91,4 @@ def walled(argv: list[str], home: Path, writes: Iterable[Path] = ()) -> list[str
         f'(allow file-write* (subpath "/dev") (regex #"{BOXES}") {own})',
         f"(allow file-read-data {own})",
     ]
-    return ["/usr/bin/sandbox-exec", "-p", "\n".join(rules), *argv]
+    return ["/usr/bin/sandbox-exec", "-D", "BROWSERS=/var/empty", "-p", "\n".join(rules), *argv]
