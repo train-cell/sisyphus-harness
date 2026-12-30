@@ -9,8 +9,8 @@ mod common;
 use common::evolving::code_of;
 use common::machine::{ok, project, refused, submitted_in};
 use common::parts::{
-    LONG, METHOD, PART, READS, RUNS, Run, WRITES, comes_into_canary, files, in_use, lab, places,
-    staged, trying, until,
+    LONG, METHOD, PART, READS, RUNS, Run, WRITES, at_work, begun_in, comes_into_canary, files,
+    in_use, lab, places, staged, trying, until,
 };
 use serde_json::{Value, json};
 use std::fs;
@@ -318,13 +318,14 @@ fn whoever_goes_away_or_stops_the_run_ends_the_program_too() {
     let line = json!({"jsonrpc": "2.0", "id": "waits", "method": METHOD, "params": ask});
     let mut gone = lab.home.system();
     gone.send_raw(&line.to_string());
-    until(|| places(&lab) == 1);
+    let place = begun_in(&lab);
     drop(gone);
     until(|| places(&lab) == 0);
+    assert_eq!(at_work(&place), 0);
     let mut asking = lab.home.system();
     asking.wait_up_to(LONG);
     asking.send_raw(&line.to_string());
-    until(|| places(&lab) == 1);
+    let place = begun_in(&lab);
     ok(
         &mut lab.owner,
         "trust.kill_sandbox",
@@ -333,7 +334,7 @@ fn whoever_goes_away_or_stops_the_run_ends_the_program_too() {
     let told = asking.next_answer();
     assert_eq!(told["result"]["end"], "stopped", "{told}");
     assert_eq!(told["result"]["refusal"]["code"], "ERR_NO_ANSWER");
-    assert_eq!(places(&lab), 0);
+    assert_eq!((at_work(&place), places(&lab)), (0, 0));
 }
 
 #[test]

@@ -9,6 +9,7 @@ use super::machine::{contract, ok, project, submit, submitted_in};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::PathBuf;
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 pub const METHOD: &str = "trust.run_part";
@@ -159,6 +160,41 @@ pub fn places(lab: &Lab) -> usize {
         name.to_string_lossy().starts_with(&prefix)
     })
     .count()
+}
+
+/// The folder in which the only part of this home works now.
+pub fn place_of(lab: &Lab) -> String {
+    let home = lab.home.path().canonicalize().unwrap();
+    let digest = sha256(home.to_str().unwrap().as_bytes());
+    let prefix = format!("hk-{}-", &digest[..6]);
+    let all = fs::read_dir(std::env::temp_dir()).unwrap();
+    let mut names = all.map(|one| one.unwrap().file_name().to_string_lossy().into_owned());
+    names.find(|name| name.starts_with(&prefix)).unwrap()
+}
+
+/// The command lines of this computer that name the folder of a part.
+fn commands_in(place: &str) -> Vec<String> {
+    let all = Command::new("/bin/ps").args(["-axo", "command="]).output();
+    let all = String::from_utf8_lossy(&all.unwrap().stdout).into_owned();
+    let of_it = all.lines().filter(|line| line.contains(place));
+    of_it.map(str::to_owned).collect()
+}
+
+/// The programs of this kernel that work in the folder of a part.
+pub fn at_work(place: &str) -> usize {
+    commands_in(place).len()
+}
+
+/// Waits until the program of the only part of this home is there, and names its folder. The folder comes before the program, and the check of
+/// the wall names it too. Only the program is told what it may read.
+pub fn begun_in(lab: &Lab) -> String {
+    until(|| places(lab) == 1);
+    let place = place_of(lab);
+    until(|| {
+        let mut all = commands_in(&place).into_iter();
+        all.any(|line| line.contains("--allow-fs-read="))
+    });
+    place
 }
 
 /// A run of another origin than a person, with this class of tools.
