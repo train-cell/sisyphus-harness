@@ -10,6 +10,10 @@ const CONTROL: [&str; 19] = [
     "if", "then", "elif", "else", "fi", "for", "select", "case", "esac", "while", "until", "do",
     "done", "function", "coproc", "[[", "]]", "repeat", "foreach",
 ];
+/// Behind these zsh reads each `a=b` as an assignment, like one in front of a command.
+const DECLARERS: [&str; 7] = [
+    "export", "declare", "typeset", "readonly", "local", "integer", "float",
+];
 /// Reads a text and adds its parts, with all wrappers opened.
 pub(super) fn read(text: &str, folders: Folders, depth: usize, script: &mut Script) {
     if text.len() > MAX_TEXT || depth > MAX_DEPTH {
@@ -170,6 +174,7 @@ impl Reader<'_> {
         let mut grouped = false;
         // The number of words before the first `&>`.
         let mut before_both = None;
+        let mut declares = false;
         let stop = loop {
             let Some(character) = self.peek() else {
                 break Stop::End;
@@ -257,7 +262,10 @@ impl Reader<'_> {
                         self.doubt("words follow a group of commands");
                     }
                     let was = part.words.len();
-                    self.take_word(&mut part, &mut document);
+                    self.take_word(&mut part, &mut document, declares);
+                    if part.words.len() > was {
+                        declares |= DECLARERS.contains(&part.words[was].text.as_str());
+                    }
                     // A closing brace ends a group like a bracket does.
                     grouped |= was == part.words.len() && self.text.get(self.at - 1) == Some(&'}');
                 }
@@ -281,10 +289,13 @@ impl Reader<'_> {
         stop
     }
 
-    fn take_word(&mut self, part: &mut Part, document: &mut Option<usize>) {
+    fn take_word(&mut self, part: &mut Part, document: &mut Option<usize>, declares: bool) {
         self.is_command_place = part.words.is_empty();
-        let read = self.word();
+        let mut read = self.word();
         self.is_command_place = false;
+        if read.names_program && (part.words.is_empty() || declares) {
+            read.word.fixed = false;
+        }
         let text = &read.word.text;
         let is_number = read.bare && !text.is_empty() && text.chars().all(|c| c.is_ascii_digit());
         if is_number && matches!(self.peek(), Some('<' | '>')) && !self.next_is(1, '(') {

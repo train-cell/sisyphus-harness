@@ -10,6 +10,9 @@ pub(super) struct Read {
     pub bare: bool,
     /// The name before an unquoted `=`.
     pub variable: Option<String>,
+    /// Another `=` begins its value, or stands behind a `:` in it: `a==ls`, `a=b:=ls`. When the word is an assignment, one of the shells puts the
+    /// path of a program there.
+    pub names_program: bool,
 }
 
 impl Reader<'_> {
@@ -42,6 +45,7 @@ impl Reader<'_> {
         let mut in_class = false;
         // A sign of a pattern without quotes, and a `$'` or `$"`, whose text only some shells read.
         let (mut has_sign, mut has_letters) = (false, false);
+        let (mut value_at, mut names_program) = (None, false);
         while let Some(character) = self.peek() {
             let before = word.text.len();
             if matches!(character, '\\' | '\'' | '"') {
@@ -116,9 +120,12 @@ impl Reader<'_> {
                         // One of the shells puts the path of a program here.
                         word.fixed = false;
                     }
+                    names_program |= value_at
+                        .is_some_and(|start| word.text.len() == start || word.text.ends_with(':'));
                     let name = word.text.trim_end_matches('+');
                     if bare && variable.is_none() && is_name(name) {
                         variable = Some(name.to_owned());
+                        value_at = Some(word.text.len() + 1);
                     }
                     self.keep(&mut word, character);
                 }
@@ -141,6 +148,7 @@ impl Reader<'_> {
             word,
             bare,
             variable,
+            names_program,
         }
     }
 

@@ -346,6 +346,8 @@ pub const NOT_ALLOWED: &[&str] = &[
     "cat a+=~/x",
     "grep -r x a=\"b\":~",
     "rg --file=~/.ssh/id_rsa x",
+    "LANG==ls ls",
+    "LANG=a:=ls ls",
 ];
 
 /// Only a person may answer for these, or they are refused.
