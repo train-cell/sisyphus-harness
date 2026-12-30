@@ -42,6 +42,8 @@ TASKS, PAIRS = 3, 12
 WHOLE = TASKS * (PAIRS // TASKS * 3 + 3)
 # More than the promotions since the last good state may have lost together.
 A_LOSS = -0.06
+# How often a folder may move while its attempts are read. It gets its last name once.
+MOVES = 5
 
 
 @dataclass
@@ -87,7 +89,13 @@ class Course:
 
     def done(self) -> list[Json]:
         """All attempts up to now."""
-        return [one for place in self.folders() for one in attempts_in(place.parent)]
+        # A comparison gets its last name while it works, and then its folder has moved.
+        for _ in range(MOVES):
+            try:
+                return [one for place in self.folders() for one in attempts_in(place.parent)]
+            except FileNotFoundError:
+                continue
+        raise AssertionError("the folders of the comparisons never stay in one place")
 
     def runs(self) -> set[str]:
         """How the runs of the comparisons stand."""
