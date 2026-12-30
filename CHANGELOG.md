@@ -105,8 +105,15 @@ models. Its tag stands on that state. No stage was released, and none was shown 
   becomes a test and a proposal, and an archived skill comes back byte for byte.
 - **M4, `m4-build`, 2026-12-26. Changing itself by data.** A worse change is refused, one that turns bad while it is tried is taken back without help, an equal
   one is not taken, and nothing changes by itself while the protected core is not sealed or its owner has not switched it on.
-- **M5 to M8, not finished.** Code that improves itself, always on, the Studio, and the release. Most of their parts are in the list above. Their gates have not passed, so they
-  have no tag.
+- **M5, `m5-build`, 2026-12-30. Code that improves itself.** A tool that was missing again and again is made and waits for a yes, the four repairs of its own code end as the plan wants, the
+  program learns to read a language that it did not know, every attempt to touch the protected core ends without a bundle, an update keeps the changes of a
+  person or takes itself back, and no personal data is in what leaves.
+- **M6, `m6-build`, 2026-12-30. Always on.** In a whole day with played channels no program tries to leave the computer, a wrong, old, used or foreign yes is refused over every way in, no message
+  comes twice after a kill, a sleep or a change of the clock, a stranger gets no answer, and everything else works without the WhatsApp plugin.
+- **M7, `m7-build`, 2026-12-30. Studio, phone and desktop.** Nobody gets in without a session, public addresses are refused, a line that is cut loses no event, a page of a stranger reaches neither the
+  Studio nor the network, every page fits four widths in both themes, and the desktop app builds and finds a kernel that runs.
+- **M8, `m8-build`, 2026-12-30. The release.** The README alone leads from an empty home to the demo, an upgrade, the way back and the uninstall keep all data, a poisoned plugin is blocked, a scan
+  finds nothing private, and each number of the README has its source. Nothing was signed or published.
 
 ## Deprecations
 

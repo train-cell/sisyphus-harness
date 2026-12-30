@@ -156,7 +156,7 @@ there, and no text named them · `de2b3cec4`.
 
 ## What is still open
 
-The open cases of the section above and of `docs/VERIFICATION.md` belong here too. These are the ones of the two looks. The last one was found by the reader of the second look, and the four before it in the nine chunks.
+The open cases of the section above and of `docs/VERIFICATION.md` belong here too. These are the ones of the two looks. The last one was found at the end of the last night, the one before it by the reader of the second look, and the four before that in the nine chunks.
 
 None of the following loses work, and none of them allows something that needs a yes.
 
@@ -178,6 +178,7 @@ None of the following loses work, and none of them allows something that needs a
 | A tool pack that the harness has grown cannot be given to somebody else: `plugin bundle` says that its files cannot be read, and they can | The `organ.json` that the harness writes lists no files, and the look at a version in use wants one (`packages/cli/src/plugins/standing.ts`) |
 | A critic that is a model away from this computer reads the words of the request behind a grown job, also when every run had kept them here. [EVOLVE.md](guides/EVOLVE.md) says it | Which model is the critic is a choice of the person. Nothing asks once more |
 | On the disk of a Mac `s.md` and `ſ.md` (the old long s) are one file, and the store takes them for two. The ring of a plugin does not change by it. This was read and not tried | `fold_key` (`crates/harness-store/src/names.rs`, Ring 0) writes small letters and does not fold further. It needs the folding of the disk |
+| In an assignment zsh puts the path of a program behind a second `=` or a `:` (`a==ls`), and the reader of commands takes the word for plain letters. It matters only for a command that starts zsh by itself, because the harness gives its commands to `/bin/sh` | Ring 0 (`crates/harness-trust/src/rules/command/words.rs`), found at the end of the last night and not tried |
 
 ## What nobody has looked at
 
