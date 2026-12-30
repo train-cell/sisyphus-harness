@@ -820,6 +820,9 @@ kernel that is silent for twenty seconds looks to such a test like one that has 
 - `7284da60b` (`crates/harness-kernel/src/rules.rs`, `crates/harness-ledger/src/routes.rs`): YES of this reader and of the reader of the story G2. A new
   route whose estimate has its low end above its high one is refused, and an old one is still read. `6fd56a113` and `331f2463d`, written by this
   reader, repair one word of the list and the place of a sentence: YES of the reader of the last gates and of the orchestrator.
+- `03bcc0192` (`crates/harness-kernel/src/rules.rs` and two tests), written by the orchestrator: YES of two new readers, both by reading alone. The
+  list names no file any more, because three tests took each name for a file that the program opens. The names stand in the test that looks for them.
+  What is left: the list of exceptions counts for a whole file, so a later look of `tests/rules.rs` at another place is not noticed there.
 - `9d4e3c431` (`conftest.py`): YES of both readers. `python -m pytest` without a file collects every test, and one file is read as before.
 - `897e4b8de` (`crates/harness-kernel/src/kit.rs`, `packages/organ-sdk/src/judge.ts`), written by the reader of the story G2: YES of the reader of the last
   gates and of this one. A kit that breaks off says why. An error whose detail was no text had been passed over, and a passed report beside it became
