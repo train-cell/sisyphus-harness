@@ -79,7 +79,8 @@ with the old one has the hook blocked, and a security hook refuses each call. Th
 - For subagents call `hooks.dispatch(eventInput("SubagentStart", …), signal)` and `hooks.tell(eventInput("SubagentStop", …), signal)`.
 - `hooks.log.executions(turn)` is `hooks_executed` for the snapshot of a turn, without the changed arguments, because a secret could
   stand in them. Whoever saves the snapshot has to pass it on. Each hook is also a span `harness.hook.exec` with the digests of
-  the arguments before and after it.
+  the arguments before and after it, and of its reason. The reason itself lies in the store of the project for 14 days, where the
+  page of the hooks reads it.
 
 ## Limits
 

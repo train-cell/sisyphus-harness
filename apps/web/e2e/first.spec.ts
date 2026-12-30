@@ -114,10 +114,10 @@ test("what the doctor finds is said in Greek on a Greek page, as the diagnosis s
   const own = page.getByRole("listitem").filter({ hasText: "Τα δικά του κομμάτια" });
   await expect(own).toContainText("Είναι σε τάξη.");
   await expect(own.locator('[lang="en"]')).toHaveCount(0);
-  // A sentence with a value stands in both languages, and the English one says that it is English.
+  // A sentence with a value has it in Greek too, and nothing English is left beside it.
   const node = page.getByRole("listitem").filter({ hasText: "Node.js" });
-  await expect(node).toContainText("Η έκδοση είναι αρκετά νέα.");
-  await expect(node.locator('[lang="en"]')).toContainText(process.versions.node);
+  await expect(node).toContainText(`Η έκδοση ${process.versions.node} είναι αρκετά νέα.`);
+  await expect(page.getByRole("listitem").locator('[lang="en"]')).toHaveCount(0);
   await isAccessible(page);
 });
 

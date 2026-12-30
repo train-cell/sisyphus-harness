@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { says, text } from "../../../runtime/test/support/replay.ts";
 import { Changes, MODEL, SETTING, settingOf } from "../support/changes.ts";
 import { measured } from "../support/profile.ts";
+import { type Told, unsaidIn } from "../support/told.ts";
 import { signedIn, startPage, stopPages } from "../support/web-page.ts";
 import { bash, Workshop } from "../support/workshop.ts";
 
@@ -61,6 +62,20 @@ describe("the doctor", () => {
     expect(seen(page.data)).toEqual(seen(inTerminal));
     expect(page.data.is_ready).toBe(inTerminal.is_ready);
     expect(page.data.checks.map(({ id }) => id)).toContain("kernel");
+  }, 120_000);
+
+  it("tells the page what each sentence is about, as the sentence says it, and a report in the terminal has none of it", async () => {
+    const { data } = await said<{ checks: Told[] }>("/doctor");
+    const about = data.checks.filter(({ values }) => values !== undefined);
+    expect(about.map(({ id }) => id)).toEqual(
+      expect.arrayContaining(["node", "kernel", "home", "space", "measured", "models"]),
+    );
+    expect(about.flatMap(unsaidIn)).toEqual([]);
+    const home = data.checks.find(({ id }) => id === "home");
+    expect(home?.values).toEqual({ place: shop.at.home });
+    // What a program reads is pasted into reports, and the values name the things of the person.
+    const inTerminal = (await printed("doctor")) as unknown as { checks: Told[] };
+    expect(inTerminal.checks.filter((check) => "values" in check)).toEqual([]);
   }, 120_000);
 });
 

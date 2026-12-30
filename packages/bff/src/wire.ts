@@ -568,6 +568,13 @@ export interface ModelsView {
   readonly aliases_problem: string | null;
 }
 
+export type {
+  CodeFileWhy,
+  DoctorFine,
+  DoctorLacks,
+  DoctorWords,
+  NetworkWhy,
+} from "./doctor-values.ts";
 export { evolutionPausesOf, type MonthMoney } from "./evolution-pause.ts";
 export type { LoadedModel, ModelNow, ModelsNow, ProviderNow } from "./models-now.ts";
 export type {
@@ -580,6 +587,7 @@ export type {
   SiteFolder,
   SiteFolderAsk,
   SiteHook,
+  SiteHookRun,
   SiteHooks,
   SiteJob,
   SiteJobMoment,

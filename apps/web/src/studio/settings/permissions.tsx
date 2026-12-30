@@ -11,7 +11,7 @@ import { useFormat } from "../../ui/format.ts";
 import { Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
 import { CommandLine, Fact, Facts, State } from "../../ui/parts.tsx";
-import { exposed, exposedName } from "../../ui/text.ts";
+import { exposed, exposedName, quoted } from "../../ui/text.ts";
 import { useSettingsWords } from "./words.ts";
 
 export default function Permissions(_: PageProps) {
@@ -120,7 +120,3 @@ function Folder({ folder }: { folder: SiteFolder }) {
     </li>
   );
 }
-
-/** For a shell. A name with a space in it would else be two. */
-const quoted = (path: string): string =>
-  /^[\p{L}\p{N}_./-]+$/u.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`;

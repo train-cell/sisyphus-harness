@@ -9,6 +9,7 @@ import { X509Certificate } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { getCACertificates } from "node:tls";
+import type { NetworkWhy } from "@harness/bff/wire";
 import type { CompanyProxy } from "@harness/browser";
 import { UsageError } from "../errors.ts";
 import { lookAt } from "../look-at.ts";
@@ -31,7 +32,17 @@ export interface Company {
   readonly ca?: readonly string[];
 }
 
-const wrong = (why: string): UsageError => new UsageError(`${NETWORK_FILE} cannot be read: ${why}`);
+/** Something in the file is wrong. The page of the diagnosis says its kind in its own language. */
+export class NetworkFileWrong extends UsageError {
+  readonly why: NetworkWhy;
+  constructor(why: NetworkWhy, says: string) {
+    super(`${NETWORK_FILE} ${says}`);
+    this.why = why;
+  }
+}
+type Kind = Exclude<NetworkWhy["kind"], "unknown_word">;
+const wrong = (kind: Kind, why: string): UsageError =>
+  new NetworkFileWrong({ kind }, `cannot be read: ${why}`);
 
 /** Empty without the file. */
 export async function readCompany(appHome: string): Promise<Company> {
@@ -39,10 +50,14 @@ export async function readCompany(appHome: string): Promise<Company> {
   const { proxy, certificates, user, password_key, names, ...others } = found ?? {};
   const [strange] = Object.keys(others);
   if (strange !== undefined)
-    throw new UsageError(`${NETWORK_FILE} has "${strange}", which nobody knows`);
+    throw new NetworkFileWrong(
+      { kind: "unknown_word", word: strange },
+      `has "${strange}", which nobody knows`,
+    );
   // The kernel takes it as an address that is not there, too.
   const isThere = (value: unknown) => value !== undefined && value !== null;
-  if (isThere(names) && names !== "proxy") throw wrong(`"names" is "proxy", or it is not there`);
+  if (isThere(names) && names !== "proxy")
+    throw wrong("names", `"names" is "proxy", or it is not there`);
   const passwordKey =
     isThere(user) || isThere(password_key) ? personIn(isThere(proxy), user, password_key) : null;
   return {
@@ -63,12 +78,12 @@ export async function readCompany(appHome: string): Promise<Company> {
 /** The name of the key. No error repeats it: somebody can have written the key itself there. */
 function personIn(hasProxy: boolean, user: unknown, key: unknown): string {
   if (!hasProxy || user === undefined || user === null || key === undefined || key === null)
-    throw wrong(`"user" and "password_key" go together, with a proxy`);
+    throw wrong("user_and_key", `"user" and "password_key" go together, with a proxy`);
   const isFit =
     typeof user === "string" && /^[^:\p{Cc}]+$/u.test(user) && Buffer.byteLength(user) <= MOST_USER;
-  if (!isFit) throw wrong(`"user" is a name without a colon`);
+  if (!isFit) throw wrong("user", `"user" is a name without a colon`);
   if (typeof key !== "string" || !isSecretName(key))
-    throw wrong(`"password_key" is the NAME of a stored key, and never the key itself`);
+    throw wrong("key_name", `"password_key" is the NAME of a stored key, and never the key itself`);
   return key;
 }
 
@@ -78,20 +93,25 @@ function proxyIn(proxy: unknown): CompanyProxy {
     /^http:\/\/(?:([A-Za-z0-9.-]+)|\[([0-9a-f:.]+)\]):(\d{1,5})\/?$/i.exec(String(proxy)) ?? [];
   const host = name ?? number;
   if (host === undefined || Number(port) < 1 || Number(port) > 65_535)
-    throw wrong(`"proxy" is http://HOST:PORT, without a user, a password or a path`);
+    throw wrong("proxy", `"proxy" is http://HOST:PORT, without a user, a password or a path`);
   return { host, port: Number(port) };
 }
 
 async function certificatesIn(appHome: string, name: unknown): Promise<readonly string[]> {
   if (typeof name !== "string" || name === "")
-    throw wrong(`"certificates" is the name of a file with certificates (PEM)`);
+    throw wrong("certificates", `"certificates" is the name of a file with certificates (PEM)`);
   const place = isAbsolute(name) ? name : join(appHome, "config", name);
   const found = await lookAt(place);
-  if (found?.isFile() !== true) throw wrong("the file of certificates is not there");
-  await mustBeOwn(place, wrong("others can change the file of certificates").message);
-  if (found.size > MOST_CERTIFICATES) throw wrong("the file of certificates is too large");
+  if (found?.isFile() !== true)
+    throw wrong("certificates_missing", "the file of certificates is not there");
+  await mustBeOwn(
+    place,
+    wrong("certificates_others_change", "others can change the file of certificates"),
+  );
+  if (found.size > MOST_CERTIFICATES)
+    throw wrong("certificates_too_large", "the file of certificates is too large");
   const own = ((await readFile(place, "utf8")).match(PEM) ?? []).filter(isCertificate);
-  if (own.length === 0) throw wrong("the file of certificates has none (PEM)");
+  if (own.length === 0) throw wrong("certificates_none", "the file of certificates has none (PEM)");
   return [...getCACertificates("default"), ...own];
 }
 

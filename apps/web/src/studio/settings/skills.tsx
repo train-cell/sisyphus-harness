@@ -13,7 +13,7 @@ import { useFormat } from "../../ui/format.ts";
 import { Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
 import { CommandLine, Fact, Facts, LinkButton, State } from "../../ui/parts.tsx";
-import { exposed, exposedName } from "../../ui/text.ts";
+import { exposed, exposedName, spokenIn } from "../../ui/text.ts";
 import { useSettingsWords } from "./words.ts";
 
 type Empty = Record<string, never>;
@@ -114,6 +114,15 @@ function Shelf({ view }: { view: SiteSkills }) {
   );
 }
 
+/** What it does. One that came with the program says it in the language of the page. What somebody has written stays as it is. */
+function About({ skill }: { skill: SiteSkill }) {
+  const { builtIn } = useSettingsWords().skills;
+  const own = skill.source === "built-in" ? builtIn[skill.name] : undefined;
+  if (own !== undefined) return <p>{own}</p>;
+  if (skill.description === "") return null;
+  return <p lang={spokenIn(skill.description)}>{exposed(skill.description)}</p>;
+}
+
 /** One skill with its facts and the two decisions a person can make about it. Each decision asks first and says how it went. */
 function SkillRow({ skill, tell }: { skill: SiteSkill; tell: (text: string) => void }) {
   const words = useSettingsWords();
@@ -142,7 +151,7 @@ function SkillRow({ skill, tell }: { skill: SiteSkill; tell: (text: string) => v
   return (
     <li className="space-y-3 rounded-md border border-subtle p-3">
       <p className="font-semibold">{name}</p>
-      {skill.description !== "" && <p>{exposed(skill.description)}</p>}
+      <About skill={skill} />
       <Facts>
         <Fact name={words.skills.madeBy}>{origin}</Fact>
         <Fact name={words.skills.state}>
@@ -215,7 +224,7 @@ function AwayRow({
   return (
     <li className="space-y-3 rounded-md border border-subtle p-3">
       <p className="font-semibold">{name}</p>
-      {listed !== undefined && listed.description !== "" && <p>{exposed(listed.description)}</p>}
+      {listed !== undefined && <About skill={listed} />}
       <ConsequenceButton
         change={restore}
         body={{}}

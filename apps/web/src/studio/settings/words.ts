@@ -1,4 +1,6 @@
+import type { DoctorWords } from "@harness/bff/wire";
 import { wordsOf } from "../../words/index.ts";
+import { DOCTOR_IN_GREEK } from "./doctor-in-greek.ts";
 
 /** The words of the settings pages. The Greek table has exactly the members of the English one. A setting says what it does, what its default is, what it costs and how it is taken back. */
 export const useSettingsWords = wordsOf(
@@ -539,7 +541,7 @@ export const useSettingsWords = wordsOf(
     context: {
       title: "Context and tokenizer",
       about:
-        "How much text each model can hold, when a long conversation is made shorter, and how exactly tokens are counted. This page only shows it.",
+        "How much text each model can hold, when a long conversation is made shorter, and how exactly tokens are counted. This page changes none of it.",
       defaultTitle: "The default for every model",
       defaultAbout: "Used by every model that has no setting of its own.",
       shortenedAt: "Shortened at",
@@ -562,7 +564,7 @@ export const useSettingsWords = wordsOf(
         default: "The default",
       },
       exact: "How exact the count is",
-      estimated: "Estimated, not measured yet",
+      estimated: "Estimated from the letters",
       measured: (off: string) => `Measured: off by about ${off} on average`,
       nearlyExact: "Measured: off by less than 1% on average",
       tokenizerTitle: "Tokenizer",
@@ -574,7 +576,47 @@ export const useSettingsWords = wordsOf(
         estimated: "Estimated. The count takes a little more, never less.",
       },
       measureTitle: "Measuring again",
-      measureAbout: "You cannot ask for a new measurement from here yet.",
+      measureAbout:
+        "Compares the count of each model with what its provider has said about your requests until now. No provider is asked, and it costs nothing.",
+      measure: "Measure now",
+      measuring: (at: string, of: string, model: string) => `Measuring ${at} of ${of}: ${model}`,
+      measureDone: "Measured. The newest numbers are below.",
+      measureList: "What was measured",
+      drift: {
+        counted: "Counted",
+        learned: "Learned",
+        use: "In use",
+        worth: "Would it have helped",
+        exactly: "With the tokenizer file of the model.",
+        fromLetters: "From the letters alone.",
+        fromLettersWrong: (percent: string) =>
+          `From the letters alone, wrong by ${percent} on average.`,
+        fromPairs: "From the letters, corrected by what the provider has counted before.",
+        requests: (count: string) => `Requests until now: ${count}.`,
+        wouldBe: (percent: string, margin: string) =>
+          `With what they show, the count is wrong by ${percent} on average, and the limit lies ${margin} above it.`,
+        yes: "Yes.",
+        why: {
+          exact: "Not needed: the tokenizer file of the model is here.",
+          too_few: "No: too few requests yet. It takes at least 40.",
+          too_soon: "No: all requests are of a few days. It takes 8 days, or 200 requests.",
+          disagree: "No: the numbers of the provider contradict each other.",
+          not_better: "No: on requests that it had not seen, it was not good enough.",
+          above_bound: "No: a request had more tokens than the new limit.",
+          drifted:
+            "No: the model counts in another way than before, so the plain count is used again.",
+          refused: "No: the provider refused a request that would have had room.",
+          switched_off: "No: it is switched off.",
+        },
+        never: "In the last 30 days the plain count was never in the way.",
+        times: (count: number) =>
+          count === 1
+            ? "Once in the last 30 days the plain count was in the way."
+            : `${count} times in the last 30 days the plain count was in the way.`,
+        parts: (nearFull: string, refused: string, tooEarly: string) =>
+          `Wrong by more than 10% near the end of the window: ${nearFull}. Refused as too long: ${refused}. Conversation shortened too early: ${tooEarly}.`,
+        switchOn: "This line in the terminal switches it on:",
+      },
       tokens: (count: string) => `${count} tokens`,
     },
     permissions: {
@@ -624,8 +666,25 @@ export const useSettingsWords = wordsOf(
       approve: "To read it and approve it, type this in the terminal:",
       approveAgain: "Look at it again. To approve it as it is now, type this in the terminal:",
       problem: "What is wrong",
-      lately: "What they said lately",
-      latelyAbout: "What the hooks said lately cannot be shown here yet.",
+      lately: "What it said lately",
+      latelyOf: (name: string) => `What ${name} said lately`,
+      latelyNone: "It has not run lately.",
+      decided: {
+        allow: "Let it go on.",
+        log: "Only noted it.",
+        modify: "Changed the step.",
+        ask: "Wanted you to be asked.",
+        deny: "Stopped it.",
+      },
+      ends: {
+        ok: "Ran.",
+        timeout: "Did not answer in time.",
+        crash: "Broke off without an answer.",
+        invalid: "Its answer does not count.",
+      },
+      stopped: "So the step was stopped.",
+      notKept: "Its words are not kept any more.",
+      inRun: "The run of",
       startsNone: "This page starts no hook.",
     },
     skills: {
@@ -673,6 +732,8 @@ export const useSettingsWords = wordsOf(
         "built-in": "Built in",
         project: "From this project",
       } as Readonly<Record<string, string>>,
+      // Their own descriptions are English, so the English page shows those.
+      builtIn: {} as Readonly<Record<string, string>>,
       states: {
         new: "New, no review has seen it",
         active: "In use",
@@ -748,7 +809,7 @@ export const useSettingsWords = wordsOf(
         keys: "Keys",
       } as Readonly<Record<string, string>>,
       // The sentences of the doctor are English, so the English page has no words of its own for them.
-      sentences: {} as Readonly<Partial<Record<string, string>>>,
+      sentences: {} as Readonly<Partial<DoctorWords>>,
       failed: "This check did not finish.",
       failedNext: "Read the message.",
     },
@@ -1706,7 +1767,7 @@ export const useSettingsWords = wordsOf(
     context: {
       title: "Πλαίσιο και μετρητής",
       about:
-        "Πόσο κείμενο χωράει σε κάθε μοντέλο, πότε μια μεγάλη συνομιλία γίνεται πιο σύντομη, και πόσο σωστά μετριούνται τα tokens. Αυτή η σελίδα μόνο δείχνει.",
+        "Πόσο κείμενο χωράει σε κάθε μοντέλο, πότε μια μεγάλη συνομιλία γίνεται πιο σύντομη, και πόσο σωστά μετριούνται τα tokens. Αυτή η σελίδα δεν αλλάζει κάτι από αυτά.",
       defaultTitle: "Για κάθε μοντέλο",
       defaultAbout: "Ισχύει για κάθε μοντέλο που δεν έχει δική του ρύθμιση.",
       shortenedAt: "Η συνομιλία συντομεύεται όταν γεμίσει το",
@@ -1728,7 +1789,7 @@ export const useSettingsWords = wordsOf(
         default: "Η γενική ρύθμιση",
       },
       exact: "Πόσο σωστά μετριέται",
-      estimated: "Με εκτίμηση, δεν έχει μετρηθεί ακόμη",
+      estimated: "Με εκτίμηση, από τα γράμματα",
       measured: (off: string) => `Μετρήθηκε: πέφτει έξω κατά ${off} κατά μέσο όρο`,
       nearlyExact: "Μετρήθηκε: πέφτει έξω λιγότερο από 1% κατά μέσο όρο",
       tokenizerTitle: "Μετρητής tokens",
@@ -1740,7 +1801,46 @@ export const useSettingsWords = wordsOf(
         estimated: "Με εκτίμηση. Βγαίνουν λίγο περισσότερα, ποτέ λιγότερα.",
       },
       measureTitle: "Νέα μέτρηση",
-      measureAbout: "Από εδώ δεν μπορείς ακόμη να ζητήσεις νέα μέτρηση.",
+      measureAbout:
+        "Συγκρίνει τη μέτρηση κάθε μοντέλου με όσα είπε ο πάροχός του για τα αιτήματά σου ως τώρα. Δεν ρωτιέται κανένας πάροχος, και δεν κοστίζει τίποτα.",
+      measure: "Μέτρησε τώρα",
+      measuring: (at, of, model) => `Μετράω το ${at} από τα ${of}: ${model}`,
+      measureDone: "Μετρήθηκε. Τα νέα νούμερα είναι από κάτω.",
+      measureList: "Τι μετρήθηκε",
+      drift: {
+        counted: "Πώς μετριέται",
+        learned: "Τι έμαθε",
+        use: "Σε χρήση",
+        worth: "Θα είχε βοηθήσει;",
+        exactly: "Με το αρχείο tokenizer του μοντέλου.",
+        fromLetters: "Μόνο από τα γράμματα.",
+        fromLettersWrong: (percent) => `Μόνο από τα γράμματα, με μέσο λάθος ${percent}.`,
+        fromPairs: "Από τα γράμματα, διορθωμένα με όσα μέτρησε ως τώρα ο πάροχος.",
+        requests: (count) => `Αιτήματα ως τώρα: ${count}.`,
+        wouldBe: (percent, margin) =>
+          `Με όσα δείχνουν, το μέσο λάθος είναι ${percent}, και το όριο είναι ${margin} πάνω από τη μέτρηση.`,
+        yes: "Ναι.",
+        why: {
+          exact: "Δεν χρειάζεται: το αρχείο tokenizer του μοντέλου είναι εδώ.",
+          too_few: "Όχι: τα αιτήματα είναι ακόμη λίγα. Χρειάζονται τουλάχιστον 40.",
+          too_soon:
+            "Όχι: όλα τα αιτήματα είναι από λίγες μέρες. Χρειάζονται 8 μέρες ή 200 αιτήματα.",
+          disagree: "Όχι: οι αριθμοί του παρόχου δεν συμφωνούν μεταξύ τους.",
+          not_better: "Όχι: σε αιτήματα που δεν είχε δει, δεν ήταν αρκετά καλή.",
+          above_bound: "Όχι: ένα αίτημα είχε περισσότερα tokens από το νέο όριο.",
+          drifted: "Όχι: το μοντέλο μετράει αλλιώς από πριν, οπότε ισχύει πάλι η απλή μέτρηση.",
+          refused: "Όχι: ο πάροχος αρνήθηκε ένα αίτημα που θα χωρούσε.",
+          switched_off: "Όχι: είναι κλειστή.",
+        },
+        never: "Τις τελευταίες 30 μέρες η απλή μέτρηση δεν στάθηκε ποτέ εμπόδιο.",
+        times: (count) =>
+          count === 1
+            ? "Μία φορά τις τελευταίες 30 μέρες η απλή μέτρηση στάθηκε εμπόδιο."
+            : `${count} φορές τις τελευταίες 30 μέρες η απλή μέτρηση στάθηκε εμπόδιο.`,
+        parts: (nearFull, refused, tooEarly) =>
+          `Λάθος πάνω από 10% κοντά στο τέλος του παραθύρου: ${nearFull}. Άρνηση επειδή ήταν μεγάλο: ${refused}. Συνομιλία που μίκρυνε νωρίς: ${tooEarly}.`,
+        switchOn: "Αυτή η γραμμή στο τερματικό την ανοίγει:",
+      },
       tokens: (count: string) => `${count} tokens`,
     },
     permissions: {
@@ -1790,8 +1890,25 @@ export const useSettingsWords = wordsOf(
       approve: "Για να τον διαβάσεις και να πεις ναι, γράψε αυτό στο τερματικό:",
       approveAgain: "Κοίταξέ τον ξανά. Για να πεις ναι όπως είναι τώρα, γράψε αυτό στο τερματικό:",
       problem: "Τι δεν πάει καλά",
-      lately: "Τι είπαν τελευταία",
-      latelyAbout: "Δεν μπορεί ακόμη να φανεί εδώ τι είπαν τελευταία.",
+      lately: "Τι είπε τελευταία",
+      latelyOf: (name) => `Τι είπε τελευταία ο έλεγχος ${name}`,
+      latelyNone: "Δεν έτρεξε τελευταία.",
+      decided: {
+        allow: "Το άφησε να συνεχίσει.",
+        log: "Μόνο το σημείωσε.",
+        modify: "Άλλαξε το βήμα.",
+        ask: "Ζήτησε να ρωτηθείς.",
+        deny: "Το σταμάτησε.",
+      },
+      ends: {
+        ok: "Έτρεξε.",
+        timeout: "Δεν απάντησε στην ώρα του.",
+        crash: "Σταμάτησε χωρίς απάντηση.",
+        invalid: "Η απάντησή του δεν μετράει.",
+      },
+      stopped: "Γι' αυτό το βήμα δεν έγινε.",
+      notKept: "Τα λόγια του δεν υπάρχουν πια.",
+      inRun: "Η εκτέλεση της",
       startsNone: "Αυτή η σελίδα δεν ξεκινά κανέναν έλεγχο.",
     },
     skills: {
@@ -1855,6 +1972,25 @@ export const useSettingsWords = wordsOf(
           `${tokens} tokens, μετρημένα με το ${withProfile}`,
         left: "Δεν χώρεσαν",
       },
+      // What the skills that came with the program do, by their names: the folders of `defaults/skills`.
+      builtIn: {
+        "commit-message":
+          "Γράφει το μήνυμα ενός commit από όσα άλλαξαν πραγματικά. Για όταν χρειάζεται μήνυμα commit ή κείμενο για pull request.",
+        "find-cause":
+          "Βρίσκει την αιτία ενός λάθους που δεν το καταλαβαίνει ακόμη κανείς, πριν αλλάξει οτιδήποτε. Για ένα πρόγραμμα που πέφτει, ένα λάθος αποτέλεσμα ή κάτι που συμβαίνει μόνο μερικές φορές.",
+        "fix-failing-test":
+          "Βρίσκει γιατί αποτυγχάνει μια δοκιμή και διορθώνει την αιτία, ποτέ μόνο τη δοκιμή. Για όταν μια δοκιμή ή ένας έλεγχος στο CI είναι κόκκινος.",
+        "greek-text":
+          "Κανόνες για ελληνικά κείμενα σε προγράμματα, σελίδες, μηνύματα και έγγραφα: απλές λέξεις, σωστοί τόνοι και σημεία, και ο κώδικας όπως είναι. Για όταν γράφεις ή διορθώνεις ελληνικά.",
+        "refactor-safely":
+          "Αλλάζει τη μορφή του κώδικα χωρίς να αλλάζει τι κάνει, με μικρά βήματα που ελέγχονται ένα ένα. Για να χωρίσεις, να μετακινήσεις, να μετονομάσεις ή να απλοποιήσεις κώδικα που δουλεύει.",
+        "review-diff":
+          "Ελέγχει μια αλλαγή πριν ενωθεί, και λέει μόνο ό,τι είναι πραγματικά λάθος, με το σημείο και μια περίπτωση που το δείχνει. Για ένα diff, έναν κλάδο ή ένα pull request.",
+        "slow-command":
+          "Βρίσκει με μετρήσεις τι κάνει αργή μια εντολή, ένα build ή μια σελίδα, και βελτιώνει εκείνο το ένα. Για όταν κάτι αργεί πολύ.",
+        "update-dependency":
+          "Πηγαίνει μια βιβλιοθήκη, ένα εργαλείο ή ένα runtime σε νεότερη έκδοση, και βρίσκει τι χαλάει έτσι. Για αναβαθμίσεις και για ένα γνωστό κενό ασφαλείας σε εξάρτηση.",
+      },
       problems: {
         title: "Φάκελοι που δεν είναι δεξιότητα",
         about:
@@ -1914,147 +2050,7 @@ export const useSettingsWords = wordsOf(
         ability: "Αλλαγές που μπορεί να προτείνει",
         keys: "Κλειδιά",
       } as Readonly<Record<string, string>>,
-      // One for each key of the doctor (packages/cli/src/doctor). The values, such as a version or a path, are in the sentence of the
-      // doctor, which stands below these words when they are not the whole of it.
-      sentences: {
-        "node.ok": "Η έκδοση είναι αρκετά νέα.",
-        "node.too_old": "Η έκδοση είναι πολύ παλιά.",
-        "node.too_old.next": "Εγκατάστησε το Node.js 26 ή νεότερο.",
-        "git.ok": "Είναι εγκατεστημένο.",
-        "git.missing": "Δεν είναι εγκατεστημένο.",
-        "git.missing.next":
-          "Εγκατάστησε το Git: οι εκτελέσεις δουλεύουν σε αντίγραφο του κλάδου σου.",
-        "git.late": "Δεν απάντησε σε 10 δευτερόλεπτα.",
-        "git.late.next": "Ξαναδοκίμασε όταν ο υπολογιστής έχει λιγότερη δουλειά.",
-        "kernel.not_built": "Δεν έχει χτιστεί.",
-        "kernel.not_built.next": "Χτίσε τον με αυτή την εντολή, μέσα στον φάκελο του κώδικα.",
-        "kernel.not_start": "Το πρόγραμμα του πυρήνα δεν ξεκινά.",
-        "kernel.not_start.next": "Χτίσε ή εγκατάστησέ τον ξανά.",
-        "kernel.late": "Το πρόγραμμα του πυρήνα δεν απάντησε σε 10 δευτερόλεπτα.",
-        "kernel.late.next": "Ξαναδοκίμασε όταν ο υπολογιστής έχει λιγότερη δουλειά.",
-        "kernel.older": "Απαντά ένας παλιότερος πυρήνας, από πριν ανανεωθεί το πρόγραμμα.",
-        "kernel.older.next":
-          "Κλείσε κάθε παράθυρο και τερματικό που δουλεύει μαζί του, και το μόνιμο πρόγραμμα. Κλείνει μόνος του μετά από μισή ώρα, και η επόμενη εντολή ξεκινά τον νέο.",
-        "kernel.first_run": "Θα ξεκινήσει με την πρώτη εκτέλεση.",
-        "kernel.answers": "Απαντά.",
-        "sandbox.none": "Δεν υπάρχει για αυτό το σύστημα.",
-        "sandbox.none.next": "Εδώ οι εντολές μιας εκτέλεσης δεν γίνονται δεκτές.",
-        "sandbox.not_working": "Δεν δουλεύει.",
-        "sandbox.not_working.next": "Χωρίς αυτόν, οι εντολές μιας εκτέλεσης δεν γίνονται δεκτές.",
-        "sandbox.late": "Δεν απάντησε σε 10 δευτερόλεπτα.",
-        "sandbox.late.next": "Ξαναδοκίμασε όταν ο υπολογιστής έχει λιγότερη δουλειά.",
-        "sandbox.works":
-          "Δουλεύει: οι εντολές μιας εκτέλεσης δεν έχουν δίκτυο και γράφουν μόνο μέσα στο έργο.",
-        "programs.ok":
-          "Οι εντολές μιας εκτέλεσης βρίσκουν τα ίδια προγράμματα με αυτό το τερματικό.",
-        "programs.hidden":
-          "Οι εντολές μιας εκτέλεσης δεν βρίσκουν κάποια προγράμματα που βρίσκει αυτό το τερματικό.",
-        "programs.hidden.next": "Άνοιξέ τα με αυτή την εντολή.",
-        "home.first_run": "Θα φτιαχτεί με την πρώτη εκτέλεση.",
-        "home.not_folder": "Στη θέση του υπάρχει ένα αρχείο.",
-        "home.not_folder.next": "Πήγαινε εκείνο το αρχείο αλλού.",
-        "home.open_to_others": "Μπορούν να τον δουν κι άλλοι χρήστες αυτού του υπολογιστή.",
-        "home.open_to_others.next": "Κλείσε τον για τους άλλους με αυτή την εντολή.",
-        "home.closed":
-          "Ένα κομμάτι του είναι κλειστό για το πρόγραμμα, οπότε δεν κρατά τίποτα νέο.",
-        "home.closed.next": "Άνοιξέ το με αυτή την εντολή.",
-        "home.above_closed":
-          "Δεν υπάρχει ακόμη, και το πρόγραμμα δεν μπορεί να τον φτιάξει: ο φάκελος από πάνω του είναι κλειστός.",
-        "home.above_closed.next": "Άνοιξε εκείνον τον φάκελο με αυτή την εντολή.",
-        "home.no_place":
-          "Δεν υπάρχει ακόμη, και το πρόγραμμα δεν μπορεί να τον φτιάξει εκεί: ο φάκελος από πάνω του δεν είναι δικός σου ή μόνο διαβάζεται.",
-        "home.no_place.next": "Δώσε έναν δικό σου φάκελο με το APP_HOME.",
-        "home.only_reads": "Ο δίσκος του μόνο διαβάζεται, οπότε δεν κρατά τίποτα νέο.",
-        "home.only_reads.next": "Κάνε τον δίσκο να γράφεται ξανά.",
-        "home.private": "Είναι μόνο για σένα.",
-        "space.ok": "Φτάνει.",
-        "space.low": "Είναι λίγος.",
-        "space.low.next": "Κάνε χώρο: το ledger και τα αντίγραφα των έργων θέλουν μερικά GB.",
-        "measured.none": "Δεν έχει μετρηθεί, οπότε ισχύουν προσεκτικά νούμερα.",
-        "measured.none.next": "Μέτρησέ τον με αυτή την εντολή. Θέλει λιγότερο από ένα λεπτό.",
-        "measured.damaged": "Η μέτρηση έχει χαλάσει, οπότε ισχύουν προσεκτικά νούμερα.",
-        "measured.damaged.next": "Μέτρησέ τον ξανά με αυτή την εντολή.",
-        "measured.old_system":
-          "Μετρήθηκε πριν αλλάξει έκδοση το σύστημα, οπότε ισχύουν προσεκτικά νούμερα.",
-        "measured.old_system.next": "Μέτρησέ τον ξανά με αυτή την εντολή.",
-        "measured.other_computer":
-          "Η μέτρηση έγινε σε άλλον υπολογιστή, οπότε ισχύουν προσεκτικά νούμερα.",
-        "measured.other_computer.next": "Μέτρησέ τον ξανά με αυτή την εντολή.",
-        "measured.clock": "Η μέτρηση έχει ημερομηνία στο μέλλον, γιατί άλλαξε το ρολόι.",
-        "measured.clock.next": "Μέτρησέ τον ξανά με αυτή την εντολή.",
-        "measured.old": "Η μέτρηση είναι παλιά.",
-        "measured.old.next": "Μέτρησέ τον ξανά με αυτή την εντολή.",
-        "measured.ok": "Έχει μετρηθεί.",
-        "switches.off_first": "Κλειστή, ώσπου να την ανοίξεις.",
-        "switches.fault": "Όλα είναι κλειστά, γιατί το αρχείο με τους διακόπτες έχει χαλάσει.",
-        "switches.fault.next": "Διόρθωσε ή σβήσε αυτό το αρχείο.",
-        "switches.on_off": "Αυτό λένε τώρα οι διακόπτες.",
-        "own_parts.none": "Τίποτα δεν έχει αλλάξει ακόμη.",
-        "own_parts.in_order": "Είναι σε τάξη.",
-        "own_parts.missing":
-          "Τα αρχεία κάποιου κομματιού που είναι σε χρήση έχουν χαθεί, οπότε οι εργασίες συνεχίζουν χωρίς αυτό.",
-        "own_parts.missing.next":
-          "Βάλε πίσω τον φάκελό του από δικό σου αντίγραφο, ή αναίρεσε την αλλαγή με αυτή την εντολή.",
-        "own_parts.kept":
-          "Τα αρχεία κάποιου κομματιού που είναι σε χρήση έχουν χαθεί, αλλά η αποθήκη έχει κρατήσει αντίγραφο.",
-        "own_parts.kept.next": "Φέρε τα πίσω με αυτή την εντολή.",
-        "own_parts.trouble": "Κάποιο κομμάτι έχει πρόβλημα.",
-        "own_parts.trouble.next": "Δες τις αλλαγές με αυτές τις εντολές.",
-        "code.wrong":
-          "Το config/code.json δεν μετράει, οπότε κανένας διακομιστής γλώσσας δεν κοιτά τις αλλαγές.",
-        "code.folder":
-          "Το config/code.json δεν μετράει, γιατί ο φάκελός του είναι σύνδεσμος, είναι άλλου ή τον αλλάζουν και άλλοι.",
-        "code.folder.next":
-          "Βάλε εκεί έναν δικό σου φάκελο που δεν τον αλλάζει κανείς άλλος (chmod go-w).",
-        "code.wrong.next": "Διόρθωσε αυτό το αρχείο στον φάκελο της εφαρμογής, ή βγάλ' το.",
-        "servers.npx":
-          "Το npx κοιτά πρώτα μέσα στο έργο, άρα αρχεία ενός έργου μπορούν να ορίσουν ποιο πρόγραμμα ξεκινά.",
-        "servers.npx.next":
-          "Γράψε --prefix=/ αμέσως μετά το npx ή το npm στο config/mcp.json, εκτός αν ο διακομιστής χρειάζεται πακέτο ή αποθετήριο πακέτων του έργου.",
-        "network.wrong":
-          "Οι ρυθμίσεις για το δίκτυο έχουν λάθος. Ως τότε δεν ρωτιέται κανένας πάροχος αλλού, καμία σελίδα, καμία αναζήτηση και κανένας διακομιστής εργαλείων αλλού.",
-        "network.wrong.next":
-          "Διόρθωσε το config/network.json στον φάκελο της εφαρμογής, ή βγάλ' το.",
-        "network.proxy":
-          "Πάροχοι, σελίδες, αναζητήσεις, το ραντάρ και οι διακομιστές εργαλείων με διεύθυνση περνούν από τον διαμεσολαβητή (proxy) σου.",
-        "network.password":
-          "Οι ερωτήσεις προς παρόχους περνούν από τον διαμεσολαβητή (proxy) σου με τον κωδικό του. Σελίδες, αναζητήσεις, το ραντάρ και οι διακομιστές εργαλείων χωρίς σύνδεση όχι, γιατί τον κωδικό τον έχει μόνο ο πυρήνας.",
-        "network.key":
-          "Ο διαμεσολαβητής (proxy) σου θέλει κωδικό, και το κλειδί που ονομάζει το password_key δεν είναι αποθηκευμένο. Ως τότε κανένας πάροχος αλλού δεν ρωτιέται.",
-        "network.key.next": "Αποθήκευσε το κλειδί με αυτή την εντολή, με το ίδιο όνομα.",
-        "network.environment":
-          "Το περιβάλλον ορίζει έναν διαμεσολαβητή (proxy), και δεν χρησιμοποιείται.",
-        "network.environment.next":
-          'Αν τον χρειάζεσαι, γράψε {"proxy": "http://HOST:PORT"} στο config/network.json του φακέλου της εφαρμογής.',
-        "network.certificates": "Τα πιστοποιητικά της εταιρείας σου μετράνε μαζί με τα άλλα.",
-        "models.chosen": "Έχεις διαλέξει μοντέλο.",
-        "models.none_chosen": "Υπάρχουν μοντέλα, αλλά δεν έχεις διαλέξει ποιο θα δουλεύει.",
-        "models.none_chosen.next": "Διάλεξε ένα με αυτή την εντολή.",
-        "models.none": "Δεν έχει ρυθμιστεί κανένα.",
-        "models.none.next": "Αυτή η δοκιμή δεν χρειάζεται μοντέλο.",
-        "models.no_server":
-          "Δεν έχει ρυθμιστεί κανένα, και κανένας διακομιστής μοντέλων δεν απαντά σε αυτόν τον υπολογιστή.",
-        "models.no_server.next": "Ξεκίνα έναν διακομιστή μοντέλων, και μετά γράψε αυτή την εντολή.",
-        "models.server_answers":
-          "Δεν έχει ρυθμιστεί κανένα, αλλά ένας διακομιστής μοντέλων απαντά σε αυτόν τον υπολογιστή.",
-        "models.server_answers.next": "Πρόσθεσέ τον με αυτή την εντολή.",
-        "ability.no_model": "Δεν έχεις διαλέξει μοντέλο, οπότε κανένα δεν προτείνει αλλαγές.",
-        "ability.not_looked": "Δεν κοιτάχτηκε.",
-        "ability.unmeasured": "Καμία: κανείς δεν έχει μετρήσει το μοντέλο.",
-        "ability.unmeasured.next": "Μέτρησέ το με αυτή την εντολή. Στέλνει πραγματικά αιτήματα.",
-        "ability.measured": "Το μοντέλο έχει μετρηθεί.",
-        "ability.level": "Η μέτρηση του μοντέλου δεν αρκεί, ή δεν ισχύει πια.",
-        "ability.level.next": "Μέτρησέ το με αυτή την εντολή. Στέλνει πραγματικά αιτήματα.",
-        "tokens.worth_it":
-          "Η απλή μέτρηση στάθηκε εμπόδιο τις τελευταίες 30 μέρες, και η καλύτερη είναι κλειστή.",
-        "tokens.worth_it.next": "Δες με αυτή την εντολή τι έμαθε και αν αξίζει να την ανοίξεις.",
-        "keys.none_needed": "Κανένας πάροχος δεν χρειάζεται κλειδί.",
-        "keys.none_stored": "Δεν έχει αποθηκευτεί κανένα ακόμη.",
-        "keys.none_stored.next": "Αποθήκευσε ένα με αυτή την εντολή.",
-        "keys.stored": "Υπάρχουν όσα χρειάζονται.",
-        "keys.missing": "Κάποιο λείπει.",
-        "keys.missing.next": "Αποθήκευσέ το με αυτή την εντολή.",
-      } as Readonly<Record<string, string>>,
+      sentences: DOCTOR_IN_GREEK,
       failed: "Αυτός ο έλεγχος δεν τελείωσε.",
       failedNext: "Διάβασε το μήνυμα.",
     },

@@ -5,7 +5,7 @@
 import type { KernelClient } from "@harness/protocol";
 import type { Language } from "../history/language.ts";
 import { missingInTask, missingParts } from "../parts/missing.ts";
-import { codeFileProblem, codeFileWords } from "./code-file.ts";
+import { codeFileProblem, codeFileWhyText, codeFileWords } from "./code-file.ts";
 
 export async function tellOfHome(
   system: Pick<KernelClient, "call">,
@@ -20,7 +20,7 @@ export async function tellOfHome(
   const { appHome, hasOwnParts, note } = about;
   const language = about.language ?? "en";
   const problem = await codeFileProblem(appHome);
-  if (problem !== null) note(codeFileWords[language](problem.why));
+  if (problem !== null) note(codeFileWords[language](codeFileWhyText(problem.why)));
   if (hasOwnParts) return;
   // intentionally ignored: the task does not wait for this, and `doctor` says what cannot be asked
   const missing = await missingParts(system, appHome).catch(() => []);

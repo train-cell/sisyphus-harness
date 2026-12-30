@@ -1,19 +1,28 @@
 /**
  * Hooks (plan §12, H9, §14): the small programs that look at each step of a run. The page shows which are there, at which step each one
- * runs, and in what state. It starts none of them and approves none: approving and withdrawing stay with the terminal.
+ * runs, in what state, and what it said lately. It starts none of them and approves none: approving and withdrawing stay with the terminal.
  */
-import type { SiteHook, SiteHooks } from "@harness/bff/wire";
+import type { SiteHook, SiteHookRun, SiteHooks } from "@harness/bff/wire";
 import { useRead } from "../../api/read.ts";
 import { useSigned } from "../../api/session.ts";
 import type { PageProps } from "../../app/page-entry.ts";
+import { linkTo } from "../../ui/address.ts";
+import { useFormat } from "../../ui/format.ts";
 import { Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
-import { CommandLine, Fact, Facts, Notice, State } from "../../ui/parts.tsx";
-import { exposed, exposedName } from "../../ui/text.ts";
+import { CommandLine, Fact, Facts, State } from "../../ui/parts.tsx";
+import { exposed, exposedName, spokenIn } from "../../ui/text.ts";
 import { useSettingsWords } from "./words.ts";
 
 const SIGN = { off: "dot", ready: "check", blocked: "ask", broken: "warn" } as const;
 const TONE = { off: "quiet", ready: "good", blocked: "warn", broken: "bad" } as const;
+const SAID_NOTHING = { sign: "warn", tone: "bad" } as const;
+/** What counted for the step. */
+const COUNTED = {
+  allow: { sign: "check", tone: "good" },
+  ask: { sign: "ask", tone: "warn" },
+  deny: { sign: "skip", tone: "bad" },
+} as const;
 
 export default function Hooks(_: PageProps) {
   const words = useSettingsWords();
@@ -33,7 +42,7 @@ export default function Hooks(_: PageProps) {
                 <Fact name={words.common.backLabel}>{words.hooks.back}</Fact>
               </Facts>
             </Part>
-            <Part title={words.hooks.list}>
+            <Part title={words.hooks.list} about={words.hooks.startsNone}>
               {view.hooks.length === 0 ? (
                 <p className="text-secondary">{words.hooks.none}</p>
               ) : (
@@ -43,10 +52,6 @@ export default function Hooks(_: PageProps) {
                   ))}
                 </ul>
               )}
-            </Part>
-            <Part title={words.hooks.lately}>
-              <Notice tone="quiet" sign="skip" title={words.hooks.latelyAbout} />
-              <p className="text-secondary">{words.hooks.startsNone}</p>
             </Part>
           </>
         )}
@@ -92,6 +97,55 @@ function HookRow({ hook }: { hook: SiteHook }) {
           <p>{hook.state === "off" ? words.hooks.approve : words.hooks.approveAgain}</p>
           <CommandLine>{`${command} hooks approve ${hook.hook_id}`}</CommandLine>
         </div>
+      )}
+      <div className="space-y-2">
+        <p className="font-medium">{words.hooks.lately}</p>
+        {hook.lately.length === 0 ? (
+          <p className="text-secondary">{words.hooks.latelyNone}</p>
+        ) : (
+          <ol aria-label={words.hooks.latelyOf(name)} className="space-y-3">
+            {hook.lately.map((run, at) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: two calls of one task can end in the same moment, and a run of a hook has no name of its own
+              <SaidRow key={at} run={run} />
+            ))}
+          </ol>
+        )}
+      </div>
+    </li>
+  );
+}
+
+/** One run of a hook: how it ended, when and in which task, and the first lines of what it said, in the language in which it said them. */
+function SaidRow({ run }: { run: SiteHookRun }) {
+  const { hooks } = useSettingsWords();
+  const format = useFormat();
+  const { sign, tone } = run.status === "ok" ? COUNTED[run.verdict] : SAID_NOTHING;
+  const isStopped = run.verdict === "deny" && run.decision !== "deny";
+  return (
+    <li className="space-y-1 border-l border-subtle pl-3">
+      <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <State sign={sign} tone={tone}>
+          {run.decision === null || run.status !== "ok"
+            ? hooks.ends[run.status]
+            : hooks.decided[run.decision]}
+          {isStopped && ` ${hooks.stopped}`}
+        </State>
+        <a
+          {...linkTo(`/history/run/${encodeURIComponent(run.run_id)}`)}
+          className="underline underline-offset-4"
+        >
+          <span className="sr-only">{hooks.inRun} </span>
+          {format.time(run.at)}
+        </a>
+      </p>
+      {run.said !== null && (
+        <p lang={spokenIn(run.said)} className="whitespace-pre-line break-words">
+          {exposed(run.said)}
+          {run.is_cut && " …"}
+        </p>
+      )}
+      {run.said === null && run.decision !== null && (
+        <p className="text-secondary">{hooks.notKept}</p>
       )}
     </li>
   );

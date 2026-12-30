@@ -6,6 +6,7 @@ import { isUtf8 } from "node:buffer";
 import type { Stats } from "node:fs";
 import { lstat, readFile, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import type { CodeFileWhy } from "@harness/bff/wire";
 import { BRAND, type JsonValue, parseStrict } from "@harness/protocol";
 import type { Language } from "../history/language.ts";
 
@@ -16,7 +17,41 @@ const LONGEST_BYTES = 64 * 1024;
 export interface CodeFileProblem {
   /** Whether the file itself is wrong, or a folder above it. */
   readonly of: "file" | "folder";
-  readonly why: string;
+  readonly why: CodeFileWhy;
+}
+
+const WHOSE = { app_folder: "the app folder", config_folder: "its folder config", file: "it" };
+const ofServer = (server: number | null): string => (server === null ? "" : ` of server ${server}`);
+/** The reason in English. The page of the diagnosis has it in its own language. */
+export function codeFileWhyText(why: CodeFileWhy): string {
+  switch (why.kind) {
+    case "config_link":
+      return "its folder config is a link";
+    case "link":
+      return "it is a link";
+    case "folder":
+      return "it is a folder";
+    case "no_file":
+      return "it is no file";
+    case "closed":
+      return "this program may not read it";
+    case "no_utf8":
+      return "it is not written in UTF-8";
+    case "no_json":
+      return "it is no JSON, or it has a name twice";
+    case "foreign":
+      return `${WHOSE[why.whose]} belongs to somebody else`;
+    case "others_change":
+      return `others can change ${WHOSE[why.whose]}`;
+    case "too_long":
+      return `it is too long, at most ${why.kib} KiB count`;
+    case "no_object":
+      return `the text${ofServer(why.server)} is no object`;
+    case "unknown_word":
+      return `it has a word${ofServer(why.server)} that nobody knows: ${JSON.stringify(why.word)}`;
+    case "wrong_word":
+      return `"${why.word}"${ofServer(why.server)} is ${{ ...FILE, ...SERVER }[why.word]?.is}`;
+  }
 }
 
 /** What is wrong with it, or null: also when there is none. */
@@ -27,35 +62,34 @@ export async function codeFileProblem(appHome: string): Promise<CodeFileProblem 
   // The file is there, so both folders are. The app folder may be reached through a link, and `config` may not.
   const [home, config] = await Promise.all([stat(appHome), lstat(dirname(place))]);
   const above =
-    foreignProblem(home, "the app folder") ??
-    (config.isSymbolicLink() ? "its folder config is a link" : null) ??
-    foreignProblem(config, "its folder config");
+    foreignProblem(home, "app_folder") ??
+    (config.isSymbolicLink() ? ({ kind: "config_link" } as const) : null) ??
+    foreignProblem(config, "config_folder");
   if (above !== null) return { of: "folder", why: above };
   const why = await fileProblem(place, found);
   return why === null ? null : { of: "file", why };
 }
 
-const foreignProblem = ({ uid, mode }: Stats, name: string): string | null => {
-  if (uid !== process.getuid?.()) return `${name} belongs to somebody else`;
-  return (mode & 0o022) === 0 ? null : `others can change ${name}`;
+const foreignProblem = ({ uid, mode }: Stats, whose: keyof typeof WHOSE): CodeFileWhy | null => {
+  if (uid !== process.getuid?.()) return { kind: "foreign", whose };
+  return (mode & 0o022) === 0 ? null : { kind: "others_change", whose };
 };
 
-async function fileProblem(place: string, found: Stats): Promise<string | null> {
-  if (found.isSymbolicLink()) return "it is a link";
-  if (!found.isFile()) return found.isDirectory() ? "it is a folder" : "it is no file";
-  const foreign = foreignProblem(found, "it");
+async function fileProblem(place: string, found: Stats): Promise<CodeFileWhy | null> {
+  if (found.isSymbolicLink()) return { kind: "link" };
+  if (!found.isFile()) return { kind: found.isDirectory() ? "folder" : "no_file" };
+  const foreign = foreignProblem(found, "file");
   if (foreign !== null) return foreign;
-  if (found.size > LONGEST_BYTES)
-    return `it is too long, at most ${LONGEST_BYTES / 1024} KiB count`;
+  if (found.size > LONGEST_BYTES) return { kind: "too_long", kib: LONGEST_BYTES / 1024 };
   // intentionally ignored: what is there and cannot be opened is closed for this program
   const bytes = await readFile(place).catch(() => null);
-  if (bytes === null) return "this program may not read it";
-  if (!isUtf8(bytes)) return "it is not written in UTF-8";
+  if (bytes === null) return { kind: "closed" };
+  if (!isUtf8(bytes)) return { kind: "no_utf8" };
   try {
     return shapeProblem(parseStrict(bytes.toString("utf8")));
   } catch {
     // intentionally ignored: that it cannot be read is the finding
-    return "it is no JSON, or it has a name twice";
+    return { kind: "no_json" };
   }
 }
 
@@ -89,25 +123,25 @@ const SERVER: Readonly<Record<string, Word>> = {
   idle_seconds: { fits: isCount, is: "a whole number of seconds", mayMiss: true },
 };
 
-function shapeProblem(value: JsonValue): string | null {
-  const why = memberProblem(value, FILE, "");
+function shapeProblem(value: JsonValue): CodeFileWhy | null {
+  const why = memberProblem(value, FILE, null);
   if (why !== null || !isNamed(value) || !Array.isArray(value.servers)) return why;
-  const wrong = value.servers.map((one, at) => memberProblem(one, SERVER, ` of server ${at + 1}`));
+  const wrong = value.servers.map((one, at) => memberProblem(one, SERVER, at + 1));
   return wrong.find((one) => one !== null) ?? null;
 }
 
 function memberProblem(
   value: JsonValue,
   words: Readonly<Record<string, Word>>,
-  whose: string,
-): string | null {
-  if (!isNamed(value)) return `the text${whose} is no object`;
+  server: number | null,
+): CodeFileWhy | null {
+  if (!isNamed(value)) return { kind: "no_object", server };
   const odd = Object.keys(value).find((name) => !Object.hasOwn(words, name));
-  if (odd !== undefined)
-    return `it has a word${whose} that nobody knows: ${JSON.stringify(odd.slice(0, 60))}`;
-  for (const [name, { fits, is, mayMiss }] of Object.entries(words)) {
-    const own = value[name];
-    if (own === undefined ? mayMiss !== true : !fits(own)) return `"${name}"${whose} is ${is}`;
+  if (odd !== undefined) return { kind: "unknown_word", word: odd.slice(0, 60), server };
+  for (const [word, { fits, mayMiss }] of Object.entries(words)) {
+    const own = value[word];
+    if (own === undefined ? mayMiss !== true : !fits(own))
+      return { kind: "wrong_word", word, server };
   }
   return null;
 }

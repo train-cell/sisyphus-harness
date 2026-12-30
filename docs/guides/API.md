@@ -146,7 +146,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | `POST /api/v1/skills/:id/unpin` | a session started at this computer | no | none | `command_id` | yes | no | OrganAccount, as the curator keeps it | `ledger.pin_organ` | built |
 | `POST /api/v1/skills/:id/archive` | a session started at this computer | no | none | `command_id` | yes | no | OrganAccount, as the curator keeps it | `store.archive_organ`, `ledger.record_organ` | built |
 | `POST /api/v1/skills/:id/restore` | a session started at this computer | no | none | `command_id` | yes | no | OrganAccount, as the curator keeps it | `store.restore_organ`, `ledger.record_organ` | built |
-| `GET /api/v1/hooks` | a signed-in session | no | none | none | no | no | SiteHooks: is_on and the hooks, each with its state | `flags.list` | built |
+| `GET /api/v1/hooks` | a signed-in session | no | none | none | no | no | SiteHooks: is_on and the hooks, each with its state and its newest runs | `flags.list`, `run.list`, `ledger.query_trace`, `store.get_blob` | built |
 | `GET /api/v1/permissions` | a session started at this computer | no | none | none | no | no | SitePermissions: the permission rules of the person, and what they have said about project folders. Taking one back is a command of the terminal | none | built |
 | `GET /api/v1/folder` | a session started at this computer | no | none | none | no | no | { asks }: SiteFolderAsk, or null when the folder starts nothing. Nothing is started for it | none | built |
 | `POST /api/v1/folder` | a session started at this computer | no | none | `command_id`, `sha256`, `answer` | yes | no | { asks }: SiteFolderAsk with the answer of the person. 409 when the folder starts something else by now | none | built |

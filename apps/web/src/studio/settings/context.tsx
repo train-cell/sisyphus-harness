@@ -1,21 +1,28 @@
 /**
  * Context and tokenizer (plan §12, H9, §14): how much of the window of each model a conversation may use before it is shortened, and how
- * exact the count of tokens is. The page reads these numbers and changes nothing. Measuring the count again costs money and is not on the
- * server yet, so the page says so and offers no button for it.
+ * exact the count of tokens is. The page changes nothing. A press compares the count of each model with what its provider has said about the
+ * requests until now, as `models tokens` does it in the terminal: no provider is asked, and it costs nothing.
  */
 import type { ModelsView, SitePolicies } from "@harness/bff/wire";
-import type { TokenizerReport } from "@harness/protocol";
+import type { TokenizerDrift, TokenizerReport } from "@harness/protocol";
+import { useEffect, useRef, useState } from "react";
+import type { Sent } from "../../api/change.ts";
+import { change } from "../../api/client.ts";
 import { useRead } from "../../api/read.ts";
+import { useOver, useSigned } from "../../api/session.ts";
 import type { PageProps } from "../../app/page-entry.ts";
+import { Outcome } from "../../ui/consequence.tsx";
 import { useFormat } from "../../ui/format.ts";
 import { Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
-import { Fact, Facts, Notice } from "../../ui/parts.tsx";
-import { exposed } from "../../ui/text.ts";
+import { Button, CommandLine, Fact, Facts } from "../../ui/parts.tsx";
+import { exposed, quoted } from "../../ui/text.ts";
 import { useSettingsWords } from "./words.ts";
 
 /** The profile that the harness has for every model that it has not measured: its name is kept by the kernel. */
 const ANY_MODEL = "any model";
+/** The switch that lets a run count with what was learned (`packages/context/src/flags.ts`). */
+const LEARNED_COUNT = "tokenizer.calibrated";
 
 type Tokenizers = { readonly items: readonly TokenizerReport[] };
 
@@ -79,10 +86,127 @@ export default function Context(_: PageProps) {
           }
         </Loaded>
       </Part>
-      <Part title={words.context.measureTitle}>
-        <Notice tone="quiet" sign="skip" title={words.context.measureAbout} />
-      </Part>
+      <Loaded found={models}>
+        {(view) => {
+          const names = view.providers.flatMap(({ id, models: own }) =>
+            own.map((model) => ({ provider_id: id, model_id: model.id })),
+          );
+          return names.length === 0 ? null : <Measuring names={names} />;
+        }}
+      </Loaded>
     </Page>
+  );
+}
+
+type Name = Pick<TokenizerDrift, "provider_id" | "model_id">;
+
+/** One model after the other, as the terminal does it. What was measured before a refusal stays on the page. */
+function Measuring({ names }: { names: readonly Name[] }) {
+  const { context } = useSettingsWords();
+  const format = useFormat();
+  const [state, setState] = useState<Sent<number>>({ at: "open" });
+  const [told, setTold] = useState<readonly TokenizerDrift[]>([]);
+  const [failure, setFailure] = useState<unknown>(null);
+  useOver(failure);
+  const going = useRef<AbortController | null>(null);
+  useEffect(() => () => going.current?.abort(), []);
+
+  const measure = async () => {
+    const own = new AbortController();
+    going.current = own;
+    const { signal } = own;
+    setTold([]);
+    setState({ at: "sending" });
+    try {
+      for (const name of names) {
+        const one = await change<TokenizerDrift>("POST", "/tokenizer/calibrate", name, { signal });
+        setTold((before) => [...before, one]);
+      }
+      setState({ at: "done", answer: names.length });
+    } catch (error) {
+      // The person has left the page.
+      if (signal.aborted) return;
+      setFailure(error);
+      setState({ at: "refused", error });
+    }
+  };
+  const next = names[told.length];
+  return (
+    <Part title={context.measureTitle} about={context.measureAbout}>
+      <Button isBusy={state.at === "sending"} onClick={() => void measure()}>
+        {context.measure}
+      </Button>
+      <p role="status" className="text-secondary empty:hidden">
+        {state.at === "sending" &&
+          next !== undefined &&
+          context.measuring(
+            format.number(told.length + 1),
+            format.number(names.length),
+            exposed(next.model_id),
+          )}
+      </p>
+      <Outcome state={state} done={context.measureDone} />
+      {told.length > 0 && (
+        <ul aria-label={context.measureList} className="space-y-3">
+          {told.map((one) => (
+            <Told key={`${one.provider_id}/${one.model_id}`} one={one} />
+          ))}
+        </ul>
+      )}
+    </Part>
+  );
+}
+
+/** What was learned about the count of one model, in the words of `models tokens`. */
+function Told({ one }: { one: TokenizerDrift }) {
+  const { context } = useSettingsWords();
+  const { drift } = context;
+  const format = useFormat();
+  const { command } = useSigned();
+  const { error_before_pct: before, error_after_pct: after, margin_pct: margin, why, worth } = one;
+  // A correction can be off by less than one percent, so these have a tenth more than the others.
+  const percent = (value: number) => `${format.number(Math.round(value * 10) / 10)}%`;
+  const requests = drift.requests(format.number(one.pairs));
+  return (
+    <li className="space-y-2 rounded-md border border-subtle p-3">
+      <p className="font-semibold">{exposed(`${one.provider_id}/${one.model_id}`)}</p>
+      <Facts>
+        <Fact name={drift.counted}>
+          {why === "exact"
+            ? drift.exactly
+            : one.in_use
+              ? drift.fromPairs
+              : before === null
+                ? drift.fromLetters
+                : drift.fromLettersWrong(percent(before))}
+        </Fact>
+        <Fact name={drift.learned}>
+          {after === null || margin === null
+            ? requests
+            : `${requests} ${drift.wouldBe(percent(after), percent(margin))}`}
+        </Fact>
+        <Fact name={drift.use}>{why === null ? drift.yes : drift.why[why]}</Fact>
+        {why !== "exact" && (
+          <Fact name={drift.worth}>
+            {one.worth_it === 0
+              ? drift.never
+              : `${drift.times(one.worth_it)} ${drift.parts(
+                  format.number(worth.near_full),
+                  format.number(worth.refused),
+                  format.number(worth.too_early),
+                )}`}
+          </Fact>
+        )}
+      </Facts>
+      {why === "switched_off" && one.is_ready && (
+        <div className="space-y-2">
+          <p>{drift.switchOn}</p>
+          <CommandLine>
+            {`${command} flags set ${LEARNED_COUNT} on --model ${quoted(one.model_id)}`}
+          </CommandLine>
+        </div>
+      )}
+    </li>
   );
 }
 

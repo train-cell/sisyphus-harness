@@ -2330,6 +2330,7 @@ process.stdout.write(JSON.stringify(answer));
 - `PreCompact` comes before a long conversation is shortened, and `PostCompact` after it. When the first one says `deny`, the conversation stays
   whole, the run goes on, and you see the reason. A hook that says it each time fills the window: you are told, and the model may refuse the next request.
 - It runs in the sandbox, without network. It is approved for exactly its text: after a change it is asked for again.
+- What each hook said lately stands on the page of the hooks (`web`, then Settings, Hooks). Its words stay on this computer for 14 days, and a stored key in them is hidden.
 
 <!-- check: help the hook of this example is not in a new home; the test packages/cli/test/guide.test.ts puts it there and runs it -->
 ```bash

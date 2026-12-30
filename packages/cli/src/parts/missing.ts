@@ -65,7 +65,8 @@ async function isCore(system: System, one: AnyChange): Promise<boolean> {
   return artifact_type === "core_code";
 }
 
-const undo = ({ candidate_id }: MissingPart) =>
+/** The command that takes the change of it back, as a person types it. */
+export const undoMissing = ({ candidate_id }: MissingPart): string =>
   `${BRAND.command} undo ${shortChange(candidate_id)}`;
 /**
  * The command that brings the kept version back, as a person types it. A kept file is only for reading and a live one is not, and for the kernel
@@ -98,7 +99,7 @@ export const missingIs = (one: MissingPart, language: Language): string =>
   WORDS[language].is(one.artifact_id);
 export function missingWay(one: MissingPart, language: Language): string {
   const copy = copyKept(one);
-  return copy === null ? WORDS[language].undo(undo(one)) : WORDS[language].bring(copy);
+  return copy === null ? WORDS[language].undo(undoMissing(one)) : WORDS[language].bring(copy);
 }
 /** What is gone and what brings it back, for whoever looks at the parts. */
 export const missingText = (one: MissingPart, language: Language): string =>

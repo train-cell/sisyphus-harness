@@ -71,6 +71,11 @@ describe("what the doctor says about the measurement", () => {
       state: "ok",
       key: "measured.ok",
       says: expect.stringContaining(words),
+      // The same numbers and the same age for a page in another language.
+      values: {
+        at_once: { runs: 6, sandboxes: 12, test_jobs: 1, cron_jobs: 3 },
+        days: Math.floor(age / DAY),
+      },
     });
     expect(said.says).toContain(KEPT);
   });
