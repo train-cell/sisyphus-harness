@@ -193,6 +193,13 @@ const WRAPPERS: &[Wrapper] = &[
     },
 ];
 const SHELLS: [&str; 8] = ["sh", "bash", "zsh", "dash", "ksh", "mksh", "ash", "rbash"];
+/// The options with which each of these shells reads its text as this reader does: letters, the names behind `-o`, and long ones. Any other one
+/// leaves a doubt, because it can change what a text means. With `bash +O interactive_comments -i`, and with `zsh -is`, a `#` begins no comment.
+const PLAIN_LETTERS: &str = "ceflnsuvx";
+pub(crate) const PLAIN_NAMES: [&str; 6] = [
+    "errexit", "noglob", "nounset", "pipefail", "verbose", "xtrace",
+];
+const PLAIN_LONG: [&str; 4] = ["--login", "--no-rcs", "--noprofile", "--norc"];
 /// Shells and helpers with a language that the reader does not know.
 const FOREIGN: [&str; 9] = [
     "fish", "nu", "pwsh", "csh", "tcsh", "parallel", "script", "flock", "busybox",
@@ -429,20 +436,24 @@ fn open_shell(mut part: Part, depth: usize, script: &mut Script) {
             at += 1;
             break;
         }
-        if text.starts_with("--") {
-            if !matches!(
-                text,
-                "--login" | "--noprofile" | "--norc" | "--posix" | "--no-rcs" | "--emulate"
-            ) {
-                script.doubt("a shell has an option that is not known");
-            }
-            at += 1;
-        } else if text.starts_with(['-', '+']) {
-            takes_text |= text.starts_with('-') && text.contains('c');
-            at += if text.ends_with(['o', 'O']) { 2 } else { 1 };
-        } else {
+        if !text.starts_with(['-', '+']) {
             break;
         }
+        let letters = text.strip_prefix('-').filter(|rest| !rest.starts_with('-'));
+        takes_text |= letters.is_some_and(|letters| letters.contains('c'));
+        let has_name = !text.starts_with("--") && text.ends_with(['o', 'O']);
+        let name = part.words.get(at + 1).filter(|word| has_name && word.fixed);
+        let is_plain = letters.map_or(PLAIN_LONG.contains(&text), |letters| {
+            let before = letters
+                .strip_suffix('o')
+                .filter(|_| name.is_some_and(|name| PLAIN_NAMES.contains(&name.text.as_str())));
+            let mut letters = before.unwrap_or(letters).chars();
+            letters.all(|letter| PLAIN_LETTERS.contains(letter))
+        });
+        if !is_plain {
+            script.doubt("a shell has an option that is not known");
+        }
+        at += if has_name { 2 } else { 1 };
     }
     let (folders, environment) = (part.folders.clone(), part.environment.clone());
     if takes_text {

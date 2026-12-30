@@ -32,6 +32,13 @@ fn a_program_an_option_or_a_wrapper_that_no_rule_knows_is_for_a_person() {
         "env -u HOME npx eslint src",
         "env -C src npx eslint .",
         "PATH=src npx eslint src",
+        // The same: with this option a word like `PATH=src` is a setting wherever it stands. And others change how a later line is read.
+        "set -o keyword; npx eslint src PATH=src",
+        "set -eo keyword; npx eslint src PATH=src",
+        "set -e -o keyword; npx eslint src PATH=src",
+        "set -o magicequalsubst; npx eslint src",
+        "set -oextendedglob; npx eslint src",
+        "set -k; npx eslint src PATH=src",
         "/tmp/npx eslint src",
         "src/npx eslint src",
         "NPX eslint src",
@@ -58,6 +65,8 @@ fn a_program_an_option_or_a_wrapper_that_no_rule_knows_is_for_a_person() {
     ]);
     scene.all_for_the_review(&[
         "npx eslint src",
+        "set -euo pipefail; npx eslint src",
+        "set -e -o nounset -o xtrace; npx eslint src",
         "npx eslint --fix --max-warnings=0 src",
         "npx eslint --max-warnings 0 src",
         "npx --no-install eslint src",

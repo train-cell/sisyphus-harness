@@ -6,7 +6,8 @@ use harness_trust::rules::command::{Folders, Part, Script, read_argv, read_shell
 use proptest::prelude::*;
 use proptest::test_runner::TestRunner;
 use std::cell::Cell;
-use std::process::Command;
+use std::io::Write;
+use std::process::{Command, Stdio};
 
 fn words(part: &Part) -> String {
     let texts: Vec<&str> = part.words.iter().map(|word| word.text.as_str()).collect();
@@ -247,6 +248,107 @@ fn what_the_reader_does_not_know_for_sure_is_a_doubt() {
         }
     }
     assert!(!doubts(&nested).is_empty());
+}
+
+/// With `bash +O interactive_comments -i`, and with `zsh -is`, a `#` begins no comment, so the shell runs what the reader has skipped. Only options
+/// that are known to change nothing about the reading leave no doubt, in each shell that is opened.
+#[test]
+fn a_started_shell_with_any_other_option_is_in_doubt() {
+    const INTO: &str = " <<'E'\nls # ; git push\nE";
+    for shell in ["sh", "bash", "zsh", "dash", "ksh", "mksh", "ash", "rbash"] {
+        for options in [
+            "-c",
+            "-lc",
+            "-l -c",
+            "-ec",
+            "-exc",
+            "-euxc",
+            "-uvc",
+            "-nc",
+            "-fc",
+            "-euo pipefail -c",
+            "-eu -o pipefail -c",
+            "-c -e",
+            "-o errexit -o nounset -o xtrace -o verbose -o noglob -c",
+            "--login -c",
+            "--noprofile --norc -c",
+            "--no-rcs -c",
+            "-c --",
+        ] {
+            let script = clear(&format!("{shell} {options} 'ls # ; git push'"));
+            assert_eq!(words(script.parts.last().unwrap()), "ls", "{options}");
+        }
+        for options in ["", "-", "--", "-s", "-ls", "-e", "-euo pipefail", "-es --"] {
+            let script = clear(&format!("{shell} {options}{INTO}"));
+            assert_eq!(words(script.parts.last().unwrap()), "ls", "{options}");
+        }
+        for options in [
+            "-ic",
+            "-lic",
+            "-i -c",
+            "+O interactive_comments -ic",
+            "+o interactive-comments -ic",
+            "-O extglob -c",
+            "+O extglob -c",
+            "-o posix -c",
+            "-o interactive -c",
+            "-o magicequalsubst -c",
+            "-o \"$x\" -c",
+            "-o NOUNSET -c",
+            "+o nounset -c",
+            "-oerrexit -c",
+            // The name belongs to the `o`, wherever that stands, and the text comes behind it.
+            "-oc errexit",
+            "-oeo errexit nounset -c",
+            "-kc",
+            "-rc",
+            "-pc",
+            "-4c",
+            "+x -c",
+            "+c",
+            "--posix -c",
+            "--emulate sh -c",
+            "--extendedglob -c",
+            "--rcfile x -c",
+            "--init-file x -c",
+            "--restricted -c",
+        ] {
+            let text = format!("{shell} {options} 'ls # ; git push'");
+            assert!(!doubts(&text).is_empty(), "{text:?} must leave a doubt");
+        }
+        for options in [
+            "-i",
+            "-is",
+            "-si",
+            "-i -s",
+            "-lis",
+            "-o shinstdin",
+            "+s",
+            "-o",
+        ] {
+            let text = format!("{shell} {options}{INTO}");
+            assert!(!doubts(&text).is_empty(), "{text:?} must leave a doubt");
+        }
+        // The same behind each program that starts another one.
+        for before in [
+            "env ",
+            "env A=1 ",
+            "nohup ",
+            "timeout 5 ",
+            "xargs ",
+            "sh -c \"",
+            "find . -exec ",
+        ] {
+            let after = match before {
+                "sh -c \"" => "\"",
+                "find . -exec " => " \\;",
+                _ => "",
+            };
+            let whole = |options: &str| format!("{before}{shell} {options} 'ls # x'{after}");
+            clear(&whole("-lc"));
+            assert!(!doubts(&whole("-ic")).is_empty(), "{:?}", whole("-ic"));
+        }
+    }
 }
 
 /// Each command of a `find` has the variables before it, so many of both would fill the memory.
@@ -640,6 +742,119 @@ fn a_fixed_assignment_has_the_value_of_the_real_shells() {
     outcome.unwrap();
     assert!(
         compared.get() > 200,
+        "only {} texts were compared",
+        compared.get()
+    );
+}
+
+/// Options of a shell: plain ones, some that change how it reads a text, and any other letter.
+fn shell_options() -> impl Strategy<Value = Vec<String>> {
+    let names = prop::sample::select(vec![
+        "errexit",
+        "nounset",
+        "pipefail",
+        "xtrace",
+        "verbose",
+        "noglob",
+        "posix",
+        "keyword",
+        "interactive",
+        "interactive_comments",
+        "interactive-comments",
+        "interactivecomments",
+        "shinstdin",
+        "extglob",
+        "extendedglob",
+        "magicequalsubst",
+        "braceccl",
+        "ignorebraces",
+        "kshglob",
+        "shwordsplit",
+    ]);
+    let plain = prop::sample::select(vec![
+        "-e", "-u", "-x", "-l", "-f", "-v", "-s", "-n", "-eu", "-lx", "--login", "--norc", "--",
+    ]);
+    let other = prop::sample::select(vec![
+        "-i", "-is", "-li", "-k", "+i", "+s", "--posix", "--no-rcs", "-",
+    ]);
+    let named = prop::sample::select(vec!["-o", "-euo", "-o", "+o", "-O", "+O", "-oe", "-io"]);
+    let one = prop_oneof![
+        4 => plain.prop_map(|option| vec![option.to_owned()]),
+        2 => other.prop_map(|option| vec![option.to_owned()]),
+        1 => "[-+][a-zA-Z0-9]{1,2}".prop_map(|option| vec![option]),
+        3 => (named, names).prop_map(|(option, name)| vec![option.to_owned(), name.to_owned()]),
+    ];
+    prop::collection::vec(one, 0..4).prop_map(|all| all.concat())
+}
+
+/// When the reader is sure about a started shell, the real one says what the reader has read, and nothing that it took for a comment. The texts
+/// only say a word, in a home with nothing in it.
+#[test]
+fn a_started_shell_runs_nothing_that_was_read_as_a_comment() {
+    let compared = Cell::new(0);
+    let empty = tempfile::tempdir().unwrap();
+    let shells: Vec<&str> = ["/bin/sh", "/bin/bash", "/bin/zsh", "/bin/dash", "/bin/ksh"]
+        .into_iter()
+        .filter(|shell| std::path::Path::new(shell).exists())
+        .collect();
+    let texts = prop::sample::select(vec![
+        "echo one # ; echo two",
+        "echo one # x\n# echo two",
+        "echo one#two",
+        "echo a==ls --b==ls",
+        "echo 'a''b' \"!c\"",
+        "echo a^b c",
+    ]);
+    let all = (prop::sample::select(shells), shell_options(), 0..3, texts);
+    let mut runner = TestRunner::new(many(1500));
+    let outcome = runner.run(&all, |(shell, mut options, how, text)| {
+        // The text is behind `-c`, behind letters that end with it, or in the input.
+        match how {
+            0 => options.push("-c".to_owned()),
+            1 => options.push("-ec".to_owned()),
+            _ => {}
+        }
+        let start = format!("{shell} {}", options.join(" "));
+        let script = read_shell(&match how {
+            2 => format!("{start} <<'E'\n{text}\nE"),
+            _ => format!("{start} {}", quote(text)),
+        });
+        let said = script.parts.last().unwrap();
+        // Behind a word that is no option there is a file, and no rule knows that one.
+        if !script.doubts.is_empty() || said.wrapper || said.words[0].text != "echo" {
+            return Ok(());
+        }
+        compared.set(compared.get() + 1);
+        let mut command = Command::new(shell);
+        command
+            .args(&options)
+            .env_clear()
+            .env("PATH", "")
+            .env("HOME", empty.path())
+            .env("LC_ALL", "en_US.UTF-8")
+            .current_dir(empty.path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        if how < 2 {
+            command.arg(text);
+        }
+        let mut child = command.spawn().unwrap();
+        // A shell with a text behind `-c`, or without this option, does not read it.
+        let input = if how < 2 { "" } else { text };
+        let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
+        let done = child.wait_with_output().unwrap();
+        let found = String::from_utf8_lossy(&done.stdout);
+        let expected = format!("{}\n", words(said).strip_prefix("echo ").unwrap());
+        // It says nothing when it does not know one of the options, and with `-n`.
+        if !found.is_empty() {
+            prop_assert_eq!(found, expected, "{} {:?} read {:?}", shell, options, text);
+        }
+        Ok(())
+    });
+    outcome.unwrap();
+    assert!(
+        compared.get() > 300,
         "only {} texts were compared",
         compared.get()
     );

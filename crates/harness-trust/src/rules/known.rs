@@ -5,7 +5,7 @@
 //! things: the words of the command mean what they seem to mean, and every program that it starts is one of these or a file that it names.
 //! What a tool loads by itself, like its settings and the tests of the project, is not in the command, and nobody here looks at it.
 
-use super::command::{Part, Word, program};
+use super::command::{PLAIN_NAMES, Part, Word, program};
 use options::{Read, first_of, is_clear, read, without_end};
 use sed::sed;
 use table::How::{
@@ -183,7 +183,15 @@ fn looks_of(form: &Form, words: &[Word]) -> Result<Vec<Look>, Option<&'static st
         Folders => read().map(|read| read.words.into_iter().cloned().map(Look::Folder).collect()),
         Changes => read().map(|_| vec![Look::Changes]),
         One => nothing(read()?.words.len() <= 1),
-        Switches => nothing(!words.is_empty() && read()?.words.is_empty()),
+        // What is no option here is the name behind an `-o`. With another name than these a later line can have another meaning.
+        Switches => {
+            let is_plain = |word: &Word| match word.text.strip_prefix('-') {
+                Some(letters) => !letters.trim_end_matches('o').contains('o'),
+                None => PLAIN_NAMES.contains(&word.text.as_str()),
+            };
+            let is_right = !words.is_empty() && read()?.words.is_empty();
+            nothing(is_right && words.iter().all(is_plain))
+        }
         Runs(language) => {
             // `-c`, `-e` and their relatives have the program itself as their value.
             let file = first_of(options, words);
