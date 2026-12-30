@@ -133,6 +133,7 @@ smaller ones, is in `docs/VERIFICATION.md`, and that page counts when the two sa
 | A task that waited with a question when the kernel was killed could never end after `resume` | `8557a78aa` |
 | With a mistake in the file of the own rules every call was refused, and the task ended as "succeeded" | `fa09af09f` `5ec68d21d`: the person hears what is wrong with the file before anything goes to a model, and such a task is no success |
 | An older kernel that still worked for the home stopped each task with a sentence for programmers, and `doctor` said that all is well | `4d97c9cf2`: both say what it is and when it ends |
+| `plugin bundle` said of a tool pack that the harness has grown that its files cannot be read, and they can | `e12c93852`: it goes to somebody else like any plugin, without a word of the request, also when it was grown before (D375) |
 
 ## The nine chunks that the first look left out
 
@@ -147,7 +148,7 @@ played models. They took 24 and 16 rules away in a copy; a test noticed 21 and 1
 | M2.8 the experiments | E1 and E4 in the short form, the same folder again, changed settings, a changed number | The page of the experiments spoke of a run with a real model as if there were a command for it · `1274b02fa` | There is no such command |
 | M3.6 distillation | A Greek run up to the skill, a wrong digest, an unknown run, three distillations with this harness as the student | This harness as the student passed over the skill without a word, and 36 attempts proved nothing. The guide promised a gate that no command leads to · `e07ef893c`. A check had no test · `843c88842`. A student that could never start was tried 36 times, and any name went into the proposal as the teacher · `88b51ee13` | The proposal goes nowhere by itself |
 | M5.3 changes of the code | A change while another was left, a patch with a file that is not its own, a yes too early, a good repair up to its trial | The guide of a change left out the own branch of the person, which is the way of the plan · `882b8eef8`. One state had two names · `45839b3bd` | Nothing |
-| M5.4 what a plugin is worth | 100 days on the clock of the kernel, the list, a review, a plugin put away and brought back letter for letter | The head of its trace was old · `1274b02fa` | The money of a plugin is always unknown, also when prices are written down |
+| M5.4 what a plugin is worth | 100 days on the clock of the kernel, the list, a review, a plugin put away and brought back letter for letter | The head of its trace was old · `1274b02fa`. The money of a plugin was always unknown, also when prices are written down · D376 · `1b4b236e9` | Nothing |
 | M5.6 the count of tokens | 241 requests (the plain guess is wrong by half, what was learned by less than 1 %), a small window, another tokenizer behind the same name | `flags set … --model near/played` said yes, and no run read it · `d3daf0796` | After the window of a model has changed, the advice whether the learned count is worth it can be wrong. The count is not. How far the learned count is off is one number for all kinds of text, and the plan asks for one for each kind (D371) |
 | M6.3 voice | Notes in Greek, a sound file in a task, nothing set up, a wrong setting, a yes and a second task by voice, the voice of macOS itself | A spoken "ναι" brought no card, and a spoken task did not say that it waits. A switch that went off did not count for a gateway at work · `c97e0c799`. The guide promised that a spoken request only reads until a yes; on WhatsApp it begins at once, as the plan says · `a1264e899`. A wrong `config/voice.json` was explained to nobody · `4945a7d64`. A spoken "ναι" while a `rollback` or a reminder waited went on as a task; now the person hears to type it · `a3047afb4`. The voice of macOS had no test · `45839b3bd` | No wake word and no Chatterbox (D370) |
 
@@ -156,7 +157,7 @@ there, and no text named them · `de2b3cec4`.
 
 ## What is still open
 
-The open cases of the section above and of `docs/VERIFICATION.md` belong here too. These are the ones of the two looks. The last one was found at the end of the last night, the one before it by the reader of the second look, and the four before that in the nine chunks.
+The open cases of the section above and of `docs/VERIFICATION.md` belong here too. These are the ones of the two looks. The last one was found at the end of the last night, the one before it by the reader of the second look, and the three before that in the nine chunks.
 
 None of the following loses work, and none of them allows something that needs a yes.
 
@@ -172,10 +173,8 @@ None of the following loses work, and none of them allows something that needs a
 | On a computer with a load of 40 on 18 cores the program of the first task in a new home stayed for 20 to 60 seconds after its end, and later ones for less than a second. It keeps its compiled code for the next start | Not measured on a quiet computer |
 | `models check` asks a provider with its first key only, and a key that is stored while a run works counts from the next run on | Small, and the run itself takes the next key |
 | `models tokens` and `doctor` can advise the learned count wrongly after the window of a model was changed. The count itself stays right | The line that is wrong is in Ring 0 (`crates/harness-tokenizer/src/growth/worth.rs`). It needs the window of the request nearest in time, and two readers |
-| The money of a plugin is always "unknown", also when the prices of the models are written down | The sum is written and tested, and nothing hands it a price. The nightly review would have to give it the price of the model that worked |
 | A skill that the distillation has found lies in a folder, and the person has to carry it into a project by hand | No command brings `proposal.json` to the gate. It needs one that hands it over with its origin |
 | Nobody can start one of the experiments E1 to E5 with a real model | The program knows played models only (`python/harness_experiments/run.py`). It needs a command with a budget and the yes of the person |
-| A tool pack that the harness has grown cannot be given to somebody else: `plugin bundle` says that its files cannot be read, and they can | The `organ.json` that the harness writes lists no files, and the look at a version in use wants one (`packages/cli/src/plugins/standing.ts`) |
 | A critic that is a model away from this computer reads the words of the request behind a grown job, also when every run had kept them here. [EVOLVE.md](guides/EVOLVE.md) says it | Which model is the critic is a choice of the person. Nothing asks once more |
 | On the disk of a Mac `s.md` and `ſ.md` (the old long s) are one file, and the store takes them for two. The ring of a plugin does not change by it. This was read and not tried | `fold_key` (`crates/harness-store/src/names.rs`, Ring 0) writes small letters and does not fold further. It needs the folding of the disk |
 | In an assignment zsh puts the path of a program behind a second `=` or a `:` (`a==ls`), and the reader of commands takes the word for plain letters. It matters only for a command that starts zsh by itself, because the harness gives its commands to `/bin/sh` | Ring 0 (`crates/harness-trust/src/rules/command/words.rs`), found at the end of the last night and not tried |
