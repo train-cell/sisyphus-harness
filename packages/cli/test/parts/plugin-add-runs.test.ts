@@ -80,7 +80,8 @@ describe("the run of plugin add", () => {
     // The owner has taken this very version back, so the gate does not take it a second time.
     const done = await add(guest("run-yes"));
     expect(done.exit, done.out + done.err).toBe(1);
-    expect(done.out).toContain("ERR_CHANGE_KNOWN");
+    expect(done.err).toContain("ERR_CHANGE_KNOWN");
+    expect(done.out).toBe("");
     expect(await runs(false)).toHaveLength(2);
     await leavesNothing();
   }, 400_000);
@@ -90,7 +91,7 @@ describe("the run of plugin add", () => {
     try {
       const done = await add(guest("run-limit"));
       expect(done.exit, done.out + done.err).toBe(1);
-      expect(done.out).toContain("ERR_TRIAL_LIMIT");
+      expect(done.err).toContain("ERR_TRIAL_LIMIT");
       expect(await isInStore(shop, "run-limit")).toBe(false);
       await leavesNothing();
     } finally {

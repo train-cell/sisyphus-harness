@@ -27,6 +27,8 @@ export interface SourceOptions {
   readonly mayRead?: (place: Place) => Promise<boolean>;
   /** Whether a link to a folder counts as a folder. */
   readonly followsLinks?: boolean;
+  /** For the folder of the program itself: before the first task of a person it is not there, so nothing is in it, and that is no fault. */
+  readonly mayBeMissing?: boolean;
 }
 
 /** One text is a page or a few. A longer one was not written for a reader. */
@@ -74,7 +76,8 @@ export class Source {
       }
       return { path: place.relative, text, sha256: file.sha256 };
     } catch (error) {
-      this.note(path, error instanceof Error ? error.message : String(error));
+      if (!this.#isNotThereYet(error))
+        this.note(path, error instanceof Error ? error.message : String(error));
       return null;
     }
   }
@@ -121,10 +124,16 @@ export class Source {
       return await readdir(place.absolute, { withFileTypes: true });
     } catch (error) {
       const code = (error as { code?: unknown }).code;
-      if (code !== "ENOENT" && code !== "ENOTDIR" && code !== "ERR_PATH_KIND")
+      const isNothing = code === "ENOENT" || code === "ENOTDIR" || code === "ERR_PATH_KIND";
+      if (!isNothing && !this.#isNotThereYet(error))
         this.note(path, error instanceof Error ? error.message : String(error));
       return [];
     }
+  }
+
+  #isNotThereYet(error: unknown): boolean {
+    const isRoot = (error as { code?: unknown }).code === "ERR_PROJECT_MISSING";
+    return isRoot && this.#options.mayBeMissing === true;
   }
 
   async #isFolder(path: string): Promise<boolean> {

@@ -13,7 +13,7 @@ export type Receipt = ContractTypes["ResultReceipt"];
 type Usage = ContractTypes["Usage"];
 
 /** In the place of a success, where nobody answered a question and nothing was changed. */
-export const UNDONE = "not done: a question had no answer";
+export const UNDONE = "not done: a question had no yes";
 
 export function receiptText(
   receipt: Receipt,

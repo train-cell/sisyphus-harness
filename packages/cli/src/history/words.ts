@@ -98,7 +98,7 @@ const EN = {
     `take it: ${run} evolve approve ${id}   refuse it: ${run} evolve reject ${id}`,
   sayUndo: (id: string) => `take it back: ${run} undo ${id}`,
   nameOne: (command: string) => `/${command} CHANGE. /history shows them`,
-  goesBack: (what: string) => `Taken back: ${what}`,
+  goesBack: (what: string) => `To be taken back: ${what}`,
   withLater: "These came after it and go with it:",
   moreLater: "another change has come after it meanwhile, so nothing was taken back. Ask again",
   askUndo: "Take this back?",
@@ -116,6 +116,31 @@ const EN = {
   mergeIt: (name: string) =>
     `Nothing of it is in the program yet: you merge it yourself. store/prs/${name}/REVERT.md in the folder of the harness says how.`,
   refusedNow: (what: string) => `✓ refused: ${what}`,
+  switchesOf: (model: string) => `Which switches help ${model}`,
+  switchesHow: (tasks: string, most: string) =>
+    `It does the tasks of ${tasks} with this model, first with every switch off, then with one on, then with two. That is at most ${most}, and it is set aside before the first task. Ctrl-C stops it, and the same command goes on where it was.`,
+  ownTasks: "the program",
+  mostUsed: (tokens: string, minutes: string, dollars: string | null) =>
+    `${tokens} tokens and ${minutes} minutes${dollars === null ? "" : `, and ${dollars} dollars`}`,
+  switchesLater:
+    "Nothing is switched by it. When a set is better, it becomes one proposed change: it goes through a trial, and then you say yes to it.",
+  switchesTold: "Nothing is switched by it, and nothing is proposed.",
+  askSwitches: "Begin the search now?",
+  beginsTrial: (short: string) =>
+    `Its trial begins at night while ${run} daemon runs, or now: ${run} evolve prove ${short}`,
+  searchStopped: "stopped. Nothing is lost: the same command goes on where it was",
+  engineOff: `the engine that tries changes is off: ${run} evolve on`,
+  dollarsNeeded: (model: string) =>
+    `${model} costs money or is not on this computer. Say how much the search may cost: --max-cost USD, and its price has to stand in config/models.json`,
+  noArm: {
+    no_model: `no model is set up yet: ${run} models find`,
+    not_there: `its server does not know this model: ${run} models`,
+    no_answer: `its server does not answer: ${run} models check`,
+    no_key: `its key is not stored: ${run} key set NAME`,
+    wants_key: "its server wants a key, and config/models.json names none for it",
+    no_key_there: "it wants a key, and a task of the search has an empty home without it",
+    no_arm: "this harness cannot work with it in an empty home",
+  } as Partial<Record<string, string>>,
   noChange: (typed: string) => `there is no change "${typed}". See: ${run} history --changes`,
   manyChanges: (typed: string, count: number) =>
     `"${typed}" is the beginning of ${count} changes. Type more of it`,
@@ -157,6 +182,12 @@ const EN = {
   needsSeal: "on, and it still asks you: Ring 0 is not sealed",
   broken: "off: the file with the switches cannot be read",
   brakeHolds: (who: string, failed: number) => `Stopped after ${failed} bad changes: ${who}`,
+  notYetHeld: (who: string, failed: number) =>
+    `Not stopped, after ${failed === 1 ? "1 bad change" : `${failed} bad changes`}: ${who}`,
+  newestBad: (ids: string) =>
+    `The newest of them: ${ids}. To look at one: ${run} evolve show CHANGE`,
+  countNoMore: "With your yes these count no more for the stop. None of them comes back.",
+  askRelease: "Let it go on?",
   everybody: "every model",
   brakeFree: "No model is stopped.",
   release: `let it go on: ${run} evolve release MODEL, or all`,
@@ -193,6 +224,12 @@ const EN = {
   paused:
     "No new trial begins by itself, because the last ones have cost more than they saved. This ends when they have paid for themselves.",
   letItTry: `let it try again: ${run} evolve go-on`,
+  trialsAgain:
+    "With your yes new trials begin by themselves again, within the limits of the day and the month. What was spent until now does not count any more.",
+  askGoOn: "Let it try again?",
+  goesOnOne: (id: string) =>
+    `The next trial for ${id} may begin, once, whatever the month has cost. For all others nothing changes.`,
+  askGoOnOne: "Let this one trial begin?",
   mayTry: "✓ The harness may try again. What it has spent until now does not count any more.",
   mayTryOne: (id: string) => `✓ One trial may begin for ${id}.`,
   notPaused: "It was not waiting: no month has cost more than it saved.",
@@ -290,7 +327,7 @@ const EL: Words = {
   sayYes: (id) => `ναι: ${run} evolve approve ${id}   όχι: ${run} evolve reject ${id}`,
   sayUndo: (id) => `αναίρεση: ${run} undo ${id}`,
   nameOne: (command) => `/${command} CHANGE. Το /history δείχνει τις αλλαγές`,
-  goesBack: (what) => `Αναιρείται: ${what}`,
+  goesBack: (what) => `Θα αναιρεθεί: ${what}`,
   withLater: "Αυτές ήρθαν μετά και φεύγουν μαζί της:",
   moreLater: "στο μεταξύ ήρθε κι άλλη αλλαγή μετά από αυτήν. Δεν αναιρέθηκε τίποτα, ξαναρώτησε",
   askUndo: "Να αναιρεθεί;",
@@ -308,6 +345,31 @@ const EL: Words = {
   mergeIt: (name) =>
     `Τίποτα δεν έχει μπει ακόμη στο πρόγραμμα: την ενώνεις εσύ. Το store/prs/${name}/REVERT.md στον φάκελο του harness λέει πώς.`,
   refusedNow: (what) => `✓ απορρίφθηκε: ${what}`,
+  switchesOf: (model) => `Ποιοι διακόπτες βοηθούν το ${model}`,
+  switchesHow: (tasks, most) =>
+    `Κάνει τις εργασίες από ${tasks} με αυτό το μοντέλο, πρώτα με όλους τους διακόπτες κλειστούς, μετά με έναν ανοιχτό και μετά με δύο. Είναι το πολύ ${most}, που κρατιούνται πριν από την πρώτη εργασία. Με Ctrl-C σταματά, και η ίδια εντολή συνεχίζει από εκεί που έμεινε.`,
+  ownTasks: "το πρόγραμμα",
+  mostUsed: (tokens, minutes, dollars) =>
+    `${tokens} tokens και ${minutes} λεπτά${dollars === null ? "" : `, και ${dollars} δολάρια`}`,
+  switchesLater:
+    "Δεν ανοίγει και δεν κλείνει τίποτα μόνο του. Αν ένα σύνολο είναι καλύτερο, γίνεται μία πρόταση: περνά από δοκιμή, και μετά λες το ναι.",
+  switchesTold: "Δεν ανοίγει και δεν κλείνει τίποτα, και δεν προτείνει τίποτα.",
+  askSwitches: "Να ξεκινήσει τώρα η αναζήτηση;",
+  beginsTrial: (short) =>
+    `Η δοκιμή του ξεκινά τη νύχτα όσο τρέχει το ${run} daemon, ή τώρα: ${run} evolve prove ${short}`,
+  searchStopped: "σταμάτησε. Δεν χάθηκε τίποτα: η ίδια εντολή συνεχίζει από εκεί που έμεινε",
+  engineOff: `η μηχανή που δοκιμάζει αλλαγές είναι κλειστή: ${run} evolve on`,
+  dollarsNeeded: (model) =>
+    `το ${model} κοστίζει χρήματα ή δεν τρέχει σε αυτόν τον υπολογιστή. Πες πόσο μπορεί να κοστίσει η αναζήτηση: --max-cost USD, και η τιμή του πρέπει να υπάρχει στο config/models.json`,
+  noArm: {
+    no_model: `δεν έχει οριστεί ακόμα μοντέλο: ${run} models find`,
+    not_there: `ο server του δεν ξέρει αυτό το μοντέλο: ${run} models`,
+    no_answer: `ο server του δεν απαντά: ${run} models check`,
+    no_key: `το κλειδί του δεν έχει αποθηκευτεί: ${run} key set NAME`,
+    wants_key: "ο server του ζητά κλειδί, και το config/models.json δεν λέει ποιο",
+    no_key_there: "θέλει κλειδί, και κάθε εργασία της αναζήτησης έχει άδειο σπίτι χωρίς αυτό",
+    no_arm: "το harness δεν μπορεί να δουλέψει με αυτό σε άδειο σπίτι",
+  },
   noChange: (typed) => `δεν υπάρχει αλλαγή «${typed}». Δες: ${run} history --changes`,
   manyChanges: (typed, count) => `με «${typed}» αρχίζουν ${count} αλλαγές. Γράψε κι άλλο`,
   isOver: (state) => `δεν υπάρχει κάτι να αναιρεθεί: η αλλαγή αυτή είναι «${state}»`,
@@ -348,6 +410,11 @@ const EL: Words = {
   needsSeal: "ναι, αλλά σε ρωτά ακόμη: δεν έχει σφραγιστεί το Ring 0",
   broken: "όχι: δεν διαβάζεται το αρχείο με τους διακόπτες",
   brakeHolds: (who, failed) => `Σταμάτησε μετά από ${failed} κακές αλλαγές: ${who}`,
+  notYetHeld: (who, failed) =>
+    `Δεν έχει σταματήσει, μετά από ${failed === 1 ? "1 κακή αλλαγή" : `${failed} κακές αλλαγές`}: ${who}`,
+  newestBad: (ids) => `Οι πιο πρόσφατες: ${ids}. Για να δεις μία: ${run} evolve show CHANGE`,
+  countNoMore: "Με το ναι σου δεν μετρούν πια για το σταμάτημα. Καμία από αυτές δεν επιστρέφει.",
+  askRelease: "Να συνεχίσει;",
   everybody: "κάθε μοντέλο",
   brakeFree: "Κανένα μοντέλο δεν έχει σταματήσει.",
   release: `να συνεχίσει: ${run} evolve release MODEL ή all`,
@@ -383,6 +450,12 @@ const EL: Words = {
   paused:
     "Καμία νέα δοκιμή δεν ξεκινά μόνη της, γιατί οι τελευταίες κόστισαν περισσότερο από όσο γλίτωσαν. Αυτό τελειώνει όταν βγάλουν το κόστος τους.",
   letItTry: `να ξαναδοκιμάσει: ${run} evolve go-on`,
+  trialsAgain:
+    "Με το ναι σου οι νέες δοκιμές ξεκινούν πάλι μόνες τους, μέσα στα όρια της ημέρας και του μήνα. Όσα ξόδεψε ως τώρα δεν μετράνε πια.",
+  askGoOn: "Να ξαναδοκιμάσει;",
+  goesOnOne: (id) =>
+    `Μπορεί να ξεκινήσει η επόμενη δοκιμή για ${id}, μία φορά, όσο κι αν κόστισε ο μήνας. Για τις άλλες δεν αλλάζει τίποτα.`,
+  askGoOnOne: "Να ξεκινήσει αυτή η μία δοκιμή;",
   mayTry: "✓ Μπορεί να ξαναδοκιμάσει. Όσα ξόδεψε ως τώρα δεν μετράνε πια.",
   mayTryOne: (id) => `✓ Μπορεί να ξεκινήσει μία δοκιμή για ${id}.`,
   notPaused: "Δεν περίμενε κάτι: κανένας μήνας δεν κόστισε περισσότερο από όσο γλίτωσε.",

@@ -22,6 +22,7 @@ import { setAsideFor, trialText, waitsForTrial } from "../history/trial.ts";
 import { wordsIn } from "../history/words.ts";
 import type { Io } from "../io.ts";
 import type { KernelDoor } from "../kernel.ts";
+import { missingParts, missingText } from "../parts/missing.ts";
 import { CASE_OF_A_PLUGIN } from "../plugins/add-gate.ts";
 import { isRule, NOTHING, refusal, whyItStays } from "../plugins/commands.ts";
 import type { Plugin, Reviewed } from "../plugins/engine.ts";
@@ -89,7 +90,15 @@ export async function organsViewOf(
     pluginWords(language),
     await cameBack(system),
   );
-  return { ...view, coming: await comingIn(system, language) };
+  const missing = (await missingParts(system, appHome)).map((one) => ({
+    code: "part_missing",
+    text: missingText(one, language),
+  }));
+  return {
+    ...view,
+    problems: [...view.problems, ...missing],
+    coming: await comingIn(system, language),
+  };
 }
 
 /** The plugins that wait for their trial: what a person has added, and the tools that the harness has made. */
@@ -113,9 +122,11 @@ async function comingIn(
   });
 }
 
-/** `plugin add` names its cases so, and a tool pack is a plugin wherever it comes from. */
+/** `plugin add` names its cases so, and a tool pack or a job on offer is a plugin wherever it comes from. */
 const isPlugin = ({ cluster_id, artifact_type }: Proposal["candidate"]): boolean =>
-  cluster_id.startsWith(CASE_OF_A_PLUGIN) || artifact_type === "mcp_policy";
+  cluster_id.startsWith(CASE_OF_A_PLUGIN) || GROWN.has(artifact_type);
+
+const GROWN: ReadonlySet<string> = new Set(["mcp_policy", "cron_blueprint"]);
 
 /** When each plugin came back: until then its account says that it was in the archive or turned off. An account that does not know it is left out. */
 async function cameBack(system: KernelClient): Promise<ReadonlyMap<string, string>> {

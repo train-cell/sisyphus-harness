@@ -83,8 +83,11 @@ export interface ToolOutcome {
   readonly effect?: "done" | "none" | "unknown";
   /** The command has not ended: it goes on as a job, and nobody has seen what it changes from here on. */
   readonly goesOn?: boolean;
-  /** Of a failure: only the person can change what stands in its way, so its text is for them too, and not for the model alone. */
-  readonly tellsPerson?: true;
+  /**
+   * Of a failure: only the person can change what stands in its way, so its text is for them too, and not for the model alone. Words of its own are
+   * for them in the place of the text.
+   */
+  readonly tellsPerson?: true | string;
   readonly facts?: WorkFacts;
   /** What the model sees beside the text, when it is a model that sees. The loop keeps them. */
   readonly pictures?: readonly ShownPicture[];
@@ -163,6 +166,8 @@ export interface History {
   /** The last turn of the session, whatever branch it is on. The turns of the new run are counted on from it. */
   readonly turn: number;
   readonly messages: readonly Message[];
+  /** Where the record of this project has messages of them already, each by itself. Whoever keeps the context writes none of those again. */
+  readonly kept?: { readonly projectId: string; readonly handles: readonly string[] };
 }
 
 /**

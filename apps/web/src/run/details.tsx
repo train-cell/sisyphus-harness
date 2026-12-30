@@ -98,7 +98,7 @@ export function Details({ view, spent }: { view: RunView; spent: Spent }) {
                 {words.statuses[status] ?? status}
                 {surface !== null && ` (${words.surfaces[surface] ?? words.elsewhere})`}
               </State>
-              <p className="font-mono text-sm text-secondary">{plain(summary)}</p>
+              <p className="font-mono text-sm text-secondary">{plain(words.askedAbout(summary))}</p>
             </li>
           ))}
         </ul>

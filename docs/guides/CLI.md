@@ -28,12 +28,17 @@ sisyphus run "Fix the failing test in src/dates"
 `run` works in the folder that you are in, or in `--project DIR`. The first words of the program answer four questions: which project
 and branch, what the run may do, what it is doing, and what proves the result.
 
+Where many projects lie, such as your home folder, nothing begins before you have said which one is meant. When a word of the task is the name of a
+project below that folder, every project of that name is listed, also one that lies right there beside another further down; a path such as `work/api` means
+that one place. Only names of folders are looked at: 4 folders deep, 5,000 folders at most, and not in hidden folders, inside another project, or in Desktop,
+Documents, Downloads, Library, Applications, Movies, Music, Pictures, Public and `node_modules` ([source](../../packages/cli/src/work/choose.ts)). The list says so, and says when it had to stop. `--project` names any other one.
+
 ## Commands
 
 | Command | What it does |
 |---|---|
 | `tui` | the interface in this terminal. `sisyphus` without a command opens it too |
-| `run GOAL...` | does a task. With `-` the goal comes from standard input. With `-` behind your words what comes through the pipe goes along with them, as a text of somebody else and no order. Without the dash the pipe is not read, and one line says so |
+| `run GOAL...` | does a task. With `-` the goal comes from standard input. With `-` behind your words what comes through the pipe goes along with them, as a text of somebody else and no order. Without the dash the pipe is not read, and one line says so. Words that are not UTF-8, such as an older Greek text, are refused with the command that makes them readable (`iconv`), also in the files of `--batch` and `--schema`, in `tell SESSION -` and in a file that you name with `@`. A text that is UTF-8 and has one broken letter, such as a log that was cut, gets another command, because the one for an older text would change its other letters. A task about the file itself names it without the `@`. A text of Windows with its mark at the beginning is read right in a pipe |
 | `watch RUN` | follows a run live, or reads again what it did. Ctrl-C leaves the run alone |
 | `watch-files` | begins a task when you save a comment that ends in `AI!` in your own editor. Ctrl-C ends it |
 | `web [RUN]` | the page in the browser: follow, review and approve a run, on this computer only |
@@ -61,7 +66,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `ci-file PLACE` | prints a file with which a model reads each pull request. PLACE is `github` or `gitlab`. See [CI](CI.md) |
 | `approve ID` | allows one action that a run has asked for. For a change of the harness it does what `evolve approve` does |
 | `deny ID` | refuses it |
-| `cancel RUN` | stops a run |
+| `cancel RUN` | stops a run. Of one that has ended it says as what and when |
 | `resume RUN` | goes on with a run that was cut off. No call is made twice |
 | `explain RUN` | why a run went as it did: model, context, limits, what it left out, cost |
 | `inspect RUN` | what a run did, turn by turn, and who has asked for it: you in the terminal, on the page or in WhatsApp, or a job. `--turn N` shows one turn, with what the model thought in it as far as its provider tells that, and `--check NAME` everything that a check has written, because the receipt keeps only the end of it. Below the turns stand the files that the run itself wrote, new or changed, with their size (`files` in `--json`). What a command wrote is not among them |
@@ -77,7 +82,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `sessions archive SESSION` | takes a conversation out of `sessions`, here and in the terminal, and out of the lists of the page, a phone and an editor. Nothing is deleted: it stays in `history`, and `--session` still goes on with it. `--back` puts it into the lists again, and so does a task that begins in it later. A conversation that waits for your answer stays in the list until you have answered |
 | `sessions find WORDS` | looks for words in the names, goals and messages of all conversations of this computer, newest first, one line each, accents and capitals aside. An `/aside` is in no list, so it is not found. `--limit N` |
 | `sessions stats [--days N]` | runs, time, tokens, money and how they ended in the last N days (30 by default, 366 at most), by day, by project and by model, all from the ledger. The screen has the newest 14 days with a run ([source](../../packages/cli/src/show/stats.ts)), and `--json` has all of them (`by_day`). What nobody reported stays unknown and is never counted as 0. A model on this computer bills nothing, so its money is 0 for that reason. `--json` gives the numbers |
-| `sessions tree SESSION` | the places where a conversation forked or went back, one line each: the turn, how many ways go on from it, and the command that goes on from there (`fork RUN --turn N`). A way that was left has a summary behind it, and the line says so. A conversation that goes one way says so |
+| `sessions tree SESSION` | the places where a conversation forked or went back, one line each: the turn, how many ways go on from it, and the command that goes on from there (`fork RUN --turn N`). A way that was left has a summary behind it, and the line says so. A conversation that goes one way says so. A fork is a conversation of its own: the forks stand above that as a tree, each below the one from which it began, with the turn, and the same tree is shown from each of them ([source](../../packages/cli/src/show/family.ts)) |
 | `init` | shows an `AGENTS.md` out of what the files of the project say, and writes it after a yes. No model is asked |
 | `instructions` | what `AGENTS.md`, `CLAUDE.md` and the list of the skills cost in every request, in tokens by an estimate, and what in them helps little: said twice, against each other, named and not there, or too much for the model to see. By rules and without a model, and nothing is changed. `--project DIR` looks at another project. In the interface: `/instructions` |
 | `import [FOLDER]` | shows what a project has for agents. Nothing is written or started |
@@ -97,7 +102,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `plugin updates` | asks the address of each plugin in use whether there is something new. Only this command and the next one look, and only when you call them |
 | `plugin update NAME` | shows what a new version changes (files, rights, tools, words for the model), asks, and stores it as a candidate. It gives no new right |
 | `plugin bundle [NAME...] --to FOLDER` | your plugins, skills and profiles of models as a folder for somebody else, when nothing private is in it. It sends nothing |
-| `plugin off ID` | turns a plugin off: no run is given it |
+| `plugin off ID` | turns a plugin off: no new task is given it. In a task that is at work its tools stop at once, and the words that it was given stay until it ends |
 | `plugin on ID` | turns a plugin on again |
 | `external` | programs of others that may do a part of a task, and which of them are on |
 | `external on NAME` | shows what it means that such a program works for you, asks, and switches it on |
@@ -129,7 +134,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `places add NAME` | stores a container or another computer in which commands may run ([BACKENDS](BACKENDS.md)) |
 | `places list` | the containers and other computers that you have stored |
 | `places remove NAME` | takes one away, with its key |
-| `servers add NAME -- COMMAND...` | writes an MCP server of your own, a program, into `config/mcp.json`. `--address https://…` takes an address instead, `--env NAME=VALUE` a variable. A key itself is refused: `--key NAME` names one of `key set` for an address, with `--header NAME` for the header in which it goes, and `--key VARIABLE=NAME` one for a program ([MCP.md](MCP.md#give-a-server-your-key)). Nothing is started |
+| `servers add NAME -- COMMAND...` | writes an MCP server of your own, a program, into `config/mcp.json`. `--address https://…` takes an address instead, `--env NAME=VALUE` a variable. A key itself is refused: `--key NAME` names one of `key set` for an address, with `--header NAME` for the header in which it goes, and `--key VARIABLE=NAME` one for a program ([MCP.md](MCP.md#give-a-server-your-key)). Nothing is started. It can be your very first command, as every other one here: the folder of the program is made then |
 | `servers import FILE` | the same from a `server.json`, the form of the MCP registry (`-` reads it from the pipe). You see the whole command and are asked once. `--set NAME=VALUE` answers what the file wants to know, `--key NAME=STORED` names a stored key where it wants one, `--take N` chooses a way, `--name` another name, `--yes` asks nothing. [More](MCP.md#add-one-from-the-registry) |
 | `servers remove NAME` | takes one of your MCP servers out of that file. The others stay |
 | `models` | the models that are set up |
@@ -150,7 +155,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `jobs stop JOB` | ends a running job. A job that has ended is left as it is |
 | `cron` | the jobs that start by themselves, each with its state and its next moment, and what the harness offers as a job ([CRON.md](CRON.md)) |
 | `cron add WHEN` | makes a job that tells you something at the times that WHEN says, such as "every Monday at 9", or after an event: "when calendar_changed happens" ([CRON.md](CRON.md#when-a-job-runs)), after your yes. With `--channel whatsapp` the words come as a message. Without a channel no message is sent: they stand in `cron history`, in `daemon status` and on the first page of the Studio for a day |
-| `cron task WHEN GOAL` | makes a job that works on a project at the times that WHEN says, such as "every day at 8", after your yes ([CRON.md](CRON.md)). `--ready NAME` takes the words of a job that comes with the program ([CRON.md](CRON.md#ready-jobs)) |
+| `cron task WHEN GOAL` | makes a job that works on a project at the times that WHEN says, such as "every day at 8", after your yes ([CRON.md](CRON.md)). `--ready NAME` takes the words of a job that comes with the program ([CRON.md](CRON.md#ready-jobs)), and `--offer NAME` a job that is offered because you ask for it again and again ([CRON.md](CRON.md#offered-jobs)) |
 | `cron command WHEN -- COMMAND` | makes a job that runs one command at the times that WHEN says and asks no model, after your yes to the whole line ([CRON.md](CRON.md)) |
 | `cron run JOB` | asks for one run of a job now, when it is free |
 | `cron pause JOB` | stops a job until you resume it |
@@ -178,13 +183,14 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `memory forget NOTE` | takes a note away with its file, after one question |
 | `evolve show CHANGE` | what a change does line by line, why, how it was tested, and how it goes |
 | `evolve prove CHANGE` | begins the trial of a change now, or goes on with it, and does not wait for the night |
+| `evolve switches [MODEL]` | finds out which switches help a model, by trying them on tasks, and proposes the best set (`--only a,b`, `--tokens N`, `--minutes N`, `--max-cost USD`, `--tasks FOLDER`, `--look`) |
 | `evolve approve CHANGE` | your yes to a change that waits for you |
 | `evolve reject CHANGE` | your no, also to a change that nobody has tried yet or whose trial is at work |
 | `evolve keep` | keeps the present state as the last good one |
-| `evolve release MODEL` | lets a model go on that was stopped after bad changes |
+| `evolve release MODEL` | lets a model go on that was stopped after bad changes. It names them and asks first, and `--yes` answers that |
 | `evolve costs` | what the harness has spent on changing itself, and what each change saves in real work |
-| `evolve go-on [CASE]` | lets the harness try changes again after a month that did not pay, or only for this one case |
-| `grow [WORDS]` | makes a new tool for what you ask, or for one that was missing twice. First it looks for what is there already, and the tool waits for your yes |
+| `evolve go-on [CASE]` | lets the harness try changes again after a month that did not pay, or only for this one case. It asks first, and `--yes` answers that |
+| `grow [WORDS]` | makes a new tool for what you ask, or for one that was missing twice. First it looks for what is there already, and the tool waits for your yes. `grow --job` offers a job for what you ask for at the same time on three days or more |
 | `overlay` | your own branch of the harness: its release, your changes on it, what waits. See [OVERLAY.md](OVERLAY.md) |
 | `overlay begin` | begins that branch at the state of now |
 | `overlay take CHANGE` | puts an accepted change of the program on it |
@@ -215,7 +221,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `config set KEY VALUE` | changes a switch or the model of the next runs, as `flags set` and `models use` do. For any other setting it says in which file it stands and writes nothing |
 | `config export FILE` | your settings, instructions, skills, commands and notes as one file. See [To another computer](#to-another-computer) |
 | `config import FILE` | brings in what `config export` has written on another computer, after you have seen it |
-| `doctor` | checks the setup and changes nothing |
+| `doctor` | checks the setup and changes nothing. It also says when the app folder cannot be made, when an older kernel still works for your home, and when your `config/code.json` does not count |
 | `report [RUN]` | one file for a report of a problem: the versions, the system, what `doctor` says, the codes of the last errors and the shape of a run, without a word of yours and without a name of a file or a model. You see all of it first. It is written below `reports/` of the app folder, or to `--to FILE`, and sent nowhere |
 | `demo` | the offline demo. With `--studio`: six tasks and a page, for [a trial with a person](TRIAL.md) |
 | `changelog` | the newest part of the changelog that comes with this program, and nothing older. `--json` gives its title and its text. `/changelog` in the interface shows the same |
@@ -321,7 +327,9 @@ each agent of the harness knows the goal, and only the one that answers you ends
 goal, and so does a helper that a model has asked something. A copy of the conversation (`fork`, `/retry`) begins with the goal as it stands at
 that moment, and from then on each of the two has its own.
 
-**The next message.** `--continue` goes on in the same conversation, with its project, its checks and its scope. Short words such as
+**The next message.** `--continue` goes on in the same conversation, with its project, its checks and its scope. With `--model` another model goes on
+with it: it has read nothing of the conversation yet, so one line before the first request says that it reads all of it anew, and about how many tokens
+that is. `resume --model` says it too. Short words such as
 "go on" or "συνέχισε" change none of that. With `sisyphus flags set context.follow_up_rules on` the words count too: "switch to shop"
 or "πήγαινε στο project shop" begins a new conversation there, words that only mention another project are asked about before anything
 begins, and "only look, change nothing" takes the right to change files away. Words never give a right. When you stand in a folder above several projects and your task
@@ -400,7 +408,9 @@ When the model wants several things in one answer that a yes would say the same 
 command or files, says `allow`, `ask` or `deny`, and brings examples, which run each time the file is read. While the file is wrong every
 command is refused, so look at a draft first: `rules check draft.toml --command "make docs"` says whether it is right, which rule the command
 would meet and what it says. The kernel judges it in a folder that goes away: nothing is run and nothing counts yet. In the mode `ask`
-everything that changes something is asked about, whatever a rule allows, and then the answer shows both.
+everything that changes something is asked about, whatever a rule allows, and then the answer shows both. While the file is wrong no task begins: you
+read which file it is, what is wrong and what to do, nothing goes to a model, and the exit code is 2. A task in which the file breaks ends as
+failed, with `rules_invalid` in its receipt ([source](../../packages/cli/src/work/own-rules.ts)).
 
 **One value of a tool.** A rule can also be about one value that a tool of a [server](MCP.md) gets, for example issues in one repository alone:
 
@@ -464,7 +474,7 @@ A folder whose tests ask anyway (`make test`, `pytest`) gets no such question, a
 `folders` lists what you have said, and `folders allow`, `folders refuse` and `folders withdraw` say it, change it or take it back. The [page](STUDIO.md) of this computer shows the same
 list and takes the yes or the no, too. The answers stand in `config/folders.json`, which only you can write; a file that is damaged or that others can change counts as no answer.
 
-**A model that answers for you.** With this switch another model answers the simple questions of the modes `accept-edits` and `worktree`:
+**A model that answers for you.** With this switch a model answers the simple questions of the modes `accept-edits` and `worktree`, another one than that of the task when you name one:
 
 <!-- check: run -->
 ```bash
@@ -474,6 +484,8 @@ sisyphus flags set trust.auto_review on
 It reads the command, the scripts that the command starts, and your goal, and nothing that a file or a tool says to it. For an agent of a
 team, and after another model has taken the task over, it still reads your own words as the goal, and not what an agent made of them. It says
 yes, no, or leaves the question to you, and you read each answer with its reason. A no stays one for the same command with the same files.
+A task that was there to change something and changed nothing after such a no is not done, and its exit code is 3
+([source](../../packages/cli/src/exit.ts)): no person has said no to it.
 `review` shows them later. The rules decide first, and most of what
 the model could answer is ordinary work: tests, linters, formatters, builds of `package.json`, a new file or folder.
 
@@ -744,7 +756,7 @@ with git as usual. A copy has nothing that git does not know, so also no `node_m
 **When something goes wrong.** An agent can write only in the places of its part, and the kernel holds it to that. A part whose test
 fails, or that does not fit to the others, goes to a second agent with the reason. When that does not help either, one agent does the
 rest by itself, and nothing that was accepted is lost. The checks of the task decide at the end, as always. When that last agent has
-failed too, the task has failed, also when no check sees it. Work that was not taken stays on a branch, and you read its name. A task
+failed too, the task has failed, also when no check sees it. Work that was not taken stays on a branch, and you read its name; a branch with nothing on it goes. A task
 that was cut off goes on with `resume`: what an agent has finished is not done again, and what it has begun is there for the next one.
 
 Files that git ignores are in no commit, so they do not come into the branch. You read which ones a part has made. When they lie in the
@@ -1082,7 +1094,8 @@ The harness shortens a conversation by itself when it is full: the next request 
 `context.compaction` it does so earlier. `/compact` does it before the next request, however full it is: a summary
 takes the place of the oldest messages, and the task, its limits and your decisions stay word for word. Of what you wrote before, the summary
 has the newest messages, each with its first 400 letters ([`summary.ts`](../../packages/context/src/compaction/summary.ts)). It holds for the task that works or comes next: the record keeps every message, and
-the task after that begins with all of them again. The page has the same button.
+the task after that begins with all of them again. With the switch `context.kept_summary` it stays short for the tasks after it too, and they hear what
+is different in their limits; another model and a fork still begin with every message. The page has the same button.
 
 `/compact` with words after it says what has to stay: `/compact keep the file names of the tests` sends those words into the summary as your
 wish, at most 1,000 letters ([`shorten.ts`](../../packages/runtime/src/interaction/shorten.ts)). Longer words are refused, and no words means the same summary as before.
@@ -1338,19 +1351,25 @@ sisyphus history --json
 ```
 
 - `--json` gives one JSON value on standard output, also when the command fails. `--jsonl` gives one event in each line. A failure is `error` with `code`,
-  `message` and `exit_code`. The `overlay` commands add `more`, such as every place that an export has found.
+  `message` and `exit_code`. The `overlay` commands add `more`, such as every place that an export has found. A refusal of `plugin` has `refused` beside `error`,
+  with the same code, and what the command knows of it, such as `place`, `id` or `failing`: a program that has read these before still finds them.
   `--json`, `--jsonl`, `--plain`, `--reader` and `--no-banner` may stand in front of the command as well: `sisyphus --json run "…"` means the same as `sisyphus run "…" --json`.
 - `run --json` gives the receipt of the run that ended the task, with `answer`, the last words of the model, and `task`, what everybody
   has taken who worked for it: `runs`, `turns` (answers of a model), `tool_errors` and `usage`. The receipt alone does not have the run that
   failed before another model took the task over, nor whoever looked at the change afterwards. What nobody knows is `null`, never zero.
   `rollback_available` is `true` when [`rewind`](#bring-back-what-the-harness-changed) could bring something back at the moment when the run ended, and `corrections` has what
   you said to the run while it worked. The receipt is written once, so what you say or change later is not in it.
-- Everything for people (progress, questions, warnings) goes to standard error.
+- Everything for people (progress, questions, warnings) goes to standard error, and so does every refusal: standard output is empty then.
+  When the kit finds a fault, that is what `plugin try` was asked for: it is the answer on standard output, with `passed: false`, and the exit code is 1 (`packages/cli/src/exit.ts`).
 - `--plain` and `NO_COLOR` take colors and signs away. `--no-banner` takes the picture away. No picture is ever in machine output. A question is asked only when standard input and standard error are terminals and the variable `CI` is not set (`packages/cli/src/io.ts`).
+  While it waits it stands whole and last: what is told meanwhile goes above it, and what you have typed so far stays (`packages/cli/src/open-question.ts`).
 - Ctrl-C asks the run to stop, also while a question is open, and the program waits until its commands have ended. In `watch` it only
   stops the watching. A second Ctrl-C ends the program at once. While `--detach` gives a run away, Ctrl-C takes the run back.
 - A message about a failure writes your home folder as `~`, so it can be pasted into a report.
-- A key is never an argument, because other programs can read arguments: `key set` asks for it unseen, or reads it from a pipe.
+- A key is never an argument, because other programs can read arguments: `key set` asks for it unseen, or reads it from a pipe. When a key was typed into a
+  command all the same, the refusal does not repeat it, neither for you nor with `--json`: it says "something that looks like a key". A command about keys
+  (`key`, `models add`, `servers remove`, `mcp signin`, `gateway hook` and their neighbours) repeats no word too many at all, because a short password looks like
+  nothing. Take a new key then: the old one stands in the history of your shell.
 
 <!-- check: help it needs a model and a run that is there -->
 ```bash
@@ -1399,7 +1418,7 @@ in time. The rule for these versions is in [version.ts](../../packages/cli/src/v
 
 A command that has to ask and finds nobody at the terminal ends with 3 at once: it waits for no answer, and says what to add, such as `--yes`.
 A number never gets another meaning. 7 means that nobody knows whether an action has happened. Look with `review RUN` and at the place itself. A run that has ended is not resumed: `run --session SESSION "…"` goes on in its conversation. The meanings are in [`exit.ts`](../../packages/cli/src/exit.ts).
-On a full disk the command ends with 6 and says the words of the kernel with its code, `ERR_LOW_DISK`; nothing new begins. A ledger, or another part of the app folder, that the system does not let it write ends with 6 as well: `ERR_FILE_CLOSED`, or `ERR_KERNEL_START` when the kernel cannot start for it. The words name the part, and `doctor` gives the command that opens it. Reading goes on over a ledger that is only closed for writing.
+On a full disk the command ends with 6 and says the words of the kernel with its code, `ERR_LOW_DISK`; nothing new begins. A setting that cannot be written then says the same with its file, which stays as it was ([source](../../packages/cli/src/in-turn.ts)). A ledger, or another part of the app folder, that the system does not let it write ends with 6 as well: `ERR_FILE_CLOSED`, or `ERR_KERNEL_START` when the kernel cannot start for it. The words name the part, and `doctor` gives the command that opens it. Reading goes on over a ledger that is only closed for writing.
 
 ## Files
 
@@ -1540,6 +1559,13 @@ says how to set up a server on this computer, OpenAI, Anthropic, Gemini, OpenRou
 - `secret` is the name under which `sisyphus key set cloud-key` keeps the key. The key itself never stands in this file. Only the kernel
   reads it, and it sends the request itself, to the address in this file and to no other. A key for a server on this computer needs the
   address `127.0.0.1`, because the name `localhost` can lead elsewhere. Other spellings of this computer, such as `127.1`, are refused.
+- A key that is stored does not come out in the words of a model. When a model writes one, the screen, the record and the next request have
+  stars in its place, also when the key comes in two pieces ([source](../../packages/runtime/src/loop/keyless.ts)). A call does what the model has
+  written: a command with a stored key is refused, but a file that it writes has the key, and so do the copies of that file for `rewind`. What
+  you type yourself stays as you have typed it, so do not write a key into a task.
+  A file of yours that has a stored key keeps it: the model reads `***` there, also when you name the file with `@`, and a `write` or an `edit`
+  that would put the stars in the place of the key is refused. When a model writes what it has read into another file, the stars are there and the
+  key is not: the answer to its call says so. A program in the shell that writes stars over the file is not looked at.
 - `keys` in the place of `secret` names several keys for this provider, at most eight, in the order in which they are used:
   `"keys": ["work", "own"]`. See [Several keys for one provider](#several-keys-for-one-provider).
 - Without `context_window` a model gets 32,768 tokens, because many local servers cut a longer request without a word.
@@ -1685,7 +1711,8 @@ the run in the History shows the same numbers. `docs/guides/TRACES.md` says what
 }
 ```
 
-A model of which nobody knows the price is refused as long as one of these limits is about money. Write its price into
+A model on another computer of which nobody knows the price is refused, also when your limits speak of tokens only: without a limit of
+money nothing may cost any. Write its price into
 `config/models.json` ([source](../../packages/cli/src/models/settings.ts)), also when it is 0.
 
 Before each request the kernel holds back what it can cost at most, and gives back afterwards what was not used. Nobody can say before
@@ -1825,8 +1852,12 @@ limit, and a cancel or the end of the budget starts none of the calls that have 
 
 ### Commands in the sandbox
 
-A command of a run has no network, writes only in the project, and finds the programs of the system. Node.js, Rust or Python from
-another place have to be opened once:
+A command of a run has no network, writes only in the project, and finds the programs of the system. A yes does not change that: `npm install`,
+`git pull` or `git push` fail after it too. The question about such a command has a row `network` that says so before you answer, in the terminal, on the
+page and on the phone. A message on WhatsApp does not have it. When a command has failed and its output speaks of a missing network, the terminal and the
+model read one line about it, also after `!`. The page and the phone show only a code then, and a job in the background has no such line. What needs the
+network is for a terminal of your own, or for [another computer](BACKENDS.md). In your terminal no sandbox holds a command, so read one that a model wrote
+before you type it. Node.js, Rust or Python from another place have to be opened once:
 
 <!-- check: help it asks about folders of your computer -->
 ```bash
@@ -1854,6 +1885,9 @@ passwords that you have set up for yourself does nothing in a run.
 `AGENTS.md`, `CLAUDE.md`, skills (`SKILL.md`), commands and MCP servers of the project are read in place. `sisyphus import` shows them.
 An `AGENTS.md` or `CLAUDE.md` in a folder below counts for this folder: the model gets it when it has first read or changed a file there,
 and again only when the file says something else or the conversation was shortened.
+When the rules of the project or your own for every project have changed between two tasks of a conversation, they count as they are now, and one line
+names each file before the first request: they stand in front of everything, so the model reads the whole conversation anew
+([source](../../packages/cli/src/work/anew.ts)).
 Those in `node_modules`, in the folders of other tools and in what git ignores are not read, and nothing comes when a command of the shell
 was the only one to touch a file.
 `sisyphus init`, or `/init` in the interface, proposes an `AGENTS.md` of at most 60 lines ([source](../../packages/cli/src/commands/init.ts)): the languages and their versions, who installs the
@@ -1889,7 +1923,7 @@ before your yes: a password that is an ordinary word looks like one. A file that
 
 ## Flags
 
-Everything that a run can do without is off until you switch it on. `sisyphus flags set FLAG on --model ID` does it for one model only.
+Everything that a run can do without is off until you switch it on. `sisyphus flags set FLAG on --model MODEL` does it for one model only: `PROVIDER/MODEL`, a second name of yours, or the name that its provider gives it. A name that none of your models has is kept, with a warning. When several providers have a model of this name, it counts for each of them, and the answer names them.
 `sisyphus flags` says next to each one how often it changed something in your tasks of the last 30 days ([source](../../crates/harness-ledger/src/flags.rs)). One that stays without a
 number is a candidate for going away.
 
@@ -1930,6 +1964,7 @@ off  orchestration.external …
 | `context.compaction` | makes room early, at the part of the window that the profile of the model names. Without it the conversation is shortened only when the window is full: when it has no room any more for the answer that a request asks for. When nothing in it can be made shorter, the run ends before the request and says so |
 | `context.evidence_lines` | shows the lines of a long output that matter, instead of its beginning and its end |
 | `context.follow_up_rules` | asks, or changes the project, when a message says so |
+| `context.kept_summary` | lets the next task go on with the conversation as it was shortened, instead of beginning with every message again. It has fewer tokens then, and the cache of the provider still has them; what the summary has lost stays lost for the model until a fork or another model begins with every message ([measured](../IMPROVEMENTS.md)) |
 | `context.model_summary` | is meant to let a model write the summary of a compaction. The program has no such writer yet, so the rules write it also when this is on |
 | `context.output_filters` | shortens test logs, builds, stack traces, diffs, JSON and logs by what they are. The whole output stays behind a handle |
 | `context.read_cache` | gives what `read` has shown of a file again while nothing has changed. A file that git ignores counts too: its size and times are looked at for each read, so a changed file is read again. A folder, a file that is not there, and a file outside the project are read again each time, and so is everything that is no file: a job, a page, a question to you |
@@ -1972,7 +2007,7 @@ off  orchestration.external …
 | `tools.ask` | lets the model ask you one question with choices in the middle of its work, at most three times in a run. You answer at the terminal, or with a message from the page or the phone, by the number of a choice or in your own words. It is offered only when you sit at the terminal or the run waits for you (`--wait-minutes`, `--detach`), and never to a job of the calendar or to a run that WhatsApp or the local API has begun, where nobody would see it. What you have written before it comes is read first, and then it is not asked. Without an answer the run goes on and says what it has assumed. An answer is words and never a permission |
 | `tools.schedule` | lets the model propose a reminder or a job for later. You see what it does, its next moments and its rights, and only your yes (`approve CODE`) puts it into the calendar |
 | `tools.helper` | lets the model ask another agent one question about the project. The helper reads and changes nothing, two can work at once, and each may use at most a quarter of what the run has left. The model can wait for the answer or go on beside it: then it hears the answer between two of its calls, up to four helpers are at work or in line, and the run ends only when it has heard them. At a limit it does not wait, and they stop with it |
-| `trust.auto_review` | another model answers simple questions about commands in your place. Only for all models at once |
+| `trust.auto_review` | a model answers simple questions about commands in your place. Only for all models at once |
 
 <!-- check: run -->
 ```bash
@@ -2091,6 +2126,7 @@ Each change has an ID, here `0a1b`:
 ```bash
 sisyphus evolve show 0a1b          # the lines that would change, why, and how it was tested
 sisyphus evolve prove 0a1b         # try it now. Else the night does. Ctrl-C stops it, and nothing is lost
+sisyphus evolve switches --look    # which switches help the model that you work with? Nothing is proposed
 sisyphus evolve approve 0a1b       # yes to exactly these lines. Or: evolve reject 0a1b
 sisyphus undo 0a1b                 # back to the version before
 ```
@@ -2118,10 +2154,13 @@ you have said yes, unless you have switched on `evolve auto on` for the harmless
   you decide between these two.
 - **A damaged change** stands in `history` with its part. It gets no yes and goes no further, and `undo` takes it back like every other one.
   `doctor` names what the harness found damaged in its own parts ("Its own parts").
+- **A part whose files are gone**, because somebody took its folder out of the store or a disk lost it, is told by `doctor`, `plugins` and
+  `restore --last-good`, which then ends with 7 ([source](../../packages/cli/src/exit.ts)), and once by each task, which goes on without it. They name what brings it back: a command that
+  copies the version that the store has kept, or, when nothing is kept, a copy of yours or `undo`.
 - **After three bad changes** in a row a model may change nothing more, and after five nobody may, until you let them go on
-  (`evolve release`). Changes that you have refused count too. What you teach is held by none of this.
+  (`evolve release`, which names the bad ones and asks you). Changes that you have refused count too. What you teach is held by none of this.
 - **After a month that did not pay** the harness begins no trial by itself. `evolve` says so, `evolve costs` shows the numbers, and `evolve
-  go-on` lets it try again. A saving counts only when the conversations with the new version surely used less.
+  go-on` lets it try again after your yes. A saving counts only when the conversations with the new version surely used less.
 - `explain RUN` names the parts that a run worked with, and their versions.
 
 ### A new tool
@@ -2130,6 +2169,7 @@ you have said yes, unless you have switched on `evolve auto on` for the harmless
 ```bash
 sisyphus grow                 # for the tool that your runs have missed most often
 sisyphus grow count the rows  # for what you need
+sisyphus grow --job           # a job for what you ask for every morning
 ```
 
 The model that you work with writes it, or the one of `--model`. `bench model` has to have shown that it can: until then nothing is asked, and the exit code is 6. It looks first whether a tool, a skill, a plugin, a switch, a command or a guide does it already, and names that with the command that helps.
@@ -2137,6 +2177,7 @@ The model that you work with writes it, or the one of `--model`. `bench model` h
 model has written and with ours beside them, and then it waits: it comes into use only after a trial and your yes. The night begins that trial while
 `daemon` runs, or you do with `evolve prove CHANGE`. A run gets such
 tools only with the flags `tools.grown` and `tools.deferral` on, and without them no trial begins either. How it works stands in [EVOLVE.md](EVOLVE.md).
+`--job` goes alone, and no model writes anything: the words, the time and the rights are those of your own runs ([EVOLVE.md](EVOLVE.md#a-job-for-what-you-ask-again-and-again)).
 
 In the interface the same things are `/evolve`, `/evolve show`, `/evolve approve`, `/evolve reject`, `/grow`, `/history` and `/undo`, with one key
 for the answer, and with a whole word (`yes`, `no`, `ναι`, `όχι`) in the plain mode. What is said about the changes comes in Greek when the
@@ -2358,6 +2399,9 @@ opens the page and a terminal for them. `Ctrl-C` ends it and removes everything.
   seconds after its program has ended. `sisyphus resume RUN` goes on from its record. The Studio and the phone say the same of it.
   Right after the end nobody can know yet whether the program is gone. `resume` then says so and waits, up to 7 seconds ([source](../../packages/cli/src/work/again.ts)). When somebody still
   works on the run after that, or another terminal was faster, it says that and changes nothing. Ctrl-C ends the wait, and the run stays.
+  A question that waited is closed then, also after the kernel itself was killed. That is no yes and no word of yours, and the run asks again if it still
+  wants the same. Only when the key of the harness is gone, for example from the keychain, can nobody close it: `resume` says so, and names the way
+  on (`cancel`, then `run --session`).
 - What a model reads after a cut, with `resume` and in the next task of the conversation: each call has its result right behind it, and a call
   whose result nobody has written down gets one that says so. No call is made again to find out. A conversation that cannot be put in order
   ends the run as `context failed`, and no request goes out.

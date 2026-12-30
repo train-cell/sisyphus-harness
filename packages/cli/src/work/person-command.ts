@@ -90,6 +90,8 @@ export interface PersonCommandDone {
   readonly head: string;
   /** The same, and what it printed below it, as a model reads it. */
   readonly text: string;
+  /** Of a failure that nothing in the project can repair: what the person can do. */
+  readonly tellsPerson?: string;
   /** The rules asked, and nobody was there who could answer. */
   readonly isUnanswered: boolean;
   readonly receipt: { readonly terminal_state: string };
@@ -129,6 +131,7 @@ async function runCommand(given: PersonCommandGiven, runId: string): Promise<Per
   return {
     ...{ runId, ok, text, head: headOf(text) },
     ...(outcome.ok ? {} : { code: outcome.code }),
+    ...(typeof outcome.tellsPerson === "string" ? { tellsPerson: outcome.tellsPerson } : {}),
     isUnanswered: !ok && unanswered > 0,
     receipt: { terminal_state: receipt.terminal_state },
   };

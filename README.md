@@ -55,7 +55,8 @@ The boulder rolls down in every version of the story. Here somebody writes down 
 - **You decide what leaves your computer.** Work goes only to models that you have set up, and to another computer only when you choose a model
   there. The numbers of a run go to a collector of yours only after your yes to that run. Programs of others start only after your yes.
   Everything that learns, sends or listens is off in a fresh home.
-- **Greek is a first language here.** Tasks can be written in Greek, in English or in both mixed, and the tests cover all three.
+- **Greek is a first language here.** Tasks can be written in Greek, in English or in both mixed, and the tests cover all three. Most
+  messages of the program are still in English.
 
 ## See it work
 
@@ -175,16 +176,19 @@ In the mode `ask`, which you get when you name none, it asks before every change
 ## What leaves your computer
 
 **Nothing, until you allow it.** Work stays on this computer until you set up a model somewhere else and choose it. Then what that model reads goes to its
-provider, and a run says so before it begins. The commands of a run have no network on this computer. Two things that you can switch on do go
-out, and each asks you: [a browser](docs/guides/BROWSER.md), about every host, and [commands on another computer](docs/guides/BACKENDS.md), about every one.
+provider, and a run says so before it begins. The commands of a run have no network on this computer. Other things go out
+only when you have switched them on, and ask you as well: [a browser](docs/guides/BROWSER.md) and [web pages as text](docs/guides/WEB.md) about every host,
+[commands on another computer](docs/guides/BACKENDS.md) about every one, and [servers of tools](docs/guides/MCP.md) at an address before their first use. What you
+write in [WhatsApp](docs/guides/WHATSAPP.md) goes through WhatsApp, with a program that somebody else has made.
 
 - **There is no telemetry.** The program sends no numbers about its use and no report of a mistake, and it looks for no update.
   `sisyphus doctor --bundle FILE` writes a file for somebody who helps you. It shows first what is in it, and it sends the file nowhere.
 - **Off in a new home:** a model on the internet in place of one that does not answer here, messages from outside, work while you are away, changes that come into use without
   your yes, the local door for other programs, the look at public lists of releases, and everything that learns. Sending something to a public
   list of plugins does not exist.
-- **Your keys** go to the kernel, which keeps them in the keychain of the system and gives them back to nobody. A subscription is used only through the
-  program of its own provider, and only after you have switched it on with `sisyphus external on NAME`.
+- **Your keys** go to the kernel, which keeps them in the keychain of the system and gives them back to nobody. A subscription, such as one for ChatGPT or
+  Claude, is not used as a model here. It counts only through the program of its own provider: that one can be given a part of a task after `sisyphus external on NAME`, but today the
+  real one does not get far, because the sandbox gives it [no network and no sign-in](docs/guides/CLI.md#a-part-for-a-program-of-somebody-else).
 - **Your data** is in `~/.sisyphus` on your computer, and nothing of it is in this folder.
 
 Each connection that the program can make, what it sends and how to close it: [NETWORK](docs/NETWORK.md).

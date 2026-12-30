@@ -6,7 +6,8 @@
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { Changes, RULE, ruleOf } from "../support/changes.ts";
+import { policyId, ruleId } from "../../src/parts/rules.ts";
+import { Changes, RULE, ruleOf, settingOf } from "../support/changes.ts";
 import { signedIn, startPage, stopPages } from "../support/web-page.ts";
 import { Workshop } from "../support/workshop.ts";
 
@@ -30,8 +31,8 @@ const rollback = (body: Record<string, unknown>) =>
     body: { reason: "the person asked", ...body },
   });
 /** What the page sees before the question: the promoted version of the part, and the state of its edited files (the queue, for one part). */
-const look = async (): Promise<LookData> => {
-  const answer = await ask(`/api/v1/evolve/queue?artifact_id=${RULE}&status=promoted`);
+const look = async (part = RULE): Promise<LookData> => {
+  const answer = await ask(`/api/v1/evolve/queue?artifact_id=${part}&status=promoted`);
   expect(answer.status).toBe(200);
   const { data } = (await answer.json()) as {
     data: {
@@ -147,5 +148,71 @@ describe("over changed files", () => {
     });
     expect(refused.status).toBe(400);
     expect(live()).toBe("δεύτερη αλλαγή\n");
+  });
+});
+
+interface RollbackCase {
+  readonly id: string;
+  readonly artifact: string;
+  readonly promoted_sha256: string;
+  readonly live_sha256: string;
+  readonly previous_sha256: string;
+  readonly force_overwrite_drift: boolean;
+  readonly expect: {
+    readonly outcome: "restored" | "refused";
+    readonly error: string | null;
+    readonly restored_sha256: string | null;
+    readonly live_sha256_after: string;
+  };
+}
+/** What the plan wants of a way back (A4). It names each content by a digest alone, so each digest gets a text of its own here. */
+const contract = JSON.parse(
+  readFileSync(new URL("../../../../evals/contracts/rollback.json", import.meta.url), "utf8"),
+) as { cases: RollbackCase[] };
+
+describe("the contract of the way back", () => {
+  // The contract names files that this program does not have. A rule or a setting stands for each.
+  const cases = contract.cases.map((one) => ({
+    ...one,
+    part: one.artifact.startsWith("policies/") ? "a setting" : "a rule",
+  }));
+  it.each(cases)("$id: $part is $expect.outcome", async (one) => {
+    const isPolicy = one.part === "a setting";
+    // A part of its own for each case.
+    const part = isPolicy ? policyId(one.id) : ruleId(one.id);
+    const name = isPolicy ? "compaction.json" : "RULE.md";
+    const texts = isPolicy
+      ? [0.6, 0.7, 0.8].map((ratio) => settingOf(ratio, 1_000))
+      : ["πριν", "τώρα", "δικό μου"].map((line) => ruleOf(line));
+    const known = [...new Set([one.previous_sha256, one.promoted_sha256, one.live_sha256])];
+    const textOf = (sha256: string): string => texts[known.indexOf(sha256)]?.[name] ?? "";
+    // A lesson of a person is in use after the yes. A setting has to be tried first.
+    const inUse = (id: string, text: string) =>
+      isPolicy
+        ? changes.tried(`cand-${id}`, part, { [name]: text })
+        : changes.taught(`lesson-${id}`, part, { [name]: text });
+    await inUse(`${one.id}-1`, textOf(one.previous_sha256));
+    const candidate_sha256 = await inUse(`${one.id}-2`, textOf(one.promoted_sha256));
+    const at = changes.liveFile(part, name);
+    if (one.live_sha256 !== one.promoted_sha256) {
+      chmodSync(at, 0o644);
+      writeFileSync(at, textOf(one.live_sha256));
+    }
+    expect(readFileSync(at, "utf8")).toBe(textOf(one.live_sha256));
+    const { drifted, live_sha256: edited_sha256 } = await look(part);
+    expect(drifted).toBe(one.live_sha256 !== one.promoted_sha256);
+    const answer = await ask(`/api/v1/evolve/rollback/${part}`, {
+      method: "POST",
+      body: {
+        ...{ reason: "the person asked", command_id: `contract-${one.id}`, candidate_sha256 },
+        ...(one.force_overwrite_drift ? { force_overwrite_drift: true, edited_sha256 } : {}),
+      },
+    });
+    const isRestored = answer.status === 200;
+    expect(isRestored ? "restored" : "refused").toBe(one.expect.outcome);
+    expect(isRestored ? null : await codeIn(answer)).toBe(one.expect.error);
+    const after = readFileSync(at, "utf8");
+    expect(after).toBe(textOf(one.expect.live_sha256_after));
+    if (one.expect.restored_sha256 !== null) expect(after).toBe(textOf(one.expect.restored_sha256));
   });
 });

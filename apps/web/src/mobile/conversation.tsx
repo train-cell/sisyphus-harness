@@ -19,6 +19,8 @@ import { type Host, hasEnded, type Line, listRuns, Reading, type Run } from "./s
 
 /** Text longer than this is opened on the sheet, where all of it can be read. */
 const LONG_TEXT = 400;
+/** The check that a run has when no program can decide it. No program runs it, so it has not "not run". */
+const YOURS = "person";
 /** So near to the end of the page counts as being there. */
 const NEAR_END_PX = 120;
 
@@ -268,10 +270,12 @@ function Turn({
     case "check":
       return (
         <li className="turn help">
-          {words.checkSaid(
-            exposed(item.name),
-            words.outcomes[item.outcome] ?? exposed(item.outcome),
-          )}
+          {item.name === YOURS && item.outcome === "missing"
+            ? words.checkYours
+            : words.checkSaid(
+                exposed(item.name),
+                words.outcomes[item.outcome] ?? exposed(item.outcome),
+              )}
         </li>
       );
     case "asked":

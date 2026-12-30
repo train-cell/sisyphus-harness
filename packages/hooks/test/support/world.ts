@@ -105,8 +105,11 @@ interface Place {
   readonly clock?: Clock;
 }
 
+/** Nobody has given this kernel a key, so a reader is shown every text as it is. */
+const asItIs = async (text: string) => text;
+
 export async function hooksOf(
-  { home, grant, clock = systemClock, registry = new ToolRegistry([writeTool()]) }: Place,
+  { home, grant, clock = systemClock, registry = new ToolRegistry([writeTool(asItIs)]) }: Place,
   all: readonly TestHook[],
   extra: Partial<RunHooksOptions> = {},
 ): Promise<TestHooks> {

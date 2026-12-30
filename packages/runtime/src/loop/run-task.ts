@@ -38,6 +38,7 @@ import { RunControl } from "./control.ts";
 import { mustBeWhole, saidByProgram } from "./conversation.ts";
 import { allKnown, fateLines, lookAtOpenEffects } from "./effects.ts";
 import { Journal, type Observer, saidIn } from "./journal.ts";
+import { answerWithoutKeys } from "./keyless.ts";
 import { type Attempted, type LimitWait, streamAnswer } from "./model-call.ts";
 import { NEAR_LIMIT, type NearLimit, NearLimits } from "./near-limits.ts";
 import { type Fewer, fewerPictures, kept, sentOf, withPictures } from "./pictures.ts";
@@ -359,6 +360,8 @@ class TaskRun {
       control: this.#control,
       repeats: this.#repeats,
       counts: (code, turn) => {
+        // The rules of the person are wrong, so the kernel judges nothing any more. No other call would be allowed either.
+        if (code?.startsWith("ERR_RULES_")) this.#control.end("failed", "rules_invalid");
         if (this.#refusedCalls.count(code, turn)) this.#control.end("failed", "calls_refused");
       },
       maxOutputBytes: this.#settings.maxToolOutputBytes,
@@ -670,6 +673,7 @@ class TaskRun {
         if (fewer !== undefined) await this.#goesOnWith(fewer, given, turn);
       },
       mayWait: (failure, untilMs) => this.#mayWait(failure, untilMs),
+      withoutKeys: (message) => answerWithoutKeys(this.#deps.store, message),
       onAnswer: (message, checked) => {
         this.#checked = checked;
         this.#runner().begin(turn, message, checked);

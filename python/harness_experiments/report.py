@@ -44,7 +44,8 @@ answer, and their prices and their speed are made up. The harness, its kernel, i
 tools are the real ones, and the Arena of the evaluation judges. So this page shows that the
 experiments run from the registration to the verdict, and what the harness does with the same
 answers in each arm. It says nothing about any model, and no default of the program follows from it.
-For that the same settings need a run with a real model, which only the owner starts, with a budget.
+For that the same settings need a run with a real model. Only the owner may start one, with a
+budget, and there is no command for it yet.
 
 An experiment without a winner is a valid result, and the baseline stays."""
 

@@ -10,7 +10,7 @@ import { commandOf, exactOf, folderOf, scopeOf } from "../run/record.ts";
 import { exposed, exposedName } from "../ui/text.ts";
 import { call, didNothing, newCommand, PhoneFailed, Unreachable } from "./api.ts";
 import { ChangeFacts, useChangeCard } from "./change.tsx";
-import { timeIn, useLive } from "./context.ts";
+import { askedIn, type Ctx, timeIn, useLive } from "./context.ts";
 import { FilesFacts, useFilesCard } from "./files.tsx";
 import { Icon, State } from "./icons.tsx";
 import { usePolled, whyNotRead } from "./poll.ts";
@@ -251,7 +251,7 @@ function Card({
   readonly beside: number;
   readonly onOpen: () => void;
 }) {
-  const { words } = useLive();
+  const { words, language } = useLive();
   const start = useRef<{ readonly x: number; readonly y: number } | null>(null);
   const id = useId();
   const placeOf = (event: TouchEvent) => {
@@ -274,7 +274,7 @@ function Card({
         start.current = null;
       }}
     >
-      <p id={id}>{titleOf(question, words)}</p>
+      <p id={id}>{titleOf(question, { words, language })}</p>
       <p className="help">{kindOf(question, words)}</p>
       {beside > 1 ? <p className="note">{words.cameTogether(beside)}</p> : null}
       <button type="button" onClick={onOpen} aria-describedby={id}>
@@ -298,9 +298,12 @@ function jobOf({ scopes, payload }: Question) {
 type Words = ReturnType<typeof useLive>["words"];
 
 /** Of a change of files the names, in the language of the page. The kernel says the rest in English. */
-const titleOf = ({ files, summary }: Question, words: Words): string =>
+const titleOf = (
+  { files, summary }: Question,
+  { words, language }: Pick<Ctx, "words" | "language">,
+): string =>
   files === undefined
-    ? exposed(summary)
+    ? exposed(askedIn(language, summary))
     : `${words.files.title}: ${files.map(exposedName).join(", ")}`;
 
 const kindOf = ({ kind, change_id, files, scopes }: Question, words: Words): string => {
@@ -388,7 +391,7 @@ function Detail({
         {words.backToList}
       </button>
       <h3 id="detail-title" ref={heading} tabIndex={-1}>
-        {titleOf(question, words)}
+        {titleOf(question, { words, language })}
       </h3>
       <dl>
         <dt>{words.kindLabel}</dt>
@@ -408,6 +411,12 @@ function Detail({
         ) : null}
         <dt>{words.scopeLabel}</dt>
         <dd>{scopes}</dd>
+        {question.network === undefined ? null : (
+          <>
+            <dt>{words.networkLabel}</dt>
+            <dd>{words.noNetwork[question.network]}</dd>
+          </>
+        )}
         <dt>{words.expiresLabel}</dt>
         <dd>
           <time dateTime={question.expires_at_utc}>
@@ -505,7 +514,7 @@ function Sure({
   readonly onCancel: () => void;
   readonly onSure: (code: string | null) => void;
 }) {
-  const { words } = useLive();
+  const { words, language } = useLive();
   const [code, setCode] = useState("");
   const box = useRef<HTMLFieldSetElement | null>(null);
   useEffect(() => {
@@ -526,7 +535,7 @@ function Sure({
   const what =
     question.change_id !== null
       ? question.target
-      : (files?.join("\n") ?? commandOf(question) ?? question.summary);
+      : (files?.join("\n") ?? commandOf(question) ?? askedIn(language, question.summary));
   return (
     <fieldset
       className="card"

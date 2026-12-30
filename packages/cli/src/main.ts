@@ -33,7 +33,7 @@ export async function main(typed: readonly string[], io: Io): Promise<ExitCode> 
     else {
       const { front, rest } = frontOptionsOf(words);
       const found = await find(rest);
-      if (found === null) throw new UsageError(unknown(words, await listed()));
+      if (found === null) throw new UsageError(await unknown(words, await listed()));
       const typedOptions = readArguments(found.command, [...front, ...found.rest]);
       const own = await lookSettingsOf(io);
       const reader = typedOptions.reader || own?.reader === true;
@@ -60,7 +60,12 @@ export async function main(typed: readonly string[], io: Io): Promise<ExitCode> 
     exit = isStopped ? EXIT.interrupted : exitOfError(error);
     // What a stopped part says of itself helps nobody, unless it is an error with a name.
     const isNamed = !["ERR_INTERNAL", "ABORT_ERR"].includes(codeOf(error));
-    output.failure(isStopped && !isNamed ? new Interrupted("it was stopped") : error, exit);
+    const { withoutTypedKeys } = await import("./typed-keys.ts");
+    output.failure(
+      isStopped && !isNamed ? new Interrupted("it was stopped") : error,
+      exit,
+      withoutTypedKeys(typed, io.cwd),
+    );
     const next = isStopped ? null : nextStepOf(error, io.env);
     if (next !== null) output.note(next);
   }
@@ -108,13 +113,24 @@ const INSTEAD: Readonly<Record<string, string>> = {
   login: `the key of a provider is kept with: ${BRAND.command} key set`,
 };
 
-function unknown(words: readonly string[], commands: readonly Command[]): string {
+async function unknown(words: readonly string[], commands: readonly Command[]): Promise<string> {
   const typed = words.find((word) => !word.startsWith("-"));
   const first = typed ?? words[0] ?? "";
   const parts = commands.map(({ name }) => name).filter((name) => name.startsWith(`${first} `));
   if (parts.length > 0) return `choose one of: ${parts.join(", ")}`;
-  const instead = Object.hasOwn(INSTEAD, first) ? INSTEAD[first] : `See: ${BRAND.command} --help`;
-  return `there is no command "${first}". ${instead}`;
+  const known = `there is no command "${first}".`;
+  if (Object.hasOwn(INSTEAD, first)) return `${known} ${INSTEAD[first]}`;
+  const near = await slipOf(first, commands);
+  const hint = near === null ? "" : ` Did you mean ${BRAND.command} ${near}?`;
+  return `${known}${hint} See: ${BRAND.command} --help`;
+}
+
+/** The command that somebody has nearly typed: it begins with the same letter, and two letters of six may be wrong. Any other word is another word. */
+async function slipOf(word: string, commands: readonly Command[]): Promise<string | null> {
+  const { nearest } = await import("@harness/tools/names");
+  const names = new Set(commands.map(({ name }) => name.split(" ")[0] ?? name));
+  const alike = [...names].filter((name) => name[0] === word[0]);
+  return nearest(word, alike, 0.34)[0] ?? null;
 }
 
 const usageOf = (command: Command): string =>

@@ -6,7 +6,7 @@ import { BRAND } from "@harness/protocol";
 import { effortsIn } from "@harness/runtime";
 import { type Given, numberOf, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
-import { UsageError } from "../errors.ts";
+import { KEY_IS_KNOWN, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { KNOWN_PROVIDERS, type KnownProvider } from "../models/known.ts";
 import {
@@ -28,6 +28,7 @@ import {
 import { changeModels } from "../models/write.ts";
 import { count } from "../show/look.ts";
 import { howToSet, missingKeys } from "../work/provider.ts";
+import { ASKED_FOR } from "./key.ts";
 
 const run = BRAND.command;
 const NAMES = KNOWN_PROVIDERS.map(({ id }) => id).join(", ");
@@ -45,6 +46,7 @@ export const modelsAdd: Command = {
     form: { type: "string" },
     key: { type: "string" },
   },
+  aboutKeys: ASKED_FOR,
   summary: "set up a model of a provider on the internet, or of any other server",
   help: `PROVIDER is one of ${NAMES}, or a name of your own with --address. MODEL is its name there.
   ${run} models add openai MODEL --price 2.50,0.25,15
@@ -185,7 +187,7 @@ function providerFrom(
   // It is not repeated: it may be the key.
   if (key !== undefined && (!isSecretName(key) || looksLikeKey(key)))
     throw new UsageError(
-      "--key takes a name that you choose, with small letters, digits and dashes, like office-key, and never the key itself. If this was the key, take a new one from the provider: what stands in a command can be seen by others",
+      `--key takes a name that you choose, with small letters, digits and dashes, like office-key, and never the key itself. ${KEY_IS_KNOWN}`,
     );
   const place = there ?? known;
   if (place !== undefined) {

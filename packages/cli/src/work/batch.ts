@@ -15,7 +15,7 @@ import type { Invocation } from "../command.ts";
 import { freeLock, takeLock } from "../daemon/lock.ts";
 import { Interrupted, NotAvailable, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode, exitOfError, exitOfRun } from "../exit.ts";
-import type { Io } from "../io.ts";
+import { type Io, lettersIn } from "../io.ts";
 import { readModels } from "../models/settings.ts";
 import { Output } from "../output.ts";
 import { writePrivate } from "../private-file.ts";
@@ -122,11 +122,13 @@ export async function runBatch(
 }
 
 async function fileAt(path: string): Promise<{ readonly path: string; readonly text: string }> {
+  let found: { readonly path: string; readonly bytes: Buffer };
   try {
-    return { path: await realpath(path), text: await readFile(path, "utf8") };
+    found = { path: await realpath(path), bytes: await readFile(path) };
   } catch (error) {
     throw new UsageError(`the file of --batch cannot be read (${codeOf(error)})`);
   }
+  return { path: found.path, text: lettersIn(found.bytes, "the file of --batch") };
 }
 
 function atOnceIn(given: Given): number {

@@ -11,7 +11,7 @@ import { type Given, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { Interrupted, UsageError } from "../errors.ts";
 import type { ExitCode } from "../exit.ts";
-import { hasPerson, holdsUnread, readAll, wholeOf } from "../io.ts";
+import { hasPerson, holdsUnread, lettersIn, readAll, wholeOf } from "../io.ts";
 import { readModels } from "../models/settings.ts";
 import { idIn } from "../names.ts";
 import { needsJudge, withReviewer } from "../review/reviewer.ts";
@@ -242,7 +242,7 @@ async function throughPipe(io: Invocation["io"]): Promise<string> {
     throw new UsageError(
       "the goal is too long. Put the text into a file of the project and name it",
     );
-  return bytes.toString("utf8");
+  return lettersIn(bytes, "what came through the pipe");
 }
 
 async function start(invocation: Piped): Promise<ExitCode> {
@@ -334,6 +334,7 @@ async function start(invocation: Piped): Promise<ExitCode> {
       ? null
       : await earlier(system, talk.session_id, found.ref.project_id);
   const rows = await flagsFor(system, allOff);
+  let wasAsked = false;
   // The words of this step are ours, and the person has said already what it may do.
   if (before !== null && step !== "work") {
     const usual = before.model ?? file.default ?? "";
@@ -343,6 +344,7 @@ async function start(invocation: Piped): Promise<ExitCode> {
     const isNamed = given.options.project !== undefined;
     // What the person has typed counts, and not the text of a command that they call.
     const heard = await follow(invocation, { system, words: typed, home, isNamed, modelId, rows });
+    wasAsked = heard.wasAsked === true;
     const next = nextOf(asTyped, heard, modeIn(before));
     if (next !== null) return start({ ...invocation, given: { ...next, places: [typed] } });
   }
@@ -376,8 +378,9 @@ async function start(invocation: Piped): Promise<ExitCode> {
   const caps =
     invocation.assigned?.caps ??
     capsFor(given, preference, before !== null && !hasBudget ? before.contract.caps : undefined);
-  // A conversation that began in a copy goes on there.
-  const base = before === null ? found : await projectAt(before.contract.project.root, io.env);
+  // A conversation that began in a copy goes on there. Where the person stands, the project was read a moment ago.
+  const works = before?.contract.project.root ?? found.ref.root;
+  const base = works === found.ref.root && !wasAsked ? found : await projectAt(works, io.env);
   const kept: FoundProject = {
     ...base,
     ref: before === null ? base.ref : before.contract.project,

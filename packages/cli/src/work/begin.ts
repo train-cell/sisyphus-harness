@@ -18,7 +18,7 @@ import {
 } from "@harness/runtime";
 import { codeOf } from "../cause.ts";
 import { UsageError } from "../errors.ts";
-import { isNoTask, limitsOf, taskOf } from "../runs.ts";
+import { isNoTask, limitsOf, meantBy, taskOf } from "../runs.ts";
 import type { AnswerSchema } from "./answer-schema.ts";
 import { type ContractParts, contractOf } from "./contract.ts";
 import { maySchedule } from "./flags.ts";
@@ -262,7 +262,7 @@ export async function conversationOf(
               !WITHOUT_PERSON.has(surface) && !session_id.startsWith(ASIDE),
           )
           .slice(0, 1)
-      : sessions.filter((one) => one.session_id.startsWith(typed));
+      : meantBy(sessions, typed);
   const [session, second] = like;
   if (session === undefined) {
     throw new UsageError(

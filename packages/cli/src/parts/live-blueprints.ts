@@ -3,6 +3,7 @@
  * under `blueprints-live` in the home (see live-copy.ts). A blueprint only offers a job: the cron service lists it, and the owner registers it.
  */
 import type { KernelClient } from "@harness/protocol";
+import { liveParts } from "./in-use.ts";
 import { copyLiveParts } from "./live-copy.ts";
 
 export const LIVE_BLUEPRINTS = "blueprints-live";
@@ -18,4 +19,18 @@ export function writeLiveBlueprints(
     nameOf: (artifact_id) => artifact_id,
     takenIn: [],
   });
+}
+
+/**
+ * Whether this harness has made the live version of a part itself, from nothing. The program writes the origin of a version into the store, and no file
+ * of a plugin says it. A change of the harness to a part has a version before it, and that one can be of a stranger.
+ */
+export async function isOwnPart(
+  system: Pick<KernelClient, "call">,
+  artifact_id: string,
+): Promise<boolean> {
+  const sha256 = (await liveParts(system)).get(artifact_id);
+  if (sha256 === undefined) return false;
+  const manifest = await system.call("store.get_manifest", { artifact_id, sha256 });
+  return manifest.origin.kind === "harness" && manifest.previous_sha256 === undefined;
 }

@@ -65,6 +65,7 @@ impl Home {
         );
     }
 
+    #[track_caller]
     pub fn client(&self, token: &str) -> Client {
         let mut client = Client::connect(&self.socket());
         let answer = client.handshake(Some(&self.token(token)));
@@ -72,10 +73,12 @@ impl Home {
         client
     }
 
+    #[track_caller]
     pub fn owner(&self) -> Client {
         self.client("owner.token")
     }
 
+    #[track_caller]
     pub fn system(&self) -> Client {
         self.client("system.token")
     }

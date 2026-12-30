@@ -2,14 +2,11 @@
  * A voice note becomes a request, and an answer becomes a sound (plan §13, H9). Text is always there: when anything about a voice
  * is missing or fails, the person is asked to write, or gets the answer as text.
  */
-import type { ContractTypes } from "@harness/protocol";
 import type { VoiceFlags } from "./flags.ts";
 import { answerMode, type VoiceMode } from "./mode.ts";
 import { VoiceError, type VoiceProgram } from "./program.ts";
 
 export type Language = "el" | "en";
-type ToolClass = ContractTypes["ToolClass"];
-const ONLY_READS: ReadonlySet<ToolClass> = new Set(["read", "search"]);
 
 /**
  * What was heard. The words are the ones of the speaker, as well as a program understood them. They are a request like a typed one and
@@ -24,13 +21,6 @@ export interface Heard {
   readonly by: string;
   /** Shown to the person at once, so that they see what was understood, and which program was not there. */
   readonly echo: string;
-}
-
-/** How the person said yes to the words that they were shown. */
-export interface Yes {
-  readonly how: "typed" | "button" | "voice";
-  /** The words that they said yes to. */
-  readonly text: string;
 }
 
 /** Nothing was heard. `reason` is for the person, in both languages when nobody knows theirs. */
@@ -158,16 +148,6 @@ export class Voice {
       const { el: greek, en: english } = code === "ERR_VOICE_FAILED" ? STAYS : { el, en };
       return { kind: "text", code, note: isGreek(text) ? greek : english };
     }
-  }
-
-  /**
-   * A program can mishear "do not delete". So a request that came as voice may only read until the person has seen the words and
-   * said yes to these very words, with a key or a button: a spoken yes can be misheard too. `toolClass` is the class of the tool that
-   * the run wants to use next.
-   */
-  static mustShowFirst(heard: Heard | null, yes: Yes | null, toolClass: ToolClass): boolean {
-    if (heard === null || ONLY_READS.has(toolClass)) return false;
-    return yes === null || yes.how === "voice" || yes.text !== heard.text;
   }
 }
 

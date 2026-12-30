@@ -2,12 +2,14 @@
 import { basename } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type { Brought } from "@harness/acp";
+import { CONTEXT_FLAGS } from "@harness/context";
 import { readOwn, readProject } from "@harness/importers";
 import { Cancelled, type TaskContract } from "@harness/runtime";
 import { Person } from "../ask.ts";
 import type { Invocation } from "../command.ts";
 import { EXIT, type ExitCode, exitOfRun } from "../exit.ts";
 import { hasPerson } from "../io.ts";
+import { inRun } from "../kernel-start.ts";
 import { readModels } from "../models/settings.ts";
 import type { GoalAround } from "../review/goal.ts";
 import { shortId } from "../runs.ts";
@@ -27,11 +29,13 @@ import { inTurn } from "../team/sitting.ts";
 import { historyOf, pause } from "./again.ts";
 import { draftRule, keepDraft } from "./always.ts";
 import { alwaysWordsOf } from "./always-words.ts";
+import { digestsOf, readsAnew } from "./anew.ts";
 import { writeAnswer } from "./answer-file.ts";
 import { PersonsWord, type Sitting } from "./approver.ts";
 import { type WorkOptions, type WorkResult, work } from "./assemble.ts";
 import { pipedText } from "./attach.ts";
 import type { AnswerFile, Job } from "./begin.ts";
+import { flagsFor, isOn } from "./flags.ts";
 import { askFolder, type FolderWord, folderWord, homeOf } from "./folder-gate.ts";
 import { folderWordsOf } from "./folder-words.ts";
 import { hookFoldersLive } from "./hook-places.ts";
@@ -39,6 +43,7 @@ import { type LearnPlace, learnAfter } from "./learn.ts";
 import { quietly } from "./learn-lines.ts";
 import { leaveCopyOf } from "./leave-copy.ts";
 import { LimitWaits } from "./limit-wait.ts";
+import { rulesMustCount } from "./own-rules.ts";
 import { personaFileFor } from "./persona.ts";
 import { chooseModel, type KnownModel, meet } from "./provider.ts";
 import { tellOfRise } from "./rise.ts";
@@ -297,7 +302,14 @@ export async function oneRun(
       ? []
       : await describedIn({ appHome, project: contract.project, file: await readModels(appHome) });
   for (const { path, text } of [...setup.notes, ...own.notes]) note(`${path}: ${text}`);
-  const history = await historyOf(system, job.grant.run, job);
+  const switches = await flagsFor(system, job);
+  const staysShort = isOn(CONTEXT_FLAGS.kept_summary.flag_id, model.info.id, switches);
+  const shortFor = staysShort ? { shortFor: job.model } : {};
+  const history = await historyOf(system, job.grant.run, { ...job, ...shortFor });
+  const costs = await readsAnew(system, job, digestsOf(own, setup), language);
+  // A price is said only of a run that can begin.
+  if (costs.length > 0) await rulesMustCount(system, { appHome, run_id, language });
+  for (const text of costs) note(text);
 
   const stop = new AbortController();
   const cancel = () => stop.abort(new Cancelled("user_cancelled"));
@@ -353,6 +365,8 @@ export async function oneRun(
             ...(route === undefined ? {} : { route }),
           });
     await watching;
+  } catch (error) {
+    throw inRun(error, shortId({ run_id }));
   } finally {
     shown.abort();
     io.interrupted.removeEventListener("abort", cancel);
@@ -362,7 +376,10 @@ export async function oneRun(
 }
 
 /** Whoever sits at this surface, or null. `lines` are what a question comes between. */
-export function sittingIn(surface: Surface, lines: Pick<Lines, "endText">): Sitting | null {
+export function sittingIn(
+  surface: Pick<Surface, "io" | "output" | "look" | "stage">,
+  lines: Pick<Lines, "endText">,
+): Sitting | null {
   return surface.stage?.sitting ?? (hasPerson(surface.io) ? sittingAt(surface, lines) : null);
 }
 
@@ -375,7 +392,10 @@ const onceOf = (count: number): string =>
   count === 1 ? "Allow this once?" : `Allow these ${count} once?`;
 
 /** One question after the other at this terminal. Between them the keyboard belongs to the terminal, so Ctrl-C stops the run. */
-function sittingAt({ io, output, look }: Surface, lines: Pick<Lines, "endText">): Sitting {
+function sittingAt(
+  { io, output, look }: Pick<Surface, "io" | "output" | "look">,
+  lines: Pick<Lines, "endText">,
+): Sitting {
   const words = alwaysWordsOf(look.language);
   return {
     async ask(text, signal, { always, files, others }) {

@@ -1,9 +1,15 @@
 """`python -m harness_evolve.grow grow --app-home HOME --writer FILE [--language el|en] [--new]
-[--inventory FILE] [WORDS]`
+[--inventory FILE] [--timezone ZONE] [WORDS]`
 
 Makes one new tool pack for the words of the owner (`/grow …`), or without words for a tool that was
-missing again and again, and prints what came of it as JSON. The steps are told on standard error,
+missing again and again, and prints what came of it as JSON. When none was missing and the zone is
+known, it looks for a job as `job` does. The steps are told on standard error,
 each as it happens. Nothing that is in use changes: the pack waits for its trial and for a person.
+
+`python -m harness_evolve.grow job --app-home HOME --timezone ZONE [--language el|en]`
+
+Offers one job for a work that the owner asks for again and again at about the same time (`job.py`).
+No model is asked for it.
 
 `python -m harness_evolve.grow add --app-home HOME --what FILE [--look]`
 
@@ -35,6 +41,7 @@ from harness_evolve.errors import EvolveFailure
 from harness_evolve.grow import words
 from harness_evolve.grow.brought import Bringer, brought_in
 from harness_evolve.grow.grow import Grown, NoGrowth, Outcome, case_of_wish, grow_for
+from harness_evolve.grow.job import grow_job
 from harness_evolve.grow.look import GUIDES, Inventory, Named, guides_in
 from harness_evolve.grow.plugin import ToolWriter
 from harness_evolve.grow.trigger import gap_named, goal_of, open_ones, wish_of
@@ -46,6 +53,9 @@ from harness_evolve.switches import OBSERVE, is_on
 
 COMMAND: Final = "grow"
 ADD: Final = "add"
+JOB: Final = "job"
+# A job that is made, or that waits for others, is the answer of a look that has found no gap.
+IS_A_JOB: Final = frozenset({"waits", "later"})
 STOPPED: Final = 130
 
 
@@ -58,11 +68,16 @@ def _options(arguments: Sequence[str] | None) -> argparse.Namespace:
     command.add_argument("--inventory", type=Path, help="the tools, commands and flags as JSON")
     command.add_argument("--language", choices=(ENGLISH, GREEK), default=ENGLISH)
     command.add_argument("--new", action="store_true", help="what is there already is not it")
+    command.add_argument("--timezone", help="the clock of the owner")
     command.add_argument("words", nargs="*", help="what the owner asked for, if anything")
     add = commands.add_parser(ADD)
     add.add_argument("--app-home", type=Path, required=True)
     add.add_argument("--what", type=Path, required=True, help="what is brought, as JSON")
     add.add_argument("--look", action="store_true", help="only say what its trial would be")
+    job = commands.add_parser(JOB)
+    job.add_argument("--app-home", type=Path, required=True)
+    job.add_argument("--timezone", required=True, help="the clock of the owner, as Europe/Athens")
+    job.add_argument("--language", choices=(ENGLISH, GREEK), default=ENGLISH)
     return options.parse_args(list(arguments) if arguments is not None else None)
 
 
@@ -70,9 +85,7 @@ def main(arguments: list[str] | None = None) -> int:
     given = _options(arguments)
     try:
         with KernelClient.connect(given.app_home, "system") as system:
-            found = (
-                _brought(system, given) if given.command == ADD else _said(_grown(system, given))
-            )
+            found = _found(system, given)
     except (EvolveFailure, KernelError) as failure:
         print(f"grow: {failure.code}: {failure.message}", file=sys.stderr)
         return 1
@@ -84,6 +97,23 @@ def main(arguments: list[str] | None = None) -> int:
         return STOPPED
     print(json.dumps(found, ensure_ascii=False, indent=2))
     return 0
+
+
+def _found(system: KernelClient, given: argparse.Namespace) -> dict[str, Any]:
+    if given.command == ADD:
+        return _brought(system, given)
+    if given.command == JOB:
+        made = _job(system, given)
+        # Nobody has looked at the runs, so it says nothing about the habits of the owner.
+        if isinstance(made, NoGrowth) and made.code == "no_routine" and not is_on(system, OBSERVE):
+            made = NoGrowth("no_routine", say(words.OBSERVER_OFF, given.language))
+        return _said(made)
+    return _said(_grown(system, given))
+
+
+def _job(system: KernelClient, given: argparse.Namespace) -> Outcome:
+    clock, zone = SystemClock(), given.timezone
+    return grow_job(system, given.app_home, clock, zone, given.language, progress=_step)
 
 
 def _brought(system: KernelClient, given: argparse.Namespace) -> dict[str, Any]:
@@ -103,7 +133,7 @@ def _grown(system: KernelClient, given: argparse.Namespace) -> Outcome:
     else:
         gaps = open_ones(system, clock, GAP)
         if not gaps:
-            return _no_gap(system, clock, language)
+            return _no_gap(system, clock, given)
         case = replace(gaps[0], language=language)
     return grow_for(
         system,
@@ -118,9 +148,14 @@ def _grown(system: KernelClient, given: argparse.Namespace) -> Outcome:
     )
 
 
-def _no_gap(system: KernelClient, clock: SystemClock, language: str) -> NoGrowth:
-    """Nothing is missing, but a work that comes again and again is worth a word: a skill helps
-    there, which is a smaller change than a tool."""
+def _no_gap(system: KernelClient, clock: SystemClock, given: argparse.Namespace) -> Outcome:
+    """Nothing is missing, but a work that comes again and again is worth a word. At the same time
+    of the day it can be a job. Else a skill helps, which is a smaller change than a tool."""
+    language = given.language
+    if given.timezone is not None:
+        made = _job(system, given)
+        if isinstance(made, Grown) or made.code in IS_A_JOB:
+            return made
     if repeats := open_ones(system, clock, REPEAT):
         case = repeats[0]
         goal, times = goal_of(system, case), case.independent

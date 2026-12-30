@@ -17,7 +17,7 @@ import {
 import type { KernelClient } from "@harness/protocol";
 import type { Invocation } from "../command.ts";
 import { runTested } from "../commands/run.ts";
-import { NotAvailable } from "../errors.ts";
+import { NotAvailable, PluginRefused } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { languageOf } from "../history/language.ts";
 import { TOOLPACKS_FLAG } from "../parts/toolpacks.ts";
@@ -45,31 +45,22 @@ export async function tryFolder(invocation: Invocation): Promise<ExitCode> {
   const folder = resolve(io.cwd, typed);
   const goal = rest.join(" ").trim() || GOAL;
 
-  if (!isFolder(folder)) {
-    output.result({ refused: "ERR_NO_FOLDER", folder }, () =>
-      look.warn(words.noFolder(everySignInALine(folder))),
-    );
-    return EXIT.invalidRequest;
-  }
+  if (!isFolder(folder))
+    throw new PluginRefused("ERR_NO_FOLDER", words.noFolder(everySignInALine(folder)), { folder });
 
   let [plugin, tells]: [Plugin | null, string[]] = [null, []];
   const adding = addWords(languageOf(io.env));
   try {
     const { pin, manifest } = loadSource(folder);
-    if (isKeptName(manifest.organ_id)) {
-      const text = adding.ours(manifest.organ_id);
-      output.result({ refused: "ERR_PART_NAME", folder }, () => look.warn(text));
-      return EXIT.invalidRequest;
-    }
+    if (isKeptName(manifest.organ_id))
+      throw new PluginRefused("ERR_PART_NAME", adding.ours(manifest.organ_id), { folder });
     const allowed = rightsAsked(given.options.rights, manifest);
     // As `plugin add` would store it: the kit checks, and the conversation has, only what the owner allows.
     plugin = runnable(approveRights(admitStranger(folder, { pin, origin: "human" }), allowed));
     tells = rightLines(adding, manifest, allowed);
   } catch (error) {
     if (!(error instanceof OrganError)) throw error;
-    const { code, message } = error;
-    output.result({ refused: code }, () => look.warn(`${code}: ${everySignInALine(message)}`));
-    return EXIT.invalidRequest;
+    throw new PluginRefused(error.code, everySignInALine(error.message));
   }
   const { organ_id: artifact_id, kind } = plugin.manifest;
   const hasTools = kind === "toolpack";

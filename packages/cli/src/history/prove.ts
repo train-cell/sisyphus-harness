@@ -22,9 +22,19 @@ import { setAsideFor, trialText, waitsForTrial } from "./trial.ts";
 import { wordsIn } from "./words.ts";
 
 /** What the engine says while it works (`_tell_attempts` in `python/harness_evolve/__main__.py`). */
-const ATTEMPTS = /^evolve: attempts (\d+)$/;
+export const ATTEMPTS = /^evolve: attempts (\d+)$/;
 /** A line for each attempt would run the question out of the window: some two thousand of them are one trial. */
 const EVERY = 10;
+
+/** Says every tenth number that it hears. */
+export function everyTen(say: (number: number) => void): (number: number) => void {
+  let told = 0;
+  return (number) => {
+    if (number < told + EVERY) return;
+    told = number;
+    say(number);
+  };
+}
 
 export const evolveProve: Command = {
   name: "evolve prove",
@@ -57,13 +67,8 @@ ${BRAND.command} daemon runs. A change that has passed waits for your yes: ${BRA
     const hour = rows.find(
       ({ flag_id, model_id }) => flag_id === NIGHT_HOUR.flag_id && model_id === EVERY_MODEL,
     );
-    let told = 0;
-    const start = runEngine(kernel.appHome, (line) => {
-      const number = Number(ATTEMPTS.exec(line)?.[1] ?? 0);
-      if (number < told + EVERY) return;
-      told = number;
-      output.note(look.quiet(`· ${words.attempts(number)}`));
-    });
+    const say = everyTen((number) => output.note(look.quiet(`· ${words.attempts(number)}`)));
+    const start = runEngine(kernel.appHome, (line) => say(Number(ATTEMPTS.exec(line)?.[1] ?? 0)));
     const night = nightDayOf(new Date(), nightHour(hour?.value));
     const work = improving({ appHome: kernel.appHome, kernel: system, start, night });
     const { code, out, err } = await work(["night", "--candidate", id], io.interrupted);

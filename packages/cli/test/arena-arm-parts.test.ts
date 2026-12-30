@@ -100,6 +100,25 @@ it("one version of a part reaches the model, and each answer of the model is one
   expect(usage).toEqual({});
 }, 120_000);
 
+it("the folder of one skill in place of a folder with parts is an error of the arm, and an empty folder is none", async () => {
+  const server = await shop.modelSays([says(text("Μετράει γραμμές."))]);
+  const at = settings();
+  const skill = join(folder, "sum-a-list");
+  mkdirSync(skill);
+  const empty = await attempt(["--settings", at, "--parts", skill]);
+  expect(empty.exit, empty.err).toBe(0);
+  const asked = server.player.requests.length;
+  writeFileSync(
+    join(skill, "SKILL.md"),
+    "---\nname: sum-a-list\ndescription: Sums a list\n---\nAdd.\n",
+  );
+  const done = await attempt(["--settings", at, "--parts", skill]);
+  expect(done.exit).not.toBe(0);
+  expect(done.err).toContain("ERR_ARM_NOT_READY");
+  expect(done.err).toContain("skill.NAME");
+  expect(server.player.requests).toHaveLength(asked);
+}, 120_000);
+
 /** The tools of a pack stand on the shelf where the model looks for them, so a person who uses packs has both switches on. */
 const WITH_PACKS = { "tools.deferral": true, "tools.grown": true };
 const ECHO = "organ__echo-pack__echo";
@@ -126,6 +145,38 @@ it("the program of a tool pack that nobody has accepted answers the model, as it
     ?.request.messages.filter(({ role }) => role === "tool");
   expect(read?.map((one) => one.text).join("\n")).toContain('{"echo":"Γεια σου"}');
   expect(done.lines.at(-1)).toEqual({ final_text: "Τέλος." });
+}, 120_000);
+
+it("a job on offer answers what the model asks about it, as it would in use", async () => {
+  const id = "automation-grow-1";
+  const tool = `organ__${id}__about_the_job`;
+  const templates = resolve(import.meta.dirname, "../../../templates");
+  const place = join(folder, "part", id);
+  mkdirSync(place, { recursive: true });
+  copyFileSync(join(templates, "jobs/entry.mjs"), join(place, "entry.mjs"));
+  const manifest = readFileSync(join(templates, "organs/automation_template/organ.json"), "utf8");
+  const when = { expression: "0 9 * * 1-5", timezone: "Europe/Athens" };
+  const asks = { type: "object", properties: { about: { type: "string" } }, required: ["about"] };
+  const files = {
+    "organ.json": manifest.replace("automation-template", id),
+    "blueprint.json": JSON.stringify({ format: "cron_offer/1", when }),
+    "tools.json": JSON.stringify([
+      ...[{ name: "about_the_job", description: "Says when it comes.", reads_only: true }].map(
+        (one) => ({ ...one, input_schema: { ...asks, additionalProperties: false } }),
+      ),
+    ]),
+  };
+  for (const [name, said] of Object.entries(files)) writeFileSync(join(place, name), said);
+  const server = await shop.modelSays([
+    calls(call("o-1", "tool_search"), args({ load: [tool] })),
+    calls(call("o-2", "tool_search"), args({ call: tool, arguments: { about: "time" } })),
+    says(text("Στις εννιά.")),
+  ]);
+  const parts = join(folder, "part");
+  const done = await attempt(["--settings", settings(WITH_PACKS), "--parts", parts]);
+  expect(done.exit, done.err).toBe(0);
+  const read = server.player.requests.at(-1)?.request.messages ?? [];
+  expect(read.map((one) => one.text).join("\n")).toContain('{"about":"time","says":"09:00"}');
 }, 120_000);
 
 it.each([

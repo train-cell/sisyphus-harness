@@ -28,6 +28,7 @@ it("lists every flag of the program, all off", async () => {
     "context.compaction",
     "context.evidence_lines",
     "context.follow_up_rules",
+    "context.kept_summary",
     "context.model_summary",
     "context.output_filters",
     "context.read_cache",

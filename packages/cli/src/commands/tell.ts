@@ -4,7 +4,7 @@ import { MAX_MESSAGE_CHARS, SessionMessages } from "@harness/runtime";
 import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT } from "../exit.ts";
-import { readAll } from "../io.ts";
+import { lettersIn, readAll } from "../io.ts";
 import { idIn } from "../names.ts";
 import { isNoTask, shortId } from "../runs.ts";
 import { choiceOf, openAsk } from "../show/asked.ts";
@@ -83,7 +83,8 @@ async function wordsOf({ io }: Invocation, places: readonly string[]): Promise<s
   if (isPiped && io.stdin.isTTY === true)
     throw new UsageError("- reads the words from a pipe or a file, and here is a keyboard");
   const read = isPiped ? await readAll(io, MOST_BYTES) : Buffer.from(places.join(" "));
-  const text = read?.toString("utf8").toWellFormed().trim();
+  const words = read === null ? undefined : lettersIn(read, "what came through the pipe");
+  const text = words?.toWellFormed().trim();
   if (text === "") throw new UsageError("say what the task is to hear: tell SESSION WORDS");
   if (text === undefined || text.length > MAX_MESSAGE_CHARS)
     throw new UsageError(

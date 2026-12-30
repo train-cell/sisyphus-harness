@@ -16,7 +16,6 @@ import { hung, type Look, table } from "../show/look.ts";
 import { rowsText } from "../show/question.ts";
 import {
   draftRule,
-  RULES_FILE as FILE,
   keepDraft,
   type OwnRule,
   type RulePlace,
@@ -25,6 +24,7 @@ import {
 } from "../work/always.ts";
 import { alwaysWordsOf } from "../work/always-words.ts";
 import { modeOf } from "../work/contract.ts";
+import { RULES_FILE as FILE } from "../work/own-rules.ts";
 import { projectAt } from "../work/project.ts";
 import { type AskedCalls, askedCalls } from "../work/rule-calls.ts";
 import { askRules, type Judged, type RulesSaid, type Verdict } from "../work/rule-room.ts";
@@ -42,7 +42,9 @@ As long as the file is wrong every command is refused, so \`rules check FILE\` l
     const { output, look, kernel } = invocation;
     const file = await ownFile(kernel.appHome);
     const said = await askedOf(invocation, file, []);
-    const own = file === null ? [] : rulesIn(await readFile(file, "utf8"));
+    // intentionally ignored: of a file that nobody can read the problem above says enough
+    const lines = file === null ? "" : await readFile(file, "utf8").catch(() => "");
+    const own = rulesIn(lines);
     output.result(
       { file, is_right: said.problem === null, problem: said.problem, rules: own },
       () => [headOf(file, said, look), ...(own.length === 0 ? [] : [listOf(own, look)])].join("\n"),

@@ -1,0 +1,170 @@
+//! Who calls what in Go: each caller is found, or the answer is open.
+
+mod common;
+
+use common::Project;
+use harness_codeidx::{Graph, Kind};
+
+const MODULE: &str = "module x.y/z_\nretract (\nv1\n)\n";
+const A: &str = "package a\nfunc Run() {}\ntype D int\n";
+const T: (&str, &str) = (
+    "b/t.go",
+    "package b\n// A word.\ntype T int\nfunc (t T) run() {}\n",
+);
+
+/// `name | code of b/b.go | what K does | who uses it`. `?`: a guess. `open`: some can be missing.
+fn check(more: &[(&str, &str)], lines: &str) {
+    for line in lines.trim().lines() {
+        let [asked, code, does, users] = line.split('|').map(str::trim).collect::<Vec<_>>()[..]
+        else {
+            panic!("{line}");
+        };
+        let code = format!("package b\n{code}\nfunc K() {{ {does} }}\n").replace("; ", "\n");
+        let own = [("go.mod", MODULE), ("a/a.go", A), T, ("b/b.go", &code)];
+        let project = Project::of(&[&own, more].concat());
+        let end = ["open", ""][usize::from(project.impact(asked, 1).is_complete)];
+        let found = project.callers(asked).join(" ").replace("b/b.go ", "");
+        assert_eq!(found + end, users, "{line}");
+    }
+}
+
+#[test]
+fn finds_callers_here_and_by_an_import() {
+    let lines = r#"
+C | const B, C = 1, 2 | f(C) | K
+Run | import q "x.y/z_/a" | q.Run() | K
+Run | import . "x.y/z_/a" | Run() | K
+Run | import "x.y/z_/a"; var V, x = a.Run, 2 | | V
+D | import "x.y/z_/a"; type I interface{ put(d a.D) } | | I.put
+B.run | type B[X any] int; func (b *B[X]) run() {}; func (b *B[X]) F(t T) { b.run() } | | B.F
+"#;
+    check(&[], lines);
+}
+
+#[test]
+fn never_sure_about_a_hidden_name() {
+    let lines = r#"
+T.run | import "net/u" | var a, u = 1, f(); u.run() | K?
+T.run | import "net/u" | u := f(); u.run() | K?
+T.run | import "net/u" | for u := range f() { u.run() } | K?
+T.run | import "net/u" | switch u := f().(type) { case T: u.run() } | K?
+T.run | import "net/u" | select { case u := <-f(): u.run() } | K?
+T.run | | self.run() | K?
+T.run | type B int; func (b B) run() {}; func (b B) F() { f(func(b T) { b.run() }) } | | B.F?
+Run | import "x.y/z_/b/c" | c.Run() | K?
+Run | import "q.r/a" | a.Run() |
+"#;
+    check(&[], lines);
+}
+
+#[test]
+fn never_blind_for_a_type_in_a_type() {
+    let lines = "
+T.run | | type B struct{ T }; B.run(f()) | K
+T.run | | type B struct{ T T }; B.run(f()) | K?
+T.run | type B = T | B.run(f()) | K
+I.run | type I interface{ run() }; type J interface{ I } | J.run(f()) | K
+";
+    check(&[], lines);
+}
+
+#[test]
+fn never_takes_a_new_name_for_the_old_one() {
+    let lines = "
+f | func f() {}; func L() { x := f }; func M() { for f = range x { } } | f, x := 1, 2 | L M
+";
+    check(&[], lines);
+}
+
+#[test]
+fn never_silent_about_a_name_at_run_time() {
+    let lines = r#"
+Run | | x.MethodByName(f()) | open
+Run | import ("fmt"; "plugin") | x.Lookup(f()) | open
+Run | import "fmt" | x.Lookup(f()) |
+v | var v = 1 | x.Lookup("v") | K?
+"#;
+    check(&[], lines);
+}
+
+#[test]
+fn never_complete_for_what_others_can_call() {
+    let lines = "
+main | func main() {} | | open
+init | func init() {} | | open
+B.Run | type B int; func (b B) Run() {} | | open
+F | //export F; func F() {} | | open
+";
+    check(&[], lines);
+    for file in ["c.s", "c.tmpl", "c.gotmpl", "c.gohtml"] {
+        check(&[(file, "")], "Run | | | open");
+    }
+}
+
+#[test]
+fn never_takes_a_folder_for_its_package() {
+    let c = ("c/v2/c.go", "package c\nfunc C() {}\n");
+    let w = ("v2x/v.go", "package v2x\nfunc W() {}\n");
+    let lines = r#"
+C | import "x.y/z_/c/v2" | c.C() | K
+W | import "x.y/z_/v2x" | v2x.W() | K
+"#;
+    check(&[c, w], lines);
+}
+
+#[test]
+fn never_blind_for_another_module_name() {
+    for (file, text) in [
+        ("go.mod", "module (\n\tx.y/z_ // here\n)\n"),
+        ("go.mod", "module q\nreplace x.y/z_/a v1 => ./a\n"),
+        ("go.work", "replace x.y/z_ => .\n"),
+    ] {
+        let line = r#"Run | import "x.y/z_/a" | a.Run() | K"#;
+        check(&[("go.mod", "module q\n"), (file, text)], line);
+    }
+}
+
+#[test]
+fn never_sure_which_of_two_modules_is_meant() {
+    let more = [
+        ("go.mod", "module q\n"),
+        ("m/go.mod", MODULE),
+        ("m/a/a.go", A),
+        ("n/go.mod", MODULE),
+        ("n/a/a.go", A),
+    ];
+    let line = r#"m/a/a.go | import "x.y/z_/a" | a.Run() | K?"#;
+    check(&more, line);
+}
+
+#[test]
+fn never_silent_about_an_unknown_package() {
+    let c = ("s/c/c.go", "package c\nfunc C() {}\n");
+    let lines = r#"
+s/c/c.go | import "c" | c.C() | K?
+Run | import "net/q" | q.Run() |
+Run | import "q.r/q" | q.Run() | K?
+"#;
+    check(&[("go.mod", ""), c], lines);
+}
+
+#[test]
+fn never_a_test_that_go_does_not_run() {
+    let text = "package a\nfunc Test_e() {}\nfunc Testing() {}\nfunc e() {}\n";
+    let project = Project::of(&[("a/a_test.go", text), ("a/a.go", text)]);
+    let found = Graph::of(&project.index).search("e", 9);
+    let tests = found.iter().filter(|(_, one)| one.kind == Kind::Test);
+    assert_eq!(tests.count(), 1);
+}
+
+#[test]
+fn never_complete_with_a_broken_file() {
+    let b = "package b\nimport \"x.y/z_/a\"\nfunc K() { a.Run() }\n";
+    let mut project = Project::of(&[("go.mod", MODULE), ("a/a.go", A), ("b.go", b)]);
+    for is_whole in [true, false] {
+        assert_eq!(project.callers("Run"), ["b.go K"]);
+        assert_eq!(project.impact("Run", 1).is_complete, is_whole);
+        assert!(std::fs::write(project.root().join("c.go"), b"package c\xff").is_ok());
+        project.update();
+    }
+}

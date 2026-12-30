@@ -4,7 +4,7 @@
  */
 import type { KernelClient, MethodResults } from "@harness/protocol";
 import { type MemoryProgram, RuntimeError } from "@harness/runtime";
-import { OWN_TOOL_FLAGS } from "@harness/tools";
+import { OWN_TOOL_FLAGS, oneLine } from "@harness/tools";
 import { NotAvailable, Refused, UsageError } from "../errors.ts";
 import { memoryProgramOf, NOT_SET_UP } from "../web/memory.ts";
 import { storedFlags } from "./flags.ts";
@@ -62,6 +62,8 @@ export interface NoteHit {
   readonly title: string;
   readonly rel_path: string;
   readonly passage: string;
+  /** Other notes that count too and say something else about the same subject, as the ledger knows it from their headers. */
+  readonly disagrees_with: readonly string[];
 }
 
 type System = Pick<KernelClient, "call">;
@@ -117,12 +119,16 @@ export async function listNotes(
   };
 }
 
-/** The note that a person means: its ID, or the beginning of it. */
+/**
+ * The note that a person means: its ID, or the beginning of it. A person gives these IDs, so `port` and `port-2` can stand side by side.
+ * `isWhole`: nobody reads which one it is before something happens to it, and then the beginning of a name is none.
+ */
 export async function noteNamed(
   system: System,
   program: MemoryProgram,
   project_id: string,
   typed: string,
+  { isWhole = false } = {},
 ): Promise<string> {
   await readFiles(program);
   const { nodes } = await system.call("memory.graph", { project_id, limit: MOST });
@@ -133,6 +139,10 @@ export async function noteNamed(
   if (second !== undefined)
     throw new UsageError(`"${typed}" is the beginning of ${like.length} notes. Type more of it`);
   if (only === undefined) throw new UsageError(`this project has no note "${typed}"`);
+  if (isWhole)
+    throw new UsageError(
+      `this project has no note "${typed}". ${oneLine(only, 200)} begins like that, and without a question only a whole name counts`,
+    );
   return only;
 }
 
@@ -171,6 +181,7 @@ export async function findNotes(
     title: String(hit.title ?? ""),
     rel_path: String(hit.rel_path),
     passage: String(hit.passage ?? ""),
+    disagrees_with: Array.isArray(hit.conflicts_with) ? hit.conflicts_with.map(String) : [],
   }));
 }
 

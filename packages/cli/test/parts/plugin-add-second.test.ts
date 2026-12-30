@@ -109,7 +109,8 @@ async function isRefused(folder: string, ...more: string[]): Promise<string> {
   expect(done.screen).not.toContain(QUESTION);
   expect(await candidatesOf(shop, organ_id)).toEqual(before);
   expect(await changes.live(organ_id)).toBe(live);
-  return done.out;
+  expect(done.out).toBe("");
+  return done.err;
 }
 
 describe("a second version of a plugin that is in use", () => {
@@ -186,9 +187,9 @@ describe("a second version of a plugin that is in use", () => {
         }),
       );
       expect(done.exit, done.out + done.err).toBe(1);
-      expect(done.out).toContain("ERR_MORE_RIGHTS");
-      expect(done.out).toContain("/uninstall");
-      expect(done.out).toContain(`plugin off ${PACK}`);
+      expect(done.err).toContain("ERR_MORE_RIGHTS");
+      expect(done.err).toContain("/uninstall");
+      expect(done.err).toContain(`plugin off ${PACK}`);
       const open = (await changesOf(shop, PACK)).filter(({ status }) => status !== "promoted");
       expect(open).toEqual([]);
     },

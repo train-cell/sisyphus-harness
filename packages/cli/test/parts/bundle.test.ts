@@ -131,7 +131,8 @@ describe("a setup leaves as a folder", () => {
       ]) {
         const refused = await bundle([ID, name, "--to", to]);
         expect(refused.exit, name).toBe(2);
-        expect(refused.out, name).toContain("ERR_NOT_FOUND");
+        expect(refused.err, name).toContain("ERR_NOT_FOUND");
+        expect(refused.out, name).toBe("");
       }
       expect(existsSync(to)).toBe(false);
     },
@@ -220,7 +221,7 @@ describe("a setup leaves as a folder", () => {
         writeFile(mine.at.home, `skills/σημειώσεις/${name}`, text);
         const done = await bundle(words);
         expect(done.exit, name).toBe(2);
-        expect(done.out, name).toContain(code);
+        expect(done.err, name).toContain(code);
       }
       expect(readdirSync(folder)).toEqual([]);
     },
@@ -255,7 +256,7 @@ describe("a setup leaves as a folder", () => {
       git("commit", "--quiet", "-m", "first");
       const refused = await bundle(words);
       expect([refused.exit, refused.screen.includes(WRITE)]).toEqual([2, false]);
-      expect(inOne(refused.out)).toContain("the history of git lies in it (.git)");
+      expect(inOne(refused.err)).toContain("the history of git lies in it (.git)");
       expect(readdirSync(folder)).toEqual([]);
       rmSync(skill, { recursive: true });
     },
@@ -276,7 +277,7 @@ describe("a setup leaves as a folder", () => {
       ] as const) {
         const done = await bundle(words);
         expect(done.exit, words.join(" ")).toBe(2);
-        expect(done.out, words.join(" ")).toContain(code);
+        expect(done.err, words.join(" ")).toContain(code);
       }
       expect((await bundle([MODEL])).exit).toBe(2);
       const what = await mine.cli(["plugin", "bundle", "--to", join(folder, "out")]);
@@ -349,7 +350,7 @@ describe("a setup of somebody else", () => {
       const taken = await take(place, SKILL);
       expect([
         taken.exit,
-        inOne(taken.out).includes("nothing is written over what is yours"),
+        inOne(taken.err).includes("nothing is written over what is yours"),
       ]).toEqual([2, true]);
       expect(readFileSync(page, "utf8")).toBe(`${PAGE}Και δικό μου.\n`);
       expect(inOne((await theirs.cli(["plugin", "look", place, SKILL])).out)).toContain(
@@ -362,7 +363,7 @@ describe("a setup of somebody else", () => {
       const second = await take(place, MODEL);
       expect([
         second.exit,
-        inOne(second.out).includes("for this model already: profiles/of-mine.json"),
+        inOne(second.err).includes("for this model already: profiles/of-mine.json"),
       ]).toEqual([2, true]);
       expect(readdirSync(own(theirs, "profiles"))).toEqual(["of-mine.json"]);
 
@@ -376,9 +377,9 @@ describe("a setup of somebody else", () => {
         );
         return "y";
       });
-      expect([changed.exit, changed.out.includes("is not what you have read")]).toEqual([2, true]);
+      expect([changed.exit, changed.err.includes("is not what you have read")]).toEqual([2, true]);
       expect(existsSync(own(theirs, "profiles/my-qwen.json"))).toBe(false);
-      expect((await take(place, "skill.none")).out).toContain("ERR_NOT_LISTED");
+      expect((await take(place, "skill.none")).err).toContain("ERR_NOT_LISTED");
 
       // The name of a skill that comes with the harness, and the name of a part in the store: a copy would take the use of both away.
       const kept = join(newFolder(), "kept");

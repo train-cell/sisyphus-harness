@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import secrets
 import tempfile
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -71,6 +71,8 @@ class Lab:
     only: tuple[str, ...] = ()
     language: str = "en"
     is_only_told: bool = False
+    # Hears before each attempt how many of them have ended.
+    progress: Callable[[int], None] | None = None
 
     def search(self) -> Report:
         """After a stop the same call goes on where it was, and makes no run twice."""
@@ -155,6 +157,7 @@ class Lab:
             policy=load_policy(),
             seed=self.seed,
             stops=lambda: self._stops(asks, part),
+            progress=self.progress,
             prices=self.prices,
         )
         fixed = frozenset(flag for flag, is_on in standing.own.items() if is_on)

@@ -110,6 +110,8 @@ class Report:
             "used": None
             if spent is None
             else {
+                # All that began, also those of a set that has no room to end.
+                "attempts": spent.used.attempts,
                 "tokens": spent.used.tokens,
                 "cost_usd": spent.used.cost_usd,
                 "minutes": round(spent.minutes, 1),
@@ -164,8 +166,8 @@ class Report:
             tokens, minutes = f"{self.spent.used.tokens:,}", f"{self.spent.minutes:.0f}"
             lines.append(
                 told(
-                    f"{self.attempts} attempts, {tokens} tokens, {minutes} minutes.",
-                    f"{self.attempts} προσπάθειες, {tokens} tokens, {minutes} λεπτά.",
+                    f"{self.spent.used.attempts} attempts, {tokens} tokens, {minutes} minutes.",
+                    f"{self.spent.used.attempts} προσπάθειες, {tokens} tokens, {minutes} λεπτά.",
                 )
             )
         if self.candidate_id is not None:

@@ -1,5 +1,6 @@
 /** Where a run is worked on: at this terminal, or in the background. `run` and `resume` share it. */
 import { randomUUID } from "node:crypto";
+import { readOwn, readProject } from "@harness/importers";
 import { BRAND } from "@harness/protocol";
 import type { TaskContract } from "@harness/runtime";
 import { type Given, numberOf } from "../arguments.ts";
@@ -9,10 +10,12 @@ import { Interrupted, NotBegun, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { shortId } from "../runs.ts";
 import { planText } from "../show/plan.ts";
+import { digestsOf, readsAnew } from "./anew.ts";
 import type { Job } from "./begin.ts";
 import { giveAway } from "./detach.ts";
 import { LIMIT_WAIT_HELP, USUAL_WAIT_HOURS } from "./limit-wait.ts";
 import { attendHere } from "./not-begun.ts";
+import { rulesMustCount } from "./own-rules.ts";
 import { type PlanFacts, planFacts } from "./plan.ts";
 
 const MINUTE = 60_000;
@@ -73,6 +76,14 @@ export async function goOn(
   };
   let started: Awaited<ReturnType<typeof giveAway>> | null = null;
   try {
+    const { appHome } = kernel;
+    // In the background nobody would read it.
+    await rulesMustCount(await kernel.system(), { appHome, run_id, language: look.language });
+    // What the other program says of it goes into its log, and nobody reads that before it costs.
+    const project = await readProject(contract.project.root);
+    const rules = digestsOf(await readOwn(appHome), project);
+    for (const text of await readsAnew(await kernel.system(), job, rules, look.language))
+      output.note(look.quiet(`· ${text}`));
     if (!interrupted.aborted) started = await giveAway(job, kernel.appHome, { ...io.env });
   } catch (error) {
     // Nobody works on it, for example because the disk is full. Without this it would wait for ever.

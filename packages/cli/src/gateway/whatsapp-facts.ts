@@ -17,6 +17,7 @@ import {
   pairedSessionAt,
   pairingNextOf,
   pluginFolder,
+  storedId,
   WHATSAPP_FLAG,
 } from "@harness/gateways/whatsapp";
 import { BRAND, type KernelClient } from "@harness/protocol";
@@ -39,7 +40,7 @@ export function libraryPlaceOf(appHome: string): LibraryPlace {
   }
 }
 
-export interface WhatsAppFacts extends Omit<WhatsAppStatus, "pairing"> {
+export interface WhatsAppFacts extends Omit<WhatsAppStatus, "pairing" | "device_without_phone"> {
   readonly library_problem: string | null;
 }
 
@@ -93,6 +94,10 @@ function rulesOf(appHome: string) {
 
 const messageOf = (error: unknown, otherwise: string): string =>
   error instanceof Error ? error.message : otherwise;
+
+/** The device of this channel that is allowed while no phone is paired, so that nobody can answer there yet. Null: a phone is paired, or nothing is allowed. */
+export const deviceWithoutPhone = (appHome: string): string | null =>
+  pairedSessionAt(join(pluginFolder(appHome), "session")) ? null : storedId(appHome);
 
 /** Why the page cannot begin a pairing now, with the next step in both languages, or null: the same rules as at the terminal. */
 export async function mayPairOnPage(system: KernelClient, appHome: string): Promise<string | null> {

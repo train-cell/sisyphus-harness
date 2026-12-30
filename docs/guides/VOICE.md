@@ -27,7 +27,7 @@ page, and the button "Read it aloud" beside every answer in the Studio and on a 
 ```
 
 The first one that is there is used. When that is not the first one of the list, the message says so. `status` says what is missing, and starts
-nothing for that.
+nothing for that. When the file itself is not right, each answer of the program says so, and it is read again for the next one.
 
 - **The program** has to lie in `/usr/bin`, `/usr/local/bin` or `/opt/homebrew/bin`. A program that `pip`, `pipx` or `uv` has put into your home needs a link
   there, for example `ln -s ~/.local/bin/mlx_whisper /opt/homebrew/bin/`.
@@ -41,16 +41,17 @@ nothing for that.
 - **It does not leave this computer.** Every program runs behind a wall of the system without a network, not even to this computer itself. The one exception
   is the server that you name yourself: it is asked on `127.0.0.1` only, a redirect is not followed, and what it does with the sound is up to it.
 - **The sound is removed at once**, also after an error, a time-out, a full disk or a kill. It lies only in `$APP_HOME/plugins/voice/tmp`, in a folder for you alone, while
-  a program works on it. When the voice is killed, the guard of the program ends it and removes the sound. Only a kill in the moment between two programs
+  a program works on it. A voice note of WhatsApp lies in `$APP_HOME/gateways/whatsapp/tmp` too, until its words are there; after a kill the next start of the channel removes it. When the voice is killed, the guard of the program ends it and removes the sound. Only a kill in the moment between two programs
   leaves something, until the voice starts again. It is in no log, no cache, no backup and no ledger. If it cannot be removed, you are told where it is.
 - **A file is judged by its content** before a program sees it: WAV, Ogg with Opus, M4A or MP3, at most 60 seconds from a phone or a messenger, 10 minutes
   from this computer, 25 MiB ([source](../../packages/voice/src/voice.ts)). A film, a playlist or a damaged file is refused. The length is measured again in the sound itself, because a file can lie.
   WebM, and the M4A that a browser records piece by piece, are not read.
 - **Programs of others** start without a shell, with a clean environment and a deadline (5 minutes to understand, 1 minute for the rest). `ffmpeg` gets
   one reader, a few decoders and 512 MiB ([source](../../python/harness_voice/convert.py)). What they started ends with them, and all of it ends with the voice. A program that leaves its group on purpose is not followed.
-- **You see what was understood** (`Άκουσα: «…»`), word for word. Only marks for noise like `[MUSIC]` are left out. Until you say yes to these words with a key or a
-  button, a request that came as voice may only read and search, because a program can mishear "do not delete". A spoken yes does not count.
-  A heard text is never an approval and never a command like `approve`: only the kernel decides those, from what you have typed.
+- **You see what was understood** (`Άκουσα: «…»`), word for word. Only marks for noise like `[MUSIC]` are left out. A program can mishear "do not delete", so look
+  at these words. On a page and in the terminal they only stand in the field, and nothing begins until you send them. **On WhatsApp the task begins with them
+  at once**, right after it has shown them: it works in a copy of its own, so your project stays as it is until you take the work over, and a command that needs your yes still asks.
+  A heard text is never an approval and never a command like `approve`: only the kernel decides those, from what you have typed. A spoken yes does not count: while something waits for one, the answer says to type it.
 
 ## Answers
 
@@ -80,7 +81,7 @@ A failure has `code`, `detail` (for a log, without words or names of files), `te
 ## What is tested, and what you have to try
 
 The programs in the tests are stand-ins, also the one that records in the terminal, and the sounds are made and not recorded: no test opens a microphone. So the tests show that a sound goes the right way and is gone
-afterwards. No real model and no real voice was ever started. To check them:
+afterwards. No real speech model was ever started. The voice of macOS itself was tried once by hand, in both languages, and made a sound. To check them:
 
 1. Install one program and one model, and write them into `$APP_HOME/config/voice.json`. `echo '{"id":"1","op":"status"}' | .venv/bin/python -m harness_voice --app-home "$APP_HOME"`
    must say `"missing": ""` for it, and a name for `wall`.

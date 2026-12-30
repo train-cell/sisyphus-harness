@@ -62,5 +62,8 @@ function formatFor(language: Language): Format {
   };
 }
 
-const FORMATS: Readonly<Record<Language, Format>> = { en: formatFor("en"), el: formatFor("el") };
+const FORMATS: Readonly<Record<Language, Format>> = {
+  en: formatFor("en"),
+  el: formatFor("el"),
+};
 export const useFormat = (): Format => FORMATS[useLayout(({ language }) => language)];

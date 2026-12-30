@@ -105,6 +105,7 @@ export type { AnswerForm } from "./loop/answer-form.ts";
 export { Cancelled } from "./loop/control.ts";
 export { type Grace, withGrace } from "./loop/grace.ts";
 export type { Observer } from "./loop/journal.ts";
+export { withoutKeys } from "./loop/keyless.ts";
 export {
   type LastWords,
   type Lead,

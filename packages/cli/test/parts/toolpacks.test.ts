@@ -254,6 +254,12 @@ describe("a grown tool asks the real kernel", () => {
 });
 
 describe("which parts of the store are tool packs", () => {
+  it("takes a job on offer too, but only one that can be asked something", () => {
+    const manifest = ["organ.json", Buffer.from('{"kind":"automation"}')] as const;
+    expect(isToolPack(new Map([manifest, ["tools.json", Buffer.from("[]")]]))).toBe(true);
+    expect(isToolPack(new Map([manifest]))).toBe(false);
+  });
+
   it("takes a folder whose manifest says toolpack, and no other part", () => {
     const template = loadSource(TEMPLATE);
     // The store keeps the manifest with the files (the kernel refuses a part without it), so the test does too.

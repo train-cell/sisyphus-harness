@@ -1,8 +1,9 @@
 /** What a command has from the system around it. Tests give their own. */
 import { fstatSync } from "node:fs";
 import type { Readable, Writable } from "node:stream";
+import { wayToRead } from "@harness/tools/text";
 import type { Parent } from "./daemon/wake-message.ts";
-import { Interrupted } from "./errors.ts";
+import { Interrupted, UsageError } from "./errors.ts";
 
 export interface Io {
   readonly stdin: Readable & { readonly isTTY?: boolean };
@@ -34,6 +35,25 @@ export async function readAll(io: Io, limitBytes: number): Promise<Buffer | null
     return await wholeOf(io.stdin, limitBytes);
   } finally {
     io.interrupted.removeEventListener("abort", leave);
+  }
+}
+
+/** The marks with which a text of Windows can begin. They say in which form its letters are, and they are no letter of it. */
+const MARKS: Readonly<Record<string, string>> = { fffe: "utf-16le", feff: "utf-16be" };
+
+/**
+ * The words in a pipe or a file of the person. Signs of another alphabet table would all become question marks, and a task would begin with words
+ * that nobody has written. `what` names where they came from.
+ */
+export function lettersIn(bytes: Buffer, what: string): string {
+  const form = MARKS[bytes.subarray(0, 2).toString("hex")] ?? "utf-8";
+  try {
+    return new TextDecoder(form, { fatal: true }).decode(bytes);
+  } catch {
+    // intentionally ignored: letters that cannot be read are the finding itself
+    throw new UsageError(
+      `${what} has letters that are no UTF-8 and cannot be read, so nothing was begun. ${wayToRead(bytes)}`,
+    );
   }
 }
 

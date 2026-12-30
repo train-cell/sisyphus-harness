@@ -132,6 +132,12 @@ export type Question = Omit<Approval, "nonce" | "receipt_mac"> & {
   /** The files of the project that a yes would let it change (D240). Their lines come with `FilesCard`. */
   readonly files?: readonly string[];
   /**
+   * Its command lives from the network, which no command of a run has, also after a yes. `no_server`: a command of git, and nobody can read in it
+   * whether it means a folder of this computer. `code`: what it fetches could run at once, so nobody names another place for it. Without it there is
+   * nothing to say.
+   */
+  readonly network?: "none" | "no_server" | "code";
+  /**
    * Questions with one mark came with one answer of the model, and one yes says the same about them (D291). The run goes on when each has an answer.
    * Null for one that stands alone.
    */
@@ -305,7 +311,7 @@ export interface DiffView {
   readonly run_id: string;
   /** The commit that the files are compared with. */
   readonly base_revision: string | null;
-  /** `by_run`: the record of the run names this file. The others were changed by a command, or by somebody else. */
+  /** `by_run`: the record of the run names this file. The others were changed by a command, by somebody else, or before it began. */
   readonly files: readonly (FileChange & { readonly by_run: boolean })[];
   /** Another diff has another digest. */
   readonly revision: string;

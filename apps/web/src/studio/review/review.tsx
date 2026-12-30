@@ -20,7 +20,7 @@ import { Empty, type Found, Loaded, Partial } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
 import { Button, CommandLine, LinkButton, State, Wrong } from "../../ui/parts.tsx";
 import { exposed, exposedName, oneLine } from "../../ui/text.ts";
-import { useWords } from "../../words/index.ts";
+import { useWords, type Words } from "../../words/index.ts";
 import { useReviewWords } from "./words.ts";
 
 type Proposals = MethodResults["promotion.candidates"];
@@ -86,7 +86,7 @@ export default function Review() {
   const seen = new Set(changes.data?.items.map(({ candidate }) => candidate.candidate_id));
   const isNew = ({ change_id }: Question) => change_id === null || !seen.has(change_id);
   const waiting = inOrder([
-    ...(questions.data?.questions ?? []).filter(isNew).map(ofQuestion),
+    ...(questions.data?.questions ?? []).filter(isNew).map((one) => ofQuestion(one, usual)),
     ...(changes.data?.items ?? []).map(ofHarness),
     ...(notes.data ?? []).map(ofMemory),
   ]);
@@ -131,10 +131,10 @@ export default function Review() {
   );
 }
 
-const ofQuestion = (question: Question): Waiting => ({
+const ofQuestion = (question: Question, words: Words): Waiting => ({
   id: question.approval_id,
   kind: question.change_id === null ? question.kind : CHANGE,
-  what: exposed(question.summary),
+  what: exposed(words.askedAbout(question.summary)),
   about: exposedName(folderOf(question)),
   ends: question.expires_at_utc,
   to: questionPath(question) ?? "",

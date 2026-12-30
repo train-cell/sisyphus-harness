@@ -2,6 +2,7 @@
  * `/helpers`: who works for the task on the screen, and the lines of one of them while the task goes on. The kernel, the desk and the runs are
  * real. stands in: the replay server, for a real model, which would cost money and could not be held at one word.
  */
+import type { RunSummary } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   args,
@@ -12,6 +13,7 @@ import {
   text,
 } from "../../../runtime/test/support/replay.ts";
 import { shortId } from "../../src/runs.ts";
+import { chosen } from "../../src/tui/helpers.ts";
 import { partOf, runsIn, switchOff, switchOn } from "../support/team.ts";
 import { Workshop, writes } from "../support/workshop.ts";
 import { Opened, until } from "./support/desk.ts";
@@ -117,6 +119,16 @@ describe("/helpers", () => {
     expect(at.lines.at(-1)).toContain("no other agent has worked for this task");
     await at.desk.submit("/helpers off");
     expect(at.lines.at(-1)).toContain("you look at the task itself already");
+  });
+
+  it("takes no helper when the beginning of an ID fits two of them", () => {
+    const all = ["run-abcd00000001", "run-abcd00000002"].map(
+      (run_id) => ({ run_id }) as RunSummary,
+    );
+    expect(() => chosen(all, "abcd")).toThrow("is the beginning of 2 helpers");
+    expect(chosen(all, "abcd00000002")).toEqual({ name: "helper 2", run: all[1] });
+    expect(chosen(all, "2").run).toBe(all[1]);
+    expect(() => chosen(all, "ff")).toThrow('there is no helper "ff"');
   });
 
   it("lists whoever does a part of the task too", async () => {

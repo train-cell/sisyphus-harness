@@ -1,11 +1,21 @@
 /** What everybody needs who goes on with a run or a conversation that somebody has left: `resume`, and a task that several agents do. */
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { KernelClient } from "@harness/protocol";
-import { type History, type RunGrant, type SessionTree, SessionTrees } from "@harness/runtime";
+import { type ContextMessage, newTaskNote, readStateMessage, rulesIn } from "@harness/context";
+import { BRAND, type KernelClient } from "@harness/protocol";
+import {
+  type History,
+  type RunGrant,
+  type SessionTree,
+  SessionTrees,
+  type TaskContract,
+} from "@harness/runtime";
 import { codeOf } from "../cause.ts";
+import { Refused } from "../errors.ts";
+import { shortId } from "../runs.ts";
 import type { Job } from "./begin.ts";
-import type { Story } from "./story.ts";
+import { stateOfTask } from "./context.ts";
+import { type Story, setupOfRun } from "./story.ts";
 
 type System = Pick<KernelClient, "call">;
 
@@ -77,6 +87,24 @@ export async function takeAgain(
 }
 
 /**
+ * Why a run that somebody has gone on with could not end. `takeAgain` closes its old questions. One whose seal this kernel did not make can be
+ * neither closed nor answered, and no run succeeds while it waits. "Somebody must approve" would send the person to a question that nobody can show.
+ */
+export async function whyOpen(
+  system: System,
+  { run_id, session_id }: { readonly run_id: string; readonly session_id: string },
+  error: unknown,
+): Promise<unknown> {
+  if (codeOf(error) !== "ERR_APPROVAL_REQUIRED") return error;
+  const { tampered } = await system.call("trust.approval_list", {});
+  if (tampered.length === 0) return error;
+  return new Refused(
+    "ERR_APPROVAL_REQUIRED",
+    `the run has done its work, and what it did stays, but it cannot end as done: an old question waits, and this kernel cannot read it any more. That is so when the key of the harness has gone from the keychain, or when its folder comes from another computer. End the run: ${BRAND.command} cancel ${shortId({ run_id })}. Then go on in its conversation: ${BRAND.command} run --session ${session_id} "…"`,
+  );
+}
+
+/**
  * Where the next task goes on. The words of `takenBack` stand in the line of the person again, so the next task does not follow them, as long as
  * nothing has come after them. The record keeps them, as a branch.
  */
@@ -90,11 +118,49 @@ export function endOf(
   return after === null ? { after, isAnew: true } : { after };
 }
 
-/** The conversation up to an entry, for the model that goes on with it in this run. */
+/**
+ * The conversation as the run before this place had it, when a summary stands at its beginning and `context.kept_summary` is on. The next task goes
+ * on with that: nothing is summarized a second time, and what the provider has read stays read. Null: every message comes again. That is so for
+ * another model, which may read more at once, for a fork, and for a task that goes on from an earlier place.
+ */
+async function stillShort(
+  system: System,
+  tree: SessionTree,
+  { after, model, contract }: { after: string; model: string; contract: TaskContract },
+): Promise<History | null> {
+  // Without a handoff nobody has shortened it, and nothing more has to be read.
+  const run_id = tree.path(after).findLast((node) => node.run_id !== null)?.run_id ?? null;
+  const wish = { session_id: tree.sessionId };
+  if (run_id === null || (await system.call("ledger.get_latest_handoff", wish)) === null)
+    return null;
+  if ((await setupOfRun(system, run_id))?.model !== model) return null;
+  const sent = await new SessionTrees(system).asSent(tree, after);
+  const messages = sent?.messages.filter(({ role }) => role !== "system") ?? [];
+  const read = messages as unknown as readonly ContextMessage[];
+  if (sent === null || readStateMessage(read[0]) === null) return null;
+  const state = stateOfTask(contract);
+  // A rule that woke up holds for the whole session, and stands in the state as the limits of the task do.
+  const active_constraints = [
+    ...state.active_constraints,
+    ...rulesIn(read).map(({ line }) => line),
+  ];
+  const note = newTaskNote(read, { ...state, active_constraints }, Date.now());
+  return { ...sent, messages: [...messages, note as unknown as (typeof messages)[number]] };
+}
+
+/** The conversation up to an entry, for the model that goes on with it in this run. A shortened one stays short for the model `shortFor`. */
 export async function historyOf(
   system: System,
-  { run_id, session_id }: { readonly run_id: string; readonly session_id: string },
-  { after, isAnew = false }: Pick<Job, "after" | "isAnew">,
+  {
+    run_id,
+    session_id,
+    contract,
+  }: { readonly run_id: string; readonly session_id: string; readonly contract: TaskContract },
+  {
+    after,
+    isAnew = false,
+    shortFor: model,
+  }: Pick<Job, "after" | "isAnew"> & { readonly shortFor?: string },
 ): Promise<History | null> {
   if (after === null && !isAnew) return null;
   const trees = new SessionTrees(system);
@@ -102,7 +168,10 @@ export async function historyOf(
   const history: History =
     after === null
       ? { entry: null, turn: lastTurn(tree), messages: [] }
-      : await trees.goTo(tree, after);
+      : ((model === undefined
+          ? null
+          : await stillShort(system, tree, { after, model, contract })) ??
+        (await trees.goTo(tree, after)));
   // A request that was never answered has left no entry of its turn, but its context is kept under the number of it.
   const { last } = tree;
   if (last === null || last.run_id === run_id || last.entry.role === "assistant") return history;
