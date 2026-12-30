@@ -760,36 +760,54 @@ def test_six_python_files_always_run_at_once_and_more_only_while_the_computer_ha
     load = [1_000.0]
     monkeypatch.setattr(os, "getloadavg", lambda: (load[0], 0.0, 0.0))
     monkeypatch.setattr(steps.Room, "PAUSE_S", 0.3)
-    room, end, inside, most = steps.Room(), threading.Event(), [0], [0]
-    guard = threading.Lock()
+    guard, ends = threading.Lock(), threading.Semaphore(0)
+    begun: list[str] = []
+    inside, most = [0], [0]
 
-    def one_file(_number: int) -> None:
-        with room:
-            with guard:
-                inside[0] += 1
-                most[0] = max(most[0], inside[0])
-            end.wait(60)
-            with guard:
-                inside[0] -= 1
+    def run_one(name: str) -> steps.FileRun:
+        with guard:
+            begun.append(name)
+            inside[0] += 1
+            most[0] = max(most[0], inside[0])
+        ends.acquire(timeout=120)
+        with guard:
+            inside[0] -= 1
+        return steps.FileRun(name, {}, None)
 
     def reaches(number: int, within_s: float) -> bool:
         until = time.monotonic() + within_s
-        while time.monotonic() < until and inside[0] < number:
+        while time.monotonic() < until and inside[0] != number:
             time.sleep(0.02)
-        return inside[0] >= number
+        return inside[0] == number
 
-    with ThreadPoolExecutor(max_workers=steps.Room.MOST) as pool:
-        files = [pool.submit(one_file, number) for number in range(20)]
+    names = [f"file-{number}" for number in range(60)]
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        whole = pool.submit(steps.each_in_turn, names, run_one)
         try:
             assert reaches(steps.Room.ALWAYS, 30)
             assert not reaches(steps.Room.ALWAYS + 1, 2.5)
-            load[0] = 0.0
-            begin = time.monotonic()
+            # Whoever comes to its end makes place for one that waits, and not for a later one.
+            ends.release(8)
+            assert not reaches(steps.Room.ALWAYS + 1, 2.5)
+            assert set(begun) == set(names[: steps.Room.ALWAYS + 8])
+            load[0], begin = 0.0, time.monotonic()
             assert reaches(steps.Room.MOST, 60)
             # One after the other, so that the load can tell of the one before.
             assert time.monotonic() - begin >= 5 * 0.3
+            # Those that end are followed at once, also while there are more than six.
+            ends.release(6)
+            assert reaches(steps.Room.MOST, 10)
+            time.sleep(0.5)
+            assert len(begun) == steps.Room.MOST + 14
+            # When others need the computer again, the places go one after the other, until six.
+            load[0] = 1_000.0
+            ends.release(1)
+            time.sleep(12)
+            ends.release(5)
+            assert reaches(steps.Room.ALWAYS, 30)
+            assert not reaches(steps.Room.ALWAYS + 1, 2.5)
         finally:
-            end.set()
-        for file in files:
-            file.result()
+            ends.release(1_000)
+        runs = whole.result(120)
+    assert sorted(begun) == sorted(run.name for run in runs) == sorted(names)
     assert (inside, most) == ([0], [steps.Room.MOST])
