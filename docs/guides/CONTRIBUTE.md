@@ -56,8 +56,8 @@ node_modules/.bin/vitest run packages/cli/test/gateway-whatsapp.test.ts
 cargo test --locked -p harness-ledger --test brake
 ```
 
-Give pytest one file, and never all of them at once: some files in different folders have the same name, and then it ends with errors and runs nothing.
-`scripts/check.sh` starts it once for each file.
+Give pytest one file or a few. Without a name it takes every test of `python/`, `scripts/` and `docs/guides/check` in one program, which lasts for hours
+and which nobody has seen to its end. `scripts/check.sh` starts it once for each file, and for those in `packaging/` too.
 
 The check of the documentation is a program of its own. It reads every Markdown file of the repository, follows each link inside it, and looks at
 each code block. It takes some minutes, and it needs no network:
