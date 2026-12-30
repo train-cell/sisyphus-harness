@@ -106,9 +106,26 @@ class Stage {
     await this.#page.waitForTimeout(time);
   }
 
+  /**
+   * What the page answers. Something else can take its place at that moment, as after a form that nobody holds. On a busy computer this comes later
+   * than the rest after a press, and the browser then has no answer: the page that was asked is gone. So the one that has taken its place is asked.
+   */
+  async #asked<T>(frame: Frame, ask: () => Promise<T>): Promise<T> {
+    for (let left = 20; ; left -= 1) {
+      try {
+        return await ask();
+      } catch (error) {
+        const isGone = /the page is navigating|because of a navigation/.test(String(error));
+        if (left === 0 || !isGone) throw error;
+        await frame.waitForLoadState();
+        await this.#rests();
+      }
+    }
+  }
+
   /** The controls that a person can reach, by their place among all elements. What stands in an open box comes first. */
   async #controls(frame: Frame): Promise<number[]> {
-    return frame.evaluate((wanted) => {
+    const reachable = (wanted: string) => {
       const all = [...document.querySelectorAll("*")];
       const isReachable = (one: Element) => one.checkVisibility() && !one.matches(":disabled");
       const found = [...document.querySelectorAll(wanted)].filter(isReachable);
@@ -116,22 +133,25 @@ class Stage {
       return [...found.filter(isInBox), ...found.filter((one) => !isInBox(one))].map((one) =>
         all.indexOf(one),
       );
-    }, CONTROLS);
+    };
+    return this.#asked(frame, () => frame.evaluate(reachable, CONTROLS));
   }
 
   async #use(frame: Frame, place: number): Promise<void> {
     const one = frame.locator("*").nth(place);
     // Whoever wants something behind an open box closes the box first.
-    await one.evaluate((node) => {
+    const close = (node: Element) => {
       const box = [...document.querySelectorAll<HTMLDialogElement>("dialog:modal")].at(-1);
       if (box !== undefined && !box.contains(node)) box.close();
-    });
-    const kind = await one.evaluate((node) => {
+    };
+    await this.#asked(frame, () => one.evaluate(close));
+    const kindOf = (node: Element) => {
       const { type } = node as HTMLInputElement;
       if (node.matches("button, summary")) return "press";
       if (node.matches("a")) return "press";
       return node.matches("[role=button]") ? "drawn" : (type ?? "press");
-    });
+    };
+    const kind = await this.#asked(frame, () => one.evaluate(kindOf));
     if (/^(?:press|drawn|checkbox|radio|submit|button|reset)$/.test(kind)) {
       await one.click();
       // Whoever is no real button has to listen to the keyboard as well.
@@ -169,11 +189,11 @@ class Stage {
       const waiting = (await this.#controls(frame)).filter((place) => known.get(place) !== true);
       for (const place of waiting) {
         if (round > 0) await this.#fill(frame, round > 1);
-        const before = await frame.content();
+        const before = await this.#asked(frame, () => frame.content());
         // Another control may have hidden it or switched it off meanwhile.
         if (!(await this.#controls(frame)).includes(place)) continue;
         await this.#use(frame, place);
-        const after = await frame.content();
+        const after = await this.#asked(frame, () => frame.content());
         steps.push({ place, round, after });
         known.set(place, after !== before);
       }
@@ -188,7 +208,7 @@ class Stage {
 
   /** Writes something into each empty field, or something else into each field, as a person does before a button is pressed again. */
   async #fill(frame: Frame, isEach: boolean): Promise<void> {
-    await frame.evaluate((each) => {
+    const write = (each: boolean) => {
       const all = document.querySelectorAll<HTMLInputElement>("input, textarea");
       const chosen = new Set<string>();
       for (const one of all) {
@@ -203,7 +223,8 @@ class Stage {
         for (const type of ["input", "change"])
           one.dispatchEvent(new Event(type, { bubbles: true }));
       }
-    }, isEach);
+    };
+    await this.#asked(frame, () => frame.evaluate(write, isEach));
   }
 
   /** Everything once more and more often, and a mouse that moves over the page. Here only what it asks for outside counts. */
@@ -212,10 +233,11 @@ class Stage {
     const before = errors.length;
     const frame = await this.show(html);
     for (let use = 0; use <= ROUNDS && this.seen.outside.length === 0; use += 1) {
-      await frame.evaluate((wanted) => {
+      const press = (wanted: string) => {
         for (const one of document.querySelectorAll<HTMLElement>(wanted)) one.click();
         document.body.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
-      }, CONTROLS);
+      };
+      await this.#asked(frame, () => frame.evaluate(press, CONTROLS));
       await this.#rests();
     }
     errors.length = before;
@@ -226,7 +248,7 @@ class Stage {
     for (const { place, round, after } of steps) {
       if (round > 0) await this.#fill(frame, round > 1);
       if (place !== left) await this.#use(frame, place);
-      if ((await frame.content()) !== after) return true;
+      if ((await this.#asked(frame, () => frame.content())) !== after) return true;
     }
     return false;
   }
