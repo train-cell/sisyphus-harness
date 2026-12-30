@@ -1,8 +1,8 @@
 # From a good run to a skill for a cheaper model
 
 A strong model has solved a task. The distillation writes down how, and tries whether a cheaper model can do the same with
-that text. Only then there is a proposal for a skill. **No command takes this proposal further yet:** the result is a folder with the skill and its proof
-(`proposal.json`), and nothing is installed. What you can do with it stands below, under "The result".
+that text. Only then there is a proposal for a skill, with its proof (`proposal.json`). **It waits for your yes:** `sisyphus learn` shows it, and nothing is used before that.
+How you say yes and how you take it back stands below, under "The result".
 
 <!-- check: reason each step needs a finished run, a model, and a person who reads the draft in between -->
 ```console
@@ -10,7 +10,9 @@ that text. Only then there is a proposal for a skill. **No command takes this pr
 # Read draft.json, shorten it, and say yes to exactly this text with the digest that `draft` has printed.
 .venv/bin/python -m harness_memory.distill approve --draft draft.json --sha256 <digest> --out lesson.json
 .venv/bin/python -m harness_memory.distill run --lesson lesson.json --suite examples/ --student student.json \
-  --author "my-author --model big" --tokens 400000 --tokens-per-attempt 15000 --tokens-per-text 20000 --out work/
+  --author "my-author --model big" --tokens 400000 --tokens-per-attempt 15000 --tokens-per-text 20000 --out work/ \
+  --app-home "$APP_HOME"
+sisyphus learn                            # the skill that was found, and the line for your yes
 ```
 
 `draft` reads the run from the kernel and does not start one, so the kernel of this home has to be at work (else `ERR_KERNEL_NOT_RUNNING`): it is while the lasting
@@ -18,7 +20,7 @@ program runs (`sisyphus daemon start`). `--run` is the whole ID of the run, as `
 the run has written down. `--model NAME` is for a run of an older program that names none, and another name than the one in the record is refused.
 
 When you change the draft, its digest changes too. `approve` prints nothing and refuses a digest that does not fit.
-The yes is as strong as your account: a program that runs commands as you could give it too. So the result is only a proposal.
+The yes is as strong as your account: a program that runs commands as you could give it too. So the result is only a proposal, and `learn yes` asks you at a terminal.
 
 ## What has to be true
 
@@ -51,8 +53,25 @@ A round that ended well removes the folder of its students. One that you give up
 `{"reached": true, …}` with the skill, the tallies with and without it, all attempts, tokens and cost, the `origin`, and `like`: skills that say nearly
 the same. One of those should be changed in place of a new one. `like` is `null` when nobody looked: give `--app-home` for that.
 `proposal.json` has the same with the digests of the lesson, of the examples and of the journal of the runs, and with the version and the model of the student.
-Nothing is installed, and no program reads `proposal.json` yet. To use the skill, read its `SKILL.md` and lay its folder
-into `.agents/skills/` of a project that you trust ([SKILLS.md](SKILLS.md)). No gate has judged it then: it counts because you have put it there. `{"reached": false, "reason": …}` says why not, also with the whole cost.
+`{"reached": false, "reason": …}` says why not, also with the whole cost.
+
+With `--app-home` the skill then waits in that home, with its proof, and `waits` has the two words for your yes. Without it `waits` is `null`, and so it is while
+new parts are switched off (`sisyphus learn on` lets them in). The same command hands the skill over later, and nobody is paid a second time.
+
+<!-- check: help it needs a skill that was found; the test packages/cli/test/learn-taught.test.ts goes the whole way -->
+```bash
+sisyphus learn                            # each one that is not in this project, with its line
+sisyphus learn yes skill.taught-… DIGEST  # shows how it was tried, where it is from and its whole text, and asks
+sisyphus skills archive NAME              # takes it out of this project again. It waits as before
+sisyphus skills archive taught-…          # you want to hear no more of it. `skills restore taught-…` brings it back
+```
+
+- **Your yes puts it into the project in which you are**, as `.agents/skills/NAME/`, with `proposal.json` beside it: whoever finds the skill there reads where it is
+  from. From the next task on it stands in the list of that project ([SKILLS.md](SKILLS.md)). In another project you say yes again.
+- **No gate has judged it.** The gate wants twelve examples of a weakness and some two thousand attempts ([PROMOTION.md](PROMOTION.md)), and three examples are enough here. It
+  counts because you have read it and said so, like a skill that you write yourself.
+- **Nothing of yours is written over.** When a skill with this name is there, `learn` names its place, and a yes is refused.
+- **What you change is yours.** `skills archive NAME` takes only a copy away that is still what you said yes to, letter by letter.
 
 `level` is `tested-isolated` as long as the student is a script. That shows that the loop decides right, and says nothing about any model.
 Only with `--allow-live` and a `permitted_route` in the arm (docs/guides/ARENA.md) it is `live`.

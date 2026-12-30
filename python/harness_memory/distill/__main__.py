@@ -2,7 +2,8 @@
 
 draft    writes the lesson of a run, for the person to read
 approve  puts the yes of the person to a lesson that they have read, named by its digest
-run      lets the author write and the students try, and prints what came of it as JSON
+run      lets the author write and the students try, and prints what came of it as JSON. With
+         `--app-home` a skill that was found waits there for the yes of the person (`learn`)
 
 After Ctrl-C, SIGTERM or SIGHUP the author and the students are ended too, the exit code is 130, and
 the same command goes on where it was.
@@ -26,6 +27,7 @@ from harness_memory.curator import Shelf, Words
 from harness_memory.curator.desk import DEFAULTS
 from harness_memory.curator.shelf import Sources
 from harness_memory.distill.author import CommandAuthor
+from harness_memory.distill.hand_over import hand_over
 from harness_memory.distill.lesson import approval_digest, draft_of_run, read_lesson
 from harness_memory.distill.loop import Distilled, Limits, distill
 from harness_memory.distill.purse import LimitPurse
@@ -56,7 +58,7 @@ def _options(arguments: list[str] | None) -> argparse.Namespace:
     run.add_argument("--tokens-per-attempt", type=int, required=True)
     run.add_argument("--tokens-per-text", type=int, required=True)
     run.add_argument("--allow-live", action="store_true", help="the student may be a real model")
-    run.add_argument("--app-home", type=Path, help="compare with the skills that are there")
+    run.add_argument("--app-home", type=Path, help="where the skill waits for your yes")
     for one in (draft, approve, run):
         one.add_argument("--out", type=Path, required=True)
     return options.parse_args(arguments)
@@ -92,7 +94,8 @@ def main(arguments: list[str] | None = None) -> int:
 def _run(given: argparse.Namespace) -> int:
     lesson = read_lesson(_read(given.lesson), given.private_word)
     student = Student(_read(given.student), allow_live=given.allow_live)
-    with _shelf(given.app_home) as (shelf, words):
+    waits: Json | None = None
+    with _home(given.app_home) as (system, shelf, words):
         done = distill(
             given.out,
             lesson,
@@ -105,18 +108,37 @@ def _run(given: argparse.Namespace) -> int:
             shelf=shelf,
             words=words,
         )
-    print(json.dumps({"reached": isinstance(done, Distilled)} | asdict(done), default=str))
+        if system is not None and isinstance(done, Distilled):
+            waits = _handed_over(system, given)
+    said = {"reached": isinstance(done, Distilled)} | asdict(done)
+    print(json.dumps(said | {"waits": waits}, default=str))
     return 0
 
 
+def _handed_over(system: KernelClient, given: argparse.Namespace) -> Json | None:
+    """What was paid for is in the folder already, so a no of the kernel takes nothing away."""
+    try:
+        return hand_over(system, given.app_home, given.out)
+    except KernelError as refused:
+        print(
+            "distill: the skill is found and it does not wait for a yes:"
+            f" {refused.code}: {refused.message}. The same command hands it over later",
+            file=sys.stderr,
+        )
+        return None
+
+
 @contextmanager
-def _shelf(app_home: Path | None) -> Iterator[tuple[Shelf | None, Words | None]]:
-    """The skills that are there already. Without a home nobody looks, and the result says so."""
+def _home(
+    app_home: Path | None,
+) -> Iterator[tuple[KernelClient | None, Shelf | None, Words | None]]:
+    """With the skills that are there already. Without a home nobody looks, and the result says
+    so."""
     if app_home is None:
-        yield None, None
+        yield None, None, None
         return
     with KernelClient.connect(app_home, "system") as system:
-        yield Sources(app_home, DEFAULTS, system).read(), Words(system)
+        yield system, Sources(app_home, DEFAULTS, system).read(), Words(system)
 
 
 def _read(place: Path) -> Json:

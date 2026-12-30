@@ -247,7 +247,7 @@ These are reached through the command `sisyphus`. Many are off until you switch 
 
 **Speech in Greek and English** ([VOICE](docs/guides/VOICE.md)) is off until you switch it on. Then the terminal hears you with Ctrl-T and reads answers aloud with `/speak`, a task can read a sound file,
 and the WhatsApp channel, the phone page and the Studio use it too.
-**Built and tested, and not a part of the command `sisyphus`:** [the teaching of a small model by a strong one](docs/guides/DISTILLATION.md). Its guide shows how to start it.
+**Built and tested, and not a part of the command `sisyphus`:** [the teaching of a small model by a strong one](docs/guides/DISTILLATION.md). Its guide shows how to start it, and what it has found waits in `sisyphus learn` for your yes.
 [The desktop app](docs/guides/DESKTOP.md) for macOS puts the Studio in a window of its own. You build it yourself, it is not signed, and no person has
 looked at it on a screen yet.
 

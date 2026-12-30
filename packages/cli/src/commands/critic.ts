@@ -4,11 +4,13 @@
  * not from here.
  */
 import { randomUUID } from "node:crypto";
+import { BRAND } from "@harness/protocol";
 import type { Kind } from "../bench/model/attempt.ts";
 import type { Command, Invocation } from "../command.ts";
-import { UsageError } from "../errors.ts";
+import { Refused, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { ASKS, askAlone } from "../work/ask-alone.ts";
+import { mayRead } from "../work/kept-words.ts";
 
 /** It reads and answers. Everything that it has to know is in the question. */
 const CRITIC: Kind = {
@@ -48,7 +50,12 @@ async function critic(invocation: Invocation): Promise<ExitCode> {
     throw new UsageError("say which candidate and which experiment");
   const { model, done } = await askAlone(invocation, {
     ...{ work: "critic", kind: CRITIC, limits: LIMITS },
-    prompt: async (system) => {
+    prompt: async (system, model) => {
+      if (!(await mayRead(system, invocation.kernel.appHome, candidate_id, model)))
+        throw new Refused(
+          "ERR_WORDS_STAY",
+          `nothing was sent to ${model.name}: it does not work on this computer, and this change has words of yours that may not go there. Let a model here be measured, and it judges: ${BRAND.command} bench model PROVIDER/MODEL`,
+        );
       const asked = { candidate_id, experiment_id, command_id: randomUUID() };
       return (await system.call("promotion.ask_critic", asked)).goal;
     },

@@ -59,17 +59,24 @@ type Why =
   | "no_arm"
   | "no_critic";
 
+/** A measured model that may be asked about a change. */
+interface Judge {
+  readonly command: readonly string[];
+  readonly model: string;
+  /** The most that one question to it may cost, or null when nobody is paid for it. */
+  readonly most_usd: number | null;
+  /** It works on this computer, so what a person had to keep here may go to it. */
+  readonly is_here: boolean;
+}
+
 interface Hand {
   readonly model: string;
   /** An arm of the Arena, with `{part}` in its command. */
   readonly arm: Readonly<Record<string, unknown>>;
   readonly server: { readonly host: string; readonly port: number } | null;
-  /** `most_usd`: the most that one question to it may cost, or null when nobody is paid for it. */
-  readonly critic: {
-    readonly command: readonly string[];
-    readonly model: string;
-    readonly most_usd: number | null;
-  };
+  readonly critic: Judge;
+  /** The other ones in their order. The engine asks the first who may read the change (`python/harness_evolve/grow/kept.py`). */
+  readonly judges: readonly Judge[];
   /** A table of prices, for a model that costs money. */
   readonly prices: string | null;
 }
@@ -141,13 +148,17 @@ export async function handsOf({ appHome, system, signal }: HandsAsked): Promise<
     return { hands: [], without: [{ code: "no_critic", model: first.name }] };
   const hands: Hand[] = [];
   for (const one of usable) {
-    const judge = judges.find(({ name }) => name !== one.name) ?? (judges[0] as Usable);
+    // Nobody judges what they have done themselves, as long as there is somebody else.
+    const isOther = ({ name }: Usable) => name !== one.name;
+    const [critic, ...others] = judges
+      .toSorted((a, b) => Number(isOther(b)) - Number(isOther(a)))
+      .map((judge) => criticOf(judge, dollars)) as [Judge, ...Judge[]];
     const made = await armed(appHome, one, { rows, dollars, name: one.name, signal });
     if ("code" in made) without.push(made);
     else
       hands.push({
         ...{ model: one.name, arm: made.arm, prices: made.prices },
-        ...{ server: serverOf(one), critic: criticOf(judge, dollars) },
+        ...{ server: serverOf(one), critic, judges: others },
       });
   }
   return { hands, without };
@@ -320,13 +331,13 @@ function serverOf({ provider }: Usable): Hand["server"] {
   return { host: hostname.replace(/^\[|\]$/g, ""), port: port === "" ? usual : Number(port) };
 }
 
-function criticOf({ name, isFree }: Usable, dollars: number): Hand["critic"] {
+function criticOf({ name, isFree, isLocal: is_here }: Usable, dollars: number): Judge {
   const command = [process.execPath, PROGRAM, "evolve", "critic", "--model", name, "--json"];
-  if (isFree) return { command, model: name, most_usd: null };
+  if (isFree) return { command, model: name, most_usd: null, is_here };
   // The command line takes four digits after the point, and 5 % of 3 dollars are 0.15000000000000002 here.
   const most_usd = Math.floor(dollars * CRITIC_PART * 10_000) / 10_000;
   const allowed = ["--yes", "--max-cost", most_usd.toFixed(4)];
-  return { command: [...command, ...allowed], model: name, most_usd };
+  return { command: [...command, ...allowed], model: name, most_usd, is_here };
 }
 
 function pricesOf(appHome: string, { settings: { price } }: Usable, name: string): string {

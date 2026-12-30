@@ -113,11 +113,11 @@ Documents, Downloads, Library, Applications, Movies, Music, Pictures, Public and
 | `mcp signin NAME` | signs you in at an MCP server that wants that, on a page of your browser. Without NAME: where you have signed in ([MCP.md](MCP.md#sign-in-at-a-server)) |
 | `mcp signout NAME` | forgets that sign-in |
 | `servers` | the MCP servers that a run of this project would start, where each one is set up, and why one of a file does not start ([MCP.md](MCP.md)). It starts nothing, shows an address by its origin only, and says of one with `npx` when files of the project decide which program it is. `mcp list` is the same |
-| `learn` | says whether learning from your words is on, and what it may write. Below that stand the lessons that wait for your yes, each with its command, and those that are not proposed yet, each with the reason |
+| `learn` | says whether learning from your words is on, and what it may write. Below that stand the lessons that wait for your yes, each with its command, and those that are not proposed yet, each with the reason. At last come the skills that a strong model has [taught](DISTILLATION.md#the-result) and that are not in this project |
 | `learn on` | turns learning on: the two learning flags, and the two switches of the kernel, which count for `evolve` too. A lesson may then change a rule or a skill that is in use, and make a new one. Everything is off at the beginning |
 | `learn off` | switches the two learning flags off and nothing else. What you have said yes to stays, and undo takes it back |
 | `learn FOCUS...` | keeps a lesson from the last correction of the conversation, or from the words of FOCUS. It is only proposed. A rule that nothing in the conversation went against cannot be tried: the answer says so, with exit code 1, and what you can do instead |
-| `learn yes ARTIFACT DIGEST` | says yes to a proposed lesson, so that it counts from the next run on |
+| `learn yes ARTIFACT DIGEST` | says yes to a proposed lesson, so that it counts from the next run on. A skill that a strong model has taught goes into `.agents/skills/` of this project |
 | `learn show TITLE...` | you show a workflow once, change the list of its steps, and say yes to the text that is kept as a skill (below) |
 | `away` | whether this computer is kept awake while you are not here, until when, and what the battery says ([AWAY.md](AWAY.md)) |
 | `away on` | keeps it awake: `--until 18:30` or `--until 3h`, `--reason TEXT`. It ends by itself, also below 20 % of battery, and gives no right to anything |
@@ -211,7 +211,7 @@ Documents, Downloads, Library, Applications, Movies, Music, Pictures, Public and
 | `agents` | the helpers that you or the project have described in files, and what is wrong with one ([below](#a-helper-of-your-own)) |
 | `agents approve NAME` | shows the whole text of a helper of the project, and lets it work after your yes |
 | `agents withdraw NAME` | lets it work no more |
-| `skills archive NAME` | puts a skill away, with every byte of it. No task gets it until you bring it back |
+| `skills archive NAME` | puts a skill away, with every byte of it. No task gets it until you bring it back. One that `learn yes` has put into this project goes out of it |
 | `skills restore NAME` | brings back a skill that you or the harness has put away, as it was |
 | `rules` | your own permission rules in `config/rules.toml`, and whether the kernel takes the file |
 | `rules allow COMMAND` | allows commands like this one from now on, after you have seen the rule. Only at a terminal |

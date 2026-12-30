@@ -35,6 +35,7 @@ import { type LearnPlace, runsOf, withLearner } from "../work/learn.ts";
 import { learnedLines, NOT_TRIED, quietly } from "../work/learn-lines.ts";
 import type { Trial } from "../work/room.ts";
 import { modelOfRun } from "../work/route.ts";
+import { isTaught, taughtLines, taughtYes, waitingTaught } from "./learn-taught.ts";
 
 export const learn: Command = {
   name: "learn",
@@ -45,7 +46,8 @@ export const learn: Command = {
 With FOCUS, the lesson is taken from the last correction of the conversation. FOCUS is the lesson itself
 ("use pnpm, not npm"), or the words that say what the lesson is about ("installs"). Each lesson is tried on what went wrong, so a rule
 that nothing in the conversation went against is not taken. Write that one into AGENTS.md yourself.
-A lesson is only proposed. It counts from the next run on once you say yes: ${BRAND.command} learn yes ARTIFACT DIGEST`,
+A lesson is only proposed. It counts from the next run on once you say yes: ${BRAND.command} learn yes ARTIFACT DIGEST
+A skill that a strong model has taught (docs/guides/DISTILLATION.md) waits here too, until it is in this project or you put it away.`,
   async run(invocation) {
     if (invocation.given.places.length === 0) {
       const system = await invocation.kernel.system();
@@ -100,7 +102,9 @@ export const learnYes: Command = {
   options: {},
   summary: "say yes to a lesson that waits, so that it counts from the next run on",
   help: `ARTIFACT and DIGEST are the two words that the proposal of the lesson prints. You see exactly what changes before you say yes, and
-nothing counts before that. A skill has to be compared on other tasks first (docs/guides/PROMOTION.md), and this command hands it over.`,
+nothing counts before that. A skill has to be compared on other tasks first (docs/guides/PROMOTION.md), and this command hands it over.
+One that a strong model has taught was tried already (docs/guides/DISTILLATION.md): with your yes it goes into .agents/skills of this
+project, and ${BRAND.command} skills archive NAME takes it out again.`,
   run: yesCommand,
 };
 
@@ -125,12 +129,14 @@ async function statusOf(system: KernelClient) {
 type Status = Awaited<ReturnType<typeof statusOf>>;
 
 async function tellStatus(
-  { io, output, look }: Invocation,
+  invocation: Invocation,
   system: KernelClient,
   more: (words: LearnWords, status: Status) => readonly string[] = () => [],
   asked: readonly HandedOver[] = [],
 ): Promise<ExitCode> {
+  const { io, output, look } = invocation;
   const status = await statusOf(system);
+  const taught = await waitingTaught(invocation);
   const all = wordsIn(languageOf(io.env));
   const { learn: words, on, off } = all;
   const waiting = await waitingLessons(system);
@@ -147,6 +153,9 @@ async function tellStatus(
       change: contract.change,
     })),
     not_proposed: held,
+    taught: taught.map(({ taught: { artifact_id, sha256, name }, taken }) => ({
+      ...{ artifact_id, digest: sha256, name, taken },
+    })),
   };
   const width = Math.max(on.length, off.length) + 2;
   const line = (isOn: boolean, what: string) => `  ${(isOn ? on : off).padEnd(width)}${what}`;
@@ -165,6 +174,7 @@ async function tellStatus(
         ? [words.forSkills, `  ${BRAND.command} flags set ${SKILLS_FLAG.flag_id} on`]
         : []),
       ...waitingLines(waiting, held, all, look),
+      ...taughtLines(taught, invocation),
     ].join("\n"),
   );
   return EXIT.success;
@@ -223,6 +233,7 @@ async function learnCommand({ given, output, kernel, io, look }: Invocation): Pr
 async function yesCommand(invocation: Invocation): Promise<ExitCode> {
   const { given, io, output, kernel, look } = invocation;
   const [artifact_id = "", digest = ""] = given.places;
+  if (isTaught(artifact_id)) return taughtYes(invocation);
   const language = languageOf(io.env);
   const words = wordsIn(language);
   const owner = await kernel.owner();

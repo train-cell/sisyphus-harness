@@ -21,7 +21,7 @@ import time
 from collections import defaultdict
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Final
 
@@ -36,6 +36,7 @@ from harness_protocol.client import KernelClient, KernelError
 from harness_evolve.clock import Clock, utc_text
 from harness_evolve.economics.used import OPEN, Used, folder_for, used_by, used_in
 from harness_evolve.errors import EvolveFailure
+from harness_evolve.grow.kept import reader_of
 from harness_evolve.night import words
 from harness_evolve.night.book import FAILED, FOLDER, PROVE, SHOW, Book, last_nights
 from harness_evolve.night.book import PROPOSE as PROPOSED
@@ -236,6 +237,12 @@ class Night:
             if hand is None:
                 left.append(self._without(task))
                 continue
+            if task.candidate is not None:
+                part, judge = task.candidate["artifact_id"], hand.judge.model
+                hand = self._judged(hand, task.candidate)
+                if hand is None:
+                    left.append(said(words.WORDS_STAY, part=part, model=judge))
+                    continue
             if (why := self._too_dear(task, hand) or self._lacks_tools(task, hand)) is not None:
                 left.append(why)
                 continue
@@ -341,7 +348,7 @@ class Night:
             if (why := self._cannot_begin(candidate)) is not None:
                 left.append(why)
                 continue
-            if self._waits_for_somebody(name, decision):
+            if self._waits_for_somebody(candidate, decision):
                 left.append(said(words.WAITS, part=candidate["artifact_id"]))
                 continue
             (begun if used_by(self._home, name).attempts else fresh).append(candidate)
@@ -363,16 +370,17 @@ class Night:
                     return said(words.TOOLS_OFF, part=part, flag=flag)
         return None
 
-    def _waits_for_somebody(self, candidate_id: str, decision: Json | None) -> bool:
+    def _waits_for_somebody(self, candidate: Json, decision: Json | None) -> bool:
         """The same critic was asked already, and its yes was not enough."""
         if decision is None:
             return False
         still = {one["check"]: one["code"] for one in decision["checks"] if one["state"] == "open"}
         if still.get("critic") not in (NO_CRITIC, OWNER_REVIEW):
             return False
-        folder = folder_for(self._home, candidate_id)
+        folder = folder_for(self._home, candidate["candidate_id"])
         asked = _read(folder / ASKED) if folder is not None else None
-        return asked is not None and asked in {one.critic_model for one in self._hands.all}
+        judged = (self._judged(one, candidate) for one in self._hands.all)
+        return asked is not None and asked in {one.judge.model for one in judged if one}
 
     # ---------- what has to be there ----------
 
@@ -455,6 +463,15 @@ class Night:
             return next((one for one in self._hands.all if one.model == arms[0]["model_id"]), None)
         return self._hands.of_part(task.candidate["artifact_id"])
 
+    def _judged(self, hand: Hand, candidate: Json) -> Hand | None:
+        """With the first critic who may read this change. The command of the critic looks once more
+        before it sends anything, and that would be after all the attempts."""
+        may = reader_of(self._system, self._home, candidate)
+        for judge in (hand.judge, *hand.others):
+            if judge.is_here or may(judge.model.partition("/")[0]):
+                return replace(hand, judge=judge)
+        return None
+
     def _without(self, task: Task) -> Said:
         """Why the model of this task is not among those of the night."""
         if task.case is not None:
@@ -497,7 +514,7 @@ class Night:
             return None
         allowed = number_of(self._system, DOLLARS)
         if not allowed > 0:
-            model = hand.critic_model if hand.is_local else hand.model
+            model = hand.judge.model if hand.is_local else hand.model
             return said(words.NOT_LOCAL, model=model)
         cost: float | None
         if task.case is not None:
@@ -519,7 +536,7 @@ class Night:
         elif hand.prices is None or not cost:
             cost = None
         if cost is not None:
-            cost += CRITIC_STARTS * (hand.critic_most or 0.0)
+            cost += CRITIC_STARTS * (hand.judge.most or 0.0)
         if cost is not None and cost <= left:
             self._allowed = allowed
             return None
@@ -623,9 +640,9 @@ class Night:
         name, part = candidate["candidate_id"], candidate["artifact_id"]
         before = used_by(self._home, name)
         more = {
-            **{"artifact_id": part, "model": hand.model, "critic": hand.critic_model},
+            **{"artifact_id": part, "model": hand.model, "critic": hand.judge.model},
             # Then nobody else reads the change, and the person should know it.
-            **{"critic_is_another": hand.critic_model != hand.model, "attempts": None},
+            **{"critic_is_another": hand.judge.model != hand.model, "attempts": None},
             "is_paid": not hand.is_local,
             "most_usd": None if hand.is_local else self._most_of(name),
         }
@@ -782,12 +799,12 @@ class _Asked:
         self._book = book
 
     def look(self, candidate_id: str, experiment_id: str) -> str:
-        if self._hand.critic_most is not None:
-            self._book.counts_critic(self._hand.critic_most)
-        why = CommandCritic([*self._hand.critic]).look(candidate_id, experiment_id)
+        if self._hand.judge.most is not None:
+            self._book.counts_critic(self._hand.judge.most)
+        why = CommandCritic([*self._hand.judge.command]).look(candidate_id, experiment_id)
         folder = folder_for(self._home, candidate_id)
         if not why and folder is not None:
-            keep(folder / ASKED, self._hand.critic_model)
+            keep(folder / ASKED, self._hand.judge.model)
         return why
 
 
