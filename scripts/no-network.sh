@@ -41,7 +41,7 @@ profile='(version 1)
 # network then, and `sshd` and every command that it starts stay behind this wall. The Chromium of the
 # tests shuts in each page, and its one way is the door of the program that starts it
 # (`packages/browser/src/run.ts`). The door is behind this wall, and `wall.test.ts` looks for another way.
-# The tests in `apps/web/e2e` start the same Chromium without a door, so they may not join such a run.
+# The tests in `apps/web/e2e` start the same Chromium without a door, so `check.py` refuses them here.
 
 # Most callers have not read `env.sh`, which says where that Chromium lies.
 browsers="$(. "$here/env.sh" >/dev/null 2>&1 && cd "$PLAYWRIGHT_BROWSERS_PATH" 2>/dev/null && pwd -P)" || browsers=/var/empty

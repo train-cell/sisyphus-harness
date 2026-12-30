@@ -26,8 +26,8 @@ the kernel belongs to the protected core. Their ends are in `docs/guides/check/e
 **What a block can do.** Anybody may propose a change of a guide, and the runner does what stands in it. So a block that runs gets the kernel for tests, which keeps
 keys in memory, and on a Mac a wall of the system (`docs/guides/check/doc_check/wall.py`): it writes into its own home alone, reads nothing in the home of the person but the
 checkout and the tools, and reaches no other computer and no keychain. What works on after a block is ended when it is surely ours, else named, and the block fails.
-The wall has two holes that the kernel needs: `ps` and `sandbox-exec` start outside of it, and it can write into the private folders of other
-kernels (`harness-box-…`). On Linux there is no wall. So a changed guide is read before it is run.
+The wall has two holes. `ps`, `top`, `sandbox-exec` and the helper with which `sshd` looks at a key start outside of it (D374), because they do not
+work inside. And it can write into the private folders of other kernels (`harness-box-…`), because the kernel needs it. On Linux there is no wall. So a changed guide is read before it is run.
 
 **Consequences.** A guide that shows the output of a command shows what the program prints today, and a change of the output
 breaks the check. A command that needs a model or a network cannot be run in a check; it has a reason, and the runner counts

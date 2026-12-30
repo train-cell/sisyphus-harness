@@ -210,13 +210,20 @@ def main(argv: list[str] | None = None) -> int:
     except CheckError as error:
         print(f"check: {error}", file=sys.stderr)
         return 2
+    closed = os.environ.get("HARNESS_NO_NETWORK") == "1"
+    if closed and any(step.name == "test-browser" for step in steps):
+        # They start the Chromium by themselves, without the door that keeps it from the network.
+        print(
+            "check: test-browser cannot run without a network, its Chromium is outside of the wall"
+        )
+        return 2
     root = options.root.resolve()
     mode = "full" if options.full else "changed" if options.changed else "default"
     changed = changed_files(root) if options.changed else []
     languages = languages_of(changed) if options.changed else set(EVERY)
     # A run with chosen steps is never the proof of a whole run, whatever its mode.
     label = "partial" if options.only else mode
-    if options.only and os.environ.get("HARNESS_NO_NETWORK") == "1":
+    if options.only and closed:
         label = NO_NETWORK  # `scripts/no-network.sh` says so, and the gates ask for this run.
     log_dir = report_path(root, label).parent
     # The landing of a gate runs both. The logs of the full check must still be there afterwards.
