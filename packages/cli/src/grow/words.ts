@@ -14,6 +14,8 @@ export interface Kit {
 const EN = {
   twoWriters:
     "--writer FILE names a program of its own, so --model, --yes and --max-cost say nothing beside it",
+  jobAlone:
+    "--job goes alone: its words and its time are those of your own runs, and no model writes it. For a job in other words: cron task",
   stopped:
     "stopped. Nothing is in use, and nothing is lost: the same command goes on where it was. An answer that the model was still writing is asked for again, once",
   brokeOff: (why: string) => `the work broke off: ${why}`,
@@ -39,6 +41,8 @@ const EN = {
 const EL: typeof EN = {
   twoWriters:
     "το --writer FILE δίνει δικό του πρόγραμμα, οπότε τα --model, --yes και --max-cost δεν λένε τίποτα δίπλα του",
+  jobAlone:
+    "το --job πάει μόνο του: τα λόγια και η ώρα είναι από τις δικές σου δουλειές, και δεν τη γράφει κανένα μοντέλο. Για δουλειά με άλλα λόγια: cron task",
   stopped:
     "σταμάτησε. Τίποτα δεν μπήκε σε χρήση και τίποτα δεν χάθηκε: η ίδια εντολή συνεχίζει από εκεί που έμεινε. Αν το μοντέλο έγραφε ακόμη, ρωτιέται άλλη μία φορά",
   brokeOff: (why) => `η δουλειά διακόπηκε: ${why}`,

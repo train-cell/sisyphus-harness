@@ -46,10 +46,11 @@ describe("a plugin with the name of a part that the harness writes for itself", 
       });
       expect(added.exit, added.out + added.err).toBe(2);
       expect(added.screen).not.toContain(QUESTION);
-      expect(added.out).toContain(`${id} is a name for the rules`);
+      expect(added.err).toContain(`${id} is a name for the rules`);
+      expect(added.out).toBe("");
       const tried = await shop.cli(["plugin", "try", folder, "Δοκίμασε"]);
       expect(tried.exit, tried.out + tried.err).toBe(2);
-      expect(tried.out).toContain(`${id} is a name for the rules`);
+      expect(tried.err).toContain(`${id} is a name for the rules`);
       expect(await changesOf(shop, id)).toEqual([]);
       expect(await isInStore(shop, id)).toBe(false);
     }

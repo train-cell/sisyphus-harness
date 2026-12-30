@@ -4,7 +4,7 @@
 
 <p align="center">
   <img alt="Status: version 0, nothing is released" src="https://img.shields.io/badge/status-version_0,_not_released-e5a03b?style=flat-square&labelColor=14151b">
-  <img alt="52 of 61 parts are finished" src="https://img.shields.io/badge/parts-52_of_61-e5a03b?style=flat-square&labelColor=14151b">
+  <img alt="61 of 61 parts are finished" src="https://img.shields.io/badge/parts-61_of_61-e5a03b?style=flat-square&labelColor=14151b">
   <img alt="Rust, TypeScript and Python" src="https://img.shields.io/badge/written_in-Rust_·_TypeScript_·_Python-5c6170?style=flat-square&labelColor=14151b">
   <img alt="Tested on macOS with Apple silicon" src="https://img.shields.io/badge/tested_on-macOS_·_Apple_silicon-5c6170?style=flat-square&labelColor=14151b">
 </p>
@@ -30,7 +30,7 @@ The boulder rolls down in every version of the story. Here somebody writes down 
 
 > **Where it stands.** This is version 0. Nothing is released, and the name is a working name.
 >
-> - **Proven with tests:** the harness itself. 52 of the 61 parts of the [plan](docs/PLAN.md) are finished, each with [a page of its proofs](docs/trace).
+> - **Proven with tests:** the harness itself. 61 of the 61 parts of the [plan](docs/PLAN.md) are finished, each with [a page of its proofs](docs/trace).
 > - **Not proven yet:** that it is useful, which means more correct work for each hour and each euro. Only work with a real model can show that.
 >   Every model in the tests was a played one, with answers written in advance, and no provider on the internet was ever asked. One model on one
 >   computer has done a few small tasks by hand ([what it said](docs/guides/PROVIDERS.md#a-server-on-this-computer-that-wants-a-key)). That is no measurement.
@@ -55,7 +55,8 @@ The boulder rolls down in every version of the story. Here somebody writes down 
 - **You decide what leaves your computer.** Work goes only to models that you have set up, and to another computer only when you choose a model
   there. The numbers of a run go to a collector of yours only after your yes to that run. Programs of others start only after your yes.
   Everything that learns, sends or listens is off in a fresh home.
-- **Greek is a first language here.** Tasks can be written in Greek, in English or in both mixed, and the tests cover all three.
+- **Greek is a first language here.** Tasks can be written in Greek, in English or in both mixed, and the tests cover all three. Most
+  messages of the program are still in English.
 
 ## See it work
 
@@ -175,16 +176,19 @@ In the mode `ask`, which you get when you name none, it asks before every change
 ## What leaves your computer
 
 **Nothing, until you allow it.** Work stays on this computer until you set up a model somewhere else and choose it. Then what that model reads goes to its
-provider, and a run says so before it begins. The commands of a run have no network on this computer. Two things that you can switch on do go
-out, and each asks you: [a browser](docs/guides/BROWSER.md), about every host, and [commands on another computer](docs/guides/BACKENDS.md), about every one.
+provider, and a run says so before it begins. The commands of a run have no network on this computer. Other things go out
+only when you have switched them on, and ask you as well: [a browser](docs/guides/BROWSER.md) and [web pages as text](docs/guides/WEB.md) about every host,
+[commands on another computer](docs/guides/BACKENDS.md) about every one, and [servers of tools](docs/guides/MCP.md) at an address before their first use. What you
+write in [WhatsApp](docs/guides/WHATSAPP.md) goes through WhatsApp, with a program that somebody else has made.
 
 - **There is no telemetry.** The program sends no numbers about its use and no report of a mistake, and it looks for no update.
   `sisyphus doctor --bundle FILE` writes a file for somebody who helps you. It shows first what is in it, and it sends the file nowhere.
 - **Off in a new home:** a model on the internet in place of one that does not answer here, messages from outside, work while you are away, changes that come into use without
   your yes, the local door for other programs, the look at public lists of releases, and everything that learns. Sending something to a public
   list of plugins does not exist.
-- **Your keys** go to the kernel, which keeps them in the keychain of the system and gives them back to nobody. A subscription is used only through the
-  program of its own provider, and only after you have switched it on with `sisyphus external on NAME`.
+- **Your keys** go to the kernel, which keeps them in the keychain of the system and gives them back to nobody. A subscription, such as one for ChatGPT or
+  Claude, is not used as a model here. It counts only through the program of its own provider: that one can be given a part of a task after `sisyphus external on NAME`, but today the
+  real one does not get far, because the sandbox gives it [no network and no sign-in](docs/guides/CLI.md#a-part-for-a-program-of-somebody-else).
 - **Your data** is in `~/.sisyphus` on your computer, and nothing of it is in this folder.
 
 Each connection that the program can make, what it sends and how to close it: [NETWORK](docs/NETWORK.md).
@@ -254,7 +258,7 @@ looked at it on a screen yet.
 
 | What | Result | Repeat it |
 | --- | --- | --- |
-| Tests in one full check | 19,225 passed | `scripts/check.sh --full` at `45de3905b20e`, [evidence ledger](docs/EVIDENCE-LEDGER.md), row M5.6 |
+| Tests in one full check | 27,624 passed | `scripts/check.sh --full` at `e7b6ce0643a9`, [evidence ledger](docs/EVIDENCE-LEDGER.md), row gate-M8 |
 | A permission check in the kernel | 0.3 ms in the middle, 0.7 ms at p95; 5 allowed | `scripts/bench_local.sh`, [speed](docs/SPEED.md) |
 | Terminal ready for input | 287 ms in the middle, 372 ms at p95; 500 allowed. Its first screen with all answers: 357 and 459 ms | `scripts/bench_local.sh --tui`, [speed](docs/SPEED.md) |
 | What the harness adds to a turn | 58 ms in the middle, 91 ms at p95; **50 allowed at p95: missed** | `scripts/bench_local.sh`, [speed](docs/SPEED.md) |
@@ -285,13 +289,13 @@ types of all three languages. [ARCHITECTURE.md](ARCHITECTURE.md) has the map and
 | M2 · Speed and cost | model profiles, router, teams, review, experiments | 8 of 8 | passed |
 | M3 · Memory and learning | notes, search, skills, lessons, distillation | 6 of 6 | passed |
 | M4 · Self-upgrade | watch, propose, judge, roll out, undo | 8 of 8 | passed |
-| M5 · Code that improves itself | plugins, new parts, its own code | 3 of 6 | open |
-| M6 · Always on | jobs, gateways, voice, WhatsApp | 4 of 5 | open |
-| M7 · Studio, phone, desktop | the whole work in the browser and beside you | 5 of 7 | open |
-| M8 · Release 1.0 | installers, guides, final report | 3 of 6 | open |
+| M5 · Code that improves itself | plugins, new parts, its own code | 6 of 6 | passed |
+| M6 · Always on | jobs, gateways, voice, WhatsApp | 5 of 5 | passed |
+| M7 · Studio, phone, desktop | the whole work in the browser and beside you | 7 of 7 | passed |
+| M8 · Release 1.0 | installers, guides, final report | 6 of 6 | passed |
 
-This is the state at the commit that stands beside the tests above. Several of the open parts are written, and wait for a review or for the last full
-check. [HANDOFF](docs/HANDOFF.md) says exactly which, and what comes next.
+This is the state at the commit that stands beside the tests above. All nine build gates have passed. What only a person can show, such as a
+real model, a real phone and a signature, is still open, and a few small points stand in [FINAL-AUDIT](docs/FINAL-AUDIT.md). [HANDOFF](docs/HANDOFF.md) has the list.
 
 Every finished part has a page in [docs/trace](docs/trace) that links each demand of the plan to its code, its test and its result, and
 `scripts/trace.py` checks these links. Most of the code was written and reviewed by language models (Claude) under the direction of one

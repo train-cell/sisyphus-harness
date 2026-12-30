@@ -89,6 +89,71 @@ describe("an offer of a command", () => {
   });
 });
 
+describe("an offer that the harness has made of a habit", () => {
+  const HABIT = {
+    ...{ format: "cron_offer/1", kind: "task", goal: "Πες μου τι άλλαξε χθες" },
+    ...{ project_id: "proj-alpha", mode: "plan", editable_scope: [], tool_classes: ["read"] },
+    privacy: { local_only: true, allowed_providers: ["local"] },
+    ...{ caps: { max_tokens: 9_000 }, deadline_minutes: 120 },
+    when: { expression: "0 9 * * 1-5", timezone: "Europe/Athens" },
+  };
+  const offering = async (name: string, does: object, own: readonly string[] | null = [name]) => {
+    const folder = join(lab.home, "offered-habits", name);
+    mkdirSync(join(folder, name), { recursive: true });
+    writeFileSync(join(folder, name, OFFER_FILE), JSON.stringify(does));
+    const owner = await lab.owner();
+    const call = owner.call.bind(owner);
+    const options = { call, clock: lab.clock, offersFolders: [folder] };
+    if (own === null) return new CronService(options);
+    return new CronService({ ...options, isOwnPart: async (id) => own.includes(id) });
+  };
+
+  it("is listed with its own time and the command that takes it, and still has no next moment", async () => {
+    const calendar = await offering("morning", HABIT);
+    const [line] = (await calendar.list()).filter(({ job_id }) => job_id === "offer:morning");
+    expect(line).toMatchObject({
+      ...{ job: null, next: null, problem: null },
+      schedule: "Δευτέρα έως Παρασκευή στις 09:00",
+      notes: [
+        "Κάνει: Πες μου τι άλλαξε χθες",
+        "Δικαιώματα: διαβάζει όλο το έργο",
+        expect.stringContaining("cron task --offer morning"),
+      ],
+    });
+    expect((await calendar.offeredTasks()).get("morning")).toEqual(HABIT);
+  });
+
+  it.each([
+    ["a folder of this computer", { project: { root: "/work/alpha" } }, "project"],
+    ["a model", { model_profile: "profile-small" }, "model_profile"],
+    ["a right to make other jobs", { tool_classes: ["read", "cron"] }, "/tool_classes"],
+    ["places in a job that only reads", { editable_scope: ["src"] }, "/editable_scope"],
+    ["a zone that is none", { when: { ...HABIT.when, timezone: "Mars/Base" } }, "Mars/Base"],
+    ["a time that is none", { when: { ...HABIT.when, expression: "0 25 * * *" } }, "25"],
+    ["no time", { when: undefined }, "/when"],
+  ])("with %s is none, and says why", async (what, change, why) => {
+    const name = what.replaceAll(" ", "-");
+    const calendar = await offering(name, { ...HABIT, ...change });
+    const [line] = (await calendar.list()).filter(({ job_id }) => job_id === `offer:${name}`);
+    expect(line).toMatchObject({ schedule: null, notes: [] });
+    expect(line?.problem).toContain(why);
+    expect((await calendar.offeredTasks()).size).toBe(0);
+  });
+
+  it.each([
+    ["in a part that somebody else has made", []],
+    ["when nobody can say who has made its part", null],
+  ])("%s is none, and no word of it is told", async (what, own) => {
+    const name = what.replaceAll(" ", "-");
+    const calendar = await offering(name, HABIT, own);
+    const [line] = (await calendar.list()).filter(({ job_id }) => job_id === `offer:${name}`);
+    expect(line).toMatchObject({ schedule: null, notes: [] });
+    expect(line?.problem).toContain("only this harness says");
+    expect(JSON.stringify(line)).not.toContain(HABIT.goal);
+    expect((await calendar.offeredTasks()).size).toBe(0);
+  });
+});
+
 describe("a proposal", () => {
   it("shows the next three moments, and saves nothing", async () => {
     const proposal = service.propose(wish());

@@ -88,13 +88,9 @@ and the seal still fits.
 ### Why not yet
 
 The plan puts the seal after the live gate of M4: experiment E6 with a real model, and one accepted improvement on unseen tasks. That has not
-happened, and the protected parts still change. State of 2026-12-27, from `docs/HANDOFF.md` and `docs/DECISIONS.md`:
+happened, and the protected parts still change. State of 2026-12-30, from `docs/HANDOFF.md` and `docs/DECISIONS.md`:
 
-- 52 of 61 parts of the plan are on main. Of the build gates M0 to M4 have passed.
-- **8 open branches change Ring 0,** and landing any of them breaks a seal. The number is how many files of Ring 0 differ from main on
-  2026-12-27, and `*` means that `policy/ring0.toml` is one of them:
-  `build/M5.3-judge` 97\*, `build/M5.5-export` 76, `build/M7.4-pages` 88\*, `build/M7.6` 1, `build/otlp` 25,
-  `build/M8.1` 7, `build/M8.3` 5, `build/new-structure` 95\*. Many of them hold the same commits.
+- All 61 parts of the plan are on main. All nine build gates have passed.
 - One step in the judge waits for your yes: judged code that never ends can outlive an examiner that is stopped from outside
   (`python/harness_eval/graders/processes.py`, `python/harness_eval/ability/__main__.py`).
 - The second look at Ring 0 (`build/own-tools-look`) found faults and repaired them in four commits. A second reviewer read these on 2026-12-25,
@@ -119,7 +115,7 @@ scripts/trace.py                        # no finished part without evidence
 cargo build --locked --release -p harness-kernel
 ```
 
-The last full check on main was green on commit `ec2641c8`, and since then only papers have changed. Run it again on the exact commit that you
+The last full check on main was green on commit `e7b6ce064`, and since then only papers have changed. Run it again on the exact commit that you
 seal. `scripts/env.sh` also sets `HARNESS_KERNEL_BIN` to the debug kernel, so use the harness itself in another shell, without that name.
 
 **Which files are covered.** These two commands only read. Their real output of today, shortened:
@@ -638,7 +634,9 @@ have not written it, but for three: `551837347` (a reason in words), `fd3014fca`
 before. The orchestrator, who has written none of them, has read them after this reader: YES to all three. `360988f5b` and `99d5f7e65` were written in
 this reading. The reader of the keys (k-keys) and the orchestrator have read both: YES. The reader of the keys has measured the pairs of texts again:
 620 that differ looked the same before `360988f5b`, and what is left afterwards are other orders of the same lines. `eaf03938d` (tests alone) has the
-YES of the orchestrator and needs one more reader, and `e7effa2a9` (tests alone) needs two. No commit got a no.
+YES of the orchestrator and of the reader of the keys: each of its four tests goes on to a start or a request that succeeds, so none is green only
+because everything is refused. `e7effa2a9` (tests alone) has the YES of the reader of the keys, who held its three tests against the lines that they
+ask about, and of the orchestrator, by reading. None of these got a no.
 
 **What this reader tried.** The commits that had one reader, against a real debug kernel in a home of its own where a kernel was needed:
 
@@ -674,9 +672,9 @@ certificates that `config/network.json` names can lie in a project, where a mode
 of the two or from both, and no rule was lost: where both sides had closed the same gap of a pattern in a command, both answers stay (`6cda32c78`).
 
 **The exceptions for the archive of a release.** `e6947e28f` (Ring 0, 17 exceptions in `policy/private-scan.toml`) was read by somebody who has
-written none of it: YES, and it needs one more reader. The yes of the owner was given in a chat on 2026-12-29. This reader has it from the
-orchestrator and has not seen it. Tried on the archive of a real release of that day, unpacked, with 9,065 files: without the exceptions the scan
-names 524 places, with them none, and each exception is the only one for at least one of these places. Then something private of eight kinds was
+written none of it: YES. The reader of the keys (k-keys) has written none of it either and is the second one: YES. The owner said yes on 2026-12-29. Tried on the
+archive of a real release of that day, unpacked, with 9,065 files: without the exceptions the scan names 524 places, with them none, and
+each exception is the only one for at least one of these places. Then something private of eight kinds was
 written into one file under each of them. Only the kinds that an exception names for this file stay silent there, and in a program addresses and
 telephone numbers, for which the scan never looks there. The name of the person who builds is found in every one. No file of the repository has such a
 path, so nothing changes for a commit. A pattern is wider than its reason in three places, and none of them hides more than an address or the name of
@@ -691,7 +689,9 @@ a header:
 The kernel needs its exception because three words of its rules stand one behind the other in the program (`/Users`, `/home`, `/root`). The test that
 asks whether each exception is needed cannot say that: its kernel is one for tests, which names the folders of the computer that has built it. The
 exception is not the only guard there. `packaging/parts.py` refuses to pack a program that names a folder of its builder (`check_names_nobody`). Not
-run in this reading: the tests of the commit, which build a whole archive.
+run in this reading: the tests of the commit, which build a whole archive. What is left, seen by the second reader: that guard knows the folders of the
+computer that packs. A kernel that was built on another computer and packed here would pass it, and the exception would keep the scan silent about
+the folder of that person. So a release has to be built and packed on one computer.
 
 **A reader that is too slow.** `e4433829a` changes two protected files, `packages/protocol/src/client/follow.ts` and `live.ts`, and its title does not
 say so. The orchestrator says YES, and so does this reader. Whoever follows a run and does not draw it from its snapshot gets the events that the
@@ -701,14 +701,15 @@ the kernel never gives as a page. Its tests were run, the one with a real kernel
 kernel says already. Two others no test noticed, and they have one now (`e7effa2a9`). What is left: when the ledger has lost events, nobody is told
 that some are missing.
 
-**The links on the way to Python.** `18ec85734` (Ring 0, `python/harness_documents/wall.py`), written by the orchestrator: YES of this reader, and it
-needs one more. The reader of documents may now see that each link on the way to its own Python is there, and where it leads. Tried behind the real
-wall of this Mac, with a link that lies in a folder of somebody else and leads to a file of the person, to a link in their folder, to that folder and
-to the top of the disk. No file and no list of names became readable that was closed before. What such a link gives away is that the folders above it
-are there, and the size and the time of the link. Whoever can turn a link on this way chooses the program that opens the documents, and that was so
-before. Seven rules were taken out by hand. The one that no test noticed is the way of an installed harness, a whole path to a link of Homebrew, and
-it has a test now (`e7effa2a9`). What is left: on Linux the wall shows no links, so a Python that is reached through one outside of the folders of the
-system opens no document there. Nothing is open by that, and it was not tried.
+**The links on the way to Python.** `18ec85734` (Ring 0, `python/harness_documents/wall.py`), written by the orchestrator: YES of this reader and of
+the reader of the keys (k-keys), who followed the ways by reading: the wall opens of a link only what the system tells about it, the links are those
+of the very path that is started, and a circle ends. The reader of documents may now see that each link on the way to its own Python is there, and
+where it leads. Tried behind the real wall of this Mac, with a link that lies in a folder of somebody else and leads to a file of the person, to a
+link in their folder, to that folder and to the top of the disk. No file and no list of names became readable that was closed before. What such a link
+gives away is that the folders above it are there, and the size and the time of the link. Whoever can turn a link on this way chooses the program that
+opens the documents, and that was so before. Seven rules were taken out by hand. The one that no test noticed is the way of an installed harness, a
+whole path to a link of Homebrew, and it has a test now (`e7effa2a9`). What is left: on Linux the wall shows no links, so a Python that is reached
+through one outside of the folders of the system opens no document there. Nothing is open by that, and it was not tried.
 
 **Several gates at the end of one landing.** `6ba49a44b` and `6d40c6138` change `scripts/land.sh` and its tests (D314), and the orchestrator has
 written both. YES of this reader to both, and YES of the reader of the keys (k-keys) to both, who attacked the second one in a clone. A landing may
@@ -721,11 +722,78 @@ other state does. The same line was asked about the real `main` instead, where g
 came with `038bac109` (test only), written by this reader: YES of the orchestrator and of k-keys, who saw it red with three breaks.
 
 **The test of an older ledger.** `3f00f1b73` (tests alone, `crates/harness-ledger/tests/ability_exams.rs`), written by the orchestrator: YES of this
-reader, and the reader of the keys (k-keys) is asked as the other one. One line takes the column of `0026_key_names.sql` away again before the older
-ledger is opened. Every step of the list was held against the migrations 14 to 26, and the three other tests that go back before the newest one know
-the column already. No assertion is touched. Read, and not run by this reader.
+reader and of the reader of the keys (k-keys): `0026_key_names.sql` adds one column and nothing else. One line takes the column of
+`0026_key_names.sql` away again before the older ledger is opened. Every step of the list was held against the migrations 14 to 26, and the three
+other tests that go back before the newest one know the column already. No assertion is touched. Read, and not run by this reader.
 
 **The test of the numbers on the benchmark page.** `66a07bdce` (tests alone, `python/tests/harness_eval/report/test_numbers.py`), written by the
-orchestrator: YES of this reader, and the reader of the keys (k-keys) is asked as the other one. One line is gone that crossed off two names of
-milestones, and the page has had none since `08b6611cf`. The test is no weaker by it. At its end no digit may be left that nobody took, so the
-old words would be red now if they came back. Run on this head: green.
+orchestrator: YES of this reader and of the reader of the keys (k-keys). One line is gone that crossed off two names of milestones, and the page has
+had none since `08b6611cf`. The test is no weaker by it. At its end no digit may be left that nobody took, so the old words would be red now if they
+came back. Run on this head: green.
+
+**The night of the last landing.** Three protected commits, each with two readers who have written none of it, and no no:
+
+- `5f73d0417` (tests alone, `scripts/tests/test_ring0_sources.py`), written by the orchestrator: YES of this reader and of the reader of the gates.
+  The test asks which sources the judges and the maker of unseen tasks open. Another test had left compiled copies beside them, Python opened those,
+  and a landing of two hours ended red. The programs of the test look for compiled copies in an empty folder now. Both things that it asks stay as they
+  were. It was red with such copies there before, and is green with them and without them.
+- `4e0c0ffec` (tests alone, below `crates/harness-kernel/tests`), written by this reader: YES of the reader of the story G2 and of the orchestrator. The
+  next kernel of a test began before the killed one was gone, and the old socket still took a connection. This was seen in the real kernel with 100
+  connections between the two. The test waits for the end now, so a kernel that only drops its connections and lives on is red, which it was not before.
+- `8642c373c` (`crates/harness-tokenizer/src/growth/mod.rs`): YES of this reader and of the reader of the story G2. It changes which reason is named
+  when the count of a model is not corrected, and never whether it is corrected. What is left: a provider with a few stray high numbers can be called
+  another tokenizer a little more often than before.
+
+**The patience of the kernel's test client.** `ee59be4b3` and `24168378d` (tests alone, `crates/harness-kernel/tests/common/client.rs`). The first one
+let every test wait two minutes for a line and not twenty seconds. NO of two readers to it as it stood, the writer of `4e0c0ffec` and the reader of
+the keys (k-keys), who has written neither of the two: the limit is a part of what the tests say, because a line that does not come in time counts
+there like a connection that is closed. The second one takes it back: YES of the reader of the keys. The file is the same as before the first one,
+sign by sign, so the two together change nothing. A test that has to wait longer says so itself (`wait_up_to`). What is left, and was so before: a
+kernel that is silent for twenty seconds looks to such a test like one that has closed the connection.
+
+**Before the last landing of the gates.** Seven protected commits, the first four written by the orchestrator:
+
+- `c24eb1776` (tests alone: `crates/harness-kernel/tests` and `python/tests/harness_protocol/client_support.py`): NO of both readers as it stood, and
+  YES with `0465a7736`. macOS looks through each new program before its first start, one after the other, so every test that made a copy of the kernel
+  stood in one queue. The kernel gets a second name there now. One test lets a command that was allowed write over the kernel of its checkout: with a
+  second name that would have been the kernel of all tests, and the wall would have said no for the second name alone, so the rule of Ring 0 would not
+  have been seen. No other test writes over that program, changes its rights or gives its folder to a run.
+- `0465a7736` (tests alone, the same folder): YES of both readers. That one test has a real copy again. Where something stands already, no second
+  name and no copy goes, and the test ends with the name of the place.
+- `abeaf859d` (`scripts/harness_dev/steps.py`): YES of both readers, with two finds that `d0901fb62` has repaired. Up to twelve test files of
+  Python run at once while the computer has processors left, and six always (D373). The class was taken out of the file and played with sixty short
+  waits: each name once, six at a load of 1,000, and the place is given back when a file throws. How a file is run and judged has not changed. On a busy
+  computer the seventh to the twelfth slowest file began last, because whoever had just ended went before those that waited.
+- `d0901fb62` (the same file): YES of both readers. A name is taken only when there is a place for it, and the number of places grows and falls
+  by the load every fifteen seconds. Played in the same way: each name once and exactly in its order, six on a very busy computer, twelve on a quiet
+  one, and six again when others need it. Its test was red both times with the old order put back. With the old pause put back it was red both
+  times too, but green when it looked a twentieth of a second later, so that fault can pass it. What is left, and only on the side of a no: on a
+  system that cannot tell its load the step fails.
+- `3f774b879` (tests alone, `scripts/tests/test_check.py`), written by the orchestrator: YES of this reader, and NO of the reader of the story G2 as
+  it stood: with the longer pause nobody asked for a place after the first file that ended, and the test would have been red. It was, in a run beside
+  it. YES of that reader with `4993d138f`, which waits a whole pause first. The played load says what it stands in for, as the check of the stand-ins
+  asks. The times are longer, and the count of the files that have begun is waited for. Played with each of the two old faults put back: red both
+  times, and the one with the pause no longer by luck, because a place that has to be won anew needs three seconds and the test waits two and a half.
+- `15a0d2469` (`crates/harness-trust/src/rules/command/words.rs`), written by the orchestrator: YES of both readers. The other one looked at each
+  place that asks whether a word is fixed: none turns a question into something allowed. Behind quotes with nothing in them zsh begins a word anew, so
+  `""~/x` is a place in the home folder there and plain letters for `/bin/sh`. The word is not fixed now, and nobody says what it means. zsh and sh
+  were asked about 2,401 words with an empty quote and two more pieces of the random test: with the rule none is called fixed that one of them
+  changes. The names of commands and the files of a redirection are read by the same lines. What is left, and was so before: in an assignment zsh puts
+  the path of a program also behind a second `=` or a `:` (`a==ls`, `a=b:=ls`), and the reader calls that fixed. Our own commands go through
+  `/bin/sh`, which does not do it.
+- `7779e4e02` (`scripts/no-network.sh` and its test), written by the orchestrator: YES of both readers. The other one asked the running programs of a
+  real login behind the wall: `sshd` and `sshd-session` have no network, and `sshd-auth` has closed itself in. `/usr/libexec/sshd-auth` is outside of
+  the wall of the tests without a network (D374), because it closes itself in and macOS starts no sandbox inside of another one. Tried without a
+  server, in a small program that puts on the profile which the helper names: behind the wall the system refuses to start it, and outside of it that
+  profile refuses every connection, both ways to look up a name and every other program. The helper has no call that starts a program, and it ends at
+  once when somebody starts it by hand. So it is a smaller hole than `sandbox-exec`, which has been outside from the first day. The new test runs the
+  probe over a real login, so it sees an exception for `sshd`, for the program of the session, and for the shell and the Python of the login. A
+  program that is not on this way, such as the client `ssh`, it does not see; since `3a6c7704f` (the head of the script and one more test, asked for
+  by both) a test holds the list of the programs outside. The login with other exceptions was read here, and not run.
+- `366d4506f` with `58ceaf196` (`scripts/no-network.sh`, `docs/guides/check/doc_check/wall.py` and their tests), written by the orchestrator: NO of
+  both readers to the first one alone, and YES of both to the two together. The Chromium of the tests is outside of the wall too, and `/usr/bin/top`
+  beside `ps` (D374). The wall of the guides takes its rules from the same script, and with the first commit alone it did not start any more: both
+  found that by themselves, and the second one repairs it. Tried with a small program under each name: only `chrome-headless-shell` below the folder
+  of the browsers is outside. `top` calls nothing that starts a program or opens a connection. In the steps of this run each start of the Chromium has
+  the door of the program, which is behind the wall. What is left: a test could put another program at that place, and the browser tests of
+  `apps/web/e2e` start the same file without a door. Only a sentence keeps them out of such a run.

@@ -107,7 +107,7 @@ export const en = {
     reconciling: "Not known what became of a change",
     gone: "Its program has ended without a word",
     succeeded: "Done",
-    undone: "Not done: a question had no answer",
+    undone: "Not done: a question had no yes",
     failed: "Failed",
     cancelled: "Stopped",
     budget_exhausted: "A limit was reached",
@@ -343,6 +343,8 @@ export const en = {
     other: "Something that this page does not know.",
   },
   asked: "Asks",
+  /** The kernel's sentence about what is asked, in the words of this language. */
+  askedAbout: (summary: string) => summary,
   askedHere: "The question stands with the evidence.",
   askedOver:
     "The run is over, and so is this question. Only the terminal of the run could answer it, and without one the answer was no.",
@@ -392,6 +394,13 @@ export const en = {
     nameOf: (name: string, at: number, of: number) => `${name} ${at} of ${of}`,
     where: "Folder",
     may: "It gets",
+    network: "Network",
+    noNetwork: {
+      none: "None, also after a yes. In your own terminal nothing holds the command back, so read it first.",
+      no_server:
+        "None, also after a yes: a server on the internet cannot be reached. In your own terminal nothing holds the command back, so read it first.",
+      code: "None, also after a yes.",
+    },
     with: "It can also use",
     longest: "Longest time",
     changes: "It may change",
@@ -488,7 +497,7 @@ export const en = {
       Record<"new" | "changed" | "deleted", string>
     >,
     byRun: "The run wrote it",
-    notByRun: "By a command, or by somebody else",
+    notByRun: "By a command, by somebody else, or from before",
     updating: "The files have changed. The page reads them again…",
     left: "equal lines are left out",
     more: (n: number) => (n === 1 ? "Show 1 more line" : `Show ${n} more lines`),

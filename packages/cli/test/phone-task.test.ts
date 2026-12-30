@@ -196,6 +196,19 @@ describe("a task from the phone", () => {
     expect(reply().startsWith(REPLY_PREFIX)).toBe(true);
   });
 
+  it("a task that changes no file gets its answer, and neither a branch without a change nor a check that no program could run", async () => {
+    await shop.scene([says(text("Ένα αρχείο με λέξεις."))]);
+    await start(["harness"]);
+    channel.push(from("τι έχει εδώ μέσα;"));
+    await expect.poll(() => reply()).toContain("Ένα αρχείο με λέξεις.");
+    expect(reply()).toMatch(
+      new RegExp(
+        `^${REPLY_PREFIX}${say("task_done_same", "el")}\nΈνα αρχείο με λέξεις\\.\nΔες το εδώ, σε αυτόν τον υπολογιστή: ${BRAND.command} review \\S+$`,
+        "u",
+      ),
+    );
+  });
+
   it("a question is answered although the tests of the project were red before, and a change is not", async () => {
     const answer = says(text("Ένα μικρό project."));
     await shop.scene([answer, writes("b.txt", "δύο\n"), says(text("Έγινε."))]);
@@ -258,6 +271,32 @@ describe("a task from the phone", () => {
     // The model of the second run was given the first message of the conversation.
     expect(JSON.stringify(later.player.requests)).toContain("Γράψε το b.txt");
     expect(model).toBeDefined();
+  });
+
+  it("a later message of the chat that changes a file tells that change: in the copy of the first one, and in a new copy when that one is gone", async () => {
+    await shop.scene([
+      ...[says(text("Ένα αρχείο.")), writes("b.txt", "δύο\n"), says(text("Έγραψα το b.txt."))],
+      ...[writes("c.txt", "τρία\n", "c2"), says(text("Έγραψα και το c.txt."))],
+    ]);
+    await start(["harness"]);
+    // Nothing is changed by the first task, so its copy goes when it has ended.
+    channel.push(from("τι έχει εδώ μέσα;"));
+    await expect.poll(() => reply()).toContain("Ένα αρχείο.");
+    const said = async (words: string, end: string): Promise<string> => {
+      const before = channel.arrived().length;
+      channel.push(from(words));
+      const now = () => channel.arrived().slice(before);
+      await expect.poll(() => now().at(-1)?.text ?? "").toContain(end);
+      return now().at(-1)?.text ?? "";
+    };
+    const second = await said("Γράψε το b.txt", "Έγραψα το b.txt.");
+    expect(second).toContain("+δύο");
+    const third = await said("Γράψε και το c.txt", "Έγραψα και το c.txt.");
+    expect(third).toContain("+τρία");
+    const branchIn = (words: string) => / (\S+\/[0-9a-f]+): /u.exec(words)?.[1];
+    expect(branchIn(second)).toBeDefined();
+    expect(branchIn(third)).toBe(branchIn(second));
+    expect(existsSync(shop.inProject("b.txt"))).toBe(false);
   });
 
   it("an answer that fails after its run has begun is asked again, and the run is found, not begun again", async () => {

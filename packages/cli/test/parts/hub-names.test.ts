@@ -83,7 +83,7 @@ describe("a skill of a place", () => {
       // The same for a skill that comes with the harness, in another spelling too.
       const ours = await take("skill.Review_Diff");
       expect([ours.exit, ours.screen.includes(COPY)]).toEqual([2, false]);
-      expect(inOne(ours.out)).toContain("comes with the harness");
+      expect(inOne(ours.err)).toContain("comes with the harness");
       expect((await look(place, "skill.Review_Diff")).exit).toBe(1);
       expect(readdirSync(join(shop.at.home, "skills"))).toEqual(["my-notes"]);
     },
@@ -164,9 +164,10 @@ describe("a skill of a place with the name of a command of the person", () => {
       const done = await take("skill.plan");
       expect(done.exit, done.out + done.err).toBe(2);
       expect(done.err).not.toContain(COPY);
-      expect(inOne(done.out)).toContain("Nothing was copied");
+      expect(inOne(done.err)).toContain("Nothing was copied");
+      expect(done.out).toBe("");
       expect(existsSync(join(shop.at.home, "skills/plan"))).toBe(false);
-      expect(inOne((await take("skill.plan", GREEK_COPY, GREEK)).out)).toContain(
+      expect(inOne((await take("skill.plan", GREEK_COPY, GREEK)).err)).toContain(
         "το /own:plan καλεί το δικό σου commands/plan.md",
       );
     },
@@ -272,7 +273,7 @@ describe("a plugin of a place", () => {
       writeIndex(both, [entryOf(both, "inner")]);
       expect((await look(both)).out).not.toContain("at-the-root");
       const done = await shop.cli(["plugin", "add", both, "--license", "MIT"]);
-      expect([done.exit, done.out.includes("plugin look PLACE")], done.out).toEqual([2, true]);
+      expect([done.exit, done.err.includes("plugin look PLACE")], done.err).toEqual([2, true]);
     },
     LONG,
   );

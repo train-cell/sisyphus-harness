@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import os
+import re
+import shlex
 import shutil
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -60,9 +63,62 @@ def test_a_wall_that_lets_a_name_lookup_through_runs_nothing(
 
 def test_programs_with_special_rights_and_a_wall_of_a_test_still_work() -> None:
     own = "(version 1)(allow default)(deny network*)"
-    done = behind_the_wall("/bin/sh", "-c", 'ps -p $$ && sandbox-exec -p "$0" /bin/echo in', own)
+    done = behind_the_wall(
+        "/bin/sh", "-c", 'ps -p $$ && top -l 1 -n 1 >&2 && sandbox-exec -p "$0" /bin/echo in', own
+    )
     assert done.returncode == 0, done.stderr
     assert done.stdout.endswith("in\n")
+
+
+def test_five_programs_are_outside_and_no_other_one() -> None:
+    """`curl` or `ssh` in that list would be a way out that no other test here tries."""
+    script = (SCRIPTS / "no-network.sh").read_text(encoding="utf-8")
+    rules = re.findall(
+        r"^\(allow process-exec\* \(with no-sandbox\) (.*?)\)'?$", script, re.MULTILINE
+    )
+    names = ["/bin/ps", "/usr/bin/top", "/usr/bin/sandbox-exec", "/usr/libexec/sshd-auth"]
+    chromium = '(subpath (param "BROWSERS")) (regex #"/chrome-headless-shell$")'
+    assert rules == [" ".join(f'(literal "{name}")' for name in names), f"(require-all {chromium})"]
+    assert script.count("no-sandbox") == len(rules)
+
+
+LOGIN = """
+top="$1"; shift
+/usr/sbin/sshd -D -e -f "$top/settings" 2> "$top/log" &
+server=$!
+for _ in $(seq 200); do grep -q "Server listening" "$top/log" && break; sleep 0.1; done
+ssh -F /dev/null -i "$top/key" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes \
+  -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
+  -p "$(cat "$top/port")" 127.0.0.1 "$@"
+code=$?
+kill "$server"
+exit "$code"
+"""
+
+
+def test_a_command_that_comes_in_over_ssh_has_no_network_either(tmp_path: Path) -> None:
+    """The helper of `sshd` that looks at a key is outside of the wall, and nothing else of it."""
+    for name in ("host", "key"):
+        make = ["/usr/bin/ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "", "-f"]
+        subprocess.run([*make, str(tmp_path / name)], check=True)
+    (tmp_path / "empty").mkdir()
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    (tmp_path / "port").write_text(str(port), encoding="utf-8")
+    settings = [
+        f"Port {port}",
+        "ListenAddress 127.0.0.1",
+        f"HostKey {tmp_path}/host",
+        f"AuthorizedKeysFile {tmp_path}/key.pub",
+        *("PidFile none", "StrictModes no", "UsePAM no", "PasswordAuthentication no"),
+        *("PermitUserRC no", "AllowTcpForwarding no", f"SetEnv ZDOTDIR={tmp_path}/empty"),
+    ]
+    (tmp_path / "settings").write_text("\n".join(settings) + "\n", encoding="utf-8")
+    done = behind_the_wall("/bin/bash", "-c", LOGIN, "login", str(tmp_path), shlex.join(PROBE))
+    said = "every way out is refused; loopback and Unix sockets work\n"
+    log = (tmp_path / "log").read_text(encoding="utf-8")
+    assert (done.returncode, done.stdout) == (0, said), done.stderr + log
 
 
 def test_inside_another_sandbox_nothing_runs() -> None:

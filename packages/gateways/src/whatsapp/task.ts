@@ -20,7 +20,7 @@ export interface PhoneTask {
 export interface TaskDone {
   /**
    * How the run ended, as the kernel says it: `succeeded`, `failed`, `cancelled`, `budget_exhausted`. And `undone` when nothing has failed and
-   * nothing was done, because a question had no answer.
+   * nothing was done, because a question had no yes.
    */
   readonly state: string;
   /** The last words of the model. Empty when it said nothing. */
@@ -77,32 +77,36 @@ function whyOf(state: string): keyof typeof WORDS.en {
 export function taskText(done: TaskDone, language: Language): string {
   // A run that no worker has taken has no work to tell yet: the chat is told that, and that the same message finds the run again.
   if (done.state === "not_begun") return say("task_not_begun", language);
+  // Most of what a chat asks is a question. Its answer names no branch and counts no check when nothing was changed.
+  const isSame = done.state === "succeeded" && done.branch?.files === 0;
   const lines: string[] = [
-    done.state === "succeeded"
-      ? // Without a copy of the project there is no branch to name, and the line about it below says that nothing is changed.
-        say(done.branch === null ? "task_done_plain" : "task_done", language)
-      : say("task_stopped", language, { why: say(whyOf(done.state), language) }),
+    isSame
+      ? say("task_done_same", language)
+      : done.state === "succeeded"
+        ? // Without a copy of the project there is no branch to name, and the line about it below says that nothing is changed.
+          say(done.branch === null ? "task_done_plain" : "task_done", language)
+        : say("task_stopped", language, { why: say(whyOf(done.state), language) }),
   ];
   if (done.summary !== "") lines.push(forPhone(done.summary));
-  lines.push(
-    done.checks === null
-      ? say("task_no_checks", language)
-      : say("task_checks", language, {
-          passed: String(done.checks.passed),
-          failed: String(done.checks.failed),
-          missing: String(done.checks.missing),
-        }),
-  );
-  lines.push(
-    done.branch === null
-      ? say("task_no_branch", language)
-      : say("task_branch", language, {
-          branch: done.branch.name,
-          files: String(done.branch.files),
-          added: String(done.branch.added),
-          removed: String(done.branch.removed),
-        }),
-  );
+  if (done.checks !== null)
+    lines.push(
+      say("task_checks", language, {
+        passed: String(done.checks.passed),
+        failed: String(done.checks.failed),
+        missing: String(done.checks.missing),
+      }),
+    );
+  else if (!isSame) lines.push(say("task_no_checks", language));
+  if (done.branch === null) lines.push(say("task_no_branch", language));
+  else if (!isSame)
+    lines.push(
+      say("task_branch", language, {
+        branch: done.branch.name,
+        files: String(done.branch.files),
+        added: String(done.branch.added),
+        removed: String(done.branch.removed),
+      }),
+    );
   if (done.diff !== "") lines.push(say("task_diff", language), `\`\`\`\n${done.diff}\n\`\`\``);
   lines.push(say("task_review", language, { reference: done.reference }));
   return lines.join("\n");

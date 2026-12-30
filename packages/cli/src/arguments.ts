@@ -1,6 +1,6 @@
 /** The words after the name of the program. Anything unknown is refused: a word that is passed over could have mattered. */
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
-import { UsageError } from "./errors.ts";
+import { KEY_IS_KNOWN, UsageError } from "./errors.ts";
 import type { Form } from "./output.ts";
 
 /** Options of every command. */
@@ -21,6 +21,8 @@ export interface CommandShape {
   readonly options: ParseArgsOptionsConfig;
   /** Options whose number may be missing, with the one that they have then. Only a word that is a number is taken for it. */
   readonly numberOr?: Readonly<Record<string, number>>;
+  /** For a command that has to do with keys: a word too many can be one, however short, so it is not repeated. It says how a key is given. */
+  readonly aboutKeys?: string;
 }
 
 export interface Given {
@@ -34,6 +36,13 @@ export interface Given {
   readonly noBanner: boolean;
   readonly help: boolean;
 }
+
+/** The digests that a command takes, as the harness has printed them. Each is as long as a key, and it is none. */
+export const digestsIn = (
+  shape: Pick<CommandShape, "places">,
+  { places }: Pick<Given, "places">,
+): readonly string[] =>
+  places.filter((word, at) => shape.places[at] === "DIGEST" && /^[0-9a-f]{64}$/.test(word));
 
 /** Finds the command. The longer name counts, so `eval compare` is not `eval` with a word. */
 export function commandIn<T extends Pick<CommandShape, "name">>(
@@ -105,7 +114,12 @@ function checkPlaces(shape: CommandShape, given: readonly string[]): void {
   }
   const takesMore = shape.places.some((place) => place.endsWith("..."));
   if (!takesMore && given.length > shape.places.length) {
-    throw new UsageError(`${shape.name} does not take "${given[shape.places.length]}"`);
+    if (shape.aboutKeys === undefined)
+      throw new UsageError(`${shape.name} does not take "${given[shape.places.length]}"`);
+    const places = shape.places.map((place) => place.replace(/\?$/, "")).join(" ");
+    throw new UsageError(
+      `${shape.name} takes ${places} and nothing after it. What stands there is not repeated here, because it can be a key. ${shape.aboutKeys}. ${KEY_IS_KNOWN}`,
+    );
   }
 }
 

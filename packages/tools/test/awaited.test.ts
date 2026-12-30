@@ -14,6 +14,7 @@ afterEach(removeFolders);
 const PROGRAMS = {
   "say.pl": "$| = 1;\nprint qq(\\e[31mγειά\\e[0m\\n);\n",
   "fail.pl": "print qq(one\\rtwo\\n); exit 3;\n",
+  "lost.pl": "print STDERR qq(ENOTFOUND example.com\\n); exit 1;\n",
   "killed.pl": "$| = 1;\nprint qq(before\\n);\nkill 'KILL', $$;\nsleep 5;\n",
   "much.pl": "print qq(line $_ of many, so that it is long enough\\n) for 1..2000;\n",
   "huge.pl": "print qq(line $_ of many, so that it is long enough\\n) for 1..9000;\n",
@@ -163,6 +164,13 @@ describe("the switch for long commands", () => {
     });
     expect(done.ok).toBe(true);
     expect(seen).toBe("γειά\n");
+    // What the harness says below the output is no output.
+    seen = "";
+    const lost = await at.tools.ofPerson({ command: "perl lost.pl" }, never, (lines) => {
+      seen += lines;
+    });
+    expect(lost.text).toContain("ENOTFOUND example.com\n[the output speaks of a missing network");
+    expect(seen).toBe("[stderr]\nENOTFOUND example.com\n");
   }, 60_000);
 });
 

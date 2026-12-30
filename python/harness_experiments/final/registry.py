@@ -20,7 +20,7 @@ REGISTRY = Path("evals/experiments/final/registry.json")
 FORMAT = "final_registry/2"
 RECORDED = "evals/experiments/recorded/"
 # `experiment` reads the results of E1 to E5, `pilot` those of the pilot (E6, G1 and Suite A), and
-# `core` those of suite B (B1 to B4).
+# `core` those of suite B (B1 to B4, and G2).
 READERS = frozenset({"experiment", "pilot", "core"})
 MEASURE_READERS = frozenset({"speed", "prompt"})
 WAYS = ("suite", "proof", "chunk")

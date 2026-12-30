@@ -18,6 +18,7 @@ import type { AnswerRequest } from "../../src/core/gateway.ts";
 import { waitingRows } from "../../src/core/outbox.ts";
 import { startWhatsapp, type WhatsAppChannel } from "../../src/whatsapp/channel.ts";
 import { pluginFolder } from "../../src/whatsapp/paths.ts";
+import type { VoiceWiring } from "../../src/whatsapp/voice.ts";
 import { say } from "../../src/whatsapp/words.ts";
 import { type FakeChannel, startFakeChannel } from "../support/fake-channel.ts";
 import { openHome, type TestHome } from "../support/kernel.ts";
@@ -46,8 +47,10 @@ let running: WhatsAppChannel | undefined;
 let seq = 0;
 let fetched = 0;
 let mark = "";
+let clock: SimClock;
 
 beforeEach(async () => {
+  clock = new SimClock("2026-12-25T07:00:00Z");
   home = await openHome();
   channel = await startFakeChannel();
   await setWhatsApp(home.owner, true);
@@ -81,12 +84,14 @@ async function start(
   on: readonly VoiceFlag[] = ["hear"],
   answer: (request: AnswerRequest) => Promise<string> = async (request) =>
     `answer to ${request.text}`,
+  // stands in: the switches of the owner, which the program reads from the kernel for each note.
+  flags: VoiceWiring["flags"] = async () => new VoiceFlags(on.map(row)),
 ): Promise<void> {
   running = await startWhatsapp({
     kernel: home.system,
     appHome: home.home,
     env: { APP_GATEWAY_MODE: "mock" },
-    clock: new SimClock("2026-12-25T07:00:00Z"),
+    clock,
     url: channel.url,
     transport: playedTransport(channel.url),
     account: ASSISTANT,
@@ -101,7 +106,7 @@ async function start(
         command: [process.execPath, STAND_IN],
         env: { STAND_IN_MARK: mark, ...env },
       }),
-      flags: new VoiceFlags(on.map(row)),
+      flags,
       fetchSound: async () => {
         fetched += 1;
         return AUDIO;
@@ -188,6 +193,89 @@ describe("voice", () => {
     expect(texts().some((text) => text.includes(say("approval_allowed", "en")))).toBe(false);
   });
 
+  it("a spoken yes while a question waits decides nothing and begins no task: the card comes once more, as after a typed one", async () => {
+    const begun: string[] = [];
+    await start({ STAND_IN_TEXT: "Ναι.", STAND_IN_LANGUAGE: "el" }, ["hear"], async ({ text }) => {
+      begun.push(text);
+      return `answer to ${text}`;
+    });
+    const card = await makeCard(home);
+    await expect.poll(() => texts().some((one) => one.includes(card.short_code))).toBe(true);
+    channel.push(voiceFrom());
+    await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}Άκουσα: «Ναι.»`);
+    await expect.poll(() => texts().at(-1) ?? "").toContain(`${say("card_bare", "el")}\n[SIS-1]`);
+    channel.push(from("μια δουλειά"));
+    await expect.poll(() => begun).toEqual(["μια δουλειά"]);
+  });
+
+  it("a spoken yes while a reminder waits for one keeps nothing and begins no task: the owner hears to type it, and the typed one counts", async () => {
+    const begun: string[] = [];
+    await start({ STAND_IN_TEXT: "Ναι.", STAND_IN_LANGUAGE: "el" }, ["hear"], async ({ text }) => {
+      begun.push(text);
+      return `answer to ${text}`;
+    });
+    channel.push(from("θύμισέ μου αύριο στις 9 να πάρω ψωμί"));
+    await expect.poll(() => texts().at(-1) ?? "").toContain("Απάντησε ναι για να μείνει.");
+    channel.push(voiceFrom());
+    await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}${say("word_not_typed", "el")}`);
+    channel.push(from("ναι"));
+    await expect.poll(() => texts().at(-1) ?? "").toContain("Κρατήθηκε. Πρώτη φορά:");
+    expect(begun).toEqual([]);
+    // Nothing waits any more, so the same word goes on with the talk.
+    channel.push(voiceFrom());
+    await expect.poll(() => begun).toEqual(["Ναι."]);
+  });
+
+  it("a spoken yes goes on with the talk when the reminder has waited for longer than a yes counts", async () => {
+    await start({ STAND_IN_TEXT: "Ναι.", STAND_IN_LANGUAGE: "el" });
+    channel.push(from("θύμισέ μου αύριο στις 9 να πάρω ψωμί"));
+    await expect.poll(() => texts().at(-1) ?? "").toContain("Απάντησε ναι για να μείνει.");
+    clock.advance(61 * 60_000);
+    channel.push(voiceFrom());
+    await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}answer to Ναι.`);
+  });
+
+  it("a spoken task that comes while another one works hears that it waits its turn", async () => {
+    let finish = (): void => undefined;
+    const held = new Promise<void>((done) => {
+      finish = done;
+    });
+    const begun: string[] = [];
+    let wasShown = false;
+    await start({ STAND_IN_TEXT: "το δεύτερο", STAND_IN_LANGUAGE: "el" }, ["hear"], async (one) => {
+      begun.push(one.text);
+      wasShown = texts().includes(`${REPLY_PREFIX}Άκουσα: «το δεύτερο»`);
+      if (begun.length === 1) await held;
+      return `answer to ${one.text}`;
+    });
+    channel.push(from("το πρώτο"));
+    await expect.poll(() => begun).toEqual(["το πρώτο"]);
+    channel.push(voiceFrom());
+    await expect
+      .poll(() => texts().filter((one) => one.includes(say("task_waits", "el"))))
+      .toHaveLength(1);
+    finish();
+    await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}answer to το δεύτερο`);
+    // What was heard is on the phone before the work with it begins.
+    expect(wasShown).toBe(true);
+  });
+
+  it("a switch that the owner turns off counts for the next voice note, without a new start", async () => {
+    let on: readonly VoiceFlag[] = ["hear"];
+    await start(
+      { STAND_IN_TEXT: "το πρώτο", STAND_IN_LANGUAGE: "el" },
+      on,
+      undefined,
+      async () => new VoiceFlags(on.map(row)),
+    );
+    channel.push(voiceFrom());
+    await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}answer to το πρώτο`);
+    on = [];
+    channel.push(voiceFrom());
+    await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}${say("voice_off", "both")}`);
+    expect(fetched).toBe(1);
+  });
+
   it("the audio is in the temporary folder during its turn, and gone when the program fails in that turn", async () => {
     await start({ STAND_IN_MODE: "hang" });
     channel.push(voiceFrom());
@@ -258,7 +346,7 @@ describe("voice", () => {
           command: [process.execPath, STAND_IN],
           env: { STAND_IN_MARK: mark },
         }),
-        flags: new VoiceFlags([row("hear")]),
+        flags: async () => new VoiceFlags([row("hear")]),
         fetchSound: async () => new Uint8Array(MOST_BYTES + 1),
       },
     });

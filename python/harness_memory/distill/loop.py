@@ -194,6 +194,14 @@ class _Work:
             used = _spent_in(done)
             spent = spent.and_also(used.attempts, used.tokens, used.cost_usd)
             if done.trial is not None:
+                if done.trial.cannot_work:
+                    return NotReached(
+                        "the student cannot work here: every attempt ended with an error, also"
+                        f" without the skill. It said: {done.trial.cannot_work[:300]}."
+                        " When that is put right, take a new folder for --out: this one keeps"
+                        " the answer",
+                        number, spent,
+                    )  # fmt: skip
                 without = without or done.trial.without
                 if all(tally.solved == tally.runs for tally in without):
                     return NotReached(

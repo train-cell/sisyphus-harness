@@ -170,8 +170,34 @@ describe("files that git ignores", () => {
 it("work that nobody took is on a branch, and the person hears which one", async () => {
   await site.cards(card("a", ["a"], { done: ["test -f never"] }));
   await (await site.crew(plays)).work();
-  expect(site.notes).toEqual([`what was done of a is on the branch ${STAGE}-a-2`]);
+  expect(site.notes).toEqual([
+    `what was done of a is on the branch ${STAGE}-a-2, and an earlier try on ${STAGE}-a-1`,
+  ]);
   expect(git(site.project, "show", `${STAGE}-a-2:a/1`)).toBe("a");
+  expect(git(site.project, "show", `${STAGE}-a-1:a/1`)).toBe("a");
+});
+
+describe("a try that has changed nothing", () => {
+  const never = card("a", ["a"], { done: ["test -f never"] });
+
+  it("leaves no branch behind when its part is given up", async () => {
+    await site.cards(never);
+    await (await site.crew({ a: [[answers()], [answers()]] })).work();
+    expect(site.state("a").state).toBe("given_up");
+    expect(site.left()).toEqual(clean);
+    expect(site.notes).toEqual([]);
+  });
+
+  it("does not hide the work of the one before it, which the person reads", async () => {
+    await site.cards(never);
+    // The work of the first one lies in the copy of the second one, and somebody takes it away there, for example the person in an editor.
+    site.hold = async () => rmSync(join(site.stage.placeFor("a", 2).folder, "a/1"));
+    await (await site.crew({ a: [wrote({ "a/1": "a" }), [held(answers())]] })).work();
+    expect(site.state("a").state).toBe("given_up");
+    expect(site.left().branches).toEqual(["main", STAGE, `${STAGE}-a-1`]);
+    expect(site.notes).toEqual([`what was done of a is on the branch ${STAGE}-a-1`]);
+    expect(git(site.project, "show", `${STAGE}-a-1:a/1`)).toBe("a");
+  });
 });
 
 it("a worker that has gone to another branch in its copy does not move that branch", async () => {

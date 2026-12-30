@@ -51,7 +51,7 @@ export interface DescribedAt {
 }
 
 export async function describedIn({ appHome, project, file }: DescribedAt): Promise<Described[]> {
-  const own = await helpersOf(new Source(appHome), [OWN_HELPERS]);
+  const own = await helpersOf(new Source(appHome, { mayBeMissing: true }), [OWN_HELPERS]);
   const theirs = project === null ? [] : await helpersOf(new Source(project.root));
   const yes =
     project === null || theirs.length === 0

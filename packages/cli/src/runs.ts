@@ -9,6 +9,7 @@ import {
   type RunSummary,
 } from "@harness/protocol";
 import { UsageError } from "./errors.ts";
+import { localTime } from "./show/look.ts";
 import { isUndone } from "./undone.ts";
 
 type Run = ContractTypes["Run"];
@@ -67,6 +68,12 @@ export const stateWords = (
       ? "not done: no answer"
       : run.state.replaceAll("_", " ");
 
+/** As what a run has ended, and when, for a person who wants something of it that it cannot do any more. */
+export function endWords({ state, receipt }: Pick<Run, "state" | "receipt">): string {
+  const said = stateWords({ state, state_reason: receipt?.state_reason ?? null, is_lost: false });
+  return receipt === undefined ? said : `${said}, ${localTime(receipt.finished_utc)}`;
+}
+
 /** The state of a run that has not ended, for a person who looks at this one run, with the way on when nobody works on it. */
 export const openStateText = (run: Pick<RunSummary, "run_id" | "state" | "is_lost">): string => {
   if (!run.is_lost) return `State: ${run.state.replaceAll("_", " ")}`;
@@ -123,6 +130,17 @@ export async function findRun(
   }
   // A run that is older than the list is found by its whole ID. The kernel says so when there is none.
   return only?.run_id ?? (await kernel.call("run.get", { run_id: typed })).run_id;
+}
+
+/** What a person means by an ID that they have typed: the one that is called so, or else all that begin with it. More than one is no answer. */
+export function meantBy<One extends { readonly session_id: string }>(
+  all: readonly One[],
+  typed: string,
+): readonly One[] {
+  const whole = all.find(({ session_id }) => session_id === typed);
+  return whole === undefined
+    ? all.filter(({ session_id }) => session_id.startsWith(typed))
+    : [whole];
 }
 
 /** The newest runs in which the harness has tried a lesson for itself. They are no task of the person, and what they used is of no task. */

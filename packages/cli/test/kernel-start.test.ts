@@ -23,7 +23,7 @@ import {
   removeHomes,
   stopKernelAt,
 } from "../../protocol/test/client/support/real-kernel.ts";
-import { nextStepOf } from "../src/kernel-start.ts";
+import { inRun, nextStepOf } from "../src/kernel-start.ts";
 import { cli } from "./support/terminal.ts";
 
 const DIFFERS = "migration 1 differs from the one this build knows";
@@ -212,4 +212,54 @@ it.each([
   const next = nextStepOf(error, {});
   expect(next?.includes("Put that folder aside")).toBe(isAside);
   expect(next?.includes(`${BRAND.command} doctor`)).toBe(!isAside);
+});
+
+/** In the words of the kernel, where a test may cause nothing: the only keychain of this computer is the one of the person. */
+describe("keys that the kernel cannot read", () => {
+  const wordsOf = (file: string) =>
+    readFileSync(new URL(`../../../crates/${file}`, import.meta.url), "utf8");
+  const STORE = "the secret store of the system cannot be used: ";
+  const LOCKED = "it is locked or does not let this program in";
+  const failed = (message: string) =>
+    new KernelError({ code: "ERR_SECRET_STORE", message, outcome: "answered" });
+
+  it("are in a keychain that is named, with the way to unlock it and the command that takes a key back, in both languages", () => {
+    const source = wordsOf("harness-trust/src/secrets/store.rs");
+    for (const words of [`"${STORE}{why}"`, `"${LOCKED}"`]) expect(source).toContain(words);
+    for (const LANG of ["en_US.UTF-8", "el_GR.UTF-8"]) {
+      const next = nextStepOf(failed(STORE + LOCKED), { LANG }, "darwin");
+      const key = `${BRAND.command} key delete`;
+      for (const word of ["login", BRAND.bundleId, "security unlock-keychain", key])
+        expect(next, LANG).toContain(word);
+      // No task was at work, so the one that goes on would be another one.
+      expect(next, LANG).not.toContain("resume");
+      const inTask = nextStepOf(inRun(failed(STORE + LOCKED), "0123456789ab"), { LANG }, "darwin");
+      expect(inTask, LANG).toContain(next);
+      expect(inTask, LANG).toContain(`${BRAND.command} resume 0123456789ab`);
+    }
+    const keyring = nextStepOf(failed(STORE + LOCKED), {}, "linux");
+    expect(keyring).toContain("Secret Service");
+    expect(keyring).not.toContain("security unlock-keychain");
+  });
+
+  it("have nothing to unlock when the system has no store, when it gives strange answers and when a file is open to others", () => {
+    const source = wordsOf("harness-trust/src/secrets/store.rs");
+    for (const why of ["this system has none", "it does not answer as expected"]) {
+      expect(source).toContain(`"${why}"`);
+      expect(nextStepOf(failed(STORE + why), {}, "darwin")).toBeNull();
+      const inTask = nextStepOf(inRun(failed(STORE + why), "0123456789ab"), {}, "darwin");
+      expect(inTask).toContain("resume 0123456789ab");
+      expect(inTask).not.toMatch(/unlock/i);
+    }
+    const open = "a file beside the secrets is not private";
+    expect(wordsOf("harness-kernel/src/secret_place.rs")).toContain(`"${open}"`);
+    const next = nextStepOf(failed(open), {}, "darwin");
+    expect(next).toContain("chmod 600");
+    expect(next).not.toMatch(/unlock/i);
+  });
+
+  it("change no other error of a task", () => {
+    const other = new KernelError({ code: "ERR_NOT_FOUND", message: "no", outcome: "answered" });
+    expect(inRun(other, "0123456789ab")).toBe(other);
+  });
 });

@@ -9,7 +9,7 @@ import { Source } from "./source.ts";
 const [SERVERS, MEMBER] = [OWN.servers, "mcpServers"];
 
 export async function readOwn(appHome: string): Promise<ProjectSetup> {
-  const source = new Source(appHome);
+  const source = new Source(appHome, { mayBeMissing: true });
   const instructions = [];
   for (const file of await source.files(OWN.instructions, 0)) {
     if (!file.endsWith(".md")) continue;

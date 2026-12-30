@@ -20,12 +20,15 @@ export function whatsAppSiteOf(
   return {
     whatsApp: () =>
       orNoPlugin(async () => {
-        const { whatsAppFactsOf } = await import("../gateway/whatsapp-facts.ts");
+        const { deviceWithoutPhone, whatsAppFactsOf } = await import(
+          "../gateway/whatsapp-facts.ts"
+        );
         const facts = await withKernel(async (kernel) =>
           whatsAppFactsOf(await kernel.system(), appHome, env),
         );
         const { library_problem: _problem, ...status } = facts;
-        return { ...status, pairing: pairing?.shown ?? null };
+        const device_without_phone = deviceWithoutPhone(appHome);
+        return { ...status, device_without_phone, pairing: pairing?.shown ?? null };
       }),
     pairWhatsApp: () =>
       orNoPlugin(async () => {

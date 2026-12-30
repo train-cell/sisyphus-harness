@@ -5,11 +5,11 @@
 import { execFile } from "node:child_process";
 import { access, constants, statfs } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { BRAND, commandLine, PROTOCOL_VERSION } from "@harness/protocol";
 import { levelText } from "../bench/model/words.ts";
-import { codeOf, messageOf } from "../cause.ts";
+import { codeOf, messageOf, OLDER_KERNEL } from "../cause.ts";
 import { KERNEL_BUILD, type KernelDoor, kernelBinary } from "../kernel.ts";
 import { lookAt } from "../look-at.ts";
 import { askPorts } from "../models/ask-port.ts";
@@ -17,7 +17,9 @@ import { levelsOf } from "../models/levels.ts";
 import { findModel, keysOf, type ModelsFile, readModels } from "../models/settings.ts";
 import { tokensOf } from "../models/tokens.ts";
 import { folderShown } from "../output.ts";
+import { copyKept, missingIs, missingParts, missingWay } from "../parts/missing.ts";
 import { count } from "../show/look.ts";
+import { CODE_FILE, codeFileProblem } from "../work/code-file.ts";
 import { NETWORK_FILE, proxyVariables, readCompany } from "../work/company.ts";
 import { hiddenPrograms, readSandbox } from "../work/sandbox-file.ts";
 import { measuredText, NOT_MEASURED } from "./measured.ts";
@@ -132,6 +134,31 @@ async function closedPart(around: Around, appHome: string): Promise<Answer | nul
   return null;
 }
 
+/** The app folder is not there yet, and the first command makes it. Null when the nearest folder above it lets this program do that. */
+async function closedAbove(around: Around, appHome: string): Promise<Answer | null> {
+  let above = dirname(appHome);
+  while ((await lookAt(above)) === null && above !== dirname(above)) above = dirname(above);
+  const found = await lookAt(above);
+  const [shown, place] = [placeIn(around, appHome), placeIn(around, above)];
+  if (found?.isDirectory() === false)
+    return missing("home.not_folder", `${place} is no folder`, "move that file away");
+  const code = await access(above, constants.W_OK | constants.X_OK).then(
+    () => null,
+    (error: NodeJS.ErrnoException) => error.code,
+  );
+  if (code === null) return null;
+  const says = `${shown} is not there, and this program may not make it: ${place} is closed`;
+  // Only its owner can open a folder.
+  if (code === "EROFS" || found?.uid !== process.getuid?.())
+    return missing("home.no_place", says, "name a folder of yours in APP_HOME");
+  return around.isReport
+    ? missing("home.above_closed", says, "open that folder: chmod u+rwx")
+    : {
+        ...missing("home.above_closed", says, `chmod u+rwx ${commandLine([above])}`),
+        isCommand: true,
+      };
+}
+
 /** What projects are built and tested with. */
 const TOOLS = ["node", "npm", "pnpm", "yarn", "python3", "uv", "cargo", "go", "make"];
 
@@ -180,6 +207,16 @@ const CHECKS: readonly Check[] = [
       if (!kernel.hasHome) return ok("kernel.first_run", `${said}, starts with the first run`);
       const { server_version, protocol } = await (await kernel.system()).call("kernel.version", {});
       const { major, minor } = protocol;
+      // The socket is as old as the kernel that listens at it.
+      const [socket, program] = await Promise.all(
+        [join(kernel.appHome, "run/kernel.sock"), binary].map(lookAt),
+      );
+      if (socket != null && program != null && socket.mtimeMs < program.mtimeMs)
+        return limited(
+          "kernel.older",
+          `${server_version} answers, and it began before the kernel of this program was built`,
+          OLDER_KERNEL,
+        );
       return ok(
         "kernel.answers",
         `${server_version} answers, protocol ${major}.${minor} (this program: ${PROTOCOL_VERSION.major}.${PROTOCOL_VERSION.minor})`,
@@ -232,7 +269,11 @@ const CHECKS: readonly Check[] = [
       const { appHome } = around.kernel;
       const shown = placeIn(around, appHome);
       const found = await lookAt(appHome);
-      if (found === null) return ok("home.first_run", `${shown} begins with the first run`);
+      if (found === null)
+        return (
+          (await closedAbove(around, appHome)) ??
+          ok("home.first_run", `${shown} begins with the first run`)
+        );
       if (!found.isDirectory())
         return missing("home.not_folder", `${shown} is no folder`, "move that file away");
       if ((found.mode & 0o077) === 0)
@@ -290,9 +331,21 @@ const CHECKS: readonly Check[] = [
   {
     id: "own_parts",
     name: "Its own parts",
-    look: async ({ kernel }) => {
+    look: async ({ kernel, isReport }) => {
       if (!kernel.hasHome) return ok("own_parts.none", "nothing has changed yet");
-      const { troubles } = await (await kernel.system()).call("kernel.health", {});
+      const system = await kernel.system();
+      const { troubles } = await system.call("kernel.health", {});
+      const missing = await missingParts(system, kernel.appHome);
+      const [gone] = missing;
+      if (gone !== undefined) {
+        const others = missing.length - 1 + troubles.length;
+        const says = `${missingIs(gone, "en")}${others === 0 ? "" : ` (and ${others} more)`}`;
+        const copy = copyKept(gone);
+        if (copy === null) return limited("own_parts.missing", says, missingWay(gone, "en"));
+        return isReport
+          ? limited("own_parts.kept", says, "copy the version that its folder has kept to live")
+          : { ...limited("own_parts.kept", says, copy), isCommand: true };
+      }
       const [first] = troubles;
       if (first === undefined) return ok("own_parts.in_order", "in order");
       const { code, artifact_id, candidate_id, detail } = first;
@@ -303,6 +356,22 @@ const CHECKS: readonly Check[] = [
         `${about}: ${detail} (${code})${more}`,
         `${BRAND.command} history --changes names the changes, and ${BRAND.command} evolve show CHANGE says how one stands`,
       );
+    },
+  },
+  {
+    id: "code",
+    name: "Language servers",
+    look: async ({ kernel }) => {
+      const problem = await codeFileProblem(kernel.appHome);
+      if (problem === null) return null;
+      const says = `${CODE_FILE} does not count: ${problem.why}. No language server looks at changes`;
+      return problem.of === "file"
+        ? limited("code.wrong", says, "correct that file in the app folder, or take it away")
+        : limited(
+            "code.folder",
+            says,
+            "put a folder of yours there that nobody else can change: chmod go-w",
+          );
     },
   },
   { id: "servers", name: "Tool servers", look: serversAnswer },

@@ -106,6 +106,7 @@ function Asked(props: AskedProps) {
     isTooOld || group.some(({ step: { at } }) => at === "sending" || at === "uncertain");
   const isForFiles = question.files !== undefined;
   const isRead = question.scopes[0] === "fs_read";
+  const network = questions.find((one) => one.network !== undefined)?.network;
   // Nobody says yes to lines that have not come yet. A no needs none of them.
   const [read, setRead] = useState<ReadonlySet<string>>(new Set());
   const onRead = useCallback((one: string) => setRead((before) => new Set(before).add(one)), []);
@@ -144,6 +145,9 @@ function Asked(props: AskedProps) {
         <Fact name={words.question.may}>
           {question.scopes.map((one) => words.scopes[one] ?? exposedName(one)).join(", ")}
         </Fact>
+        {network !== undefined && (
+          <Fact name={words.question.network}>{words.question.noNetwork[network]}</Fact>
+        )}
         {openedOf(question).length > 0 && (
           <Fact name={words.question.with}>
             <span className="font-mono text-sm">
@@ -270,7 +274,7 @@ function Act({
   }, [isThere, onRead, approval_id]);
   if (question.files !== undefined) return <AskedFiles found={found} />;
   const isRead = question.scopes[0] === "fs_read";
-  const text = commandOf(question) ?? question.summary;
+  const text = commandOf(question) ?? words.askedAbout(question.summary);
   const shown = exposed(text);
   const name = isRead ? words.question.files.name : words.question.command;
   return (
@@ -401,7 +405,7 @@ function Settled({ card: { question, step, isMine } }: { card: Card }) {
         </State>
       </p>
       <p className="mt-1 line-clamp-3 font-mono text-sm text-secondary">
-        {exposed(question.summary)}
+        {exposed(words.askedAbout(question.summary))}
       </p>
     </div>
   );

@@ -37,6 +37,12 @@ TEXTS: Final[dict[str, tuple[str, str]]] = {
         "The speech model is not the one that config/voice.json names, so it is not used."
         " We stay with text.",
     ),
+    "ERR_VOICE_SETTINGS": (
+        "Το αρχείο config/voice.json της εφαρμογής έχει λάθος, άρα η φωνή δεν δουλεύει. Μένουμε στο"
+        " κείμενο.",
+        "The file config/voice.json of the app is not right, so the voice does not work."
+        " We stay with text.",
+    ),
     "ERR_VOICE_KEPT": (
         "Ο ήχος δεν μπόρεσε να σβηστεί. Είναι ακόμα στον φάκελο plugins/voice/tmp της εφαρμογής.",
         "The sound could not be removed. It is still in the folder plugins/voice/tmp of the app.",

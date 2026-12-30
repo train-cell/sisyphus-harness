@@ -34,11 +34,11 @@ def test_a_text_need_stays_text_in_ring_2a_and_is_not_given_code() -> None:
     assert "not built" in choice.refused
 
 
-def test_a_schedule_need_is_named_as_an_automation_that_is_not_built() -> None:
+def test_a_schedule_need_gets_the_automation_in_ring_2b() -> None:
     choice = least_kind("schedule")
     assert choice is not None
-    assert choice.kind == AUTOMATION
-    assert "not built" in choice.refused
+    assert (choice.kind, choice.ring, choice.refused) == (AUTOMATION, "ring_2b", "")
+    assert ARTIFACT_OF[AUTOMATION] == "cron_blueprint"
 
 
 def test_a_need_that_no_kind_does_gets_no_kind() -> None:

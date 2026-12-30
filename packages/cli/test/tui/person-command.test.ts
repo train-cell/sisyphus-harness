@@ -4,6 +4,7 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
+import { FAILED_WITHOUT } from "../../../tools/src/index.ts";
 import { OwnerRules } from "../../../tools/test/support/rules.ts";
 import { bash, Workshop } from "../support/workshop.ts";
 import { Opened, until } from "./support/desk.ts";
@@ -125,6 +126,24 @@ describe("a command of the person in the terminal", () => {
     await running;
     expect(at.lines.at(-1)).toMatch(/^output: \[exit 3, \d+\.\d s\]\nπρώτη\noh\nlast$/);
     expect(at.of("output")).toMatchObject([{ tone: "bad" }]);
+  }, 60_000);
+
+  it("whose output speaks of a missing network is followed by the fact that a command has none, which no program prints", async () => {
+    const at = await conversation();
+    writeFileSync(
+      shop.inProject("lost.pl"),
+      "print STDERR qq(npm error getaddrinfo ENOTFOUND registry.npmjs.org\\n);\nexit 1;\n",
+    );
+    new OwnerRules(shop.at.home)
+      .command("allow", ["perl", "say.pl"])
+      .command("allow", ["perl", "lost.pl"]);
+    await at.desk.submit("! perl lost.pl");
+    expect(at.lines.at(-2)).toMatch(
+      /^output: \[exit 1, \d+\.\d s\]\nnpm error getaddrinfo ENOTFOUND/,
+    );
+    expect(at.lines.at(-1)).toBe(`note: ${FAILED_WITHOUT.other}`);
+    await at.desk.submit("! perl say.pl");
+    expect(at.lines.at(-1)).toContain("hallo");
   }, 60_000);
 
   it("is there again when the conversation is opened again, with what it printed and between the tasks", async () => {

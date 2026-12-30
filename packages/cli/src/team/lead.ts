@@ -24,6 +24,7 @@ import { reviewedBy } from "../review/desk.ts";
 import { goalFor } from "../review/goal.ts";
 import { usesBelow } from "../runs.ts";
 import { readAim } from "../work/aim.ts";
+import { digestsOf } from "../work/anew.ts";
 import { RunApprover } from "../work/approver.ts";
 import { Opened, type WorkOptions, type WorkResult, withoutServers } from "../work/assemble.ts";
 import type { Job } from "../work/begin.ts";
@@ -31,7 +32,9 @@ import { fillerFor, readyIn } from "../work/bring.ts";
 import { changedIn } from "../work/changed.ts";
 import { CommandChecks } from "../work/checks.ts";
 import { flagsFor } from "../work/flags.ts";
+import { tellOfHome } from "../work/home-notes.ts";
 import { OwnChange, undoneBy } from "../work/own-change.ts";
+import { rulesMustCount } from "../work/own-rules.ts";
 import type { KnownModel } from "../work/provider.ts";
 import { type Setup, setupOfRun } from "../work/story.ts";
 import { Triage } from "../work/triage.ts";
@@ -77,6 +80,11 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   const { contract } = run;
   const close = (thing: { close(): unknown }) => thing.close();
   const system = opened.add(await KernelClient.connect({ appHome, as: "system" }), close);
+  // Before anybody gets a copy and a run for a part.
+  const { language } = asking.look;
+  await rulesMustCount(system, { appHome, run_id: run.run_id, language });
+  const hasOwnParts = parts !== undefined || allOff === true;
+  await tellOfHome(system, { appHome, hasOwnParts, language, note });
   const shelf = await shelfFor({
     ...{ system, appHome, folder: parts, allOff, runId: run.run_id, note },
   });
@@ -91,7 +99,7 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   const turn = turnTold(store, tell);
   const lineOf = (one: KnownModel) => rooms.at(one, turn);
   const judge = reviewer === undefined ? {} : { reviewer };
-  const approver = reviewedBy(
+  const { approver, denied: deniedHere } = reviewedBy(
     { appHome, system, run, rows, model, tell, ...judge, lineOf },
     person,
   );
@@ -132,9 +140,11 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   store.tellsUse(() => usedIn({ modelId: model.info.id, fired: firedHere() }));
   const unanswered = () =>
     person.unanswered + (hands?.unanswered ?? 0) + (outside?.unanswered ?? 0);
+  // An outside worker has no review.
+  const denied = () => deniedHere() + (hands?.denied ?? 0);
   const result = await orchestrate(given, {
     ...{ contract, store, checks, changes, width, note, signal },
-    undone: undoneBy(contract, unanswered, changed),
+    undone: undoneBy(contract, () => unanswered() + denied(), changed),
     // Each join of a part goes into the record of this run, so that `rewind` of this run takes it back.
     journal: new JoinLog(store, contract.project.root),
     command: (target, stop) =>
@@ -184,7 +194,7 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   const flagsFired = { ...crew?.flagsFired, ...firedHere() };
   const nearLimits = (nearTask as NearTask | null)?.said ?? [];
   // Their hands work in copies of their own, and what comes together here can be anything.
-  const more = { unanswered: unanswered(), refused: null };
+  const more = { unanswered: unanswered(), denied: denied(), refused: null };
   return { ...result, flagsFired, nearLimits, ...more };
 }
 
@@ -222,12 +232,14 @@ function setupOf(
   const said: Setup = {
     ...{ model: model.name, model_version: model.facts.version },
     ...{ model_quantization: model.facts.quantization, planner, is_local: model.isLocal },
+    has_price: model.info.price !== null,
     ...(reviewer === undefined ? {} : { reviewer }),
     // The word of the person, for whoever goes on with this task. What each agent made of it stands in the record of that one.
     ...(effort === undefined ? {} : { effort }),
     ...(setOnce === undefined ? {} : { set_once: setOnce }),
     ...{ instructions: setup.instructions.map(({ path }) => path) },
-    ...{ own_instructions: own.instructions.length, skills: [], tools: [], on_the_shelf: [] },
+    ...{ own_instructions: own.instructions.length, instructions_sha256: digestsOf(own, setup) },
+    ...{ skills: [], tools: [], on_the_shelf: [] },
     ...(allOff === undefined ? {} : { all_off: allOff }),
     ...(staysHome === undefined ? {} : { stays_home: staysHome }),
     ...withoutServers(servers),

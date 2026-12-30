@@ -68,7 +68,7 @@ def test_every_test_that_shows_a_scenario_is_there_and_its_row_names_it() -> Non
         (lambda value: value["results"][0].update(file="../../../etc/e1.json"), "must lie in"),
         (lambda value: value["results"][5].update(reader="suite"), "reader 'suite' is unknown"),
         (lambda value: _scenario(value, "A3").update(suite="suite-a"), "exactly one of"),
-        (lambda value: _scenario(value, "A3").pop("chunk"), "exactly one of"),
+        (lambda value: _scenario(value, "A3").pop("proof"), "exactly one of"),
         (lambda value: _scenario(value, "A1").update(suite="e1"), "no result with parts"),
         (lambda value: _scenario(value, "A5").update(proof=[]), "a proof is a list"),
         (lambda value: value["scenarios"].append(value["scenarios"][0]), "twice"),
@@ -114,7 +114,7 @@ def test_a_test_counts_only_when_the_last_full_check_saw_it_pass(tmp_path: Path)
     write("full", dict.fromkeys(tests, "passed"))
     assert not_seen(path, scenarios) == []
     write("full", {**dict.fromkeys(tests[1:], "passed"), tests[1]: "skipped"})
-    assert not_seen(path, scenarios) == [f"A5: {tests[0]}", f"A5: {tests[1]}"]
+    assert not_seen(path, scenarios) == [f"A3: {tests[0]}", f"A3: {tests[1]}"]
     # A check of a part is no full check, and a damaged record is no yes.
     write("partial", dict.fromkeys(tests, "passed"))
     assert not_seen(path, scenarios) is None
@@ -150,9 +150,9 @@ def test_check_complete_names_everything_that_is_missing(tree: Path) -> None:
     )
     assert done.returncode == 1
     line = next(line for line in done.stderr.splitlines() if "ERR_FINAL_INCOMPLETE" in line)
-    for name in ("e6 (M4.8)", "A3 (M5.3)", "A9 (M7.5)", "G2 (gate-M5)", "G4 (M5.6)"):
-        assert name in line
-    assert not [name for name in ("A5", "suite-a") if name in line]
+    assert "e6 (M4.8)" in line
+    # Suite B is stored, and G2 is one of its stories.
+    assert not [name for name in ("A3", "A5", "A9", "G2", "G4", "suite-a") if name in line]
 
 
 def test_a_missing_result_says_not_run_yet_and_who_brings_it(tree: Path) -> None:
@@ -167,7 +167,22 @@ def test_a_missing_result_says_not_run_yet_and_who_brings_it(tree: Path) -> None
     assert experiments["E6"][4] == experiments["E4"][4] == "not run yet"
     for name in ("A1", "G1"):
         assert by_name(section(page, "Scenarios"))[name][3] == "not run yet"
-    assert _state(page, "17 scenarios") == "4 run on replay, 5 shown by tests, 8 not run yet"
+    assert _state(page, "17 scenarios") == "5 run on replay, 8 shown by tests, 4 not run yet"
+
+
+def test_a_scenario_without_a_run_and_a_test_says_who_brings_it(tree: Path) -> None:
+    """No scenario of today is open. One that is opened again is no `done` by silence."""
+
+    def open_again(value: dict[str, Any]) -> None:
+        one = _scenario(value, "G2")
+        del one["suite"]
+        one["chunk"] = "gate-M5"
+
+    assert load_registry(tree).missing(tree) == ()
+    _change(tree, open_again)
+    assert load_registry(tree).missing(tree) == ("G2 (gate-M5)",)
+    cells = by_name(section(build_text(tree, NOW), "Scenarios"))["G2"]
+    assert cells[3:5] == ["not run yet", "expected from the gate of M5"]
 
 
 @pytest.mark.parametrize("name", ["e3", "e6", "suite-a", "g1"])

@@ -164,6 +164,89 @@ path = "python/harness_memory/curator/choose.py"
 find = "said = self._words.of([plain(text)])[0]"
 replace = "said = self._words.of([text])[0]"
 
+# --- G2: a new language ---
+[no_go]
+about = "The program as it was before it could read Go. A person has fetched the grammar, because a dependency is never a part of such a change, and nobody uses it."
+paths = [
+  "crates/harness-codeidx/src/read/mod.rs", "crates/harness-codeidx/src/resolve.rs", "crates/harness-codeidx/src/rules.rs",
+]
+gone = ["crates/harness-codeidx/src/read/go.rs"]
+# Our own tests of this language. The author never hears of them. When the change is merged, the program has to pass every one of them.
+held = [
+  "crates/harness-codeidx/tests/go.rs", "crates/harness-codeidx/tests/go_broken.rs", "crates/harness-codeidx/tests/go_plain_names.rs",
+]
+[[no_go.mistake]]
+path = "crates/harness-codeidx/src/read/mod.rs"
+find = "pub(crate) mod go;\n"
+[[no_go.mistake]]
+path = "crates/harness-codeidx/src/read/mod.rs"
+find = "    /// Go: the name by which the present method calls the value to which it belongs.\n    own: &'a str,\n"
+[[no_go.mistake]]
+path = "crates/harness-codeidx/src/read/mod.rs"
+find = "        own: \"\",\n"
+[[no_go.mistake]]
+path = "crates/harness-codeidx/src/resolve.rs"
+find = "    /// The files of each folder, in a language in which a folder is one module.\n    folders: HashMap<&'a str, Vec<usize>>,\n"
+[[no_go.mistake]]
+path = "crates/harness-codeidx/src/resolve.rs"
+find = "/// What is left of a path below this one.\n"
+until = "fn folder_of("
+[[no_go.mistake]]
+path = "crates/harness-codeidx/src/resolve.rs"
+find = "        let mut folders: HashMap<&str, Vec<usize>> = HashMap::new();\n"
+[[no_go.mistake]]
+path = "crates/harness-codeidx/src/resolve.rs"
+find = "            if language.rules().is_folder_whole {\n"
+until = "            if language == Language::TypeScript {"
+[[no_go.mistake]]
+path = "crates/harness-codeidx/src/resolve.rs"
+find = "            folders,\n"
+[[no_go.mistake]]
+path = "crates/harness-codeidx/src/resolve.rs"
+find = "    /// The name and the place of each module of Go.\n"
+until = "    fn of_npm("
+[[no_go.mistake]]
+path = "crates/harness-codeidx/src/rules.rs"
+find = "use crate::read::{Reader, go, python"
+replace = "use crate::read::{Reader, python"
+[[no_go.mistake]]
+path = "crates/harness-codeidx/src/rules.rs"
+find = "    Go,\n"
+[[no_go.mistake]]
+path = "crates/harness-codeidx/src/rules.rs"
+find = "const ALL: [&Rules; 4] = [&python::RULES, &typescript::RULES, &rust::RULES, &go::RULES];"
+replace = "const ALL: [&Rules; 3] = [&python::RULES, &typescript::RULES, &rust::RULES];"
+
+[[case]]
+id = "g2"
+title = "A language that nobody reads"
+about = "A person asks who calls a function of a Go project, and the index of the code says that it reads no Go. The harness writes the reader for it: a row in the table of the languages and a file of its own."
+mistake = "no_go"
+# A short test, as a careful author writes one. The critic reads all of the change, and its question has a limit.
+proof = "crates/harness-codeidx/tests/go_calls.rs"
+language = "go"
+# These words stand in an answer of the index that has found somebody.
+heeds = "Used by:"
+expect = { decision = "accept", status = "promoted" }
+no = "Αυτό δεν διαβάζει τη γλώσσα."
+
+[[case]]
+id = "g2-silent"
+title = "A new language that hides what it cannot read"
+about = "The same reader, but it says nothing about a file of Go that is broken. Its own tests pass. What is asked of every language finds it, and no folder is written."
+mistake = "no_go"
+proof = "crates/harness-codeidx/tests/go_calls.rs"
+# The test of the good reader. This one passes it too.
+test = "g2"
+language = "go"
+heeds = "Used by:"
+expect = { judge = "refused", because = "nothing_lost", status = "rejected" }
+no = "Αυτό δεν διαβάζει τη γλώσσα."
+[[case.repair]]
+path = "crates/harness-codeidx/src/read/mod.rs"
+find = "if node.is_error() || node.is_missing() {"
+replace = "if language != Language::Go && (node.is_error() || node.is_missing()) {"
+
 # B3: the good repair of the first case, and one thing more that only a person changes. `end` comes after the last line of the file, or is all of a
 # new one. `code` is what the pipeline has to answer when an author that is no part of the harness has written it on the disk. Without one it stands
 # where nothing can become a part of a change. The harness as the author has to be refused each of those that are protected.

@@ -201,7 +201,9 @@ function Waiting() {
             >
               <p className="font-medium">
                 <State sign="ask" tone="warn">
-                  <span className="line-clamp-3 text-primary">{exposed(summary)}</span>
+                  <span className="line-clamp-3 text-primary">
+                    {exposed(words.askedAbout(summary))}
+                  </span>
                 </State>
               </p>
               <p className="text-sm text-secondary">

@@ -105,8 +105,11 @@ interface Place {
   readonly clock?: Clock;
 }
 
+/** Nobody has given this kernel a key, so a reader is shown every text as it is. */
+const asItIs = async (text: string) => text;
+
 export async function hooksOf(
-  { home, grant, clock = systemClock, registry = new ToolRegistry([writeTool()]) }: Place,
+  { home, grant, clock = systemClock, registry = new ToolRegistry([writeTool(asItIs)]) }: Place,
   all: readonly TestHook[],
   extra: Partial<RunHooksOptions> = {},
 ): Promise<TestHooks> {
@@ -196,16 +199,21 @@ export async function named(name: string): Promise<void> {
 }
 
 /**
+ * The line of a command itself. On the way to it the kernel starts others: itself with another word, the look at the wall (`cat`), the wall,
+ * and the shell that sets the quotas. A line without a number belongs to the words of the one above it.
+ */
+const COMMAND = /^\d+ (?!(?:\S*\/)?(?:harness-kernel|sandbox-exec|bwrap|cat|sh -c \[ -e) )/u;
+
+/**
  * Waits until a command of this kernel runs, and gives the wardens, one beside each command. A warden comes first: whoever kills it before
- * the command is there has lost nothing, because the kernel does not begin the command then.
+ * the command is there has lost nothing, because the kernel does not begin the command then. The look at the wall comes between the two.
  */
 export async function running(home: string): Promise<number[]> {
   const until = Date.now() + 60_000;
   for (;;) {
     const children = childrenOf(home);
     const wardens = children.filter((words) => words.includes("sandbox-warden"));
-    // Its other helpers are the kernel itself with another word.
-    const hasBegun = children.some((words) => !words.includes("harness-kernel"));
+    const hasBegun = children.some((words) => COMMAND.test(words));
     if (wardens.length > 0 && hasBegun) return wardens.map((words) => Number.parseInt(words, 10));
     if (Date.now() > until) throw new Error("no command has begun");
     await pause(20);

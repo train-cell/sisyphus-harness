@@ -178,7 +178,8 @@ describe("a place with plugins of somebody else", () => {
     ]) {
       const done = await shop.cli(["plugin", ...words]);
       expect(done.exit, words.join(" ")).toBe(2);
-      expect(done.out).toContain("git clone ADDRESS FOLDER");
+      expect(done.err).toContain("git clone ADDRESS FOLDER");
+      expect(done.out).toBe("");
     }
   });
 
@@ -208,7 +209,7 @@ describe("adding one of them", () => {
       for (const { id, ends } of POISONED.filter((one) => steps.includes(one.ends[0]))) {
         const done = await add(bad, id);
         expect(done.exit, id + done.out + done.err).toBe(2);
-        expect(done.out, id).toContain(ends[1]);
+        expect(done.err, id).toContain(ends[1]);
         expect(done.screen, id).not.toContain(QUESTION);
         expect(await isInStore(shop, id), id).toBe(false);
       }
@@ -252,7 +253,7 @@ describe("adding one of them", () => {
       // At the kit it is the same: the claim does not help.
       const useless = await add(bad, "tests-nothing");
       expect(useless.exit, useless.out + useless.err).toBe(1);
-      expect(inOne(useless.out)).toMatch(/good inputs that it takes: 0, and 1 were CLAIMED/);
+      expect(inOne(useless.err)).toMatch(/good inputs that it takes: 0, and 1 were CLAIMED/);
       expect(await isInStore(shop, "tests-nothing")).toBe(false);
     },
     LONG,
@@ -268,10 +269,10 @@ describe("adding one of them", () => {
         return "y";
       });
       expect(done.exit, done.out + done.err).toBe(2);
-      expect(done.out).toContain("ERR_DIGEST");
+      expect(done.err).toContain("ERR_DIGEST");
       expect(await isInStore(shop, "changes-later")).toBe(false);
       // The next look sees it too, because the index means other files.
-      expect((await add(place, "changes-later")).out).toContain("ERR_DIGEST");
+      expect((await add(place, "changes-later")).err).toContain("ERR_DIGEST");
     },
     LONG,
   );
@@ -281,7 +282,7 @@ describe("adding one of them", () => {
     async () => {
       const done = await shop.cli(["plugin", "add", bad, "--license", "MIT"]);
       expect(done.exit).toBe(2);
-      expect(done.out).toContain("plugin add PLACE NAME");
+      expect(done.err).toContain("plugin add PLACE NAME");
     },
     LONG,
   );

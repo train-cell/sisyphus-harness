@@ -49,6 +49,8 @@ export const WORDS = {
     card: "[{id}] {summary}. Reply `approve {id} {code}`, `diff {id}` or `reject {id} <reason>`.",
     card_bare:
       "A yes or a no has to name its card, so nothing was decided. This waits for your answer:",
+    word_not_typed:
+      "A spoken yes or no does not count here, so nothing was decided. Please type it.",
     card_unclear:
       "A card is answered with the words that stand on it, so nothing was decided. Once more:",
     card_use:
@@ -192,10 +194,11 @@ export const WORDS = {
     task_waits_for_you: "The earlier work waits for your answer first:",
     task_done: "Done. The work is in its own branch, and your project is not changed.",
     task_done_plain: "Done.",
+    task_done_same: "Done. No file was changed.",
     task_stopped: "The task did not finish: {why}. Your project is not changed.",
     task_why_failed: "it failed",
     task_why_cancelled: "it was stopped",
-    task_why_undone: "a question had no answer",
+    task_why_undone: "a question had no yes",
     task_why_budget: "it has used all that it was given",
     task_why_other: "look at it on the computer",
     question_step: "a step of a task",
@@ -223,7 +226,8 @@ export const WORDS = {
     help_title: "Commands. Each one has an English and a Greek name, and both work:",
     help_help: "this list",
     help_status: "the computer: connections, memory, disk and waiting questions",
-    help_models: "the model profiles that are set up, and how fast each one was at its last call",
+    help_models:
+      "the models that are set up, with the status of those that were measured, and how fast each one was at its last call",
     help_away: "keeps the computer awake for ten hours while you are away, or ends that",
     help_screenshot:
       "a picture of this program's own page, when you have allowed it at the computer",
@@ -279,6 +283,8 @@ export const WORDS = {
     card: "[{id}] {summary}. Απάντησε `approve {id} {code}`, `diff {id}` ή `reject {id} <αιτία>`.",
     card_bare:
       "Ένα ναι ή ένα όχι πρέπει να λέει σε ποια κάρτα απαντά, γι' αυτό δεν αποφασίστηκε τίποτα. Αυτό περιμένει την απάντησή σου:",
+    word_not_typed:
+      "Ένα ναι ή ένα όχι με φωνή δεν μετράει εδώ, γι' αυτό δεν αποφασίστηκε τίποτα. Γράψε το, σε παρακαλώ.",
     card_unclear:
       "Στην κάρτα απαντάς με τις λέξεις που γράφει, γι' αυτό δεν αποφασίστηκε τίποτα. Ξανά:",
     card_use:
@@ -428,10 +434,11 @@ export const WORDS = {
     task_waits_for_you: "Η προηγούμενη δουλειά περιμένει πρώτα τη δική σου απάντηση:",
     task_done: "Έγινε. Η δουλειά είναι στον δικό της κλάδο, και το έργο σου δεν άλλαξε.",
     task_done_plain: "Έγινε.",
+    task_done_same: "Έγινε. Κανένα αρχείο δεν άλλαξε.",
     task_stopped: "Η εργασία δεν τελείωσε: {why}. Το έργο σου δεν άλλαξε.",
     task_why_failed: "απέτυχε",
     task_why_cancelled: "τη σταμάτησαν",
-    task_why_undone: "μια ερώτηση έμεινε χωρίς απάντηση",
+    task_why_undone: "μια ερώτηση έμεινε χωρίς «ναι»",
     task_why_budget: "χρησιμοποίησε όλο το όριό της",
     task_why_other: "δες την στον υπολογιστή",
     question_step: "ένα βήμα μιας εργασίας",
@@ -461,7 +468,7 @@ export const WORDS = {
     help_help: "αυτή η λίστα",
     help_status: "ο υπολογιστής: συνδέσεις, μνήμη, δίσκος και εκκρεμείς ερωτήσεις",
     help_models:
-      "τα μοντέλα που έχουν ρυθμιστεί, και πόσο γρήγορο ήταν το καθένα στην τελευταία κλήση του",
+      "τα μοντέλα που έχουν ρυθμιστεί, με την κατάσταση όσων μετρήθηκαν, και πόσο γρήγορο ήταν το καθένα στην τελευταία κλήση του",
     help_away: "κρατά τον υπολογιστή ξύπνιο για δέκα ώρες όσο λείπεις, ή το σταματά",
     help_screenshot: "εικόνα της σελίδας του προγράμματος, αν την επέτρεψες στον υπολογιστή",
     help_subscribe:

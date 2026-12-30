@@ -30,7 +30,7 @@ export function useTold(
     const { summary } = first.question;
     setTold(
       second === undefined
-        ? words.tell.question(plain(summary))
+        ? words.tell.question(plain(words.askedAbout(summary)))
         : words.question.many(fresh.length),
     );
   }, [cards, words]);

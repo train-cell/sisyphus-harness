@@ -38,7 +38,8 @@ export type OrganErrorCode =
   | "ERR_INDEX"
   | "ERR_NO_INDEX"
   | "ERR_NOT_LISTED"
-  | "ERR_WITHDRAWN";
+  | "ERR_WITHDRAWN"
+  | "ERR_ONLY_OURS";
 
 export class OrganError extends Error {
   readonly code: OrganErrorCode;

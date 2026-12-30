@@ -1,6 +1,7 @@
 /** What a surface knows of a run, from its events alone (plan H12, H13). */
 import { BRAND } from "@harness/protocol";
 import { describe, expect, it } from "vitest";
+import { FAILED_WITHOUT } from "../../../tools/src/index.ts";
 import { type Block, View } from "../../src/tui/view.ts";
 import { receipt, told, usage } from "./support/events.ts";
 
@@ -112,6 +113,24 @@ describe("the view of a run", () => {
       "failed tool_search: tool_search call container_run ERR_SANDBOX_UNAVAILABLE",
       "note: Docker is not running.[2J Start Docker.",
     ]);
+  });
+
+  it("says in the language of the person that a command which failed had no network", () => {
+    const ev = told();
+    const call = { turn: 1, call: 0, call_id: "c", tool: "bash" };
+    const why = FAILED_WITHOUT.known;
+    for (const [language, words] of [
+      ["en", why],
+      [
+        "el",
+        "εδώ μια εντολή δεν έχει δίκτυο, ούτε μετά από ναι. Στο δικό σου τερματικό τίποτα δεν την κρατά, γι' αυτό διάβασέ την πρώτα",
+      ],
+    ] as const) {
+      const view = new View(Date.now, language);
+      view.show(ev("tool_start", { ...call, summary: "bash: npm install" }));
+      view.show(ev("tool_result", { ...call, ok: false, code: "ERR_EXIT_CODE", why }));
+      expect(short(view).at(-1)).toBe(`note: ${words}`);
+    }
   });
 
   it("shows calls from inside of a call below it", () => {

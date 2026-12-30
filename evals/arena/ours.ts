@@ -124,6 +124,12 @@ function layIn(settings: string, appHome: string): void {
  * judged, so the arm does not begin.
  */
 async function mustRead(folder: string, modelId: string): Promise<void> {
+  // Each part has a folder of its own in this one, so nobody would look at a skill that lies here itself. An empty folder is the arm without it.
+  if (existsSync(join(folder, "SKILL.md")))
+    throw new ExperimentError(
+      "ERR_ARM_NOT_READY",
+      "--parts names a skill itself: give a folder in which it lies as skill.NAME/SKILL.md",
+    );
   const shelf = await partsIn(folder);
   const unread: string[] = [];
   const note = (text: string) => unread.push(text);

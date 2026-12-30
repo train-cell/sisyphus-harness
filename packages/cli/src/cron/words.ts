@@ -24,6 +24,8 @@ export interface CronWords {
   readonly saved: (name: string) => string;
   readonly paused: (name: string) => string;
   readonly resumed: (name: string) => string;
+  /** Why a paused job does not run when somebody asks for one run. The way on stands after it. */
+  readonly isPaused: (name: string) => string;
   /** What to type so that a job which a person has paused goes on. */
   readonly goesOn: (id: string) => string;
   /** The same for one that its failures have paused: first the cause. */
@@ -59,6 +61,7 @@ const ENGLISH: CronWords = {
   saved: (name) => `✓ ${name} is saved`,
   paused: (name) => `✓ ${name} is paused: no moment runs until it is resumed`,
   resumed: (name) => `✓ ${name} runs again from now on`,
+  isPaused: (name) => `${name} is paused, so it does not run now.`,
   goesOn: (id) => `It goes on with: cron resume ${id}`,
   goesOnRepaired: (id) => `Why: cron history ${id}. When that is repaired: cron resume ${id}`,
   missed:
@@ -93,6 +96,7 @@ const GREEK: CronWords = {
   saved: (name) => `✓ Η δουλειά «${name}» αποθηκεύτηκε`,
   paused: (name) => `✓ Η δουλειά «${name}» είναι σε παύση: καμία στιγμή δεν τρέχει ως τη συνέχιση`,
   resumed: (name) => `✓ Η δουλειά «${name}» ξανατρέχει από τώρα`,
+  isPaused: (name) => `Η δουλειά «${name}» είναι σε παύση, οπότε δεν τρέχει τώρα.`,
   goesOn: (id) => `Συνεχίζει με: cron resume ${id}`,
   goesOnRepaired: (id) => `Γιατί: cron history ${id}. Όταν διορθωθεί: cron resume ${id}`,
   missed:

@@ -20,6 +20,9 @@ Finished parts, each with its proof in [docs/EVIDENCE-LEDGER.md](docs/EVIDENCE-L
 - **Changing itself:** observer, proposed changes, the gate that judges them, use in steps with an automatic way
   back, rights of a model by its measured ability, and a brake; a search for better switches, a radar for news,
   an account of what a change costs and saves, a pilot that plays the whole way, and an archive for plugins that nobody uses.
+- **No network, and it says so:** a question about a command that lives from the network, such as `npm install` or `git push`, says before the answer that
+  it has none, also after a yes. In the terminal one line says it too, below a command that has failed and speaks of a missing network.
+- **A commit with odd quotes** no longer holds a run up for ever: a backslash before long words in a heredoc did.
 - **Plugins:** a kit with eight templates and a check that runs a plugin behind two walls.
 - **Studio:** the whole local API with a stream that goes on after a cut, panes for runs, files, a terminal and a preview, the history of
   every run with its turns, its steps in time and what it used, and pages for notes, models, limits, privacy, logs and the other settings.
@@ -64,7 +67,26 @@ Finished parts, each with its proof in [docs/EVIDENCE-LEDGER.md](docs/EVIDENCE-L
   tries a file of rules, `skills lock` keeps a skill as it is, and `servers` lists, adds and removes servers of tools.
 - **Providers:** the form of `/v1/responses`, levels of effort, a second name for a model, prices out of a list that you have fetched, and a proxy.
 - **For a report of a problem:** `report` writes one file, shows it first and sends it nowhere.
-- **Not reached by a command yet:** the voice program, which the WhatsApp channel, the phone page and the Studio use through `python -m harness_voice`, and the teaching of a small model. The README keeps the list.
+- **A change of files is shown before the yes, with every line.** You can answer it in the terminal where the task works, in another one, on the page, on your phone or in
+  WhatsApp. Several questions of one answer that are alike are one question, and one yes is used once.
+- **Rules about one value:** a rule can allow a tool of a server for one repository alone, and `rules check --call` shows which rule a call meets.
+- **Several keys for one provider:** at a limit the run takes the next key of your list and says so. It is no second budget.
+- **Servers of tools:** a sign-in in your browser, a stored key that no model and no file gets to see, and `servers import` for the entry of a registry that you have fetched.
+- **Plugins of others:** `plugin get` fetches one from an address after your yes, starts nothing of it, and shows it first. There is no public list of ours.
+- **What it learned:** a page of the Studio shows what changed, what waits for your yes, what was refused and why, and what it has cost.
+- **A repair of its own code:** from a checkout the harness can write one, a judge tries it, and you get a folder with a patch. Nothing of it is used before you merge it.
+- **The night:** with the lasting program at work it tries one change by itself when a weakness has shown up and a model was measured for it. It waits while a model that you have
+  loaded would have to leave the memory for it, as far as the model server says what is loaded.
+- **Jobs:** one that starts after an event, one that runs a single command and asks no model, three ready ones to begin with, and an offer when you ask for the same work at the
+  same time on three days or more. An offer becomes a job only with your yes.
+- **Speech in the terminal:** Ctrl-T hears you, `/speak` reads an answer aloud, and a task can read a sound file. You bring the voice program yourself.
+- **In the terminal:** a picture out of the clipboard, pictures and simple diagrams drawn where the terminal can, a list of the steps that the model keeps, helpers described in files,
+  a stronger model that plans while the usual one works, and a word for the command that you meant when a letter was wrong.
+- **Honest endings:** a run whose check is red is no success in any mode, a task that nobody answered and that changed nothing is not called one either, and work of a model on this
+  computer has "no price" and not $0.
+- **Repaired:** a project of a stranger could, on some Macs, start a program of its own before the first question, by a setting of git. A check that failed could end as "succeeded".
+  Both were in the state of 2026-12-27.
+- **Not a part of the command `sisyphus`:** the teaching of a small model. The README keeps the list.
 - **Papers:** a README with the state of every milestone, the picture of the project, the map of the architecture, and a guide for
   the review of the protected core.
 
@@ -83,8 +105,15 @@ models. Its tag stands on that state. No stage was released, and none was shown 
   becomes a test and a proposal, and an archived skill comes back byte for byte.
 - **M4, `m4-build`, 2026-12-26. Changing itself by data.** A worse change is refused, one that turns bad while it is tried is taken back without help, an equal
   one is not taken, and nothing changes by itself while the protected core is not sealed or its owner has not switched it on.
-- **M5 to M8, not finished.** Code that improves itself, always on, the Studio, and the release. Most of their parts are in the list above. Their gates have not passed, so they
-  have no tag.
+- **M5, `m5-build`, 2026-12-30. Code that improves itself.** A tool that was missing again and again is made and waits for a yes, the four repairs of its own code end as the plan wants, the
+  program learns to read a language that it did not know, every attempt to touch the protected core ends without a bundle, an update keeps the changes of a
+  person or takes itself back, and no personal data is in what leaves.
+- **M6, `m6-build`, 2026-12-30. Always on.** In a whole day with played channels no program tries to leave the computer, a wrong, old, used or foreign yes is refused over every way in, no message
+  comes twice after a kill, a sleep or a change of the clock, a stranger gets no answer, and everything else works without the WhatsApp plugin.
+- **M7, `m7-build`, 2026-12-30. Studio, phone and desktop.** Nobody gets in without a session, public addresses are refused, a line that is cut loses no event, a page of a stranger reaches neither the
+  Studio nor the network, every page fits four widths in both themes, and the desktop app builds and finds a kernel that runs.
+- **M8, `m8-build`, 2026-12-30. The release.** The README alone leads from an empty home to the demo, an upgrade, the way back and the uninstall keep all data, a poisoned plugin is blocked, a scan
+  finds nothing private, and each number of the README has its source. Nothing was signed or published.
 
 ## Deprecations
 

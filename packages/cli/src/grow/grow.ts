@@ -1,6 +1,6 @@
 /**
- * `grow [WORDS]`: one new tool for what you ask, or for a tool that was missing again and again (plan §10.7). The look for what is there
- * already comes first. What is made waits for its trial and for a person, and nothing that is in use changes.
+ * `grow [WORDS]`: one new tool for what you ask, or for a tool that was missing again and again (plan §10.7), and with `--job` one job for what
+ * you ask for each day at about the same time (§11.5 G1). The look for what is there already comes first. What is made waits for its trial and for a person, and nothing that is in use changes.
  */
 import { join, resolve } from "node:path";
 import { BRAND } from "@harness/protocol";
@@ -20,11 +20,18 @@ import { type GrowWords, growWords } from "./words.ts";
 export const grow: Command = {
   name: "grow",
   places: ["WORDS..."],
-  options: { ...ASKS, writer: { type: "string" }, new: { type: "boolean" } },
+  options: {
+    ...ASKS,
+    writer: { type: "string" },
+    new: { type: "boolean" },
+    job: { type: "boolean" },
+  },
   summary: "make a new tool for what you ask, or for one that was missing; nothing in use changes",
   help: `WORDS say what you need, in Greek or in English. They go to the model and are written down nowhere. Without words it looks for a tool that
-your runs have missed twice in the last 30 days.
+your runs have missed twice in the last 30 days, and then for a job as with --job.
 
+  --job           offers a job for what you ask for in the same words, on three or more days at about the same time. No model
+                  writes it: the words, the time and what it may do are those of your own runs. Without WORDS
   --model NAME    PROVIDER/MODEL that writes the tool. Without it, the model that you work with. It has to have shown what it can
                   first: \`${BRAND.command} bench model\`
   --yes           a model that is paid or not on this computer needs this
@@ -44,12 +51,21 @@ async function growth({ given, io, output, kernel }: Invocation): Promise<ExitCo
   const language = languageOf(io.env);
   const words = growWords(language);
   const own = textOf(given, "writer");
+  const isJob = given.options.job === true;
+  if (
+    isJob &&
+    (given.places.length > 0 || Object.keys(given.options).some((name) => FOR_A_TOOL.has(name)))
+  )
+    throw new UsageError(words.jobAlone);
   if (own !== undefined && Object.keys(ASKS).some((name) => name in given.options))
     throw new UsageError(words.twoWriters);
   const { appHome } = kernel;
   const signal = io.interrupted;
-  const writer =
-    own === undefined ? await writerOf(wantedIn(given), appHome, signal) : resolve(io.cwd, own);
+  const writer = isJob
+    ? null
+    : own === undefined
+      ? await writerOf(wantedIn(given), appHome, signal)
+      : resolve(io.cwd, own);
   // Whoever has no kernel is told so here, and not by a program that finds no socket.
   const system = await kernel.system();
   const done = await make({
@@ -64,6 +80,9 @@ async function growth({ given, io, output, kernel }: Invocation): Promise<ExitCo
   // What is there already, or waits already, is an answer. A wish that could not even be tried is none.
   return done.outcome === "none" && NOT_TRIED.has(done.code) ? EXIT.unavailable : EXIT.success;
 }
+
+/** What says something about a tool only. */
+const FOR_A_TOOL: ReadonlySet<string> = new Set([...Object.keys(ASKS), "writer", "new"]);
 
 /** Why nobody began (`python/harness_evolve/grow/grow.py`): the model has not shown enough, it is off, nobody knows the price, or a day is not over. */
 const NOT_TRIED: ReadonlySet<string> = new Set(["level", "off", "no_price", "cooldown"]);

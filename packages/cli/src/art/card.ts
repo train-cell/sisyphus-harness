@@ -1,5 +1,5 @@
 /** Rows of a name and what is known about it: in a frame beside the boulder, or bare. */
-import { cells, fit, type Look, lettersOf, wrapped } from "../show/look.ts";
+import { cells, fit, type Look, lettersOf } from "../show/look.ts";
 import { plainOf } from "../tui/theme.ts";
 
 export interface Row {
@@ -54,11 +54,28 @@ export function broken(text: string, width: number): string[] {
     // So much of nothing would leave no place for the words.
     if (before.length > width / 2) return cut(line, width);
     const room = width - before.length;
-    return wrapped(line.slice(before.length), room)
-      .split("\n")
-      .flatMap((part) => cut(part, room))
-      .map((part) => (part === "" ? "" : before + part));
+    return inLines(line.slice(before.length), room).map((part) =>
+      part === "" ? "" : before + part,
+    );
   });
+}
+
+/** The words of one line. What is left of a long word is the beginning of the next line, and the words go on behind it. */
+function inLines(text: string, room: number): string[] {
+  const lines: string[] = [];
+  let open: string | null = null;
+  for (const word of text.split(" ")) {
+    const next: string = open === null ? word : `${open} ${word}`;
+    if (cells(next) <= room) {
+      open = next;
+      continue;
+    }
+    if (open !== null) lines.push(open);
+    const pieces = cut(word, room);
+    open = pieces.pop() ?? "";
+    lines.push(...pieces);
+  }
+  return [...lines, open ?? ""].map((line) => line.trimEnd());
 }
 
 /** Pieces that fit, cut between two letters. */

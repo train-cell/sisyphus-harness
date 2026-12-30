@@ -10,7 +10,7 @@ use super::kills::{assert_proof, killed_at_a_fault_point, wait_death};
 use super::machine::{contract, ok, refused, submit};
 use super::seen::taught;
 use super::work::{moves, receipt, token_of, worker};
-use super::{Client, Home, Kernel, kernel_binary, spawn_program, wait_for_socket};
+use super::{Client, Home, Kernel, spawn_program, wait_for_socket};
 use harness_ledger::evolution::{candidates, gate, rollout};
 use harness_ledger::{Ledger, RandomIds, SystemClock};
 use harness_trust::approvals::{ApprovalKey, Approvals, MemoryApprovals, MemoryDevices};
@@ -86,7 +86,7 @@ impl Lab {
         let checkout = Checkout::sealed();
         let program = checkout.root.join("target/debug/harness-kernel");
         std::fs::create_dir_all(program.parent().unwrap()).unwrap();
-        std::fs::copy(kernel_binary(), &program).unwrap();
+        super::kernel_goes_to(&program);
         let kernel = begin(&home, &program, &[]);
         let (system, owner) = (home.system(), home.owner());
         let mut lab = Self {

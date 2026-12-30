@@ -1,7 +1,7 @@
 /** The command line program (plan H12): finds the command, gives it what it needs and answers with a published exit code. */
 import { setImmediate as nextLook } from "node:timers/promises";
 import { BRAND } from "@harness/protocol";
-import { FRONT, formIn, frontOptionsOf, readArguments } from "./arguments.ts";
+import { digestsIn, FRONT, formIn, frontOptionsOf, readArguments } from "./arguments.ts";
 import { codeOf } from "./cause.ts";
 import type { Command } from "./command.ts";
 import { Interrupted, UsageError } from "./errors.ts";
@@ -26,6 +26,7 @@ export async function main(typed: readonly string[], io: Io): Promise<ExitCode> 
   const words = isBare && hasTerminal(io) ? [tui.name, ...typed] : typed;
   const output = new Output(formIn(words), io.stdout, io.stderr, io.env.HOME);
   let kernel: KernelDoor | null = null;
+  let printed: readonly string[] = [];
   let exit: ExitCode;
   try {
     const early = await beforeCommands(words, output);
@@ -33,8 +34,9 @@ export async function main(typed: readonly string[], io: Io): Promise<ExitCode> 
     else {
       const { front, rest } = frontOptionsOf(words);
       const found = await find(rest);
-      if (found === null) throw new UsageError(unknown(words, await listed()));
+      if (found === null) throw new UsageError(await unknown(words, await listed()));
       const typedOptions = readArguments(found.command, [...front, ...found.rest]);
+      printed = digestsIn(found.command, typedOptions);
       const own = await lookSettingsOf(io);
       const reader = typedOptions.reader || own?.reader === true;
       const given = { ...typedOptions, reader, plain: typedOptions.plain || reader };
@@ -60,7 +62,12 @@ export async function main(typed: readonly string[], io: Io): Promise<ExitCode> 
     exit = isStopped ? EXIT.interrupted : exitOfError(error);
     // What a stopped part says of itself helps nobody, unless it is an error with a name.
     const isNamed = !["ERR_INTERNAL", "ABORT_ERR"].includes(codeOf(error));
-    output.failure(isStopped && !isNamed ? new Interrupted("it was stopped") : error, exit);
+    const { withoutTypedKeys } = await import("./typed-keys.ts");
+    output.failure(
+      isStopped && !isNamed ? new Interrupted("it was stopped") : error,
+      exit,
+      withoutTypedKeys(typed, io.cwd, printed),
+    );
     const next = isStopped ? null : nextStepOf(error, io.env);
     if (next !== null) output.note(next);
   }
@@ -108,13 +115,24 @@ const INSTEAD: Readonly<Record<string, string>> = {
   login: `the key of a provider is kept with: ${BRAND.command} key set`,
 };
 
-function unknown(words: readonly string[], commands: readonly Command[]): string {
+async function unknown(words: readonly string[], commands: readonly Command[]): Promise<string> {
   const typed = words.find((word) => !word.startsWith("-"));
   const first = typed ?? words[0] ?? "";
   const parts = commands.map(({ name }) => name).filter((name) => name.startsWith(`${first} `));
   if (parts.length > 0) return `choose one of: ${parts.join(", ")}`;
-  const instead = Object.hasOwn(INSTEAD, first) ? INSTEAD[first] : `See: ${BRAND.command} --help`;
-  return `there is no command "${first}". ${instead}`;
+  const known = `there is no command "${first}".`;
+  if (Object.hasOwn(INSTEAD, first)) return `${known} ${INSTEAD[first]}`;
+  const near = await slipOf(first, commands);
+  const hint = near === null ? "" : ` Did you mean ${BRAND.command} ${near}?`;
+  return `${known}${hint} See: ${BRAND.command} --help`;
+}
+
+/** The command that somebody has nearly typed: it begins with the same letter, and two letters of six may be wrong. Any other word is another word. */
+async function slipOf(word: string, commands: readonly Command[]): Promise<string | null> {
+  const { nearest } = await import("@harness/tools/names");
+  const names = new Set(commands.map(({ name }) => name.split(" ")[0] ?? name));
+  const alike = [...names].filter((name) => name[0] === word[0]);
+  return nearest(word, alike, 0.34)[0] ?? null;
 }
 
 const usageOf = (command: Command): string =>

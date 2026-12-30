@@ -46,7 +46,8 @@ The folder is refused before anything of it runs when
 
 - a file is not UTF-8 text (`ERR_ENCODING`), or there is a link, a device or an empty folder in it. This holds for `organ.json` too;
 - it has more than 256 files or more than 4 MiB (`ERR_TOO_LARGE`);
-- a name has a backslash, a line break or a sign that nobody sees, or two names differ only by capitals (`ERR_FILE_NAME`);
+- a name has a backslash, a line break or a sign that nobody sees, or two names are one file on the disk of a Mac: they differ only by capitals, or by
+  letters that have the same capital, such as `s` and the old `ſ` (`ERR_FILE_NAME`);
 - a line looks like a key, a password, a home folder, a mail address or a telephone number, or has a sign that nobody sees. The answer
   names the file and the line and never the text (`ERR_SECRET`, `ERR_PERSONAL_DATA`, `ERR_HIDDEN_CHARACTER`);
 - the versions in `compatibility` do not hold the version of the protocol that this harness speaks (`ERR_COMPATIBILITY`).
@@ -149,12 +150,14 @@ gone, so the hook does not run for that call. The terminal counts the live hooks
 
 A live part of kind `cron_blueprint` is copied, whole, into a folder under `blueprints-live` in the home (the same way as a hook). The cron
 service lists it as an offer, beside your jobs: "offered, not registered". An offer registers no job and runs nothing. Only your own yes, given
-through the cron service's `save`, makes a job of it. `plugin off ID` takes the offer away from the list. `sisyphus cron` shows
+through the cron service's `save`, makes a job of it. An offer that the harness has made of a habit of yours brings its own schedule (`cron_offer/1`), and
+`sisyphus cron task --offer ID` makes the job after that yes ([CRON.md](CRON.md#offered-jobs)). Your plugin cannot use this format: only the harness knows
+what you ask for again and again. `plugin off ID` takes the offer away from the list. `sisyphus cron` shows
 the offers under your jobs.
 
 ## The tools of a tool pack
 
-A `toolpack` has a `tools.json`: a list of one to 32 tools ([source](../../packages/organ-sdk/src/tools-file.ts)), each with exactly these members: `name` (letters, digits, `_` and `-`, at most 64 ([source](../../packages/protocol/src/schema/admit.ts))),
+A `toolpack` (and an offered job, with its one question) has a `tools.json`: a list of one to 32 tools ([source](../../packages/organ-sdk/src/tools-file.ts)), each with exactly these members: `name` (letters, digits, `_` and `-`, at most 64 ([source](../../packages/protocol/src/schema/admit.ts))),
 `description` (a text, at most 8000 signs ([source](../../packages/protocol/src/schema/admit.ts))), `input_schema` (a JSON Schema object, admitted by the same rules as every tool of the harness) and
 `reads_only` (`true` or `false`; a run that only plans is not given a tool that says `false`). The names are unique in the pack. A program is asked with `{tool, args}`, where `args` is an object that fits
 the schema of `tool`. Each tool needs at least one positive case in `cases.json` whose `tool` is its name (`ERR_TOOLS` otherwise). The kit does
@@ -399,7 +402,7 @@ that means for you who write one:
 | Archive and remove a plugin | Withdraw the hook, bring the old version of the skill back (`rollback`), and delete the folder. `uninstall` in the manifest is text for a person |
 | The rights other than files and programs | They can be declared and give nothing (see "Rights") |
 | Host code (gateway, backend, surface, search) | A person merges it |
-| A yes to an offer of a cron blueprint | `sisyphus cron` shows the offer. No command takes it as it is: you make a job of your own, with `cron add` or `cron task` |
+| A yes to an offer of a cron blueprint | `sisyphus cron` shows the offer. One that the harness has made of a habit of yours is taken with `cron task --offer`. No command takes any other one as it is: you make a job of your own, with `cron add` or `cron task` |
 | Plugins of strangers from a command, and bundles | `plugin add` stores a candidate, `plugin try` tries one, and `plugin bundle` writes a folder with your own for somebody else ([HUB.md](HUB.md)). Nothing sends such a folder |
 | A list of the programs that may run | The sandbox alone starts `/usr/bin/curl`, which then reaches no address. Node's permissions refuse it before that. The kernel has a list of what is refused, and none of what may run |
 | The rights in the ring of the kernel | The kernel works out the ring from the content alone, by `evals/contracts/rings.json`. That a right makes a plugin 2B is a rule of the check. A change is refused when `organ.json` names another kind or another ring than the change |

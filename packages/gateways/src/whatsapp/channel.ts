@@ -6,7 +6,7 @@
  */
 import type { Clock } from "@harness/cron";
 import { type KernelClient, KernelError } from "@harness/protocol";
-import { answerMode, Voice } from "@harness/voice";
+import { answerMode, Voice, VoiceFlags } from "@harness/voice";
 import { Allowlist, checkRules } from "../core/allow.ts";
 import { type RunningChannel, startChannel } from "../core/channel.ts";
 import { isOwnEcho, REPLY_PREFIX } from "../core/echo.ts";
@@ -52,6 +52,7 @@ import {
   ReminderBook,
   type ReminderOptions,
   reminderAnswer,
+  waitsForYes,
 } from "./reminders.ts";
 import type { ReviewPort } from "./review.ts";
 import { type ScreenPort, screenText } from "./screen.ts";
@@ -310,8 +311,6 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
   // The audio that an earlier process left in the temporary folder goes now, before any message is taken.
   const sounds = SoundCache.open(appHome);
   const wiring = options.voice;
-  const hearer =
-    wiring === undefined ? undefined : new Voice({ program: wiring.program, flags: wiring.flags });
   const voices = VoiceBook.open(appHome);
   const reminders = ReminderBook.open(appHome);
   const zoneName = options.timezone ?? computerZone();
@@ -449,19 +448,22 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     }
   });
 
+  /** The switches of the voice as they stand now. Without a voice they are all off. */
+  const voiceFlags = async (): Promise<VoiceFlags> =>
+    wiring === undefined ? VoiceFlags.allOff() : await wiring.flags();
+
   /** `/voice auto|text|audio`: the answer for the choice, and a note when the voice is off, since then no sound is sent. */
-  const voiceModeAnswer = (
+  const voiceModeAnswer = async (
     chat: string,
     text: string,
     language: ReturnType<typeof languageOf>,
-  ): string => {
+  ): Promise<string> => {
     const reply = voices.command(chat, text);
     if (reply === null)
       throw new GatewayError("ERR_VOICE_COMMAND", "the text is not a /voice command");
     const words =
       language === "el" ? reply.el : language === "en" ? reply.en : `${reply.el}\n${reply.en}`;
-    const speaking = wiring?.flags.isOn("speak") === true;
-    return voices.of(chat) === "text" || speaking
+    return voices.of(chat) === "text" || (await voiceFlags()).isOn("speak")
       ? words
       : `${words}\n${say("voice_sound_not_sent", language)}`;
   };
@@ -568,19 +570,21 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
   };
 
   /**
-   * A voice note of the owner. It is heard here, and its words go on to the core as a request, typed by the person: they are never read
-   * as a command. Undefined when the answer is already sent (voice off, too long, failed); else the message with the heard words.
+   * A voice note of the owner. It is heard here, and its words go on as a request, typed by the person: they are never read as a command
+   * and never as an answer to a card. Undefined when the answer is already sent (voice off, too long, failed); else the message with the heard words.
    */
   const answerVoice = async (message: InboundMessage): Promise<InboundMessage | undefined> => {
     takeSlot(message);
     voices.noteHeard(message.message_id);
-    if (wiring === undefined || hearer === undefined || !wiring.flags.isOn("hear")) {
+    const flags = await voiceFlags();
+    if (wiring === undefined || !flags.isOn("hear")) {
       await replyTo(message, say("voice_off", "both"));
       return undefined;
     }
     let heard: Awaited<ReturnType<Voice["hear"]>>;
     try {
       const sound = await wiring.fetchSound(message.media_ref ?? "");
+      const hearer = new Voice({ program: wiring.program, flags });
       heard = await sounds.turn(sound, (bytes) => hearer.hear(bytes, true));
     } catch (error) {
       if (isClosing || isForLater(error)) throw error;
@@ -597,12 +601,44 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
           : heard.code === "ERR_VOICE_LONG"
             ? "voice_long"
             : "voice_failed";
+      // The words have a line in each language; the terminal of the gateway is English.
+      const detail = heard.reason.split("\n").at(-1) ?? "";
+      if (word === "voice_failed") note({ what: "answer_failed", code: heard.code, detail });
       await replyTo(message, say(word, "both"));
       return undefined;
     }
     const { echo } = heard;
     await replyTo(message, { text: echo, key: wordsKey("h", message, echo) });
     return { ...message, kind: "text", text: heard.text };
+  };
+
+  /**
+   * Answers words of the owner that look like an answer to a card and are none, typed or heard: the card comes once more, nothing is decided and no
+   * task begins with them. False when they are something else.
+   */
+  const answerHint = async (message: InboundMessage): Promise<boolean> => {
+    if (message.chat_id !== ownerChat || message.sender_id !== ownerChat) return false;
+    const text = (message.text ?? "").trim();
+    const hint = await decisions.hint(ownerChat, text, languageOf(text));
+    if (hint === undefined) return false;
+    takeSlot(message);
+    await replyTo(message, hint);
+    return true;
+  };
+
+  /**
+   * Answers a spoken yes or no of the owner while a change that goes back or a reminder waits for a typed one: a voice decides nothing (H15), and
+   * the owner hears to type it. No task begins with it. False when nothing waits for such a word.
+   */
+  const answerSpokenWord = async (message: InboundMessage): Promise<boolean> => {
+    if (message.chat_id !== ownerChat || message.sender_id !== ownerChat) return false;
+    const text = (message.text ?? "").trim();
+    const hasReminder = waitsForYes(reminders, ownerChat, clock);
+    const answer = await decisions.spokenWord(message, text, hasReminder, languageOf(text));
+    if (answer === undefined) return false;
+    takeSlot(message);
+    await replyTo(message, answer);
+    return true;
   };
 
   /**
@@ -645,14 +681,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
       }
     }
     const command = memoryCommandOf(text)?.command ?? commandOf(text);
-    if (command === undefined && !CODE_ALONE.test(text.toUpperCase())) {
-      const isOwners = message.chat_id === ownerChat && message.sender_id === ownerChat;
-      const hint = isOwners ? await decisions.hint(ownerChat, text, language) : undefined;
-      if (hint === undefined) return false;
-      takeSlot(message);
-      await replyTo(message, hint);
-      return true;
-    }
+    if (command === undefined && !CODE_ALONE.test(text.toUpperCase())) return answerHint(message);
     takeSlot(message);
     await cards.run();
     const answer =
@@ -726,7 +755,10 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     }
     if (message.kind === "voice") {
       const heard = await answerVoice(message);
-      return heard === undefined ? undefined : wrapped.passOn(heard);
+      if (heard === undefined) return;
+      if ((await answerSpokenWord(heard)) || (await answerHint(heard))) return;
+      await tellOfTurn(heard);
+      return wrapped.passOn(heard);
     }
     if (await answerCommandOf(message, keptMs)) return;
     if (message.kind === "text") await tellOfTurn(message);
@@ -766,7 +798,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     const choice = answerMode(mode, cameAsVoice);
     // A transport that cannot send a sound (the library's) sends the text: the words are never lost for the sound.
     if (
-      hearer === undefined ||
+      wiring === undefined ||
       choice === "text" ||
       !isRunAnswer(message.idempotency_key) ||
       !canSound(transport)
@@ -775,7 +807,9 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     // The marker of a text reply is not spoken: the words are the answer. With `both` only the summary, the first line, is spoken; the
     // text that follows it has all of the answer, so what cannot be heard (a diff, the counts, the command) is still read.
     const words = (message.parts[index] ?? "").replace(new RegExp(`^${REPLY_PREFIX}`, "u"), "");
-    const reply = await hearer.reply(
+    // A switch that cannot be read counts as off: the text goes out in any case.
+    const flags = await voiceFlags().catch(() => VoiceFlags.allOff());
+    const reply = await new Voice({ program: wiring.program, flags }).reply(
       choice === "both" ? summaryOf(words) : words,
       mode,
       cameAsVoice,

@@ -45,7 +45,7 @@ const hold = async (step: keyof RunRecord, target: string | undefined): Promise<
   if (holdAt.step === step && holdAt.target === target) await stand();
 };
 const targets = new Map<string, string>();
-const { append, dispatch, settle } = store;
+const { append, dispatch, settle, withoutKeys } = store;
 // watches: the real steps of the record, and at one of them this program stands still.
 Object.assign(store, {
   append: async (event) => {
@@ -65,6 +65,7 @@ Object.assign(store, {
     await hold("settle", targets.get(id));
     return settle.call(store, id, outcome);
   },
+  withoutKeys: (asked) => withoutKeys.call(store, asked),
 } satisfies RunRecord);
 const tools = new RunTools({
   ...{ contract, kernel, record: store, registry: new ToolRegistry() },
