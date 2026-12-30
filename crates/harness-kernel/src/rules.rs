@@ -83,31 +83,28 @@ pub const CARRIED: &[(&str, &str)] = &[
     ),
 ];
 
-/// The rules about a record that no method takes as it is: the rule, the plan chunk that has brought the record, the file that keeps the rule, and
-/// how. A test reads this list (`tests/rules.rs`), so that a new rule cannot go unlisted.
-pub const NOT_CARRIED: &[(&str, &str, &str, &str)] = &[
+/// The rules about a record that no method takes as it is: the rule, the plan chunk that has brought the record, and what keeps the rule. A test
+/// reads this list (`tests/rules.rs`), so that a new rule cannot go unlisted, and has the file for each. The names of those files stand there and
+/// not here, because the kernel opens none of them.
+pub const NOT_CARRIED: &[(&str, &str, &str)] = &[
     (
         "compatibility-min-not-above-max",
         "M5.1",
-        "packages/organ-sdk/src/plugin.ts",
         "the SDK takes a manifest only when the protocol of this harness lies between the two, so none is in the wrong order",
     ),
     (
         "passed-only-when-every-check-passed",
         "M5.1",
-        "crates/harness-kernel/src/kit.rs",
         "the kernel starts the kit, counts its checks and writes `passed` itself; nobody can hand in a receipt",
     ),
     (
         "ci-low-not-above-ci-high",
         "M4.3",
-        "crates/harness-ledger/src/evolution/gate.rs",
         "nothing makes an `EvalReceipt` or stores one: the gate of the kernel's own installation reads the runs, and its `GateDecision` stands in its place",
     ),
     (
         "reuse-source-names-commit-or-version",
         "M0.1",
-        "scripts/licenses.py",
         "the check of the licences reads the sources of reuse/MANIFEST.toml; the kernel never gets one",
     ),
 ];

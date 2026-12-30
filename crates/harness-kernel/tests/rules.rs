@@ -86,8 +86,28 @@ fn the_module_has_no_rule_that_the_readme_does_not_name() {
     assert_eq!(RULES.len(), README_RULES.len());
 }
 
+/// The file that keeps each rule which no method carries.
+const KEPT_IN: &[(&str, &str)] = &[
+    (
+        "compatibility-min-not-above-max",
+        "packages/organ-sdk/src/plugin.ts",
+    ),
+    (
+        "passed-only-when-every-check-passed",
+        "crates/harness-kernel/src/kit.rs",
+    ),
+    (
+        "ci-low-not-above-ci-high",
+        "crates/harness-ledger/src/evolution/gate.rs",
+    ),
+    (
+        "reuse-source-names-commit-or-version",
+        "scripts/licenses.py",
+    ),
+];
+
 /// Every rule is carried through the socket by a registered method, or it is listed with the chunk that has brought
-/// its record and with the file that keeps it. The list is read here, and both must exist (round 2, point 6).
+/// its record, and here with the file that keeps it. The lists are read, and both must exist (round 2, point 6).
 #[test]
 fn every_rule_is_carried_by_a_registered_method_or_listed_with_its_chunk() {
     use harness_kernel::rules::{CARRIED, NOT_CARRIED};
@@ -104,9 +124,17 @@ fn every_rule_is_carried_by_a_registered_method_or_listed_with_its_chunk() {
         );
         assert!(seen.insert(*rule), "{rule} is listed once");
     }
-    for (rule, chunk, place, how) in NOT_CARRIED {
-        assert!(!how.is_empty(), "{rule} says how it is kept");
+    let listed: Vec<&str> = NOT_CARRIED.iter().map(|(rule, ..)| *rule).collect();
+    let kept: Vec<&str> = KEPT_IN.iter().map(|(rule, _)| *rule).collect();
+    assert_eq!(
+        kept, listed,
+        "each rule that no method carries has its file"
+    );
+    for (rule, place) in KEPT_IN {
         assert!(root.join(place).is_file(), "{rule} names {place}");
+    }
+    for (rule, chunk, how) in NOT_CARRIED {
+        assert!(!how.is_empty(), "{rule} says how it is kept");
         assert!(
             plan.contains(&format!("**{chunk} ")),
             "{rule} names chunk {chunk}, which the plan has"

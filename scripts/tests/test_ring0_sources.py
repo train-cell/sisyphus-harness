@@ -57,6 +57,9 @@ LOOKED_AT = {
     "crates/harness-kernel/tests/kill.rs",
     # One file of the code, to propose another text for it. The test never starts it.
     "crates/harness-kernel/tests/proposals.rs",
+    # It asks whether the files are there that keep a rule which no method carries. It reads the
+    # plan and the page of the schemas.
+    "crates/harness-kernel/tests/rules.rs",
     # It asks for the ring of a path and reads nothing there.
     "crates/harness-kernel/tests/trust_judge.rs",
 }
