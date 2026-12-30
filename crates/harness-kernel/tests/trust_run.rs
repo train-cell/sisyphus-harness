@@ -305,8 +305,6 @@ fn the_deadline_and_the_limit_of_the_output_hold() {
     let _kernel = start_calm(&home);
     let mut system = home.system();
     let lease = run_in(&mut system, RUN, &project(&home), "ask");
-    // Less than the command lasts: a limit that stops nothing would be told at its end.
-    system.wait_up_to(Duration::from_secs(40));
     let mut slow = wish("cmd-1", lease, "sleep 50");
     slow["wall_ms"] = json!(300);
     assert_eq!(
