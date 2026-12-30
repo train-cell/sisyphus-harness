@@ -7,8 +7,9 @@
 # lookups are refused. When this machine has no such wall, or the probe finds a hole, nothing runs and
 # it exits 6. The command finds HARNESS_NO_NETWORK=1 in its environment.
 #
-# The wall holds the command and its children, with two exceptions. A program that a child starts with
-# `sandbox-exec` has only the wall of its own profile. A service of the system that a child asks for
+# The wall holds the command and its children, with three exceptions. A program that a child starts with
+# `sandbox-exec` has only the wall of its own profile. Two helpers of the system are outside (`ps` and
+# `sshd-auth`, see below). A service of the system that a child asks for
 # help (a browser, a download service, launchd) works outside. Programs on this machine that listen
 # on loopback or on a Unix socket (Docker, an SSH agent) can be reached, and what they send on is
 # their own.

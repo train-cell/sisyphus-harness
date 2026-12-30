@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shlex
 import shutil
 import socket
@@ -65,6 +66,16 @@ def test_programs_with_special_rights_and_a_wall_of_a_test_still_work() -> None:
     done = behind_the_wall("/bin/sh", "-c", 'ps -p $$ && sandbox-exec -p "$0" /bin/echo in', own)
     assert done.returncode == 0, done.stderr
     assert done.stdout.endswith("in\n")
+
+
+def test_three_programs_of_the_system_are_outside_and_no_other_one() -> None:
+    """`curl` or `ssh` in that list would be a way out that no other test here tries."""
+    script = (SCRIPTS / "no-network.sh").read_text(encoding="utf-8")
+    rules = re.findall(r"\(allow process-exec\* \(with no-sandbox\)(.*)\)'?$", script, re.MULTILINE)
+    assert script.count("no-sandbox") == len(rules) == 1
+    outside = re.findall(r'\((\w+) "([^"]*)"\)', rules[0])
+    names = ["/bin/ps", "/usr/bin/sandbox-exec", "/usr/libexec/sshd-auth"]
+    assert outside == [("literal", name) for name in names]
 
 
 LOGIN = """
