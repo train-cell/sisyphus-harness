@@ -154,6 +154,16 @@ played models. They took 24 and 16 rules away in a copy; a test noticed 21 and 1
 One of them also found the worst thing of this part, outside of his chunks: a task in parts whose rest failed threw the branch away on which its accepted work stood. The commits were
 there, and no text named them · `de2b3cec4`.
 
+## Open cases that were repaired on 2026-12-30
+
+They stood in the next section at first. Each has a test that was red before.
+
+| What was wrong | What is so now |
+| --- | --- |
+| After a task had changed something, the answer to the next plain question in the same chat showed that change again | Each task tells only what it has changed itself, on every surface · `e2a6ecf2f` |
+| `models check` asked a provider with its first key only | It tries each stored key and names it as the list of keys does · `b1b2ff139` |
+| The first program that kept its compiled code in a new home stayed after its answer, on a busy disk for 8 to 15 seconds and more | Another program writes the code, and nobody waits for it · `800886476` |
+
 ## What is still open
 
 The open cases of the section above and of `docs/VERIFICATION.md` belong here too. These are the ones of the two looks. The last one was found at the end of the last night, the one before it by the reader of the second look, and the four before that in the nine chunks.
