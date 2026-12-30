@@ -780,7 +780,7 @@ kernel that is silent for twenty seconds looks to such a test like one that has 
   were asked about 2,401 words with an empty quote and two more pieces of the random test: with the rule none is called fixed that one of them
   changes. The names of commands and the files of a redirection are read by the same lines. What is left, and was so before: in an assignment zsh puts
   the path of a program also behind a second `=` or a `:` (`a==ls`, `a=b:=ls`), and the reader calls that fixed. Our own commands go through
-  `/bin/sh`, which does not do it.
+  `/bin/sh`, which does not do it. `8e23b6635` repairs it.
 - `7779e4e02` (`scripts/no-network.sh` and its test), written by the orchestrator: YES of both readers. The other one asked the running programs of a
   real login behind the wall: `sshd` and `sshd-session` have no network, and `sshd-auth` has closed itself in. `/usr/libexec/sshd-auth` is outside of
   the wall of the tests without a network (D374), because it closes itself in and macOS starts no sandbox inside of another one. Tried without a
